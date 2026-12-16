@@ -26,7 +26,7 @@ use diag.{Span, Source};
 use diag;
 use ast;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
-use types.{Tys, Type, View, IntTy, StructDef, EnumDef, Lay, Form, Dispatch};
+use types.{Tys, Type, View, IntTy, StructDef, EnumDef, Lay, Form, Dispatch, CaptureMode};
 use types;
 use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, PlanTag, DropPlans, ScopeDrop, StmtDrop, PrintTo, BindMode, Global, HandlerKind, IdPair, PLAN_NONE, PLAN_WHOLE, PLAN_NIL, AtomicOp};
 use hir;
@@ -37,6 +37,7 @@ use cabi;
 use machine;
 use dynobj;
 use spill;
+use debuginfo;
 
 // ---- constants ------------------------------------------------------------------
 
@@ -49,6 +50,17 @@ let DYN_TY: str = "{ ptr, i64, i64 }";
 
 /// The C runtime's declarations (lower.rs's RUNTIME_DECLS).
 let RUNTIME_DECLS: str = "\ndeclare void @kl_print_str(ptr, i64) #0\ndeclare void @kl_print_i64(i64) #0\ndeclare void @kl_print_u64(i64) #0\ndeclare void @kl_print_bool(i64) #0\ndeclare void @kl_panic(ptr, i64, ptr) #1\ndeclare void @kl_panic_bounds(i64, i64, i64, ptr) #1\ndeclare void @kl_panic_slice(i64, i64, i64, i64, ptr) #1\ndeclare void @kl_panic_null(ptr) #1\ndeclare void @kl_panic_call_null(ptr) #1\ndeclare void @kl_panic_tag(i64, i64, ptr, i64, ptr) #1\ndeclare void @kl_rt_init() #0\ndeclare void @kl_rt_exit(i64) #1\ndeclare i64 @kl_mmio_read(i64, ptr, i64, ptr) #0\ndeclare void @kl_mmio_write(i64, i64, ptr, i64, ptr) #0\ndeclare i64 @kl_mmio_wait(i64, i64, i64, i64, i64, i64, ptr, ptr, i64, ptr) #0\ndeclare ptr @kl_alloc(i64, i64, ptr) #0\ndeclare void @kl_free(ptr) #0\ndeclare void @kl_dyn_reserve(ptr, i64, i64, ptr) #0\ndeclare void @kl_string_append_parts(ptr, ptr, i64, ptr) #0\ndeclare i64 @kl_irq_disable() #0\ndeclare void @kl_irq_restore(i64) #0\ndeclare void @kl_irq_wait(i64) #0\ndeclare void @kl_every_start(i64, ptr) #0\ndeclare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndeclare i32 @memcmp(ptr, ptr, i64)\n";
+
+/// The checked build's runtime (runtime/klrt.c, KL_CHECKED; lower.rs's
+/// CHECKED_DECLS).
+let CHECKED_DECLS: str = "declare void @kl_check_slow(ptr, i64, ptr, ptr) #0\ndeclare void @kl_free_at(ptr, ptr) #0\ndeclare ptr @llvm.stacksave.p0()\n@kl_heap_lo = external global i64\n@kl_heap_hi = external global i64\n@kl_stack_lo = external global i64\n@kl_check_cache = external global [4096 x { i64, i64 }]\n";
+
+/// `@kl.rt.check(addr, size, sp, loc)`: the fast path of a checked access
+/// (lower.rs's CHECK_FN).
+let CHECK_FN: str = "define internal void @kl.rt.check(ptr %a, i64 %n, ptr %sp, ptr %loc) #0 {\nentry:\n  %ai = ptrtoint ptr %a to i64\n  %lo = load i64, ptr @kl_heap_lo\n  %hi = load i64, ptr @kl_heap_hi\n  %off = sub i64 %ai, %lo\n  %span = sub i64 %hi, %lo\n  %heap = icmp ult i64 %off, %span\n  br i1 %heap, label %cache, label %stack\ncache:\n  %gran = lshr i64 %ai, 6\n  %slot = and i64 %gran, 4095\n  %cs = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 0\n  %start = load i64, ptr %cs\n  %ce = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 1\n  %end = load i64, ptr %ce\n  %from = icmp uge i64 %ai, %start\n  %before = icmp ult i64 %ai, %end\n  %room = sub i64 %end, %ai\n  %fits = icmp ule i64 %n, %room\n  %in = and i1 %from, %before\n  %hit = and i1 %in, %fits\n  br i1 %hit, label %ok, label %slow\nstack:\n  %slo = load i64, ptr @kl_stack_lo\n  %spi = ptrtoint ptr %sp to i64\n  %above = icmp uge i64 %ai, %slo\n  %below = icmp ult i64 %ai, %spi\n  %dead = and i1 %above, %below\n  br i1 %dead, label %slow, label %ok\nslow:\n  call void @kl_check_slow(ptr %a, i64 %n, ptr %sp, ptr %loc)\n  br label %ok\nok:\n  ret void\n}\n\n";
+
+/// No types (an empty list of parameters).
+let NO_TYS: [0]i64 = [];
 
 let TRAP_DECL: str = "declare void @llvm.trap() #1";
 /// The runtime's functions behind lib/cpu.kl's intrinsics (milestone H),
@@ -585,6 +597,10 @@ struct LDrop {
     addr: String,
     span: Span,
     what: String,
+    /// In a checked build, for a type with a `Drop`, the slot of the
+    /// local's live flag (`true` for a temporary), tested with the value's
+    /// zero test before the drop (AD31); empty otherwise.
+    live: String,
 }
 
 /// A matched temporary's remainder (a plan id).
@@ -658,8 +674,14 @@ impl Val {
     }
 }
 
-/// The current function's state (lower.rs's `FnLower`, less `-g`'s and
-/// the checked build's).
+/// A located instruction (`-g`): the body's offset where its line starts,
+/// and its DILocation (lower.rs's `FnLower::dbg` when it was emitted).
+struct Tag {
+    at: i64,
+    loc: i64,
+}
+
+/// The current function's state (lower.rs's `FnLower`).
 struct Fl {
     fid: i64,
     allocas: String,
@@ -684,6 +706,23 @@ struct Fl {
     pending: String,
     /// The handler whose body this function is (`Program.handlers`), or -1.
     handler: i64,
+    /// In a checked build, each automatically dropped local of a type with
+    /// a `Drop`: its live flag's slot (AD31), by local.
+    live: collections.HashMap<i64, String>,
+    /// Debug info (`-g`): the function's subprogram and the lexical blocks
+    /// inside it, innermost last (empty without `-g`).
+    scopes: [dyn]i64,
+    /// The current location's node, 0 for none: every instruction emitted
+    /// gets it (lower.rs's `dbg`, `!N` or empty).
+    dbg: i64,
+    /// The located instructions, in order (`body_text` writes their
+    /// `, !dbg !N`).
+    tags: [dyn]Tag,
+    /// The locals whose variables have been declared to the debugger.
+    declared: [dyn]bool,
+    /// The names of the locals declared so far: a `let` of one of them
+    /// again starts a lexical block, so the debugger shows the new one.
+    names_seen: collections.StrSet,
 }
 
 fn fl_new(fid: i64) -> Fl {
@@ -707,6 +746,12 @@ fn fl_new(fid: i64) -> Fl {
         c_volatile: false,
         pending: [],
         handler: -1,
+        live: collections.HashMap.new(),
+        scopes: [],
+        dbg: 0,
+        tags: [],
+        declared: [],
+        names_seen: collections.StrSet.new(),
     }
 }
 
@@ -825,6 +870,11 @@ struct Lw {
     stand_in: [dyn]bool,
     /// The module's IR as it is made (SH4-4): the spill file's state.
     ir: Ir,
+    /// A checked build (`--checked`).
+    checked: bool,
+    /// Debug information (`-g`), `di` its nodes.
+    debug: bool,
+    di: debuginfo.Di,
 }
 
 impl Lw {
@@ -1373,8 +1423,8 @@ pub var PENDED: i64 = 0;
 
 /// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
-pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool) -> String {
-    let ir = lower_ir(p, src, target, mmio, test, stand_in, spill.none());
+pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool, cg: Codegen) -> String {
+    let ir = lower_ir(p, src, target, mmio, test, stand_in, spill.none(), cg);
     var out: String = [];
     append(&out, ir.head, ir.mid, ir.funcs, ir.tail);
     out
@@ -1388,7 +1438,20 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_
 /// in `Ir.funcs`. The globals' text (string constants, panic locations:
 /// ~6.5 MB of klk/main.kl's, held to the end and then copied into the head
 /// before SHM1) goes to the same file in pieces of its own (`Ir.globals`).
-pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool, file: spill.File) -> Ir {
+/// How the code is made (SH6c): a checked build (`--checked`), and debug
+/// information (`-g`) with `dir`, the directory the compilation runs in.
+pub struct Codegen {
+    checked: bool,
+    debug: bool,
+    dir: String,
+}
+
+/// Neither (what every build without `--checked` or `-g` gets).
+pub fn plain() -> Codegen {
+    Codegen { checked: false, debug: false, dir: [] }
+}
+
+pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool, file: spill.File, cg: Codegen) -> Ir {
     var lw = Lw {
         o: Outlined {
             st_assign: Lw.st_assign,
@@ -1444,6 +1507,9 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
         pend_why: [],
         stand_in: stand_in,
         ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false, pre: false, trie: Trie.new(), found: [] },
+        checked: cg.checked,
+        debug: cg.debug,
+        di: debuginfo.Di.new(cg.dir[..]),
     };
     lw.ll = ll_new(&lw.p.tys);
     for _ in 0..lw.p.tys.structs.len {
@@ -1854,6 +1920,12 @@ impl Lw {
             let ll = self.llty(g.ty);
             let v = self.const_val(g.init);
             let kind = if g.mutable { "global" } else { "constant" };
+            var dbg: String = [];
+            if self.debug {
+                let link = format("kl.g.", g.name);
+                let n = self.di.global_var(&self.p.tys, &self.src, g.span.lo, g.name[..], link[..], g.ty);
+                append(&dbg, ", !dbg !", n);
+            }
             var o: String = [];
             append(&o, global_sym(g.name[..]), " = internal ", kind, " ", ll, " ", v);
             if let Some(s) = g.section {
@@ -1868,7 +1940,7 @@ impl Lw {
             if want > ll_align_of(&self.p.tys, &self.ll, g.ty) || g.align.is_some() {
                 append(&o, ", align ", want);
             }
-            append(&o, "\n");
+            append(&o, dbg, "\n");
             append(&self.globals, o);
         }
         var funcs: String = [];
@@ -1910,7 +1982,8 @@ impl Lw {
                 let why = self.f.pending.clone();
                 self.say_pending(format("F", id)[..], why[..]);
             } else {
-                append(&funcs, self.f.allocas, self.f.body, "}\n\n");
+                let bt = self.body_text();
+                append(&funcs, self.f.allocas, bt, "}\n\n");
             }
             self.f = fl_new(-1);
             if funcs.len >= SPILL_PIECE {
@@ -2023,6 +2096,9 @@ impl Lw {
             }
             append(&out, "\n\n");
         }
+        if self.checked {
+            append(&out, CHECKED_DECLS, "\n");
+        }
         // (The globals go here: `Ir.globals`' runs, then `mid`: what wasn't
         // spilled, moved, not copied.)
         var mid = take(&self.globals);
@@ -2036,10 +2112,36 @@ impl Lw {
         ir.head = take(&out);
         ir.mid = mid;
         ir.funcs = funcs;
-        let disp = machine.every_dispatcher(&self.p, self.baremetal);
+        // With -g, an artificial subprogram (at the first `every`) and each
+        // call at its handler.
+        var sp: String = [];
+        var call_dbg: [dyn]String = [];
+        let starts = machine.every_starts(&self.p);
+        if self.debug && starts.len >= 2 {
+            let base = if self.baremetal { "kl_irq_body_0" } else { "" };
+            if self.baremetal {
+                let id = self.di.subprogram(&self.p.tys, &self.src, starts[0], base, base, NO_TYS[..], types.UNIT, false, true);
+                append(&sp, " !dbg !", id);
+                for k in 0..starts.len {
+                    let l = self.src.locate(starts[k]);
+                    call_dbg.push(format(", !dbg !", self.di.loc(l.line, l.col, id)));
+                }
+            }
+        }
+        let disp = machine.every_dispatcher(&self.p, self.baremetal, sp[..], call_dbg[..]);
         append(&out, disp, exports, self.helpers);
+        if self.checked {
+            append(&out, CHECK_FN);
+        }
         if self.p.c_library {
             append(&out, LIB_INIT, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
+            if self.checked {
+                append(&out, "attributes #2 = { noinline nounwind }\n");
+            }
+            if self.debug {
+                let fin = self.di.finish(&self.src);
+                append(&out, fin);
+            }
             ir.tail = out;
             return ir;
         }
@@ -2091,8 +2193,28 @@ impl Lw {
         } else {
             append(&entry, "  ret i32 ", if unit { "0" } else { "%r" }, "\n");
         }
-        append(&out, "define signext i32 @main(", params, ") #0 {\nentry:\n", entry, "}\n\n");
+        if !self.debug {
+            append(&out, "define signext i32 @main(", params, ") #0 {\nentry:\n", entry, "}\n\n");
+        } else {
+            // An artificial subprogram at Kl's `main`, so that its code
+            // keeps its lines when it is inlined here (-O1 and up).
+            let mspan = self.p.funcs[mf].span;
+            let i32t = self.p.tys.int(IntTy.I32);
+            let sp = self.di.subprogram(&self.p.tys, &self.src, mspan.lo, "main", "main", NO_TYS[..], i32t, false, true);
+            let l = self.src.locate(mspan.lo);
+            let loc = self.di.loc(l.line, l.col, sp);
+            append(&out, "define signext i32 @main(", params, ") #0 !dbg !", sp, " {\nentry:\n");
+            each_line_dbg(&out, entry[..], loc, true);
+            append(&out, "}\n\n");
+        }
         append(&out, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
+        if self.checked {
+            append(&out, "attributes #2 = { noinline nounwind }\n");
+        }
+        if self.debug {
+            let fin = self.di.finish(&self.src);
+            append(&out, fin);
+        }
         ir.tail = out;
         ir
     }
@@ -2353,6 +2475,173 @@ impl Lw {
             self.f.terminated = false;
         }
         append(&self.f.body, "  ");
+        if self.f.dbg != 0 {
+            self.f.tags.push(Tag { at: self.f.body.len, loc: self.f.dbg });
+        }
+    }
+
+    /// The function's body with each located instruction's `, !dbg !N`
+    /// (`-g`; lower.rs's `emit` writes it with the line). Takes the body.
+    fn body_text(var self) -> String {
+        let body = take(&self.f.body);
+        if self.f.tags.len == 0 {
+            return body;
+        }
+        var out: String = [];
+        var from = 0;
+        for k in 0..self.f.tags.len {
+            var nl = self.f.tags[k].at;
+            if nl < from {
+                nl = from;
+            }
+            while body[nl] != '\n' {
+                nl += 1;
+            }
+            append(&out, body[from..nl], ", !dbg !", self.f.tags[k].loc);
+            from = nl;
+        }
+        append(&out, body[from..]);
+        out
+    }
+
+    // ---- debug info (-g) ------------------------------------------------------------
+
+    /// The current location becomes `span`'s start (with `-g`). A span in
+    /// another file than the function's (a library's) is ignored.
+    fn set_loc(var self, span: Span) {
+        if self.f.scopes.len == 0 {
+            return;
+        }
+        let scope = self.f.scopes[self.f.scopes.len - 1];
+        let fspan = self.p.funcs[self.f.fid].span;
+        if self.src.file_at(span.lo) != self.src.file_at(fspan.lo) {
+            return;
+        }
+        let l = self.src.locate(span.lo);
+        self.f.dbg = self.di.loc(l.line, l.col, scope);
+    }
+
+    /// Open a lexical block at `span` (with `-g`).
+    fn push_scope(var self, span: Span) {
+        if self.f.scopes.len == 0 {
+            return;
+        }
+        let parent = self.f.scopes[self.f.scopes.len - 1];
+        let fspan = self.p.funcs[self.f.fid].span;
+        if self.src.file_at(span.lo) != self.src.file_at(fspan.lo) {
+            return;
+        }
+        let id = self.di.lexical_block(&self.src, parent, span.lo);
+        self.f.scopes.push(id);
+    }
+
+    /// Tell the debugger where local `id` lives (with `-g`), once.
+    fn declare_var(var self, id: i64) {
+        if self.f.scopes.len == 0 || self.f.declared[id] || self.f.slots[id].len == 0 {
+            return;
+        }
+        let fid = self.f.fid;
+        let local = self.p.funcs[fid].locals[id].clone();
+        // A local klc made that the program can't name (a method call's
+        // temporary receiver, `self$`): no variable for the debugger.
+        if text.find_char(local.name[..], '$').is_some() {
+            return;
+        }
+        self.f.declared[id] = true;
+        var arg = 0;
+        for k in 0..self.p.funcs[fid].params.len {
+            if arg == 0 && self.p.funcs[fid].params[k] == id {
+                arg = k + 1;
+            }
+        }
+        let scope = if arg > 0 { self.f.scopes[0] } else { self.f.scopes[self.f.scopes.len - 1] };
+        let var_ = self.di.local_var(&self.p.tys, &self.src, scope, local.span.lo, local.name[..], local.ty, arg);
+        let l = self.src.locate(local.span.lo);
+        let loc = self.di.loc(l.line, l.col, scope);
+        var slot = self.f.slots[id].clone();
+        var expr = "!DIExpression()";
+        if arg > 0 && self.is_aggregate(local.ty) && !self.checked {
+            // The caller's copy, through the pointer argument: kept in a
+            // slot of its own (the register holding it is reused).
+            let pa = self.alloca_ll("ptr", format(local.name, ".addr")[..]);
+            self.line();
+            append(&self.f.body, "store ptr ", slot, ", ptr ", pa, "\n");
+            slot = pa;
+            expr = "!DIExpression(DW_OP_deref)";
+        }
+        let saved = self.f.dbg;
+        self.f.dbg = 0;
+        self.line();
+        append(&self.f.body, "#dbg_declare(ptr ", slot, ", !", var_, ", ", expr, ", !", loc, ")\n");
+        self.f.dbg = saved;
+        // A closure's body: each capture is a variable of the body too,
+        // found through the receiver (one more deref for a viewed one), so
+        // the debugger shows `n`, not `self.n`.
+        if arg == 1 && local.name == "self" && text.find(self.p.funcs[fid].name[..], "{closure#").is_some() {
+            self.declare_captures(id, slot[..], expr, scope, loc);
+        }
+    }
+
+    /// The captures of the closure whose body this is, as variables located
+    /// through its receiver `self` (local `id`, at `slot` with the
+    /// expression `expr`).
+    fn declare_captures(var self, id: i64, slot: str, expr: str, scope: i64, loc: i64) {
+        let rt = self.p.funcs[self.f.fid].locals[id].ty;
+        var ct = rt;
+        var by_ptr = false;
+        if let Type.Ptr(c, _) = self.p.tys.ty(rt) {
+            ct = c;
+            by_ptr = true;
+        }
+        let Type.Struct(sid) = self.p.tys.ty(ct) else { return };
+        let Some(ci) = self.p.tys.closure_of(sid) else { return };
+        let caps = self.p.tys.closures[ci.tm].captures.clone();
+        let offs = self.p.tys.field_offsets(sid);
+        // The receiver's address: `expr`'s, then through the pointer.
+        var base: String = [];
+        if expr == "!DIExpression(DW_OP_deref)" {
+            append(&base, "DW_OP_deref");
+        }
+        if by_ptr {
+            if base.len > 0 {
+                append(&base, ", ");
+            }
+            append(&base, "DW_OP_deref");
+        }
+        let fs = self.p.tys.structs[sid].fields.clone();
+        for k in 0..caps.len {
+            if k >= fs.len {
+                continue;
+            }
+            let ft = fs[k].ty;
+            var ty = ft;
+            var view = false;
+            if let CaptureMode.View(_) = caps[k].mode {
+                if let Type.Ptr(t, _) = self.p.tys.ty(ft) {
+                    ty = t;
+                    view = true;
+                }
+            }
+            var ops = base.clone();
+            if lo(offs[k]) > 0 {
+                if ops.len > 0 {
+                    append(&ops, ", ");
+                }
+                append(&ops, "DW_OP_plus_uconst, ", lo(offs[k]));
+            }
+            if view {
+                if ops.len > 0 {
+                    append(&ops, ", ");
+                }
+                append(&ops, "DW_OP_deref");
+            }
+            let var_ = self.di.local_var(&self.p.tys, &self.src, scope, caps[k].decl.lo, caps[k].name[..], ty, 0);
+            let saved = self.f.dbg;
+            self.f.dbg = 0;
+            self.line();
+            append(&self.f.body, "#dbg_declare(ptr ", slot, ", !", var_, ", !DIExpression(", ops, "), !", loc, ")\n");
+            self.f.dbg = saved;
+        }
     }
 
     /// `val`'s start: `  %tN = ` written; `%tN` returned.
@@ -2596,11 +2885,59 @@ impl Lw {
     fn function(var self, fid: i64) {
         self.f = fl_new(fid);
         let f = self.p.funcs[fid].clone();
+        for h in 0..self.p.handlers.len {
+            if self.p.handlers[h].func == fid {
+                self.f.handler = h;
+            }
+        }
+        for _ in 0..f.locals.len {
+            self.f.declared.push(false);
+        }
+        if self.debug {
+            // The subprogram; the code before the body is at the name.
+            var name: String = [];
+            var linkage: String = [];
+            var local = true;
+            if self.f.handler >= 0 {
+                name = f.name.clone();
+                linkage = machine.handler_body_name(&self.p, self.f.handler, self.baremetal);
+                local = false;
+            } else {
+                if f.sym.is_some() {
+                    // An instance: its name in the symbol form, without a
+                    // linkage name (as a module's function).
+                    if let Some(fs) = f.sym.clone() {
+                        name = fs.shown;
+                    }
+                } else {
+                    name = hir.shown(f.name[..]);
+                    linkage = format(trim_quotes(func_sym(&f)[..]));
+                }
+            }
+            var pts: [dyn]i64 = [];
+            for k in 0..f.params.len {
+                pts.push(f.locals[f.params[k]].ty);
+            }
+            let sp = self.di.subprogram(&self.p.tys, &self.src, f.span.lo, name[..], linkage[..], pts[..], f.ret, local, false);
+            self.f.scopes.push(sp);
+            self.set_loc(f.span);
+        }
         var params: String = [];
         let ret_agg = self.is_aggregate(f.ret);
         if ret_agg {
             append(&params, "ptr %ret");
             self.f.ret_ptr = Some(format("%ret"));
+        }
+        // The code storing the parameters carries no location (with `-g`;
+        // clang's way): LLVM's `prologue_end`, where a breakpoint on the
+        // function's name stops, is the first located instruction, so it
+        // lands after the parameters are stored.
+        let entry_loc = self.f.dbg;
+        self.f.dbg = 0;
+        if self.checked {
+            // The stack pointer, below every slot of this function: an
+            // address under it is in a frame that has returned.
+            self.emit("%kl.sp = call ptr @llvm.stacksave.p0()");
         }
         for i in 0..f.locals.len {
             let local = &f.locals[i];
@@ -2614,7 +2951,15 @@ impl Lw {
                 if params.len > 0 {
                     append(&params, ", ");
                 }
-                if self.is_aggregate(local.ty) {
+                if self.is_aggregate(local.ty) && self.checked {
+                    // A checked build copies it into this frame, so that a
+                    // pointer to it dies with the call.
+                    append(&params, "ptr %", local.name, ".arg");
+                    let slot = self.alloca(local.ty, local.name[..]);
+                    let an = format("%", local.name, ".arg");
+                    self.copy(local.ty, slot[..], an[..]);
+                    self.f.slots.push(slot);
+                } else if self.is_aggregate(local.ty) {
                     append(&params, "ptr %", local.name, ".arg");
                     self.f.slots.push(format("%", local.name, ".arg"));
                 } else {
@@ -2632,18 +2977,22 @@ impl Lw {
                 self.f.slots.push(slot);
             }
         }
-        let ret_ll = if ret_agg { format("void") } else { self.llty(f.ret) };
-        var header: String = [];
-        for h in 0..self.p.handlers.len {
-            if self.p.handlers[h].func == fid {
-                self.f.handler = h;
-            }
+        for k in 0..f.params.len {
+            self.declare_var(f.params[k]);
         }
+        self.f.dbg = entry_loc;
+        let ret_ll = if ret_agg { format("void") } else { self.llty(f.ret) };
+        var attrs: String = [];
+        append(&attrs, if self.checked { "#2" } else { "#0" });
+        if self.f.scopes.len > 0 {
+            append(&attrs, " !dbg !", self.f.scopes[0]);
+        }
+        var header: String = [];
         if self.f.handler >= 0 {
             // A handler's body: not internal, called from module asm or the
             // runtime.
             let name = machine.handler_body_name(&self.p, self.f.handler, self.baremetal);
-            append(&header, "define void @", name, "() #0 {\nentry:\n");
+            append(&header, "define void @", name, "() ", attrs, " {\nentry:\n");
             let h = self.p.handlers[self.f.handler].clone();
             if h.has_ack {
                 // A level-triggered source's acknowledge, before the body: an
@@ -2659,14 +3008,17 @@ impl Lw {
                 self.reg_store(acc, v, None, span);
             }
         } else {
-            append(&header, "define internal ", ret_ll, " @", func_sym(&f), "(", params, ") #0 {\nentry:\n");
+            append(&header, "define internal ", ret_ll, " @", func_sym(&f), "(", params, ") ", attrs, " {\nentry:\n");
         }
         self.f.frames.push(LFrame { items: [], temp: false });
         for i in 0..f.param_drops.len {
+            self.set_live(f.param_drops[i].local, true);
             self.scope_drop(f.param_drops[i], f.end);
         }
         let v = self.block(f.body);
         if !self.f.terminated {
+            // Falling off the end: at the closing brace.
+            self.set_loc(f.end);
             let bt = self.p.hir.blocks[f.body].ty;
             self.ret(bt, v, None);
         }
@@ -2714,6 +3066,44 @@ impl Lw {
     // ---- statements and blocks --------------------------------------------------
 
     fn block(var self, b: i64) -> Val {
+        let depth = self.f.scopes.len;
+        if depth > 0 && b != self.p.funcs[self.f.fid].body {
+            // With -g, a lexical block from its first statement.
+            let stmts = self.p.hir.items(self.p.hir.blocks[b].stmts);
+            var first: Option<Span> = None;
+            for i in 0..stmts.len {
+                if first.is_none() {
+                    first = self.stmt_span(stmts[i]);
+                }
+            }
+            if first.is_none() {
+                if let Some(t) = self.p.hir.blocks[b].tail {
+                    first = Some(self.p.hir.exprs[t].span);
+                }
+            }
+            if let Some(span) = first {
+                self.push_scope(span);
+            }
+        }
+        let v = self.block_inner(b);
+        while self.f.scopes.len > depth {
+            let _ = self.f.scopes.pop();
+        }
+        v
+    }
+
+    /// A statement's place for the debugger: a `let`'s at its name.
+    fn stmt_span(self, s: i64) -> Option<Span> {
+        match self.p.hir.stmts[s] {
+            Stmt.Let(id, _) => Some(self.p.funcs[self.f.fid].locals[id].span),
+            Stmt.Assign(pl, _, _) => Some(self.p.hir.exprs[pl].span),
+            Stmt.CompoundAssign(_, pl, _) => Some(self.p.hir.exprs[pl].span),
+            Stmt.Expr(e) => Some(self.p.hir.exprs[e].span),
+            Stmt.Defer(_) => None,
+        }
+    }
+
+    fn block_inner(var self, b: i64) -> Val {
         self.f.frames.push(LFrame { items: [], temp: false });
         let k = self.f.frames.len - 1;
         let stmts = self.p.hir.items(self.p.hir.blocks[b].stmts);
@@ -2725,8 +3115,20 @@ impl Lw {
             }
             let s = stmts[i];
             self.stmt(s);
+            // A `let` of the empty value (hoist.rs's hidden temporaries,
+            // which a branch may fill) isn't live until it gets a value.
+            var empty = false;
+            if self.checked {
+                if let Stmt.Let(_, x) = self.p.hir.stmts[s] {
+                    match self.x(self.strip(x)).kind {
+                        ExprKind.Null | ExprKind.EmptyGrowable => empty = true,
+                        _ => {}
+                    }
+                }
+            }
             for j in 0..drops.len {
                 if drops[j].at == i {
+                    self.set_live(drops[j].drop.local, !empty);
                     self.scope_drop(drops[j].drop, end0);
                 }
             }
@@ -2742,8 +3144,15 @@ impl Lw {
         if !self.f.terminated && (self.has_code(k, None) || self.has_code(k + 1, None)) {
             v = self.block_value(b, v);
         }
-        self.pop_frame();
-        self.pop_frame();
+        var end: Option<Span> = Some(end0);
+        if end0.lo == 0 && end0.hi == 0 {
+            end = match tail {
+                Some(t) => Some(self.p.hir.exprs[t].span),
+                None => None,
+            };
+        }
+        self.pop_frame(end);
+        self.pop_frame(end);
         v
     }
 
@@ -2780,7 +3189,142 @@ impl Lw {
         }
         let name = self.p.funcs[self.f.fid].locals[sd.local].name.clone();
         let what = if name == "lent$" { format("a temporary") } else if sd.temp { format("a method's temporary receiver") } else { format("`", name, "`") };
-        self.f.frames[at].items.push(LItem.Drop(LDrop { plans: sd.plans, ty: ty, addr: addr, span: span, what: what }));
+        let live = self.live_flag(sd.local);
+        self.f.frames[at].items.push(LItem.Drop(LDrop { plans: sd.plans, ty: ty, addr: addr, span: span, what: what, live: live }));
+    }
+
+    /// The live flag of local `id` (AD31), made on first use: in a checked
+    /// build, for a local of a type with a `Drop` that is dropped
+    /// automatically. Empty for none.
+    fn live_flag(var self, id: i64) -> String {
+        if !self.checked {
+            return [];
+        }
+        let t = self.lty(id);
+        if !self.p.tys.has_drop(t) {
+            return [];
+        }
+        if let Some(s) = self.f.live.get(&id) {
+            return s.clone();
+        }
+        let s = self.alloca_ll("i1", "live");
+        self.f.live.insert(id, s.clone());
+        s
+    }
+
+    /// The local `id` gets a value (`on`), or gives its up (AD31).
+    fn set_live(var self, id: i64, on: bool) {
+        if self.f.terminated || !self.checked {
+            return;
+        }
+        let s = self.live_flag(id);
+        if s.len > 0 {
+            self.line();
+            append(&self.f.body, "store i1 ", if on { "true" } else { "false" }, ", ptr ", s, "\n");
+        }
+    }
+
+    /// The live flag (AD31) of the local `p` points to (`&x`), if it has
+    /// one (empty: none).
+    fn live_of_ref(self, p: i64) -> String {
+        let ExprKind.AddrOf(x) = self.x(self.strip(p)).kind else { return [] };
+        let ExprKind.Local(id) = self.x(self.strip(x)).kind else { return [] };
+        match self.f.live.get(&id) {
+            Some(s) => s.clone(),
+            None => [],
+        }
+    }
+
+    /// The value of local `x` is moved out, taken or forgotten (AD31).
+    fn clear_live(var self, x: i64) {
+        if !self.checked {
+            return;
+        }
+        if let ExprKind.Local(id) = self.x(self.strip(x)).kind {
+            if self.f.live.contains_key(&id) {
+                self.set_live(id, false);
+            }
+        }
+    }
+
+    /// Before an automatic drop in a checked build (AD31): a live value of
+    /// a type with a `Drop` that is all zero is reported (W's rule skips
+    /// its `drop`).
+    fn zero_report(var self, live: str, ty: i64, addr: str, span: Span, what: str) {
+        // `#[allow(all_zero_drop)]`: an all-zero value is meant not live.
+        let allowed = match self.p.tys.ty(ty) {
+            Type.Struct(id) => self.p.tys.structs[id].allow_zero,
+            Type.Tagged(id) => self.p.tys.enums[id].allow_zero,
+            Type.Enum(id) => self.p.tys.enums[id].allow_zero,
+            _ => false,
+        };
+        if allowed {
+            return;
+        }
+        var g = Gen.new();
+        let z = self.gen_zero(&g, ty, addr, false);
+        // (Only a test without branches is spliced in: an array of a
+        // struct's would need a loop, and is left untested.)
+        if gen_has_label(g.body[..]) {
+            return;
+        }
+        let z2 = self.splice(g, z);
+        var l: String = [];
+        if live == "true" {
+            l = format("true");
+        } else {
+            l = self.vline();
+            append(&self.f.body, "load i1, ptr ", live, "\n");
+        }
+        let both = self.vline();
+        append(&self.f.body, "and i1 ", l, ", ", z2, "\n");
+        let yes = self.new_label("zero.live");
+        let no = self.new_label("zero.ok");
+        self.cond_br(both[..], yes[..], no[..]);
+        self.start(yes[..]);
+        let shown = self.p.tys.type_name(ty, Form.Shown);
+        let msg = self.bytes(format("a live `", shown, "` is all zero (dropping ", what, ")\0")[..]);
+        let loc = self.loc(span);
+        self.line();
+        append(&self.f.body, "call void @kl_zero_drop(ptr ", loc, ", ptr ", msg, ")\n");
+        self.need_decl("declare void @kl_zero_drop(ptr, ptr)");
+        let _ = self.br(no[..]);
+        self.start(no[..]);
+    }
+
+    /// In a checked build, an automatic drop's code (`drop_plan(plan, t,
+    /// addr, span)`) runs with the runtime's `kl_dropping` naming what it
+    /// drops, for its panics (AD38): "double free (dropping `b`)".
+    fn dropping(var self, what: str, plan: i64, t: i64, addr: str, span: Span) {
+        if !self.checked {
+            self.drop_plan(plan, t, addr, span);
+            return;
+        }
+        let start = self.f.body.len;
+        self.drop_plan(plan, t, addr, span);
+        if self.f.body.len == start {
+            return;
+        }
+        let name = self.bytes(format("dropping ", what, "\0")[..]);
+        let ins = format("  store ptr ", name, ", ptr @kl_dropping\n");
+        self.insert_body(start, ins[..]);
+        if !self.f.terminated {
+            self.emit("store ptr null, ptr @kl_dropping");
+        }
+        self.need_decl("@kl_dropping = external global ptr");
+    }
+
+    /// `text` put into the body at `at` (the located instructions after it
+    /// move with it).
+    fn insert_body(var self, at: i64, line: str) {
+        var nb: String = [];
+        append(&nb, self.f.body[..at], line, self.f.body[at..]);
+        self.f.body = nb;
+        for k in 0..self.f.tags.len {
+            if self.f.tags[k].at >= at {
+                self.f.tags[k].at += line.len;
+            }
+        }
     }
 
     fn has_code(self, k: i64, x: Option<i64>) -> bool {
@@ -2798,9 +3342,28 @@ impl Lw {
         false
     }
 
-    fn pop_frame(var self) {
+    /// The innermost frame ends where it is (its own end, at `span` for
+    /// the debugger): its items run, last first.
+    fn pop_frame(var self, span: Option<Span>) {
         let k = self.f.frames.len - 1;
-        self.run_defers_at(k, None);
+        var located = false;
+        if let Some(sp) = span {
+            for i in 0..self.f.frames[k].items.len {
+                match self.f.frames[k].items[i] {
+                    LItem.Defer(_) => {}
+                    _ => located = true,
+                }
+            }
+            if located {
+                let saved = self.f.dbg;
+                self.set_loc(sp);
+                self.run_defers_at(k, None);
+                self.f.dbg = saved;
+            }
+        }
+        if !located {
+            self.run_defers_at(k, None);
+        }
         let _ = self.f.frames.pop();
     }
 
@@ -2829,9 +3392,12 @@ impl Lw {
                 LItem.Defer(s) => self.stmt(s),
                 LItem.Drop(d) => {
                     let plan = self.p.hir.drop_plans[d.plans].at(exit);
-                    self.drop_plan(plan, d.ty, d.addr[..], d.span);
+                    if d.live.len > 0 && plan != PLAN_NONE && !self.f.terminated {
+                        self.zero_report(d.live[..], d.ty, d.addr[..], d.span, d.what[..]);
+                    }
+                    self.dropping(d.what[..], plan, d.ty, d.addr[..], d.span);
                 }
-                LItem.Rest(r) => self.drop_plan(r.plan, r.ty, r.addr[..], r.span),
+                LItem.Rest(r) => self.dropping("what a `match` arm leaves of a temporary", r.plan, r.ty, r.addr[..], r.span),
             }
         }
     }
@@ -2846,8 +3412,20 @@ impl Lw {
             return;
         }
         self.f.frames.push(LFrame { items: [], temp: true });
-        self.stmt_inner(s);
-        self.pop_frame();
+        let span = self.stmt_span(s);
+        if self.f.scopes.len == 0 {
+            self.stmt_inner(s);
+        } else {
+            // With -g: a statement's instructions are at its start (a
+            // `let`'s at its name).
+            let saved = self.f.dbg;
+            if let Some(sp) = span {
+                self.set_loc(sp);
+            }
+            self.stmt_inner(s);
+            self.f.dbg = saved;
+        }
+        self.pop_frame(span);
     }
 
     fn stmt_inner(var self, s: i64) {
@@ -2856,6 +3434,17 @@ impl Lw {
                 let v = self.expr(e);
                 if self.f.terminated {
                     return;
+                }
+                if self.f.scopes.len > 0 {
+                    // `let x = ...` again: the new `x` gets a lexical block
+                    // from here (after its value, which may use the old one).
+                    let ls = self.p.funcs[self.f.fid].locals[id].span;
+                    let ln = self.p.funcs[self.f.fid].locals[id].name.clone();
+                    if !self.f.names_seen.insert(ln[..]) {
+                        self.push_scope(ls);
+                        self.set_loc(ls);
+                    }
+                    self.declare_var(id);
                 }
                 let slot = self.f.slots[id].clone();
                 let t = self.lty(id);
@@ -2924,10 +3513,16 @@ impl Lw {
                 self.store(pt, o, old[..]);
             }
             self.store_v(pt, v, addr[..], vol);
+            if let ExprKind.Local(id) = pk {
+                self.set_live(id, true);
+            }
             self.drop_plan(plan, pt, old[..], pspan);
             return;
         }
         self.store_v(pt, v, addr[..], vol);
+        if let ExprKind.Local(id) = pk {
+            self.set_live(id, true);
+        }
     }
 
     fn st_compound(var self, op: BinOp, place: i64, e: i64) {
@@ -3106,6 +3701,13 @@ impl Lw {
         if self.f.terminated || plan == PLAN_NONE || !self.p.tys.owns(t) {
             return;
         }
+        let saved = self.f.dbg;
+        self.set_loc(span);
+        self.drop_plan_at(plan, t, addr, span);
+        self.f.dbg = saved;
+    }
+
+    fn drop_plan_at(var self, plan: i64, t: i64, addr: str, span: Span) {
         let node = self.p.hir.plans[plan];
         match node.tag {
             PlanTag.Whole => {
@@ -3138,8 +3740,14 @@ impl Lw {
                 self.cond_br(isnul[..], done[..], some[..]);
                 self.start(some[..]);
                 self.drop_plan(node.a, target, q[..], span);
-                self.line();
-                append(&self.f.body, "call void @kl_free(ptr ", q, ")\n");
+                if self.checked {
+                    let loc = self.loc(span);
+                    self.line();
+                    append(&self.f.body, "call void @kl_free_at(ptr ", q, ", ptr ", loc, ")\n");
+                } else {
+                    self.line();
+                    append(&self.f.body, "call void @kl_free(ptr ", q, ")\n");
+                }
                 let _ = self.br(done[..]);
                 self.start(done[..]);
             }
@@ -3228,7 +3836,9 @@ impl Lw {
             }
             j -= 1;
         }
-        self.f.frames[k].items.push(LItem.Drop(LDrop { plans: plans, ty: xt, addr: addr, span: span, what: format("a temporary") }));
+        // A temporary is live where it is dropped (AD31).
+        let live = if self.checked && self.p.tys.has_drop(xt) { format("true") } else { [] };
+        self.f.frames[k].items.push(LItem.Drop(LDrop { plans: plans, ty: xt, addr: addr, span: span, what: format("a temporary"), live: live }));
         v
     }
 
@@ -4001,7 +4611,7 @@ impl Lw {
         self.f.c_volatile = true;
         self.f.frames.push(LFrame { items: [], temp: true });
         let cv = self.expr(c).s();
-        self.pop_frame();
+        self.pop_frame(Some(self.p.hir.exprs[c].span));
         self.f.c_volatile = false;
         self.cond_br(cv[..], done[..], sleep[..]);
         self.start(sleep[..]);
@@ -4025,7 +4635,7 @@ impl Lw {
         self.f.c_volatile = true;
         self.f.frames.push(LFrame { items: [], temp: true });
         let cv = self.expr(c).s();
-        self.pop_frame();
+        self.pop_frame(Some(self.p.hir.exprs[c].span));
         self.f.c_volatile = false;
         self.cond_br(cv[..], end[..], head[..]);
         self.start(end[..]);
@@ -4828,7 +5438,7 @@ impl Lw {
         self.start(head[..]);
         self.f.frames.push(LFrame { items: [], temp: true });
         let cv = self.expr(c).s();
-        self.pop_frame();
+        self.pop_frame(Some(self.p.hir.exprs[c].span));
         self.cond_br(cv[..], bodyl[..], end[..]);
         self.start(bodyl[..]);
         let depth = self.f.frames.len;
@@ -5426,7 +6036,7 @@ impl Lw {
         let slot = if has_value { self.alloca(ty, "ifv") } else { [] };
         self.f.frames.push(LFrame { items: [], temp: true });
         let cv = self.expr(c).s();
-        self.pop_frame();
+        self.pop_frame(Some(self.p.hir.exprs[c].span));
         let tl = self.new_label("if.then");
         let el = self.new_label("if.else");
         let end = self.new_label("if.end");
@@ -5447,7 +6057,7 @@ impl Lw {
             if has_value && !self.f.terminated {
                 self.store(ty, v2, slot[..]);
             }
-            self.pop_frame();
+            self.pop_frame(Some(self.p.hir.exprs[x].span));
             if self.br(end[..]) {
                 reach_end = true;
             }
@@ -5489,7 +6099,7 @@ impl Lw {
             let b = self.expr(r).s();
             self.line();
             append(&self.f.body, "store i1 ", b, ", ptr ", slot, "\n");
-            self.pop_frame();
+            self.pop_frame(Some(self.p.hir.exprs[r].span));
             self.start(end[..]);
             let res = self.vline();
             append(&self.f.body, "load i1, ptr ", slot, "\n");
@@ -5559,6 +6169,41 @@ let SINK_TY: str = "{ i64, ptr, ptr }";
 struct Gen {
     body: String,
     tmp: i64,
+}
+
+/// `text`'s lines to `out`, each with `, !dbg !LOC` (with `labels`, a
+/// label's line, ending in `:`, as it is).
+fn each_line_dbg(out: *String, lines: str, loc: i64, labels: bool) {
+    var start = 0;
+    for i in 0..lines.len {
+        if lines[i] == '\n' {
+            let l = lines[start..i];
+            if labels && l.len > 0 && l[l.len - 1] == ':' {
+                append(out, l, "\n");
+            } else {
+                append(out, l, ", !dbg !", loc, "\n");
+            }
+            start = i + 1;
+        }
+    }
+}
+
+/// Has a helper's code a label (a line ending in `:`)?
+fn gen_has_label(b: str) -> bool {
+    var start = 0;
+    for i in 0..b.len + 1 {
+        if i == b.len || b[i] == '\n' {
+            var e = i;
+            while e > start && (b[e - 1] == ' ' || b[e - 1] == '\t' || b[e - 1] == '\r') {
+                e -= 1;
+            }
+            if e > start && b[e - 1] == ':' {
+                return true;
+            }
+            start = i + 1;
+        }
+    }
+    false
 }
 
 impl Gen {
@@ -7291,18 +7936,20 @@ impl Lw {
         let next = self.f.ms[k].next.clone();
         self.f.taken = [];
         self.f.taken_whole = false;
+        let scrut_local = self.f.scrut_local;
         let ps = self.p.hir.items(self.p.hir.arms[arm].pats);
         for k in 0..ps.len {
             self.bind(ps[k], v.clone(), sty);
         }
         let taken = take(&self.f.taken);
+        let taken_whole = self.f.taken_whole;
         self.f.taken_whole = false;
         if let Some(g) = self.p.hir.arms[arm].guard {
             self.f.frames.push(LFrame { items: [], temp: true });
             let c = self.expr(g);
             if !self.f.terminated {
                 let cs = c.s();
-                self.pop_frame();
+                self.pop_frame(Some(self.p.hir.exprs[g].span));
                 let pass = self.new_label("arm.guard");
                 self.cond_br(cs[..], pass[..], next[..]);
                 self.start(pass[..]);
@@ -7315,6 +7962,14 @@ impl Lw {
         if !self.f.terminated {
             for i in 0..taken.len {
                 self.store_zero(taken[i].ty, taken[i].addr[..]);
+            }
+            // The matched local gave its whole value up (AD31).
+            if taken_whole {
+                if let Some(id) = scrut_local {
+                    if self.f.live.contains_key(&id) {
+                        self.set_live(id, false);
+                    }
+                }
             }
         }
         self.f.frames.push(LFrame { items: [], temp: false });
@@ -7339,23 +7994,32 @@ impl Lw {
         }
         let drops = self.p.hir.arms[arm].drops.clone();
         for i in 0..drops.len {
+            self.set_live(drops[i].local, true);
             self.scope_drop(drops[i], end);
         }
     }
 
     /// An arm: arm_enter, its body, the value stored in the match's slot.
     fn arm(var self, arm: i64, k: i64) {
+        // With -g, the arm's bindings live in a lexical block of its own.
+        let depth = self.f.scopes.len;
+        let body = self.p.hir.arms[arm].body;
+        let bspan = self.x(body).span;
+        self.push_scope(bspan);
         let f = self.o.arm_enter;
         f(self, k, arm);
-        let body = self.p.hir.arms[arm].body;
         self.f.frames.push(LFrame { items: [], temp: true });
         let bv = self.expr(body);
+        while self.f.scopes.len > depth {
+            let _ = self.f.scopes.pop();
+        }
         if self.f.ms[k].has_slot && !self.f.terminated {
             let s = self.o.arm_store;
             s(self, k, bv);
         }
-        self.pop_frame();
-        self.pop_frame();
+        let end = Span { lo: if bspan.hi > 0 { bspan.hi - 1 } else { 0 }, hi: bspan.hi };
+        self.pop_frame(Some(end));
+        self.pop_frame(Some(end));
     }
 
     fn arm_store(var self, k: i64, bv: Val) {
@@ -10703,7 +11367,23 @@ impl Lw {
             g.emit("ret void");
         }
         var out: String = [];
-        append(&out, "define ", dp.ret, " @", sym, "(", comma_join(header[..]), ") #0 {\nentry:\n", g.body, "}\n\n");
+        if !self.debug {
+            append(&out, "define ", dp.ret, " @", sym, "(", comma_join(header[..]), ") #0 {\nentry:\n", g.body, "}\n\n");
+            return out;
+        }
+        // An artificial subprogram, so that the Kl function keeps its lines
+        // when it is inlined here (as `main`).
+        let f = self.p.funcs[fid].clone();
+        var pts: [dyn]i64 = [];
+        for k in 0..f.params.len {
+            pts.push(f.locals[f.params[k]].ty);
+        }
+        let sp = self.di.subprogram(&self.p.tys, &self.src, f.span.lo, sym[..], sym[..], pts[..], f.ret, false, true);
+        let l = self.src.locate(f.span.lo);
+        let loc = self.di.loc(l.line, l.col, sp);
+        append(&out, "define ", dp.ret, " @", sym, "(", comma_join(header[..]), ") #0 !dbg !", sp, " {\nentry:\n");
+        each_line_dbg(&out, g.body[..], loc, false);
+        append(&out, "}\n\n");
         out
     }
 

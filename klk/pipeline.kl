@@ -1669,6 +1669,8 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var lib: Option<str> = os.getenv("KLK_LIB");
     var opt = -1;
     var leak_check = false;
+    var checked_build = false;
+    var debug = false;
     var c_lib = false;
     var pinned = os.getenv("KLK_PINNED").is_some();
     var c_files: [dyn]String = [];
@@ -1718,10 +1720,10 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             os.exit(2);
         } else if a == "--lib" {
             c_lib = true;
-        } else if a == "--checked" || a == "-g" {
-            // (Debug information and the checked lowering: SH3f, after SH4.)
-            os.eprint(format("klk build: ", a, " isn't built yet (SH3f, after SH4)\n"));
-            os.exit(2);
+        } else if a == "--checked" {
+            checked_build = true;
+        } else if a == "-g" {
+            debug = true;
         } else if a == "-l" {
             i += 1;
             if i >= args.len || args[i].len == 0 || args[i][0] == '-' {
@@ -1774,7 +1776,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         i += 1;
     }
     if opt < 0 {
-        opt = 2;
+        opt = if debug { 0 } else { 2 };
     }
     if test {
         if target_given && target != host && target != "klausscpu-none" {
@@ -2132,7 +2134,18 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             os.exit(1);
         }
     };
-    var ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, sf);
+    // (`-g`: the debugger finds the source as this directory and the path
+    // given.)
+    var cg = lower.plain();
+    cg.checked = checked_build;
+    if debug {
+        cg.debug = true;
+        cg.dir = match process.canonicalize(".") {
+            Ok(d) => d,
+            Err(_) => format("."),
+        };
+    }
+    var ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, sf, cg);
     phase("lower");
     if lower.PENDED > before {
         // (Only the stand-ins pend in the lowering since SH4b2: SH4b6.)
@@ -2170,7 +2183,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             }
         };
         let exe = format(dir, if topts.bare { "/tests.elf" } else { "/tests" });
-        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
+        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
         let lr = build.link(&bo, &ir, klrt[..], process_, "");
         ir.remove();
         if let Err(e) = lr {
@@ -2184,7 +2197,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         os.exit(code);
     }
     // driver.rs's build steps (build.kl).
-    let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
+    let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
     let lr = build.link(&bo, &ir, klrt[..], process_, header[..]);
     ir.remove();
     if let Err(e) = lr {

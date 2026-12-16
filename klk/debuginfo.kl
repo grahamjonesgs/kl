@@ -1,0 +1,681 @@
+//! Debug information (`klc build -g`, SH6c): the DWARF metadata of the
+//! IR, klc's src/debuginfo.rs. lower.kl asks for the nodes it needs (a
+//! subprogram per function, a location per statement and expression, a
+//! variable per local) and this module numbers them and writes them out at
+//! the end of the module, node for node as klc does.
+//!
+//! How Kl's types appear to a debugger (DWARF, so lldb and gdb read them
+//! as C types):
+//! - integers and bool are base types named as in Kl (`i32`, `u8`, `bool`);
+//! - pointers (`*T`, `*const T`, `box T`, `*raw T`) and function values are
+//!   typedefs, named as in Kl, of a plain pointer;
+//! - `str`, `[]T` and `box []T` are structs `{ ptr, len }`, and `[dyn]T`
+//!   and String structs `{ ptr, len, cap }`, named as in Kl;
+//! - structs and fixed arrays are what they are;
+//! - a C-like enum is an enumeration type;
+//! - a tagged union is a struct `{ tag, payload }`: the tag an enumeration
+//!   of the variants' names, the payload a union with one struct per
+//!   variant that carries values, its members `_0`, `_1`, ...
+use collections;
+use os;
+use diag.{Source};
+use diag;
+use types.{Tys, Type, View};
+use types;
+use wide.{Wide};
+use wide;
+
+/// A struct member for `record`: its name, type node, size and alignment.
+struct Member {
+    name: String,
+    ty: String,
+    size: Wide,
+    align: i64,
+}
+
+pub struct Di {
+    /// The metadata nodes, `!N = ...` lines.
+    nodes: String,
+    next: i64,
+    cu: i64,
+    /// The directory the compilation ran in (DIFile's directory).
+    dir: String,
+    /// DIFile of each source file, by its index in the Source.
+    files: collections.HashMap<i64, i64>,
+    /// The type nodes made so far, by type id (types are interned: one id
+    /// per type, as klc keys them by `{t:?}`).
+    types: collections.HashMap<i64, i64>,
+    /// DILocations made so far, by line, column and scope.
+    locs: collections.StrMap<i64>,
+    /// The global variables' DIGlobalVariableExpressions.
+    globals: [dyn]i64,
+}
+
+/// A metadata string: printable ASCII as is, the rest escaped.
+fn mstr_to(o: *String, s: str) {
+    let ds = "0123456789ABCDEF";
+    diag.push_byte(o, '"');
+    for i in 0..s.len {
+        let b = s[i];
+        if b >= 0x20 && b < 0x7f && b != '"' && b != '\\' {
+            diag.push_byte(o, b);
+        } else {
+            diag.push_byte(o, '\\');
+            diag.push_byte(o, ds[(b >> 4) as i64]);
+            diag.push_byte(o, ds[(b & 15) as i64]);
+        }
+    }
+    diag.push_byte(o, '"');
+}
+
+pub fn mstr(s: str) -> String {
+    var o: String = [];
+    mstr_to(&o, s);
+    o
+}
+
+fn bits(w: Wide) -> String {
+    var o: String = [];
+    wide.times8(w).udec(&o);
+    o
+}
+
+fn dec(w: Wide) -> String {
+    var o: String = [];
+    w.udec(&o);
+    o
+}
+
+/// `ids` as `!{!a, !b}`'s inside: `!a, !b`.
+fn join_ids(ids: []const i64) -> String {
+    var o: String = [];
+    for i in 0..ids.len {
+        if i > 0 {
+            append(&o, ", ");
+        }
+        append(&o, "!", ids[i]);
+    }
+    o
+}
+
+fn join(xs: []const String) -> String {
+    var o: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&o, ", ");
+        }
+        append(&o, xs[i]);
+    }
+    o
+}
+
+impl Di {
+    pub fn new(dir: str) -> Di {
+        // !0 is the compile unit, written by `finish`.
+        Di { nodes: [], next: 1, cu: 0, dir: format(dir), files: collections.HashMap.new(), types: collections.HashMap.new(), locs: collections.StrMap.new(), globals: [] }
+    }
+
+    fn reserve(var self) -> i64 {
+        self.next += 1;
+        self.next - 1
+    }
+
+    fn define(var self, id: i64, text: str) {
+        append(&self.nodes, "!", id, " = ", text, "\n");
+    }
+
+    fn node(var self, text: str) -> i64 {
+        let id = self.reserve();
+        self.define(id, text);
+        id
+    }
+
+    /// The DIFile of the file holding position `pos`.
+    pub fn file(var self, src: *const Source, pos: u32) -> i64 {
+        let k = src.file_at(pos);
+        if let Some(id) = self.files.get(&k) {
+            return *id;
+        }
+        var t: String = [];
+        append(&t, "!DIFile(filename: ");
+        mstr_to(&t, src.files[k].path[..]);
+        append(&t, ", directory: ");
+        mstr_to(&t, self.dir[..]);
+        append(&t, ")");
+        let id = self.node(t[..]);
+        self.files.insert(k, id);
+        id
+    }
+
+    /// A DILocation.
+    pub fn loc(var self, line: i64, col: i64, scope: i64) -> i64 {
+        var key: String = [];
+        append(&key, line, ":", col, ":", scope);
+        if let Some(id) = self.locs.get(key[..]) {
+            return *id;
+        }
+        var t: String = [];
+        append(&t, "!DILocation(line: ", line, ", column: ", col, ", scope: !", scope, ")");
+        let id = self.node(t[..]);
+        self.locs.insert(key[..], id);
+        id
+    }
+
+    /// A function's DISubprogram: `name` as written, `linkage` its symbol,
+    /// `local` for an internal one, `artificial` for code klc made (C's
+    /// `main`, which calls Kl's).
+    pub fn subprogram(var self, tys: *Tys, src: *const Source, pos: u32, name: str, linkage: str, params: []const i64, ret: i64, local: bool, artificial: bool) -> i64 {
+        let file = self.file(src, pos);
+        let line = src.locate(pos).line;
+        var tl: [dyn]String = [];
+        if ret == types.UNIT || ret == types.NEVER {
+            tl.push(format("null"));
+        } else {
+            tl.push(self.ty(tys, ret));
+        }
+        for p in params {
+            tl.push(self.ty(tys, p));
+        }
+        var stt: String = [];
+        append(&stt, "!DISubroutineType(types: !{", join(tl[..]), "})");
+        let st = self.node(stt[..]);
+        let sp_flags = if local { "DISPFlagLocalToUnit | DISPFlagDefinition" } else { "DISPFlagDefinition" };
+        let flags = if artificial { "DIFlagPrototyped | DIFlagArtificial" } else { "DIFlagPrototyped" };
+        // A module's function (`display.text`) has no linkage name, so that
+        // debuggers show it by its name rather than by its symbol.
+        var t: String = [];
+        append(&t, "distinct !DISubprogram(name: ");
+        mstr_to(&t, name);
+        append(&t, ", ");
+        if !has_dot(name) && linkage.len > 0 {
+            append(&t, "linkageName: ");
+            mstr_to(&t, linkage);
+            append(&t, ", ");
+        }
+        append(&t, "scope: !", file, ", file: !", file, ", line: ", line, ", type: !", st, ", scopeLine: ", line, ", flags: ", flags, ", spFlags: ", sp_flags, ", unit: !", self.cu, ")");
+        self.node(t[..])
+    }
+
+    /// The DISubprogram of a function klc makes for a type, named `name`:
+    /// internal, artificial, at line 0 of the program's file.
+    pub fn helper(var self, src: *const Source, name: str) -> i64 {
+        let file = self.file(src, 0);
+        let st = self.node("!DISubroutineType(types: !{null})");
+        var t: String = [];
+        append(&t, "distinct !DISubprogram(name: ");
+        mstr_to(&t, name);
+        append(&t, ", scope: !", file, ", file: !", file, ", line: 0, type: !", st, ", scopeLine: 0, flags: DIFlagPrototyped | DIFlagArtificial, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !", self.cu, ")");
+        self.node(t[..])
+    }
+
+    /// A lexical block inside `scope`, starting at `pos`.
+    pub fn lexical_block(var self, src: *const Source, scope: i64, pos: u32) -> i64 {
+        let file = self.file(src, pos);
+        let l = src.locate(pos);
+        var t: String = [];
+        append(&t, "distinct !DILexicalBlock(scope: !", scope, ", file: !", file, ", line: ", l.line, ", column: ", l.col, ")");
+        self.node(t[..])
+    }
+
+    /// A local variable (`arg`: the parameter's 1-based position, 0 for
+    /// none).
+    pub fn local_var(var self, tys: *Tys, src: *const Source, scope: i64, pos: u32, name: str, ty: i64, arg: i64) -> i64 {
+        let file = self.file(src, pos);
+        let line = src.locate(pos).line;
+        let tn = self.ty(tys, ty);
+        var t: String = [];
+        append(&t, "!DILocalVariable(name: ");
+        mstr_to(&t, name);
+        append(&t, ", ");
+        if arg > 0 {
+            append(&t, "arg: ", arg, ", ");
+        }
+        append(&t, "scope: !", scope, ", file: !", file, ", line: ", line, ", type: ", tn, ")");
+        self.node(t[..])
+    }
+
+    /// A top-level variable, `@linkage`; returns the node to attach.
+    pub fn global_var(var self, tys: *Tys, src: *const Source, pos: u32, name: str, linkage: str, ty: i64) -> i64 {
+        let file = self.file(src, pos);
+        let line = src.locate(pos).line;
+        let tn = self.ty(tys, ty);
+        var t: String = [];
+        append(&t, "distinct !DIGlobalVariable(name: ");
+        mstr_to(&t, name);
+        append(&t, ", linkageName: ");
+        mstr_to(&t, linkage);
+        append(&t, ", scope: !", self.cu, ", file: !", file, ", line: ", line, ", type: ", tn, ", isLocal: true, isDefinition: true)");
+        let var_ = self.node(t[..]);
+        var g: String = [];
+        append(&g, "!DIGlobalVariableExpression(var: !", var_, ", expr: !DIExpression())");
+        let gve = self.node(g[..]);
+        self.globals.push(gve);
+        gve
+    }
+
+    /// A vtable's variable: named by its symbol, its type a structure
+    /// `vtable dyn Shape for Sq` with `drop`, `size`, `align`, a function
+    /// pointer per slot (`names`), and last `concrete`, a zero-length array
+    /// of the concrete type.
+    pub fn vtable_var(var self, tys: *Tys, sym: str, shown: str, names: []const String, concrete: i64) -> i64 {
+        let u8t = self.ty(tys, types.U8);
+        let i64t = self.ty(tys, types.I64);
+        var fpt: String = [];
+        append(&fpt, "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: ", u8t, ", size: 64)");
+        let fp = self.node(fpt[..]);
+        let ct = self.ty(tys, concrete);
+        let sub = self.node("!{!DISubrange(count: 0)}");
+        var at: String = [];
+        append(&at, "!DICompositeType(tag: DW_TAG_array_type, baseType: ", ct, ", size: 0, elements: !", sub, ")");
+        let arr = self.node(at[..]);
+        let id = self.reserve();
+        let fps = format("!", fp);
+        var members: [dyn]Member = [];
+        members.push(Member { name: format("drop"), ty: fps.clone(), size: Wide.of(8), align: 8 });
+        members.push(Member { name: format("size"), ty: i64t.clone(), size: Wide.of(8), align: 8 });
+        members.push(Member { name: format("align"), ty: i64t, size: Wide.of(8), align: 8 });
+        for k in 0..names.len {
+            members.push(Member { name: names[k].clone(), ty: fps.clone(), size: Wide.of(8), align: 8 });
+        }
+        members.push(Member { name: format("concrete"), ty: format("!", arr), size: Wide.of(0), align: 1 });
+        let size = Wide.of((8 * (3 + names.len)) as u64);
+        self.record(id, "DW_TAG_structure_type", shown, members[..], size, 8);
+        var vt: String = [];
+        append(&vt, "distinct !DIGlobalVariable(name: ");
+        mstr_to(&vt, sym);
+        append(&vt, ", linkageName: ");
+        mstr_to(&vt, sym);
+        append(&vt, ", scope: !", self.cu, ", type: !", id, ", isLocal: true, isDefinition: true)");
+        let var_ = self.node(vt[..]);
+        var g: String = [];
+        append(&g, "!DIGlobalVariableExpression(var: !", var_, ", expr: !DIExpression())");
+        let gve = self.node(g[..]);
+        self.globals.push(gve);
+        gve
+    }
+
+    /// A member (`size` and `offset` in bits).
+    fn member(var self, scope: i64, name: str, ty: str, size_bits: str, offset_bits: str) -> i64 {
+        var t: String = [];
+        append(&t, "!DIDerivedType(tag: DW_TAG_member, name: ");
+        mstr_to(&t, name);
+        append(&t, ", scope: !", scope, ", baseType: ", ty, ", size: ", size_bits, ", offset: ", offset_bits, ")");
+        self.node(t[..])
+    }
+
+    /// A struct type `name` with the members laid out in order as LLVM
+    /// lays out a struct type; `id` reserved.
+    fn record(var self, id: i64, tag: str, name: str, members: []const Member, size: Wide, align: i64) {
+        var ids: [dyn]i64 = [];
+        var off = Wide.zero();
+        for k in 0..members.len {
+            let a = if members[k].align < 1 { 1 } else { members[k].align };
+            off = wide.round_up(off, a);
+            let sb = bits(members[k].size);
+            let ob = bits(off);
+            ids.push(self.member(id, members[k].name[..], members[k].ty[..], sb[..], ob[..]));
+            off = wide.add(off, members[k].size);
+        }
+        var et: String = [];
+        append(&et, "!{", join_ids(ids[..]), "}");
+        let elements = self.node(et[..]);
+        var t: String = [];
+        append(&t, "!DICompositeType(tag: ", tag, ", name: ");
+        mstr_to(&t, name);
+        append(&t, ", size: ", bits(size), ", align: ", align * 8, ", elements: !", elements, ")");
+        self.define(id, t[..]);
+    }
+
+    /// The type node of a Kl type, as `!N` (or `null` for `()`).
+    pub fn ty(var self, tys: *Tys, t: i64) -> String {
+        if t == types.UNIT || t == types.NEVER || t == types.ERROR {
+            return format("null");
+        }
+        if let Some(id) = self.types.get(&t) {
+            return format("!", *id);
+        }
+        let name = di_name(tys, t);
+        let lay = tys.size_align(t);
+        let size = lay.size;
+        let align = lay.align;
+        // Reserve the node first: a type may refer to itself (a struct
+        // holding a `box` of itself).
+        let id = self.reserve();
+        self.types.insert(t, id);
+        match tys.ty(t) {
+            Type.Param(_) | Type.Erased(_) | Type.Unit | Type.Never | Type.Error => {
+                os_fail("a type parameter or an erased type in debug information");
+            }
+            Type.Formatter => self.define(id, "!DICompositeType(tag: DW_TAG_structure_type, name: \"Formatter\", size: 0, flags: DIFlagFwdDecl)"),
+            Type.Int(i) => {
+                // A typedef, named as in Kl: debuggers show a base type by
+                // its C name (`long`).
+                let enc = if i.signed() { "DW_ATE_signed" } else { "DW_ATE_unsigned" };
+                var bt: String = [];
+                append(&bt, "!DIBasicType(name: ");
+                mstr_to(&bt, i.name());
+                append(&bt, ", size: ", i.bits(), ", encoding: ", enc, ")");
+                let base = self.node(bt[..]);
+                var d: String = [];
+                append(&d, "!DIDerivedType(tag: DW_TAG_typedef, name: ");
+                mstr_to(&d, i.name());
+                append(&d, ", baseType: !", base, ")");
+                self.define(id, d[..]);
+            }
+            Type.Bool => self.define(id, "!DIBasicType(name: \"bool\", size: 8, encoding: DW_ATE_boolean)"),
+            Type.F64 => {
+                let base = self.node("!DIBasicType(name: \"double\", size: 64, encoding: DW_ATE_float)");
+                var d: String = [];
+                append(&d, "!DIDerivedType(tag: DW_TAG_typedef, name: \"f64\", baseType: !", base, ")");
+                self.define(id, d[..]);
+            }
+            Type.Ptr(inner, _) => {
+                let b = self.ty(tys, inner);
+                var pt: String = [];
+                append(&pt, "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: ", b, ", size: 64)");
+                let p = self.node(pt[..]);
+                self.typedef(id, name[..], p);
+            }
+            Type.Fn(ps, r) => {
+                var tl: [dyn]String = [];
+                if r == types.UNIT || r == types.NEVER {
+                    tl.push(format("null"));
+                } else {
+                    tl.push(self.ty(tys, r));
+                }
+                for p in tys.elems(ps) {
+                    tl.push(self.ty(tys, p));
+                }
+                var stt: String = [];
+                append(&stt, "!DISubroutineType(types: !{", join(tl[..]), "})");
+                let st = self.node(stt[..]);
+                var pt: String = [];
+                append(&pt, "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: !", st, ", size: 64)");
+                let p = self.node(pt[..]);
+                self.typedef(id, name[..], p);
+            }
+            Type.Str | Type.Slice(_, _) | Type.Dyn(_) | Type.String => {
+                let elem = tys.elem(t).unwrap();
+                let e = self.ty(tys, elem);
+                var pt: String = [];
+                append(&pt, "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: ", e, ", size: 64)");
+                let p = self.node(pt[..]);
+                let i64t = self.ty(tys, types.I64);
+                var members: [dyn]Member = [];
+                members.push(Member { name: format("ptr"), ty: format("!", p), size: Wide.of(8), align: 8 });
+                members.push(Member { name: format("len"), ty: i64t.clone(), size: Wide.of(8), align: 8 });
+                if tys.is_growable(t) {
+                    members.push(Member { name: format("cap"), ty: i64t, size: Wide.of(8), align: 8 });
+                }
+                self.record(id, "DW_TAG_structure_type", name[..], members[..], size, align);
+            }
+            // A trait object: a structure of the data pointer (to `u8`) and
+            // the vtable's.
+            Type.DynPtr(_, _) => {
+                let u8t = self.ty(tys, types.U8);
+                var pt: String = [];
+                append(&pt, "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: ", u8t, ", size: 64)");
+                let p = self.node(pt[..]);
+                var members: [dyn]Member = [];
+                members.push(Member { name: format("pointer"), ty: format("!", p), size: Wide.of(8), align: 8 });
+                members.push(Member { name: format("vtable"), ty: format("!", p), size: Wide.of(8), align: 8 });
+                self.record(id, "DW_TAG_structure_type", name[..], members[..], size, align);
+            }
+            Type.Array(e, n) => {
+                let et = self.ty(tys, e);
+                var sbt: String = [];
+                append(&sbt, "!{!DISubrange(count: ", n, ")}");
+                let sub = self.node(sbt[..]);
+                var d: String = [];
+                append(&d, "!DICompositeType(tag: DW_TAG_array_type, baseType: ", et, ", size: ", bits(size), ", align: ", align * 8, ", elements: !", sub, ")");
+                self.define(id, d[..]);
+            }
+            Type.Struct(sid) => {
+                if tys.structs[sid].c_laid() {
+                    self.c_struct(tys, id, sid, name[..], size, align);
+                } else {
+                    let fs = tys.structs[sid].fields.clone();
+                    // A tuple's elements are `_0`, `_1`, ..., as a variant's
+                    // values: names lldb can write (`t._0`).
+                    let tuple = tys.structs[sid].tuple;
+                    // A packed struct's fields follow each other, a
+                    // `packed(N)` one's are at most N-aligned.
+                    let packed = tys.structs[sid].packed;
+                    var members: [dyn]Member = [];
+                    for f in fs.iter() {
+                        let l = tys.size_align(f.ty);
+                        var a = l.align;
+                        if let Some(pn) = packed {
+                            if pn < a {
+                                a = pn;
+                            }
+                        }
+                        let n = if tuple { format("_", f.name) } else { f.name.clone() };
+                        let ft = self.ty(tys, f.ty);
+                        members.push(Member { name: n, ty: ft, size: l.size, align: a });
+                    }
+                    self.record(id, "DW_TAG_structure_type", name[..], members[..], size, align);
+                }
+            }
+            Type.Enum(eid) => {
+                let tags = self.enumeration(tys, eid);
+                self.typedef(id, name[..], tags);
+            }
+            Type.Tagged(eid) => self.tagged(tys, id, eid, name[..], size, align),
+        }
+        format("!", id)
+    }
+
+    fn typedef(var self, id: i64, name: str, base: i64) {
+        var d: String = [];
+        append(&d, "!DIDerivedType(tag: DW_TAG_typedef, name: ");
+        mstr_to(&d, name);
+        append(&d, ", baseType: !", base, ")");
+        self.define(id, d[..]);
+    }
+
+    /// A union or a struct with bitfields: every member at its own offset
+    /// (0 in a union), a bitfield's in bits with its width, as clang writes
+    /// them.
+    fn c_struct(var self, tys: *Tys, id: i64, sid: i64, name: str, size: Wide, align: i64) {
+        let def = tys.structs[sid].clone();
+        let cl = tys.c_layout(sid);
+        var ids: [dyn]i64 = [];
+        for i in 0..def.fields.len {
+            let ft = def.fields[i].ty;
+            let ty = self.ty(tys, ft);
+            let fsize = tys.size_align(ft).size;
+            let off = dec(cl.offs[i]);
+            let m = match def.bit_width(i) {
+                Some(w) => {
+                    // (A bitfield's unit is an integer's: its storage, the
+                    // offset rounded down to it, is below 2^64 bits.)
+                    let unit = wide.times8(fsize).lo;
+                    let storage = cl.offs[i].lo / unit * unit;
+                    var t: String = [];
+                    append(&t, "!DIDerivedType(tag: DW_TAG_member, name: ");
+                    mstr_to(&t, def.fields[i].name[..]);
+                    append(&t, ", scope: !", id, ", baseType: ", ty, ", size: ", w, ", offset: ", off, ", flags: DIFlagBitField, extraData: i64 ", storage, ")");
+                    self.node(t[..])
+                }
+                None => {
+                    let sb = bits(fsize);
+                    self.member(id, def.fields[i].name[..], ty[..], sb[..], off[..])
+                }
+            };
+            ids.push(m);
+        }
+        var et: String = [];
+        append(&et, "!{", join_ids(ids[..]), "}");
+        let elements = self.node(et[..]);
+        let tag = if def.union { "DW_TAG_union_type" } else { "DW_TAG_structure_type" };
+        var t: String = [];
+        append(&t, "!DICompositeType(tag: ", tag, ", name: ");
+        mstr_to(&t, name);
+        append(&t, ", size: ", bits(size), ", align: ", align * 8, ", elements: !", elements, ")");
+        self.define(id, t[..]);
+    }
+
+    /// A tagged union: `{ tag, payload }`, one struct per variant with
+    /// values in the payload's union.
+    fn tagged(var self, tys: *Tys, id: i64, eid: i64, name: str, size: Wide, align: i64) {
+        let en = tys.enums[eid].clone();
+        let tags = self.enumeration(tys, eid);
+        let tag_bytes = en.tag.bits() / 8;
+        let pl = tys.payload_layout(eid);
+        let union = self.reserve();
+        var variants: [dyn]i64 = [];
+        for v in 0..en.variants.len {
+            let fs = tys.vfields(eid, v);
+            if fs.len == 0 {
+                continue;
+            }
+            let vs = self.reserve();
+            var members: [dyn]Member = [];
+            for k in 0..fs.len {
+                let ft = fs[k];
+                let l = tys.size_align(ft);
+                // `Ok(())`: a type named `()`, of no size, so the debugger
+                // shows the value.
+                var fty: String = [];
+                if ft == types.UNIT {
+                    let none = self.node("!{}");
+                    var ut: String = [];
+                    append(&ut, "!DICompositeType(tag: DW_TAG_structure_type, name: \"()\", size: 0, align: 8, elements: !", none, ")");
+                    fty = format("!", self.node(ut[..]));
+                } else {
+                    fty = self.ty(tys, ft);
+                }
+                members.push(Member { name: format("_", k), ty: fty, size: l.size, align: l.align });
+            }
+            let rl = tys.record_layout(fs[..]);
+            let vn = format(en.name, ".", en.variants[v].name);
+            self.record(vs, "DW_TAG_structure_type", vn[..], members[..], rl.size, rl.align);
+            let sb = bits(rl.size);
+            variants.push(self.member(union, en.variants[v].name[..], format("!", vs)[..], sb[..], "0"));
+        }
+        var et: String = [];
+        append(&et, "!{", join_ids(variants[..]), "}");
+        let elements = self.node(et[..]);
+        var ut: String = [];
+        append(&ut, "!DICompositeType(tag: DW_TAG_union_type, name: ");
+        mstr_to(&ut, format(en.name, ".payload")[..]);
+        append(&ut, ", size: ", bits(pl.size), ", align: ", pl.align * 8, ", elements: !", elements, ")");
+        self.define(union, ut[..]);
+        var members: [dyn]Member = [];
+        members.push(Member { name: format("tag"), ty: format("!", tags), size: Wide.of(tag_bytes as u64), align: tag_bytes });
+        members.push(Member { name: format("payload"), ty: format("!", union), size: pl.size, align: pl.align });
+        self.record(id, "DW_TAG_structure_type", name, members[..], size, align);
+    }
+
+    /// The enumeration type of enum `eid`'s tags: each variant's name and
+    /// tag value.
+    fn enumeration(var self, tys: *Tys, eid: i64) -> i64 {
+        let en = tys.enums[eid].clone();
+        let unsigned = !en.tag.signed();
+        let base = self.ty(tys, tys.int(en.tag));
+        var ids: [dyn]i64 = [];
+        for v in en.variants.iter() {
+            var t: String = [];
+            append(&t, "!DIEnumerator(name: ");
+            mstr_to(&t, v.name[..]);
+            append(&t, ", value: ");
+            if unsigned {
+                append(&t, v.value.lo, ", isUnsigned: true)");
+            } else {
+                append(&t, v.value.lo as i64, ")");
+            }
+            ids.push(self.node(t[..]));
+        }
+        var et: String = [];
+        append(&et, "!{", join_ids(ids[..]), "}");
+        let elements = self.node(et[..]);
+        let b = en.tag.bits();
+        let name = if en.tagged { format(en.name, ".tag") } else { en.name.clone() };
+        var t: String = [];
+        append(&t, "!DICompositeType(tag: DW_TAG_enumeration_type, name: ");
+        mstr_to(&t, name[..]);
+        append(&t, ", baseType: ", base, ", size: ", b, ", align: ", b, ", elements: !", elements, ")");
+        self.node(t[..])
+    }
+
+    /// The module's metadata: the compile unit, the module flags and every
+    /// node.
+    pub fn finish(var self, src: *const Source) -> String {
+        let file = self.file(src, 0);
+        var globals: String = [];
+        if self.globals.len > 0 {
+            var gt: String = [];
+            append(&gt, "!{", join_ids(self.globals[..]), "}");
+            let n = self.node(gt[..]);
+            append(&globals, ", globals: !", n);
+        }
+        let f1 = self.reserve();
+        let f2 = self.reserve();
+        var out: String = [];
+        append(&out, "\n!llvm.dbg.cu = !{!", self.cu, "}\n");
+        append(&out, "!llvm.module.flags = !{!", f1, ", !", f2, "}\n");
+        append(&out, "!", self.cu, " = distinct !DICompileUnit(language: DW_LANG_C99, file: !", file, ", producer: \"klc\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug", globals, ", nameTableKind: None)\n");
+        append(&out, "!", f1, " = !{i32 7, !\"Dwarf Version\", i32 5}\n");
+        append(&out, "!", f2, " = !{i32 2, !\"Debug Info Version\", i32 3}\n");
+        append(&out, self.nodes);
+        out
+    }
+}
+
+fn has_dot(s: str) -> bool {
+    for i in 0..s.len {
+        if s[i] == '.' {
+            return true;
+        }
+    }
+    false
+}
+
+fn os_fail(why: str) -> ! {
+    os.eprint(format("klk: debuginfo: ", why, "\n"));
+    os.exit(70)
+}
+
+/// A type's DWARF name: as messages show it, but a closure's instance with
+/// its type arguments (`{closure@main.kl:2:18}<i64>`), so that lldb, which
+/// merges types of one name, never shows one instance's captures with
+/// another's layout.
+fn di_name(tys: *Tys, t: i64) -> String {
+    match tys.ty(t) {
+        Type.Ptr(x, v) => {
+            if tys.is_closure(x) {
+                let w = match v {
+                    View.Const => "*const ",
+                    View.Mut => "*",
+                    View.Raw => "*raw ",
+                    View.Own => "box ",
+                };
+                return format(w, di_name(tys, x));
+            }
+        }
+        Type.Struct(id) => {
+            if tys.is_closure(t) {
+                let shown = tys.show(t);
+                if let Some(i) = tys.structs[id].inst {
+                    let args = tys.elems(i.args);
+                    if args.len > 0 {
+                        var o: String = [];
+                        append(&o, shown, "<");
+                        for k in 0..args.len {
+                            if k > 0 {
+                                append(&o, ", ");
+                            }
+                            append(&o, di_name(tys, args[k]));
+                        }
+                        append(&o, ">");
+                        return o;
+                    }
+                }
+                return shown;
+            }
+        }
+        _ => {}
+    }
+    tys.show(t)
+}
