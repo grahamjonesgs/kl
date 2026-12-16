@@ -9006,3 +9006,42 @@ Run once at the final code (Graham 12-16: whole-corpus checks once, at the end):
   and many tests/fmt/*.kl inputs aren't formatted, which `repository_formats_idempotently` and the
   suite's "every .kl file is formatted" check reach. (The first run also caught two undocumented
   `child` constants, fixed in the second commit.) Left for SH6a0's review to settle.
+
+### 62.5 Review fix-up
+
+The built review (~/.cache/kl-sh6a-review/review.md: one MAJOR, three MINOR, six NITs), fixed in place:
+- **M1** (`env` changes): lib/child.kl keeps one change per name in `Command.envs`, the last one
+  made (`without_env` drops the earlier change of the name), so `.env(K,a).env(K,b)` gives `b` and
+  `.env(K,a).env_remove(K)` unsets K, as Rust's `Command`. klrt.c is unchanged there. New test
+  `environment_as_getenv_sees_it` reads the variables with `printenv` and `env` (which see what
+  `getenv` sees), not only through `sh`; `env` after `env_clear` shows the whole environment, so
+  one entry per name is checked directly.
+- **m1** (pid range): `kl_os_kill` refuses 0, -1 and any pid outside `[INT_MIN+1, INT_MAX]`
+  before the cast; `kl_os_wait` and `kl_os_try_wait` refuse a pid that isn't a positive `pid_t`
+  (EINVAL). `kl_os_wait` is SH0's, so it is the one existing helper that changed; `process` only
+  passes its own children's pids. Tested in `kill_errors` (2^32, 2^32-1, their negatives, ±2^31,
+  0, -1, -5).
+- **m2** (`kill` after a reap): `Child` keeps `status: Option<process.ExitStatus>`; `wait`,
+  `try_wait` and `kill` take `var self` (as Rust's take `&mut self`); once the status is known
+  `wait`/`try_wait` give it again and `kill` sends nothing and is `Ok`, as Rust's `Child`. The free
+  functions `child.wait(pid)` etc. are unchanged (a second wait is ECHILD). Callers write
+  `var c = ...spawn()`: klk/testrun.kl and child_tests.kl changed so.
+- **m3**: `env_clear` drops the earlier `env`/`env_remove` changes, as Rust's (it was cheap).
+- **n2**: `io_text` of errno 0 is `Success (os error 0)`; p/errs.kl now matches Rust's p/errs.rs
+  output line for line. **n4**: the refusal of a runtime name names the family module the
+  program `use`s itself (`child`, not the `process` it loads): `family_shown` in names.rs (at the
+  end of the file, so the diagnostic line numbers stay) and klk/collect.kl; suite.rs checks it.
+  **n6**: `kl_os_poll` treats any negative timeout as -1.
+- **Not done:** n1 (`pump` has no time bound: the limit is enforced in practice, as measured) and
+  n3 (`pipe_to`/`pipe_from` up to 1023 can fail with EINVAL under a soft `RLIMIT_NOFILE` of 1024:
+  that is the error it gives). n5 (`ignore_sigpipe` in `run_limited`) is kept: klc, being Rust,
+  ignores SIGPIPE too, so `klk test | head` behaves as `klc test | head`.
+- **Gate** (lighter checking, §60.2): fs 11/11 and child 18/18 at x86_64-linux, plain and
+  `--checked` (and by the new klk1); the review's probes (copies with `var` for a `Child`)
+  behave as Rust: p/env_dup gives `b`, `[unset]` and an empty environment, p/kill_trunc refuses
+  2^32 (22), p/errs identical to Rust's output, p/leak 4 fds before and after, p/bg identical
+  between klk and klc, `use child;` + `export fn rename` names `child` in klc and klk.
+  `cargo test --release`: unit 405 passed, 1 failed; suite 16,131 passed, 1 failed: the same two
+  SH6a0 failures (tests/fmt) as §62.4, nothing else. `fixedpoint.sh --quick --dumps`: holds.
+  `--emit-ll` of the base's klk/main.kl (85f1c65) by the base klc and by this one: identical at
+  both targets (85,944,231 and 85,944,756 bytes). klk/libpin.kl regenerated (current).
