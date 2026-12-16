@@ -1,0 +1,5 @@
+fn f(t:( i64 ,str ),u:(i64 ,))->(i64,(bool ,str)) {
+    let ( a , b )=t;
+    let Point{x,y:_,..}=p;
+    (u . 0,( true,b ))
+}

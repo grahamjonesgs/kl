@@ -1,0 +1,5 @@
+fn main() {
+    let a = 1 /* one */ + /*two*/ 2;
+    foo(/* nothing */);
+    let b = [/* first */ 1, 2 /* last */];
+}

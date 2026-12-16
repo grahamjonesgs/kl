@@ -1,0 +1,1 @@
+fn main() { let a = max.<i64>(1, 2); let f = max.<i64>; let b = util.max.<i64>(a, 1); var s = Stack.<i64>.new(); let t = Tree.<i64>.Leaf; let u = s.map_a.<String>(f); }

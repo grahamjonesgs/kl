@@ -1,0 +1,5 @@
+fn main() {
+  let a = 1;      // one
+  let bb=2;       // two
+  x();  // one space more than needed
+}

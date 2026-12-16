@@ -1,0 +1,14 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+trait Tr { type Item; }
+trait Two { let K: i64; }
+trait One { let K: i64; }
+struct S { x: i64 }
+impl Two for S { let K: i64 = 1; }
+impl One for S { let K: i64 = 2; }
+fn q<T: Tr>(x: T) -> T.Iten { x }
+fn r<T: Tr<Iten = i64>>(x: T) {}
+fn w<T>(x: T) where T: Copy, i64: Copy {}
+fn main() {
+    print(S.K);
+}

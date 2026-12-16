@@ -64,6 +64,8 @@ mod fix;
 mod iter;
 #[path = "lsp_lifetimes.rs"]
 mod lifetimes;
+#[path = "lsp_log.rs"]
+mod session;
 #[path = "lsp_rename.rs"]
 mod rename;
 #[path = "lsp_sig.rs"]
@@ -74,7 +76,13 @@ mod traits;
 #[path = "lsp_tests.rs"]
 mod tests;
 
-pub fn main() -> ExitCode {
+pub fn main(args: &[String]) -> ExitCode {
+    // (Hidden, self-hosting SH6a0: a session log given again, lsp_log.rs.)
+    if let [r, file, ..] = args
+        && r == "--replay"
+    {
+        return session::replay(file);
+    }
     let (tx, rx) = mpsc::channel::<Option<Json>>();
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
@@ -105,6 +113,7 @@ pub fn main() -> ExitCode {
         for m in batch {
             let Some(m) = m else {
                 // stdin closed without `exit`.
+                server.eof();
                 return ExitCode::from(1);
             };
             if let Some(code) = server.handle(&m) {
@@ -263,11 +272,15 @@ fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc], context: &[S
     // A module's text: its open document's, else the file's.
     let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| Ok(d.text.as_ref().clone())).or_else(|| driver::read_file(p));
     let files = crate::modules::Files { library: &driver::library, read: &read, context };
-    let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::jlib::with_all(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true))));
+    let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        session::analysis();
+        crate::jlib::with_all(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true))
+    }));
     let index = crate::ide::take();
     let (src, module, diags) = match front {
         Ok(f) => (f.src, f.module, f.diags.list),
         Err(_) => {
+            session::panicked();
             let d = crate::diag::Diag::error(Span::new(0, 0), "klc's checker failed on this file (an internal error); please report it");
             (Source::new(path, text.to_string()), ast::Module::default(), vec![d])
         }
@@ -372,6 +385,8 @@ struct Doc {
 }
 
 pub struct Server {
+    /// `KLC_LSP_LOG`'s session log (SH6a0, lsp_log.rs).
+    log: Option<session::Log>,
     out: Box<dyn Write>,
     docs: HashMap<String, Doc>,
     target: Target,
@@ -490,11 +505,44 @@ fn md_code(code: &str) -> String {
 
 impl Server {
     pub fn new(out: Box<dyn Write>) -> Server {
-        Server { out, docs: HashMap::new(), target: Target::X86_64Linux, shutdown: false, doc_changes: false }
+        Server { log: session::Log::from_env(), out, docs: HashMap::new(), target: Target::X86_64Linux, shutdown: false, doc_changes: false }
     }
 
-    fn send(&mut self, msg: Json) {
+    /// Every document's diagnostics published again (the tests' re-ask;
+    /// logged, SH6a0).
+    pub fn mark_dirty(&mut self) {
+        if let Some(l) = self.log.as_mut() {
+            l.event("d", self.target);
+        }
+        for d in self.docs.values_mut() {
+            d.dirty = true;
+        }
+    }
+
+    /// The input ended without `exit` (logged, SH6a0).
+    pub fn eof(&mut self) {
+        if let Some(l) = self.log.as_mut() {
+            l.event("eof", self.target);
+            l.exit(1);
+        }
+    }
+
+    fn send(&mut self, mut msg: Json) {
+        // (Hidden, SH6a0: `KLC_LSP_FAULT`'s `write:` death, the answer
+        // replaced by a request death's.)
+        if msg.get("method").is_null()
+            && !msg.get("id").is_null()
+            && let Some(method) = session::written()
+        {
+            let _ = std::panic::catch_unwind(|| panic!("KLC_LSP_FAULT: write {method}"));
+            session::panicked();
+            let e = obj(vec![("code", n(-32803)), ("message", s(&format!("klc lsp failed on `{method}` (an internal error); please report it")))]);
+            msg = obj(vec![("jsonrpc", s("2.0")), ("id", msg.get("id").clone()), ("error", e)]);
+        }
         let body = msg.to_string();
+        if let Some(l) = self.log.as_mut() {
+            l.sent(&body);
+        }
         let _ = write!(self.out, "Content-Length: {}\r\n\r\n{body}", body.len());
         let _ = self.out.flush();
     }
@@ -526,18 +574,42 @@ impl Server {
 
     /// Handle one message; Some(code) to exit.
     pub fn handle(&mut self, m: &Json) -> Option<ExitCode> {
+        if let Some(l) = self.log.as_mut() {
+            l.message(m, self.target);
+        }
+        let r = self.handle_message(m);
+        session::written();
+        if let Some(l) = self.log.as_mut() {
+            l.after();
+        }
+        r
+    }
+
+    fn handle_message(&mut self, m: &Json) -> Option<ExitCode> {
         let method = m.get("method").str().unwrap_or("");
         let id = m.get("id");
         let p = m.get("params");
         if id.is_null() {
             self.notification(method, p);
             if method == "exit" {
-                return Some(if self.shutdown { ExitCode::SUCCESS } else { ExitCode::from(1) });
+                let code = if self.shutdown { 0 } else { 1 };
+                if let Some(l) = self.log.as_mut() {
+                    l.exit(code);
+                }
+                return Some(ExitCode::from(code));
             }
             return None;
         }
         if method.is_empty() {
             return None; // a response to a request of ours (none are sent)
+        }
+        // (Hidden, SH6a0: `KLC_LSP_FAULT`'s request, answered as a request
+        // that panics in `catch_unwind` is, below.)
+        if session::request(method) {
+            let _ = std::panic::catch_unwind(|| panic!("KLC_LSP_FAULT: request {method}"));
+            session::panicked();
+            self.error(id, -32803, &format!("klc lsp failed on `{method}` (an internal error); please report it"));
+            return None;
         }
         // Milestone L: a request that can be refused with a message, or
         // fails with one (an internal error, not the server's end).
@@ -551,7 +623,10 @@ impl Server {
         };
         if let Some(f) = tool {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, p)))
-                .unwrap_or_else(|_| Err(format!("klc lsp failed on `{method}` (an internal error); please report it")));
+                .unwrap_or_else(|_| {
+                    session::panicked();
+                    Err(format!("klc lsp failed on `{method}` (an internal error); please report it"))
+                });
             match r {
                 Ok(r) => self.reply(id, r),
                 // RequestFailed: the client shows the message.
@@ -767,7 +842,9 @@ impl Server {
             let (context, program) = self.program_of(uri);
             let open = self.open_docs();
             let doc = self.docs.get_mut(uri)?;
+            session::document(true);
             doc.analysis = Some(analyze(uri, &doc.text, target, &open, &context, program));
+            session::document(false);
         }
         Some(f(self.docs[uri].analysis.as_ref().unwrap(), uri))
     }
@@ -801,6 +878,16 @@ impl Server {
     /// document's own problems, and those its modules' open documents
     /// show for it.
     pub fn publish_dirty(&mut self) {
+        if let Some(l) = self.log.as_mut() {
+            l.event("p", self.target);
+        }
+        self.publish();
+        if let Some(l) = self.log.as_mut() {
+            l.after();
+        }
+    }
+
+    fn publish(&mut self) {
         // (In order of their URIs: `docs` is a HashMap, KF8.)
         let mut dirty: Vec<String> = self.docs.iter().filter(|(_, d)| d.dirty).map(|(u, _)| u.clone()).collect();
         dirty.sort();

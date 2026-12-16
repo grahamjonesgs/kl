@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 206
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"extern fn printf(fmt: *const u8) -> i32;\n\nfn main() {}\n"}}}
+p
+p
+d
+p
+> 681
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":10},"end":{"line":0,"character":16}},"context":{"diagnostics":[{"range":{"start":{"line":0,"character":10},"end":{"line":0,"character":16}},"severity":1,"source":"klc","message":"`printf` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so\n= note: declared with a fixed parameter list, it would be called as a different function (on x86-64 f64 arguments arrive wrong)\n= help: declare it with `...` after its named parameters: `extern fn printf(fmt: *const u8, ...)`"}],"only":["quickfix"]}}}
+> 216
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"extern fn printf(fmt: *const u8, ...) -> i32;\n\nfn main() {}\n"}]}}
+p

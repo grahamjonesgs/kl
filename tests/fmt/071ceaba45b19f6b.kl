@@ -1,0 +1,5 @@
+fn main() {
+    let x = 1.5e-3 * 2.0;
+    let y = -0.5;
+    let t = p.0.1;
+}

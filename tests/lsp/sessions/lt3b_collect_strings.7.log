@@ -1,0 +1,4 @@
+klc-lsp-log 1
+> 295
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"a\");\n    let n = ws.iter().copied().collect.<[dyn]str>().len;\n    print(n, \"\\n\");\n}\n"}}}
+p

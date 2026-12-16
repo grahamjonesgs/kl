@@ -1,0 +1,5 @@
+klc-lsp-log 1
+> 182
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"#[allow(all\nstruct T { n: i64 }\n"}}}
+> 155
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":0,"character":11}}}

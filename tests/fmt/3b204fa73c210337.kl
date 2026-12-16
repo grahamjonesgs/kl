@@ -1,0 +1,2 @@
+struct dyn { x: i64 }
+fn f(d: *dyn) -> dyn where T: Copy { let dyn = 4; var v: [dyn]dyn = []; dyn { x: dyn } }

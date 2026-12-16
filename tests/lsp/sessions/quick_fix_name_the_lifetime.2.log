@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 397
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a> { s: str }\n\nfn pick<T>(l: *const L, s: str, n: *i64, t: T) -> Option<str> {\n    if *n > 0 { Some(l.s) } else { Some(s) }\n}\n\nfn main() {\n    var n = 1;\n    let l = L { s: \"a\" };\n    print(pick(&l, \"b\", &n, 1).unwrap());\n}\n"}}}
+p
+p
+d
+p
+> 1106
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":50},"end":{"line":2,"character":61}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":50},"end":{"line":2,"character":61}},"severity":1,"source":"klc","message":"`pick` returns a view (Option<str>), but has 2 view parameters it could view (`l`, `s`): callers couldn't tell which one the result views\n= note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)\n= note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left\n= help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn pick<'a, ..>(l: *'a const L<'a>, s: str<'a>, n: *i64, t: T) -> Option<str<'a>>`"}],"only":["quickfix"]}}}
+> 418
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct L<'a> { s: str }\n\nfn pick<'a, T>(l: *const L<'a>, s: str<'a>, n: *i64, t: T) -> Option<str<'a>> {\n    if *n > 0 { Some(l.s) } else { Some(s) }\n}\n\nfn main() {\n    var n = 1;\n    let l = L { s: \"a\" };\n    print(pick(&l, \"b\", &n, 1).unwrap());\n}\n"}]}}
+p

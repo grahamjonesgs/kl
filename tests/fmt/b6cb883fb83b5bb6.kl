@@ -1,0 +1,4 @@
+enum Either<L, R> { Left(L), Right(R) }
+enum Slot<T>: u8 { Empty, Full(T) }
+impl<T> Stack<T> {}
+impl<T: Ord> Stack<T> {}

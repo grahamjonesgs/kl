@@ -1,0 +1,5 @@
+fn main() {
+    let a = 1_000.25E+10;
+    let b = 2.5.round() + f64.PI + 1e5;
+    for i in 0..2 {}
+}

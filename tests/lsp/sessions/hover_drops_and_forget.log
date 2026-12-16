@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 334
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f(c: bool) -> String {\n    let a = format(\"a\");\n    let b = format(\"b\");\n    if c {\n        return b;\n    }\n    forget(a);\n    b\n}\n\nfn main() {\n    print(f(true));\n}\n"}}}
+> 149
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":8}}}
+> 149
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":2,"character":8}}}
+> 149
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":6,"character":6}}}
+> 158
+{"jsonrpc":"2.0","id":4,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":6,"character":11}}}

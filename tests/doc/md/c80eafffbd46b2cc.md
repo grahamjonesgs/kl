@@ -1,0 +1,1 @@
+`a * b`: multiplication. klc implements it for its number types.

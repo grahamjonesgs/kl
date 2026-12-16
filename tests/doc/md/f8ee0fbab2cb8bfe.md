@@ -1,0 +1,1 @@
+Is it neither infinite nor NaN?

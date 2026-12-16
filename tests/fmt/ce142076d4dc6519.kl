@@ -1,0 +1,1 @@
+fn main() { let a = - 1; let b = a-1; let c = a - -1; let d = -(a); let e = !b; let f = a*-b; }

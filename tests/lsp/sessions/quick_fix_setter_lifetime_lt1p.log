@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 394
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct S<'a> {\n    f: str,\n}\n\nimpl S {\n    fn set(var self, t: str) {\n        self.f = t;\n    }\n}\n\nfn main() {\n    let a = format(\"a\");\n    let b = format(\"b\");\n    var s = S { f: a[..] };\n    s.set(b[..]);\n    print(s.f);\n}\n"}}}
+p
+p
+d
+p
+> 655
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":6,"character":17},"end":{"line":6,"character":18}},"context":{"diagnostics":[{"range":{"start":{"line":6,"character":17},"end":{"line":6,"character":18}},"severity":1,"source":"klc","message":"can't store `t` in `self.f`: through `self`, a `S` may only take views of what it holds\n= note: `self.f` would view what isn't `self`'s, but whoever lent `self` only knows the loans `self` carries\n= help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view"}],"only":["quickfix"]}}}
+> 403
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct S<'a> {\n    f: str,\n}\n\nimpl S {\n    fn set(var self, t: str<'a>) {\n        self.f = t;\n    }\n}\n\nfn main() {\n    let a = format(\"a\");\n    let b = format(\"b\");\n    var s = S { f: a[..] };\n    s.set(b[..]);\n    print(s.f);\n}\n"}]}}
+p

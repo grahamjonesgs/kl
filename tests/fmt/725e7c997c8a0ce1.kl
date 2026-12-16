@@ -1,0 +1,12 @@
+struct S {
+    at: Range<u64>,
+}
+
+let R: Range<i64> = -5..5;
+
+fn main() {
+    var r = S { at: 0..n * 2 };
+    r.at.end = 3;
+    let big = i64.MIN..=i64.MAX;
+    let e = r.at == (0..3);
+}

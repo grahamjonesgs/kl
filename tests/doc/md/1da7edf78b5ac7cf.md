@@ -1,0 +1,1 @@
+Entry `i`'s key, copied: for keys that are `Copy` (`keys()` is the way for the others).

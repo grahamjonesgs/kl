@@ -1,0 +1,7 @@
+fn main() {
+    if let p @ (1, ..) = t {}
+    while let Some(k @ 0..10) = it.next() {}
+    let Some(v @ 1..) = o else { return; };
+    for (i, ..) in pairs {}
+    let (..) = t;
+}

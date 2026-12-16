@@ -1,0 +1,22 @@
+klc-lsp-log 1
+> 668
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Shape {\n    /// The area.\n    fn area(self) -> i64;\n    fn make() -> Self;\n}\ntrait Limits {\n    let MAX: i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n    fn make() -> Self {\n        Sq { s: 0 }\n    }\n}\nfn evens() -> box dyn Iterator<Item = i64> {\n    box (0..4).filter(|x| *x % 2 == 0)\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    print(b.area(), \"\\n\");\n    let it = evens();\n    print(it.count(), \"\\n\");\n}\n"}}}
+p
+> 151
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":24,"character":13}}}
+> 156
+{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":24,"character":13}}}
+> 151
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":23,"character":20}}}
+> 669
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Shape {\n    /// The area.\n    fn area(self) -> i64;\n    fn make() -> Self;\n}\ntrait Limits {\n    let MAX: i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n    fn make() -> Self {\n        Sq { s: 0 }\n    }\n}\nfn evens() -> box dyn Iterator<Item = i64> {\n    box (0..4).filter(|x| *x % 2 == 0)\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    print(b.ar, \"\\n\");\n    let it = evens();\n    print(it.count(), \"\\n\");\n}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":24,"character":14}}}
+> 668
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Shape {\n    /// The area.\n    fn area(self) -> i64;\n    fn make() -> Self;\n}\ntrait Limits {\n    let MAX: i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n    fn make() -> Self {\n        Sq { s: 0 }\n    }\n}\nfn evens() -> box dyn Iterator<Item = i64> {\n    box (0..4).filter(|x| *x % 2 == 0)\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    print(b.area(), \"\\n\");\n    let it = evens();\n    print(it.co, \"\\n\");\n}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":26,"character":15}}}
+> 649
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Shape {\n    /// The area.\n    fn area(self) -> i64;\n    fn make() -> Self;\n}\ntrait Limits {\n    let MAX: i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n    fn make() -> Self {\n        Sq { s: 0 }\n    }\n}\nfn evens() -> box dyn Iterator<Item = i64> {\n    box (0..4).filter(|x| *x % 2 == 0)\n}\nfn main() {\n    let b: box dyn \n    print(b.area(), \"\\n\");\n    let it = evens();\n    print(it.count(), \"\\n\");\n}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":23,"character":19}}}

@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 243
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"var count: i64 = 0;\n\nevery 10 ms {\n    count += 1;\n}\n\nfn main() {\n    print(count);\n}\n"}}}
+p
+p
+d
+p
+> 835
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":4},"end":{"line":3,"character":9}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":4},"end":{"line":3,"character":9}},"severity":1,"source":"klc","message":"`count` is used by the `every` handler and used by the main program, so it must be `shared`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":7,"character":10},"end":{"line":7,"character":15}}},"message":"the main program's use"},{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":4},"end":{"line":0,"character":9}}},"message":"declare it `shared var count`, so that every access reads or writes memory"}]}],"only":["quickfix"]}}}
+> 255
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"shared var count: i64 = 0;\n\nevery 10 ms {\n    count += 1;\n}\n\nfn main() {\n    print(count);\n}\n"}]}}
+p

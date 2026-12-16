@@ -1,0 +1,7 @@
+#[repr(align(16))]
+pub struct D {
+    a: u32,
+}
+
+#[intrinsic]
+pub fn cycle() -> u64;

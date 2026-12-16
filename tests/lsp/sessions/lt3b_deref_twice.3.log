@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 297
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    var ps: [dyn](i64, i64) = [];\n    ps.push((1, 2));\n    let n = ps.iter().filter(|p| p.0 > 0).count();\n    print(n, \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 400
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":35},"end":{"line":3,"character":36}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":35},"end":{"line":3,"character":36}},"severity":1,"source":"klc","message":"type *const (i64, i64) has no field `0`"}],"only":["quickfix"]}}}
+> 305
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    var ps: [dyn](i64, i64) = [];\n    ps.push((1, 2));\n    let n = ps.iter().filter(|p| (*p).0 > 0).count();\n    print(n, \"\\n\");\n}\n"}]}}
+p

@@ -1,0 +1,6 @@
+klc-lsp-log 1
+> 410
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use ops;\nstruct V2<T> { x: T }\nimpl<T> ops.Add for V2<T> where T: ops.Add<Output = T> + Copy {\n    type Output = V2<T>;\n    fn add(self: Self, o: V2<T>) -> V2<T> { V2 { x: self.x + o.x } }\n}\nfn main() {\n    var m = V2 { x: 1 };\n    m += V2 { x: 2 };\n}\n"}}}
+p
+> 642
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":8,"character":4},"end":{"line":8,"character":20}},"context":{"diagnostics":[{"range":{"start":{"line":8,"character":4},"end":{"line":8,"character":20}},"severity":1,"source":"klc","message":"`+=` needs `V2<i64>: ops.AddAssign`\n= note: `V2<i64>` has `ops.Add`, but `a += b` is `ops.AddAssign`'s method, never `a = a + b` (Rust's rule)\n= help: implement `ops.AddAssign` for `V2` (`impl<...> ops.AddAssign for V2<...>`, for every instance, with the bounds its method needs), or write `p = p + v`"}]}}}

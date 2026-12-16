@@ -1,0 +1,1 @@
+`<`, `<=`, `>` and `>=` on two `T`s: integers, f64, bool (`false < true`, milestone W), strings, arrays, slices and `[dyn]` arrays of an integer type (in lexicographic order), and structs and enums that derive it (`#[derive(PartialOrd)]`) or implement it. Implies `PartialEq`.

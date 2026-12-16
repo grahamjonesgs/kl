@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 203
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let t = f64.TAU();\n    print(t);\n}\n"}}}
+p
+p
+d
+p
+> 426
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":16},"end":{"line":1,"character":19}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":16},"end":{"line":1,"character":19}},"severity":1,"source":"klc","message":"`f64.TAU` is a constant, not a function: write it without `(...)`"}],"only":["quickfix"]}}}
+> 206
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    let t = f64.TAU;\n    print(t);\n}\n"}]}}
+p

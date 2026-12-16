@@ -5,6 +5,10 @@
 //! The checker reports as it goes, through a thread-local recorder that
 //! the server turns on around one analysis (`start`, `take`). When it is
 //! off, as in every ordinary compilation, each report is a no-op.
+//!
+//! Each record keeps where klc made it (`Sites`, `#[track_caller]` on the
+//! reports, self-hosting SH6a0): `klc dump-ide` prints it, and klk's
+//! harness counts the sites reached. Nothing reads it otherwise.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -111,6 +115,30 @@ pub struct GlobalInfo {
     pub extern_: bool,
 }
 
+/// Where klc made a record (SH6a0).
+pub type Site = &'static std::panic::Location<'static>;
+
+/// Where each record of an `Index` was made (SH6a0), beside its lists
+/// (`uses[i]` was made at `sites.uses[i]`), and the calls that set or
+/// edit a list, in call order.
+#[derive(Default)]
+pub struct Sites {
+    pub uses: Vec<Site>,
+    pub exprs: Vec<Site>,
+    pub locals: Vec<Site>,
+    pub insts: Vec<Site>,
+    pub ops: Vec<Site>,
+    pub drops: Vec<Site>,
+    pub notes: Vec<Site>,
+    pub assoc: Vec<Site>,
+    pub held: Vec<Site>,
+    /// The calls that set a whole part (`top_level`, `enums`, `verdicts`,
+    /// `view_verdicts`) or edit records (`unuse`, `reuse`, `retype`,
+    /// `rescope`, `rekind`, `forget`): the report, what it was given, the
+    /// lengths of `uses` and `locals` when it was made, and its site.
+    pub calls: Vec<(&'static str, String, usize, usize, Site)>,
+}
+
 #[derive(Default)]
 pub struct Index {
     /// Each name used (or declared), and what it refers to.
@@ -165,13 +193,25 @@ pub struct Index {
     /// struct returns a view of (milestone V-b, plan §37.14), by the
     /// function's span: the hover's line.
     pub held: Vec<(Span, String)>,
+    /// Where each record was made (SH6a0).
+    pub sites: Sites,
+}
+
+impl Index {
+    /// A call that sets or edits records (`Sites::calls`).
+    fn call(&mut self, what: &'static str, args: String, at: Site) {
+        let (u, l) = (self.uses.len(), self.locals.len());
+        self.sites.calls.push((what, args, u, l, at));
+    }
 }
 
 /// The held results' classes (milestone V-b, plan §37.4.3), for the hover.
+#[track_caller]
 pub fn held_results(prog: &crate::hir::Program) {
     if !recording() {
         return;
     }
+    let at = std::panic::Location::caller();
     let classes = crate::borrow::last_classes(prog);
     with(|ix| {
         for (f, (class, _)) in &classes {
@@ -184,6 +224,7 @@ pub fn held_results(prog: &crate::hir::Program) {
                 crate::borrow::HeldClass::Place => format!("its result views {p} itself, and what it holds"),
             };
             ix.held.push((fd.span, text));
+            ix.sites.held.push(at);
         }
         // (Milestone LT1x, plan §38.28: a function that stores across its
         // parameter's parts, or calls one that does.)
@@ -192,6 +233,7 @@ pub fn held_results(prog: &crate::hir::Program) {
             let fd = &prog.funcs[f];
             if fd.inst.is_none() {
                 let what = crate::borrow::xpart_what(prog, &xpart, f);
+                ix.sites.held.push(at);
                 ix.held.push((fd.span, format!("it {what}: its callers forget what they knew of what they lend it, and it is called only directly from plain functions (not from a closure, a trait's method or an `export fn`, nor as a function value)")));
             }
         }
@@ -201,6 +243,7 @@ pub fn held_results(prog: &crate::hir::Program) {
             let fd = &prog.funcs[f];
             if fd.inst.is_none() {
                 ix.held.push((fd.span, STORE_EFFECT.to_string()));
+                ix.sites.held.push(at);
             }
         }
     });
@@ -211,7 +254,9 @@ pub fn held_results(prog: &crate::hir::Program) {
 pub const STORE_EFFECT: &str = "it stores views into what its writable parameters point to (a store effect): each direct caller keeps, in what it lends, the views of every argument whose lifetime outlives what is stored into, as Rust's signature says; it is called only directly, never as a function value";
 
 /// The call-only and result-only verdicts (milestone J).
+#[track_caller]
 pub fn verdicts(v: &crate::check::Verdicts) {
+    let at = std::panic::Location::caller();
     with(|ix| {
         let mut out: Vec<(usize, usize, bool, Option<String>)> = Vec::new();
         for (call, m) in [(true, &v.call_only), (false, &v.result_only)] {
@@ -221,6 +266,7 @@ pub fn verdicts(v: &crate::check::Verdicts) {
         }
         out.sort_by_key(|x| (x.0, x.1, x.2));
         ix.verdicts = out;
+        ix.call("verdicts", String::new(), at);
     });
 }
 
@@ -230,8 +276,11 @@ pub fn recording() -> bool {
 }
 
 /// V-a's verdicts (milestone V-a).
+#[track_caller]
 pub fn view_verdicts(v: &crate::check::ViewVerdicts, src: &dyn Fn(crate::diag::Span) -> Option<u32>) {
+    let at = std::panic::Location::caller();
     with(|ix| {
+        ix.call("view_verdicts", String::new(), at);
         ix.view_verdicts = v.admits.iter().map(|(p, r)| (*p, r.as_ref().map(|(sp, w)| match src(*sp) {
             Some(line) => format!("{w} (line {line})"),
             None => w.clone(),
@@ -241,20 +290,28 @@ pub fn view_verdicts(v: &crate::check::ViewVerdicts, src: &dyn Fn(crate::diag::S
 
 /// An associated item's use at `span` (milestone I): its definition, the
 /// `impl` giving it there (if known) and its type there.
+#[track_caller]
 pub fn assoc(span: Span, def: Def, imp: Option<usize>, ty: &Type) {
+    let at = std::panic::Location::caller();
     with(|ix| {
         ix.uses.push((span, def));
         ix.assoc.push((span, imp, ty.clone()));
+        ix.sites.uses.push(at);
+        ix.sites.assoc.push(at);
     });
 }
 
 /// Forget the use of `def` recorded at `span` (milestone I: `Type.NAME`
 /// checked as its key `Type::NAME` over the whole span, which isn't the
 /// name's).
+#[track_caller]
 pub fn unuse(span: Span, def: &Def) {
+    let at = std::panic::Location::caller();
     with(|ix| {
+        ix.call("unuse", format!("{} {} {def:?}", span.lo, span.hi), at);
         if let Some(i) = ix.uses.iter().rposition(|(sp, d)| *sp == span && d == def) {
             ix.uses.remove(i);
+            ix.sites.uses.remove(i);
         }
     });
 }
@@ -262,10 +319,21 @@ pub fn unuse(span: Span, def: &Def) {
 /// The name (or operation) at `span` refers to `def` after all: the last
 /// use recorded there changes (milestone I: `g[i] = v` calls `index_mut`,
 /// not the `index` first recorded).
+#[track_caller]
 pub fn reuse(span: Span, def: Def) {
-    with(|ix| match ix.uses.iter_mut().rev().find(|(sp, _)| *sp == span) {
-        Some(u) => u.1 = def,
-        None => ix.uses.push((span, def)),
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.call("reuse", format!("{} {} {def:?}", span.lo, span.hi), at);
+        match ix.uses.iter().rposition(|(sp, _)| *sp == span) {
+            Some(i) => {
+                ix.uses[i].1 = def;
+                ix.sites.uses[i] = at;
+            }
+            None => {
+                ix.uses.push((span, def));
+                ix.sites.uses.push(at);
+            }
+        }
     });
 }
 
@@ -306,6 +374,7 @@ pub fn unrecorded<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
+/// (Every report runs `f` through here, SH6a0's `Sites` beside it.)
 fn with(f: impl FnOnce(&mut Index)) {
     INDEX.with(|i| {
         if let Some(ix) = i.borrow_mut().as_mut() {
@@ -315,8 +384,13 @@ fn with(f: impl FnOnce(&mut Index)) {
 }
 
 /// A name at `span` refers to `def`.
+#[track_caller]
 pub fn use_(span: Span, def: Def) {
-    with(|ix| ix.uses.push((span, def)));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.uses.push((span, def));
+        ix.sites.uses.push(at);
+    });
 }
 
 /// The last use of function `fid` recorded inside `within` (a call's
@@ -334,46 +408,78 @@ pub fn on() -> bool {
 }
 
 /// The operation at `span` runs these implementations (`Index::ops`).
+#[track_caller]
 pub fn op(span: Span, answers: OpAnswers) {
+    let at = std::panic::Location::caller();
     if !answers.is_empty() {
-        with(|ix| ix.ops.push((span, answers)));
+        with(|ix| {
+            ix.ops.push((span, answers));
+            ix.sites.ops.push(at);
+        });
     }
 }
 
 /// The generic item named at `span` gets the type arguments `targs` for
 /// its parameters `gens` (milestone U): hover shows `T = i64`.
+#[track_caller]
 pub fn inst(span: Span, gens: &[usize], targs: &[Type]) {
-    with(|ix| ix.insts.push((span, gens.iter().copied().zip(targs.iter().cloned()).collect())));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.insts.push((span, gens.iter().copied().zip(targs.iter().cloned()).collect()));
+        ix.sites.insts.push(at);
+    });
 }
 
 /// The expression at `span` has type `ty`.
+#[track_caller]
 pub fn expr(span: Span, ty: &Type) {
-    with(|ix| ix.exprs.push((span, ty.clone())));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.exprs.push((span, ty.clone()));
+        ix.sites.exprs.push(at);
+    });
 }
 
 /// A line more for the hover of the name at `span` (milestone E).
+#[track_caller]
 pub fn note(span: Span, text: String) {
-    with(|ix| ix.notes.push((span, text)));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.notes.push((span, text));
+        ix.sites.notes.push(at);
+    });
 }
 
 /// Where the local declared at `decl` is dropped (milestone A).
+#[track_caller]
 pub fn dropped(decl: Span, text: String) {
-    with(|ix| ix.drops.push((decl, text)));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.drops.push((decl, text));
+        ix.sites.drops.push(at);
+    });
 }
 
 /// A local is declared; visible in `scope`.
+#[track_caller]
 pub fn local(name: &str, ty: &Type, decl: Span, mutable: bool, scope: Span) {
+    let at = std::panic::Location::caller();
     with(|ix| {
         let kind = if mutable { "var" } else { "let" };
         ix.locals.push(Local { name: name.to_string(), ty: ty.clone(), decl, kind, scope });
         ix.uses.push((decl, Def::Local(decl)));
+        ix.sites.locals.push(at);
+        ix.sites.uses.push(at);
     });
 }
 
 /// The local declared at `decl` has the type `ty` after all (an `x @ p`
 /// binding, decided once p's names are known).
+#[track_caller]
 pub fn retype(decl: Span, ty: &Type) {
+    let at = std::panic::Location::caller();
     with(|ix| {
+        ix.call("retype", format!("{} {} {ty:?}", decl.lo, decl.hi), at);
         if let Some(l) = ix.locals.iter_mut().rev().find(|l| l.decl == decl) {
             l.ty = ty.clone();
         }
@@ -389,8 +495,11 @@ pub fn mark() -> usize {
 
 /// The locals declared since `mark` are visible in `scope`, and are of
 /// this kind (parameters, loop variables, a `match` arm's bindings).
+#[track_caller]
 pub fn rescope(mark: usize, scope: Span, kind: &'static str) {
+    let at = std::panic::Location::caller();
     with(|ix| {
+        ix.call("rescope", format!("{mark} {} {} {kind}", scope.lo, scope.hi), at);
         for l in ix.locals.iter_mut().skip(mark) {
             l.scope = scope;
             l.kind = kind;
@@ -399,29 +508,46 @@ pub fn rescope(mark: usize, scope: Span, kind: &'static str) {
 }
 
 /// The locals declared since `mark` are of this kind (a let-else's names).
+#[track_caller]
 pub fn rekind(mark: usize, kind: &'static str) {
-    with(|ix| ix.locals.iter_mut().skip(mark).for_each(|l| l.kind = kind));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.call("rekind", format!("{mark} {kind}"), at);
+        ix.locals.iter_mut().skip(mark).for_each(|l| l.kind = kind);
+    });
 }
 
 /// Forget the locals declared since `mark` (a let-else's inner bindings,
 /// which the program sees only through the `let` after them).
+#[track_caller]
 pub fn forget(mark: usize) {
-    with(|ix| ix.locals.truncate(mark));
+    let at = std::panic::Location::caller();
+    with(|ix| {
+        ix.call("forget", format!("{mark}"), at);
+        ix.locals.truncate(mark);
+        ix.sites.locals.truncate(mark);
+    });
 }
 
 /// The enums and structs again once every body is checked: the
 /// instantiations of `Option` and `Result` (milestone O) and the tuple
 /// types (milestone Q) the bodies made are added to the tables then.
+#[track_caller]
 pub fn enums(g: &Globals) {
+    let at = std::panic::Location::caller();
     with(|ix| {
+        ix.call("enums", String::new(), at);
         ix.enums = g.enums.clone();
         ix.structs = g.structs.clone();
     });
 }
 
 /// The top level, once the checker has the top-level variables' types.
+#[track_caller]
 pub fn top_level(g: &Globals) {
+    let at = std::panic::Location::caller();
     with(|ix| {
+        ix.call("top_level", String::new(), at);
         ix.structs = g.structs.clone();
         ix.struct_spans = g.struct_spans.clone();
         ix.enums = g.enums.clone();

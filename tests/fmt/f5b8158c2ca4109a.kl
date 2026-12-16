@@ -1,0 +1,1 @@
+fn one<T>(a: T) -> T where T: Copy, T: Clone { a }

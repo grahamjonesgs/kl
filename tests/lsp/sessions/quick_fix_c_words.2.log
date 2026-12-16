@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 186
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"export fn main() {\n    print(1);\n}\n"}}}
+p
+p
+d
+p
+> 502
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":10},"end":{"line":0,"character":14}},"context":{"diagnostics":[{"range":{"start":{"line":0,"character":10},"end":{"line":0,"character":14}},"severity":1,"source":"klc","message":"`main` can't be an `export fn`\n= note: klc makes the program's C `main`, which runs Kl's `fn main`\n= help: write `fn main` without `export`"}],"only":["quickfix"]}}}
+> 184
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    print(1);\n}\n"}]}}
+p

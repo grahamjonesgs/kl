@@ -1,0 +1,10 @@
+fn f(r: Range<i64>) -> RangeInclusive<u8> {
+    0..=9
+}
+fn main() {
+    let r = 0..10;
+    let q = (a + 1)..=(b - 1);
+    let s: [2]Range<u8> = [1..2, 3..4];
+    for i in r.rev().step_by(2) {}
+    print(r.contains(3), q.len());
+}

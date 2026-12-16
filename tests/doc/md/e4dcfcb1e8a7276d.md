@@ -1,0 +1,1 @@
+Takes `v[i]` out of a `[dyn]T`, the last element put in its place (milestone E): O(1), the order not kept; panics unless `0 <= i < v.len`. Not on a `[dyn]str`.

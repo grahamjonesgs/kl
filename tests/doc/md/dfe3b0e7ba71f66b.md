@@ -1,0 +1,1 @@
+Writes the values as `print` does, to standard error. What `print` has buffered is written first, so the two keep their order. Linux only, with `use os;`.

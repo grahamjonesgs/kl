@@ -1,0 +1,17 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+use cmp;
+struct Pnt { x: i64 }
+enum Opt<T> { No, Yes(T) }
+trait A { type Item; }
+trait B { type Item; }
+fn z<T: A + B>(x: T) -> T.Item { x }
+fn f<T: Copy>(x: T) {}
+fn g<T: Clone>(x: T) { f(x) }
+fn o(v: Opt) {}
+fn takes(x: Pntt) {}
+fn main() {
+    print(cmp.maxx(1, 2));
+    var k = 1;
+    let b = box (0..3).map(|i| i + k);
+}

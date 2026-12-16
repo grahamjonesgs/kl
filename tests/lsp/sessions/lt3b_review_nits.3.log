@@ -1,0 +1,10 @@
+klc-lsp-log 1
+> 519
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Pair<A, B> { a: A, b: B }\nimpl<A, B> Pair<A, B> {\n    fn mk(a: A, b: B) -> Pair<A, B> { Pair { a: a, b: b } }\n}\nfn main() {\n    var v: [dyn]i64 = [];\n    v.push(1);\n    var w: [dyn]i64 = [];\n    w.push(2);\n    let z = v.iter().zip(w.iter());\n    let p: Pair<i64, bool> = Pair.mk(1, true);\n    print(p.a, z.count(), \"ab\".bytes().count(), \"\\n\");\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":0,"character":7}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":11,"character":32}}}
+> 149
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":9,"character":8}}}

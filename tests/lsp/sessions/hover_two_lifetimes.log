@@ -1,0 +1,16 @@
+klc-lsp-log 1
+> 550
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\nfn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {\n    t.x\n}\n\nfn mk(x: str) -> Two {\n    Two { x: x, y: \"lit\" }\n}\n\nfn pick<'a>(t: *const Two, s: str<'a>) -> str<'a> {\n    s\n}\n\nimpl Two {\n    fn gy(self) -> str<'b> {\n        self.y\n    }\n}\n\nfn main() {\n    let t = mk(\"a\");\n    print(gx(&t), pick(&t, \"b\"), t.gy(), \"\\n\");\n}\n"}}}
+p
+> 151
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":22,"character":11}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":21,"character":13}}}
+> 151
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":22,"character":19}}}
+> 151
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":22,"character":36}}}
+> 150
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":0,"character":41}}}
+> 151
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":15,"character":24}}}

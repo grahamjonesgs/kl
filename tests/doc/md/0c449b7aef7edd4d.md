@@ -1,0 +1,1 @@
+Is there a regular file at `path`?

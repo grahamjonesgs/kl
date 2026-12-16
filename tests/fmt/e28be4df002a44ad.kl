@@ -1,0 +1,4 @@
+impl<'a> L<'a> {
+    fn get(self) -> str<'a> { self.s }
+}
+fn r(b: box dyn Show + 'static) {}

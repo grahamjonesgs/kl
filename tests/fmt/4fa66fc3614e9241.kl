@@ -1,0 +1,4 @@
+trait Shape:Display+Clone{fn area(self)->i64 ;}
+impl<T:Shape>Shape for Stack<T>{}
+#[derive( PartialOrd,Ord )]
+enum E{A}

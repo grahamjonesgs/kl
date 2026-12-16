@@ -1946,6 +1946,37 @@ usage: klc doc FILE.kl [-o DIR] [--private]
   doc comments' Kl examples.
 ";
 
+/// `klc doc --markdown FILE` (hidden, self-hosting SH6a0; SH6's design
+/// §2.2's md form): FILE's Markdown as `klc doc` renders a doc comment
+/// (markdown.rs `to_html`, headings from `<h2>`), with a code span that is
+/// a name (`[A-Za-z_][A-Za-z0-9_.]*`) linked to `#NAME`, then its
+/// `summary`, then each line `inline` (a doc comment's one-line parts:
+/// the parameter notes, the index). Exit 1 when FILE can't be read.
+fn markdown_main(path: &str) -> ExitCode {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("klc doc: can't read {path}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let link = |s: &str| -> Option<String> {
+        let ok = s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+        ok.then(|| format!("#{s}"))
+    };
+    let mut out = String::from("html\n");
+    out.push_str(&crate::markdown::to_html(&text, &link, 2));
+    out.push_str("\nsummary\n");
+    out.push_str(&crate::markdown::summary(&text));
+    out.push_str("\ninline\n");
+    for l in text.lines() {
+        out.push_str(&crate::markdown::inline(l, &link));
+        out.push('\n');
+    }
+    print!("{out}");
+    ExitCode::SUCCESS
+}
+
 pub fn main(args: &[String]) -> ExitCode {
     let mut opts = Options { input: None, lib: false, private: false };
     let mut out_dir: Option<PathBuf> = None;
@@ -1964,6 +1995,11 @@ pub fn main(args: &[String]) -> ExitCode {
             }
             "--lib" => opts.lib = true,
             "--private" => opts.private = true,
+            // (Hidden, self-hosting SH6a0: the md form's oracle.)
+            "--markdown" => match it.next() {
+                Some(f) => return markdown_main(f),
+                None => return usage("--markdown needs a Markdown file"),
+            },
             "-o" => match it.next() {
                 Some(d) => out_dir = Some(PathBuf::from(d)),
                 None => return usage("-o needs a directory"),

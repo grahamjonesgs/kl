@@ -1,0 +1,8 @@
+klc-lsp-log 1
+> 452
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct S<'a> { f: str, n: i64 }\n\nimpl S {\n    fn set(var self, t: str<'a>) { self.f = t; }\n    fn len(var self) -> i64 { self.f.len }\n}\n\nfn main() {\n    let a = format(\"one\");\n    let b = format(\"two\");\n    var s = S { f: a[..], n: 0 };\n    s.set(b[..]);\n    print(s.len(), \"\\n\");\n}\n"}}}
+p
+> 150
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":11,"character":7}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":13}}}

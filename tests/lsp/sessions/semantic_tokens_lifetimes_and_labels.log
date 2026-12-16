@@ -1,0 +1,7 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 331
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f<'a>(x: str<'a>, c: u8) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    let d = 'a';\n    x\n}\n\nfn g(s: str<'static>) {}\n\nfn main() {\n    print(f(\"x\", 1));\n}\n"}}}
+> 127
+{"jsonrpc":"2.0","id":2,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"}}}

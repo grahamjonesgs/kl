@@ -1,0 +1,6 @@
+fn h<T>(x: T) -> T
+where
+    T: Copy,
+{
+    x
+}

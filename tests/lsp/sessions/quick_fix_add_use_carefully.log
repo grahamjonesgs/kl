@@ -1,0 +1,5 @@
+klc-lsp-log 1
+> 251
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn a() -> i64 {\n    let fmt = 1;\n    fmt\n}\n\nfn main() {\n    print(a(), fmt.hex(5), \"\\n\");\n}\n"}}}
+> 223
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":100,"character":0}},"context":{"diagnostics":[]}}}

@@ -1,0 +1,4 @@
+klc-lsp-log 1
+> 733
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = str;\n    fn next(var self) -> Option<str> {\n        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }\n        if self.pos >= self.src.len { return None; }\n        let start = self.pos;\n        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }\n        Some(self.src[start..self.pos])\n    }\n}\nfn main() {\n    let t = format(\"let x = 1\");\n    let ws: [dyn]str = Words { src: t[..], pos: 0 }.collect();\n    print(ws.len, \"\\n\");\n}\n"}}}
+p

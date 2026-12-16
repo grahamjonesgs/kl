@@ -1,0 +1,1 @@
+The nearest number to `x`; panics if `x` is NaN or out of range.

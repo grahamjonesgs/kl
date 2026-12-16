@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 323
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct P { x: i64 }\n\nimpl P {\n    fn show(self) {\n        print(self.x, \"\\n\");\n    }\n}\n\nextern fn mk() -> P;\n\nfn main() {\n    let q = mk().x;\n    print(q);\n}\n"}}}
+p
+p
+d
+p
+> 792
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":11,"character":12},"end":{"line":11,"character":14}},"context":{"diagnostics":[{"range":{"start":{"line":11,"character":12},"end":{"line":11,"character":14}},"severity":1,"source":"klc","message":"calling the C function `mk` needs an `unsafe` block\n= note: the compiler can't check what C code does with the pointers and memory it is given; write the call inside `unsafe { ... }`, where that is up to you\n= help: `unsafe { mk(...) }`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":8,"character":10},"end":{"line":8,"character":12}}},"message":"it is declared `extern fn` here"}]}],"only":["quickfix"]}}}
+> 341
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct P { x: i64 }\n\nimpl P {\n    fn show(self) {\n        print(self.x, \"\\n\");\n    }\n}\n\nextern fn mk() -> P;\n\nfn main() {\n    let q = (unsafe { mk() }).x;\n    print(q);\n}\n"}]}}
+p

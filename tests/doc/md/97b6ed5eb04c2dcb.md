@@ -1,0 +1,1 @@
+The values of `a..=b`: from its start up to its end, both included, so `0..=u8.MAX` holds every u8. As in Rust its ends are read by the methods `start()` and `end()` (it has no public fields). Plain data, compared with `==` and printed as `0..=10`, as a `Range` is.

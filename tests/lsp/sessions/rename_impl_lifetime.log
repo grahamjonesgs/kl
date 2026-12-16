@@ -1,0 +1,10 @@
+klc-lsp-log 1
+> 581
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-impl-1635446.kl","languageId":"kl","version":1,"text":"struct Lexer<'a> { src: str, pos: i64 }\n\nimpl<'a> Lexer<'a> {\n    fn new(src: str<'a>) -> Lexer<'a> {\n        Lexer { src: src, pos: 0 }\n    }\n\n    fn rest(self) -> str<'a> {\n        self.src[self.pos..]\n    }\n}\n\nfn pair<'p>(x: str<'p>, l: *const Lexer) -> str<'p> {\n    x\n}\n\nfn main() {\n    let t = format(\"one\");\n    let lx = Lexer.new(t[..]);\n    print(pair(lx.rest(), &lx), \"\\n\");\n}\n"}}}
+p
+> 184
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-impl-1635446.kl"},"position":{"line":2,"character":6},"newName":"t"}}
+> 185
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-impl-1635446.kl"},"position":{"line":12,"character":9},"newName":"a"}}
+> 185
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-impl-1635446.kl"},"position":{"line":0,"character":14},"newName":"p"}}

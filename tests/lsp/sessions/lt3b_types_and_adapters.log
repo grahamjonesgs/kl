@@ -1,0 +1,15 @@
+klc-lsp-log 1
+> 868
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use iter;\n\nstruct Pair<T> { a: T, b: T }\n\nfn longest(ws: *const [dyn]str) -> i64 {\n    let m = ws.iter().map(|w| w.len);\n    m.max().unwrap_or(0)\n}\n\nfn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    v.push(4);\n    let k = 1;\n    let r = &k;\n    let t: i64 = v.iter().map(|x| *x + *r).sum();\n    let c = v.iter().copied();\n    let s = \"a b\";\n    let nb = s.bytes().count();\n    let it2: iter.Iter<i64> = v.iter();\n    var ws: [dyn]str = [];\n    ws.push(\"ab\");\n    let n = ws.iter().filter(|w| (*w).len > 1).count();\n    let z = v.iter().zip(ws.iter());\n    let p: Pair<i64> = Pair { a: 1, b: 2 };\n    print(t, c.count(), nb, it2.count(), n, z.count(), p.a, longest(&ws), \"\\n\");\n}\n"}}}
+> 151
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":19,"character":19}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":24,"character":12}}}
+> 149
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":8}}}
+> 150
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":23,"character":8}}}
+> 150
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":19,"character":8}}}
+> 151
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":15,"character":30}}}

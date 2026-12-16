@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 380
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Lexer<'a> { src: str, pos: i64 }\n\nfn pick(lx: *const Lexer, y: str) -> str {\n    lx.src\n}\n\nfn main() {\n    var l = Lexer { src: \"ab\", pos: 0 };\n    let r = pick(&l, \"c\");\n    l.pos = 1;\n    print(r, l.pos);\n}\n"}}}
+p
+p
+d
+p
+> 1077
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":37},"end":{"line":2,"character":40}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":37},"end":{"line":2,"character":40}},"severity":1,"source":"klc","message":"`pick` returns a view (str), but has 2 view parameters it could view (`lx`, `y`): callers couldn't tell which one the result views\n= note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)\n= note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left\n= help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn pick<'a>(lx: *'a const Lexer<'a>, y: str<'a>) -> str<'a>`"}],"only":["quickfix"]}}}
+> 401
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Lexer<'a> { src: str, pos: i64 }\n\nfn pick<'a>(lx: *const Lexer<'a>, y: str<'a>) -> str<'a> {\n    lx.src\n}\n\nfn main() {\n    var l = Lexer { src: \"ab\", pos: 0 };\n    let r = pick(&l, \"c\");\n    l.pos = 1;\n    print(r, l.pos);\n}\n"}]}}
+p

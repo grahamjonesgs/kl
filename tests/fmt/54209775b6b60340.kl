@@ -1,0 +1,7 @@
+shared var COUNT: i64 = 0;
+every 10 ms {
+    COUNT += 1;
+}
+interrupt Timer.tick {
+    critical { x(); }
+}

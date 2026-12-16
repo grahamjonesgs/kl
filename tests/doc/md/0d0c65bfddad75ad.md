@@ -1,0 +1,1 @@
+Trait objects: `dyn Visit`, with no method of its own to call.

@@ -1,0 +1,1 @@
+fn main() { let union=Num{i:1}; let u = union; }

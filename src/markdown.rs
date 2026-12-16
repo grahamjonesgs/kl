@@ -444,6 +444,8 @@ pub type Resolver<'a> = &'a dyn Fn(&str) -> Option<String>;
 /// A document as HTML. Headings start at `<h{h1}>` (`#` is h1, `##` one
 /// below...), at most h6.
 pub fn to_html(md: &str, link: Resolver, h1: usize) -> String {
+    #[cfg(test)]
+    crate::capture::input("md", "md", md, "to_html");
     let lines: Vec<&str> = md.lines().collect();
     let mut out = String::new();
     render(&parse(&lines, 0), link, h1, &mut out, false);
@@ -622,6 +624,8 @@ fn code_text(raw: &str) -> String {
 
 /// Inline Markdown as HTML.
 pub fn inline(s: &str, link: Resolver) -> String {
+    #[cfg(test)]
+    crate::capture::input("md", "md", s, "inline");
     inline_at(s, link, 0, true)
 }
 
@@ -721,6 +725,8 @@ fn inline_at(s: &str, link: Resolver, depth: usize, links: bool) -> String {
 /// text (code spans without their backticks), at most about 160
 /// characters.
 pub fn summary(md: &str) -> String {
+    #[cfg(test)]
+    crate::capture::input("md", "md", md, "summary");
     let lines: Vec<&str> = md.lines().collect();
     let first = parse(&lines, 0).into_iter().find_map(|b| match b {
         Block::Para(t) => Some(t),

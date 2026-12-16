@@ -1,0 +1,10 @@
+klc-lsp-log 1
+> 708
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use ops;\nstruct V2<T> { x: T, y: T }\nimpl<T: ops.Add<Output = T>> ops.Add for V2<T> {\n    type Output = V2<T>;\n    fn add(self: Self, o: V2<T>) -> V2<T> { V2 { x: self.x + o.x, y: self.y + o.y } }\n}\ntrait Conv<T> { fn conv(x: T) -> Self; }\nstruct W { n: i64 }\nimpl Conv<bool> for W { fn conv(x: bool) -> W { W { n: 1 } } }\nfn dot<T: ops.Add<Output = T> + Copy>(a: T, b: T) -> T { a + b }\nfn main() {\n    let a = V2 { x: 1, y: 2 };\n    let b = a.add(V2 { x: 3, y: 4 });\n    let c: W = Conv.conv(true);\n    print(b.x, c.n, dot(1, 2), \"\\n\");\n}\n"}}}
+p
+> 159
+{"jsonrpc":"2.0","id":1,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":18}}}
+> 159
+{"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":13,"character":25}}}
+> 159
+{"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":14,"character":24}}}

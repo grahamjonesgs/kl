@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 363
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct S<T> { v: T }\n\nimpl<T> S<T> {\n    fn dup(self) -> S<T> {\n        let c: fn(*const Self) -> Self = Self.clone;\n        c(self)\n    }\n}\n\nfn main() {\n    let s = S { v: 1 };\n    print(s.dup().v);\n}\n"}}}
+p
+p
+d
+p
+> 480
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":4,"character":41},"end":{"line":4,"character":51}},"context":{"diagnostics":[{"range":{"start":{"line":4,"character":41},"end":{"line":4,"character":51}},"severity":1,"source":"klc","message":"`S<T>` isn't `Clone`, which `S<T>.clone` needs\n= note: `T` isn't `Clone`\n= help: add the bound: `impl<T: Clone> S<T>`"}],"only":["quickfix"]}}}
+> 375
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct S<T> { v: T }\n\nimpl<T: Clone> S<T> {\n    fn dup(self) -> S<T> {\n        let c: fn(*const Self) -> Self = Self.clone;\n        c(self)\n    }\n}\n\nfn main() {\n    let s = S { v: 1 };\n    print(s.dup().v);\n}\n"}]}}
+p

@@ -1,0 +1,1 @@
+Trait objects: `dyn IndexMut<Idx, Output = ..>`, with `index_mut` (and `ops.Index`'s).

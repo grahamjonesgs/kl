@@ -1,0 +1,1 @@
+struct F { a: u8 bits 3, _: u32 bits 0, b: bool bits 1 }

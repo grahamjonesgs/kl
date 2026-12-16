@@ -1,0 +1,21 @@
+klc-lsp-log 1
+> 713
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn get(c: bool) -> Option<String> {\n    if c { Some(format(\"x\")) } else { None }\n}\n\nstruct P { a: String, b: String }\n\nfn main() {\n    let (a, _) = (format(\"1\"), format(\"2\"));\n    let (b, c) = (format(\"3\"), format(\"4\"));\n    let Some(t) = get(true) else {\n        return;\n    };\n    let P { a: pa, b: pb } = P { a: format(\"a\"), b: format(\"b\") };\n    if let Some(s) = get(true) {\n        print(s);\n    }\n    var n = 0;\n    while let Some(w) = get(n < 2) {\n        n += 1;\n        print(w);\n    }\n    print(a, b, c, t, pa, pb);\n}\n"}}}
+> 149
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":7,"character":9}}}
+> 149
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":8,"character":9}}}
+> 150
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":8,"character":12}}}
+> 150
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":9,"character":13}}}
+> 151
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":15}}}
+> 151
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":22}}}
+> 151
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":21,"character":10}}}
+> 151
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":13,"character":16}}}
+> 151
+{"jsonrpc":"2.0","id":9,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":17,"character":19}}}

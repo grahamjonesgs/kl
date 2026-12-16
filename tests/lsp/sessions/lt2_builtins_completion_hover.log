@@ -1,0 +1,32 @@
+klc-lsp-log 1
+> 249
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    HERE\n    0\n}\nfn main() {}\n"}}}
+> 263
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    let i = w.ite\n    0\n}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":17}}}
+> 263
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    let i = p.ite\n    0\n}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":17}}}
+> 262
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    let i = s.by\n    0\n}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":16}}}
+> 262
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    let i = t.by\n    0\n}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":16}}}
+> 269
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(w: [dyn]i64, p: *const [dyn]i64, s: str, t: String) -> i64 {\n    let i = w.iter().co\n    0\n}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":23}}}
+> 342
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    let n = v.iter().copied().count();\n    let s = format(\"a b\");\n    let k = s.bytes().count();\n    print(n + k, \"\\n\");\n}\n"}]}}
+p
+> 150
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":3,"character":15}}}
+> 150
+{"jsonrpc":"2.0","id":7,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":3,"character":22}}}
+> 150
+{"jsonrpc":"2.0","id":8,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":15}}}

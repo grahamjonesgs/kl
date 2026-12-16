@@ -1,0 +1,1 @@
+The value in `Ok`, else `default`, which is evaluated only then.

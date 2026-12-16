@@ -10,6 +10,8 @@ mod cabi;
 mod cdata;
 mod cheader;
 mod check;
+#[cfg(test)]
+mod capture;
 mod debuginfo;
 mod device;
 mod diag;
@@ -281,7 +283,7 @@ fn klc_main() -> ExitCode {
         return gen_board::main(&args[1..]);
     }
     if cmd == "lsp" {
-        return lsp::main();
+        return lsp::main(&args[1..]);
     }
     if cmd == "fmt" {
         return fmt::main(&args[1..]);
@@ -296,6 +298,10 @@ fn klc_main() -> ExitCode {
     // Hidden (self-hosting SH2): the oracle of klk's names and checker.
     if cmd == "dump-hir" {
         return dump_hir::main(&args[1..]);
+    }
+    // Hidden (self-hosting SH6a0): the oracle of klk's recorder and fixes.
+    if cmd == "dump-ide" {
+        return dump_hir::ide::main(&args[1..]);
     }
     let (run, test) = match cmd.as_str() {
         "build" => (false, false),

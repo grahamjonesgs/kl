@@ -1,0 +1,3 @@
+struct Lexer<'a> {
+    src: str,
+}

@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 229
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn twice<T>(a: T, b: T) -> T { a + b }\nfn main() {\n    print(twice(1, 2));\n}\n"}}}
+p
+p
+d
+p
+> 462
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":31},"end":{"line":0,"character":36}},"context":{"diagnostics":[{"range":{"start":{"line":0,"character":31},"end":{"line":0,"character":36}},"severity":1,"source":"klc","message":"operator `+` can't be applied to T\n= help: add the bound: `T: ops.Add<Output = T>` (with `use ops;`)"}],"only":["quickfix"]}}}
+> 265
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use ops;\nfn twice<T: ops.Add<Output = T>>(a: T, b: T) -> T { a + b }\nfn main() {\n    print(twice(1, 2));\n}\n"}]}}
+p

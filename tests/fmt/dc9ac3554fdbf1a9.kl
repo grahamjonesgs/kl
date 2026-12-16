@@ -1,0 +1,5 @@
+#[derive(PartialOrd, Ord)]
+struct Version { major: u32, minor: u32 }
+#[derive(PartialOrd, Ord)]
+enum Level: u8 { Low, Mid, High }
+fn f<T: m.Shape + Ord>(x: T) {}

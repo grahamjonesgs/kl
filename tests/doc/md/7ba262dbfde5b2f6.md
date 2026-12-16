@@ -1,0 +1,1 @@
+`a ^ b`: bitwise exclusive or. klc implements it for its number types.

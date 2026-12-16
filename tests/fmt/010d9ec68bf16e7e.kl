@@ -1,0 +1,4 @@
+trait X {
+    fn m<T>(self) -> T where
+        T: Copy, T: Clone;
+}

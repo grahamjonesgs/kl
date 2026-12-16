@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 282
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let o: Option<i64> = None;\n    match o {\n        Option.None => print(0),\n        Some(v) => print(v),\n    }\n}\n"}}}
+p
+p
+d
+p
+> 476
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":8},"end":{"line":3,"character":19}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":8},"end":{"line":3,"character":19}},"severity":1,"source":"klc","message":"`Option` is a built-in type, and its variants are written bare\n= help: write `Some(x)` and `None`, without `Option.`"}],"only":["quickfix"]}}}
+> 280
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    let o: Option<i64> = None;\n    match o {\n        None => print(0),\n        Some(v) => print(v),\n    }\n}\n"}]}}
+p

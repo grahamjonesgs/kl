@@ -1,0 +1,2 @@
+#[derive(Ord)] // the order of its fields
+struct V { a: i64 }

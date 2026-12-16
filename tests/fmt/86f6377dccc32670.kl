@@ -1,0 +1,1 @@
+fn f(a: * const u8, b: [ ] const u8, c: [ dyn ] i64, d: [ 4 ] i64, e: * raw [4]u8, g: box T, h: [N * 2]u8) -> fn(i64)->i64 { g }

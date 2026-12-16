@@ -1,0 +1,10 @@
+fn main() {
+    let p: Pair<
+        i64,
+        bool,
+    > = Pair { a: g.<
+        i64,
+        u8,
+        bool,
+    >(1, 2, true), b: true };
+}

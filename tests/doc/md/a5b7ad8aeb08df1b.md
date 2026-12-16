@@ -1,0 +1,1 @@
+1/π, Rust's `std::f64::consts::FRAC_1_PI`.

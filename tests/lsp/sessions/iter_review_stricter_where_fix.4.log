@@ -1,0 +1,4 @@
+klc-lsp-log 1
+> 544
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Weigh { fn weight(self) -> i64; }\nstruct Wr<I> { i: I }\nimpl<I: Iterator> Iterator for Wr<I> {\n    type Item = I.Item;\n    fn next(var self) -> Option<I.Item> { self.i.next() }\n    fn count(self: Self) -> i64 {\n        var it = self.i;\n        var n = 0;\n        while let Some(x) = it.next() { n += 1; }\n        n\n    }\n}\nfn main() { print(Wr { i: 0..3 }.count(), \"\\n\"); }\n"}}}
+p

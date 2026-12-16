@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 245
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use ops;\nstruct V { x: i64 }\nimpl ops.Mul<i64> for V {\n    type Output = V;\n}\nfn main() {}\n"}}}
+p
+p
+d
+p
+> 652
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":5},"end":{"line":2,"character":12}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":5},"end":{"line":2,"character":12}},"severity":1,"source":"klc","message":"`impl ops.Mul` is missing the method `mul`\n= help: implement the missing method","relatedInformation":[{"location":{"uri":"file://$XDG/klc/lib/c9981496c1de12fe/ops.kl","range":{"start":{"line":20,"character":10},"end":{"line":20,"character":13}}},"message":"trait `ops.Mul` is declared here"}]}],"only":["quickfix"]}}}
+> 335
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use ops;\nstruct V { x: i64 }\nimpl ops.Mul<i64> for V {\n    type Output = V;\n    fn mul(self: Self, rhs: i64) -> V {\n        panic(\"not implemented\");\n    }\n}\nfn main() {}\n"}]}}
+p

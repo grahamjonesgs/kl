@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 292
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"ab\");\n    let n = ws.iter().filter(|w| w.len > 1).count();\n    print(n, \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 395
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":35},"end":{"line":3,"character":38}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":35},"end":{"line":3,"character":38}},"severity":1,"source":"klc","message":"type *const str has no field `len`"}],"only":["quickfix"]}}}
+> 300
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"ab\");\n    let n = ws.iter().filter(|w| (*w).len > 1).count();\n    print(n, \"\\n\");\n}\n"}]}}
+p

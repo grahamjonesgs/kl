@@ -1,0 +1,10 @@
+pub trait Shape: Display + m.Named {
+    fn area(self) -> i64;
+    fn scale(var self, k: i64);
+    fn unit() -> Self;
+    fn fold<A: Copy>(self, a: A) -> A;
+    fn describe(self) -> String {
+        format(self.area())
+    }
+}
+trait Marker {}

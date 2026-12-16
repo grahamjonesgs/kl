@@ -1,0 +1,6 @@
+fn long<'a, 'b: 'a>(
+    first: *'a const i64,
+    second: []'b const str,
+) -> Option<*'a const i64> {
+    None
+}

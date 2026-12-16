@@ -1,0 +1,7 @@
+fn d<T, U>(a: T) -> T
+where
+    T: ops.Add<U, Output = T> + Copy,
+    U: Copy
+{
+    a
+}

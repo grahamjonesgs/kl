@@ -1,0 +1,6 @@
+fn main() {
+    let p: Option<Pair<
+        i64,
+        bool,
+    >> = None;
+}

@@ -1,0 +1,6 @@
+klc-lsp-log 1
+> 265
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct W { x: i64 }\nimpl Into<W> for i16 {\n    fn into(self: Self) -> W { W { x: self as i64 } }\n}\nfn main() {}\n"}}}
+p
+> 530
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":4}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":4}},"severity":1,"source":"klc","message":"`Into` isn't implemented: implement `From<i16> for W`, and `i16: Into<W>` follows from it\n= note: klc gives every type `Into<T>` exactly when `T: From` of it (Rust's blanket `impl`, as a rule)"}]}}}

@@ -1,0 +1,2 @@
+enum Slot < T > : u8 { Empty , Full ( T ) }
+fn main() { max . < i64 > ( 1 , 2 ) ; Stack . < u8 > . new ( ) ; }

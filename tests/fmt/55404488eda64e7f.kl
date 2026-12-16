@@ -1,0 +1,4 @@
+fn sort<T: Ord + Copy>(xs: []T) {}
+fn pair<A, B>(a: A, b: B) -> (A, B) { (a, b) }
+struct Pair<A, B> { a: A, b: B }
+struct Idx<T> { i: i64 }

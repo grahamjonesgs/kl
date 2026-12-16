@@ -1,0 +1,22 @@
+klc-lsp-log 1
+> 219
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use shapes;\n\nfn main() {\n    print(unsafe { shapes.labs(-2) });\n}\n"}}}
+> 207
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/shapes.kl","languageId":"kl","version":1,"text":"/// C's absolute value.\nextern fn labs(x: i64) -> i64;\n"}}}
+p
+p
+d
+p
+p
+d
+p
+> 695
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":26},"end":{"line":3,"character":30}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":26},"end":{"line":3,"character":30}},"severity":1,"source":"klc","message":"the function `labs` is private to module `shapes`\n= help: if other modules should use it, add `pub` in /kl-fix/shapes.kl: `pub fn labs`","relatedInformation":[{"location":{"uri":"file:///kl-fix/shapes.kl","range":{"start":{"line":1,"character":10},"end":{"line":1,"character":14}}},"message":"`labs` is declared here, without `pub`"}]}],"only":["quickfix"]}}}
+> 224
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use shapes;\n\nfn main() {\n    print(unsafe { shapes.labs(-2) });\n}\n"}]}}
+> 216
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/shapes.kl","version":2},"contentChanges":[{"text":"/// C's absolute value.\npub extern fn labs(x: i64) -> i64;\n"}]}}
+p
+p
+d
+p

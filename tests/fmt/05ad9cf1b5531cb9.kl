@@ -1,0 +1,1 @@
+fn main() { let p = alloc([]i64, 4); let q = x as *raw u8; let r = alloc(Option<i64>); }

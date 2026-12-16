@@ -1,0 +1,10 @@
+impl From<i16> for Fixed {
+    fn from(x: i16) -> Fixed { Fixed { bits: x as i32 << 16 } }
+}
+impl Iterator for Fib {
+    type Item = u64;
+    fn next(var self) -> Option<u64> { None }
+}
+impl Fixed {
+    pub let ONE: Fixed = Fixed { bits: 65536 };
+}

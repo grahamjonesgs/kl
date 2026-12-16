@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 283
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct W<T> { x: T }\nimpl<T> Into<W<T>> for Option<T> {\n    fn into(self: Self) -> W<T> { W { x: self.unwrap() } }\n}\nfn main() {}\n"}}}
+p
+p
+d
+p
+> 568
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":4}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":4}},"severity":1,"source":"klc","message":"`Into` isn't implemented: implement `From<Option<T>> for W<T>`, and `Option<T>: Into<W<T>>` follows from it\n= note: klc gives every type `Into<T>` exactly when `T: From` of it (Rust's blanket `impl`, as a rule)"}],"only":["quickfix"]}}}
+> 295
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct W<T> { x: T }\nimpl<T> From<Option<T>> for W<T> {\n    fn from(value: Option<T>) -> W<T> { W { x: value.unwrap() } }\n}\nfn main() {}\n"}]}}
+p

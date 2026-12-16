@@ -1,0 +1,4 @@
+enum Tok<'a> {
+    Word(str),
+    Num(i64),
+}

@@ -1,0 +1,1 @@
+Examples: `i64`, `f64`, `bool`, `[4]u8`, `(i64, bool)`, `*raw u8` have it; `String`, `[dyn]i64`, `box i64`, `Option<String>` don't.

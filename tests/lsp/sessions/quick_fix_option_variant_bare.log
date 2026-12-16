@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 221
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let o: Option<i64> = Option.Some(3);\n    print(o);\n}\n"}}}
+p
+p
+d
+p
+> 453
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":25},"end":{"line":1,"character":31}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":25},"end":{"line":1,"character":31}},"severity":1,"source":"klc","message":"`Option` is a type, not a value\n= help: its variants are written bare: `Some(x)` and `None`"}],"only":["quickfix"]}}}
+> 219
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    let o: Option<i64> = Some(3);\n    print(o);\n}\n"}]}}
+p

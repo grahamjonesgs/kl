@@ -1,0 +1,1 @@
+Timer: MMIO_MAP.md's section "Timers / interrupts", base 0xF00F0000.

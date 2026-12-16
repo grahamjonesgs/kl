@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 363
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use ops;\nstruct V { x: i64 }\nimpl ops.Add<i64> for V {\n    type Output = V;\n    fn add(self: Self, o: i64) -> V { V { x: self.x + o } }\n}\nfn main() {\n    var m = V { x: 1 };\n    m += 5;\n    print(m.x);\n}\n"}}}
+p
+p
+d
+p
+> 550
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":8,"character":4},"end":{"line":8,"character":10}},"context":{"diagnostics":[{"range":{"start":{"line":8,"character":4},"end":{"line":8,"character":10}},"severity":1,"source":"klc","message":"`+=` needs `V: ops.AddAssign<i64>`\n= note: `V` has `ops.Add`, but `a += b` is `ops.AddAssign`'s method, never `a = a + b` (Rust's rule)\n= help: implement it: `impl ops.AddAssign<i64> for V`"}],"only":["quickfix"]}}}
+> 484
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use ops;\nstruct V { x: i64 }\nimpl ops.Add<i64> for V {\n    type Output = V;\n    fn add(self: Self, o: i64) -> V { V { x: self.x + o } }\n}\n\nimpl ops.AddAssign<i64> for V {\n    fn add_assign(var self, rhs: i64) {\n        *self = *self + rhs;\n    }\n}\nfn main() {\n    var m = V { x: 1 };\n    m += 5;\n    print(m.x);\n}\n"}]}}
+p

@@ -1,0 +1,1 @@
+fn g(l: *const L<'_>, s: str<'_>, b: box dyn Show + 'static, p: *'a dyn Show, t: (str<'a>, str<'b>)) -> i64 { 0 }

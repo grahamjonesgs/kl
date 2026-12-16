@@ -1,0 +1,1 @@
+Pairs of `a`'s and `b`'s items, until either ends: `a.zip(b)`.

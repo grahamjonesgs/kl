@@ -1,0 +1,1 @@
+fn q< 'a,'b:'a ,T >(x: * 'a  const i64, w: str< 'b >) {}

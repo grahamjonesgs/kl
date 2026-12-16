@@ -1,0 +1,8 @@
+klc-lsp-log 1
+> 483
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Lexer<'a> { src: str, pos: i64 }\n\nimpl<'a> Lexer<'a> {\n    fn new(src: str<'a>) -> Self {\n        Lexer { src: src, pos: 0 }\n    }\n\n    fn pick(self, other: str) -> str<'a> {\n        self.src\n    }\n}\n\nfn main() {\n    let t = format(\"x y\");\n    let lx = Lexer.new(t[..]);\n    print(lx.pick(\"z\"), \"\\n\");\n}\n"}}}
+p
+> 151
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":14,"character":20}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":15,"character":14}}}

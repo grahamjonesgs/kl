@@ -1,0 +1,1 @@
+`PartialEq`, and `==` is an equivalence: no f64 compared by value (NaN isn't equal to itself). Adds no operation; sorting and searching ask for it. Implies `PartialEq`.

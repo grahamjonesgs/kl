@@ -1,0 +1,10 @@
+klc-lsp-log 1
+> 402
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Tr {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nstruct Circle { r: i64 }\nimpl Tr for Circle {\n    type Item = i64;\n    fn get(self) -> Self.Item { self.r }\n}\nfn main() {\n    let c = Circle { r: 3 };\n    print(c.get(), \"\\n\");\n}\n"}}}
+p
+> 168
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":10},"newName":"Elem"}}
+> 168
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":4,"character":7},"newName":"Round"}}
+> 150
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":7,"character":26}}}

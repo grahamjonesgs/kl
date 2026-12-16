@@ -1,0 +1,4 @@
+#[unsafe(link_section = ".kl_dma")]
+var C: u8 = 0;
+
+unsafe fn f() {}

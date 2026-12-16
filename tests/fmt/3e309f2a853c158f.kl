@@ -1,0 +1,6 @@
+fn f<'a>(x: str<'a>) -> str<'a> {
+    'a: loop {
+        break 'a;
+    }
+    x
+}

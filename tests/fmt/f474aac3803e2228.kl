@@ -1,0 +1,1 @@
+fn main() { if a < b && c > d {} let n = x as i8 < 0; let o: Option<i64> = None; }

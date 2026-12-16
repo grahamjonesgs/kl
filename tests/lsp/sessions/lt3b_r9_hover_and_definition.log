@@ -1,0 +1,21 @@
+klc-lsp-log 1
+> 868
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use iter;\n\nstruct Pair<T> { a: T, b: T }\n\nfn longest(ws: *const [dyn]str) -> i64 {\n    let m = ws.iter().map(|w| w.len);\n    m.max().unwrap_or(0)\n}\n\nfn main() {\n    var v: [dyn]i64 = [];\n    v.push(3);\n    v.push(4);\n    let k = 1;\n    let r = &k;\n    let t: i64 = v.iter().map(|x| *x + *r).sum();\n    let c = v.iter().copied();\n    let s = \"a b\";\n    let nb = s.bytes().count();\n    let it2: iter.Iter<i64> = v.iter();\n    var ws: [dyn]str = [];\n    ws.push(\"ab\");\n    let n = ws.iter().filter(|w| (*w).len > 1).count();\n    let z = v.iter().zip(ws.iter());\n    let p: Pair<i64> = Pair { a: 1, b: 2 };\n    print(t, c.count(), nb, it2.count(), n, z.count(), p.a, longest(&ws), \"\\n\");\n}\n"}}}
+> 151
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":22,"character":30}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":22,"character":35}}}
+> 150
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":27}}}
+> 436
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    var v: [dyn]i64 = [];\n    v.push(1);\n    for x in v.iter_mut() { *x += 1; }\n    let a = v.iter().count();\n    let b = v.iter().copied().count();\n    let c = v.iter().cloned().count();\n    let d = \"ab\".bytes().count();\n    print(a + b + c + d, \"\\n\");\n}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":3,"character":16}}}
+> 155
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":4,"character":15}}}
+> 155
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":22}}}
+> 155
+{"jsonrpc":"2.0","id":7,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":6,"character":22}}}
+> 155
+{"jsonrpc":"2.0","id":8,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":7,"character":18}}}

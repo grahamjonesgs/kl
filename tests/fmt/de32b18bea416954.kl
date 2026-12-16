@@ -1,0 +1,2 @@
+fn f<T, // c
+    U: Copy>(a: T) {}

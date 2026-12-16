@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 761
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct H { words: [dyn]String }\nfn mk() -> [dyn]String { var w: [dyn]String = []; append(&w, format(\"p\")); w }\nfn bx() -> box []String { var s = alloc([]String, 1); s[0] = format(\"r\"); s }\nfn f(hv: *const H, wv: *const [dyn]String, h2: H) -> i64 {\n    let a = hv.words.into_\n    let b = (*wv).into_\n    let c = mk().into_\n    let d = h2.words.into_\n    0\n}\nfn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"a\"));\n    let h = H { words: mk() };\n    let b = bx();\n    var v: [dyn][dyn]String = [];\n    append(&v, mk());\n    f(&h, &words);\n    let p = &words;\n    \n}\n"}}}
+> 155
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":4,"character":26}}}
+> 155
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":23}}}
+> 155
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":6,"character":22}}}
+> 155
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":7,"character":26}}}

@@ -1,0 +1,7 @@
+klc-lsp-log 1
+> 225
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let a = 1;\n    let b = a + a * a;\n    print(a, b, a);\n}\n"}}}
+> 168
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":8},"newName":"alpha"}}
+> 163
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":2,"character":8},"newName":""}}

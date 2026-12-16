@@ -1,0 +1,7 @@
+klc-lsp-log 1
+target klausscpu-none
+> 291
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct P { a: i64, b: i64 }\n\nvar pt: P = P { a: 0, b: 0 };\n\nevery 10 ms {\n    pt.a += 1;\n}\n\nfn main() {\n    print(pt.a, \"\\n\");\n}\n"}}}
+p
+> 223
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":100,"character":0}},"context":{"diagnostics":[]}}}

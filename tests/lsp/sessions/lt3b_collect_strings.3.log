@@ -1,0 +1,6 @@
+klc-lsp-log 1
+> 345
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f(v: *const [dyn]str) -> [dyn]str {\n    let r: [dyn]str = v.iter().copied().collect();\n    r\n}\nfn main() {\n    var v: [dyn]str = [];\n    v.push(\"a\");\n    print(f(&v).len, \"\\n\");\n}\n"}}}
+p
+> 795
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"severity":1,"source":"klc","message":"`r` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static\n= note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)"}]}}}

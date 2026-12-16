@@ -1,0 +1,6 @@
+klc-lsp-log 1
+> 265
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let f: box dyn Fn(i64, bool) -> i64 = box |x: i64, y: bool| x;\n    print(f(1, true), \"\\n\");\n}\n"}}}
+p
+> 158
+{"jsonrpc":"2.0","id":1,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":2,"character":15}}}

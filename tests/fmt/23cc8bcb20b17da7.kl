@@ -1,0 +1,18 @@
+fn largest<I>(it: I) -> Option<I.Item>
+where
+    I: Iterator,
+    I.Item: Ord,
+{
+    None
+}
+impl<I> Iterator for Take<I>
+where
+    I: Iterator
+{
+    type Item = I.Item;
+}
+trait X {
+    fn m<T>(self) -> T
+    where
+        T: Copy;
+}

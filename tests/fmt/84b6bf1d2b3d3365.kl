@@ -1,0 +1,10 @@
+fn main() {
+    let f = |x: i64, y| x + 1;
+    let g = move || { count += 1; count };
+    let h = |(a, b), _| -> i64 { a + b };
+    let k = | | 3;
+    let m = || 3;
+    (0..3).for_each(|i| total += i);
+    let r = foo(|x| -x, &y);
+    break (|x| x);
+}

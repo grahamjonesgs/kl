@@ -1,0 +1,4 @@
+struct Window<'a, T> {
+    data: []const T, // the window
+    at: i64,
+}

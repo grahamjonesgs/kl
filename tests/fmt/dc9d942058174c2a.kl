@@ -1,0 +1,6 @@
+fn c<T>(a: T) -> T
+where // why
+    T: Copy
+{
+    a
+}

@@ -1,0 +1,157 @@
+klc-lsp-log 1
+> 173
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\n"}}}
+p
+> 225
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\n"}}}
+p
+> 320
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\n"}}}
+p
+> 333
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n"}}}
+p
+> 365
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n"}}}
+p
+> 419
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n    let l = two(D { s: s[0..2] }, D { s: s[1..3] });\n"}}}
+p
+> 440
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n    let l = two(D { s: s[0..2] }, D { s: s[1..3] });\n    let t = l.next;\n"}}}
+p
+> 443
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n    let l = two(D { s: s[0..2] }, D { s: s[1..3] });\n    let t = l.next;\n}\n"}}}
+p
+> 443
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n    let l = two(D { s: s[0..2] }, D { s: s[1..3] });\n    let t = l.next;\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":3,"character":3}}}
+> 200
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\n"}}}
+p
+> 213
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n"}}}
+p
+> 237
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n"}}}
+p
+> 269
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n"}}}
+p
+> 352
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n"}}}
+p
+> 421
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n    match l.next { Some(b) => { let t = *b; r = t.v; } None => {} }\n"}}}
+p
+> 445
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n    match l.next { Some(b) => { let t = *b; r = t.v; } None => {} }\n    print(r, \"\\n\");\n"}}}
+p
+> 448
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n    match l.next { Some(b) => { let t = *b; r = t.v; } None => {} }\n    print(r, \"\\n\");\n}\n"}}}
+p
+> 448
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n    match l.next { Some(b) => { let t = *b; r = t.v; } None => {} }\n    print(r, \"\\n\");\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":3}}}
+> 193
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\n"}}}
+p
+> 206
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n"}}}
+p
+> 238
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n"}}}
+p
+> 282
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n"}}}
+p
+> 331
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n    t.kids.push(Tree { v: s[1..3], kids: [] });\n"}}}
+p
+> 365
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n    t.kids.push(Tree { v: s[1..3], kids: [] });\n    print(t.kids[0].v, \"\\n\");\n"}}}
+p
+> 368
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n    t.kids.push(Tree { v: s[1..3], kids: [] });\n    print(t.kids[0].v, \"\\n\");\n}\n"}}}
+p
+> 368
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n    t.kids.push(Tree { v: s[1..3], kids: [] });\n    print(t.kids[0].v, \"\\n\");\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":3}}}
+> 186
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\n"}}}
+p
+> 199
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n"}}}
+p
+> 231
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n"}}}
+p
+> 272
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n    let l = L.Cons(s[0..2], box L.Nil);\n"}}}
+p
+> 336
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n    let l = L.Cons(s[0..2], box L.Nil);\n    match l { L.Cons(x, _) => print(x, \"\\n\"), L.Nil => {} }\n"}}}
+p
+> 339
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n    let l = L.Cons(s[0..2], box L.Nil);\n    match l { L.Cons(x, _) => print(x, \"\\n\"), L.Nil => {} }\n}\n"}}}
+p
+> 339
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n    let l = L.Cons(s[0..2], box L.Nil);\n    match l { L.Cons(x, _) => print(x, \"\\n\"), L.Nil => {} }\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":3}}}
+> 200
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\n"}}}
+p
+> 266
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\n"}}}
+p
+> 279
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n"}}}
+p
+> 311
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n    let s = format(\"hello\");\n"}}}
+p
+> 347
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n    let s = format(\"hello\");\n    print(len1(s[0..2]), \"\\n\");\n"}}}
+p
+> 350
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n    let s = format(\"hello\");\n    print(len1(s[0..2]), \"\\n\");\n}\n"}}}
+p
+> 350
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n    let s = format(\"hello\");\n    print(len1(s[0..2]), \"\\n\");\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":2,"character":3}}}
+> 199
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\n"}}}
+p
+> 212
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n"}}}
+p
+> 244
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n"}}}
+p
+> 291
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n"}}}
+p
+> 343
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n    t.kids.push(L { s: s[1..3], v: 2, kids: [] });\n"}}}
+p
+> 377
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n    t.kids.push(L { s: s[1..3], v: 2, kids: [] });\n    print(t.kids[0].s, \"\\n\");\n"}}}
+p
+> 380
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n    t.kids.push(L { s: s[1..3], v: 2, kids: [] });\n    print(t.kids[0].s, \"\\n\");\n}\n"}}}
+p
+> 380
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n    t.kids.push(L { s: s[1..3], v: 2, kids: [] });\n    print(t.kids[0].s, \"\\n\");\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":1,"character":3}}}

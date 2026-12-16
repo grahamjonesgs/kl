@@ -1,0 +1,1 @@
+impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }

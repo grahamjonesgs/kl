@@ -217,6 +217,9 @@ pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, fil
 /// milestone Q2): no `main`.
 #[allow(clippy::too_many_arguments)]
 pub fn front_end_opts(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool, test: bool, c_library: bool) -> Front {
+    // (The in-crate tests' inputs, KLC_TEST_CAPTURE: self-hosting SH6a0.)
+    #[cfg(test)]
+    crate::capture::input("front", "kl", &text, &format!("{path}\t{}\t{:?}\tmodule_ok={module_ok}\ttest={test}\tc_library={c_library}\tfiles={}", target.name(), mmio, files.context.join(",")));
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
     let module = crate::modules::load(files, &mut src, &mut diags);

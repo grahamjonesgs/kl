@@ -1,0 +1,1 @@
+Drops every element of a `[dyn]T`, in index order (milestone E): `v.truncate(0)`. Its capacity stays.

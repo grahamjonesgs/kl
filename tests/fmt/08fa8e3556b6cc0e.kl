@@ -1,0 +1,2 @@
+fn max<T: PartialOrd + Copy, U>(a: T) -> T { a }
+impl<T: Ord> Stack<T> { fn f(self) {} }

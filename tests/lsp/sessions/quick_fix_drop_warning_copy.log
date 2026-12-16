@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 237
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn gone<T: Clone>(b: box T) {\n    free(b);\n}\n\nfn main() {\n    gone(alloc(i64));\n}\n"}}}
+p
+p
+d
+p
+> 774
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":11}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":11}},"severity":2,"source":"klc","message":"`free` frees the box, not the `T` in it\n= help: return or store it, give it back to the caller, or require `T: Copy`\n= help: `drop(x)` frees a value and everything it owns","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":8},"end":{"line":0,"character":9}}},"message":"`T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks"}]}],"only":["quickfix"]}}}
+> 249
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn gone<T: Clone + Copy>(b: box T) {\n    free(b);\n}\n\nfn main() {\n    gone(alloc(i64));\n}\n"}]}}
+p

@@ -1,0 +1,51 @@
+klc-lsp-log 1
+> 263
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nHERE\nfn main() {}\n"}}}
+> 302
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nfn a<C: Container<Item = Mo>>(c: C) {}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":27}}}
+> 300
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nfn a<C: Container<Item = >>(c: C) {}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":25}}}
+> 312
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nfn a<I: Iterator<Item = Option<u64>, >>(i: I) {}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":37}}}
+> 292
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Money { c: i64 }\ntrait Container {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nfn a<I: Iterator<>>(i: I) {}\nfn main() {}\n"}]}}
+> 155
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":5,"character":17}}}
+> 524
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    let y = r.\n    0\n}\nfn main() {}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":14}}}
+> 525
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    for x in r.\n    0\n}\nfn main() {}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":15}}}
+> 529
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    let i = v.into_\n    0\n}\nfn main() {}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":19}}}
+> 529
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    let i = b.into_\n    0\n}\nfn main() {}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":8,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":19}}}
+> 529
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    let i = p.into_\n    0\n}\nfn main() {}\n"}]}}
+> 156
+{"jsonrpc":"2.0","id":9,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":19}}}
+> 534
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    for x in it.take(3).\n    0\n}\nfn main() {}\n"}]}}
+> 157
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":24}}}
+> 544
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    for x in (Fib { a: 0, b: 1 }).\n    0\n}\nfn main() {}\n"}]}}
+> 157
+{"jsonrpc":"2.0","id":11,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":34}}}
+> 531
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Fib { a: u64, b: u64 }\nimpl Iterator for Fib {\n    type Item = u64;\n    fn next(var self) -> Option<u64> {\n        let v = self.a;\n        self.a = self.b;\n        self.b += v;\n        Some(v)\n    }\n}\nfn f<I: Iterator<Item = u64>>(it: I, v: [dyn]u64, b: box []u64, p: *const [dyn]u64) -> i64 {\n    let r = 0..3;\n    for x in it.take(\n    0\n}\nfn main() {}\n"}]}}
+> 160
+{"jsonrpc":"2.0","id":12,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":21}}}

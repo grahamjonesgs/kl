@@ -1,0 +1,1 @@
+fn h() { 'outer:for i in 0..3 { 'inner : loop { break 'outer; } continue 'outer; } let c='a'; let v = 'b: { break 'b 5; }; }

@@ -1,0 +1,1 @@
+fn f<'a: 'b + 'c, 'b, 'c, T: 'a + Ord>(x: *'a const T, y: []'b const i64, z: []'c i64, w: *'a i64) -> Option<str<'a>> { None }

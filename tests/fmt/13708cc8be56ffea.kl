@@ -1,0 +1,4 @@
+test fn t() { assert_eq(1, 1); }
+extern fn strlen(s: *const u8) -> u64;
+export fn tick(n: i64) -> i64 { n }
+unsafe fn raw() {}
