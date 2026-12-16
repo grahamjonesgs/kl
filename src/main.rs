@@ -295,6 +295,10 @@ fn klc_main() -> ExitCode {
     if cmd == "dump-hir" {
         return dump_hir::main(&args[1..]);
     }
+    // Hidden (self-hosting SH6a0): the oracle of klk's recorder and fixes.
+    if cmd == "dump-ide" {
+        return dump_hir::ide::main(&args[1..]);
+    }
     let (run, test) = match cmd.as_str() {
         "build" => (false, false),
         "run" => (true, false),

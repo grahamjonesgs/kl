@@ -72,6 +72,7 @@ use crate::target::{Mmio, Target};
 use crate::types::{Defs, DynTrait, ParamOf, TraitInst, Type, View};
 use crate::{check, driver, modules, names};
 
+pub mod ide;
 pub mod sh5;
 
 const USAGE: &str = "usage: klc dump-hir [--sigs | --raw --at B|C|D] [--digest-builtin] [--layouts] [--fixes] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
