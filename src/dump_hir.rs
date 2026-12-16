@@ -75,7 +75,7 @@ use crate::{check, driver, modules, names};
 pub mod ide;
 pub mod sh5;
 
-const USAGE: &str = "usage: klc dump-hir [--sigs | --raw --at B|C|D] [--digest-builtin] [--layouts] [--fixes] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
+const USAGE: &str = "usage: klc dump-hir [--sigs | --raw --at B|C|D] [--digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
