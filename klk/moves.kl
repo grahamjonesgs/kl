@@ -415,6 +415,40 @@ pub fn s_same(a: []const i64, b: []const i64) -> bool {
 }
 
 /// `a ∪ b`, both sorted.
+/// `*xs = s_union(xs, b)` (SHM3): the same list, but made new only when
+/// `b` adds an id before `xs`' last; adding nothing, or only ids past its
+/// last, keeps the list and appends. (In s_union's merge an element of
+/// `b` is pushed on its own exactly when no element of `a` equals it.)
+pub fn s_add_all(xs: *[dyn]i64, b: []const i64) {
+    if b.len == 0 {
+        return;
+    }
+    let n = xs.len;
+    if n == 0 || b[0] > xs[n - 1] {
+        for x in b.iter() {
+            xs.push(*x);
+        }
+        return;
+    }
+    var i = 0;
+    var j = 0;
+    var adds = false;
+    while i < n || j < b.len {
+        if j >= b.len || (i < n && xs[i] < b[j]) {
+            i += 1;
+        } else if i >= n || b[j] < xs[i] {
+            adds = true;
+            break;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    if adds {
+        *xs = s_union(xs[..], b);
+    }
+}
+
 pub fn s_union(a: []const i64, b: []const i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     var i = 0;
@@ -481,7 +515,7 @@ impl MState {
                 i += 1;
             }
             if i < self.may.len && self.may[i].p == m.p {
-                self.may[i].ids = s_union(self.may[i].ids[..], m.ids[..]);
+                s_add_all(&self.may[i].ids, m.ids[..]);
             } else {
                 self.may.insert(i, MvE { p: m.p, ids: m.ids.clone() });
             }
