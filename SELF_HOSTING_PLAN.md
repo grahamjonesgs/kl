@@ -8387,7 +8387,7 @@ Run once at the final code (Graham 12-16: whole-corpus checks once, at the end):
   guide): 0 newly refused, 0 IR differences; the diagnostics that differ are the 12 programs that
   print "klc's built-in libraries are: ..." (now with `fs` and `child`); run output differs 11 (the
   usual).
-- `fixedpoint.sh --quick --dumps`: holds (earlier code; rerun at the end, see below).
+- `fixedpoint.sh --quick --dumps`: holds at the final code.
 - `klk test` against `klc test` on tests/klctest (6 option sets each, x86_64-linux and bare metal):
   identical but for `--checked` (klk refuses it until SH6c) and `klk:` for `klc:` in one
   linker message; background children and timeouts included.
@@ -8397,3 +8397,12 @@ Run once at the final code (Graham 12-16: whole-corpus checks once, at the end):
   code is at the end of the file, edits in place keep the line count.
 - Library tests: fs 11, child 17 at x86_64-linux, plain and `--checked`; both built for
   klausscpu-linux. **Pending for the supervisor:** the board run of the two files.
+- Final results: cmp.py 3,177 programs, 18,534 builds, 0 refused, 0 IR differences. sh6.py `test` (1,115
+  jobs, `--twice`): 0 differ, reports identical. nochange (80,400 jobs): 152 differ, all the library-list
+  note or a file using `fs`/`child`. nosh5 and the `--sh5` cache (every 10th, 4,321 jobs): 5 differ, all
+  programs whose diagnostics list the libraries or that use the new modules.
+- `cargo test --release`: unit tests 405 passed, 1 failed; suite 16,131 passed, 1 failed. The two
+  failures are SH6a0's, not this step's: tests/fmt/5f31e2668444151e.kl has syntax errors (`# fn main() {}`)
+  and many tests/fmt/*.kl inputs aren't formatted, which `repository_formats_idempotently` and the
+  suite's "every .kl file is formatted" check reach. (The first run also caught two undocumented
+  `child` constants, fixed in the second commit.) Left for SH6a0's review to settle.
