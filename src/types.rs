@@ -318,13 +318,16 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
 }
 
 thread_local! {
-    /// The structs (3) and enums (4) whose `owns` is being worked out.
-    static OWNS_BUSY: RefCell<Vec<(u8, usize)>> = const { RefCell::new(Vec::new()) };
+    /// The structs (3) and enums (4) whose `owns` is being worked out: a
+    /// flag for each id (indexed by `what - 3`; a list scanned at each
+    /// `owns` was quadratic in a chain's depth, KF9's review) and the
+    /// order they were marked in.
+    static OWNS_BUSY: RefCell<([Vec<bool>; 2], Vec<(u8, usize)>)> = const { RefCell::new(([Vec::new(), Vec::new()], Vec::new())) };
 }
 
 /// Is `owns` of struct or enum `id` being worked out (`what` 3 or 4)?
 fn owns_busy(what: u8, id: usize) -> bool {
-    OWNS_BUSY.with(|b| b.borrow().contains(&(what, id)))
+    OWNS_BUSY.with(|b| b.borrow().0[(what - 3) as usize].get(id).copied().unwrap_or(false))
 }
 
 /// `f` (whether `id` owns memory) with `id` marked as being worked out.
@@ -335,13 +338,23 @@ fn owns_in(what: u8, id: usize, f: impl FnOnce() -> bool) -> (u128, u128) {
     impl Drop for Busy {
         fn drop(&mut self) {
             OWNS_BUSY.with(|b| {
-                if let Ok(mut b) = b.try_borrow_mut() {
-                    b.pop();
+                if let Ok(mut b) = b.try_borrow_mut()
+                    && let Some((what, id)) = b.1.pop()
+                {
+                    b.0[(what - 3) as usize][id] = false;
                 }
             });
         }
     }
-    OWNS_BUSY.with(|b| b.borrow_mut().push((what, id)));
+    OWNS_BUSY.with(|b| {
+        let mut b = b.borrow_mut();
+        let flags = &mut b.0[(what - 3) as usize];
+        if flags.len() <= id {
+            flags.resize(id + 1, false);
+        }
+        flags[id] = true;
+        b.1.push((what, id));
+    });
     let _busy = Busy;
     (f() as u128, 0)
 }

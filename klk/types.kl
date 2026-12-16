@@ -811,9 +811,11 @@ pub struct Tys {
     lay_depth: i64,
     lay_memo: collections.HashMap<i64, Lay>,
     lay_owns: collections.HashMap<i64, bool>,
-    /// The structs' and enums' `owns` being worked out (their layout keys;
-    /// KF9b).
-    owns_busy: [dyn]i64,
+    /// The structs' and enums' `owns` being worked out (KF9b): a flag for
+    /// each id (a list scanned at each `owns` was quadratic in a chain's
+    /// depth, KF9's review).
+    owns_busy_s: [dyn]bool,
+    owns_busy_e: [dyn]bool,
     vt_stack: [dyn]i64,
     /// `view_targets`' answers during its outermost call (KF2-1's
     /// VT_MEMO): the calls open, and the answers.
@@ -868,7 +870,8 @@ impl Tys {
             lay_depth: 0,
             lay_memo: collections.HashMap.new(),
             lay_owns: collections.HashMap.new(),
-            owns_busy: [],
+            owns_busy_s: [],
+            owns_busy_e: [],
             vt_stack: [],
             vt_open: 0,
             vt_memo: collections.HashMap.new(),
@@ -2715,18 +2718,18 @@ impl Tys {
                 // containment check refuses, but names' collection asks
                 // before that check cuts it: it owns nothing there, as
                 // types.rs `owns_busy`; KF9b.)
-                if self.busy_owns(k) {
+                if self.busy_owns(false, id) {
                     return false;
                 }
                 self.memo_enter();
-                self.owns_busy.push(k);
+                self.set_busy_owns(false, id, true);
                 var r = false;
                 for f in self.sfields(id) {
                     if !r && self.owns(f) {
                         r = true;
                     }
                 }
-                self.owns_busy.pop();
+                self.set_busy_owns(false, id, false);
                 if self.lay_depth > 1 {
                     self.lay_owns.insert(k, r);
                 }
@@ -2738,18 +2741,18 @@ impl Tys {
                 if let Some(v) = self.lay_owns.get(&k) {
                     return *v;
                 }
-                if self.busy_owns(k) {
+                if self.busy_owns(true, id) {
                     return false;
                 }
                 self.memo_enter();
-                self.owns_busy.push(k);
+                self.set_busy_owns(true, id, true);
                 var r = false;
                 for f in self.all_vfields(id) {
                     if !r && self.owns(f) {
                         r = true;
                     }
                 }
-                self.owns_busy.pop();
+                self.set_busy_owns(true, id, false);
                 if self.lay_depth > 1 {
                     self.lay_owns.insert(k, r);
                 }
@@ -2760,14 +2763,19 @@ impl Tys {
         }
     }
 
-    /// Is `owns` of the struct or enum of layout key `k` being worked out?
-    fn busy_owns(self, k: i64) -> bool {
-        for b in self.owns_busy.iter() {
-            if *b == k {
-                return true;
-            }
+    /// Is `owns` of struct or enum `id` being worked out?
+    fn busy_owns(self, is_enum: bool, id: i64) -> bool {
+        let fl = if is_enum { &self.owns_busy_e } else { &self.owns_busy_s };
+        id < fl.len && fl[id]
+    }
+
+    /// `owns` of struct or enum `id` being worked out, or no more.
+    fn set_busy_owns(var self, is_enum: bool, id: i64, on: bool) {
+        let fl = if is_enum { &self.owns_busy_e } else { &self.owns_busy_s };
+        while fl.len <= id {
+            fl.push(false);
         }
-        false
+        fl[id] = on;
     }
 
     pub fn owns_heap(var self, t: i64) -> bool {
