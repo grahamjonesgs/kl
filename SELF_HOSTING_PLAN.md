@@ -8036,3 +8036,25 @@ The trend: 10 min 41 s at SH4-5 (§40), 17 min 20 s at a8a2a73 (§45.9), 23 min 
 stayed ~103–109 MiB throughout. Within the design's 30-minute target, but the margin is shrinking and
 the cost is swap, not work (the PC's time is ~2.5 s). Memory work on the board's swap (§45.9's list,
 SHM2 parked) is the obvious next step if the board time matters.
+
+## 60. SH6: the tools and the switch (design approved, 2026-12-16)
+
+Design: ~/.cache/kl-sh6-tmp/sh6-design.md (Revision 1; Revision 0 kept as sh6-design-r0.md), design
+review ~/.cache/kl-sh6-review/review.md (0 BLOCKER, 8 MAJOR, 9 MINOR, 5 NIT; all taken in Revision
+1). SH6 ports klc's remaining tools (fmt, doc, `test --doc`, the language server with rename,
+signature help and quick fixes, gen-board) and SH3f (`-g`, `--checked`, `run`) to Kl, as a second
+program `klc-tools` sharing klk's front end and checker (the compiler's own self-compile, which the
+fixed point and peak ratchet gate, grows only by SH3f, the checker hooks and the embedded library
+texts). Each tool is verified against klc's by byte-identical forms (fmt and mutants, doc trees,
+doctest transcripts, IR with each flag, the recorded index and fixes, LSP sessions replayed and
+live, the supervisor's fault form), site coverage of every hook and fix site, and a recording on/off
+form. About 35,000 Kl lines (30,000-38,000), steps SH6a0, a, b (fmt), c (SH3f), d (doc), e (hooks,
+fixes), f (server, supervisor), g (rename, signature help, quick fixes), h (h1: self-contained
+binary, seeds, bootstrap), burn-in, i (`--self-check`, golden dumps), h2 (retirement).
+
+**Graham's decisions (2026-12-16):** go, step by step at the current pace; the language and klc's
+tools stay frozen through SH6 (fixes land in both compilers); the switch (retiring the Rust klc,
+the design's option B with bitcode seeds and `--verify-seed`) is decided after the language server
+is built and used. The design's other recommendations stand as Claude's decisions for Graham to
+review: tools as a second program; new library modules `fs` and `child` (no existing IR changes);
+Opus builds b, c, e, g, i and reviews every step; one builder at a time.
