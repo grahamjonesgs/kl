@@ -340,13 +340,14 @@ def form_fixes(a):
     def one(job):
         p, opts = job
         cwd = os.path.dirname(p)
-        r, _ = both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd))
+        what = f'{p} {" ".join(opts)}'
+        r, _ = both(a, rep, what, lambda k: mapped(a, rep, what, k, run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX)))
         sec = r[1].split(b'\nfixes\n', 1)[-1] if r[1] else b''
         rep.count('fixes', sec.count(b'\nfix ') + sec.startswith(b'fix '))
     pool(a, prog_jobs(a), one)
 
     def ast(p):
-        both(a, rep, f'ast {p}', lambda k: run([k, 'dump-ast', '--fixes', os.path.basename(p)], os.path.dirname(p)))
+        both(a, rep, f'ast {p}', lambda k: mapped(a, rep, f'ast {p}', k, run([k, 'dump-ast', '--fixes', os.path.basename(p)], os.path.dirname(p))))
     pool(a, kl_files(a), ast)
     return rep.done()
 
@@ -370,7 +371,8 @@ def form_ide(a):
 
     def one(job):
         p, opts = job
-        r, _ = both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+        what = f'{p} {" ".join(opts)}'
+        r, _ = both(a, rep, what, lambda k: mapped(a, rep, what, k, run([k, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)))
         if r[1].startswith(b'file ') and b'\npanic\n' in r[1]:
             rep.count('klc panics')
     pool(a, ide_jobs(a), one)
@@ -1865,6 +1867,70 @@ def static_sites(root=REPO):
 
 def site_key(kind, rel, fn, k):
     return f'{kind}\t{os.path.basename(rel) if rel.count("/") == 1 else rel[4:]}:{fn}#{k}'
+
+
+_MAPS = {}
+
+
+def site_maps():
+    """From sh6-sites.txt: klc's FILE:LINE -> key, klk's site -> key (its
+    fourth column, `-` until SH6e and g fill it in). A key is
+    KIND/FILE:FUNCTION#K."""
+    if not _MAPS:
+        klc, klk = {}, {}
+        for ln in open(SITES):
+            if ln.startswith('#') or not ln.strip():
+                continue
+            p = ln.rstrip('\n').split('\t')
+            key = f'{p[0]}/{p[1]}'
+            klc[p[2]] = key
+            if len(p) > 3 and p[3] != '-':
+                klk[p[3]] = key
+        _MAPS['klc'], _MAPS['klk'] = klc, klk
+    return _MAPS
+
+
+_FNS = {}
+
+
+def fn_of_site(at):
+    """src/F:L -> F:FUNCTION (a diagnostic's site, as SH5's maps key it)."""
+    rel, _, line = at.rpartition(':')
+    if rel not in _FNS:
+        p = os.path.join(REPO, rel)
+        _FNS[rel] = fn_starts(p) if os.path.exists(p) else []
+    return f'{rel}:{fn_at(_FNS[rel], int(line))}'
+
+
+def map_sites(out, kind):
+    """A dump's sites as keys (review M5): each record's `@FILE:LINE` and
+    each fix's `fix I J FILE:LINE` through the site map (klc's line column,
+    or klk's column for `--kind klk`), each diagnostic's `site N FILE:LINE`
+    as FILE:FUNCTION. (output, the sites with no key): a site with no key
+    is written `?FILE:LINE`."""
+    m = site_maps()[kind]
+    missing = set()
+
+    def key(at):
+        k = m.get(at.decode())
+        if k is None:
+            missing.add(at.decode())
+            return b'?' + at
+        return k.encode()
+    out = re.sub(rb'@((?:src|klk|lib)/[^\s:]+:\d+)', lambda mo: b'@' + key(mo.group(1)), out)
+    out = re.sub(rb'^(fix \d+ \d+ )(\S+:\d+)', lambda mo: mo.group(1) + key(mo.group(2)), out, flags=re.M)
+    if kind == 'klc':
+        out = re.sub(rb'^(site \d+ )(src/\S+:\d+)$', lambda mo: mo.group(1) + fn_of_site(mo.group(2).decode()).encode(), out, flags=re.M)
+    return out, sorted(missing)
+
+
+def mapped(a, rep, what, k, r):
+    """run()'s result with its sites mapped; a reference site with no key
+    is a harness failure (the map is stale: `sh6.py sites`)."""
+    out, missing = map_sites(r[1], 'klk' if (a.kind == 'klk' and k == a.new and k != a.klc) else 'klc')
+    if missing and k == a.klc:
+        rep.failed(what, f'sites not in the map: {" ".join(missing[:5])}')
+    return (r[0], out) + tuple(r[2:])
 
 
 def form_sites(a):
