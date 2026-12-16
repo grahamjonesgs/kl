@@ -7665,6 +7665,41 @@ the paths it aims at.
 `own_borrow` affect `klk check` and `klk build` alike, so this comparison can't see them. They were
 the trust mode's own code, and §55.7's H-mutants and the reviews' probes judged them against klc.
 
+**The stronger judge (the Part 1 review's MINOR 1; ~/.cache/kl-sh5h3-tmp/mut2: judge2.py, run.sh).**
+That last point was the review's MINOR 1: no klc comparison can see a pend dropped in shared code,
+because no real program pends, and judge.py can't tell "the injection didn't fire" from "the pend was
+dropped". judge2.py runs three commands per job, `klk check`, `klk build --emit-ll` and `klk build
+--keep-going --emit-ll`, and adds two rules to judge.py's:
+- keep-going exits non-zero if and only if build does, writes no IR when it does, and at exit 0
+  writes build's IR;
+- each (kind, file)'s triple of exits must equal the base I0's (the review's differential).
+
+All builds are from the merged tree (4fe3cd5's klk/, which is 7dbe4b3 plus Part 1), with the same
+ten injections and 308 files.
+- **I0:** 0 mismatches. Under every injected kind the triple is 3/3/3 wherever the pend fires,
+  except `front`: 52 jobs give 3/3/1. Past the injected checker pend, `--keep-going` meets an
+  error in a later stage, so it refuses with exit 1 instead of 3. Both are refusals.
+- **The review's mutants, on the merged tree:**
+
+| id | change | killed by |
+|---|---|---|
+| R1 | instcheck `own_borrow`: pending instances (`per[j].why`) not recorded as items (shared) | the base: `iitem` 31 (3/3/3 → 0/0/0) |
+| R2 | mono `check_instances`: `ckitems` dropped (shared) | the base: `iitem` 31 |
+| R3 | `run_checked`: pass 1/2's pending functions not pushed to `c.pends` (shared) | the base: `borrow` 209 |
+| R5 | `--keep-going`: IR written though something pends (the final `why.any()` skipped) | keep-going: every kind, e.g. `own` 179, `borrow` 123, `iitem` 31 (3/3/0) |
+
+R4 (`--dump-at C` past a pend) is equivalent, as the review found: `stop` comes first. R6 and R7
+were killed by judge.py already.
+
+**R5 and `--keep-going`'s contract.** `stop`'s comment gives the contract: "a report of how far klk
+gets". Every stage runs, a pending function becomes a bodiless stand-in, and the refusal comes at
+the end with every stage's reasons. At the end, the IR is removed and klk exits 3 ("`--keep-going`
+ends here too: a report, no IR"). So the code is right: keep-going never writes IR while something
+pends. What R5 exposed was a gap in the gates. stages.py `keepgoing`'s two stand-in probes stopped
+pending at SH4b3 and SH4b6, and since SH5h-2 no real program pends at all, so no corpus probe can
+exercise the rule. judge2.py's keep-going run, under the injected pends, now holds it (stages.py's
+`KEEPGOING` comment says so).
+
 ### 57.4 Part 1's checks (head 318e0b8, before the merge)
 
 - `klc fmt --check klk/*.kl`: clean.
@@ -7685,3 +7720,114 @@ the trust mode's own code, and §55.7's H-mutants and the reviews' probes judged
   - chain6000 / deep6000: 9,469 / 8,701 KB; chain16384 / deep16384: 25,401 / 23,354 KB.
 
   (The stack table is run again on the final head in Part 2.)
+
+### 57.5 Part 2: the merge, the review's fixes, the site review and the fresh verification
+
+- **The merge** (9b9240d): main 7dbe4b3 (KF8 and KF8b, with klk's `lib_texts` and hirio's
+  `dump_lib`; §56) into sh5h3. The only conflict was in this plan, resolved as §56 then §57.
+  Since then src/ equals 7dbe4b3's. 38c62e1 fixes three comments that still said §56.
+- **The Part 1 review's fixes** (~/.cache/kl-sh5h3-review/review.md: 0 BLOCKER, 0 MAJOR, 3 MINOR,
+  3 NIT; eae5ca6):
+  - MINOR 1: judge2.py, and R1–R3 and R5 killed (§57.3).
+  - MINOR 2: `stages.py build` counts a klk refusal where klc builds (`refused`) as WRONG, and
+    `BUILD_FLOOR['refused']` is now 0. `stages.py dumps` counts a klk refusal where klc dumps with
+    no error by the hook as WRONG (it was "not both dumped"). Both were checked with a klk wrapper
+    that pends one program: the build form exits 1 and lists it, and so does the dumps form.
+  - MINOR 3: the mono form called the deleted `sites_tables`; it now calls `sh5.fn_map`. pyflakes
+    over klk/tools reports no undefined name; the 7 unused-variable warnings left were already
+    on b78a912.
+  - NIT 2: the fail baseline's header (stages.py and fail_baseline.txt) no longer lists `builds`
+    and `pends`.
+  - NIT 3: the stand-in comments are corrected. On R5, see §57.3.
+- **The site review** (4fe3cd5). `sh5.py sites` was run on the fresh cache.
+  - sh5-sites.txt has 233 lines and no new one. The 152 marked `new` are reviewed and unmarked. 38
+    counts rose a little, from the tests added since the old cache.
+  - 231 lines occur in the corpus. Their diagnostics are judged where they occur, by the own,
+    verdict and mono forms below (0 differ, 0 UNSOUND).
+  - Two lines occur nowhere in the corpus: `confine_at`'s "it is moved" and `confine_diag`'s "it is
+    stored". Both are klk's, by reading the code: graph.kl 6972 and 3116–3120, under the head at
+    4318.
+  - The groups excuse nothing any more, because every group is built and any `sh5-` pend fails the
+    ratchet. So a heuristic group can't hide a site. For the non-site passes, the groups agree
+    with sh5.py's `PASSES`.
+  - The static scan (~/.cache/kl-sh5h3-tmp/sites/scan.py, rerun on the merged tree) found 561
+    message literals in klc's SH5 files. 537 are in klk, and the other 24 are explained:
+    - 2 are false negatives: `{{ }}` escapes, at graph.kl 8136 and 8844.
+    - 7 are IDE-only: `ide::note` hovers (borrow.rs 2093–2098, plainargs.rs 1129/1133) and `.fix`
+      quick fixes (borrow.rs 4758, callonly.rs 916). These are SH6's.
+    - 8 run in debug builds only: mono.rs's `recheck` (342–360) runs under
+      `cfg!(debug_assertions)`, and so does loans.rs 1182.
+    - 7 are "klc bug" guards: borrow.rs 2260, lt2u.rs 1140/1175/1200, plainargs.rs 1354, mono.rs
+      372/376.
+- **The fresh cache:** ~/.cache/kl-sh5-corpus/klc-main-7dbe4b3, built by the merged klc under the
+  lock. It holds 43,215 jobs (B 25,011, BC 347, BCD 17,857), 0 failed, built in 920 s at 16 jobs.
+  The corpus lists 43,218 jobs, 3 of them twice, so 43,215 are distinct. The cache is complete and
+  is now the latest. It replaces klc-sh5a1-6000692, whose dumps were stale after KF8b (d3).
+
+**The verification.** Everything below ran on head 4fe3cd5. klk was built from it by the branch's
+klc, sha256 f7cbc59f…, and a rebuild after the commit gave the same bytes. Nothing was reused from an
+earlier run. (The commit after 4fe3cd5 adds only this text and one change of wording, in `stages.py
+dumps`'s summary: "klc fails" became "klc exits non-zero".) The SH5 forms all ran with `--klc` and the fresh cache, one after another under
+`~/.cache/kl-oracle-full.lock`: own, graph, views, verdict, drops, mono, then the oracle. The other
+gates ran beside them, unlocked.
+
+| gate | result |
+|---|---|
+| `sh5.py own`, whole corpus (43,215 jobs, 36,914 probes) | exit 0. fn-diags equal 2,532,863, own-diags 2,520,075, classes 47,092, final xpart 38,184. 0 differ, nothing pending. 4,498 jobs don't reach B at klc |
+| `sh5.py own --only cfg` (the graph form) | exit 0. Graphs equal 2,532,863, classes 47,092, final xpart 38,184, inst-regions 875 |
+| `sh5.py views` | exit 0. Every pass equal: callonly, impls_keep, obligations, viewparams, mixed, recursive_views, linux and expansion 43,163; contexts 38,742; f8walk and r9_walk 38,680. Every record equal (lt_leaves, t_outlives, verdicts, f8, f8_fn, closures 38,680). Nothing pending |
+| `sh5.py verdict`, with the floors | exit 0. 0 UNSOUND, nothing pends (front end 0). Refused by both 25,356 (every klc refusal), equal-accept 17,856, diag equal 60,862. 1 text-differ (z50, KNOWN). The floors (25,356 / 17,856 / 0) hold unchanged, so no `--write-floors` was needed |
+| `stages.py drops --guide` | 6,304 jobs, seeds none/1/2: ok 5,446, differ 0, B not reached 858. The 112 `pending sh5-graph-error` are all where klc stops before C (the form's rule, §42) |
+| `stages.py mono --probes 1 --guide` | 43,218 jobs (36,914 probes, without seeds): ok 18,207, differ 0, UNSOUND 0, no pend. D equal 17,860. Diagnostics equal in backstop 11, check_instances 163, late 263, mixed_inst 16, mono 77, recursive_views_inst 3. 191 `own_instances` compared |
+| `oracle.sh --coverage-exit` | exit 0. Tokens 8,461, ast 22,736, modules and merged 5,751, sigs and hir 9,273: all equal, 0 differ (only the AST printer's known long chains differ). 984,919 HIR functions the same, 0 pending. Message sites 0 missing in every file. "klk/ isn't formatted" comes from klk/tools/fail-probes only, as on main |
+| `stages.py fail` (tests/fail and fail-probes, each at its targets) | 4,801 jobs: the same 4,797, stderr differs 4 (the baseline's: klk's own name), wrong 0, UNSOUND 0, exit 3 0. Baseline: 0 new, 0 no longer seen |
+| `stages.py build --exe --bparts --guide`, every job (the full cmp-style pass: tests/run, hw, examples, fail, debug, klctest, checked, doc, lsp, shim, stage-edge, lib, the guide, klk/main.kl) | 6,304 jobs: IR byte-identical 4,324, differ 0, B parts differ 0. klk refused 0 (WRONG since this step). klc refuses: both 1,932, klk builds 0. Executables: byte-identical 4,219, differ 0, both fail 36, IR only (`--checked`) 69. Floor 4,324 ≥ 4,057, refused 0 ≤ 0 |
+| `stages.py dumps --at B/C/D` (every 8th, x86_64-linux) | 344 programs each. The same: B 264, C 171, D 149. Differ 0, and 0 klk refusals where klc dumps |
+| test; keepgoing; fixedpoint-selftest; chunks | 52 the same, 0 refused; 7 runs, 0 wrong (every probe builds, IR klc's); 6 cases, 0 wrong; holds |
+| `fixedpoint.sh --quick --dumps` | holds. s2 identical at both targets, dumps B/C/D identical. Peak 108,508 KiB (x86_64-linux) and 107,744 KiB (klausscpu-linux), ceiling 120,832 |
+| `fixedpoint.sh --checked` | **FAILS** (see below). Stages 1–3 hold: s2 == klc at both targets, klk2 == klk1, s3 == s2, klk3 == klk2. But variant c's checked klk dies "out of memory" at both targets |
+| `klc test klk/main.kl` | 27 passed |
+| `klk check klk/main.kl` | exit 0 at x86_64-linux (2.52 s, 106,008 KiB) and at klausscpu-linux (2.16 s, 108,116 KiB), with no diagnostics, as klc. With `--diag-keys`: `verdict accept`, and the only pending line is `pending-pass debug not-run` |
+| frames.py against main's klk (7dbe4b3's) | The recursive checking path, J's and V-a's walks and the graph's path are identical. Only frames entered once moved (`run_cmd` 115,336 → 115,576 B, `own_borrow` 73,128 → 73,384 B) |
+| The stack table (stackmin.sh, inputs made fresh with `--gen`) | passes at the default limit for every input. klk/main.kl 447 KB, call505 3,391 KB, the other 505s 1,791–2,495 KB. Chains 1,855 / 3,391 / 6,398 KB, `+` 1,727 / 3,135 / 5,950 KB. match510, nmatch509, nmatch_blocks509: 2,495, 2,495, 4,095 KB. chain6000 / deep6000: 9,469 / 8,765 KB; chain16384 / deep16384: 25,401 / 23,354 KB |
+| the mutants (§57.3) | I0 0 mismatches; R1, R2, R3 and R5 killed |
+
+**The gap: `fixedpoint.sh --checked`.** The klk built by `klc build --checked --leak-check`
+(klk1c) runs out of memory on klk/main.kl. It reaches about 4.9 GB resident in mono and 7.47 GB of
+address space, against the script's `ulimit -v 8000000`. It panics with "out of memory" in lower.kl
+at both targets, with 45.4 million allocations made (303,000 still outstanding at the panic).
+- **It isn't this branch's.** main 7dbe4b3 fails the same way (`cd ~/Documents/src/kl && bash
+  klk/tools/fixedpoint.sh --quick --checked`): out of memory at lower.kl 2239 and 2277, 45.4
+  million allocations.
+- **The cause.** The checked runtime never reuses memory (§14 says so too). The last recorded pass was SHM1's
+  `--quick --checked` (§45.4), with 19.5 million allocations. fixedpoint.sh's comment says it
+  "peaks at ~3.5 GB". SH5's ports have more than doubled the allocations since then.
+- **Not tried:** a run above 8 GB. The ad-hoc limit forbids it here.
+
+The other verification gates all pass.
+
+### 57.6 SH5's exit
+
+The design's exit for SH5h (sh5-design.md §4's SH5h row, §2.5 and R7), criterion by criterion:
+
+| criterion | status | evidence |
+|---|---|---|
+| Scope: `recursive_views` (checker and mono), `check_instances` + `Shapes` + `set_call`, `own_instances`; the mono form unmasked; `klk check` and `klk build` run every pass; trust and E2 removed | met | SH5h-1 (§47); SH5h-2 (§55: nothing pends, `klk check` runs to hook D); §57.1 (no `--trust`, every pend refuses). mono form: no mask, 0 differ (§57.5) |
+| Every form over the whole corpus, with the 36,914 probes | met | own, graph, views and verdict over 43,215 jobs; mono with `--probes 1` over 43,218; drops over the repo corpus and the guide (§57.5) |
+| Site coverage (§2.5.4: required at SH5h) | met | sh5-sites.txt: 233 lines, none new or unported; the static scan's 24 unfound literals all explained (§57.5); the oracle's message sites: 0 missing |
+| Frames | met | frames.py: the recursive paths unchanged against main's klk; the stack table passes at the default limit (§57.5) |
+| klc's suite: the same verdicts, diagnostics and IR | met | `stages.py build` over every job: 4,324 IR byte-identical, 0 differ, 0 klk refusals, executables 4,219 identical. `stages.py fail`: 4,797 byte-identical stderr, plus the 4 baseline entries (klk's own name in a `--lib` message); test 52 the same. Verdict: every klc refusal refused by both, diag equal 60,862 (§57.5) |
+| 0 UNSOUND | met | verdict, own, mono, fail and build: 0 UNSOUND (§57.5) |
+| klk checks klk/main.kl as klc does | met | `klk check` exit 0 at both targets, no diagnostics; `fixedpoint.sh --quick --dumps` holds; `klc test klk/main.kl` 27 passed |
+| E2 gone (§2.5.3: every klc refusal) | met | the build form: klc refuses and klk builds 0; the fail form: UNSOUND 0 |
+| R7: exit 3 allowed only under SH4b's or SH2d's tags | met, and stricter | nothing pends at all: verdict front end 0, no `sh5-` pend; `klk build` refuses any pend |
+| The final verification, by a fresh agent: UNSOUND rerun on the whole probe corpus | met | this section: a fresh cache and fresh runs, nothing reused |
+| … and on the mutants | **partly** | The step mutants were judged: §57.3's (M, R, and the stronger judge), and each step's review mutants before it. **The seeded ownership mutants of tests/run (design §2.3) were never built.** SH5a0 deferred them to SH5a2 (§41.5 decision 9), and no later step built them. No corpus of them exists to rerun. |
+| The gate list's `fixedpoint.sh --checked` | **not met** | the checked klk runs out of memory at 8 GB; the same on main (§57.5, the gap) |
+
+**Verdict.** SH5's correctness exit is met: klk's checks equal klc's on the whole corpus and the
+probes, and nothing pends. Two items are open, both for Graham to decide:
+1. `fixedpoint.sh --checked`: raise the limit for variant c, make the checked runtime reuse memory,
+   or drop the variant from the gate.
+2. The seeded ownership mutants: build them now, or record them as superseded by the 36,914 probes
+   and the per-step mutants.

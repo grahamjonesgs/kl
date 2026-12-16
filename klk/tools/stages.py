@@ -2238,7 +2238,7 @@ def dumps(a):
                 elif k not in DUMP_KNOWN:
                     new.append((rel, k))
     print(f'{len(js)} programs at x86_64-linux, dumps at {a.at}: the same {tally["same"]}, differ {tally["differ"]}, '
-          f'klc refuses by the hook {tally["klc refuses"]}, klc fails {tally["not both"]}, klk refuses where klc dumps {tally["klk refuses where klc dumps"]} (WRONG), '
+          f'klc refuses by the hook {tally["klc refuses"]}, klc exits non-zero {tally["not both"]}, klk refuses where klc dumps {tally["klk refuses where klc dumps"]} (WRONG), '
           f'timed out {tally["timed out"]}')
     for k, v in kinds.most_common():
         print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'see below'))
