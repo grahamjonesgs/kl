@@ -10,9 +10,16 @@
 #                                   TARGET (`ulimit -S -s 8192`, as the
 #                                   design's step 3); one line: the digest
 #                                   against the PC's, the wall time, the
-#                                   peak RSS (GNU time's), and swap: the
-#                                   most in use while it ran (sampled every
-#                                   2 s) and the starting amount
+#                                   peak RSS (GNU time's), the CPU time
+#                                   (user + system), its major faults, and
+#                                   swap, sampled every 2 s: klk-kc's own
+#                                   swapped memory at most (`klk_swap_kb`,
+#                                   VmSwap), and the system's swap in use
+#                                   at the start and at most
+#                                   (`sys_swap_kb`: SwapTotal - SwapFree,
+#                                   which counts the swap cache too, pages
+#                                   read back that still have a copy in
+#                                   swap: SELF_HOSTING_PLAN §59)
 #   board-stage3.sh stack FILE...   the stack table's rows: each FILE at the
 #                                   default (8 MB soft, the hard limit as it
 #                                   is: klk raises its own soft one), at
@@ -66,7 +73,22 @@ stage3() {
     s0=$(swap_used)
     rm -f "s3-$t.done" "s3-$t.ll"
     echo "$s0" > "s3-$t.swap"
-    (peak=$s0; while [ ! -e "s3-$t.done" ]; do u=$(swap_used); [ "$u" -gt "$peak" ] && peak=$u && echo "$peak" > "s3-$t.swap"; sleep 2; done) &
+    echo 0 > "s3-$t.kswap"
+    # (klk-kc's own VmSwap: its pid found by name once it runs.)
+    (peak=$s0; kp=; kpeak=0
+     while [ ! -e "s3-$t.done" ]; do
+        u=$(swap_used); [ "$u" -gt "$peak" ] && peak=$u && echo "$peak" > "s3-$t.swap"
+        if [ -z "$kp" ]; then
+            for d in /proc/[0-9]*; do
+                [ "$(cat "$d/comm" 2>/dev/null)" = klk-kc ] && kp=${d#/proc/} && break
+            done
+        fi
+        if [ -n "$kp" ]; then
+            k=$(awk '/^VmSwap:/ { print $2 }' "/proc/$kp/status" 2>/dev/null)
+            [ -n "$k" ] && [ "$k" -gt "$kpeak" ] && kpeak=$k && echo "$kpeak" > "s3-$t.kswap"
+        fi
+        sleep 2
+     done) &
     sampler=$!
     # shellcheck disable=SC2086
     echo "$(date +%T) stage3 $t" >> progress.log
@@ -77,15 +99,18 @@ stage3() {
     rm -rf spill
     el=$(sed -n 's/.*Elapsed (wall clock) time (h:mm:ss or m:ss): //p' "s3-$t.err")
     rss=$(sed -n 's/.*Maximum resident set size (kbytes): //p' "s3-$t.err")
+    ut=$(sed -n 's/.*User time (seconds): //p' "s3-$t.err")
+    st=$(sed -n 's/.*System time (seconds): //p' "s3-$t.err")
+    mf=$(sed -n 's/.*Major (requiring I\/O) page faults: //p' "s3-$t.err")
     want=$(sed -n "s/^$t //p" digests.txt)
     d=-
     [ -f "s3-$t.ll" ] && d=$(sha256sum "s3-$t.ll" | cut -d' ' -f1)
     if [ "$r" = 0 ] && [ "$d" = "$want" ]; then v=identical; rm -f "s3-$t.ll"; else v=DIFFERS; fi
-    echo "stage3 $t: $v (exit $r, digest $d) wall $el maxrss_kb $rss swap_kb start $s0 peak $(cat "s3-$t.swap")"
+    echo "stage3 $t: $v (exit $r, digest $d) wall $el cpu_s user $ut sys $st majflt $mf maxrss_kb $rss klk_swap_kb $(cat "s3-$t.kswap") sys_swap_kb start $s0 peak $(cat "s3-$t.swap")"
     if [ "$v" != identical ]; then
         tail -5 "s3-$t.err" | sed 's/^/    /'
     fi
-    rm -f "s3-$t.done" "s3-$t.swap" "s3-$t.out"
+    rm -f "s3-$t.done" "s3-$t.swap" "s3-$t.kswap" "s3-$t.out"
 }
 
 # one LIMIT FILE: klk-kc's exit status (128+N: died of signal N) with the
