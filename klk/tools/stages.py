@@ -864,7 +864,8 @@ def kf9_limits(klk, klc):
       literal and an alternative, some guarded, with a repeat at the end
       (the rows above each pattern were copied for it, and each literal
       gathered and sorted every row's ends: 4,000 arms took 1.45 s in klk,
-      0.6 s in klc, 8,000 took 6 s; 12,000 now 0.4 s)."""
+      0.6 s in klc, 8,000 took 6 s; 12,000 now 0.4 s).
+    - 4: `klk --help` lists klk's commands (it listed only the dumps)."""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-kf9-')
     try:
@@ -912,7 +913,18 @@ def kf9_limits(klk, klc):
             if outs[0] != outs[1]:
                 print(f'kf9: {name}: klk and klc differ: exits {outs[0][0]} / {outs[1][0]}, stderr {"same" if outs[0][1] == outs[1][1] else "differs"}, IR {"same" if outs[0][2] == outs[1][2] else "differs"}')
                 ok = False
-        print(f'kf9: {"deep chains, nested structs and long matches as klc, in time" if ok else "NOT AS KF9 SAYS"}')
+        # The usage (KF9 4: it listed only the dumps): `klk --help` on stdout,
+        # exit 0, with each command; an unknown command a usage error.
+        h = subprocess.run([klk, '--help'], cwd=REPO, capture_output=True, timeout=60)
+        cmds = [l.split('klk ', 1)[1].split()[0] for l in h.stdout.decode().splitlines() if l.startswith(('usage: klk ', '       klk '))]
+        if h.returncode != 0 or cmds[:5] != ['build', 'test', 'check', 'dump-ast', 'dump-hir']:
+            print(f'kf9: klk --help: exit {h.returncode}, commands {cmds}')
+            ok = False
+        u = subprocess.run([klk, 'nosuch'], cwd=REPO, capture_output=True, timeout=60)
+        if u.returncode != 2 or not u.stderr.startswith(b'klk: unknown command `nosuch`\nusage: klk build '):
+            print(f'kf9: klk nosuch: exit {u.returncode}, {u.stderr[:80]!r}')
+            ok = False
+        print(f'kf9: {"deep chains, nested structs and long matches as klc, in time; the usage" if ok else "NOT AS KF9 SAYS"}')
         return ok
     finally:
         shutil.rmtree(d)
