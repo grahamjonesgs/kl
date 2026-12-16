@@ -2166,7 +2166,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             continue;
         }
         // An instance of a generic type holds itself only if its template
-        // does (milestone U), which is reported: the instance is cut.
+        // does (milestone U), which is reported: the instance is cut (the
+        // structs' instances come last, `all_nodes`).
         let declared = match node {
             Node::Struct(id) => id < g.struct_spans.len(),
             Node::Enum(id) => id < g.enum_spans.len(),
@@ -2994,7 +2995,12 @@ enum Node {
 fn all_nodes(g: &Globals) -> Vec<Node> {
     // Tuples (milestone Q) aren't nodes of their own: a struct holding
     // itself through one is found from the struct.
-    (0..g.struct_spans.len()).map(Node::Struct).chain((0..g.enums.len()).map(Node::Enum)).collect()
+    // (The structs' instances last, KF9's review: an instance of a struct
+    // that holds itself, `W<u8>` of `struct W<T> { w: W<T> }`, was never
+    // cut, and its layout recursed for ever. Last, after every declared
+    // node and enum, so the cycles left are of instances alone, cut without
+    // a report: their templates' are made.)
+    (0..g.struct_spans.len()).map(Node::Struct).chain((0..g.enums.len()).map(Node::Enum)).chain((g.struct_spans.len()..g.structs.len()).map(Node::Struct)).collect()
 }
 
 /// The types a struct's fields or an enum's payloads hold by value.

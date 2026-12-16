@@ -4039,6 +4039,14 @@ impl Names {
         for i in 0..self.tys.enums.len {
             nodes.push(owner_enum(i));
         }
+        // (The structs' instances last, KF9's review: one of a struct that
+        // holds itself, `W<u8>` of `struct W<T> { w: W<T> }`, was never cut,
+        // and its layout recursed for ever. Last, after every declared node
+        // and enum, so the cycles left are of instances alone, cut without a
+        // report: their templates' are made. names.rs `all_nodes`.)
+        for i in self.struct_spans.len..self.tys.structs.len {
+            nodes.push(owner_struct(i));
+        }
         // (KF9: by the strongly connected components, `Contain`; each
         // node's own depth-first search, `contains_node`, was cubic.)
         var cy = self.contain_graph();
