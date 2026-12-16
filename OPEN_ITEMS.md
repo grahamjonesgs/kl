@@ -3162,6 +3162,12 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     limit back before clang and the tests run. That is the workaround for this item; Kl itself still can't
     size `main`'s stack or a thread's. Past 128 MB klk still dies with a bare SIGSEGV, but nothing klc
     accepts gets there (§30's table).
+    **KF9 (2026-12-16, SELF_HOSTING_PLAN §61):** that workaround stopped at the hard limit: under a hard
+    8 MB limit klk died of SIGSEGV past ~5,650 `+` terms, which klc takes (the Fable review's C1). klk
+    now runs on a thread with klc's stack, as klc does (stacklimit.kl `run`, through `pthread_create`
+    with an `export fn`'s address read from its function value), and the parser's height limit follows
+    that stack by klc's formula, so klk takes and refuses chains exactly where klc does under any stack
+    or address space limit. Kl still has no way to size a stack or pass a function to C.
 
 Found at SH2's design (klk's checker, 2026-12-08; probes ~/.cache/kl-sh2-tmp/probes/, the review's
 ~/.cache/kl-sh2-review/probes/); none blocks, and Graham (2026-12-09) chose no language work for them now:

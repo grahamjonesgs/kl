@@ -155,9 +155,26 @@ fn dump_hir(args: []const str) {
     spill.say(out);
 }
 
+/// klk on a thread of its own with klc's stack (stacklimit.kl, KF9), or,
+/// if none can be had, on the main thread with its soft stack limit
+/// raised (the SH4 design's S1), as klc's main does (`on_klc_stack`).
 fn main() {
-    // (klk's stack: stacklimit.kl, the SH4 design's S1.)
-    let stack0 = stacklimit.raise();
+    if stacklimit.run(klk_thread) == 0 {
+        parser.set_height(stacklimit.height_for(stacklimit.main_stack(), parser.MAX_HEIGHT));
+        klk_main(stacklimit.raise());
+    }
+}
+
+/// klk's thread (stacklimit.kl `run`): `size` is its stack's.
+export fn klk_thread(size: u64) -> u64 {
+    parser.set_height(stacklimit.height_for(size, parser.MAX_HEIGHT));
+    klk_main(0);
+    0
+}
+
+/// `stack0`: the soft stack limit klk started with, given back before clang
+/// and the tests run, if klk raised it (0: it didn't).
+fn klk_main(stack0: u64) {
     let args = os.args();
     if args.len >= 2 && args[1] == "build" {
         pipeline.build_cmd(args[..], stack0);

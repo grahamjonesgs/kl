@@ -32,8 +32,19 @@ let MAX_NESTING: i64 = 512;
 /// klc's full stack): a chain's links (binary operators, casts, and a call,
 /// method call, field, index, `?` or type arguments after an operand) each
 /// count one, and so do the levels nested in its operands below its last
-/// link. (klc's limit is less with less stack; klk's is this one.)
-let MAX_HEIGHT: i64 = 16384;
+/// link. Less with less stack: `HEIGHT`.
+pub let MAX_HEIGHT: i64 = 16384;
+
+/// This run's limit on a chain's height (klc's thread-local `HEIGHT`):
+/// MAX_HEIGHT unless klk's stack is smaller than klc's (stacklimit.kl
+/// `height_for`, set by main.kl before anything is parsed; KF9).
+var HEIGHT: i64 = 16384;
+
+/// Sets this run's limit on a chain's height (klc's `set_height`): at
+/// most MAX_HEIGHT.
+pub fn set_height(h: i64) {
+    HEIGHT = if h < MAX_HEIGHT { h } else { MAX_HEIGHT };
+}
 
 /// A receiver as parsed: its parameter (a `Param` id; None when there is
 /// nothing to check it as), and its kind (None after an error).
@@ -304,10 +315,11 @@ impl Parser {
         }
         n += 1;
         self.height = 0;
-        if n > MAX_HEIGHT {
+        let max = HEIGHT;
+        if n > max {
             if !self.too_long {
                 self.too_long = true;
-                self.push(Diag.error(at, format("this expression is too long: more than ", MAX_HEIGHT, " levels of operators, calls, fields, indexes and casts, with what is nested in them")).help(format("split it up with `let`s (the limit depends on the stack klc has: ", MAX_HEIGHT, " with its full stack, less under an address space limit)")));
+                self.push(Diag.error(at, format("this expression is too long: more than ", max, " levels of operators, calls, fields, indexes and casts, with what is nested in them")).help(format("split it up with `let`s (the limit depends on the stack klc has: ", MAX_HEIGHT, " with its full stack, less under an address space limit)")));
             }
             return Err(());
         }

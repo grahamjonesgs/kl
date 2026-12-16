@@ -617,19 +617,10 @@ KNOWN = {
     # (KF1 cleared huge*.kl and nest_pattern_25000.kl; KF2, merged at main
     # 22c80ac, deep30000.kl and m12000.kl, and klc's crashes on them: a
     # bare `=> match` arm is a nesting level, and chains have a height
-    # limit, 16,384.) cm12000.kl and cm8000.kl, the SH3d1 review's probes,
-    # are method chains under that limit: klc and klk parse and check them
-    # alike (the hir form is equal), but klk's `dump-ast` printer recurses
-    # once per call of the chain and overflows klk's 64 MB stack (SIGSEGV),
-    # where klc's prints them (§1h item 21's family).
-    ('ast', 'cm12000.kl'): "klk's AST printer: 64 MB doesn't take a 12,000-long method chain (klk parses and checks it: the hir form is equal), klc's does",
-    ('ast', 'cm8000.kl'): "klk's AST printer: 64 MB doesn't take an 8,000-long method chain (klk parses and checks it: the hir form is equal), klc's does",
-    # The SH2c2a built review's MAJOR 1 (SH2c2a-fix-1): chains at the
-    # parser's height limit, which klk's checker takes on 64 MB (the hir
-    # form is equal); klk's printers of the AST forms recurse per link, as
-    # for cm12000.kl.
+    # limit, 16,384.) KF9 (SELF_HOSTING_PLAN §61) cleared the AST
+    # printers' entries: cm12000.kl and cm8000.kl (the SH3d1 review's
+    # probes) and chain_{add,as,call}_16384.kl in the ast, modules and
+    # merged forms, which overflowed klk's 64 MB stack where klc's printed
+    # them. klk now runs on a thread with klc's stack (stacklimit.kl), so
+    # the oracle's `--stack` no longer bounds it.
 }
-for _k, _what in (('add', "16,384-term `+` chain"), ('as', "16,384-long `as` chain"), ('call', "16,384-long method chain")):
-    for _form in ('ast', 'modules', 'merged'):
-        KNOWN[(_form, f'chain_{_k}_16384.kl')] = (f"klk's AST printer: 64 MB doesn't take a {_what} (klk parses and checks it: "
-                                                  "the hir form is equal), klc's does")

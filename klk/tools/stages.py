@@ -153,7 +153,7 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         checked against klc's tags, R3's skip tests checked; exit 4 on an
         UNSOUND, 1 on a harness failure.
 """
-import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys
+import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
@@ -163,9 +163,10 @@ DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests
 
 
 def limit():
-    # (klk's stack isn't set here: klk raises its own soft limit to
-    # min(hard, 128 MB) at start, the SH4 design's S1, so the stages run
-    # it on the 8 MB a shell gives, chain16384 and deep16384 included.)
+    # (klk's stack isn't set here: klk runs on a thread with klc's stack,
+    # KF9, as it raised its own soft limit to min(hard, 128 MB) before, the
+    # SH4 design's S1, so the stages run it on the 8 MB a shell gives,
+    # chain16384 and deep16384 included.)
     # (The soft limit only, at most the hard one: under the machine's
     # `ulimit -v 4000000` a hard limit above it can't be set.)
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
@@ -821,9 +822,10 @@ def trust_gone(klk):
 
 
 def stack_given_back(klk):
-    """klk raises its own soft stack limit to 128 MB (SH4-3, the SH4
-    design's S1) and gives the one it was given back before the tests run,
-    so a test sees what it does under `klc test`: here 8 MB."""
+    """The tests see the soft stack limit klk was given, as under `klc
+    test`: here 8 MB. (klk runs on a thread of its own, KF9, and leaves the
+    limit alone; on the main thread, where no thread can be had, it raises
+    its soft limit to 128 MB, SH4-3, and gives it back before the tests.)"""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-stack-')
     try:
@@ -844,6 +846,58 @@ def stack_given_back(klk):
         shutil.rmtree(d)
 
 
+def kf9_limits(klk, klc):
+    """KF9 (SELF_HOSTING_PLAN §61): inputs that crashed klk or took it
+    seconds, each built by both compilers (`build --emit-ll`, x86_64-linux):
+    the same exit, stderr and IR, no signal, within a time bound.
+    - C1: klk runs on a thread with klc's stack (stacklimit.kl), so a hard
+      8 MB stack limit doesn't bound it: a 16,384-term `+` chain builds and
+      16,385 is refused, as klc does (klk died of SIGSEGV past ~5,650);
+      under a 150 MB address space limit both take a 21.5 MB thread (a
+      quarter of what is left past 64 MB), whose height limit is 891 (klc's
+      `height_for`)."""
+    import shutil, tempfile
+    d = tempfile.mkdtemp(prefix='stages-kf9-')
+    try:
+        def chain(n):
+            return 'fn main() {\n    let x = ' + '1 + ' * n + '1;\n    print(x, "\\n");\n}\n'
+        cases = [  # (name, text, hard stack KB, address space bytes, exit, seconds)
+            ('chain16384', chain(16384), 8192, None, 0, 20),
+            ('chain16385', chain(16385), 8192, None, 1, 20),
+            ('chain891', chain(891), 8192, 150 << 20, 0, 20),
+            ('chain892', chain(892), 8192, 150 << 20, 1, 20),
+        ]
+        ok = True
+        for name, text, stack, space, want, bound in cases:
+            prog = os.path.join(d, name + '.kl')
+            open(prog, 'w').write(text)
+            outs = []
+            for who, exe in (('klk', klk), ('klc', klc)):
+                def f(stack=stack, space=space):
+                    limit()
+                    if stack:
+                        resource.setrlimit(resource.RLIMIT_STACK, (stack << 10, stack << 10))
+                    if space:
+                        resource.setrlimit(resource.RLIMIT_AS, (space, resource.getrlimit(resource.RLIMIT_AS)[1]))
+                ll = os.path.join(d, f'{name}.{who}.ll')
+                cmd = [exe, 'build'] + (['--pinned', '--libdir', os.path.join(REPO, 'lib')] if who == 'klk' else []) + ['--emit-ll', '--target', 'x86_64-linux', '-o', ll, prog]
+                t0 = time.monotonic()
+                r = subprocess.run(cmd, cwd=REPO, capture_output=True, timeout=300, preexec_fn=f)
+                secs = time.monotonic() - t0
+                ir = open(ll, 'rb').read() if r.returncode == 0 and os.path.exists(ll) else b''
+                outs.append((r.returncode, r.stderr.replace(b'klk', b'klc'), ir))
+                if who == 'klk' and (r.returncode != want or secs > bound):
+                    print(f'kf9: klk {name}: exit {r.returncode} (want {want}), {secs:.2f} s (at most {bound}): {r.stderr[-300:]!r}')
+                    ok = False
+            if outs[0] != outs[1]:
+                print(f'kf9: {name}: klk and klc differ: exits {outs[0][0]} / {outs[1][0]}, stderr {"same" if outs[0][1] == outs[1][1] else "differs"}, IR {"same" if outs[0][2] == outs[1][2] else "differs"}')
+                ok = False
+        print(f'kf9: {"deep chains as klc, in time" if ok else "NOT AS KF9 SAYS"}')
+        return ok
+    finally:
+        shutil.rmtree(d)
+
+
 def build(a):
     """`klk build --emit-ll` (SH3's pipeline join, SELF_HOSTING_PLAN §26)
     against `klc build --emit-ll` on each program and target: where both
@@ -855,7 +909,7 @@ def build(a):
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    if not pin_refuses(a.klk) or not trust_gone(a.klk):
+    if not pin_refuses(a.klk) or not trust_gone(a.klk) or not kf9_limits(a.klk, a.klc):
         sys.exit(2)
     # (Files given: each as the corpus takes it, its targets and flags.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
