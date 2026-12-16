@@ -784,6 +784,8 @@ struct Outlined {
     /// A call through a vtable (SH4b2).
     dyn_call: fn(*Lw, i64, List, i64, Span) -> Val,
     unsize: fn(*Lw, i64, i64, Val) -> Val,
+    /// `expr` with -g (SH6c): the expression's instructions at its start.
+    expr_dbg: fn(*Lw, i64, bool) -> Val,
 }
 
 /// match_scrut's answer: the scrutinee's value, and the match state it
@@ -1472,6 +1474,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
             reg_emit: Lw.reg_emit,
             dyn_call: Lw.dyn_call,
             unsize: Lw.unsize,
+            expr_dbg: Lw.expr_dbg,
         },
         p: p,
         src: src,
@@ -2873,6 +2876,47 @@ impl Lw {
         r
     }
 
+    /// A checked build: check an access of `size` bytes at `addr` (reached
+    /// through a pointer or a view) before it happens.
+    fn check(var self, addr: str, size: str, span: Span) {
+        if !self.checked || self.f.terminated {
+            return;
+        }
+        let loc = self.loc(span);
+        self.line();
+        append(&self.f.body, "call void @kl.rt.check(ptr ", addr, ", i64 ", size, ", ptr %kl.sp, ptr ", loc, ")\n");
+    }
+
+    /// `check` of a whole value of type `t` at `addr`.
+    fn check_ty(var self, addr: str, t: i64, span: Span) {
+        if !self.checked || self.f.terminated {
+            return;
+        }
+        let size = self.size_of(t);
+        self.check(addr, size[..], span);
+    }
+
+    /// A checked build: before reading the header of a slice, str, `[dyn]`
+    /// or String (`v`, the value of `base`) after other code has run since
+    /// `base` was evaluated, check the header itself, unless it is a
+    /// variable's.
+    fn check_header(var self, base: i64, v: Val) {
+        if !self.checked {
+            return;
+        }
+        let b = self.x(base);
+        if self.is_array(b.ty) {
+            return;
+        }
+        match b.kind {
+            ExprKind.Local(_) | ExprKind.Global(_) => return,
+            _ => {}
+        }
+        if let Val.M(addr) = v {
+            self.check_ty(addr[..], b.ty, b.span);
+        }
+    }
+
     /// Ends the block after a panic's call (`panic_call`, the call
     /// written by the caller).
     fn unreachable(var self) {
@@ -3581,6 +3625,7 @@ impl Lw {
             ExprKind.Deref(p) => {
                 let a = self.expr(p).s();
                 self.null_check(a[..], e.span);
+                self.check_ty(a[..], e.ty, e.span);
                 a
             }
             _ => {
@@ -3690,6 +3735,11 @@ impl Lw {
         append(&self.f.body, "getelementptr inbounds ", et, ", ptr ", dl.a, ", i64 ", i, "\n");
         if base_under && self.p.tys.size_align(elem).align > 1 {
             self.f.under.insert(p[..]);
+        }
+        // An array's own storage is a variable's, or was checked when the
+        // pointer to it was followed; a view's elements are checked here.
+        if !self.is_array(bt) {
+            self.check_ty(p[..], elem, span);
         }
         p
     }
@@ -3852,6 +3902,7 @@ impl Lw {
         if self.f.terminated {
             return Val.None;
         }
+        self.clear_live(x);
         var v = self.load(xt, addr.clone());
         if let Val.M(src) = v.clone() {
             let tmp = self.alloca(xt, "moved");
@@ -3919,10 +3970,24 @@ impl Lw {
             ExprKind.Field(_, _) | ExprKind.Index(_, _) => true,
             _ => false,
         } && self.is_aggregate(e.ty) && !self.shared_place(id);
+        if self.f.scopes.len > 0 {
+            let g = self.o.expr_dbg;
+            return g(self, id, direct);
+        }
         if direct {
             return Val.M(self.place(id));
         }
         self.expr_inner(id)
+    }
+
+    /// With -g: the expression's instructions are at its start.
+    fn expr_dbg(var self, id: i64, direct: bool) -> Val {
+        let saved = self.f.dbg;
+        let span = self.x(id).span;
+        self.set_loc(span);
+        let v = if direct { Val.M(self.place(id)) } else { self.expr_inner(id) };
+        self.f.dbg = saved;
+        v
     }
 
     fn never_returns(self, e: Expr) -> bool {
@@ -4035,7 +4100,7 @@ impl Lw {
             ExprKind.If(c, then, els) => self.if_expr(c, then, els, e.ty),
             ExprKind.While(_, _) => self.ex_while(id),
             ExprKind.Loop(_) => self.ex_loop(id),
-            ExprKind.ForRange(_, _, _, _, _) | ExprKind.ForEach(_, _, _) | ExprKind.ForEachRef(_, _, _, _) => self.for_loop(id),
+            ExprKind.ForRange(_, _, _, _, _) | ExprKind.ForEach(_, _, _) | ExprKind.ForEachRef(_, _, _, _) => self.for_scoped(id),
             ExprKind.Block(_) => self.ex_block(id),
             ExprKind.Return(_, _) => self.ex_return(id),
             ExprKind.Null => self.ex_null(id),
@@ -4201,6 +4266,13 @@ impl Lw {
             return Val.None;
         }
         self.null_check(vt[..], span);
+        if self.checked {
+            let szp = self.vline();
+            append(&self.f.body, "getelementptr inbounds ptr, ptr ", vt, ", i64 1\n");
+            let size = self.vline();
+            append(&self.f.body, "load i64, ptr ", szp, "\n");
+            self.check(data[..], size[..], span);
+        }
         let fp = self.vline();
         append(&self.f.body, "getelementptr inbounds ptr, ptr ", vt, ", i64 ", 3 + slot, "\n");
         let f = self.vline();
@@ -4316,7 +4388,21 @@ impl Lw {
             append(&tys, ", ptr");
             append(&words, ", ptr ", f);
         }
-        append(&self.globals, "@", vt.sym, " = internal constant { ", tys, " } { ", words, " }, align 8\n");
+        var dbg: String = [];
+        if self.debug {
+            let sl = dynobj.slots(&self.p.tys, vt.dt);
+            var mnames: [dyn]String = [];
+            for j in 0..sl.len {
+                let tr = self.p.tys.inst_trait(sl[j].inst);
+                mnames.push(self.p.tys.traits.defs[tr].methods[sl[j].mi].name.clone());
+            }
+            let sym = format(trim_quotes(vt.sym[..]));
+            let et = self.p.tys.mk(Type.Erased(vt.dt));
+            let shown = format("vtable ", self.p.tys.type_name(et, Form.Shown), " for ", self.p.tys.type_name(s, Form.Shown));
+            let n = self.di.vtable_var(&self.p.tys, sym[..], shown[..], mnames[..], s);
+            append(&dbg, ", !dbg !", n);
+        }
+        append(&self.globals, "@", vt.sym, " = internal constant { ", tys, " } { ", words, " }, align 8", dbg, "\n");
     }
 
     /// The shim in slot `k` of vtable `vid`, generated: its name, `.{dyn}`
@@ -4431,7 +4517,7 @@ impl Lw {
                 append(&g.body, "alloca ", sl, ", align ", salign, "\n");
                 append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", v, ", ptr %data, i64 ", ssize, ", i1 false)\n");
                 if free_data {
-                    g.emit("call void @kl_free(ptr %data)");
+                    self.gen_free_at(&g, "%data", loc[..]);
                 }
                 callee = format("@", base);
                 match sf {
@@ -4455,7 +4541,7 @@ impl Lw {
             }
             hir.SlotFn.NoRecv(_, once) => {
                 if once {
-                    g.emit("call void @kl_free(ptr %data)");
+                    self.gen_free_at(&g, "%data", loc[..]);
                 }
                 callee = format("@", base);
             }
@@ -4463,7 +4549,7 @@ impl Lw {
                 let f = g.v();
                 append(&g.body, "load ptr, ptr %data\n");
                 if let hir.SlotFn.FnPtrOnce = sf {
-                    g.emit("call void @kl_free(ptr %data)");
+                    self.gen_free_at(&g, "%data", loc[..]);
                 }
                 let isnull = g.v();
                 append(&g.body, "icmp eq ptr ", f, ", null\n");
@@ -4490,7 +4576,7 @@ impl Lw {
                 let ivt = g.v();
                 append(&g.body, "load ptr, ptr ", vp, "\n");
                 if let hir.SlotFn.ForwardOnce(_) = sf {
-                    g.emit("call void @kl_free(ptr %data)");
+                    self.gen_free_at(&g, "%data", loc[..]);
                 }
                 let isnull = g.v();
                 append(&g.body, "icmp eq ptr ", ivt, ", null\n");
@@ -5120,7 +5206,12 @@ impl Lw {
         // address): null-checked.
         match self.x(p).kind {
             ExprKind.AddrOf(_) => {}
-            _ => self.null_check(ptr[..], e.span),
+            _ => {
+                self.null_check(ptr[..], e.span);
+                if let Type.Ptr(t, _) = self.p.tys.ty(self.ety(p)) {
+                    self.check_ty(ptr[..], t, e.span);
+                }
+            }
         }
         let xs = self.p.hir.items(args);
         var given: [dyn]String = [];
@@ -5523,11 +5614,15 @@ impl Lw {
     fn ex_take(var self, id: i64) -> Val {
         let e = self.x(id);
         let ExprKind.Take(p) = e.kind else { return Val.None };
+        if let ExprKind.AddrOf(x) = self.x(self.strip(p)).kind {
+            self.clear_live(x);
+        }
         let a = self.expr(p).s();
         if self.f.terminated {
             return Val.None;
         }
         self.null_check(a[..], e.span);
+        self.check_ty(a[..], e.ty, e.span);
         var v = self.load(e.ty, a.clone());
         if let Val.M(src) = v.clone() {
             let tmp = self.alloca(e.ty, "taken");
@@ -5551,10 +5646,30 @@ impl Lw {
         let Type.Ptr(t, _) = self.p.tys.ty(self.ety(a)) else { return Val.None };
         self.null_check(pa[..], self.x(a).span);
         self.null_check(pb[..], self.x(b).span);
+        self.check_ty(pa[..], t, self.x(a).span);
+        self.check_ty(pb[..], t, self.x(b).span);
         let tmp = self.alloca(t, "swap");
         self.copy(t, tmp[..], pa[..]);
         self.copy(t, pa[..], pb[..]);
         self.copy(t, pb[..], tmp[..]);
+        // The locals' live flags go with their values (AD31); a local
+        // swapped with another place may now hold an empty value: not
+        // reported.
+        let fa = self.live_of_ref(a);
+        let fb = self.live_of_ref(b);
+        if fa.len > 0 && fb.len > 0 {
+            let la = self.vline();
+            append(&self.f.body, "load i1, ptr ", fa, "\n");
+            let lb = self.vline();
+            append(&self.f.body, "load i1, ptr ", fb, "\n");
+            self.line();
+            append(&self.f.body, "store i1 ", lb, ", ptr ", fa, "\n");
+            self.line();
+            append(&self.f.body, "store i1 ", la, ", ptr ", fb, "\n");
+        } else if fa.len > 0 || fb.len > 0 {
+            self.line();
+            append(&self.f.body, "store i1 false, ptr ", if fa.len > 0 { fa[..] } else { fb[..] }, "\n");
+        }
         Val.None
     }
 
@@ -5582,6 +5697,7 @@ impl Lw {
         let ExprKind.Deref(p) = e.kind else { return Val.None };
         let a = self.expr(p).s();
         self.null_check(a[..], e.span);
+        self.check_ty(a[..], e.ty, e.span);
         self.load(e.ty, a)
     }
 
@@ -5599,6 +5715,7 @@ impl Lw {
         let e = self.x(id);
         let ExprKind.Forget(x) = e.kind else { return Val.None };
         let _ = self.expr(x);
+        self.clear_live(x);
         Val.None
     }
 
@@ -5614,8 +5731,14 @@ impl Lw {
                 self.header_field(xt, a[..], 0)
             }
         };
-        self.line();
-        append(&self.f.body, "call void @kl_free(ptr ", p, ")\n");
+        if self.checked {
+            let loc = self.loc(e.span);
+            self.line();
+            append(&self.f.body, "call void @kl_free_at(ptr ", p, ", ptr ", loc, ")\n");
+        } else {
+            self.line();
+            append(&self.f.body, "call void @kl_free(ptr ", p, ")\n");
+        }
         Val.None
     }
 
@@ -5650,6 +5773,7 @@ impl Lw {
         }
         let mt = self.ety(msg);
         let pl = self.ptr_len(mt, v);
+        self.check(pl.a[..], pl.b[..], self.x(msg).span);
         let loc = self.loc(e.span);
         self.line();
         append(&self.f.body, "call void @kl_panic(ptr ", pl.a, ", i64 ", pl.b, ", ptr ", loc, ")\n");
@@ -5729,6 +5853,23 @@ impl Lw {
         false
     }
 
+    /// `for`; with -g, the loop variable lives in a lexical block of the
+    /// loop's own.
+    fn for_scoped(var self, id: i64) -> Val {
+        if self.f.scopes.len == 0 {
+            return self.for_loop(id);
+        }
+        let depth = self.f.scopes.len;
+        let span = self.x(id).span;
+        self.push_scope(span);
+        self.set_loc(span);
+        let v = self.for_loop(id);
+        while self.f.scopes.len > depth {
+            let _ = self.f.scopes.pop();
+        }
+        v
+    }
+
     fn for_loop(var self, id: i64) -> Val {
         let e = self.x(id);
         match e.kind {
@@ -5738,6 +5879,7 @@ impl Lw {
                 let a = self.expr(lo_).s();
                 let b = self.expr(hi_).s();
                 let slot = self.f.slots[l].clone();
+                self.declare_var(l);
                 self.line();
                 append(&self.f.body, "store ", ll, " ", a, ", ptr ", slot, "\n");
                 let head = self.new_label("for.cond");
@@ -5818,11 +5960,38 @@ impl Lw {
                 append(&self.f.body, "icmp ult i64 ", i, ", ", dl.b, "\n");
                 self.cond_br(c[..], bodyl[..], end[..]);
                 self.start(bodyl[..]);
-                let data = if growable { self.header_field(st, hdr[..], 0) } else { dl.a.clone() };
+                var data: String = [];
+                if growable {
+                    // The body ran since the handle was last read.
+                    self.check_header(seq, Val.M(hdr.clone()));
+                    if self.checked {
+                        // A checked build: the element must still be there
+                        // (the loop's length is the start's).
+                        let now = self.header_field(st, hdr[..], 1);
+                        let ok = self.vline();
+                        append(&self.f.body, "icmp ult i64 ", i, ", ", now, "\n");
+                        let good = self.new_label("each.ok");
+                        let bad = self.new_label("each.gone");
+                        self.cond_br(ok[..], good[..], bad[..]);
+                        self.start(bad[..]);
+                        let loc = self.loc(self.x(seq).span);
+                        self.line();
+                        append(&self.f.body, "call void @kl_panic_bounds(i64 ", i, ", i64 ", now, ", i64 0, ptr ", loc, ")\n");
+                        self.unreachable();
+                        self.start(good[..]);
+                    }
+                    data = self.header_field(st, hdr[..], 0);
+                } else {
+                    data = dl.a.clone();
+                }
                 let p = self.vline();
                 append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", data, ", i64 ", i, "\n");
+                if !self.is_array(st) {
+                    self.check_ty(p[..], et, self.x(seq).span);
+                }
                 let v = self.load(et, p);
                 let slot = self.f.slots[l].clone();
+                self.declare_var(l);
                 self.store(et, v, slot[..]);
                 let depth = self.f.frames.len;
                 self.f.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: depth, has_result: false, result: [], result_ty: 0 });
@@ -5859,7 +6028,13 @@ impl Lw {
                 self.start(head[..]);
                 let i = self.vline();
                 append(&self.f.body, "load i64, ptr ", ctr, "\n");
-                let len = if fixed { dl.b.clone() } else { self.header_field(inner, p[..], 1) };
+                var len: String = [];
+                if fixed {
+                    len = dl.b.clone();
+                } else {
+                    self.check_ty(p[..], inner, self.x(seq).span);
+                    len = self.header_field(inner, p[..], 1);
+                }
                 let c = self.vline();
                 append(&self.f.body, "icmp ult i64 ", i, ", ", len, "\n");
                 self.cond_br(c[..], bodyl[..], end[..]);
@@ -5867,7 +6042,11 @@ impl Lw {
                 let data = if fixed { dl.a.clone() } else { self.header_field(inner, p[..], 0) };
                 let xp = self.vline();
                 append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", data, ", i64 ", i, "\n");
+                if !fixed {
+                    self.check_ty(xp[..], et, self.x(seq).span);
+                }
                 let slot = self.f.slots[l].clone();
+                self.declare_var(l);
                 self.line();
                 append(&self.f.body, "store ptr ", xp, ", ptr ", slot, "\n");
                 let depth = self.f.frames.len;
@@ -6188,6 +6367,70 @@ fn each_line_dbg(out: *String, lines: str, loc: i64, labels: bool) {
     }
 }
 
+/// A checked build's helper: check `count` elements of LLVM type `ell` at
+/// both `%a` and `%b`.
+fn gen_check_both(g: *Gen, ell: str, count: str) {
+    let sp = g.v();
+    append(&g.body, "call ptr @llvm.stacksave.p0()\n");
+    let end = g.v();
+    append(&g.body, "getelementptr ", ell, ", ptr null, i64 1\n");
+    let size = g.v();
+    append(&g.body, "ptrtoint ptr ", end, " to i64\n");
+    let n = g.v();
+    append(&g.body, "mul i64 ", count, ", ", size, "\n");
+    append(&g.body, "  call void @kl.rt.check(ptr %a, i64 ", n, ", ptr ", sp, ", ptr %loc)\n");
+    append(&g.body, "  call void @kl.rt.check(ptr %b, i64 ", n, ", ptr ", sp, ", ptr %loc)\n");
+}
+
+/// A checked build's helper: check `n` bytes at `p`.
+fn gen_check_save(g: *Gen, p: str, n: str) {
+    let sp = g.v();
+    append(&g.body, "call ptr @llvm.stacksave.p0()\n");
+    append(&g.body, "  call void @kl.rt.check(ptr ", p, ", i64 ", n, ", ptr ", sp, ", ptr %loc)\n");
+}
+
+/// A checked build's printing helper: check `n` bytes at `p` (`%sp`, the
+/// helper's stack pointer at its entry).
+fn gen_check_sp(g: *Gen, p: str, n: str) {
+    append(&g.body, "  call void @kl.rt.check(ptr ", p, ", i64 ", n, ", ptr %sp, ptr %loc)\n");
+}
+
+/// `header` with ` #0 {` made ` #0SP {` (its first).
+fn with_sp(header: str, sp: str) -> String {
+    var out: String = [];
+    let k = " #0 {";
+    for i in 0..header.len {
+        if i + k.len <= header.len && header[i..i + k.len] == k {
+            append(&out, header[..i], " #0", sp, " {", header[i + k.len..]);
+            return out;
+        }
+    }
+    append(&out, header);
+    out
+}
+
+/// `l` without its leading blanks.
+fn trim_start_str(l: str) -> str {
+    var i = 0;
+    while i < l.len && (l[i] == ' ' || l[i] == '\t') {
+        i += 1;
+    }
+    l[i..]
+}
+
+/// Does `l` contain `k`?
+fn str_has(l: str, k: str) -> bool {
+    if k.len > l.len {
+        return false;
+    }
+    for i in 0..l.len - k.len + 1 {
+        if l[i..i + k.len] == k {
+            return true;
+        }
+    }
+    false
+}
+
 /// Has a helper's code a label (a line ending in `:`)?
 fn gen_has_label(b: str) -> bool {
     var start = 0;
@@ -6375,7 +6618,8 @@ impl Lw {
     }
 
     /// `gen_cmp`: an i1, true when the `t`s at `pa` and `pb` are equal.
-    fn gen_cmp(var self, g: *Gen, t: i64, pa: str, pb: str) -> String {
+    fn gen_cmp(var self, g: *Gen, t: i64, pa: str, pb: str, loc: str) -> String {
+        let lp = if self.checked { format(", ptr ", loc) } else { format("") };
         if let Some(f) = self.user_fn(types.PARTIAL_EQ, "eq", t) {
             let r = g.v();
             append(&g.body, "call i1 ", f, "(ptr ", pa, ", ptr ", pb, ")\n");
@@ -6428,13 +6672,13 @@ impl Lw {
             Type.Struct(_) | Type.Tagged(_) => {
                 let f = self.eq_fn(HK_REC, t);
                 let r = g.v();
-                append(&g.body, "call i1 ", f, "(ptr ", pa, ", ptr ", pb, ")\n");
+                append(&g.body, "call i1 ", f, "(ptr ", pa, ", ptr ", pb, lp, ")\n");
                 r
             }
             Type.Array(e, n) => {
                 let f = self.eq_fn(HK_SEQ, e);
                 let r = g.v();
-                append(&g.body, "call i1 ", f, "(ptr ", pa, ", i64 ", n, ", ptr ", pb, ", i64 ", n, ")\n");
+                append(&g.body, "call i1 ", f, "(ptr ", pa, ", i64 ", n, ", ptr ", pb, ", i64 ", n, lp, ")\n");
                 r
             }
             _ => {
@@ -6444,14 +6688,15 @@ impl Lw {
                 let e = self.p.tys.elem(t).unwrap();
                 let f = self.eq_fn(HK_SEQ, e);
                 let r = g.v();
-                append(&g.body, "call i1 ", f, "(ptr ", h1.a, ", i64 ", h1.b, ", ptr ", h2.a, ", i64 ", h2.b, ")\n");
+                append(&g.body, "call i1 ", f, "(ptr ", h1.a, ", i64 ", h1.b, ", ptr ", h2.a, ", i64 ", h2.b, lp, ")\n");
                 r
             }
         }
     }
 
     /// `gen_order`: an i32, -1, 0, 1, or 2 (unordered).
-    fn gen_order(var self, g: *Gen, t: i64, pa: str, pb: str, total: bool) -> String {
+    fn gen_order(var self, g: *Gen, t: i64, pa: str, pb: str, loc: str, total: bool) -> String {
+        let lp = if self.checked { format(", ptr ", loc) } else { format("") };
         if total {
             if let Some(fid) = self.user_fn_id(types.ORD, "cmp", t) {
                 let f = format("@", func_sym(&self.p.funcs[fid]));
@@ -6524,13 +6769,13 @@ impl Lw {
             Type.Struct(_) | Type.Tagged(_) => {
                 let f = self.cmp_fn(t, total);
                 let r = g.v();
-                append(&g.body, "call i32 ", f, "(ptr ", pa, ", ptr ", pb, ")\n");
+                append(&g.body, "call i32 ", f, "(ptr ", pa, ", ptr ", pb, lp, ")\n");
                 r
             }
             Type.Array(e, n) => {
                 let f = self.eq_fn(HK_ORD, e);
                 let r = g.v();
-                append(&g.body, "call i32 ", f, "(ptr ", pa, ", i64 ", n, ", ptr ", pb, ", i64 ", n, ")\n");
+                append(&g.body, "call i32 ", f, "(ptr ", pa, ", i64 ", n, ", ptr ", pb, ", i64 ", n, lp, ")\n");
                 r
             }
             _ => {
@@ -6540,7 +6785,7 @@ impl Lw {
                 let e = self.p.tys.elem(t).unwrap();
                 let f = self.eq_fn(HK_ORD, e);
                 let r = g.v();
-                append(&g.body, "call i32 ", f, "(ptr ", h1.a, ", i64 ", h1.b, ", ptr ", h2.a, ", i64 ", h2.b, ")\n");
+                append(&g.body, "call i32 ", f, "(ptr ", h1.a, ", i64 ", h1.b, ", ptr ", h2.a, ", i64 ", h2.b, lp, ")\n");
                 r
             }
         }
@@ -6569,6 +6814,8 @@ impl Lw {
             return Val.None;
         }
         let rt = self.ety(r);
+        let loc = if self.checked { self.loc(span) } else { format("") };
+        let lp = if self.checked { format(", ptr ", loc) } else { format("") };
         let seq = match self.p.tys.ty(lt) {
             Type.Struct(_) | Type.Tagged(_) => None,
             _ => self.p.tys.elem(lt),
@@ -6580,13 +6827,13 @@ impl Lw {
                 let y = self.ptr_len(rt, b);
                 let f = self.eq_fn(HK_SEQ, elem);
                 eq = self.vline();
-                append(&self.f.body, "call i1 ", f, "(ptr ", x.a, ", i64 ", x.b, ", ptr ", y.a, ", i64 ", y.b, ")\n");
+                append(&self.f.body, "call i1 ", f, "(ptr ", x.a, ", i64 ", x.b, ", ptr ", y.a, ", i64 ", y.b, lp, ")\n");
             }
             None => {
                 let pa = a.m();
                 let pb = b.m();
                 var g = Gen.new();
-                let c = self.gen_cmp(&g, lt, pa[..], pb[..]);
+                let c = self.gen_cmp(&g, lt, pa[..], pb[..], loc[..]);
                 eq = self.splice(g, c);
             }
         }
@@ -6613,12 +6860,13 @@ impl Lw {
             return Val.None;
         }
         let rt = self.ety(r);
+        let lp = if self.checked { format(", ptr ", self.loc(span)) } else { format("") };
         let elem = self.p.tys.elem(lt).unwrap();
         let x = self.ptr_len(lt, a);
         let y = self.ptr_len(rt, b);
         let f = self.eq_fn(HK_ORD, elem);
         let c = self.vline();
-        append(&self.f.body, "call i32 ", f, "(ptr ", x.a, ", i64 ", x.b, ", ptr ", y.a, ", i64 ", y.b, ")\n");
+        append(&self.f.body, "call i32 ", f, "(ptr ", x.a, ", i64 ", x.b, ", ptr ", y.a, ", i64 ", y.b, lp, ")\n");
         let pred = match op {
             BinOp.Lt => "slt",
             BinOp.Le => "sle",
@@ -6644,8 +6892,9 @@ impl Lw {
             append(&self.f.body, "call i1 ", f, "(ptr ", two.a, ", ptr ", two.b, ")\n");
             return Val.S(res);
         }
+        let loc = if self.checked { self.loc(span) } else { format("") };
         var g = Gen.new();
-        let c0 = self.gen_order(&g, lt, two.a[..], two.b[..], false);
+        let c0 = self.gen_order(&g, lt, two.a[..], two.b[..], loc[..], false);
         let c = self.splice(g, c0);
         let res = self.vline();
         match op {
@@ -6697,8 +6946,9 @@ impl Lw {
     fn cmp_values(var self, total: bool, l: i64, r: i64, ty: i64, span: Span) -> Val {
         let Some(two) = self.two_in_memory(l, r) else { return Val.None };
         let lt = self.ety(l);
+        let loc = if self.checked { self.loc(span) } else { format("") };
         var g = Gen.new();
-        let c0 = self.gen_order(&g, lt, two.a[..], two.b[..], total);
+        let c0 = self.gen_order(&g, lt, two.a[..], two.b[..], loc[..], total);
         let c = self.splice(g, c0);
         let o = self.vline();
         append(&self.f.body, "trunc i32 ", c, " to i8\n");
@@ -7071,9 +7321,20 @@ impl Lw {
             return;
         }
         self.null_check(hdr[..], self.x(p).span);
+        self.check_target(hdr[..], p);
         let loc = self.loc(span);
         let elem = self.dyn_elem(self.ety(p));
         self.reserve_call(elem, hdr[..], nv[..], loc[..]);
+    }
+
+    /// A checked build: check the `[dyn]T` or String that `p` points to.
+    fn check_target(var self, hdr: str, p: i64) {
+        if !self.checked {
+            return;
+        }
+        if let Type.Ptr(target, _) = self.p.tys.ty(self.ety(p)) {
+            self.check_ty(hdr, target, self.x(p).span);
+        }
     }
 
     /// `append`.
@@ -7116,6 +7377,7 @@ impl Lw {
             return;
         }
         self.null_check(hdr[..], self.x(p).span);
+        self.check_target(hdr[..], p);
         let loc = self.loc(span);
         if let Type.Dyn(elem) = self.p.tys.ty(target) {
             self.reserve_call(elem, hdr[..], format(vs.len)[..], loc[..]);
@@ -7170,6 +7432,7 @@ impl Lw {
                     }
                     pp = snap.a;
                     nn = snap.b;
+                    self.check(pp[..], nn[..], self.x(a).span);
                 }
                 Type.String => {
                     if !has {
@@ -7182,6 +7445,7 @@ impl Lw {
                         pp = snap.a;
                     }
                     nn = snap.b;
+                    self.check(pp[..], nn[..], self.x(a).span);
                 }
                 Type.Bool => {
                     if has {
@@ -7243,7 +7507,11 @@ impl Lw {
         append(&self.f.body, "call void @kl_string_append_parts(ptr ", hdr, ", ptr ", parts, ", i64 ", xs.len, ", ptr ", loc, ")\n");
         for i in 0..temps.len {
             self.line();
-            append(&self.f.body, "call void @kl_free(ptr ", temps[i], ")\n");
+            if self.checked {
+                append(&self.f.body, "call void @kl_free_at(ptr ", temps[i], ", ptr ", loc, ")\n");
+            } else {
+                append(&self.f.body, "call void @kl_free(ptr ", temps[i], ")\n");
+            }
         }
     }
 
@@ -7479,8 +7747,9 @@ impl Lw {
         }
         let top = !quoted && (self.top_sensitive(at) || self.top_display(at));
         let f = self.print_fn(if top { PK_TOP } else { PK_VAL }, at);
+        let lp = if self.checked { format(", ptr ", self.loc(self.x(a).span)) } else { format("") };
         self.line();
-        append(&self.f.body, "call void ", f, "(ptr ", addr, ", ptr ", sink, ")\n");
+        append(&self.f.body, "call void ", f, "(ptr ", addr, ", ptr ", sink, lp, ")\n");
     }
 
     fn put_val(var self, a: i64, v: Val, sink: str, quoted: bool) {
@@ -7491,6 +7760,7 @@ impl Lw {
         match self.p.tys.ty(at) {
             Type.Str | Type.String => {
                 let pl = self.ptr_len(at, v);
+                self.check(pl.a[..], pl.b[..], self.x(a).span);
                 self.line();
                 append(&self.f.body, "call void @", if quoted { "kl_put_quoted" } else { "kl_put_str" }, "(ptr ", sink, ", ptr ", pl.a, ", i64 ", pl.b, ")\n");
             }
@@ -7545,6 +7815,7 @@ impl Lw {
         match self.p.tys.ty(at) {
             Type.Str | Type.String => {
                 let pl = self.ptr_len(at, v);
+                self.check(pl.a[..], pl.b[..], self.x(a).span);
                 self.line();
                 append(&self.f.body, "call void @", pre, "_str(ptr ", pl.a, ", i64 ", pl.b, ")\n");
             }
@@ -8216,9 +8487,10 @@ impl Lw {
                 let pl = self.ptr_len(t, v);
                 let bs = self.p.hir.strs[s].clone();
                 let pb = self.bytes(bs[..]);
+                let lp = if self.checked { format(", ptr ", self.loc(span)) } else { format("") };
                 let f = self.eq_fn(HK_SEQ, types.U8);
                 let c = self.vline();
-                append(&self.f.body, "call i1 ", f, "(ptr ", pl.a, ", i64 ", pl.b, ", ptr ", pb, ", i64 ", bs.len, ")\n");
+                append(&self.f.body, "call i1 ", f, "(ptr ", pl.a, ", i64 ", pl.b, ", ptr ", pb, ", i64 ", bs.len, lp, ")\n");
                 self.pat_ok(c[..], fail);
             }
             Pat.Variant(vi, ps) => {
@@ -8288,6 +8560,7 @@ impl Lw {
         match self.p.hir.pats[p] {
             Pat.Bind(id, mode) => {
                 let slot = self.f.slots[id].clone();
+                self.declare_var(id);
                 self.store(sty, v.clone(), slot[..]);
                 if mode == BindMode.Take {
                     self.take_whole(v, sty);
@@ -8335,6 +8608,7 @@ impl Lw {
             }
         }
         let slot = self.f.slots[id].clone();
+        self.declare_var(id);
         self.store(lt, fv, slot[..]);
     }
 
@@ -8402,6 +8676,7 @@ impl Lw {
                     let fp = self.part_ptr(is_struct, t, base[..], vty[..], ftys[..], i);
                     let fv = if mode == BindMode.Address { Val.S(fp.clone()) } else { self.load(ft, fp.clone()) };
                     let slot = self.f.slots[local].clone();
+                    self.declare_var(local);
                     self.store(ft, fv, slot[..]);
                     if mode == BindMode.Take && self.p.tys.owns(ft) {
                         self.f.taken.push(Taken { addr: fp, ty: ft });
@@ -9191,14 +9466,14 @@ impl Lw {
         var g = Gen.new();
         var out: String = [];
         if kind == HK_REC {
-            append(&out, "define internal i1 ", name, "(ptr %a, ptr %b) #0 {\nentry:\n");
+            append(&out, "define internal i1 ", name, "(ptr %a, ptr %b", if self.checked { ", ptr %loc" } else { "" }, ") #0 {\nentry:\n");
             match self.p.tys.ty(t) {
                 Type.Struct(id) => self.eq_struct(&g, t, id),
                 Type.Tagged(id) => self.eq_tagged(&g, t, id),
                 _ => {}
             }
         } else {
-            append(&out, "define internal i1 ", name, "(ptr %a, i64 %na, ptr %b, i64 %nb) #0 {\nentry:\n");
+            append(&out, "define internal i1 ", name, "(ptr %a, i64 %na, ptr %b, i64 %nb", if self.checked { ", ptr %loc" } else { "" }, ") #0 {\nentry:\n");
             self.eq_seq(&g, t);
         }
         g.start("no");
@@ -9253,7 +9528,7 @@ impl Lw {
                 pb = g.v();
                 append(&g.body, "getelementptr inbounds ", st, ", ptr %b, i32 0, i32 ", fi, "\n");
             }
-            let c = self.gen_cmp(g, ft[i], pa[..], pb[..]);
+            let c = self.gen_cmp(g, ft[i], pa[..], pb[..], "%loc");
             let next = g.label("field");
             append(&g.body, "  br i1 ", c, ", label %", next, ", label %no\n");
             g.start(next[..]);
@@ -9337,7 +9612,7 @@ impl Lw {
                 append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pa, ", i32 0, i32 ", fi, "\n");
                 let fb = g.v();
                 append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pb, ", i32 0, i32 ", fi, "\n");
-                let c = self.gen_cmp(g, fields[i], fa[..], fb[..]);
+                let c = self.gen_cmp(g, fields[i], fa[..], fb[..], "%loc");
                 let next = g.label("value");
                 append(&g.body, "  br i1 ", c, ", label %", next, ", label %no\n");
                 g.start(next[..]);
@@ -9377,6 +9652,11 @@ impl Lw {
             append(&g.body, "  br i1 ", trivial, ", label %yes, label %elems\n");
         }
         g.start("elems");
+        if self.checked {
+            // Both sequences are read whole (they have the same length
+            // here): check them first.
+            gen_check_both(g, ell[..], "%na");
+        }
         if self.memcmp_size(e) >= 0 {
             let size = self.gen_size_ll(g, ell[..]);
             let n = g.v();
@@ -9394,7 +9674,7 @@ impl Lw {
             append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i64 %i\n");
             let pb = g.v();
             append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i64 %i\n");
-            let c = self.gen_cmp(g, e, pa[..], pb[..]);
+            let c = self.gen_cmp(g, e, pa[..], pb[..], "%loc");
             append(&g.body, "  br i1 ", c, ", label %next, label %no\n");
             g.start("next");
             g.emit("%i.next = add i64 %i, 1");
@@ -9412,7 +9692,7 @@ impl Lw {
     fn ord_helper(var self, e: i64, name: str) {
         var g = Gen.new();
         var out: String = [];
-        append(&out, "define internal i32 ", name, "(ptr %a, i64 %na, ptr %b, i64 %nb) #0 {\nentry:\n");
+        append(&out, "define internal i32 ", name, "(ptr %a, i64 %na, ptr %b, i64 %nb", if self.checked { ", ptr %loc" } else { "" }, ") #0 {\nentry:\n");
         let ell = self.llty(e);
         var signed = false;
         var bytes = false;
@@ -9427,6 +9707,10 @@ impl Lw {
         append(&g.body, "icmp eq i64 %n, 0\n");
         append(&g.body, "  br i1 ", none, ", label %len, label %elems\n");
         g.start("elems");
+        if self.checked {
+            // Both are read up to the shorter length: check them first.
+            gen_check_both(&g, ell[..], "%n");
+        }
         if bytes {
             let r = g.v();
             append(&g.body, "call i32 @memcmp(ptr %a, ptr %b, i64 %n)\n");
@@ -9484,7 +9768,7 @@ impl Lw {
     fn cmp_helper(var self, t: i64, total: bool, name: str) {
         var g = Gen.new();
         var out: String = [];
-        append(&out, "define internal i32 ", name, "(ptr %a, ptr %b) #0 {\nentry:\n");
+        append(&out, "define internal i32 ", name, "(ptr %a, ptr %b", if self.checked { ", ptr %loc" } else { "" }, ") #0 {\nentry:\n");
         match self.p.tys.ty(t) {
             Type.Struct(id) => {
                 let st = self.llty(t);
@@ -9495,7 +9779,7 @@ impl Lw {
                     append(&g.body, "getelementptr inbounds ", st, ", ptr %a, i32 0, i32 ", fi, "\n");
                     let pb = g.v();
                     append(&g.body, "getelementptr inbounds ", st, ", ptr %b, i32 0, i32 ", fi, "\n");
-                    let c = self.gen_order(&g, ft[i], pa[..], pb[..], total);
+                    let c = self.gen_order(&g, ft[i], pa[..], pb[..], "%loc", total);
                     self.gen_decided(&g, c[..], "field");
                 }
                 g.emit("ret i32 0");
@@ -9543,7 +9827,7 @@ impl Lw {
                         append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pa, ", i32 0, i32 ", fi, "\n");
                         let fb = g.v();
                         append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pb, ", i32 0, i32 ", fi, "\n");
-                        let c2 = self.gen_order(&g, fields[i], fa[..], fb[..], total);
+                        let c2 = self.gen_order(&g, fields[i], fa[..], fb[..], "%loc", total);
                         self.gen_decided(&g, c2[..], "value");
                     }
                     g.emit("br label %equal");
@@ -9553,8 +9837,37 @@ impl Lw {
             }
             _ => {}
         }
-        append(&out, g.body, "}\n\n");
-        self.add_helper(name, out);
+        let hd = self.helper_dbg("cmp", t, g.body);
+        var full = with_sp(out[..], hd.a[..]);
+        append(&full, hd.b, "}\n\n");
+        self.add_helper(name, full);
+    }
+
+    /// With -g, the debug information of a helper for type `t`: an
+    /// artificial subprogram `what<T>`, so that `bt` through it names it,
+    /// and a location (line 0) on each of its calls. The define's
+    /// ` !dbg !N` and the body. Without -g, nothing and the body.
+    fn helper_dbg(var self, what: str, t: i64, body: String) -> IdStr {
+        if !self.debug {
+            return IdStr { a: [], b: body };
+        }
+        let shown = format(what, "<", self.p.tys.type_name(t, Form.Symbol), ">");
+        let sp = self.di.helper(&self.src, shown[..]);
+        let loc = self.di.loc(0, 0, sp);
+        var out: String = [];
+        var start = 0;
+        for i in 0..body.len {
+            if body[i] == '\n' {
+                let l = body[start..i];
+                append(&out, l);
+                if text.starts_with(trim_start_str(l), "call ") || str_has(l, " = call ") {
+                    append(&out, ", !dbg !", loc);
+                }
+                append(&out, "\n");
+                start = i + 1;
+            }
+        }
+        IdStr { a: format(" !dbg !", sp), b: out }
     }
 
     /// An order `c` that isn't 0 returned; else on, at label `what.N`.
@@ -9704,6 +10017,9 @@ impl Lw {
                 append(&g.body, "  br i1 ", isnul, ", label %done, label %copy\n");
                 g.start("copy");
                 let size = self.gen_size_ll(&g, ell[..]);
+                if self.checked {
+                    gen_check_save(&g, src[..], size[..]);
+                }
                 let q = self.gen_heap_alloc(&g, e, "1", size[..]);
                 append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", q, ", ptr ", src, ", i64 ", size, ", i1 false)\n");
                 if self.p.tys.owns(e) {
@@ -9774,6 +10090,9 @@ impl Lw {
         let size = self.gen_size_ll(g, ell[..]);
         let bytes = g.v();
         append(&g.body, "mul i64 ", n, ", ", size, "\n");
+        if self.checked {
+            gen_check_save(g, src[..], bytes[..]);
+        }
         let q = self.gen_heap_alloc(g, e, n[..], size[..]);
         append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", q, ", ptr ", src, ", i64 ", bytes, ", i1 false)\n");
         append(&g.body, "  store ptr ", q, ", ptr ", dp, "\n");
@@ -9860,7 +10179,7 @@ impl Lw {
                 append(&g.body, "getelementptr inbounds ", DYN_TY, ", ptr %p, i32 0, i32 0\n");
                 let data = g.v();
                 append(&g.body, "load ptr, ptr ", dp, "\n");
-                append(&g.body, "  call void @kl_free(ptr ", data, ")\n");
+                self.gen_free(&g, data[..]);
             }
             Type.Dyn(e) => self.drop_seq(&g, t, e),
             Type.Slice(e, v) => {
@@ -9886,7 +10205,7 @@ impl Lw {
                         let f = self.drop_fn(e);
                         append(&g.body, "  call void ", f, "(ptr ", q, ", ptr %loc)\n");
                     }
-                    append(&g.body, "  call void @kl_free(ptr ", q, ")\n");
+                    self.gen_free(&g, q[..]);
                     g.emit("br label %done");
                     g.start("done");
                 }
@@ -9924,7 +10243,8 @@ impl Lw {
         }
         g.emit("ret void");
         var out: String = [];
-        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0 {\nentry:\n", g.body, "}\n\n");
+        let hd = self.helper_dbg("drop", t, g.body);
+        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0", hd.a, " {\nentry:\n", hd.b, "}\n\n");
         self.add_helper(name, out);
     }
 
@@ -9958,7 +10278,7 @@ impl Lw {
             append(&g.body, "  br i1 ", end, ", label %free, label %loop\n");
             g.start("free");
         }
-        append(&g.body, "  call void @kl_free(ptr ", data, ")\n");
+        self.gen_free(g, data[..]);
     }
 
     /// dyn_.rs's `dyn_drop`: a `box dyn Tr` through its vtable's drop.
@@ -9985,7 +10305,7 @@ impl Lw {
         append(&g.body, "  call void ", f, "(ptr ", data, ", ptr %loc)\n");
         g.emit("br label %free");
         g.start("free");
-        append(&g.body, "  call void @kl_free(ptr ", data, ")\n");
+        self.gen_free(g, data[..]);
         g.emit("br label %done");
         g.start("done");
     }
@@ -10154,12 +10474,13 @@ impl Lw {
         g.emit("br i1 %isnull, label %done, label %node");
         g.start("node");
         self.list_node(&g, t, sp, user.clone(), "%q");
-        g.emit("call void @kl_free(ptr %q)");
+        self.gen_free(&g, "%q");
         g.emit("br label %list");
         g.start("done");
         g.emit("ret void");
         var out: String = [];
-        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0 {\nentry:\n", g.body, "}\n\n");
+        let hd = self.helper_dbg("drop", t, g.body);
+        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0", hd.a, " {\nentry:\n", hd.b, "}\n\n");
         self.add_helper(name, out);
     }
 
@@ -10522,6 +10843,22 @@ impl Lw {
         append(&g.body, "  call void @kl_put_str(ptr %k, ptr ", p, ", i64 ", s.len, ")\n");
     }
 
+    /// A call freeing heap block `p` in generated code (`%loc`, the
+    /// helper's location parameter, in a checked build).
+    fn gen_free(var self, g: *Gen, p: str) {
+        self.gen_free_at(g, p, "%loc");
+    }
+
+    /// A call freeing heap block `p` in generated code, at `loc` in a
+    /// checked build.
+    fn gen_free_at(var self, g: *Gen, p: str, loc: str) {
+        if self.checked {
+            append(&g.body, "  call void @kl_free_at(ptr ", p, ", ptr ", loc, ")\n");
+        } else {
+            append(&g.body, "  call void @kl_free(ptr ", p, ")\n");
+        }
+    }
+
     /// `fmt_call`'s three lines: a call of the program's own `fmt`.
     fn gen_fmt_call(var self, g: *Gen, f: str, p: str) {
         for i in 0..2 {
@@ -10610,6 +10947,9 @@ impl Lw {
             }
             Type.Str | Type.String => {
                 let h = self.gen_data_len(g, t, pv);
+                if self.checked {
+                    gen_check_sp(g, h.a[..], h.b[..]);
+                }
                 append(&g.body, "  call void @kl_put_quoted(ptr %k, ptr ", h.a, ", i64 ", h.b, ")\n");
             }
             Type.Ptr(target, v) => self.put_ptr(g, t, target, v, pv),
@@ -10636,7 +10976,7 @@ impl Lw {
             }
             Type.Array(e, n) => {
                 let f = self.print_fn(PK_SEQ, e);
-                append(&g.body, "  call void ", f, "(ptr ", pv, ", i64 ", n, ", ptr %k)\n");
+                append(&g.body, "  call void ", f, "(ptr ", pv, ", i64 ", n, ", ptr %k", if self.checked { ", ptr %loc" } else { "" }, ")\n");
             }
             Type.Dyn(e) => self.put_seq_of(g, t, e, pv),
             Type.Struct(_) | Type.Tagged(_) => {
@@ -10654,7 +10994,7 @@ impl Lw {
                     append(&g.body, "  call void @kl_put_errno(ptr %k, i64 ", code, ", i64 1)\n");
                 } else {
                     let f = self.print_fn(PK_VAL, t);
-                    append(&g.body, "  call void ", f, "(ptr ", pv, ", ptr %k)\n");
+                    append(&g.body, "  call void ", f, "(ptr ", pv, ", ptr %k", if self.checked { ", ptr %loc" } else { "" }, ")\n");
                 }
             }
             _ => {}
@@ -10683,6 +11023,11 @@ impl Lw {
         self.put_lit(g, "null");
         append(&g.body, "  br label %", done, "\n");
         g.start(some[..]);
+        if self.checked && target != types.UNIT {
+            let ll = self.llty(target);
+            let n = self.gen_size_ll(g, ll[..]);
+            gen_check_sp(g, p[..], n[..]);
+        }
         self.gen_put(g, target, p[..]);
         append(&g.body, "  br label %", done, "\n");
         g.start(done[..]);
@@ -10703,7 +11048,7 @@ impl Lw {
     fn put_seq_of(var self, g: *Gen, t: i64, e: i64, pv: str) {
         let h = self.gen_data_len(g, t, pv);
         let f = self.print_fn(PK_SEQ, e);
-        append(&g.body, "  call void ", f, "(ptr ", h.a, ", i64 ", h.b, ", ptr %k)\n");
+        append(&g.body, "  call void ", f, "(ptr ", h.a, ", i64 ", h.b, ", ptr %k", if self.checked { ", ptr %loc" } else { "" }, ")\n");
     }
 
     /// `print_dyn`: a trait object printed through its vtable's slot
@@ -10753,11 +11098,17 @@ impl Lw {
         var g = Gen.new();
         var out: String = [];
         if kind == PK_SEQ {
-            append(&out, "define internal void ", name, "(ptr %d, i64 %n, ptr %k) #0 {\nentry:\n");
+            append(&out, "define internal void ", name, "(ptr %d, i64 %n, ptr %k", if self.checked { ", ptr %loc" } else { "" }, ") #0 {\nentry:\n");
             g.emit("%i = alloca i64");
+            if self.checked {
+                g.emit("%sp = call ptr @llvm.stacksave.p0()");
+            }
             self.print_seq(&g, t);
         } else {
-            append(&out, "define internal void ", name, "(ptr %v, ptr %k) #0 {\nentry:\n");
+            append(&out, "define internal void ", name, "(ptr %v, ptr %k", if self.checked { ", ptr %loc" } else { "" }, ") #0 {\nentry:\n");
+            if self.checked {
+                g.emit("%sp = call ptr @llvm.stacksave.p0()");
+            }
             if kind == PK_TOP {
                 self.print_top(&g, t);
             } else {
@@ -10908,18 +11259,24 @@ impl Lw {
         g.start("some");
         // (`gen_size`: values made, as print.rs's, even unchecked.)
         let ll = self.llty(target);
-        self.gen_size_ll(g, ll[..]);
+        let size = self.gen_size_ll(g, ll[..]);
+        if self.checked {
+            gen_check_sp(g, p[..], size[..]);
+        }
         if let Some(f) = self.user_fn(types.DISPLAY, "fmt", target) {
             self.gen_fmt_call(g, f[..], p[..]);
         } else {
             match self.p.tys.ty(target) {
                 Type.Str | Type.String => {
                     let h = self.gen_data_len(g, target, p[..]);
+                    if self.checked {
+                        gen_check_sp(g, h.a[..], h.b[..]);
+                    }
                     append(&g.body, "  call void @kl_put_str(ptr %k, ptr ", h.a, ", i64 ", h.b, ")\n");
                 }
                 _ => {
                     let f = self.print_fn(PK_TOP, target);
-                    append(&g.body, "  call void ", f, "(ptr ", p, ", ptr %k)\n");
+                    append(&g.body, "  call void ", f, "(ptr ", p, ", ptr %k", if self.checked { ", ptr %loc" } else { "" }, ")\n");
                 }
             }
         }
@@ -10937,6 +11294,12 @@ impl Lw {
         self.put_lit(g, "[]");
         g.emit("ret void");
         g.start("elems");
+        if self.checked {
+            let size = self.gen_size_ll(g, ell[..]);
+            let bytes = g.v();
+            append(&g.body, "mul i64 %n, ", size, "\n");
+            gen_check_sp(g, "%d", bytes[..]);
+        }
         self.put_lit(g, "[");
         self.gen_put(g, e, "%d");
         g.emit("store i64 1, ptr %i");

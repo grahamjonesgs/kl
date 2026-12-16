@@ -227,6 +227,16 @@ def both(a, rep, what, fn, bad=timed_out):
     return r, n
 
 
+def named(a, k, r):
+    """Under `--kind klk`, the new side's result with its diagnostics'
+    program name `klk` read as `klc` (a stderr line's `klk: `, `klk build: `
+    ...): klk is named klc at the switch (SH6h, the design's m1), and until
+    then the name is all that may differ. SH6c."""
+    if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple) or len(r) < 3 or not isinstance(r[2], bytes):
+        return r
+    return r[:2] + (re.sub(rb'(?m)^klk([: ])', rb'klc\1', r[2]),) + r[3:]
+
+
 def first_difference(r, n):
     if isinstance(r, tuple) and isinstance(n, tuple) and len(r) == len(n):
         for i, (x, y) in enumerate(zip(r, n)):
@@ -788,7 +798,7 @@ def form_buildg(a):
 
     def one(j):
         p, opts = j
-        both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+        both(a, rep, f'{p} {" ".join(opts)}', lambda k: named(a, k, run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p))))
     pool(a, jobs, one)
     if shutil.which('lldb'):
         tmp = tmpdir(a, 'lldb')
@@ -796,7 +806,7 @@ def form_buildg(a):
         for e in sorted(os.listdir(dbg)):
             p = os.path.join(dbg, e, 'main.kl') if os.path.isdir(os.path.join(dbg, e)) else os.path.join(dbg, e)
             if p.endswith('.kl') and os.path.exists(p) and e not in LLDB_SKIP:
-                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: lldb(k, p, tmp))
+                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: named(a, k, lldb(k, p, tmp)))
     return rep.done()
 
 
@@ -2436,6 +2446,10 @@ def main():
     for name in FORMS:
         add_args(sub.add_parser(name), name)
     a = ap.parse_args()
+    # (klk finds lib/ and the runtime through KLK_LIB, `lib` by default; the
+    # forms run in temporary directories. SH6c.)
+    if getattr(a, 'kind', None) == 'klk':
+        os.environ.setdefault('KLK_LIB', os.path.join(REPO, 'lib'))
     sys.exit(run_form(a))
 
 
