@@ -1,0 +1,1851 @@
+//! `klc fmt`: Kl's formatter, gofmt's way (klc's src/fmt.rs, ported in SH6b;
+//! the module is klfmt, since `fmt` is a library of klc's).
+//!
+//! The formatter works on tokens, never on the syntax tree: it re-emits the
+//! lexer's tokens, each spelt exactly as written, with canonical spaces
+//! between them and canonical indentation, keeping the author's line breaks
+//! and every comment. The parser is run only to refuse files with syntax
+//! errors and to say what a few tokens are (parser.kl `Role`: a prefix `-`,
+//! the `<` of type arguments, ...), which spelling alone can't.
+//!
+//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 22):
+//! - indentation: 4 spaces per level (`indents`): a line inside an open
+//!   bracket is one level in from the bracket's line, and a statement's
+//!   continuation lines one more;
+//! - spaces between two tokens on a line (`tok_space`);
+//! - blank lines: at most one in a row, none at the start or end of a block,
+//!   none at the start or end of the file;
+//! - a `{` that starts a line goes to the end of the line before
+//!   (`join_braces`), unless that line ends with a comment, `;`, `,`, `{`,
+//!   `}`, `(` or `[`;
+//! - white space ending a line goes (but inside a comment or a string
+//!   literal), CR LF becomes LF (but inside a string literal), and the file
+//!   ends with exactly one newline.
+//!
+//! What it keeps: every line break between tokens (but the two above), the
+//! text of every token, comments where they are (a trailing comment's column
+//! when the author aligned it, `spaces`), and the text of strings and
+//! comments, byte for byte (but a comment's CR LF).
+//!
+//! The safety net (`check`): the output is lexed again, and its tokens (kind
+//! and text) and comments (CR LF as LF) must be the input's, in order; if
+//! not, nothing is written and the caller gets `FmtError.Internal`.
+//!
+//! Kl's shape: a piece's token is `has` and `tok` (Rust's `Option<Tok>`);
+//! columns count characters as bytes that aren't UTF-8 continuation bytes
+//! (the text is UTF-8, checked before); a text's lines are their start
+//! offsets (`line_starts`), not views.
+use os;
+use child;
+use fs;
+use process;
+use c;
+use diag;
+use diag.{Diags, Source, Span};
+use lexer;
+use lexer.{Tok, Token};
+use parser;
+use parser.{Role};
+use symtab;
+use symtab.{Syms};
+use ast;
+use dump;
+use paths;
+
+extern fn open(path: *const u8, flags: i32, ...) -> i32;
+extern fn fchmod(fd: i32, mode: u32) -> i32;
+extern fn fchown(fd: i32, uid: u32, gid: u32) -> i32;
+extern fn fsync(fd: i32) -> i32;
+extern fn getpid() -> i32;
+extern fn __errno_location() -> *raw i32;
+
+/// Spaces per indentation level.
+let INDENT: i64 = 4;
+/// Columns a tab advances to (a multiple of), when columns are measured.
+let TAB: i64 = 4;
+
+/// The open(2) flags (the same numbers on x86-64 and the board's asm-generic).
+let O_WRONLY: i32 = 1;
+let O_CREAT: i32 = 64;
+let O_EXCL: i32 = 128;
+let O_TRUNC: i32 = 512;
+let O_CLOEXEC: i32 = 524288;
+
+pub enum FmtError {
+    /// The text doesn't lex or parse: the diagnostics, rendered. Nothing is
+    /// formatted.
+    Syntax(String),
+    /// The formatter's output failed its own check (a bug in klc): what
+    /// differed. Nothing is formatted.
+    Internal(String),
+}
+
+/// Format a Kl file's text, with LF line endings. `path` names it in
+/// diagnostics.
+pub fn format_text(src: str, path: str) -> Result<String, FmtError> {
+    format_with(src, path, false)
+}
+
+/// `format_text`, with CR LF line endings when `crlf` (the language server
+/// keeps a document's line endings). A string literal's bytes stay as they
+/// are either way.
+pub fn format_with(src: str, path: str, crlf: bool) -> Result<String, FmtError> {
+    var diags = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(src, 0, &diags, &sy);
+    if !diags.has_errors() {
+        lone_cr(src, toks[..], &diags);
+    }
+    if !diags.has_errors() {
+        var tree = ast.Ast.new();
+        var roles: [dyn]Role = [];
+        let _ = parser.parse_with_roles(toks.clone(), &diags, &sy, &tree, &roles);
+        if !diags.has_errors() {
+            let lay = new_layout(src, toks[..], roles[..])?;
+            let out = lay.emit(if crlf { "\r\n" } else { "\n" }, &sy);
+            check(src, out[..], &sy)?;
+            return Ok(out);
+        }
+    }
+    var s = Source.new();
+    s.add(format(path), format(src));
+    Err(FmtError.Syntax(diags.render_all(&s)))
+}
+
+/// Does the document end its lines with CR LF? (Its first line break says.)
+pub fn uses_crlf(text: str) -> bool {
+    for i in 0..text.len {
+        if text[i] == '\n' {
+            return i > 0 && text[i - 1] == '\r';
+        }
+    }
+    false
+}
+
+fn is_literal(t: Tok) -> bool {
+    match t {
+        Tok.Str(_) | Tok.Char(_) => true,
+        _ => false,
+    }
+}
+
+/// A CR not followed by LF outside a string or character literal: some
+/// editors show it as a line break, the lexer as white space, so the
+/// formatter would join the lines. Such a file is refused.
+fn lone_cr(src: str, toks: []const Token, diags: *Diags) {
+    // The next string or character literal that could hold a CR.
+    var k = 0;
+    for i in 0..src.len {
+        if src[i] != '\r' {
+            continue;
+        }
+        loop {
+            while k < toks.len && !is_literal(toks[k].tok) {
+                k += 1;
+            }
+            if k < toks.len && (toks[k].span.hi as i64) <= i {
+                k += 1;
+            } else {
+                break;
+            }
+        }
+        if k < toks.len && (toks[k].span.lo as i64) <= i {
+            continue;
+        }
+        if i + 1 >= src.len || src[i + 1] != '\n' {
+            diags.error(Span.new(i, i + 1), format("a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF"));
+            return;
+        }
+    }
+}
+
+// ---- pieces: tokens and comments --------------------------------------
+
+/// A token or a comment of the input, in order.
+struct Piece {
+    /// A token (`tok`), or a comment.
+    has: bool,
+    tok: Tok,
+    role: Role,
+    /// A line comment (`//`), which ends its line.
+    line_comment: bool,
+    /// What is written: a token's text as it is, a comment's with CR LF as
+    /// LF (`comment_text`).
+    text: String,
+    /// Line breaks between the piece before and this one in the input.
+    breaks: i64,
+    /// The input's columns where it starts and ends (tabs to multiples of
+    /// TAB), each on its own line.
+    col: i64,
+    end_col: i64,
+    /// The indentation of the input line it starts on, when that line starts
+    /// outside any token or comment; -1 when not.
+    line_indent: i64,
+}
+
+impl Piece {
+    fn is(self, t: Tok) -> bool {
+        self.has && self.tok == t
+    }
+
+    fn is_open(self) -> bool {
+        self.is(Tok.LParen) || self.is(Tok.LBracket) || self.is(Tok.LBrace)
+    }
+
+    fn is_close(self) -> bool {
+        self.is(Tok.RParen) || self.is(Tok.RBracket) || self.is(Tok.RBrace)
+    }
+
+    /// The `<` of a generic parameter or argument list (indented like a
+    /// bracket, though it isn't one for `mate`).
+    fn opens_angle(self) -> bool {
+        self.is(Tok.Lt) && (self.role == Role.AngleOpen || self.role == Role.QualOpen)
+    }
+
+    /// The word `where` of a `where` clause.
+    fn is_where(self) -> bool {
+        self.role == Role.Where
+    }
+
+    /// How many lists the token closes: a `>` (or `>=`) one, a `>>` (or
+    /// `>>=`) up to two.
+    fn angles_closed(self) -> i64 {
+        if !self.has || self.role != Role.AngleClose {
+            return 0;
+        }
+        match self.tok {
+            Tok.Gt | Tok.Ge => 1,
+            Tok.Shr | Tok.ShrEq => 2,
+            _ => 0,
+        }
+    }
+}
+
+fn is_cont(b: u8) -> bool {
+    b >= 0x80 && b < 0xc0
+}
+
+/// The column after `text` written from column `col`.
+fn advance(col: i64, text: str) -> i64 {
+    var cl = col;
+    for b in text {
+        if b == '\n' {
+            cl = 0;
+        } else if b == '\t' {
+            cl = (cl / TAB + 1) * TAB;
+        } else if !is_cont(b) {
+            cl += 1;
+        }
+    }
+    cl
+}
+
+/// A comment's text as compared and written: as it is, but with CR LF as LF
+/// (and no CR ending a line comment). Its trailing white space stays: it can
+/// matter (the test suite's `// out:` lines).
+fn comment_text(t: str) -> String {
+    // (Trailing CRs go: those of a line comment, and a lone one ending a
+    // block comment's text after the CR LFs became LFs.)
+    var n = t.len;
+    while n > 0 && t[n - 1] == '\r' {
+        n -= 1;
+    }
+    var out: String = [];
+    var i = 0;
+    while i < n {
+        if t[i] == '\r' && i + 1 < n && t[i + 1] == '\n' {
+            diag.push_byte(&out, '\n');
+            i += 2;
+        } else {
+            diag.push_byte(&out, t[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Where the block comment starting at `p` (at `/*`) ends: after its `*/`,
+/// nested comments included (the lexer's rule), or at the end of `b`.
+fn block_comment_end(b: str, p0: i64) -> i64 {
+    var p = p0 + 2;
+    var depth = 1;
+    while depth > 0 && p < b.len {
+        if b[p] == '*' && p + 1 < b.len && b[p + 1] == '/' {
+            depth -= 1;
+            p += 2;
+        } else if b[p] == '/' && p + 1 < b.len && b[p + 1] == '*' {
+            depth += 1;
+            p += 2;
+        } else {
+            p += 1;
+        }
+    }
+    if p < b.len { p } else { b.len }
+}
+
+/// A comment in a gap: its start and end, and the line breaks before it.
+struct Gap {
+    a: i64,
+    b: i64,
+    n: i64,
+}
+
+/// The comments in a gap between tokens (white space and comments only, as
+/// the lexer left it), into `out`; the offsets of the gap's line breaks into
+/// `breaks`; the line breaks after the last comment.
+fn gap_comments(src: str, lo: i64, hi: i64, breaks: *[dyn]i64, out: *[dyn]Gap) -> i64 {
+    var nl = 0;
+    var p = lo;
+    while p < hi {
+        if src[p] == '\n' {
+            nl += 1;
+            breaks.push(p);
+            p += 1;
+        } else if src[p] == '/' && p + 1 < src.len && src[p + 1] == '/' {
+            var e = p;
+            while e < hi && src[e] != '\n' {
+                e += 1;
+            }
+            out.push(Gap { a: p, b: e, n: nl });
+            nl = 0;
+            p = e;
+        } else if src[p] == '/' && p + 1 < src.len && src[p + 1] == '*' {
+            var e = block_comment_end(src, p);
+            if e > hi {
+                e = hi;
+            }
+            out.push(Gap { a: p, b: e, n: nl });
+            nl = 0;
+            p = e;
+        } else {
+            p += 1;
+        }
+    }
+    nl
+}
+
+/// One token or comment of a text, for `check`: a token's kind and text, or
+/// a comment's text.
+struct Elem {
+    is_tok: bool,
+    tok: Tok,
+    text: String,
+}
+
+fn elem_eq(x: *const Elem, y: *const Elem) -> bool {
+    if x.is_tok != y.is_tok || x.text != y.text {
+        return false;
+    }
+    !x.is_tok || x.tok == y.tok
+}
+
+/// The tokens and comments of `text`, in order; Err if it doesn't lex.
+fn elems(text: str, sy: *Syms) -> Result<[dyn]Elem, String> {
+    var diags = Diags.new();
+    let toks = lexer.lex(text, 0, &diags, sy);
+    if diags.has_errors() {
+        var s = Source.new();
+        s.add(format("<formatted>"), format(text));
+        return Err(diags.render_all(&s));
+    }
+    var out: [dyn]Elem = [];
+    var pos = 0;
+    var breaks: [dyn]i64 = [];
+    for i in 0..toks.len {
+        let t = toks[i];
+        let lo = t.span.lo as i64;
+        let hi = t.span.hi as i64;
+        var gaps: [dyn]Gap = [];
+        let _ = gap_comments(text, pos, lo, &breaks, &gaps);
+        for g in 0..gaps.len {
+            out.push(Elem { is_tok: false, tok: Tok.Error, text: comment_text(text[gaps[g].a..gaps[g].b]) });
+        }
+        if t.tok == Tok.Eof {
+            break;
+        }
+        out.push(Elem { is_tok: true, tok: t.tok, text: format(text[lo..hi]) });
+        pos = hi;
+    }
+    Ok(out)
+}
+
+/// Rust's `{:?}` of an `Option<&Elem>`.
+fn elem_debug(out: *String, es: []const Elem, i: i64, sy: *const Syms) {
+    if i >= es.len {
+        append(out, "None");
+        return;
+    }
+    let e = &es[i];
+    if e.is_tok {
+        append(out, "Some(Tok(");
+        dump.dtok(out, e.tok, sy);
+        append(out, ", ");
+        dump.dstr(out, e.text[..]);
+        append(out, "))");
+    } else {
+        append(out, "Some(Comment(");
+        dump.dstr(out, e.text[..]);
+        append(out, "))");
+    }
+}
+
+/// The safety net: `out` must have `src`'s tokens and comments.
+fn check(src: str, out: str, sy: *Syms) -> Result<(), FmtError> {
+    let a = match elems(src, sy) {
+        Ok(x) => x,
+        Err(e) => return Err(FmtError.Syntax(e)),
+    };
+    let b = match elems(out, sy) {
+        Ok(x) => x,
+        Err(e) => return Err(FmtError.Internal(format("the formatted text doesn't lex:\n", e))),
+    };
+    var i = 0;
+    while i < a.len && i < b.len && elem_eq(&a[i], &b[i]) {
+        i += 1;
+    }
+    if i == a.len && i == b.len {
+        return Ok(());
+    }
+    var m: String = [];
+    append(&m, "the formatted text would change the tokens or comments (item ", i, ": ");
+    elem_debug(&m, a[..], i, sy);
+    append(&m, " became ");
+    elem_debug(&m, b[..], i, sy);
+    append(&m, ")");
+    Err(FmtError.Internal(m))
+}
+
+/// Do the tokens and comments of `a` and `b` agree? (For partial
+/// formatting: the language server's range formatting.)
+pub fn same_tokens(a: str, b: str) -> bool {
+    var sy = Syms.new();
+    let Ok(x) = elems(a, &sy) else { return false };
+    let Ok(y) = elems(b, &sy) else { return false };
+    if x.len != y.len {
+        return false;
+    }
+    for i in 0..x.len {
+        if !elem_eq(&x[i], &y[i]) {
+            return false;
+        }
+    }
+    true
+}
+
+// ---- layout ----------------------------------------------------------
+
+/// One output line: its pieces, and the blank lines before it in the input.
+struct Line {
+    items: [dyn]i64,
+    blank: i64,
+}
+
+struct Layout {
+    pieces: [dyn]Piece,
+    lines: [dyn]Line,
+    /// For each bracket piece, its partner (-1 for the others).
+    mate: [dyn]i64,
+    /// For each piece, its line.
+    line_of: [dyn]i64,
+    /// Braces written without spaces inside: `use m.{a, b}`.
+    tight: [dyn]bool,
+    /// Each line's indentation level.
+    indent: [dyn]i64,
+}
+
+/// Words after which a `{` on a later line belongs to their construct: the
+/// `{` is indented from the line of the nearest one (`while a &&\n    b {`
+/// has its body one level in from `while`).
+fn block_word(t: Tok) -> bool {
+    match t {
+        Tok.If | Tok.Else | Tok.While | Tok.For | Tok.Loop | Tok.Match | Tok.Unsafe | Tok.Defer | Tok.Fn | Tok.Struct | Tok.Enum => true,
+        Tok.Ident(w) => w == symtab.W_IMPL || w == symtab.W_DEVICE || w == symtab.W_CRITICAL || w == symtab.W_EVERY || w == symtab.W_INTERRUPT,
+        _ => false,
+    }
+}
+
+/// The input's columns, measured going forward through it (pieces come in
+/// order), so a long line costs no more than its length.
+struct Columns {
+    /// Measured up to here: `col` is the column of `pos`, on the line that
+    /// starts at `line_start`.
+    pos: i64,
+    col: i64,
+    line_start: i64,
+    /// The line start whose first piece was seen, and that piece's column
+    /// (`ind_line` -1: none yet).
+    ind_line: i64,
+    ind_col: i64,
+}
+
+impl Columns {
+    fn at(var self, src: str, off: i64) -> i64 {
+        var i = self.pos;
+        while i < off {
+            let b = src[i];
+            if b == '\n' {
+                self.col = 0;
+                self.line_start = i + 1;
+            } else if b == '\t' {
+                self.col = (self.col / TAB + 1) * TAB;
+            } else if !is_cont(b) {
+                self.col += 1;
+            }
+            i += 1;
+        }
+        self.pos = off;
+        self.col
+    }
+
+    /// Record a piece's input columns, and the indentation of the line it
+    /// starts on if that line starts in a gap (`breaks` holds every line
+    /// break in a gap before `lo`): the column of the line's first piece.
+    fn set(var self, src: str, p: *Piece, lo: i64, hi: i64, breaks: []const i64) {
+        p.col = self.at(src, lo);
+        let ls = self.line_start;
+        if self.ind_line != ls {
+            self.ind_line = ls;
+            self.ind_col = p.col;
+        }
+        if ls == 0 || sorted_has(breaks, ls - 1) {
+            p.line_indent = self.ind_col;
+        }
+        p.end_col = self.at(src, hi);
+    }
+}
+
+/// Is `x` in the sorted `xs`?
+fn sorted_has(xs: []const i64, x: i64) -> bool {
+    var lo = 0;
+    var hi = xs.len;
+    while lo < hi {
+        let m = lo + (hi - lo) / 2;
+        if xs[m] == x {
+            return true;
+        }
+        if xs[m] < x {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    false
+}
+
+fn new_piece(has: bool, tok: Tok, role: Role, line_comment: bool, text: String, breaks: i64) -> Piece {
+    Piece { has: has, tok: tok, role: role, line_comment: line_comment, text: text, breaks: breaks, col: 0, end_col: 0, line_indent: -1 }
+}
+
+fn new_layout(src: str, toks: []const Token, roles: []const Role) -> Result<Layout, FmtError> {
+    // The pieces, and the input's line breaks outside them.
+    var pieces: [dyn]Piece = [];
+    var breaks: [dyn]i64 = [];
+    var cols = Columns { pos: 0, col: 0, line_start: 0, ind_line: -1, ind_col: 0 };
+    var pos = 0;
+    for i in 0..toks.len {
+        let t = toks[i];
+        let lo = t.span.lo as i64;
+        let hi = t.span.hi as i64;
+        var gaps: [dyn]Gap = [];
+        let nl = gap_comments(src, pos, lo, &breaks, &gaps);
+        for g in 0..gaps.len {
+            let a = gaps[g].a;
+            let b = gaps[g].b;
+            var p = new_piece(false, Tok.Error, Role.None, diag.starts_with(src[a..], "//"), comment_text(src[a..b]), gaps[g].n);
+            cols.set(src, &p, a, b, breaks[..]);
+            pieces.push(p);
+        }
+        if t.tok == Tok.Eof {
+            break;
+        }
+        let role = if i < roles.len { roles[i] } else { Role.None };
+        var p = new_piece(true, t.tok, role, false, format(src[lo..hi]), nl);
+        cols.set(src, &p, lo, hi, breaks[..]);
+        pieces.push(p);
+        pos = hi;
+    }
+    let n = pieces.len;
+    // Brackets' partners.
+    var mate: [dyn]i64 = [];
+    for _ in 0..n {
+        mate.push(-1);
+    }
+    var stack: [dyn]i64 = [];
+    for k in 0..n {
+        if pieces[k].is_open() {
+            stack.push(k);
+        } else if pieces[k].is_close() {
+            if stack.len == 0 {
+                return Err(FmtError.Internal(format("unbalanced brackets")));
+            }
+            let o = stack[stack.len - 1];
+            stack.truncate(stack.len - 1);
+            mate[o] = k;
+            mate[k] = o;
+        }
+    }
+    if stack.len > 0 {
+        return Err(FmtError.Internal(format("unbalanced brackets")));
+    }
+    // `#[derive(...)]` goes on the line before its item. (Only derive:
+    // `#[repr(C)] struct S` on one line stays so.)
+    var k = 0;
+    while k + 3 < n {
+        if pieces[k].is(Tok.Hash) && pieces[k + 1].is(Tok.LBracket) && pieces[k + 2].is(Tok.Ident(symtab.W_DERIVE)) {
+            let end = mate[k + 1];
+            if end + 1 < n && pieces[end + 1].has && pieces[end + 1].breaks == 0 {
+                pieces[end + 1].breaks = 1;
+            }
+        }
+        k += 1;
+    }
+    // A `where` clause broken anywhere takes rustfmt's whole layout: `where`
+    // on a line of its own, each predicate on one, the body's `{` on one.
+    // (Its last predicate gets no comma: the tokens are kept.) One written
+    // on one line stays so.
+    for w in 0..n {
+        if !pieces[w].is_where() {
+            continue;
+        }
+        // The clause: to the body's `{` or the `;` at its depth; the commas
+        // between predicates (not in `<...>` or brackets).
+        var depth = 0;
+        var angles = 0;
+        var commas: [dyn]i64 = [];
+        var end = -1;
+        for j in w + 1..n {
+            let p = &pieces[j];
+            if !p.has {
+                continue;
+            }
+            if p.opens_angle() {
+                angles += 1;
+            } else if p.angles_closed() > 0 {
+                angles = if angles > p.angles_closed() { angles - p.angles_closed() } else { 0 };
+            } else if depth == 0 && angles == 0 && (p.is(Tok.LBrace) || p.is(Tok.Semi)) {
+                end = j;
+                break;
+            } else if p.is_open() {
+                depth += 1;
+            } else if p.is_close() {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+            } else if depth == 0 && angles == 0 && p.is(Tok.Comma) {
+                commas.push(j);
+            }
+        }
+        if end < 0 {
+            continue;
+        }
+        var broken = false;
+        for j in w..end + 1 {
+            if pieces[j].breaks > 0 {
+                broken = true;
+            }
+        }
+        if !broken {
+            continue;
+        }
+        var at: [dyn]i64 = [];
+        at.push(w);
+        at.push(starts(pieces[..], w, end));
+        for ci in 0..commas.len {
+            let j = starts(pieces[..], commas[ci], end);
+            if j < end {
+                at.push(j);
+            }
+        }
+        if pieces[end].is(Tok.LBrace) {
+            at.push(end);
+        }
+        for x in 0..at.len {
+            let j = at[x];
+            if j <= end && pieces[j].breaks == 0 {
+                pieces[j].breaks = 1;
+            }
+        }
+    }
+    var tight: [dyn]bool = [];
+    for _ in 0..n {
+        tight.push(false);
+    }
+    var prev_tok = -1;
+    for k2 in 0..n {
+        if !pieces[k2].has {
+            continue;
+        }
+        if pieces[k2].is(Tok.LBrace) && prev_tok >= 0 && pieces[prev_tok].is(Tok.Dot) {
+            tight[k2] = true;
+            tight[mate[k2]] = true;
+        }
+        prev_tok = k2;
+    }
+
+    // Lines.
+    var lines: [dyn]Line = [];
+    for k3 in 0..n {
+        let b = pieces[k3].breaks;
+        if lines.len > 0 && b == 0 {
+            lines[lines.len - 1].items.push(k3);
+        } else {
+            var items: [dyn]i64 = [];
+            items.push(k3);
+            lines.push(Line { items: items, blank: if b > 1 { b - 1 } else { 0 } });
+        }
+    }
+    var lay = Layout { pieces: pieces, lines: lines, mate: mate, line_of: [], tight: tight, indent: [] };
+    lay.join_braces();
+    var line_of: [dyn]i64 = [];
+    for _ in 0..lay.pieces.len {
+        line_of.push(0);
+    }
+    for li in 0..lay.lines.len {
+        for x in 0..lay.lines[li].items.len {
+            line_of[lay.lines[li].items[x]] = li;
+        }
+    }
+    lay.line_of = line_of;
+    lay.indents();
+    Ok(lay)
+}
+
+/// The first piece after `at` that starts a line: past a comment that ends
+/// `at`'s line (a `where` clause up to `end`).
+fn starts(pieces: []const Piece, at: i64, end: i64) -> i64 {
+    var j = at + 1;
+    while j < end && !pieces[j].has && pieces[j].breaks == 0 {
+        j += 1;
+    }
+    j
+}
+
+/// Kinds of open brackets in `indents`.
+let PAREN: i64 = 0;
+let BRACE: i64 = 1;
+let ANGLE: i64 = 2;
+
+/// An open bracket in `indents`: its piece, the level it remembers, its kind.
+struct Open {
+    k: i64,
+    level: i64,
+    kind: i64,
+}
+
+fn is_int(t: Tok) -> bool {
+    match t {
+        Tok.Int(_) => true,
+        _ => false,
+    }
+}
+
+fn is_ident(t: Tok) -> bool {
+    match t {
+        Tok.Ident(_) => true,
+        _ => false,
+    }
+}
+
+fn is_str(t: Tok) -> bool {
+    match t {
+        Tok.Str(_) => true,
+        _ => false,
+    }
+}
+
+/// Pops the angle lists a token closes (a `>>` closes two when two are open).
+fn close_angles(open: *[dyn]Open, closed: i64) {
+    var n = closed;
+    while n > 0 && open.len > 0 && open[open.len - 1].kind == ANGLE {
+        open.truncate(open.len - 1);
+        n -= 1;
+    }
+}
+
+fn pop_open(open: *[dyn]Open) {
+    if open.len > 0 {
+        open.truncate(open.len - 1);
+    }
+}
+
+impl Layout {
+    /// Does any piece of line `li` hold `t`?
+    fn line_has(self, li: i64, t: Tok) -> bool {
+        for x in 0..self.lines[li].items.len {
+            if self.pieces[self.lines[li].items[x]].is(t) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The last token piece of line `li`, or -1.
+    fn last_tok(self, li: i64) -> i64 {
+        var x = self.lines[li].items.len;
+        while x > 0 {
+            x -= 1;
+            let k = self.lines[li].items[x];
+            if self.pieces[k].has {
+                return k;
+            }
+        }
+        -1
+    }
+
+    /// A line starting with `{` joins the line before, if that ends with a
+    /// token that can't end a statement or an element.
+    fn join_braces(var self) {
+        var lines = take(&self.lines);
+        // In a `where` clause written on lines of its own (rustfmt's layout):
+        // the body's `{` stays on a line of its own.
+        var in_where = false;
+        for li in 0..lines.len {
+            var l = take(&lines[li]);
+            let fk = l.items[0];
+            if self.pieces[fk].is_where() {
+                in_where = true;
+            }
+            if self.pieces[fk].is(Tok.LBrace) {
+                let w = in_where;
+                in_where = false;
+                if w {
+                    self.lines.push(l);
+                    continue;
+                }
+            }
+            // (A clause whose line holds the body's `{` has ended.)
+            if in_where {
+                var ends = false;
+                for x in 0..l.items.len {
+                    if self.pieces[l.items[x]].is(Tok.LBrace) || self.pieces[l.items[x]].is(Tok.Semi) {
+                        ends = true;
+                    }
+                }
+                if ends {
+                    in_where = false;
+                }
+            }
+            if self.pieces[fk].is(Tok.LBrace) && self.lines.len > 0 {
+                let pl = self.lines.len - 1;
+                let lk = self.lines[pl].items[self.lines[pl].items.len - 1];
+                let last_has = self.pieces[lk].has;
+                let ends_stmt = match self.pieces[lk].tok {
+                    Tok.Semi | Tok.Comma | Tok.LBrace | Tok.RBrace | Tok.LParen | Tok.LBracket => true,
+                    _ => false,
+                };
+                if last_has && !ends_stmt {
+                    for x in 0..l.items.len {
+                        self.lines[pl].items.push(l.items[x]);
+                    }
+                    continue;
+                }
+            }
+            self.lines.push(l);
+        }
+    }
+
+    /// Each line's indentation level. Each open bracket remembers a level: a
+    /// `(` or `[` its line's, a `{` the line of the nearest word of its
+    /// construct (`block_word`) in the same statement, else its own line's.
+    /// A line inside it is one level deeper, a line starting with its
+    /// partner at that level. Directly in braces (or at the top), a line
+    /// continuing a statement (the last line with tokens didn't end with
+    /// `;`, `,`, `{` or `}`) is one level deeper still, unless it starts with
+    /// `{`.
+    fn indents(var self) {
+        var open: [dyn]Open = [];
+        var has_last = false;
+        var last_tok = Tok.Eof;
+        self.indent = [];
+        for _ in 0..self.lines.len {
+            self.indent.push(0);
+        }
+        // In a `where` clause's predicates: one level in.
+        var in_where = false;
+        for li in 0..self.lines.len {
+            let fk = self.lines[li].items[0];
+            let has_brace = self.line_has(li, Tok.LBrace) || self.line_has(li, Tok.Semi);
+            let top_brace = open.len == 0 || open[open.len - 1].kind == BRACE;
+            if self.pieces[fk].is_where() {
+                in_where = !has_brace;
+            } else if in_where && (self.pieces[fk].is(Tok.LBrace) || self.pieces[fk].is(Tok.Semi)) {
+                in_where = false;
+            } else if in_where && top_brace {
+                let base = if open.len == 0 { 0 } else { open[open.len - 1].level + 1 };
+                self.indent[li] = base + 1;
+                for x in 0..self.lines[li].items.len {
+                    let k = self.lines[li].items[x];
+                    if !self.pieces[k].has {
+                        continue;
+                    }
+                    let t = self.pieces[k].tok;
+                    let level = self.indent[li];
+                    match t {
+                        Tok.LParen | Tok.LBracket => open.push(Open { k: k, level: level, kind: PAREN }),
+                        Tok.RParen | Tok.RBracket => pop_open(&open),
+                        _ => {
+                            if t == Tok.Lt && self.pieces[k].opens_angle() {
+                                open.push(Open { k: k, level: level, kind: ANGLE });
+                            } else {
+                                close_angles(&open, self.pieces[k].angles_closed());
+                            }
+                        }
+                    }
+                    has_last = true;
+                    last_tok = t;
+                }
+                // (A `;` ends a body-less method's clause.)
+                if self.line_has(li, Tok.Semi) {
+                    in_where = false;
+                }
+                // (A `{` ending the last predicate's line opens the body.)
+                let lk = self.last_tok(li);
+                if lk >= 0 && self.pieces[lk].is(Tok.LBrace) {
+                    in_where = false;
+                    let l = self.brace_level(lk);
+                    open.push(Open { k: lk, level: l, kind: BRACE });
+                }
+                continue;
+            }
+            let first_close = self.pieces[fk].is_close() || self.pieces[fk].angles_closed() > 0;
+            let first_brace = self.pieces[fk].is(Tok.LBrace);
+            let first_where = self.pieces[fk].is_where();
+            var level = 0;
+            if first_close {
+                level = if open.len == 0 { 0 } else { open[open.len - 1].level };
+            } else {
+                let base = if open.len == 0 { 0 } else { open[open.len - 1].level + 1 };
+                let in_braces = open.len == 0 || open[open.len - 1].kind == BRACE;
+                // (A `where` starting a line is at its item's level, its
+                // predicates one in.)
+                let ends = match last_tok {
+                    Tok.Semi | Tok.Comma | Tok.LBrace | Tok.RBrace => true,
+                    _ => false,
+                };
+                let cont = in_braces && !first_brace && !first_where && has_last && !ends;
+                level = if cont { base + 1 } else { base };
+            }
+            self.indent[li] = level;
+            for x in 0..self.lines[li].items.len {
+                let k = self.lines[li].items[x];
+                if !self.pieces[k].has {
+                    continue;
+                }
+                let t = self.pieces[k].tok;
+                match t {
+                    Tok.LParen | Tok.LBracket => open.push(Open { k: k, level: level, kind: PAREN }),
+                    Tok.LBrace => {
+                        let l = self.brace_level(k);
+                        open.push(Open { k: k, level: l, kind: BRACE });
+                    }
+                    Tok.RParen | Tok.RBracket | Tok.RBrace => pop_open(&open),
+                    _ => {
+                        if t == Tok.Lt && self.pieces[k].opens_angle() {
+                            open.push(Open { k: k, level: level, kind: ANGLE });
+                        } else {
+                            // A `>>` closes two lists when two are open.
+                            close_angles(&open, self.pieces[k].angles_closed());
+                        }
+                    }
+                }
+                // An attribute's `]` ends it as `;` ends a statement: the item
+                // after it isn't a continuation.
+                var attr_end = false;
+                if t == Tok.RBracket && self.mate[k] > 0 {
+                    var j = self.mate[k];
+                    while j > 0 {
+                        j -= 1;
+                        if self.pieces[j].has {
+                            attr_end = self.pieces[j].is(Tok.Hash);
+                            break;
+                        }
+                    }
+                }
+                has_last = true;
+                last_tok = if attr_end { Tok.Semi } else { t };
+            }
+        }
+    }
+
+    /// The level a `{` remembers (see `indents`).
+    fn brace_level(self, k: i64) -> i64 {
+        var j = k;
+        while j > 0 {
+            j -= 1;
+            if !self.pieces[j].has {
+                continue;
+            }
+            let t = self.pieces[j].tok;
+            match t {
+                Tok.RParen | Tok.RBracket => j = self.mate[j],
+                Tok.RBrace | Tok.LParen | Tok.LBracket | Tok.LBrace | Tok.Semi | Tok.Comma | Tok.FatArrow => break,
+                _ => {
+                    if block_word(t) {
+                        return self.indent[self.line_of[j]];
+                    }
+                }
+            }
+        }
+        self.indent[self.line_of[k]]
+    }
+
+    /// Spaces between pieces `a` and `b` on one line, by the rules alone.
+    fn space(self, a: i64, b: i64, sy: *Syms) -> i64 {
+        let pa = &self.pieces[a];
+        let pb = &self.pieces[b];
+        if pa.has && pb.has {
+            let n = tok_space(pa.tok, pa.role, self.tight[a], pb.tok, pb.role, self.tight[b]);
+            // Never glue two tokens into a different one (`> >`, `& &x`).
+            if n == 0 && !joinable(pa.text[..], pa.tok, pb.text[..], pb.tok, sy) {
+                return 1;
+            }
+            // `0 .0`, a tuple field of a literal: `0.0` would be a float
+            // (after a `.`, as in `t.0.1`, a number stays an integer).
+            let next_int = b + 1 < self.pieces.len && self.pieces[b + 1].has && is_int(self.pieces[b + 1].tok);
+            let after_dot = a > 0 && self.pieces[a - 1].is(Tok.Dot);
+            if n == 0 && is_int(pa.tok) && pb.tok == Tok.Dot && next_int && !after_dot {
+                return 1;
+            }
+            return n;
+        }
+        if pa.has {
+            let tight_open = pa.tok == Tok.LParen || pa.tok == Tok.LBracket || (pa.tok == Tok.LBrace && self.tight[a]);
+            return if tight_open && !pb.line_comment { 0 } else { 1 };
+        }
+        if pb.has {
+            // (A block comment before a type list's `>`, as before a `)`.)
+            let tb = pb.tok;
+            let closes = tb == Tok.RParen || tb == Tok.RBracket || tb == Tok.Comma || tb == Tok.Semi || tb == Tok.Dot || tb == Tok.Question || (tb == Tok.RBrace && self.tight[b]) || pb.angles_closed() > 0;
+            return if closes { 0 } else { 1 };
+        }
+        1
+    }
+
+    /// Spaces before piece `b` (after `a`) on line `li`, from column `col`:
+    /// the rules' count, except where the author aligned: a comment ending
+    /// the line, or a register declaration's token, that had two or more
+    /// spaces before it keeps its column (moved with the line's change of
+    /// indentation), if that leaves two or more spaces. (So the result is two
+    /// or more only when it came from the input's alignment, and formatting
+    /// again gives the same.)
+    fn spaces(self, a: i64, b: i64, li: i64, col: i64, last: bool, sy: *Syms) -> i64 {
+        let n = self.space(a, b, sy);
+        let pa = &self.pieces[a];
+        let pb = &self.pieces[b];
+        let reg_a = pa.role == Role.Reg || pa.role == Role.RegColon;
+        let reg_b = pb.role == Role.Reg || pb.role == Role.RegColon;
+        let alignable = (!pb.has && last) || (n == 1 && pa.has && pb.has && reg_a && reg_b);
+        // (A `{` moved by `join_braces` has `breaks` > 0: its column says
+        // nothing.)
+        if !alignable || pb.breaks > 0 || pb.col < pa.end_col + 2 {
+            return n;
+        }
+        let delta = if pb.line_indent < 0 { 0 } else { self.indent[li] * INDENT - pb.line_indent };
+        let gap = pb.col + delta - col;
+        if gap >= 2 && gap > n { gap } else { n }
+    }
+
+    /// The formatted text, its lines ended with `nl`.
+    fn emit(self, nl: str, sy: *Syms) -> String {
+        var out: String = [];
+        for li in 0..self.lines.len {
+            let fk = self.lines[li].items[0];
+            let first = &self.pieces[fk];
+            var blank = if li == 0 { 0 } else if self.lines[li].blank < 1 { self.lines[li].blank } else { 1 };
+            if first.is_close() || first.angles_closed() > 0 {
+                blank = 0;
+            }
+            if li > 0 {
+                let pk = self.last_tok(li - 1);
+                if pk >= 0 && self.pieces[pk].is_open() {
+                    blank = 0;
+                }
+            }
+            for _ in 0..blank {
+                append(&out, nl);
+            }
+            let ind = self.indent[li] * INDENT;
+            for _ in 0..ind {
+                append(&out, " ");
+            }
+            var col = ind;
+            let m = self.lines[li].items.len;
+            for idx in 0..m {
+                let k = self.lines[li].items[idx];
+                if idx > 0 {
+                    let n = self.spaces(self.lines[li].items[idx - 1], k, li, col, idx + 1 == m, sy);
+                    for _ in 0..n {
+                        append(&out, " ");
+                    }
+                    col += n;
+                }
+                let text = self.pieces[k].text[..];
+                if nl != "\n" && !self.pieces[k].has {
+                    let r = diag.replace(text, "\n", nl);
+                    append(&out, r);
+                } else {
+                    append(&out, text);
+                }
+                col = advance(col, text);
+            }
+            append(&out, nl);
+        }
+        out
+    }
+}
+
+/// Spaces between two tokens by the rules (0 or 1).
+fn tok_space(a: Tok, ra: Role, tight_a: bool, b: Tok, rb: Role, tight_b: bool) -> i64 {
+    // `#[repr(packed)]`.
+    if a == Tok.Hash {
+        return 0;
+    }
+    // `#[unsafe(link_section = ".x")]`: `unsafe (` is nowhere else.
+    if a == Tok.Unsafe && b == Tok.LParen {
+        return 0;
+    }
+    if b == Tok.Comma || b == Tok.Semi || a == Tok.LParen || a == Tok.LBracket || b == Tok.RParen || b == Tok.RBracket {
+        return 0;
+    }
+    // A closure's bars: `|x, y|`, no space inside; `| |` (two tokens) stays
+    // two.
+    if ra == Role.ClosureOpen {
+        return if rb == Role.ClosureClose { 1 } else { 0 };
+    }
+    if rb == Role.ClosureClose && b == Tok.Pipe {
+        return 0;
+    }
+    if b == Tok.RBrace {
+        return if a == Tok.LBrace || tight_b { 0 } else { 1 };
+    }
+    if a == Tok.LBrace {
+        return if tight_a { 0 } else { 1 };
+    }
+    if b == Tok.Dot || b == Tok.Question || a == Tok.Dot {
+        return 0;
+    }
+    if b == Tok.Colon {
+        return if rb == Role.RegColon { 1 } else { 0 };
+    }
+    // A range pattern with one bound: `..=9`, `5..`, against the bound,
+    // apart from the rest (`0 | ..=9`, `5.. =>`).
+    if ra == Role.RangeTo || rb == Role.RangeFrom {
+        return 0;
+    }
+    if ra == Role.RangeFrom || rb == Role.RangeTo || ra == Role.Rest || rb == Role.Rest {
+        return 1;
+    }
+    // `Point { x, .. }`: the rest of a struct pattern.
+    if a == Tok.Comma && b == Tok.DotDot {
+        return 1;
+    }
+    if a == Tok.DotDot || a == Tok.DotDotEq || b == Tok.DotDot || b == Tok.DotDotEq {
+        return 0;
+    }
+    if ra == Role.Unary || ra == Role.TypeStar || ra == Role.TypeClose || ra == Role.AngleOpen || ra == Role.QualOpen || rb == Role.AngleOpen || rb == Role.AngleClose {
+        return 0;
+    }
+    let word = ra == Role.Word;
+    if rb == Role.Postfix {
+        return 0;
+    }
+    if b == Tok.LParen {
+        // A call, or `fn(...)` (a function type).
+        let callee = is_ident(a) || a == Tok.RParen || a == Tok.RBracket || a == Tok.Question || a == Tok.Fn;
+        return if (callee && !word) || ra == Role.AngleClose { 0 } else { 1 };
+    }
+    if b == Tok.LBracket {
+        // Indexing.
+        let base = is_ident(a) || a == Tok.RParen || a == Tok.RBracket || a == Tok.Question || is_str(a);
+        return if base && !word { 0 } else { 1 };
+    }
+    1
+}
+
+/// Do `a` and `b` written together lex as these two tokens again?
+fn joinable(at: str, a: Tok, bt: str, b: Tok, sy: *Syms) -> bool {
+    let both = format(at, bt);
+    var diags = Diags.new();
+    let t = lexer.lex(both[..], 0, &diags, sy);
+    !diags.has_errors() && t.len == 3 && t[0].tok == a && t[1].tok == b && (t[0].span.hi as i64) == at.len
+}
+
+// ---- diffs -----------------------------------------------------------
+
+/// A text's lines, each with its `\n` (the last may have none), as the
+/// offsets where they start and, last, the text's length: line `i` is
+/// `text[s[i]..s[i + 1]]`.
+pub fn line_starts(text: str) -> [dyn]i64 {
+    var s: [dyn]i64 = [];
+    s.push(0);
+    for i in 0..text.len {
+        if text[i] == '\n' {
+            s.push(i + 1);
+        }
+    }
+    if s[s.len - 1] != text.len {
+        s.push(text.len);
+    }
+    s
+}
+
+/// A text with its line starts (`line_starts`).
+pub struct Lines {
+    text: String,
+    starts: [dyn]i64,
+}
+
+impl Lines {
+    pub fn of(text: str) -> Lines {
+        Lines { text: format(text), starts: line_starts(text) }
+    }
+
+    pub fn len(self) -> i64 {
+        self.starts.len - 1
+    }
+
+    pub fn line(self, i: i64) -> str {
+        self.text[self.starts[i]..self.starts[i + 1]]
+    }
+}
+
+/// The edit script's steps.
+let SAME: i64 = 0;
+let DEL: i64 = 1;
+let INS: i64 = 2;
+
+/// The longest difference the minimal diff is searched for; beyond it the
+/// middle is one change.
+let DIFF_LIMIT: i64 = 2000;
+
+/// The edit script from `a` to `b` (Myers's algorithm, after the common
+/// start and end).
+fn diff_ops(a: *const Lines, b: *const Lines) -> [dyn]i64 {
+    let na = a.len();
+    let nb = b.len();
+    var pre = 0;
+    while pre < na && pre < nb && a.line(pre) == b.line(pre) {
+        pre += 1;
+    }
+    var suf = 0;
+    while suf < na - pre && suf < nb - pre && a.line(na - 1 - suf) == b.line(nb - 1 - suf) {
+        suf += 1;
+    }
+    var ops: [dyn]i64 = [];
+    for _ in 0..pre {
+        ops.push(SAME);
+    }
+    if !myers(a, b, pre, na - suf, pre, nb - suf, &ops) {
+        for _ in pre..na - suf {
+            ops.push(DEL);
+        }
+        for _ in pre..nb - suf {
+            ops.push(INS);
+        }
+    }
+    for _ in 0..suf {
+        ops.push(SAME);
+    }
+    ops
+}
+
+/// Myers's diff of `a`'s lines `a0..a1` against `b`'s `b0..b1`, its steps
+/// pushed to `out`; false (nothing pushed) past DIFF_LIMIT.
+fn myers(a: *const Lines, b: *const Lines, a0: i64, a1: i64, b0: i64, b1: i64, out: *[dyn]i64) -> bool {
+    let n = a1 - a0;
+    let m = b1 - b0;
+    let max = n + m;
+    let off = max + 1;
+    var v: [dyn]i64 = [];
+    for _ in 0..2 * max + 3 {
+        v.push(0);
+    }
+    // trace[d] = v[-d..=d] before step d.
+    var trace: [dyn][dyn]i64 = [];
+    var found = -1;
+    var d = 0;
+    while d <= max && found < 0 {
+        if d > DIFF_LIMIT {
+            return false;
+        }
+        var row: [dyn]i64 = [];
+        for i in off - d..off + d + 1 {
+            row.push(v[i]);
+        }
+        trace.push(row);
+        var k = -d;
+        while k <= d {
+            var x = 0;
+            if k == -d || (k != d && v[off + k - 1] < v[off + k + 1]) {
+                x = v[off + k + 1];
+            } else {
+                x = v[off + k - 1] + 1;
+            }
+            var y = x - k;
+            while x < n && y < m && a.line(a0 + x) == b.line(b0 + y) {
+                x += 1;
+                y += 1;
+            }
+            v[off + k] = x;
+            if x >= n && y >= m {
+                found = d;
+                break;
+            }
+            k += 2;
+        }
+        d += 1;
+    }
+    if found < 0 {
+        return false;
+    }
+    // Walk back.
+    var ops: [dyn]i64 = [];
+    var x = n;
+    var y = m;
+    var dd = found;
+    while dd >= 0 {
+        let vd = &trace[dd];
+        let k = x - y;
+        if dd == 0 {
+            while x > 0 && y > 0 {
+                ops.push(SAME);
+                x -= 1;
+                y -= 1;
+            }
+            break;
+        }
+        let prev_k = if k == -dd || (k != dd && vd[k - 1 + dd] < vd[k + 1 + dd]) { k + 1 } else { k - 1 };
+        let prev_x = vd[prev_k + dd];
+        let prev_y = prev_x - prev_k;
+        while x > prev_x && y > prev_y {
+            ops.push(SAME);
+            x -= 1;
+            y -= 1;
+        }
+        if prev_k == k + 1 {
+            ops.push(INS);
+        } else {
+            ops.push(DEL);
+        }
+        x = prev_x;
+        y = prev_y;
+        dd -= 1;
+    }
+    var i = ops.len;
+    while i > 0 {
+        i -= 1;
+        out.push(ops[i]);
+    }
+    true
+}
+
+/// A change from `a` to `b` by lines: the first line of `a`, the lines of
+/// `a` replaced, the first line of `b`, the lines of `b` put there.
+pub struct Hunk {
+    ai: i64,
+    na: i64,
+    bj: i64,
+    nb: i64,
+}
+
+/// The changes from `a` to `b` by lines.
+pub fn hunks(a: *const Lines, b: *const Lines) -> [dyn]Hunk {
+    var out: [dyn]Hunk = [];
+    var i = 0;
+    var j = 0;
+    let ops = diff_ops(a, b);
+    var k = 0;
+    while k < ops.len {
+        if ops[k] == SAME {
+            i += 1;
+            j += 1;
+            k += 1;
+            continue;
+        }
+        let si = i;
+        let sj = j;
+        while k < ops.len && ops[k] != SAME {
+            if ops[k] == DEL {
+                i += 1;
+            } else {
+                j += 1;
+            }
+            k += 1;
+        }
+        out.push(Hunk { ai: si, na: i - si, bj: sj, nb: j - sj });
+    }
+    out
+}
+
+/// The hunks (as `hunks` gives them) of formatting the lines `first` to
+/// `last` of `a` (a range ending at the start of line `last`, when
+/// `at_line_start`, doesn't take that line), `b` being all of `a` formatted:
+/// those touching the lines, if applying only them keeps `a`'s tokens and
+/// comments; else None.
+pub fn range_hunks(a: *const Lines, b: *const Lines, first: i64, last0: i64, at_line_start: bool) -> Option<[dyn]Hunk> {
+    var last = last0;
+    if last > first && at_line_start {
+        last -= 1;
+    }
+    let all = hunks(a, b);
+    var kept: [dyn]Hunk = [];
+    for h in all.iter() {
+        let n = if h.na > 1 { h.na } else { 1 };
+        if h.ai <= last && h.ai + n > first {
+            kept.push(*h);
+        }
+    }
+    var partial: String = [];
+    var at = 0;
+    for h in kept.iter() {
+        append(&partial, a.text[a.starts[at]..a.starts[h.ai]]);
+        append(&partial, b.text[b.starts[h.bj]..b.starts[h.bj + h.nb]]);
+        at = h.ai + h.na;
+    }
+    append(&partial, a.text[a.starts[at]..]);
+    if same_tokens(a.text[..], partial[..]) {
+        return Some(kept);
+    }
+    None
+}
+
+/// A hunk header's range: `s,0`, `s+1`, or `s+1,n`.
+fn hunk_range(out: *String, s: i64, n: i64) {
+    if n == 0 {
+        append(out, s, ",0");
+    } else if n == 1 {
+        append(out, s + 1);
+    } else {
+        append(out, s + 1, ",", n);
+    }
+}
+
+/// A unified diff (3 lines of context) from `old` to `new`, both named
+/// `name`; empty when they are the same.
+pub fn unified_diff(old: str, new: str, name: str) -> String {
+    let a = Lines.of(old);
+    let b = Lines.of(new);
+    let ops = diff_ops(&a, &b);
+    var out: String = [];
+    var same = true;
+    for o in ops.iter() {
+        if *o != SAME {
+            same = false;
+        }
+    }
+    if same {
+        return out;
+    }
+    // Each op's line numbers.
+    var at_i: [dyn]i64 = [];
+    var at_j: [dyn]i64 = [];
+    var i = 0;
+    var j = 0;
+    for o in ops.iter() {
+        at_i.push(i);
+        at_j.push(j);
+        if *o == SAME {
+            i += 1;
+            j += 1;
+        } else if *o == DEL {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    append(&out, "--- ", name, "\n+++ ", name, " (formatted)\n");
+    let ctx = 3;
+    var k = 0;
+    while k < ops.len {
+        if ops[k] == SAME {
+            k += 1;
+            continue;
+        }
+        // A hunk from k - ctx to the end of the last change followed by
+        // fewer than 2 * ctx unchanged lines.
+        let start = if k > ctx { k - ctx } else { 0 };
+        var end = k;
+        loop {
+            while end < ops.len && ops[end] != SAME {
+                end += 1;
+            }
+            var nsame = 0;
+            while end + nsame < ops.len && ops[end + nsame] == SAME {
+                nsame += 1;
+            }
+            if end + nsame < ops.len && nsame <= 2 * ctx {
+                end += nsame;
+                continue;
+            }
+            end += if ctx < nsame { ctx } else { nsame };
+            if end > ops.len {
+                end = ops.len;
+            }
+            break;
+        }
+        let ai = at_i[start];
+        let bj = at_j[start];
+        var na = 0;
+        var nb = 0;
+        for x in start..end {
+            if ops[x] != INS {
+                na += 1;
+            }
+            if ops[x] != DEL {
+                nb += 1;
+            }
+        }
+        append(&out, "@@ -");
+        hunk_range(&out, ai, na);
+        append(&out, " +");
+        hunk_range(&out, bj, nb);
+        append(&out, " @@\n");
+        for idx in start..end {
+            let x = at_i[idx];
+            let y = at_j[idx];
+            var line = "";
+            if ops[idx] == SAME {
+                append(&out, " ");
+                line = a.line(x);
+            } else if ops[idx] == DEL {
+                append(&out, "-");
+                line = a.line(x);
+            } else {
+                append(&out, "+");
+                line = b.line(y);
+            }
+            append(&out, line);
+            if line.len == 0 || line[line.len - 1] != '\n' {
+                append(&out, "\n\\ No newline at end of file\n");
+            }
+        }
+        k = end;
+    }
+    out
+}
+
+// ---- the command -----------------------------------------------------
+
+pub let USAGE: str = "usage: klc fmt [--check | --diff] [--] PATH...
+       klc fmt --stdin
+
+  Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+  and blank lines, the author's line breaks and comments kept. PATH is a
+  file, or a directory: its .kl files, recursively (not hidden directories
+  or cache directories such as Cargo's target/).
+  (no option)  rewrite each file that changes, in place
+  --check      change nothing; list the files that would change, and exit
+               with 1 if any would
+  --diff       change nothing; show what would change as a unified diff,
+               and exit with 1 if anything would
+  --stdin      format standard input to standard output
+  A file is rewritten through a temporary file renamed over it (through a
+  symbolic link: its target; a file with other hard links is rewritten in
+  place instead, which isn't atomic). A file with syntax errors, a
+  read-only file, a missing path and anything that isn't a regular file
+  or directory are reported and left alone, and klc fmt exits with 1.
+";
+
+fn usage_error(msg: str) -> i64 {
+    os.eprint("klc fmt: ", msg, "\n", USAGE, "\n");
+    2
+}
+
+fn errno() -> i64 {
+    let e = unsafe { *__errno_location() };
+    e as i64
+}
+
+fn io_err(code: i64) -> String {
+    fs.io_text(os.Error { errno: code })
+}
+
+/// Writes all of `bytes` to standard output; false on an error.
+fn write_out(bytes: []const u8) -> bool {
+    if bytes.len == 0 {
+        return true;
+    }
+    child.write_all(1, bytes).is_ok()
+}
+
+/// What `std::fs::metadata` (following links) says of `p`: its kind and
+/// permissions, by the path made canonical (which has no links left).
+fn metadata(p: str) -> Result<fs.Meta, String> {
+    let real = match process.canonicalize(p) {
+        Ok(r) => r,
+        Err(e) => return Err(fs.io_text(e)),
+    };
+    match fs.lstat(real[..]) {
+        Ok(m) => Ok(m),
+        Err(e) => Err(fs.io_text(e)),
+    }
+}
+
+/// `klc fmt ARGS` (ARGS after `fmt`; klc's `fmt::main`): the exit status.
+pub fn run(args: []const str) -> i64 {
+    var check_only = false;
+    var diff = false;
+    var stdin = false;
+    var paths_given: [dyn]String = [];
+    var i = 0;
+    while i < args.len {
+        let a = args[i];
+        i += 1;
+        if a == "--" {
+            while i < args.len {
+                paths_given.push(format(args[i]));
+                i += 1;
+            }
+        } else if a == "--check" {
+            check_only = true;
+        } else if a == "--diff" {
+            diff = true;
+        } else if a == "--stdin" {
+            stdin = true;
+        } else if a == "-h" || a == "--help" {
+            if !write_out(USAGE) {
+                return 1;
+            }
+            return 0;
+        } else if a.len > 0 && a[0] == '-' {
+            return usage_error(format("unknown option `", a, "`")[..]);
+        } else {
+            paths_given.push(format(a));
+        }
+    }
+    if stdin {
+        if check_only || diff || paths_given.len > 0 {
+            return usage_error("--stdin takes no files, --check or --diff");
+        }
+        return fmt_stdin();
+    }
+    if paths_given.len == 0 {
+        return usage_error("no files given (or --stdin)");
+    }
+    if check_only && diff {
+        return usage_error("--check and --diff don't go together");
+    }
+    var files: [dyn]String = [];
+    var failed = false;
+    for pi in 0..paths_given.len {
+        let p = paths_given[pi][..];
+        match metadata(p) {
+            Ok(m) => {
+                if m.kind == fs.FileKind.Dir {
+                    if !walk(p, &files) {
+                        failed = true;
+                    }
+                } else if m.kind == fs.FileKind.File {
+                    files.push(format(p));
+                } else {
+                    os.eprint("klc fmt: ", p, ": not a regular file or a directory\n");
+                    failed = true;
+                }
+            }
+            Err(e) => {
+                os.eprint("klc fmt: ", p, ": ", e, "\n");
+                failed = true;
+            }
+        }
+    }
+    var out: String = [];
+    var changed = false;
+    for fi in 0..files.len {
+        let name = files[fi][..];
+        let text = match os.read_file(name) {
+            Ok(t) => t,
+            Err(e) => {
+                os.eprint("klc fmt: ", name, ": ", fs.io_text(e), "\n");
+                failed = true;
+                continue;
+            }
+        };
+        if paths.valid_up_to(text[..]) != text.len {
+            os.eprint("klc fmt: ", name, ": not UTF-8 text\n");
+            failed = true;
+            continue;
+        }
+        let formatted = match format_text(text[..], name) {
+            Ok(o) => o,
+            Err(e) => {
+                report(e, name);
+                failed = true;
+                continue;
+            }
+        };
+        if formatted == text {
+            continue;
+        }
+        changed = true;
+        if check_only {
+            append(&out, name, "\n");
+        } else if diff {
+            append(&out, unified_diff(text[..], formatted[..], name));
+        } else if let Err(e) = write_back(name, formatted[..]) {
+            os.eprint("klc fmt: can't write ", name, ": ", e, "\n");
+            failed = true;
+        }
+    }
+    let _ = write_out(out[..]);
+    if failed || ((check_only || diff) && changed) { 1 } else { 0 }
+}
+
+/// `klc fmt --stdin`.
+fn fmt_stdin() -> i64 {
+    var text: String = [];
+    var buf: [65536]u8 = [0; 65536];
+    loop {
+        match child.read_fd(0, buf[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    break;
+                }
+                append(&text, buf[0..n] as str);
+            }
+            Err(e) => {
+                os.eprint("klc fmt: can't read standard input: ", fs.io_text(e), "\n");
+                return 1;
+            }
+        }
+    }
+    if paths.valid_up_to(text[..]) != text.len {
+        os.eprint("klc fmt: standard input isn't UTF-8 text\n");
+        return 1;
+    }
+    match format_text(text[..], "<stdin>") {
+        Ok(o) => {
+            if !write_out(o[..]) {
+                return 1;
+            }
+            0
+        }
+        Err(e) => {
+            report(e, "<stdin>");
+            1
+        }
+    }
+}
+
+fn report(e: FmtError, name: str) {
+    match e {
+        FmtError.Syntax(m) => os.eprint("klc fmt: ", name, " has syntax errors; it is left as it is\n", m),
+        FmtError.Internal(m) => os.eprint("klc fmt: internal error: ", name, " is left as it is, since formatting it went wrong (a bug in klc fmt, please report it): ", m, "\n"),
+    }
+}
+
+/// A directory's .kl files, recursively, sorted; not hidden directories,
+/// cache directories (with a CACHEDIR.TAG, as Cargo's target/) or symbolic
+/// links. False if a directory couldn't be read (reported).
+fn walk(dir: str, out: *[dyn]String) -> bool {
+    let tag = paths.join(dir, "CACHEDIR.TAG");
+    if metadata(tag[..]).is_ok() {
+        return true;
+    }
+    var entries = match fs.read_dir(dir) {
+        Ok(es) => es,
+        Err(e) => {
+            os.eprint("klc fmt: can't read the directory ", dir, ": ", fs.io_text(e), "\n");
+            return false;
+        }
+    };
+    entries.sort_by(|x, y| x.name.cmp(&y.name));
+    var ok = true;
+    for ei in 0..entries.len {
+        let name = entries[ei].name[..];
+        let kind = entries[ei].kind;
+        if kind == fs.FileKind.Symlink || (name.len > 0 && name[0] == '.') {
+            continue;
+        }
+        let p = paths.join(dir, name);
+        if kind == fs.FileKind.Dir {
+            if !walk(p[..], out) {
+                ok = false;
+            }
+        } else if kind == fs.FileKind.File && name.len >= 3 && name[name.len - 3..] == ".kl" {
+            out.push(p);
+        }
+    }
+    ok
+}
+
+/// Write the formatted `text` over the file `path`: through a symbolic link,
+/// its target; a read-only file is refused; a file with other hard links is
+/// rewritten in place (truncated and written: every link sees the result,
+/// but it isn't atomic); any other file atomically (`write_atomically`).
+fn write_back(path: str, text: str) -> Result<(), String> {
+    let real = match process.canonicalize(path) {
+        Ok(r) => r,
+        Err(e) => return Err(fs.io_text(e)),
+    };
+    let meta = match fs.lstat(real[..]) {
+        Ok(m) => m,
+        Err(e) => return Err(fs.io_text(e)),
+    };
+    // (No write permission for anyone: 0o222.)
+    if meta.mode & 146 == 0 {
+        return Err(format("it is read-only"));
+    }
+    if meta.nlink > 1 {
+        let cp = c.string(real[..]);
+        let fd = unsafe { open(c.ptr(cp), O_WRONLY | O_TRUNC | O_CLOEXEC) };
+        let e0 = errno();
+        free(cp);
+        if fd < 0 {
+            return Err(io_err(e0));
+        }
+        var r: Result<(), String> = Ok(());
+        if let Err(e) = child.write_all(fd as i64, text) {
+            r = Err(fs.io_text(e));
+        } else if unsafe { fsync(fd) } < 0 {
+            r = Err(io_err(errno()));
+        }
+        child.close_fd(fd as i64);
+        return r;
+    }
+    write_atomically(real[..], text, &meta)
+}
+
+/// Write `text` to `path` through a new temporary file next to it (created
+/// exclusively, so nothing planted there is followed), given the file's
+/// permissions and, if it may, its owner and group, synced, then renamed over
+/// it. The temporary file is removed on an error.
+fn write_atomically(path: str, text: str, meta: *const fs.Meta) -> Result<(), String> {
+    var slash = -1;
+    for i in 0..path.len {
+        if path[i] == '/' {
+            slash = i;
+        }
+    }
+    let dir = if slash < 0 { "." } else if slash == 0 { "/" } else { path[..slash] };
+    let name = path[slash + 1..];
+    let pid = unsafe { getpid() };
+    let tmp = paths.join(dir, format(".", name, ".klc-fmt-", pid, ".tmp")[..]);
+    let cp = c.string(tmp[..]);
+    let fd = unsafe { open(c.ptr(cp), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 384 as u32) };
+    let e0 = errno();
+    free(cp);
+    if fd < 0 {
+        return Err(io_err(e0));
+    }
+    var r: Result<(), String> = Ok(());
+    if let Err(e) = child.write_all(fd as i64, text) {
+        r = Err(fs.io_text(e));
+    } else if unsafe { fchmod(fd, meta.mode as u32) } < 0 {
+        r = Err(io_err(errno()));
+    } else {
+        // Root formatting someone else's file keeps it theirs; anyone else
+        // can't give a file away (EPERM), and it is theirs already.
+        let _ = unsafe { fchown(fd, meta.uid as u32, meta.gid as u32) };
+        if unsafe { fsync(fd) } < 0 {
+            r = Err(io_err(errno()));
+        } else if let Err(e) = fs.rename(tmp[..], path) {
+            r = Err(fs.io_text(e));
+        }
+    }
+    child.close_fd(fd as i64);
+    if r.is_err() {
+        let _ = os.remove(tmp[..]);
+    }
+    r
+}

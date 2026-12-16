@@ -7,6 +7,8 @@
 //! ... --from-dump X` runs a pass on one. The usage (`klk --help`) is
 //! pipeline.kl's `USAGE`.
 use os;
+use child;
+use fs;
 use spill;
 use diag.{Diags, Source};
 use symtab.{Syms};
@@ -172,10 +174,71 @@ export fn klk_thread(size: u64) -> u64 {
     0
 }
 
+/// Is it a command of klc's tools (`klc-tools`, tools.kl; SH6's design section 3.1): `fmt`,
+/// `doc`, `lsp`, `gen-board`, or `test` with `--doc` (before any `--`)?
+fn is_tool(args: []const str) -> bool {
+    if args.len < 2 {
+        return false;
+    }
+    let c = args[1];
+    if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" {
+        return true;
+    }
+    if c == "test" {
+        for i in 2..args.len {
+            if args[i] == "--" {
+                return false;
+            }
+            if args[i] == "--doc" {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Runs `klc-tools` beside this executable with the same arguments and standard streams, and
+/// exits with its status (a signal's death as 128 + the signal, as a shell shows it). A child,
+/// not an `exec`: the library has no `exec`, and the language and library are frozen.
+fn run_tools(args: []const str) -> ! {
+    let exe = match fs.exe_path() {
+        Ok(p) => p,
+        Err(e) => {
+            os.eprint("klc: can't find its own executable: ", fs.io_text(e), "\n");
+            os.exit(2);
+        }
+    };
+    let tools = paths.join(paths.parent(exe[..]).unwrap_or("."), "klc-tools");
+    var cmd = child.Command.new(tools[..]);
+    for i in 1..args.len {
+        cmd = cmd.arg(args[i]);
+    }
+    var ch = match cmd.spawn() {
+        Ok(x) => x,
+        Err(e) => {
+            os.eprint("klc: can't run ", tools, ": ", fs.io_text(e), "\n");
+            os.exit(2);
+        }
+    };
+    match ch.wait() {
+        Ok(st) => match st.code() {
+            Some(code) => os.exit(code),
+            None => os.exit(128 + st.signal().unwrap_or(0)),
+        },
+        Err(e) => {
+            os.eprint("klc: can't wait for ", tools, ": ", fs.io_text(e), "\n");
+            os.exit(2);
+        }
+    }
+}
+
 /// `stack0`: the soft stack limit klk started with, given back before clang
 /// and the tests run, if klk raised it (0: it didn't).
 fn klk_main(stack0: u64) {
     let args = os.args();
+    if is_tool(args) {
+        run_tools(args);
+    }
     if args.len >= 2 && args[1] == "build" {
         pipeline.build_cmd(args[..], stack0);
         return;

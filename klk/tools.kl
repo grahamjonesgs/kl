@@ -1,0 +1,29 @@
+//! `klc-tools` (SH6's design section 3.1): klc's tools as a second program that shares klk's front
+//! end, so the compiler (klk/main.kl) never loads a tool's module. klk's `klc fmt|doc|lsp|gen-board`
+//! and `klc test --doc` run it (main.kl `run_tools`), found beside klk's own executable, with the
+//! arguments as given. SH6b builds `fmt` (klfmt.kl); SH6d `doc` and `test --doc`.
+use os;
+use child;
+use klfmt;
+
+let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS\n";
+
+fn main() {
+    // (As Rust's runtime does for klc: a write to a closed pipe is an error, EPIPE, not a death.)
+    child.ignore_sigpipe();
+    let a = os.args();
+    var rest: [dyn]str = [];
+    for i in 2..a.len {
+        rest.push(a[i]);
+    }
+    if a.len < 2 {
+        os.eprint(USAGE);
+        os.exit(2);
+    }
+    if a[1] == "fmt" {
+        os.exit(klfmt.run(rest[..]));
+    }
+    os.eprint("klc-tools: not built yet: ", a[1], "\n");
+    os.eprint(USAGE);
+    os.exit(2);
+}
