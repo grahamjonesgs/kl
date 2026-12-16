@@ -3301,10 +3301,10 @@ none blocked it, and klc wasn't changed:
     other methods call, such as klk's `key_sym`, makes its callers `var self`: item 35's.)
 47. **`Command` sets no environment variable, has no time limit and makes no process group**
     (lib/process.kl: `new`, `arg`, `args`, `status`, `output`), and **a `String` has no `push`**
-    of a byte (diag.kl's `push_byte`). `klk test` (SH3e2, SELF_HOSTING_PLAN §27 E9) runs each test
-    through coreutils `env KLC_TEST=K timeout -s KILL T`, so it differs from klc's runner in edge
-    cases (a test that exits 124 itself; a passing test's background child is waited for). An
-    `env` and a `spawn`/`wait`/`kill` with a process group in `process` would remove the wrappers.
+    of a byte (diag.kl's `push_byte`). **Closed by SH6a (2026-12-16):** lib/child.kl (spawn with
+    any streams and extra descriptors piped, an environment, a process group; `poll`, `try_wait`,
+    `kill`, `set_nonblocking`, `read_exact`) and lib/fs.kl; klk/testrun.kl runs each test as klc's
+    runner does, with no coreutils `env`/`timeout` (SELF_HOSTING_PLAN §62).
 48. **A function can't return a `[dyn]str` of views of its argument** (`fn lines(s: str) ->
     [dyn]str` is refused: "`[dyn]str` (`'static`) holds strs that aren't static"); Rust's
     `Vec<&'a str>`. klk/testrun.kl copies the lines into `[dyn]String`.

@@ -1,0 +1,281 @@
+//! The tests of lib/fs.kl (`klc test tests/libtests/fs_tests.kl`), in a file of their own so that no
+//! test-only item is in the library. The fixtures are made with /bin/sh and commands busybox has
+//! too (the board's). Not a library a program can `use`.
+use os;
+use fs;
+use process;
+
+let EINVAL: i64 = 22;
+
+fn sh(script: str) -> process.Command {
+    process.Command.new("sh").arg("-c").arg(script)
+}
+
+/// Runs `script` in a shell; it must succeed.
+fn run(script: str) {
+    let st = sh(script).status().unwrap();
+    assert(st.success());
+}
+
+/// A fresh directory, to remove with `rm -rf` at the end.
+fn scratch() -> String {
+    process.temp_dir("klfs").unwrap()
+}
+
+fn path(d: str, name: str) -> String {
+    format(d, "/", name)
+}
+
+fn same(a: str, b: str) -> bool {
+    a == b
+}
+
+/// The text of the first line of what `cmd` printed.
+fn out(script: str) -> String {
+    let o = sh(script).output().unwrap();
+    var s = format(o.stdout[..]);
+    while s.len > 0 && s[s.len - 1] == '\n' {
+        s = format(s[0..s.len - 1]);
+    }
+    s
+}
+
+fn num(s: str) -> i64 {
+    var n: i64 = 0;
+    for i in 0..s.len {
+        n = n * 10 + (s[i] - '0') as i64;
+    }
+    n
+}
+
+/// Is `e` the error Rust prints as `text`?
+fn want(e: os.Error, text: str) {
+    let t = fs.io_text(e);
+    assert_eq(t[..], text);
+}
+
+fn is_root() -> bool {
+    let u = out("id -u");
+    u[..] == "0"
+}
+
+fn text(r: Result<fs.Meta, os.Error>) -> String {
+    match r {
+        Ok(_) => format("ok"),
+        Err(e) => fs.io_text(e),
+    }
+}
+
+test fn io_text_is_rusts() {
+    let cases = [(1, "Operation not permitted (os error 1)"), (2, "No such file or directory (os error 2)"), (11, "Resource temporarily unavailable (os error 11)"), (13, "Permission denied (os error 13)"), (17, "File exists (os error 17)"), (20, "Not a directory (os error 20)"), (21, "Is a directory (os error 21)"), (22, "Invalid argument (os error 22)"), (32, "Broken pipe (os error 32)"), (39, "Directory not empty (os error 39)")];
+    for i in 0..cases.len {
+        let t = fs.io_text(os.Error { errno: cases[i].0 });
+        assert_eq(t[..], cases[i].1);
+    }
+    let u = fs.io_text(os.Error { errno: 9999 });
+    assert_eq(u[..], "Unknown error 9999 (os error 9999)");
+    // Rust (glibc) says "Success" for 0.
+    let z = fs.io_text(os.Error { errno: 0 });
+    assert_eq(z[..], "Success (os error 0)");
+}
+
+test fn lstat_kinds_and_numbers() -> Result<(), os.Error> {
+    let d = scratch();
+    let f = path(d[..], "file");
+    let h = path(d[..], "hard");
+    let l = path(d[..], "link");
+    let sub = path(d[..], "sub");
+    run(format("cd ", d, " && printf 'hello' > file && ln file hard && ln -s file link && mkdir sub && chmod 640 file && chmod 750 sub")[..]);
+    let a = fs.lstat(f[..])?;
+    assert(a.kind == fs.FileKind.File);
+    assert_eq(a.mode, 0o640);
+    assert_eq(a.nlink, 2);
+    assert_eq(a.size, 5);
+    let b = fs.lstat(h[..])?;
+    assert_eq(b.nlink, 2);
+    let k = fs.lstat(l[..])?;
+    assert(k.kind == fs.FileKind.Symlink);
+    assert_eq(k.size, 4);
+    let s = fs.lstat(sub[..])?;
+    assert(s.kind == fs.FileKind.Dir);
+    assert_eq(s.mode, 0o750);
+    let uid = num(out(format("stat -c %u ", f)[..])[..]);
+    let gid = num(out(format("stat -c %g ", f)[..])[..]);
+    assert_eq(a.uid, uid);
+    assert_eq(a.gid, gid);
+    let dev = fs.lstat("/dev/null")?;
+    assert(dev.kind == fs.FileKind.Other);
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn lstat_errors() -> Result<(), os.Error> {
+    let t = text(fs.lstat("/no/such/file"));
+    assert_eq(t[..], "No such file or directory (os error 2)");
+    let t2 = text(fs.lstat("/etc/passwd/x"));
+    assert_eq(t2[..], "Not a directory (os error 20)");
+    let t3 = text(fs.lstat("a\0b"));
+    assert_eq(t3[..], "Invalid argument (os error 22)");
+    // A directory with no search permission (root searches anyway).
+    let d = scratch();
+    run(format("cd ", d, " && mkdir locked && touch locked/x && chmod 000 locked")[..]);
+    let p = path(d[..], "locked/x");
+    let r = fs.lstat(p[..]);
+    match r {
+        Ok(_) => {
+            // Running as root.
+            assert(is_root());
+        }
+        Err(e) => {
+            want(e, "Permission denied (os error 13)");
+            assert_eq(e.kind(), os.ErrorKind.PermissionDenied);
+        }
+    }
+    run(format("chmod 755 ", d, "/locked; rm -rf ", d)[..]);
+    Ok(())
+}
+
+fn has(es: []const fs.DirEntry, name: str, kind: fs.FileKind) -> bool {
+    for i in 0..es.len {
+        if es[i].name[..] == name {
+            return es[i].kind == kind;
+        }
+    }
+    false
+}
+
+test fn read_dir_lists_entries() -> Result<(), os.Error> {
+    let d = scratch();
+    run(format("cd ", d, " && touch a b && mkdir sub && ln -s a link && touch .hidden")[..]);
+    let es = fs.read_dir(d[..])?;
+    assert_eq(es.len, 5);
+    assert(has(es[..], "a", fs.FileKind.File));
+    assert(has(es[..], "b", fs.FileKind.File));
+    assert(has(es[..], "sub", fs.FileKind.Dir));
+    assert(has(es[..], "link", fs.FileKind.Symlink));
+    assert(has(es[..], ".hidden", fs.FileKind.File));
+    assert(!has(es[..], ".", fs.FileKind.Dir));
+    assert(!has(es[..], "..", fs.FileKind.Dir));
+    let sub = path(d[..], "sub");
+    let empty = fs.read_dir(sub[..])?;
+    assert_eq(empty.len, 0);
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn read_dir_many_entries() -> Result<(), os.Error> {
+    let d = scratch();
+    run(format("cd ", d, " && i=0 && while [ $i -lt 600 ]; do : > f$i; i=$((i+1)); done")[..]);
+    let es = fs.read_dir(d[..])?;
+    assert_eq(es.len, 600);
+    assert(has(es[..], "f0", fs.FileKind.File));
+    assert(has(es[..], "f599", fs.FileKind.File));
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn read_dir_errors() -> Result<(), os.Error> {
+    let a = fs.read_dir("/no/such/dir");
+    want(a.unwrap_err(), "No such file or directory (os error 2)");
+    let b = fs.read_dir("/etc/passwd");
+    want(b.unwrap_err(), "Not a directory (os error 20)");
+    let c = fs.read_dir("a\0b");
+    assert_eq(c.unwrap_err().code(), EINVAL);
+    let d = scratch();
+    run(format("cd ", d, " && mkdir locked && chmod 000 locked")[..]);
+    let p = path(d[..], "locked");
+    match fs.read_dir(p[..]) {
+        Ok(es) => {
+            assert_eq(es.len, 0);
+            assert(is_root());
+        }
+        Err(e) => want(e, "Permission denied (os error 13)"),
+    }
+    run(format("chmod 755 ", d, "/locked; rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn rename_moves_and_replaces() -> Result<(), os.Error> {
+    let d = scratch();
+    run(format("cd ", d, " && printf one > a && printf two > b && mkdir full && touch full/x && mkdir empty")[..]);
+    let a = path(d[..], "a");
+    let b = path(d[..], "b");
+    fs.rename(a[..], b[..])?;
+    assert(!os.exists(a[..]));
+    let body = os.read_file(b[..])?;
+    assert_eq(body[..], "one");
+    let full = path(d[..], "full");
+    let empty = path(d[..], "empty");
+    let e1 = fs.rename(empty[..], full[..]);
+    want(e1.unwrap_err(), "Directory not empty (os error 39)");
+    let e2 = fs.rename(a[..], b[..]);
+    want(e2.unwrap_err(), "No such file or directory (os error 2)");
+    assert_eq(fs.rename("a\0b", "c").unwrap_err().code(), EINVAL);
+    assert_eq(fs.rename("c", "a\0b").unwrap_err().code(), EINVAL);
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn chmod_sets_bits() -> Result<(), os.Error> {
+    let d = scratch();
+    let f = path(d[..], "f");
+    run(format("touch ", f)[..]);
+    fs.chmod(f[..], 0o600)?;
+    assert_eq(fs.lstat(f[..])?.mode, 0o600);
+    fs.chmod(f[..], 0o755)?;
+    assert_eq(fs.lstat(f[..])?.mode, 0o755);
+    fs.chmod(f[..], 0o4755)?;
+    assert_eq(fs.lstat(f[..])?.mode, 0o4755);
+    let e = fs.chmod("/no/such/file", 0o600);
+    want(e.unwrap_err(), "No such file or directory (os error 2)");
+    assert_eq(fs.chmod("a\0b", 0o600).unwrap_err().code(), EINVAL);
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn fchown_to_oneself() -> Result<(), os.Error> {
+    let d = scratch();
+    let p = path(d[..], "f");
+    let f = os.create(p[..])?;
+    let m = fs.lstat(p[..])?;
+    fs.fchown(&f, m.uid, m.gid)?;
+    fs.fchown(&f, -1, -1)?;
+    if m.uid != 0 {
+        // Giving a file away is for root.
+        let e = fs.fchown(&f, 0, -1);
+        want(e.unwrap_err(), "Operation not permitted (os error 1)");
+    }
+    f.close()?;
+    // A descriptor that isn't open.
+    let bad = os.File { fd: 987, open: true, ahead: null, have: 0, at: 0 };
+    let e2 = fs.fchown(&bad, -1, -1);
+    want(e2.unwrap_err(), "Bad file descriptor (os error 9)");
+    let shut = os.File { fd: 987, open: false, ahead: null, have: 0, at: 0 };
+    assert_eq(fs.fchown(&shut, -1, -1).unwrap_err().code(), 9);
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn readlink_gives_the_target() -> Result<(), os.Error> {
+    let d = scratch();
+    run(format("cd ", d, " && ln -s ../some/where.txt link && touch plain")[..]);
+    let l = path(d[..], "link");
+    let t = fs.readlink(l[..])?;
+    assert_eq(t[..], "../some/where.txt");
+    let p = path(d[..], "plain");
+    want(fs.readlink(p[..]).unwrap_err(), "Invalid argument (os error 22)");
+    want(fs.readlink("/no/such").unwrap_err(), "No such file or directory (os error 2)");
+    assert_eq(fs.readlink("a\0b").unwrap_err().code(), EINVAL);
+    run(format("rm -rf ", d)[..]);
+    Ok(())
+}
+
+test fn exe_path_is_this_program() -> Result<(), os.Error> {
+    let p = fs.exe_path()?;
+    assert(p.len > 1 && p[0] == '/');
+    assert(process.is_file(p[..]));
+    let args = os.args();
+    let real = process.canonicalize(args[0])?;
+    assert_eq(p[..], real[..]);
+    Ok(())
+}

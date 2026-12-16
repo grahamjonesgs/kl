@@ -31,6 +31,9 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("collections", include_str!("../lib/collections.kl")),
     ("process", include_str!("../lib/process.kl")),
     ("ascii", include_str!("../lib/ascii.kl")),
+    // SH6a: `fs` and `child`, before `iter` for the same reason.
+    ("fs", include_str!("../lib/fs.kl")),
+    ("child", include_str!("../lib/child.kl")),
     ("iter", include_str!("../lib/iter.kl")),
     ("fixed", include_str!("../lib/fixed.kl")),
     ("ops", include_str!("../lib/ops.kl")),
@@ -120,7 +123,7 @@ pub struct Compiled {
     /// A library's C header (`klc build --lib`, milestone Q2): its `export
     /// fn`s' prototypes; empty for a program.
     pub header: String,
-    /// The program loads the library `process`: the runtime needs
+    /// The program loads the library `process`, `fs` or `child`: the runtime needs
     /// `-DKL_PROCESS`.
     pub process: bool,
 }
@@ -448,7 +451,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
 
 /// The `-D` options runtime/klrt.c is compiled with for a hosted build.
 /// The runtime's process helpers (klrt.c's KL_PROCESS part) are compiled only
-/// for a program that loads lib/process.kl (`Program::process`).
+/// for a program that loads lib/process.kl, fs.kl or child.kl (`Program::process`).
 
 fn runtime_defines(opts: &BuildOptions, mmio: Mmio, process: bool) -> Vec<&'static str> {
     let mut v = Vec::new();
