@@ -7831,3 +7831,14 @@ probes, and nothing pends. Two items are open, both for Graham to decide:
    or drop the variant from the gate.
 2. The seeded ownership mutants: build them now, or record them as superseded by the 36,914 probes
    and the per-step mutants.
+
+### 57.7 The checked fixed point (the coordinator, 2026-12-16)
+
+§57.5's one failing gate was `fixedpoint.sh --checked`: variant c's klk (`klc build --checked
+--leak-check`) ran out of address space under the script's `ulimit -v 8000000` (main 7dbe4b3 too,
+so not this branch's). The checked runtime never reuses memory, and SH5's ports took klk/main.kl to
+~45.5 M allocations (19.5 M at SHM1, §45.4). fixedpoint.sh now sets `ulimit -v 24000000` with
+`--checked` only (8,000,000 otherwise). On f3dc2fa + this change: **holds**. s2c identical at both
+targets, peak RSS 7,639 / 7,642 MB, 21 s each; leak check 0 outstanding (45,527,295 and 45,527,367
+allocated, all freed). With that, §57.6's open item 1 is closed; item 2 (the seeded ownership
+mutants of tests/run, design §2.3) is built as SH5m, after the merge.

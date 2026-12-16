@@ -52,8 +52,10 @@
 # compared); the default is a new directory under ~/.cache (disk, not the
 # tmpfs /tmp). The outputs (~350 MB for --quick, over 1 GB for --all) are
 # deleted at the end, pass or fail, unless --keep (design §1.8).
-# Memory: `ulimit -v 8000000`; the checked klk (--checked) peaks at ~3.5 GB,
-# more than the 4 GB ad-hoc limit allows with klc beside it.
+# Memory: `ulimit -v 8000000`; with --checked `ulimit -v 24000000`: the
+# checked klk never reuses memory (the leak check keeps every block), and
+# after SH5's ports it needs ~45 M allocations, ~5 GB resident and more than
+# 7.5 GB of address space on klk/main.kl (SELF_HOSTING_PLAN §57.7).
 # KLC defaults to target/release/klc. The self-test, that a perturbed klk
 # fails each gate: `stages.py fixedpoint-selftest`.
 set -u
@@ -107,7 +109,7 @@ if ! python3 klk/tools/libpin.py --check; then
     echo "fixedpoint: FAILS (klk/libpin.kl isn't the library's)"
     exit 1
 fi
-ulimit -v 8000000
+if [ $CHECKED = 1 ]; then ulimit -v 24000000; else ulimit -v 8000000; fi
 ulimit -c 0
 TARGETS="x86_64-linux klausscpu-linux"
 FAIL=0
