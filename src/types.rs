@@ -1578,22 +1578,6 @@ fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, 
     if let Some(v) = LAYOUTS.with(|m| m.borrow().1.get(&(what, id)).copied()) {
         return v;
     }
-    /// Decrements the depth when the computation ends or unwinds (the
-    /// language server catches panics and keeps its thread), and clears the
-    /// memo when the outermost one is over.
-    struct Depth;
-    impl Drop for Depth {
-        fn drop(&mut self) {
-            LAYOUTS.with(|m| {
-                if let Ok(mut m) = m.try_borrow_mut() {
-                    m.0 = m.0.saturating_sub(1);
-                    if m.0 == 0 {
-                        m.1.clear();
-                    }
-                }
-            });
-        }
-    }
     LAYOUTS.with(|m| m.borrow_mut().0 += 1);
     let guard = Depth;
     let v = f();
@@ -1605,6 +1589,41 @@ fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, 
     });
     drop(guard);
     v
+}
+
+/// Decrements `LAYOUTS`' depth when a computation (or `layout_scope`) ends
+/// or unwinds (the language server catches panics and keeps its thread),
+/// and clears the memo when the outermost one is over.
+struct Depth;
+
+impl Drop for Depth {
+    fn drop(&mut self) {
+        LAYOUTS.with(|m| {
+            if let Ok(mut m) = m.try_borrow_mut() {
+                m.0 = m.0.saturating_sub(1);
+                if m.0 == 0 {
+                    m.1.clear();
+                }
+            }
+        });
+    }
+}
+
+/// Runs `f` with the layout memo (`LAYOUTS`) kept from one outermost
+/// computation to the next (KF9): a loop asking each struct's layout in
+/// turn laid a chain of nested structs out again for each, quadratic in
+/// its length. The layouts mustn't change while `f` runs: where `f`
+/// changes a struct's or enum's fields, it calls `layout_forget`.
+pub fn layout_scope<R>(f: impl FnOnce() -> R) -> R {
+    LAYOUTS.with(|m| m.borrow_mut().0 += 1);
+    let _guard = Depth;
+    f()
+}
+
+/// Forgets the layouts memoised so far (in a `layout_scope`, after a
+/// struct's or enum's fields changed).
+pub fn layout_forget() {
+    LAYOUTS.with(|m| m.borrow_mut().1.clear());
 }
 
 /// Size and alignment of a struct (or a variant's payload) with these
@@ -1814,6 +1833,11 @@ pub struct LlLayouts {
 
 impl LlLayouts {
     pub fn new(d: &Defs) -> LlLayouts {
+        // (Each struct's layout once, KF9.)
+        layout_scope(|| LlLayouts::make(d))
+    }
+
+    fn make(d: &Defs) -> LlLayouts {
         let mut l = LlLayouts { structs: Vec::new(), enums: Vec::new(), struct_align: Vec::new() };
         let mut memo_s: Vec<Option<bool>> = vec![None; d.structs.len()];
         let mut memo_e: Vec<Option<bool>> = vec![None; d.enums.len()];

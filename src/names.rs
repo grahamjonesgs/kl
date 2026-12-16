@@ -2151,8 +2151,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
 
     // 3. A struct or enum may not contain itself by value (its size would
     //    be infinite). Replace the offending field types with Error.
+    // (KF9: by the strongly connected components, `Containment`; each
+    // node's own depth-first search, `contains_node`, was cubic.)
+    let mut cyc = Containment::new(&g);
     for node in all_nodes(&g) {
-        if !contains_node(&g, node, node, &mut Vec::new()) {
+        if !cyc.on_cycle(node) {
             continue;
         }
         // An `Option` or `Result` can't hold itself but through a struct or
@@ -2186,7 +2189,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match node {
             Node::Struct(id) => {
                 for i in 0..g.structs[id].fields.len() {
-                    if type_contains(&g, &g.structs[id].fields[i].1, node, &mut Vec::new()) {
+                    if cyc.holds(&g.structs[id].fields[i].1, node) {
                         g.structs[id].fields[i].1 = Type::Error;
                     }
                 }
@@ -2194,42 +2197,22 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             Node::Enum(id) => {
                 for v in 0..g.enums[id].variants.len() {
                     for i in 0..g.enums[id].variants[v].fields.len() {
-                        if type_contains(&g, &g.enums[id].variants[v].fields[i], node, &mut Vec::new()) {
+                        if cyc.holds(&g.enums[id].variants[v].fields[i], node) {
                             g.enums[id].variants[v].fields[i] = Type::Error;
                         }
                     }
                 }
             }
         }
+        // (Cut, it is on no cycle: the rest of its component is looked at
+        // again.)
+        cyc.remove(node);
     }
 
     // A struct or enum can't be larger than any value may be.
     // (Tuples, milestone Q, are checked where they are used, as `Option`s.)
-    for id in 0..g.struct_spans.len() {
-        // A generic struct's size is its instances' (milestone U).
-        if !g.structs[id].params.is_empty() {
-            continue;
-        }
-        let (size, _) = crate::types::size_align(&Type::Struct(id), &g.defs());
-        if size > crate::types::MAX_SIZE {
-            let name = g.structs[id].name.clone();
-            diags.error(g.struct_spans[id], format!("struct `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
-            g.structs[id].fields.iter_mut().for_each(|f| f.1 = Type::Error);
-        }
-    }
-    for id in 0..g.enums.len() {
-        // An `Option` or `Result` too large is reported where it is used
-        // (a variable's type is checked when it is declared).
-        if g.enums[id].generic.is_some() || g.enums[id].inst.is_some() || !g.enums[id].params.is_empty() {
-            continue;
-        }
-        let (size, _) = crate::types::size_align(&g.enums[id].ty(id), &g.defs());
-        if size > crate::types::MAX_SIZE {
-            let name = g.enums[id].name.clone();
-            diags.error(g.enum_spans[id], format!("enum `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
-            g.enums[id].variants.iter_mut().for_each(|v| v.fields.iter_mut().for_each(|f| *f = Type::Error));
-        }
-    }
+    // (Each struct's layout once, KF9: `layout_forget` where one changes.)
+    crate::types::layout_scope(|| too_large(&mut g, diags));
 
     // 3b. A packed struct holds plain data only, nothing aligned beyond
     //     its fields' own types (milestone H). (The heap takes any
@@ -2969,6 +2952,38 @@ fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
     EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None, params: Vec::new(), inst: None, allow_zero: crate::attrs::allow_zero(&e.attrs, diags), views: e.views.is_some() }
 }
 
+/// Step 3's size check: a struct or enum can't be larger than any value
+/// may be (reported, and its fields cut).
+fn too_large(g: &mut Globals, diags: &mut Diags) {
+    for id in 0..g.struct_spans.len() {
+        // A generic struct's size is its instances' (milestone U).
+        if !g.structs[id].params.is_empty() {
+            continue;
+        }
+        let (size, _) = crate::types::size_align(&Type::Struct(id), &g.defs());
+        if size > crate::types::MAX_SIZE {
+            let name = g.structs[id].name.clone();
+            diags.error(g.struct_spans[id], format!("struct `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
+            g.structs[id].fields.iter_mut().for_each(|f| f.1 = Type::Error);
+            crate::types::layout_forget();
+        }
+    }
+    for id in 0..g.enums.len() {
+        // An `Option` or `Result` too large is reported where it is used
+        // (a variable's type is checked when it is declared).
+        if g.enums[id].generic.is_some() || g.enums[id].inst.is_some() || !g.enums[id].params.is_empty() {
+            continue;
+        }
+        let (size, _) = crate::types::size_align(&g.enums[id].ty(id), &g.defs());
+        if size > crate::types::MAX_SIZE {
+            let name = g.enums[id].name.clone();
+            diags.error(g.enum_spans[id], format!("enum `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
+            g.enums[id].variants.iter_mut().for_each(|v| v.fields.iter_mut().for_each(|f| *f = Type::Error));
+            crate::types::layout_forget();
+        }
+    }
+}
+
 /// A struct or an enum, for the containment check.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Node {
@@ -2990,29 +3005,163 @@ fn node_types(g: &Globals, n: Node) -> Vec<&Type> {
     }
 }
 
-/// Does `n` contain `target` by value, at any depth? `seen`: the nodes
-/// visited so far by this search, each searched once (a struct holding two
-/// fields of one type took time doubling with each level of nesting, the
-/// review's m5; a cycle not through `target` is reported for its own
-/// members).
-fn contains_node(g: &Globals, n: Node, target: Node, seen: &mut Vec<Node>) -> bool {
-    if seen.contains(&n) {
-        return false;
-    }
-    seen.push(n);
-    node_types(g, n).into_iter().any(|t| type_contains(g, t, target, seen))
-}
-
-fn type_contains(g: &Globals, t: &Type, target: Node, path: &mut Vec<Node>) -> bool {
-    let n = match t {
-        Type::Struct(s) => Node::Struct(*s),
-        Type::Tagged(e) => Node::Enum(*e),
-        Type::Array(e, _) => return type_contains(g, e, target, path),
+/// The node a type holds by value, if any: a struct's or an enum's, or
+/// an array's element's.
+fn type_node(t: &Type) -> Option<Node> {
+    match t {
+        Type::Struct(s) => Some(Node::Struct(*s)),
+        Type::Tagged(e) => Some(Node::Enum(*e)),
+        Type::Array(e, _) => type_node(e),
         // Slices, pointers, growable arrays and function values hold a
         // pointer, so `[]Self`, `*Self` and `[dyn]Self` are fine.
-        _ => return false,
-    };
-    n == target || contains_node(g, n, target, path)
+        _ => None,
+    }
+}
+
+/// The containment check's graph (KF9): the structs and enums (all of
+/// them: instances and tuples are on paths too), an edge for each type a
+/// field or payload holds by value, and the graph's strongly connected
+/// components (Tarjan's, iteratively).
+///
+/// The check (step 3 of `collect`) takes the nodes in order. A node on a
+/// cycle is reported, unless a generic enum, and cut: each of its fields
+/// holding a node that reaches it back becomes Error. A cut node is on no
+/// cycle any more, and its other edges lead to nodes that don't reach it,
+/// so the check goes on as if it were gone (`remove`): a later node is on
+/// a cycle iff its component without the cut nodes has two or more nodes,
+/// or it holds itself; a field of it holds a node reaching it back iff
+/// that node is in its component, or is itself. This is what a search from
+/// each node in the cut graph found (one cycle, reported at its first
+/// node, once), in time linear in the fields but for the components split
+/// again after each cut (each cut node's component's size).
+struct Containment {
+    /// Structs first, then enums: a node's index.
+    structs: usize,
+    /// The nodes each node holds by value (by index).
+    next: Vec<Vec<usize>>,
+    /// Holds itself by value.
+    holds_self: Vec<bool>,
+    /// Cut (`remove`).
+    gone: Vec<bool>,
+    /// Each node's component, and each component's nodes.
+    comp: Vec<usize>,
+    members: Vec<Vec<usize>>,
+    /// Tarjan's: each node's place in the search, the least place it
+    /// reaches, and whether it is on the stack.
+    order: Vec<usize>,
+    low: Vec<usize>,
+    on_stack: Vec<bool>,
+}
+
+impl Containment {
+    fn new(g: &Globals) -> Containment {
+        let structs = g.structs.len();
+        let n = structs + g.enums.len();
+        let mut c = Containment { structs, next: Vec::with_capacity(n), holds_self: vec![false; n], gone: vec![false; n], comp: vec![0; n], members: vec![(0..n).collect()], order: vec![0; n], low: vec![0; n], on_stack: vec![false; n] };
+        for k in 0..n {
+            let node = if k < structs { Node::Struct(k) } else { Node::Enum(k - structs) };
+            let next: Vec<usize> = node_types(g, node).into_iter().filter_map(type_node).map(|m| c.index(m)).collect();
+            c.holds_self[k] = next.contains(&k);
+            c.next.push(next);
+        }
+        c.split(0);
+        c
+    }
+
+    fn index(&self, n: Node) -> usize {
+        match n {
+            Node::Struct(id) => id,
+            Node::Enum(id) => self.structs + id,
+        }
+    }
+
+    /// Is `n` on a cycle (of nodes not cut)?
+    fn on_cycle(&self, n: Node) -> bool {
+        let k = self.index(n);
+        !self.gone[k] && (self.holds_self[k] || self.members[self.comp[k]].len() > 1)
+    }
+
+    /// Does type `t`, a field of `n`'s, hold a node reaching `n` back?
+    fn holds(&self, t: &Type, n: Node) -> bool {
+        let k = self.index(n);
+        type_node(t).map(|m| self.index(m)).is_some_and(|j| j == k || (!self.gone[j] && self.comp[j] == self.comp[k]))
+    }
+
+    /// `n` is cut: its component is split again without it.
+    fn remove(&mut self, n: Node) {
+        let k = self.index(n);
+        self.gone[k] = true;
+        if self.members[self.comp[k]].len() > 1 {
+            self.split(self.comp[k]);
+        }
+    }
+
+    /// Component `c`'s nodes (but the cut ones) in new components of their
+    /// own, by Tarjan's algorithm with an explicit stack.
+    fn split(&mut self, c: usize) {
+        const NONE: usize = usize::MAX;
+        let nodes = std::mem::take(&mut self.members[c]);
+        for &v in &nodes {
+            self.order[v] = NONE;
+        }
+        let start = self.members.len();
+        let mut stack: Vec<usize> = Vec::new();
+        let mut count = 0usize;
+        for &s in &nodes {
+            if self.gone[s] || self.order[s] != NONE {
+                continue;
+            }
+            // (The depth-first search's frames: a node and its next edge.)
+            let mut calls: Vec<(usize, usize)> = Vec::new();
+            self.enter(s, &mut count, &mut stack, &mut calls);
+            while let Some(&(v, e)) = calls.last() {
+                if e < self.next[v].len() {
+                    calls.last_mut().unwrap().1 += 1;
+                    let w = self.next[v][e];
+                    if self.gone[w] || self.comp[w] != c {
+                        continue;
+                    }
+                    if self.order[w] == NONE {
+                        self.enter(w, &mut count, &mut stack, &mut calls);
+                    } else if self.on_stack[w] {
+                        self.low[v] = self.low[v].min(self.order[w]);
+                    }
+                    continue;
+                }
+                calls.pop();
+                if let Some(&(u, _)) = calls.last() {
+                    self.low[u] = self.low[u].min(self.low[v]);
+                }
+                if self.low[v] == self.order[v] {
+                    let mut part = Vec::new();
+                    while let Some(w) = stack.pop() {
+                        self.on_stack[w] = false;
+                        part.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    self.members.push(part);
+                }
+            }
+        }
+        // (Only now: `comp` was the search's scope.)
+        for id in start..self.members.len() {
+            for &w in &self.members[id] {
+                self.comp[w] = id;
+            }
+        }
+    }
+
+    /// The search reaches node `v`.
+    fn enter(&mut self, v: usize, count: &mut usize, stack: &mut Vec<usize>, calls: &mut Vec<(usize, usize)>) {
+        self.order[v] = *count;
+        self.low[v] = *count;
+        *count += 1;
+        stack.push(v);
+        self.on_stack[v] = true;
+        calls.push((v, 0));
+    }
 }
 
 /// Register a function of an `impl` block (milestone R), keyed

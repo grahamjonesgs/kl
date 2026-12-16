@@ -855,17 +855,26 @@ def kf9_limits(klk, klc):
       16,385 is refused, as klc does (klk died of SIGSEGV past ~5,650);
       under a 150 MB address space limit both take a 21.5 MB thread (a
       quarter of what is left past 64 MB), whose height limit is 891 (klc's
-      `height_for`)."""
+      `height_for`).
+    - C2: 6,000 structs each holding the one before (names' containment
+      search was cubic and the size checks and the IR's layouts quadratic:
+      4,000 took 13 s in klk), and a ring of 6,000 (one cycle, reported
+      once)."""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-kf9-')
     try:
         def chain(n):
             return 'fn main() {\n    let x = ' + '1 + ' * n + '1;\n    print(x, "\\n");\n}\n'
+        n = 6000
+        structs = 'struct S0 {\n    x: i64,\n}\n' + ''.join(f'struct S{i} {{\n    x: S{i - 1},\n}}\n' for i in range(1, n + 1))
+        ring = ''.join(f'struct R{i} {{\n    x: R{(i + 1) % n},\n}}\n' for i in range(n))
         cases = [  # (name, text, hard stack KB, address space bytes, exit, seconds)
             ('chain16384', chain(16384), 8192, None, 0, 20),
             ('chain16385', chain(16385), 8192, None, 1, 20),
             ('chain891', chain(891), 8192, 150 << 20, 0, 20),
             ('chain892', chain(892), 8192, 150 << 20, 1, 20),
+            ('structs', structs + f'fn main() {{\n    print(size_of(S{n}), "\\n");\n}}\n', None, None, 0, 2),
+            ('ring', ring + 'fn main() {}\n', None, None, 1, 2),
         ]
         ok = True
         for name, text, stack, space, want, bound in cases:
@@ -892,7 +901,7 @@ def kf9_limits(klk, klc):
             if outs[0] != outs[1]:
                 print(f'kf9: {name}: klk and klc differ: exits {outs[0][0]} / {outs[1][0]}, stderr {"same" if outs[0][1] == outs[1][1] else "differs"}, IR {"same" if outs[0][2] == outs[1][2] else "differs"}')
                 ok = False
-        print(f'kf9: {"deep chains as klc, in time" if ok else "NOT AS KF9 SAYS"}')
+        print(f'kf9: {"deep chains and nested structs as klc, in time" if ok else "NOT AS KF9 SAYS"}')
         return ok
     finally:
         shutil.rmtree(d)

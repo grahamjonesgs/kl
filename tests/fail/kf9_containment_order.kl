@@ -1,0 +1,61 @@
+// KF9 (SELF_HOSTING_PLAN §61): the containment check by components. Each
+// cycle is reported once, at its first struct or enum in declaration
+// order, and cut there; a cycle left after the cut is reported at its
+// next member (B, after A's cut leaves B and C). Through arrays, tuples,
+// a generic struct's instance and an enum's payload; a struct reaching a
+// cycle without being on it (Out) is not reported.
+struct A {
+    b: B,
+}
+struct B {
+    a: [2]A,
+    c: C,
+}
+struct C {
+    b: (B, i64),
+}
+struct Out {
+    c: C,
+    w: W<Out2>,
+}
+struct Out2 {
+    x: i64,
+}
+struct W<T> {
+    t: T,
+}
+struct D {
+    d: W<D>,
+}
+enum E {
+    Leaf(i64),
+    Two(F, F),
+}
+struct F {
+    e: [3]E,
+}
+enum Self1 {
+    S(Self1),
+    N,
+}
+struct Big0 {
+    a: [1099511627776]u64,
+}
+struct Big1 {
+    b: Big0,
+    c: [2]Big0,
+}
+
+fn main() {}
+
+// error: kf9_containment_order.kl:7:8: error: struct `A` contains itself, so its size would be infinite
+// error: kf9_containment_order.kl:10:8: error: struct `B` contains itself, so its size would be infinite
+// error: kf9_containment_order.kl:27:8: error: struct `D` contains itself, so its size would be infinite
+// error: kf9_containment_order.kl:34:8: error: struct `F` contains itself, so its size would be infinite
+// error: kf9_containment_order.kl:37:6: error: enum `Self1` contains itself, so its size would be infinite
+// error: kf9_containment_order.kl:41:8: error: struct `Big0` is too large (8796093022208 bytes; the limit is 1 TiB)
+// error: 6 errors found
+// no-error: struct `C` contains itself
+// no-error: struct `Out` contains itself
+// no-error: enum `E` contains itself
+// no-error: struct `Big1` is too large

@@ -2647,16 +2647,26 @@ impl Tys {
 
     /// The memo of types.rs's `memo_layout` (what 3: a struct owns, 4: an
     /// enum does): kept while a query nests, cleared when the outermost ends.
-    fn memo_enter(var self) {
+    /// A caller asking each struct's layout in turn enters it around its
+    /// loop (types.rs's `layout_scope`, KF9), so that a chain of nested
+    /// structs is laid out once, not again for each; the layouts mustn't
+    /// change meanwhile (`memo_forget` where they do).
+    pub fn memo_enter(var self) {
         self.lay_depth += 1;
     }
 
-    fn memo_leave(var self) {
+    pub fn memo_leave(var self) {
         self.lay_depth -= 1;
         if self.lay_depth == 0 {
             self.lay_memo.clear();
             self.lay_owns.clear();
         }
+    }
+
+    /// types.rs's `layout_forget`: a struct's or enum's fields changed.
+    pub fn memo_forget(var self) {
+        self.lay_memo.clear();
+        self.lay_owns.clear();
     }
 
     pub fn owns(var self, t: i64) -> bool {

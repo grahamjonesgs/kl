@@ -477,6 +477,14 @@ fn payload_explicit(tys: *Tys, fields: []const i64) -> bool {
 }
 
 fn ll_new(tys: *Tys) -> Ll {
+    // (Each struct's layout once, KF9.)
+    tys.memo_enter();
+    let l = ll_make(tys);
+    tys.memo_leave();
+    l
+}
+
+fn ll_make(tys: *Tys) -> Ll {
     var m = LlMemo { ms: [], me: [], sa: [] };
     for _ in 0..tys.structs.len {
         m.ms.push(-1);
