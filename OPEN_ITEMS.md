@@ -4118,6 +4118,19 @@ verdict is the same, only the text of a note changed.
   fail 0 wrong; own/verdict samples clean. The sh5 cache's d3 dumps are stale until the cache is
   rebuilt (SH5h-3's fresh cache does).
 
+- **SH5h-3 merged: SH5 COMPLETE (2026-12-16, main 64d694e; SELF_HOSTING_PLAN §57).** Trust mode is
+  gone: `--trust` is an error (exit 2); `klk build` refuses (exit 3) on any pend exactly as `klk check`
+  judges. Part 1 review: 0 BLOCKER, 0 MAJOR, 3 MINOR (harness: build/dumps tolerated klk refusals,
+  mono form's deleted helper, the mutant judge), all fixed before the verification. **The fresh final
+  verification** (fresh klc cache klc-main-7dbe4b3, 43,215 jobs incl. 36,914 probes): own, graph,
+  views, verdict, drops, mono all 0 differ / 0 UNSOUND / nothing pending; refused by both 25,356;
+  klc's suite through klk: 6,304 builds, IR identical 4,324, 0 differ, klk refuses nothing klc builds
+  and builds nothing klc refuses, executables identical; dumps 0 differ; site review 233/233 checked;
+  oracle clean; frames and stack table pass; `klk check klk/main.kl` accept at both targets; fixed
+  point holds, and the checked fixed point holds under `ulimit -v 24000000` (§57.7: 45.5 M
+  allocations, leak check 0). Left: SH5m, the design's seeded ownership mutants of tests/run (§2.3),
+  then the board run with full checking.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
