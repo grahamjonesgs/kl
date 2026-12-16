@@ -8274,3 +8274,18 @@ its comments explain code as "klc's X", about 10% of it is comparison tooling, a
   `fold_const`, id wrapper types, removing cross-stage globals. These come after the switch.
 - The review's four defects (a deep-chain segfault under an 8 MB stack limit, cubic struct
   containment (shared with klc), slow many-arm `match`, the usage text) are step **KF9**.
+
+### 60.2 Speed-ups (Graham, 2026-12-16: "This is only a hobby thing for interest")
+
+Graham chose, to finish sooner, while still porting everything (klc is retired at the end):
+- **Short trial period:** the burn-in's "7 days of editing klk/ through VS Code" becomes 1–2 days
+  (or one working session) with no unexplained server restart. The other exit criteria stay
+  (10 clean merges against klc-rust shrink to the merges that happen in that period).
+- **Lighter checking:** one ordinary Opus built review per step instead of adversarial mutant
+  reviews (b, c, e, g no longer need mutants); fewer whole-corpus reruns: a step runs its own
+  forms once over the corpus at its gate, plus `--every N` samples while building. The
+  byte-identical comparison against klc stays the acceptance test.
+- **Split the server:** SH6f is built as 2–3 parallel parts (e.g. framing/batching/analysis/super;
+  hover/completion/navigation/symbols; formatting/semantic tokens/traits/iter), each with its own
+  forms, to shorten the critical path. Steps b, c and d run in parallel.
+- Not chosen: dropping the doc tools; keeping klc for VS Code.
