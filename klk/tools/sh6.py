@@ -167,6 +167,7 @@ class Report:
         self.name, self.a = name, a
         self.n = 0
         self.diffs = []
+        self.harness = []
         self.notes = {}
         self.t0 = time.time()
 
@@ -182,20 +183,36 @@ class Report:
             open(os.path.join(d, 'ref'), 'wb').write(ref if isinstance(ref, bytes) else repr(ref).encode())
             open(os.path.join(d, 'new'), 'wb').write(new if isinstance(new, bytes) else repr(new).encode())
 
+    def failed(self, what, detail):
+        """The harness failed on a job (its reference didn't run as the
+        harness meant: a replay that can't read its log, a timeout, no
+        output where some is due): the job judged nothing, and that fails
+        the form (a failure on both sides isn't agreement)."""
+        self.harness.append(f'HARNESS {self.name} {what}: {detail}')
+
     def done(self):
-        for d in sorted(self.diffs):
+        for d in sorted(self.diffs) + sorted(self.harness):
             print(d)
         extra = ''.join(f', {k} {v}' for k, v in sorted(self.notes.items()))
-        print(f'{self.name}: {self.n} jobs, {len(self.diffs)} differ{extra}', flush=True)
+        print(f'{self.name}: {self.n} jobs, {len(self.diffs)} differ, {len(self.harness)} harness failures{extra}', flush=True)
         print(f'{self.name}: {time.time() - self.t0:.0f} s', file=sys.stderr)
-        return 1 if self.diffs else 0
+        return 1 if self.diffs or self.harness else 0
 
 
-def both(a, rep, what, fn):
+def timed_out(r):
+    """The default harness failure: the reference timed out."""
+    return 'the reference timed out' if isinstance(r, tuple) and r and r[0] == 'timeout' else None
+
+
+def both(a, rep, what, fn, bad=timed_out):
     """Run `fn(klc)` for the reference and the new side (twice with
-    --twice) and compare the results."""
+    --twice) and compare the results. `bad(result)`: why the reference's
+    result is a harness failure, or None."""
     rep.n += 1
     r = fn(a.klc)
+    why = bad(r) if bad else None
+    if why:
+        rep.failed(what, why)
     n = fn(a.new)
     if r != n:
         rep.differ(what, first_difference(r, n), r, n)
@@ -893,45 +910,59 @@ def frame(body):
 
 
 def log_bytes(events):
-    """A session log (lsp_log.rs's format) of (tag, body) events: '>' a
-    message (a dict or bytes), 'p' a batch's end, 'target T', 'd'."""
+    """A session log (lsp_log.rs's format) of (tag, body) events: '>' or
+    '<' a message (a dict or bytes), else the event's line ('p' a batch's
+    end, 'target T', 'd', 'eof', 'exit C', '! panic'). The one writer."""
     out = [b'klc-lsp-log 1\n']
     for e in events:
-        if e[0] == '>':
+        if e[0] in ('>', '<'):
             b = e[1] if isinstance(e[1], bytes) else json.dumps(e[1], ensure_ascii=False, separators=(',', ':')).encode()
-            out.append(b'> %d\n' % len(b) + b + b'\n')
+            out.append(e[0].encode() + b' %d\n' % len(b) + b + b'\n')
         else:
             out.append(e[0].encode() + b'\n')
     return b''.join(out)
 
 
+# The events lsp_log.rs's `read` knows (it refuses any other).
+LOG_TAGS = re.compile(r'(p|d|eof|truncated|! panic|exit -?\d+|target \S+|name .*|)$')
+
+
 def read_log(data):
-    """The events of a log: [(tag, body bytes or None)]."""
+    """The events of a log: [(tag, body bytes or None)]. As lsp_log.rs's
+    `read`, an unknown event, a bad length or a body without its line end
+    is refused (ValueError)."""
     ev = []
-    i = 0
-    lines = data
-    nl = lines.find(b'\n')
-    if lines[:nl] != b'klc-lsp-log 1':
+    nl = data.find(b'\n')
+    if nl < 0 or data[:nl] != b'klc-lsp-log 1':
         raise ValueError('not a log')
     i = nl + 1
-    while i < len(lines):
-        nl = lines.find(b'\n', i)
+    while i < len(data):
+        nl = data.find(b'\n', i)
         if nl < 0:
-            nl = len(lines)
-        ln = lines[i:nl]
+            nl = len(data)
+        ln = data[i:nl]
         i = nl + 1
         tag, _, rest = ln.partition(b' ')
         if tag in (b'>', b'<'):
+            if not rest.isdigit():
+                raise ValueError(f'a bad length: {ln[:80]!r}')
             n = int(rest)
-            ev.append((tag.decode(), lines[i:i + n]))
+            if i + n > len(data) or data[i + n:i + n + 1] not in (b'\n', b''):
+                raise ValueError(f'a message runs past its length at byte {i}')
+            ev.append((tag.decode(), data[i:i + n]))
             i += n + 1
         else:
-            ev.append((ln.decode(), None))
+            s = ln.decode('utf-8', 'replace')
+            if not LOG_TAGS.match(s):
+                raise ValueError(f'an unknown event: {s[:80]!r}')
+            ev.append((s, None))
     return ev
 
 
-def split_frames(out):
-    """The bodies of framed messages."""
+def split_frames(out, odd=None):
+    """The bodies of framed messages, and what follows the last. `odd`, a
+    list: each message's header block that isn't klc's own
+    (`Content-Length: N`), as (index, header)."""
     msgs, i = [], 0
     while True:
         j = out.find(b'\r\n\r\n', i)
@@ -941,9 +972,20 @@ def split_frames(out):
         if not m:
             break
         n = int(m.group(1))
+        if odd is not None and out[i:j] != b'Content-Length: %d' % n:
+            odd.append((len(msgs), out[i:j]))
         msgs.append(out[j + 4:j + 4 + n])
         i = j + 4 + n
     return msgs, out[i:]
+
+
+PANIC = re.compile(rb"thread '[^'\n]*'(?: \(\d+\))? panicked at [^\n]*\n(?:[^\n]*\n)*?(?=thread '|note: |$)|note: run with `RUST_BACKTRACE=1`[^\n]*\n")
+
+
+def norm_stderr(err):
+    """A server's stderr, each panic report (its thread, location and
+    message: klc's internals) as `<panic>`; the rest as written."""
+    return PANIC.sub(lambda m: b'' if m.group(0).startswith(b'note: ') else b'<panic>\n', err)
 
 
 def norm_version(b):
@@ -951,9 +993,22 @@ def norm_version(b):
 
 
 def replay(k, logf, tmp, env=None):
+    """(status, the messages sent, the bytes after the last, stderr with
+    its panics masked, the header blocks that aren't `Content-Length: N`)."""
     st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800)
-    msgs, rest = split_frames(out)
-    return st, b'\n'.join(norm_version(m) for m in msgs), rest, b'panicked' in err
+    odd = []
+    msgs, rest = split_frames(out, odd)
+    return st, b'\n'.join(norm_version(m) for m in msgs), rest, norm_stderr(err), odd
+
+
+def replay_bad(r):
+    """A replay that judged nothing: klc can't read the log (2), a timeout,
+    no message out."""
+    if r[0] in (2, 'timeout'):
+        return f'replay status {r[0]}'
+    if not r[1]:
+        return 'replay sent nothing'
+    return None
 
 
 def session_files(a):
@@ -965,71 +1020,163 @@ def session_files(a):
     return sorted(out)
 
 
-def instantiate(logf, tmp):
-    """A committed session: `$REPO` (and `$SESSIONS`) made this checkout's
-    paths, lengths recomputed."""
+SESSIONS_DIR = os.path.join(REPO, 'tests/lsp/sessions')
+
+
+def placeholders(xdg):
+    """The committed sessions' placeholders and this run's paths: `$SESSIONS`
+    (tests/lsp/sessions), `$XDG` (the server's XDG_CACHE_HOME, its library
+    copies), `$REPO` (this checkout), in the order they're put back."""
+    return [(b'$SESSIONS', SESSIONS_DIR.encode()), (b'$XDG', xdg.encode()), (b'$REPO', REPO.encode())]
+
+
+def to_paths(b, subs):
+    for ph, path in subs:
+        b = b.replace(ph, path)
+    return b
+
+
+def to_placeholders(b, subs):
+    for ph, path in subs:
+        b = b.replace(path, ph)
+    return b
+
+
+def readable(a, rep, files):
+    """The sessions a replay can read (and of this checkout); each other a
+    harness failure (B1: a log klc can't read judges nothing)."""
+    out = []
+    for f in files:
+        try:
+            instantiate(f, tmpdir(a, 'check'))
+            out.append(f)
+        except (ValueError, OSError) as e:
+            rep.n += 1
+            rep.failed(os.path.relpath(f, HOME), f'the session can\'t be read: {e}')
+    return out
+
+
+def instantiate(logf, tmp, xdg=None):
+    """A committed session with its placeholders made this run's paths
+    (`$XDG`: `xdg`, default TMP/xdg, as env_of gives the server), inside
+    each message, lengths recomputed; a generated session must be of this
+    checkout."""
     data = open(logf, 'rb').read()
-    if b'$REPO' not in data and b'$SESSIONS' not in data:
-        return logf
-    sub = lambda b: b.replace(b'$SESSIONS', os.path.join(REPO, 'tests/lsp/sessions').encode()).replace(b'$REPO', REPO.encode())
     ev = read_log(data)
-    out = [b'klc-lsp-log 1\n']
-    for tag, body in ev:
-        if tag == '>':
-            b = sub(body)
-            out.append(b'> %d\n' % len(b) + b + b'\n')
-        elif tag != '<':
-            out.append(tag.encode() + b'\n')
-    f = os.path.join(tmp, 'inst-' + digest(logf.encode()) + '.log')
-    open(f, 'wb').write(b''.join(out))
+    gen = [t for t, _ in ev if t.startswith('name repo ')]
+    if gen and gen[0] != 'name repo ' + REPO:
+        raise ValueError(f'{logf}: a session of another checkout ({gen[0][10:]}): run `sh6.py sessions`')
+    if b'$' not in data:
+        return logf
+    subs = placeholders(xdg or os.path.join(tmp, 'xdg'))
+    out = [(t, to_paths(b, subs)) if t == '>' else (t,) for t, b in ev if t != '<']
+    f = os.path.join(tmp, 'inst-' + digest((logf + (xdg or '')).encode()) + '.log')
+    open(f, 'wb').write(log_bytes(out))
     return f
 
 
 def form_lsp(a):
     rep = Report('lsp', a)
     tmp = tmpdir(a, 'lsp')
-    files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
+    files = readable(a, rep, [f for i, f in enumerate(session_files(a)) if i % a.every == 0])
     if not files:
         rep.differ('sessions', f'no sessions (run `sh6.py sessions`, or see {a.sessions})')
 
     def one(f):
-        lf = instantiate(f, tmp)
-        r, _ = both(a, rep, os.path.relpath(f, HOME), lambda k: replay(k, lf, tmp))
-        if r[3]:
+        # A fresh library-copy directory for each side, at one path, its
+        # tree compared (m1).
+        xdg = os.path.join(tmp, 'xdg-' + digest(f.encode()))
+        lf = instantiate(f, tmp, xdg)
+
+        def go(k):
+            fresh(xdg)
+            return replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg})) + (tree(xdg),)
+        r, _ = both(a, rep, os.path.relpath(f, HOME), go, replay_bad)
+        shutil.rmtree(xdg, ignore_errors=True)
+        if b'<panic>' in r[3]:
             rep.count('klc-panic sessions')
     pool(a, files, one)
     return rep.done()
 
 
+# A live session's bounds: the bytes the server may send, and the time the
+# whole session may take (a server that floods or never answers is a
+# DIFF, not the harness' memory: review M2).
+LIVE_MAX = 64 << 20
+LIVE_DEADLINE = 1800
+
+
+def write_all(fd, data, deadline):
+    """Write to a non-blocking pipe until `deadline`: False if it couldn't
+    (the reader gone, or not reading)."""
+    while data:
+        left = deadline - time.time()
+        if left <= 0:
+            return False
+        _, w, _ = select.select([], [fd], [], left)
+        if not w:
+            return False
+        try:
+            data = data[os.write(fd, data[:1 << 16]):]
+        except BlockingIOError:
+            continue
+        except OSError:
+            return False
+    return True
+
+
 class Live:
-    """A live `klc lsp`, driven in lockstep."""
+    """A live `klc lsp`, driven in lockstep. Its process group is killed at
+    the end (a supervisor's worker too); stderr goes to a bounded file."""
 
     def __init__(self, k, tmp, env):
-        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=limit_out)
+        os.makedirs(OUT_DIR, exist_ok=True)
+        self.err = tempfile.TemporaryFile(dir=OUT_DIR)
+        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, cwd=tmp, env=env,
+                                  preexec_fn=limit_out, start_new_session=True)
         self.buf = b''
         self.n = 0
+        self.total = 0
+        self.msgs = 0
+        self.odd = []
+        self.deadline = time.time() + LIVE_DEADLINE
+        os.set_blocking(self.p.stdin.fileno(), False)
+
+    def kill(self):
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
     def send(self, body):
-        try:
-            self.p.stdin.write(frame(body))
-            self.p.stdin.flush()
-            return True
-        except (BrokenPipeError, OSError):
-            return False
+        return write_all(self.p.stdin.fileno(), frame(body), self.deadline)
 
     def read(self, timeout=300):
-        """One message's body; None at the end of the output or on a timeout."""
-        end = time.time() + timeout
+        """One message's body; None at the end of the output; 'timeout' (this
+        read's or the session's), 'overflow' (LIVE_MAX bytes), 'badheader'
+        (no Content-Length, or 64 KiB without a header's end)."""
+        end = min(time.time() + timeout, self.deadline)
         fd = self.p.stdout.fileno()
         while True:
             j = self.buf.find(b'\r\n\r\n')
             if j >= 0:
                 m = re.search(rb'Content-Length: *(\d+)', self.buf[:j], re.I)
-                n = int(m.group(1)) if m else 0
+                if not m:
+                    return 'badheader'
+                n = int(m.group(1))
+                if j + 4 + n > LIVE_MAX:
+                    return 'overflow'
                 if len(self.buf) >= j + 4 + n:
+                    if self.buf[:j] != b'Content-Length: %d' % n:
+                        self.odd.append((self.msgs, self.buf[:j]))
+                    self.msgs += 1
                     body = self.buf[j + 4:j + 4 + n]
                     self.buf = self.buf[j + 4 + n:]
                     return body
+            elif len(self.buf) > 65536:
+                return 'badheader'
+            if self.total > LIVE_MAX:
+                return 'overflow'
             left = end - time.time()
             if left <= 0:
                 return 'timeout'
@@ -1039,6 +1186,7 @@ class Live:
             chunk = os.read(fd, 1 << 16)
             if not chunk:
                 return None
+            self.total += len(chunk)
             self.buf += chunk
 
     def sync(self, out):
@@ -1049,11 +1197,14 @@ class Live:
         ids = [f'kl-sync-{self.n}a', f'kl-sync-{self.n}b']
         for sid in ids:
             if not self.send(json.dumps({'jsonrpc': '2.0', 'id': sid, 'method': 'kl/sync'}).encode()):
+                out.append(b'<unsent>')
                 return False
             while True:
                 m = self.read()
-                if m is None or m == 'timeout':
+                if m is None or isinstance(m, str):
                     out.append(f'<{m or "eof"}>'.encode())
+                    if m:
+                        self.kill()
                     return False
                 if b'"id":"%s"' % sid.encode() in m:
                     break
@@ -1061,6 +1212,7 @@ class Live:
         return True
 
     def finish(self, out, close=True):
+        """Read to the end; (status, stderr masked, odd headers)."""
         if close:
             try:
                 self.p.stdin.close()
@@ -1070,21 +1222,29 @@ class Live:
             m = self.read(120)
             if m is None:
                 break
-            if m == 'timeout':
-                out.append(b'<timeout>')
-                self.p.kill()
+            if isinstance(m, str):
+                out.append(f'<{m}>'.encode())
+                self.kill()
                 break
             out.append(norm_version(m))
         try:
-            return self.p.wait(60)
+            st = self.p.wait(max(1, min(60, self.deadline - time.time())))
         except subprocess.TimeoutExpired:
-            self.p.kill()
-            return 'timeout'
+            self.kill()
+            self.p.wait()
+            st = 'timeout'
+        # (What the group left running: a worker.)
+        self.kill()
+        self.p.stdout.close()
+        err = norm_stderr(read_out(self.err))
+        self.err.close()
+        return st, err, self.odd
 
 
 def live(k, logf, tmp, env):
     """A session's messages through a live server in lockstep: the
-    transcript (each step's messages) and the exit status."""
+    transcript (each step's messages), the exit status, whether it ran to
+    its end, stderr (panics masked) and the odd headers."""
     ev = read_log(open(logf, 'rb').read())
     s = Live(k, tmp, env)
     out = []
@@ -1094,6 +1254,7 @@ def live(k, logf, tmp, env):
             continue
         out.append(b'== ' + (re.search(rb'"method":"([^"]*)"', body) or re.search(b'()', b'')).group(1))
         if not s.send(body):
+            out.append(b'<unsent>')
             ok = False
             break
         if b'"method":"exit"' in body:
@@ -1101,18 +1262,55 @@ def live(k, logf, tmp, env):
         if not s.sync(out):
             ok = False
             break
-    st = s.finish(out, True)
-    return st, b'\n'.join(out), ok
+    st, err, odd = s.finish(out, True)
+    return st, b'\n'.join(out), ok, err, odd
+
+
+def live_bad(r):
+    """A live session that judged nothing, or not to its end: a timeout,
+    the server's output past LIVE_MAX or unframed, its end before exit."""
+    if r[0] == 'timeout':
+        return 'the server timed out'
+    for m in (b'<timeout>', b'<overflow>', b'<badheader>', b'<eof>', b'<unsent>'):
+        if m in r[1]:
+            return f'the session ended with {m.decode()}'
+    return None
+
+
+def live_one(k, f, tmp, extra, key):
+    """One live session of the committed or generated session `f`, with a
+    fresh library-copy directory (TMP/xdg-KEY): live's result, its
+    transcript with that directory as `$XDG`, and the directory's tree."""
+    xdg = os.path.join(tmp, 'xdg-' + digest(key.encode()))
+    lf = instantiate(f, tmp, xdg)
+    fresh(xdg)
+    e = dict(extra)
+    e['XDG_CACHE_HOME'] = xdg
+    r = live(k, lf, tmp, env_of(e))
+    r = (r[0], r[1].replace(xdg.encode(), b'$XDG')) + r[2:] + (tree(xdg),)
+    shutil.rmtree(xdg, ignore_errors=True)
+    return r
+
+
+def live_xdg(a, rep, what, f, tmp, extra, bad=live_bad, var_new=None):
+    """A live session on each side, each with a fresh library-copy
+    directory at one path, its tree compared (m1). `var_new`: the
+    environment's names for the new side under `--kind klk`."""
+    def go(k):
+        e = dict(extra)
+        if var_new and k == a.new and a.kind == 'klk':
+            e = {var_new.get(x, x): v for x, v in e.items()}
+        return live_one(k, f, tmp, e, f + what)
+    return both(a, rep, what, go, bad)
 
 
 def form_lsp_live(a):
     rep = Report('lsp-live', a)
     tmp = tmpdir(a, 'lsp-live')
-    files = [f for i, f in enumerate(session_files(a)) if i % (10 * a.every) == 0]
+    files = readable(a, rep, [f for i, f in enumerate(session_files(a)) if i % (10 * a.every) == 0])
 
     def one(f):
-        lf = instantiate(f, tmp)
-        both(a, rep, os.path.relpath(f, HOME), lambda k: live(k, lf, tmp, env_of(None, tmp)))
+        live_xdg(a, rep, os.path.relpath(f, HOME), f, tmp, {})
     pool(a, files, one)
     return rep.done()
 
@@ -1125,7 +1323,7 @@ def form_fault(a):
     rep = Report('fault', a)
     tmp = tmpdir(a, 'fault')
     files = [f for f in session_files(a) if '/gen/' in f]
-    files = [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12]
+    files = readable(a, rep, [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12])
     jobs = [(f, spec) for f in files for spec in FAULTS]
 
     def one(j):
@@ -1157,7 +1355,12 @@ def stress(k, tmp, close_after):
     reads `close_after` bytes and closes its end (SIGPIPE in the server's
     writes), and its input: the status, and the bytes read."""
     env = env_of(None, tmp)
-    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=limit_out)
+    # (Bounded: at most LIVE_MAX bytes read, LIVE_DEADLINE for the whole,
+    # the server's process group killed at the end: review M2.)
+    close_after = min(close_after, LIVE_MAX)
+    deadline = time.time() + LIVE_DEADLINE
+    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env,
+                         preexec_fn=limit_out, start_new_session=True)
     big = big_program(30000, 1)
     uri = 'file://' + os.path.join(tmp, 'big.kl')
     msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'capabilities': {}}},
@@ -1171,7 +1374,7 @@ def stress(k, tmp, close_after):
     def reader():
         fd = p.stdout.fileno()
         while len(got) < close_after:
-            r, _, _ = select.select([fd], [], [], 600)
+            r, _, _ = select.select([fd], [], [], max(0, min(600, deadline - time.time())))
             if not r:
                 break
             c = os.read(fd, min(1 << 16, close_after - len(got)))
@@ -1179,28 +1382,32 @@ def stress(k, tmp, close_after):
                 break
             got.extend(c)
         p.stdout.close()
-    t = threading.Thread(target=reader)
+    t = threading.Thread(target=reader, daemon=True)
     t.start()
+    os.set_blocking(p.stdin.fileno(), False)
+    write_all(p.stdin.fileno(), b''.join(frame(json.dumps(m).encode()) for m in msgs), deadline)
     try:
-        for m in msgs:
-            p.stdin.write(frame(json.dumps(m).encode()))
-            p.stdin.flush()
         p.stdin.close()
-    except (BrokenPipeError, OSError):
+    except OSError:
         pass
-    t.join(900)
+    t.join(max(1, deadline - time.time()))
     try:
-        st = p.wait(900)
+        st = p.wait(max(1, deadline - time.time()))
     except subprocess.TimeoutExpired:
-        p.kill()
         st = 'timeout'
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    if st == 'timeout':
+        p.wait()
     return st, digest(bytes(got)), len(got)
 
 
 def form_stress(a):
     rep = Report('stress', a)
     tmp = tmpdir(a, 'stress')
-    for close_after in (100, 300000, 1 << 40):
+    for close_after in (100, 300000, LIVE_MAX):
         both(a, rep, f'close after {close_after} bytes', lambda k: stress(k, tmp, close_after))
     return rep.done()
 
@@ -1439,10 +1646,13 @@ def form_import(a):
                 if f.endswith(ext):
                     shutil.copy(os.path.join(src, t, f), os.path.join(d, f))
                     n[kind] = n.get(kind, 0) + 1
-    sd = os.path.join(tests, 'lsp/sessions')
+    sd = SESSIONS_DIR
     os.makedirs(sd, exist_ok=True)
     tmp = tmpdir(a, 'import')
     bad = 0
+    # This run's server's library copies, where the recorded sessions
+    # name them: `$XDG` (the replay's XDG_CACHE_HOME).
+    xdg_rec = os.path.abspath(a.xdg) if a.xdg else os.path.join(HOME, '.cache')
     for f in sorted(os.listdir(l)):
         data = open(os.path.join(l, f), 'rb').read()
         name = re.search(rb'^name (.*)$', data, re.M)
@@ -1451,48 +1661,47 @@ def form_import(a):
         if LSP_SKIP.search(short) or b'\ntruncated\n' in data:
             n['lsp skipped'] = n.get('lsp skipped', 0) + 1
             continue
-        # The recorded bytes against the replay's (faithfulness).
         ev = read_log(data)
-        sent = b'\n'.join(norm_version(b) for t, b in ev if t == '<')
-        r = replay(a.klc, os.path.join(l, f), tmp, env_of({'XDG_CACHE_HOME': a.xdg}) if a.xdg else None)
-        if r[1] != sent:
-            bad += 1
-            print(f'DIFF import {f}: the replay differs from the recording: {first_difference(sent, r[1])}')
-            continue
-        # Scratch directories (target/klc-lsp-unit-PID-NAME) kept beside it.
-        body = data
-        for m in sorted(set(re.findall(rb'target/klc-lsp-unit-\d+-([A-Za-z0-9_]+)', data))):
-            src = glob_one(os.path.join(REPO, 'target'), b'klc-lsp-unit-*-' + m)
-            if src:
-                dst = os.path.join(sd, 'files', m.decode())
+        # Scratch directories (target/klc-lsp-unit-PID-NAME) kept beside it,
+        # as `$SESSIONS/files/NAME`. The paths are put in placeholders
+        # inside each message, its length then recomputed (one writer).
+        subs = []
+        for m in sorted(set(re.findall(rb'(' + re.escape(REPO.encode()) + rb'/target/klc-lsp-unit-\d+-([A-Za-z0-9_]+))', data))):
+            src = os.path.join(REPO, 'target', os.path.basename(m[0].decode()))
+            if os.path.isdir(src):
+                dst = os.path.join(sd, 'files', m[1].decode())
                 if os.path.isdir(dst):
                     shutil.rmtree(dst)
                 shutil.copytree(src, dst)
-            body = re.sub(rb'(/[^"\s]*)?/target/klc-lsp-unit-\d+-' + m, b'$SESSIONS/files/' + m, body)
-        body = body.replace(REPO.encode(), b'$REPO')
-        keep = [b'klc-lsp-log 1\n']
-        for t, b in read_log(body):
-            if t == '>':
-                keep.append(b'> %d\n' % len(b) + b + b'\n')
-            elif t not in ('<',) and not t.startswith('name'):
-                keep.append(t.encode() + b'\n')
+            subs.append((b'$SESSIONS/files/' + m[1], m[0]))
+        subs += [(b'$XDG', xdg_rec.encode()), (b'$REPO', REPO.encode())]
+        keep = [(t, to_placeholders(b, subs)) if t in ('>', '<') else (t,) for t, b in ev if not t.startswith('name')]
         out = os.path.join(sd, f'{short}.log')
         k = 1
         while os.path.exists(out):
             k += 1
             out = os.path.join(sd, f'{short}.{k}.log')
-        open(out, 'wb').write(b''.join(keep))
+        # The committed file (no `<`: a replay makes them again).
+        open(out, 'wb').write(log_bytes([e for e in keep if e[0] != '<']))
+        # Faithfulness, of the committed file: instantiated as the forms do,
+        # replayed, and compared with the recording (both in placeholders),
+        # the status with the recorded exit.
+        xdg = os.path.join(tmp, 'xdg')
+        fresh(xdg)
+        r = replay(a.klc, instantiate(out, tmp, xdg), tmp, env_of({'XDG_CACHE_HOME': xdg}))
+        got = to_placeholders(r[1], placeholders(xdg))
+        sent = b'\n'.join(norm_version(b) for t, b in keep if t == '<')
+        ex = [int(t[5:]) for t, _ in ev if t.startswith('exit ')]
+        want = ex[-1] if ex else 0
+        why = replay_bad(r) if sent else None
+        if why or got != sent or r[0] != want:
+            bad += 1
+            detail = why or (first_difference(sent, got) if got != sent else f'status {r[0]}, recorded {want}')
+            print(f'DIFF import {f} -> {os.path.relpath(out, REPO)}: the replay of the committed file differs from the recording: {detail}')
+            continue
         n['lsp'] = n.get('lsp', 0) + 1
     print('import:', ', '.join(f'{k} {v}' for k, v in sorted(n.items())), f', replay differs {bad}')
     return 1 if bad else 0
-
-
-def glob_one(d, pat):
-    import fnmatch
-    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if fnmatch.fnmatch(f.encode(), pat):
-            return os.path.join(d, f)
-    return None
 
 
 # ---- sites ---------------------------------------------------------------------------------------
@@ -1686,7 +1895,7 @@ def form_props(a):
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
                 rep.count('sessions with an internal error')
-    pool(a, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0], lsp_one)
+    pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
     # Rename keeps the program: each rename's edits applied, the IR the
     # same with the new name read as the old (three kinds of name).
     pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
