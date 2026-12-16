@@ -152,6 +152,12 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         (sh5.py cache), each diagnostic matched by R1's keys, the pending
         checked against klc's tags, R3's skip tests checked; exit 4 on an
         UNSOUND, 1 on a harness failure.
+    stages.py sh6-FORM [--klc K] [--new K] [--kind klc|klk] [--every N] [--probes N] [--twice] ...
+        SH6's forms (SH6a0; SH6's design §2.2), in sh6.py (`sh6.py --help`):
+        roles, fmt, fmt-mut, md, doc, doctest, test, buildg, gen-board, cli,
+        ide, fixes, onoff, lsp, lsp-live, fault, stress, props; and sites,
+        sessions, import, nochange. Each compares the new side (default:
+        klc itself, SH6a0) with klc's tools, byte for byte.
 """
 import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys
 
@@ -2681,7 +2687,11 @@ def main():
     s.add_argument('--linux-every', type=int, default=8)
     import sh5
     sh5.add_parsers(sub)
+    import sh6
+    sh6.add_parsers(sub)
     a = ap.parse_args()
+    if a.cmd.startswith('sh6-'):
+        sys.exit(sh6.run_form(a))
     if a.cmd in ('own', 'views', 'verdict'):
         a.klk = os.path.abspath(a.klk)
         sys.exit({'own': sh5.own_form, 'views': sh5.views_form, 'verdict': sh5.verdict_form}[a.cmd](a))

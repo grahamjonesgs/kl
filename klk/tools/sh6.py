@@ -1,0 +1,1752 @@
+#!/usr/bin/env python3
+"""SH6's forms (SELF_HOSTING_PLAN.md §61; SH6's design §2, Revision 1): klc's
+tools against the tools klk will have (`klc-tools`, through klk's `klc`).
+In SH6a0 every form runs klc against klc: `--new` defaults to `--klc`.
+
+Every form takes `--klc K` (the reference, default target/release/klc) and
+`--new K` (the program judged, default K), `--every N` (every Nth job),
+`--jobs N`, `--keep DIR` (the differing outputs) and `--twice` (the new side
+run twice: its outputs must be byte-identical, run-twice determinism). A
+form prints one line per difference and a summary, sorted, without timings
+(they go to stderr), so a form run twice prints the same. Exit 0 when
+nothing differs, 1 on a difference or a harness failure.
+
+  sh6.py roles      `dump-ast --roles` on every .kl file (repo, guide, probes 1/N)
+  sh6.py fmt        `fmt --stdin` on every .kl file and tests/fmt (stdout, stderr,
+                    status; the new side's output formatted again is itself),
+                    and suite.rs's fmt_cli scenarios and `--check`/`--diff`/in
+                    place on copies of the repo's directories (output and the
+                    files left: contents, modes, links)
+  sh6.py fmt-mut    the seeded mutants (MUT_COUNT, pinned), non-ASCII ones too
+  sh6.py md         `doc --markdown` (hidden) on tests/doc/md, the repo's .md
+                    files, lib/'s doc comments and their seeded mutants
+  sh6.py doc        `doc --lib`, `doc FILE`, `--private`, `--fragment
+                    --source-url`, the usage errors: tree, stdout, stderr, status
+  sh6.py doctest    `test --doc FILE` and `test --doc --lib`: transcripts, status
+  sh6.py test       tests/klctest (`klc test`, timeouts, background.kl, bare
+                    metal) and `klc run` on tests/run: transcripts, status
+  sh6.py buildg     `build --emit-ll -g` at three targets, `--checked` at two:
+                    IR; then lldb on tests/debug (addresses masked)
+  sh6.py gen-board  MMIO_MAP.md and lib/board.overrides, seeded mutants of both,
+                    missing files: output and errors
+  sh6.py cli        a generated matrix: each command x each option x missing or
+                    bad values x wrong targets, and the environment (KLC_HOST,
+                    KLC_CLANG, ...): stdout, stderr, status, files made
+  sh6.py ide        `dump-ide` (programs; `--module` for the module files)
+  sh6.py fixes      `dump-hir --fixes` and `dump-ast --fixes`
+  sh6.py onoff      recording on against off: for klc `dump-ide`'s diagnostics
+                    against `dump-ide --off`'s (for klk, `check --record`
+                    against `check`, `--kind klk`), probes 1/N (all: --probes 1)
+  sh6.py lsp        `lsp --replay` over the sessions (generated, recorded):
+                    every byte, `serverInfo.version` normalised
+  sh6.py lsp-live   the sessions 1 in 10 through the real `klc lsp`, in lockstep
+  sh6.py fault      lockstep sessions with KLC_LSP_FAULT (KLK_LSP_FAULT on the
+                    new side with `--kind klk`): analysis death, request death,
+                    death while writing, two deaths on one input
+  sh6.py stress     a 5 MB didOpen while a large publish is under way; the client
+                    closing mid-stream: no hang, the same statuses
+  sh6.py props      properties, not klc: rename keeps the IR (three kinds of
+                    name), fmt idempotent and keeps the tokens, no crash at
+                    every position or on broken text, doc on every program
+  sh6.py sites      writes klk/tools/sh6-sites.txt (the static map); with
+                    --count, the sites the corpus reached (dump-ide, --fixes)
+  sh6.py sessions   the session generator: logs into --out (default
+                    ~/.cache/kl-sh6-corpus/sessions)
+  sh6.py import     the in-crate tests' data (a `cargo test` run with
+                    KLC_TEST_CAPTURE and KLC_LSP_LOG): tests/fmt, tests/doc/md,
+                    tests/lsp/sessions
+  sh6.py nochange   klc's existing dumps unchanged against --old K, and the new
+                    flags' sections the only difference
+"""
+import argparse
+import concurrent.futures as cf
+import hashlib
+import json
+import os
+import random
+import re
+import select
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stages  # noqa: E402
+
+REPO = stages.REPO
+HOME = os.path.expanduser('~')
+SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
+SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
+SH5_DIGESTS = os.path.join(REPO, 'klk/tools/sh5-corpus.lst')
+SITES = os.path.join(REPO, 'klk/tools/sh6-sites.txt')
+MMIO_MAP = os.path.join(os.path.dirname(REPO), 'klaussCPU/MMIO_MAP.md')
+TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none']
+# The seeded mutants' counts (pinned: a change is seen).
+MUT_SEED, MUT_COUNT = 6, 3000
+MD_MUT_COUNT = 600
+BOARD_MUT_COUNT = 200
+# The generated sessions' files are smaller than this (bytes).
+SESSION_MAX = 40000
+
+
+# ---- running -----------------------------------------------------------------------
+
+def env_of(extra=None, tmp=None):
+    e = dict(os.environ)
+    for k in ('KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE'):
+        e.pop(k, None)
+    if tmp:
+        e['XDG_CACHE_HOME'] = os.path.join(tmp, 'xdg')
+    e.update(extra or {})
+    return e
+
+
+def run(cmd, cwd=None, inp=None, env=None, timeout=300):
+    """(status, stdout, stderr); status 'timeout' when it took too long."""
+    try:
+        r = subprocess.run(cmd, cwd=cwd, input=inp if inp is not None else b'', capture_output=True, env=env or env_of(), timeout=timeout, preexec_fn=stages.limit)
+        return r.returncode, r.stdout, r.stderr
+    except subprocess.TimeoutExpired as e:
+        return 'timeout', e.stdout or b'', e.stderr or b''
+
+
+def digest(b):
+    return hashlib.sha256(b).hexdigest()[:16]
+
+
+class Report:
+    """A form's counts and differences, printed sorted."""
+
+    def __init__(self, name, a):
+        self.name, self.a = name, a
+        self.n = 0
+        self.diffs = []
+        self.notes = {}
+        self.t0 = time.time()
+
+    def count(self, what, k=1):
+        self.notes[what] = self.notes.get(what, 0) + k
+
+    def differ(self, what, detail, ref=None, new=None):
+        self.diffs.append(f'DIFF {self.name} {what}: {detail}')
+        if self.a.keep and ref is not None:
+            d = os.path.join(self.a.keep, self.name, digest(what.encode()))
+            os.makedirs(d, exist_ok=True)
+            open(os.path.join(d, 'what'), 'w').write(what + '\n')
+            open(os.path.join(d, 'ref'), 'wb').write(ref if isinstance(ref, bytes) else repr(ref).encode())
+            open(os.path.join(d, 'new'), 'wb').write(new if isinstance(new, bytes) else repr(new).encode())
+
+    def done(self):
+        for d in sorted(self.diffs):
+            print(d)
+        extra = ''.join(f', {k} {v}' for k, v in sorted(self.notes.items()))
+        print(f'{self.name}: {self.n} jobs, {len(self.diffs)} differ{extra}', flush=True)
+        print(f'{self.name}: {time.time() - self.t0:.0f} s', file=sys.stderr)
+        return 1 if self.diffs else 0
+
+
+def both(a, rep, what, fn):
+    """Run `fn(klc)` for the reference and the new side (twice with
+    --twice) and compare the results."""
+    rep.n += 1
+    r = fn(a.klc)
+    n = fn(a.new)
+    if r != n:
+        rep.differ(what, first_difference(r, n), r, n)
+    elif a.twice:
+        n2 = fn(a.new)
+        if n2 != n:
+            rep.differ(what, 'the new side twice: ' + first_difference(n, n2), n, n2)
+    return r, n
+
+
+def first_difference(r, n):
+    if isinstance(r, tuple) and isinstance(n, tuple) and len(r) == len(n):
+        for i, (x, y) in enumerate(zip(r, n)):
+            if x != y:
+                return f'part {i}: ' + first_difference(x, y)
+    if isinstance(r, bytes) and isinstance(n, bytes):
+        rl, nl = r.split(b'\n'), n.split(b'\n')
+        for i, (x, y) in enumerate(zip(rl, nl)):
+            if x != y:
+                return f'line {i + 1}: {x[:120]!r} | {y[:120]!r}'
+        return f'lengths {len(rl)} {len(nl)} lines'
+    return f'{str(r)[:120]} | {str(n)[:120]}'
+
+
+def pool(a, items, fn):
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        return list(ex.map(fn, items))
+
+
+def tmpdir(a, name):
+    d = os.path.join(a.tmp, name)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def fresh(d):
+    if os.path.lexists(d):
+        shutil.rmtree(d)
+    os.makedirs(d)
+
+
+# ---- the corpus ----------------------------------------------------------------------
+
+def prog_jobs(a, every=None):
+    """(path, klc options) of the repo's programs at their targets, the
+    guide's, and every Nth probe (--probes N) at x86_64-linux."""
+    jobs = stages.corpus(REPO) + stages.guide(REPO, tmpdir(a, 'guide'))
+    every = every or a.every
+    out = [j for i, j in enumerate(jobs) if i % every == 0]
+    if a.probes:
+        out += [(p, ['--target', 'x86_64-linux']) for p in probes(a.probes)]
+    return out
+
+
+def probes(n):
+    if not os.path.exists(SH5_DIGESTS):
+        return []
+    ds = [ln.strip() for ln in open(SH5_DIGESTS) if ln.strip() and not ln.startswith('#')]
+    names = {}
+    for ln in open(os.path.join(SH5_CORPUS, 'probes.lst')):
+        d, rel = ln.split(' ', 1)
+        names[d] = os.path.basename(rel.strip())
+    return [os.path.join(SH5_CORPUS, 'probes', d, names[d]) for i, d in enumerate(ds) if i % n == 0]
+
+
+def kl_files(a, every=None):
+    """Every .kl file: the repo's (modules too), the guide's, and the probes
+    (--probes N)."""
+    out = []
+    for r, ds, fs in os.walk(REPO):
+        ds[:] = sorted(d for d in ds if d not in ('target', '.git', 'node_modules'))
+        out += [os.path.join(r, f) for f in sorted(fs) if f.endswith('.kl')]
+    g = tmpdir(a, 'guide')
+    stages.guide(REPO, g)
+    out += [os.path.join(g, f) for f in sorted(os.listdir(g))]
+    every = every or a.every
+    out = [p for i, p in enumerate(out) if i % every == 0]
+    if a.probes:
+        out += probes(a.probes)
+    return out
+
+
+def has_main(text):
+    return re.search(r'^\s*(pub\s+)?fn\s+main\s*\(', text, re.M) is not None
+
+
+def module_files(a):
+    """The .kl files without `fn main`: lib/'s and the programs' modules
+    (the server checks them as modules: library mode)."""
+    return [p for p in kl_files(a) if not has_main(open(p, errors='replace').read())]
+
+
+def side(p, cmd):
+    """Run in the file's directory, by its base name (as cmp.py does)."""
+    return os.path.dirname(p), cmd + [os.path.basename(p)]
+
+
+# ---- roles, fixes, ide, on/off ---------------------------------------------------------
+
+def form_roles(a):
+    rep = Report('roles', a)
+
+    def one(p):
+        cwd, _ = side(p, [])
+        both(a, rep, p, lambda k: run([k, 'dump-ast', '--roles', os.path.basename(p)], cwd))
+    pool(a, kl_files(a), one)
+    return rep.done()
+
+
+def form_fixes(a):
+    rep = Report('fixes', a)
+
+    def one(job):
+        p, opts = job
+        cwd = os.path.dirname(p)
+        r, _ = both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd))
+        sec = r[1].split(b'\nfixes\n', 1)[-1] if r[1] else b''
+        rep.count('fixes', sec.count(b'\nfix ') + sec.startswith(b'fix '))
+    pool(a, prog_jobs(a), one)
+
+    def ast(p):
+        both(a, rep, f'ast {p}', lambda k: run([k, 'dump-ast', '--fixes', os.path.basename(p)], os.path.dirname(p)))
+    pool(a, kl_files(a), ast)
+    return rep.done()
+
+
+def ide_jobs(a):
+    """(path, dump-ide options): the programs at their hosted targets (as
+    the server: x86_64-linux and klausscpu-linux; bare metal too), and the
+    module files with --module."""
+    out = []
+    for p, opts in prog_jobs(a):
+        if '--test' in opts or '--lib' in opts:
+            continue
+        t = opts[opts.index('--target') + 1] if '--target' in opts else 'x86_64-linux'
+        out.append((p, ['--target', t]))
+    out += [(p, ['--module']) for p in module_files(a)]
+    return out
+
+
+def form_ide(a):
+    rep = Report('ide', a)
+
+    def one(job):
+        p, opts = job
+        r, _ = both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+        if r[1].startswith(b'file ') and b'\npanic\n' in r[1]:
+            rep.count('klc panics')
+    pool(a, ide_jobs(a), one)
+    return rep.done()
+
+
+def diag_section(out):
+    i = out.find(b'\ndiagnostics\n')
+    return out[i + 1:] if i >= 0 else out
+
+
+def form_onoff(a):
+    """Recording on against off: everything but the index byte-identical."""
+    rep = Report('onoff', a)
+
+    def one(job):
+        p, opts = job
+        cwd, base = os.path.dirname(p), os.path.basename(p)
+        rep.n += 1
+        if a.kind == 'klk':
+            k_opts = [o for o in opts if o != '--module'] + (['--lib'] if '--module' in opts else [])
+            on = run([a.new, 'check', '--record', '--diag-keys'] + k_opts + [base], cwd)
+            off = run([a.new, 'check', '--diag-keys'] + k_opts + [base], cwd)
+        else:
+            on = run([a.new, 'dump-ide'] + opts + [base], cwd)
+            off = run([a.new, 'dump-ide', '--off'] + opts + [base], cwd)
+            on = (on[0], diag_section(on[1]), on[2])
+            off = (off[0], diag_section(off[1]), off[2])
+        if on != off:
+            rep.differ(f'{p} {" ".join(opts)}', first_difference(on, off), on, off)
+    pool(a, ide_jobs(a), one)
+    return rep.done()
+
+
+# ---- fmt -------------------------------------------------------------------------------
+
+def fmt_inputs(a):
+    out = kl_files(a)
+    d = os.path.join(REPO, 'tests/fmt')
+    if os.path.isdir(d):
+        out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.kl')]
+    return out
+
+
+def fmt_stdin(k, text, tmp):
+    return run([k, 'fmt', '--stdin'], tmp, text)
+
+
+def form_fmt(a):
+    rep = Report('fmt', a)
+    tmp = tmpdir(a, 'fmt')
+
+    def one(p):
+        text = open(p, 'rb').read()
+        _, n = both(a, rep, p, lambda k: fmt_stdin(k, text, tmp))
+        if n[0] == 0:
+            again = fmt_stdin(a.new, n[1], tmp)
+            if again != (0, n[1], b''):
+                rep.differ(f'{p} idempotence', first_difference((0, n[1], b''), again))
+    pool(a, fmt_inputs(a), one)
+    for name, build, cmds in fmt_scenarios():
+        for i, (args, inp) in enumerate(cmds):
+            both(a, rep, f'scenario {name} {i} {args}', lambda k: scenario(k, tmp, build, ['fmt'] + args, inp))
+    for d in ['tests/run', 'tests/fail', 'examples', 'lib', 'klk']:
+        for args in (['--check', '.'], ['--diff', '.'], ['.']):
+            def build(root, d=d):
+                shutil.copytree(os.path.join(REPO, d), root, symlinks=True, dirs_exist_ok=True)
+            both(a, rep, f'tree {d} {args}', lambda k: scenario(k, tmp, build, ['fmt'] + args, None))
+    return rep.done()
+
+
+def scenario(k, tmp, build, args, inp, env=None, timeout=300):
+    """Build a tree at TMP/s, run `k ARGS` in it: (status, stdout, stderr,
+    the tree left). Each side runs at the same path, one after the other
+    (paths in messages are the same)."""
+    root = os.path.join(tmp, 's')
+    if os.path.lexists(root):
+        for r, ds, fs in os.walk(root):
+            for x in ds + fs:
+                try:
+                    os.chmod(os.path.join(r, x), 0o755, follow_symlinks=False)
+                except (OSError, NotImplementedError):
+                    pass
+        shutil.rmtree(root)
+    os.makedirs(root)
+    build(root)
+    r = run([k] + args, root, inp, env=env, timeout=timeout)
+    return r + (tree(root),)
+
+
+def tree(root):
+    """The files under root: path, kind, mode, links, contents' digest."""
+    out = []
+    for r, ds, fs in os.walk(root):
+        ds.sort()
+        for x in sorted(ds + fs):
+            p = os.path.join(r, x)
+            rel = os.path.relpath(p, root)
+            st = os.lstat(p)
+            if os.path.islink(p):
+                out.append(f'{rel} link {os.readlink(p)}')
+            elif os.path.isdir(p):
+                out.append(f'{rel} dir {st.st_mode & 0o777:o}')
+            else:
+                out.append(f'{rel} file {st.st_mode & 0o777:o} n{st.st_nlink} {digest(open(p, "rb").read())}')
+    return '\n'.join(out)
+
+
+MESSY = 'fn main()\n{\nlet x=1;\n    print(x);\n}\n'
+TIDY = 'fn main() {\n    let x = 1;\n    print(x);\n}\n'
+
+
+def fmt_scenarios():
+    """suite.rs's fmt_cli, as (name, build, [(args, stdin)])."""
+    def cli_tree(root):
+        for d in ['sub/deeper', '.hidden', 'cache', 'files/locked']:
+            os.makedirs(os.path.join(root, d), exist_ok=True)
+        for f in ['a.kl', 'sub/b.kl', 'sub/deeper/c.kl', '.hidden/d.kl', 'cache/e.kl', 'sub/notes.txt', 'files/real.kl', 'files/h1.kl', 'files/ro.kl', 'files/after.kl', '-dash.kl']:
+            open(os.path.join(root, f), 'w').write(MESSY)
+        open(os.path.join(root, 'cache/CACHEDIR.TAG'), 'w').write('Signature: 8a477f597d28d172789f06886806bc55\n')
+        open(os.path.join(root, 'tidy.kl'), 'w').write(TIDY)
+        open(os.path.join(root, 'bad.kl'), 'w').write('fn main() {\n  let x = ;\n}\n')
+        open(os.path.join(root, 'crlf.kl'), 'wb').write(MESSY.replace('\n', '\r\n').encode())
+        open(os.path.join(root, 'lonecr.kl'), 'wb').write(b'fn main() {\r    let x = 1;\n}\n')
+        open(os.path.join(root, 'nbsp.kl'), 'w').write('fn main() { let x = 1; }\n')
+        os.chmod(os.path.join(root, 'a.kl'), 0o640)
+        out = os.path.join(root, 'outside')
+        os.makedirs(out)
+        open(os.path.join(out, 'x.kl'), 'w').write(MESSY)
+        os.symlink(out, os.path.join(root, 'sub/linkdir'))
+        os.symlink(os.path.join(out, 'x.kl'), os.path.join(root, 'sub/linked.kl'))
+        os.symlink('real.kl', os.path.join(root, 'files/link.kl'))
+        os.link(os.path.join(root, 'files/h1.kl'), os.path.join(root, 'files/h2.kl'))
+        os.chmod(os.path.join(root, 'files/ro.kl'), 0o444)
+        open(os.path.join(root, 'files/locked/l.kl'), 'w').write(MESSY)
+        os.chmod(os.path.join(root, 'files/locked'), 0o555)
+    cmds = [
+        (['--stdin'], MESSY.encode()), (['--stdin'], b'fn main() {'), (['--stdin'], b''), (['--stdin'], b'\xff\xfe'),
+        (['--stdin'], MESSY.replace('\n', '\r\n').encode()), (['--stdin'], b'fn main() {\r}\n'),
+        (['--check', '.'], None), (['--check', 'tidy.kl'], None), (['--diff', 'a.kl', 'tidy.kl'], None), (['--diff', 'crlf.kl'], None),
+        (['--check', '--diff', 'a.kl'], None), (['.'], None), (['sub/notes.txt'], None), ([], None), (['--frob', 'a.kl'], None),
+        (['--stdin', 'a.kl'], None), (['missing.kl'], None), (['files/link.kl'], None), (['files/h1.kl'], None), (['files/ro.kl'], None),
+        (['files/missing.kl', 'files/after.kl'], None), (['/dev/zero'], None), (['--', '-dash.kl'], None), (['-dash.kl'], None),
+        (['files/locked/l.kl'], None), (['files'], None), (['lonecr.kl'], None), (['nbsp.kl'], None), (['bad.kl'], None),
+        (['--help'], None), (['-h'], None), (['sub/linkdir'], None), (['sub/linked.kl'], None), (['--check', 'sub'], None),
+    ]
+    # (Each command on a fresh tree: in place changes it.)
+    return [('fmt_cli', cli_tree, cmds)]
+
+
+def mutate(rng, text):
+    """One seeded mutation of a text (bytes): a deletion, a duplication, a
+    swap, an insertion (ASCII, non-ASCII: NBSP, U+2028, é, astral
+    characters; CR LF, a lone CR, a tab), or a cut."""
+    if not text:
+        return b'\xc2\xa0'
+    i = rng.randrange(len(text))
+    j = min(len(text), i + rng.randrange(1, 40))
+    op = rng.randrange(7)
+    ins = rng.choice([b' ', b'\n', b'\t', b'{', b'}', b'(', b')', b';', b',', b'<', b'>', b'"', b"'", b'//', b'/*', b'*/', b'\r', b'\r\n',
+                      ' '.encode(), ' '.encode(), 'é'.encode(), '\U0001F600'.encode(), '́'.encode(), b'\x00', b'fn', b'let', b'.', b'::', b'#[', b'..='])
+    if op == 0:
+        return text[:i] + text[j:]
+    if op == 1:
+        return text[:j] + text[i:j] + text[j:]
+    if op == 2:
+        k = min(len(text), j + (j - i))
+        return text[:i] + text[j:k] + text[i:j] + text[k:]
+    if op in (3, 4):
+        return text[:i] + ins + text[i:]
+    if op == 5:
+        return text[:i]
+    # Indentation and line breaks moved: a run of spaces doubled or removed.
+    return re.sub(rb'\n +', lambda m: m.group(0)[:1] + (m.group(0)[1:] * 2 if rng.random() < .5 else b''), text, count=3)
+
+
+def mutants(files, count, seed):
+    rng = random.Random(seed)
+    files = sorted(files)
+    out = []
+    while len(out) < count:
+        p = files[rng.randrange(len(files))]
+        t = open(p, 'rb').read()
+        m = t
+        for _ in range(1 + rng.randrange(3)):
+            m = mutate(rng, m)
+        out.append((f'{os.path.relpath(p, REPO)}#{len(out)}', m))
+    return out
+
+
+def form_fmt_mut(a):
+    rep = Report('fmt-mut', a)
+    tmp = tmpdir(a, 'fmt-mut')
+    files = [p for p in fmt_inputs(a) if p.startswith(REPO) and os.path.getsize(p) < 60000]
+    ms = mutants(files, MUT_COUNT, MUT_SEED)
+    if len(ms) != MUT_COUNT:
+        rep.differ('count', f'{len(ms)} mutants, not {MUT_COUNT}')
+
+    def one(m):
+        name, text = m
+        _, n = both(a, rep, name, lambda k: fmt_stdin(k, text, tmp))
+        rep.count('formatted' if n[0] == 0 else f'status {n[0]}')
+        if n[0] == 0:
+            again = fmt_stdin(a.new, n[1], tmp)
+            if again != (0, n[1], b''):
+                rep.differ(f'{name} idempotence', first_difference((0, n[1], b''), again))
+    pool(a, ms, one)
+    return rep.done()
+
+
+# ---- md, doc, doctest -------------------------------------------------------------------
+
+def doc_comments(p):
+    """A Kl file's doc comments (`///`, `//!` runs), as Markdown."""
+    out, cur = [], []
+    for ln in open(p, errors='replace').read().split('\n'):
+        m = re.match(r'\s*//[/!] ?(.*)$', ln)
+        if m and not ln.strip().startswith('////'):
+            cur.append(m.group(1))
+        elif cur:
+            out.append('\n'.join(cur) + '\n')
+            cur = []
+    if cur:
+        out.append('\n'.join(cur) + '\n')
+    return out
+
+
+def form_md(a):
+    rep = Report('md', a)
+    tmp = tmpdir(a, 'md')
+    ins = []
+    d = os.path.join(REPO, 'tests/doc/md')
+    if os.path.isdir(d):
+        ins += [(os.path.relpath(os.path.join(d, f), REPO), open(os.path.join(d, f), 'rb').read()) for f in sorted(os.listdir(d)) if f.endswith('.md')]
+    for r, ds, fs in os.walk(REPO):
+        ds[:] = sorted(x for x in ds if x not in ('target', '.git', 'node_modules'))
+        ins += [(os.path.relpath(os.path.join(r, f), REPO), open(os.path.join(r, f), 'rb').read()) for f in sorted(fs) if f.endswith('.md')]
+    for f in sorted(os.listdir(os.path.join(REPO, 'lib'))):
+        if f.endswith('.kl'):
+            for i, c in enumerate(doc_comments(os.path.join(REPO, 'lib', f))):
+                ins.append((f'lib/{f}#doc{i}', c.encode()))
+    base = [x for x in ins if len(x[1]) < 20000]
+    rng = random.Random(MUT_SEED)
+    for k in range(MD_MUT_COUNT):
+        name, t = base[rng.randrange(len(base))]
+        ins.append((f'{name}#mut{k}', mutate(rng, t)))
+    ins = [x for i, x in enumerate(ins) if i % a.every == 0]
+
+    def one(x):
+        name, text = x
+        f = os.path.join(tmp, digest(name.encode()) + '.md')
+        open(f, 'wb').write(text)
+        both(a, rep, name, lambda k: run([k, 'doc', '--markdown', f], tmp))
+    pool(a, ins, one)
+    return rep.done()
+
+
+def doc_programs(a):
+    out = [os.path.join(REPO, 'tests/doc/sample/main.kl')]
+    for d in ['examples', 'tests/run', 'tests/lsp']:
+        for p, _ in stages.corpus(REPO):
+            if p.startswith(os.path.join(REPO, d) + os.sep) and p not in out:
+                out.append(p)
+    return [p for i, p in enumerate(out) if i % a.every == 0]
+
+
+def form_doc(a):
+    rep = Report('doc', a)
+    tmp = tmpdir(a, 'doc')
+
+    def copy_of(p):
+        def build(root):
+            d = os.path.dirname(p)
+            if os.path.basename(p) == 'main.kl':
+                shutil.copytree(d, os.path.join(root, 'prog'))
+            else:
+                os.makedirs(os.path.join(root, 'prog'))
+                shutil.copy(p, os.path.join(root, 'prog'))
+        return build
+    cases = [('lib', lambda root: None, ['doc', '--lib', '-o', 'out']),
+             ('lib private', lambda root: None, ['doc', '--lib', '--private', '-o', 'out']),
+             ('lib fragment', lambda root: None, ['doc', '--lib', '--fragment', '-', '--source-url', 'https://example.org/kl/']),
+             ('help', lambda root: None, ['doc', '--help'])]
+    for bad in (['doc'], ['doc', '--lib', 'x.kl'], ['doc', '--lib', '-o'], ['doc', '--fragment'], ['doc', '--lib', '--fragment', 'f.html', '-o', 'o'],
+                ['doc', '--lib', '--source-url', 'u'], ['doc', '--frob'], ['doc', 'missing.kl'], ['doc', 'a.kl', 'b.kl']):
+        cases.append((' '.join(bad), lambda root: None, bad))
+    for p in doc_programs(a):
+        base = os.path.basename(p)
+        rel = os.path.relpath(p, REPO)
+        cases.append((f'{rel}', copy_of(p), ['doc', f'prog/{base}', '-o', 'out']))
+        cases.append((f'{rel} private', copy_of(p), ['doc', f'prog/{base}', '--private', '-o', 'out']))
+        cases.append((f'{rel} fragment', copy_of(p), ['doc', f'prog/{base}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/']))
+    for name, build, args in cases:
+        both(a, rep, name, lambda k: scenario(k, tmp, build, args, None))
+    return rep.done()
+
+
+def form_doctest(a):
+    rep = Report('doctest', a)
+    tmp = tmpdir(a, 'doctest')
+    files = [p for p in doc_programs(a) if '```' in open(p, errors='replace').read()] + [os.path.join(REPO, 'tests/doc/sample/shapes.kl')]
+    jobs = [('lib', ['test', '--doc', '--lib'], None)] + [(os.path.relpath(p, REPO), ['test', '--doc', os.path.basename(p)], p) for p in files]
+    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g']):
+        jobs.append((f'sample {extra}', ['test', '--doc', 'main.kl'] + extra, os.path.join(REPO, 'tests/doc/sample/main.kl')))
+
+    def one(j):
+        name, args, p = j
+        cwd = os.path.dirname(p) if p else tmp
+        both(a, rep, name, lambda k: mask_times(run([k] + args, cwd, timeout=1200)))
+    pool(a, jobs, one)
+    return rep.done()
+
+
+def mask_times(r):
+    """Transcripts with times (`in 0.12 s`) and temporary paths masked."""
+    st, out, err = r[:3]
+    f = lambda b: re.sub(rb'/tmp/[^\s:]*', b'/tmp/X', re.sub(rb'\d+\.\d+ ?s\b', b'T s', b))
+    return (st, f(out), f(err)) + tuple(r[3:])
+
+
+# ---- test, buildg, gen-board ---------------------------------------------------------------
+
+# Programs whose output differs from run to run (cmp.py's: timing, an
+# environment), not compared by `run`.
+NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl']
+
+
+def form_test(a):
+    rep = Report('test', a)
+    jobs = []
+    kt = os.path.join(REPO, 'tests/klctest')
+    for e in sorted(os.listdir(kt)):
+        p = os.path.join(kt, e, 'main.kl') if os.path.isdir(os.path.join(kt, e)) else os.path.join(kt, e)
+        if not p.endswith('.kl') or not os.path.exists(p):
+            continue
+        # (Each at this machine's target and at bare metal, on the emulator.)
+        for tg in ([], ['--target', 'klausscpu-none']):
+            jobs.append((p, ['test'] + tg + ['--timeout', '3']))
+            jobs.append((p, ['test', '--filter', 'a', '--timeout', '3'] + tg))
+        jobs.append((p, ['test', '--filter', 'spins', '--exact', '--timeout', '1']))
+    runs = [p for p, o in stages.corpus(REPO) if p.startswith(os.path.join(REPO, 'tests/run') + os.sep) and '--target' in o and o[o.index('--target') + 1] == 'x86_64-linux' and '--lib' not in o]
+    runs = [p for i, p in enumerate(sorted(set(runs))) if i % a.every == 0 and os.path.relpath(p, REPO) not in NONDET_RUN]
+    jobs += [(p, ['run']) for p in runs]
+
+    def one(j):
+        p, args = j
+        both(a, rep, f'{os.path.relpath(p, REPO)} {" ".join(args)}', lambda k: mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), timeout=600)))
+    pool(a, jobs, one)
+    return rep.done()
+
+
+def form_buildg(a):
+    rep = Report('buildg', a)
+    jobs = []
+    for p, opts in prog_jobs(a):
+        if '--test' in opts:
+            continue
+        jobs.append((p, opts + ['-g']))
+        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
+        if t in ('x86_64-linux', 'klausscpu-linux') and '--lib' not in opts:
+            jobs.append((p, opts + ['--checked']))
+
+    def one(j):
+        p, opts = j
+        both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+    pool(a, jobs, one)
+    if shutil.which('lldb'):
+        tmp = tmpdir(a, 'lldb')
+        dbg = os.path.join(REPO, 'tests/debug')
+        for e in sorted(os.listdir(dbg)):
+            p = os.path.join(dbg, e, 'main.kl') if os.path.isdir(os.path.join(dbg, e)) else os.path.join(dbg, e)
+            if p.endswith('.kl') and os.path.exists(p):
+                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: lldb(k, p, tmp))
+    return rep.done()
+
+
+def lldb(k, p, tmp):
+    exe = os.path.join(tmp, 'prog')
+    b = run([k, 'build', '-g', '--target', 'x86_64-linux', '-o', exe, os.path.basename(p)], os.path.dirname(p))
+    if b[0] != 0:
+        return mask_times(b)
+    # (No `kill`, and the process' exit lines dropped: lldb prints them when
+    # the inferior's end is seen, which varies.)
+    cmds = ['b main', 'run', 'bt 3', 'frame variable', 'next', 'next', 'frame variable', 'bt 3']
+    r = run(['lldb', '--batch', '--no-lldbinit'] + sum((['-o', c] for c in cmds), []) + [exe], tmp, timeout=300)
+    f = lambda x: re.sub(rb'0x[0-9a-f]+', b'0xX', re.sub(rb'[Pp]rocess \d+', b'process P', x))
+    lines = [ln for ln in f(r[1]).split(b'\n') if not re.match(rb'\s*process P (exited|stopped|launched|resuming)', ln, re.I)]
+    return (r[0], b'\n'.join(lines), b'')
+
+
+def form_gen_board(a):
+    rep = Report('gen-board', a)
+    tmp = tmpdir(a, 'gen-board')
+    mmio = open(MMIO_MAP, 'rb').read() if os.path.exists(MMIO_MAP) else b''
+    ov = open(os.path.join(REPO, 'lib/board.overrides'), 'rb').read()
+    cases = [('real', mmio, ov), ('empty map', b'', ov), ('empty overrides', mmio, b'')]
+    rng = random.Random(MUT_SEED)
+    for k in range(BOARD_MUT_COUNT):
+        lines_m, lines_o = mmio.split(b'\n'), ov.split(b'\n')
+        which = rng.randrange(3)
+        for _ in range(1 + rng.randrange(3)):
+            tgt = lines_o if which == 1 else lines_m
+            if not tgt:
+                break
+            i = rng.randrange(len(tgt))
+            op = rng.randrange(5)
+            if op == 0:
+                del tgt[i]
+            elif op == 1:
+                tgt.insert(i, tgt[i])
+            elif op == 2:
+                tgt[i] = re.sub(rb'0x[0-9A-Fa-f]+', lambda m: b'0x%X' % rng.randrange(1 << 16), tgt[i])
+            elif op == 3:
+                tgt[i] = re.sub(rb'\b\d+\b', lambda m: b'%d' % rng.randrange(70), tgt[i], count=1)
+            else:
+                tgt[i] = mutate(rng, tgt[i])
+        cases.append((f'mut{k}', b'\n'.join(lines_m), b'\n'.join(lines_o)))
+
+    def one(c):
+        name, m, o = c
+        d = os.path.join(tmp, name.replace(' ', '_'))
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, 'MMIO_MAP.md'), 'wb').write(m)
+        open(os.path.join(d, 'board.overrides'), 'wb').write(o)
+        both(a, rep, name, lambda k: run([k, 'gen-board', 'MMIO_MAP.md', 'board.overrides'], d))
+    pool(a, cases, one)
+    for args in ([], ['MMIO_MAP.md'], ['missing.md', 'board.overrides'], ['MMIO_MAP.md', 'missing'], ['MMIO_MAP.md', 'board.overrides', 'extra'], ['--frob']):
+        d = os.path.join(tmp, 'real')
+        both(a, rep, f'usage {args}', lambda k: run([k, 'gen-board'] + args, d))
+    return rep.done()
+
+
+# ---- cli ---------------------------------------------------------------------------------
+
+HELLO = 'fn main() {\n    print("hello");\n}\n'
+TESTS = 'fn add(a: i64, b: i64) -> i64 { a + b }\ntest fn adds() { assert(add(1, 2) == 3); }\ntest fn also() { assert(true); }\n'
+
+
+def cli_cases():
+    """The generated matrix: (name, args, env)."""
+    opts = {
+        'build': ['-o', '--target', '--mmio', '--emit-ll', '-g', '-O0', '-O3', '-O9', '--leak-check', '--checked', '--lib', '-l', '-lm', '--frob', '--', 'x.c', 'other.kl'],
+        'run': ['-o', '--target', '--mmio', '--emit-ll', '-g', '-O1', '--leak-check', '--checked', '--lib', '-l', '--', '--frob', '--filter'],
+        'test': ['--target', '--mmio', '--filter', '--exact', '--timeout', '-g', '-O2', '--leak-check', '--checked', '--lib', '-o', '--emit-ll', '--', '--doc', '--frob'],
+        'doc': ['-o', '--private', '--lib', '--fragment', '--source-url', '--frob', '--help'],
+        'fmt': ['--check', '--diff', '--stdin', '--frob', '--help', '--'],
+        'gen-board': ['--frob'],
+    }
+    values = {'-o': [None, 'out', '-'], '--target': [None, 'x86_64-linux', 'klausscpu-linux', 'klausscpu-none', 'arm64-linux', ''], '--mmio': [None, 'linux', 'mock', 'none'],
+              '-l': [None, 'm', '-x'], '--filter': [None, 'add'], '--timeout': [None, '0', '-1', 'x', '1.5', 'inf'], '--fragment': [None, '-'], '--source-url': [None, 'https://e.org/']}
+    files = {'build': 'hello.kl', 'run': 'hello.kl', 'test': 'tests.kl', 'doc': 'hello.kl', 'fmt': 'hello.kl', 'gen-board': None}
+    out = []
+    for cmd, os_ in opts.items():
+        f = files[cmd]
+        for with_file in ([True, False] if f else [False]):
+            base = [cmd] + ([f] if with_file else [])
+            out.append((' '.join(base), base, {}))
+            for o in os_:
+                for v in values.get(o, ['']):
+                    args = base + [o] + ([] if v is None or (o not in values) else [v])
+                    out.append((' '.join(args), args, {}))
+        # Pairs of options that refuse each other.
+        for o1, o2 in [('--emit-ll', '--lib'), ('--checked', '-g'), ('--lib', '--target'), ('--exact', '--filter')]:
+            if o1 in os_ and o2 in os_:
+                args = base + [o1, o2] + (['klausscpu-none'] if o2 == '--target' else ['add'] if o2 == '--filter' else [])
+                out.append((' '.join(args), args, {}))
+    for top in ([], ['help'], ['-h'], ['--help'], ['frob'], ['lsp', '--stdio'], ['dump-ast'], ['dump-hir'], ['dump-ide'], ['dump-ide', '--frob', 'hello.kl'], ['test', '--doc'], ['test', '--doc', '--lib', 'x.kl']):
+        out.append((' '.join(top) or '(none)', top, {}))
+    for k, vals in [('KLC_HOST', ['x86_64-linux', 'klausscpu-linux', 'arm', '']), ('KLC_CLANG', ['/nonexistent/clang', 'false']), ('KLC_KLAUSSCPU_RUNTIME', ['/nonexistent']), ('KLAUSSCPU_LLVM_BIN', ['/nonexistent'])]:
+        for v in vals:
+            for args in (['build', 'hello.kl'], ['build', 'hello.kl', '--target', 'klausscpu-none'], ['build', 'hello.kl', '--target', 'klausscpu-linux'], ['run', 'hello.kl'], ['test', 'tests.kl']):
+                out.append((f'{k}={v} {" ".join(args)}', args, {k: v}))
+    return out
+
+
+def form_cli(a):
+    rep = Report('cli', a)
+    tmp = tmpdir(a, 'cli')
+
+    def build(root):
+        open(os.path.join(root, 'hello.kl'), 'w').write(HELLO)
+        open(os.path.join(root, 'tests.kl'), 'w').write(TESTS)
+        open(os.path.join(root, 'other.kl'), 'w').write(HELLO)
+        open(os.path.join(root, 'x.c'), 'w').write('int x(void) { return 1; }\n')
+    cases = [c for i, c in enumerate(cli_cases()) if i % a.every == 0]
+    for name, args, env in cases:
+        both(a, rep, name, lambda k: mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300)))
+    return rep.done()
+
+
+# ---- the language server ------------------------------------------------------------------
+
+def frame(body):
+    return b'Content-Length: %d\r\n\r\n' % len(body) + body
+
+
+def log_bytes(events):
+    """A session log (lsp_log.rs's format) of (tag, body) events: '>' a
+    message (a dict or bytes), 'p' a batch's end, 'target T', 'd'."""
+    out = [b'klc-lsp-log 1\n']
+    for e in events:
+        if e[0] == '>':
+            b = e[1] if isinstance(e[1], bytes) else json.dumps(e[1], ensure_ascii=False, separators=(',', ':')).encode()
+            out.append(b'> %d\n' % len(b) + b + b'\n')
+        else:
+            out.append(e[0].encode() + b'\n')
+    return b''.join(out)
+
+
+def read_log(data):
+    """The events of a log: [(tag, body bytes or None)]."""
+    ev = []
+    i = 0
+    lines = data
+    nl = lines.find(b'\n')
+    if lines[:nl] != b'klc-lsp-log 1':
+        raise ValueError('not a log')
+    i = nl + 1
+    while i < len(lines):
+        nl = lines.find(b'\n', i)
+        if nl < 0:
+            nl = len(lines)
+        ln = lines[i:nl]
+        i = nl + 1
+        tag, _, rest = ln.partition(b' ')
+        if tag in (b'>', b'<'):
+            n = int(rest)
+            ev.append((tag.decode(), lines[i:i + n]))
+            i += n + 1
+        else:
+            ev.append((ln.decode(), None))
+    return ev
+
+
+def split_frames(out):
+    """The bodies of framed messages."""
+    msgs, i = [], 0
+    while True:
+        j = out.find(b'\r\n\r\n', i)
+        if j < 0:
+            break
+        m = re.search(rb'Content-Length: *(\d+)', out[i:j], re.I)
+        if not m:
+            break
+        n = int(m.group(1))
+        msgs.append(out[j + 4:j + 4 + n])
+        i = j + 4 + n
+    return msgs, out[i:]
+
+
+def norm_version(b):
+    return re.sub(rb'("serverInfo":\{"name":"klc","version":")[^"]*(")', rb'\1V\2', b)
+
+
+def replay(k, logf, tmp, env=None):
+    st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800)
+    msgs, rest = split_frames(out)
+    return st, b'\n'.join(norm_version(m) for m in msgs), rest, b'panicked' in err
+
+
+def session_files(a):
+    out = []
+    for d in [os.path.join(a.sessions), os.path.join(REPO, 'tests/lsp/sessions')]:
+        if os.path.isdir(d):
+            for r, _, fs in os.walk(d):
+                out += [os.path.join(r, f) for f in sorted(fs) if f.endswith('.log')]
+    return sorted(out)
+
+
+def instantiate(logf, tmp):
+    """A committed session: `$REPO` (and `$SESSIONS`) made this checkout's
+    paths, lengths recomputed."""
+    data = open(logf, 'rb').read()
+    if b'$REPO' not in data and b'$SESSIONS' not in data:
+        return logf
+    sub = lambda b: b.replace(b'$SESSIONS', os.path.join(REPO, 'tests/lsp/sessions').encode()).replace(b'$REPO', REPO.encode())
+    ev = read_log(data)
+    out = [b'klc-lsp-log 1\n']
+    for tag, body in ev:
+        if tag == '>':
+            b = sub(body)
+            out.append(b'> %d\n' % len(b) + b + b'\n')
+        elif tag != '<':
+            out.append(tag.encode() + b'\n')
+    f = os.path.join(tmp, 'inst-' + digest(logf.encode()) + '.log')
+    open(f, 'wb').write(b''.join(out))
+    return f
+
+
+def form_lsp(a):
+    rep = Report('lsp', a)
+    tmp = tmpdir(a, 'lsp')
+    files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
+    if not files:
+        rep.differ('sessions', f'no sessions (run `sh6.py sessions`, or see {a.sessions})')
+
+    def one(f):
+        lf = instantiate(f, tmp)
+        r, _ = both(a, rep, os.path.relpath(f, HOME), lambda k: replay(k, lf, tmp))
+        if r[3]:
+            rep.count('klc-panic sessions')
+    pool(a, files, one)
+    return rep.done()
+
+
+class Live:
+    """A live `klc lsp`, driven in lockstep."""
+
+    def __init__(self, k, tmp, env):
+        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=stages.limit)
+        self.buf = b''
+        self.n = 0
+
+    def send(self, body):
+        try:
+            self.p.stdin.write(frame(body))
+            self.p.stdin.flush()
+            return True
+        except (BrokenPipeError, OSError):
+            return False
+
+    def read(self, timeout=300):
+        """One message's body; None at the end of the output or on a timeout."""
+        end = time.time() + timeout
+        fd = self.p.stdout.fileno()
+        while True:
+            j = self.buf.find(b'\r\n\r\n')
+            if j >= 0:
+                m = re.search(rb'Content-Length: *(\d+)', self.buf[:j], re.I)
+                n = int(m.group(1)) if m else 0
+                if len(self.buf) >= j + 4 + n:
+                    body = self.buf[j + 4:j + 4 + n]
+                    self.buf = self.buf[j + 4 + n:]
+                    return body
+            left = end - time.time()
+            if left <= 0:
+                return 'timeout'
+            r, _, _ = select.select([fd], [], [], left)
+            if not r:
+                return 'timeout'
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                return None
+            self.buf += chunk
+
+    def sync(self, out):
+        """Two sync requests (an unknown method: -32601 in both servers):
+        everything the server sends before the second's answer, but for the
+        first's answer (a batch may take it before or after a publish)."""
+        self.n += 1
+        ids = [f'kl-sync-{self.n}a', f'kl-sync-{self.n}b']
+        for sid in ids:
+            if not self.send(json.dumps({'jsonrpc': '2.0', 'id': sid, 'method': 'kl/sync'}).encode()):
+                return False
+            while True:
+                m = self.read()
+                if m is None or m == 'timeout':
+                    out.append(f'<{m or "eof"}>'.encode())
+                    return False
+                if b'"id":"%s"' % sid.encode() in m:
+                    break
+                out.append(norm_version(m))
+        return True
+
+    def finish(self, out, close=True):
+        if close:
+            try:
+                self.p.stdin.close()
+            except OSError:
+                pass
+        while True:
+            m = self.read(120)
+            if m is None:
+                break
+            if m == 'timeout':
+                out.append(b'<timeout>')
+                self.p.kill()
+                break
+            out.append(norm_version(m))
+        try:
+            return self.p.wait(60)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return 'timeout'
+
+
+def live(k, logf, tmp, env):
+    """A session's messages through a live server in lockstep: the
+    transcript (each step's messages) and the exit status."""
+    ev = read_log(open(logf, 'rb').read())
+    s = Live(k, tmp, env)
+    out = []
+    ok = True
+    for tag, body in ev:
+        if tag != '>':
+            continue
+        out.append(b'== ' + (re.search(rb'"method":"([^"]*)"', body) or re.search(b'()', b'')).group(1))
+        if not s.send(body):
+            ok = False
+            break
+        if b'"method":"exit"' in body:
+            break
+        if not s.sync(out):
+            ok = False
+            break
+    st = s.finish(out, True)
+    return st, b'\n'.join(out), ok
+
+
+def form_lsp_live(a):
+    rep = Report('lsp-live', a)
+    tmp = tmpdir(a, 'lsp-live')
+    files = [f for i, f in enumerate(session_files(a)) if i % (10 * a.every) == 0]
+
+    def one(f):
+        lf = instantiate(f, tmp)
+        both(a, rep, os.path.relpath(f, HOME), lambda k: live(k, lf, tmp, env_of(None, tmp)))
+    pool(a, files, one)
+    return rep.done()
+
+
+FAULTS = ['analysis:1', 'analysis:2', 'analysis:1,analysis:2', 'request:textDocument/hover', 'request:textDocument/completion',
+          'request:textDocument/documentSymbol:2', 'request:textDocument/semanticTokens/full', 'request:textDocument/rename', 'analysis:3,request:textDocument/hover:2']
+
+
+def form_fault(a):
+    rep = Report('fault', a)
+    tmp = tmpdir(a, 'fault')
+    files = [f for f in session_files(a) if '/gen/' in f]
+    files = [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12]
+    jobs = [(f, spec) for f in files for spec in FAULTS]
+
+    def one(j):
+        f, spec = j
+        lf = instantiate(f, tmp)
+
+        def go(k):
+            var = 'KLK_LSP_FAULT' if (a.kind == 'klk' and k == a.new) else 'KLC_LSP_FAULT'
+            return live(k, lf, tmp, env_of({var: spec}, tmp))
+        r, _ = both(a, rep, f'{os.path.relpath(f, HOME)} {spec}', go)
+        if b'internal error' in r[1]:
+            rep.count('transcripts with an internal error')
+    pool(a, jobs, one)
+    return rep.done()
+
+
+def big_program(n_fns, seed):
+    """A large program with an error in each function (a large publish)."""
+    rng = random.Random(seed)
+    out = []
+    for i in range(n_fns):
+        out.append(f'fn f{i}(x: i64) -> i64 {{\n    let y{i} = x + {rng.randrange(100)};\n    let unused = undefined_{i};\n    y{i}\n}}\n')
+    out.append('fn main() {\n    print(f0(1));\n}\n')
+    return ''.join(out)
+
+
+def stress(k, tmp, close_after):
+    """A 5 MB didOpen while a large publish is under way, then the client
+    reads `close_after` bytes and closes its end (SIGPIPE in the server's
+    writes), and its input: the status, and the bytes read."""
+    env = env_of(None, tmp)
+    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=stages.limit)
+    big = big_program(30000, 1)
+    uri = 'file://' + os.path.join(tmp, 'big.kl')
+    msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'capabilities': {}}},
+            {'jsonrpc': '2.0', 'method': 'initialized', 'params': {}},
+            {'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': uri, 'languageId': 'kl', 'version': 1, 'text': big[:len(big) // 2]}}},
+            {'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': uri + '2', 'languageId': 'kl', 'version': 1, 'text': big}}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'textDocument/documentSymbol', 'params': {'textDocument': {'uri': uri}}}]
+    import threading
+    got = bytearray()
+
+    def reader():
+        fd = p.stdout.fileno()
+        while len(got) < close_after:
+            r, _, _ = select.select([fd], [], [], 600)
+            if not r:
+                break
+            c = os.read(fd, min(1 << 16, close_after - len(got)))
+            if not c:
+                break
+            got.extend(c)
+        p.stdout.close()
+    t = threading.Thread(target=reader)
+    t.start()
+    try:
+        for m in msgs:
+            p.stdin.write(frame(json.dumps(m).encode()))
+            p.stdin.flush()
+        p.stdin.close()
+    except (BrokenPipeError, OSError):
+        pass
+    t.join(900)
+    try:
+        st = p.wait(900)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        st = 'timeout'
+    return st, digest(bytes(got)), len(got)
+
+
+def form_stress(a):
+    rep = Report('stress', a)
+    tmp = tmpdir(a, 'stress')
+    for close_after in (100, 300000, 1 << 40):
+        both(a, rep, f'close after {close_after} bytes', lambda k: stress(k, tmp, close_after))
+    return rep.done()
+
+
+# ---- the session generator ------------------------------------------------------------------
+
+TOKEN = re.compile(r'//[^\n]*|/\*(?:.|\n)*?\*/|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)\'|[A-Za-z_][A-Za-z0-9_]*|\d[\w.]*|\S')
+
+
+def tokens(text):
+    """(start, text) of each token (comments and strings skipped)."""
+    out = []
+    for m in TOKEN.finditer(text):
+        t = m.group(0)
+        if t.startswith('//') or t.startswith('/*') or t.startswith('"'):
+            continue
+        out.append((m.start(), t))
+    return out
+
+
+def lc(text, off):
+    """(line, UTF-16 column) of a character offset."""
+    line = text.count('\n', 0, off)
+    start = text.rfind('\n', 0, off) + 1
+    return line, len(text[start:off].encode('utf-16-le')) // 2
+
+
+def pos(text, off):
+    line, col = lc(text, off)
+    return {'line': line, 'character': col}
+
+
+class Gen:
+    """One generated session."""
+
+    def __init__(self, seed):
+        self.ev = []
+        self.id = 0
+        self.rng = random.Random(seed)
+
+    def msg(self, method, params, request=True, batch_end=True):
+        m = {'jsonrpc': '2.0', 'method': method, 'params': params}
+        if request:
+            self.id += 1
+            m = {'jsonrpc': '2.0', 'id': self.id, 'method': method, 'params': params}
+        self.ev.append(('>', m))
+        if batch_end:
+            self.ev.append(('p',))
+
+    def init(self, target=None, doc_changes=False):
+        p = {'processId': None, 'rootUri': None, 'capabilities': {'workspace': {'workspaceEdit': {'documentChanges': doc_changes}}}}
+        if target:
+            p['initializationOptions'] = {'target': target}
+        self.msg('initialize', p)
+        self.msg('initialized', {}, False)
+
+    def open(self, uri, text, version=1):
+        self.msg('textDocument/didOpen', {'textDocument': {'uri': uri, 'languageId': 'kl', 'version': version, 'text': text}}, False)
+
+    def change(self, uri, text, version):
+        self.msg('textDocument/didChange', {'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'text': text}]}, False)
+
+    def ranged(self, uri, text, lo, hi, new, version):
+        self.msg('textDocument/didChange', {'textDocument': {'uri': uri, 'version': version}, 'contentChanges': [{'range': {'start': pos(text, lo), 'end': pos(text, hi)}, 'text': new}]}, False)
+        return text[:lo] + new + text[hi:]
+
+    def at(self, method, uri, text, off, extra=None, batch_end=True):
+        p = {'textDocument': {'uri': uri}, 'position': pos(text, off)}
+        p.update(extra or {})
+        self.msg(method, p, True, batch_end)
+
+    def end(self, shutdown=True):
+        if shutdown:
+            self.msg('shutdown', None)
+        self.msg('exit', None, False, False)
+
+    def log(self):
+        return log_bytes(self.ev)
+
+
+def uri_of(p):
+    from urllib.parse import quote
+    return 'file://' + quote(p)
+
+
+POS_METHODS = ['textDocument/hover', 'textDocument/definition', 'textDocument/references', 'textDocument/completion', 'textDocument/signatureHelp',
+               'textDocument/implementation', 'textDocument/prepareRename', 'textDocument/documentHighlight']
+
+
+def gen_program(p, seed, per_file=60):
+    """The session of one program: requests at every Nth token, renames to
+    three kinds of name, broken text, and the state machine's cases."""
+    g = Gen(seed)
+    text = open(p, encoding='utf-8', errors='replace').read()
+    uri = uri_of(p)
+    rng = g.rng
+    g.init(rng.choice([None, None, 'klausscpu-linux', 'klausscpu-none']), rng.random() < .5)
+    d = os.path.dirname(p)
+    mods = sorted(f for f in os.listdir(d) if f.endswith('.kl') and os.path.join(d, f) != p) if os.path.basename(p) == 'main.kl' else []
+    # A module opened before its program.
+    if mods:
+        mp = os.path.join(d, mods[0])
+        g.open(uri_of(mp), open(mp, encoding='utf-8', errors='replace').read())
+    g.open(uri, text)
+    toks = tokens(text)
+    step = max(1, len(toks) // per_file)
+    words = [t for _, t in toks if re.match(r'[A-Za-z_]\w*$', t)]
+    for i in range(0, len(toks), step):
+        off, t = toks[i]
+        meth = POS_METHODS[(i // step) % len(POS_METHODS)]
+        extra = {'context': {'includeDeclaration': (i // step) % 2 == 0}} if meth.endswith('references') else None
+        # Several requests in one batch, now and then.
+        g.at(meth, uri, text, off + rng.randrange(len(t) + 1), extra, batch_end=rng.random() < .7)
+    g.ev.append(('p',))
+    # Rename to three kinds of name: as long, longer, and one the program has.
+    ids = [(o, t) for o, t in toks if re.match(r'[a-z_]\w*$', t) and t not in ('fn', 'let', 'var', 'if', 'else', 'return', 'struct', 'match', 'for', 'in', 'while', 'use', 'pub', 'impl', 'trait', 'enum', 'true', 'false', 'self', 'mut', 'const', 'loop', 'break', 'continue')]
+    for k, (o, t) in enumerate(ids[::max(1, len(ids) // 6)][:6]):
+        new = ['q' * len(t), t + '_renamed', rng.choice(words) if words else 'x'][k % 3]
+        g.at('textDocument/rename', uri, text, o, {'newName': new})
+    # The outline, tokens, formatting, code actions, workspace symbols.
+    g.msg('textDocument/documentSymbol', {'textDocument': {'uri': uri}})
+    g.msg('textDocument/semanticTokens/full', {'textDocument': {'uri': uri}})
+    g.msg('textDocument/formatting', {'textDocument': {'uri': uri}, 'options': {'tabSize': 4, 'insertSpaces': True}})
+    lines = text.count('\n')
+    a_, b_ = sorted([rng.randrange(lines + 1), rng.randrange(lines + 1)])
+    g.msg('textDocument/rangeFormatting', {'textDocument': {'uri': uri}, 'range': {'start': {'line': a_, 'character': 0}, 'end': {'line': b_, 'character': rng.choice([0, 3])}}, 'options': {'tabSize': 4, 'insertSpaces': True}})
+    for o, t in toks[::max(1, len(toks) // 4)]:
+        g.msg('textDocument/codeAction', {'textDocument': {'uri': uri}, 'range': {'start': pos(text, o), 'end': pos(text, o + len(t))}, 'context': {'diagnostics': []}})
+    g.msg('workspace/symbol', {'query': rng.choice(words)[:3] if words else ''})
+    g.msg('workspace/symbol', {'query': ''})
+    # Broken text, then the text again.
+    v = 2
+    for _ in range(3):
+        broken = mutate(rng, text.encode()).decode('utf-8', 'replace')
+        g.change(uri, broken, v)
+        v += 1
+        bt = tokens(broken)
+        for o, t in bt[::max(1, len(bt) // 5)]:
+            g.at(rng.choice(['textDocument/hover', 'textDocument/completion', 'textDocument/signatureHelp', 'textDocument/definition']), uri, broken, o)
+    g.change(uri, text, v)
+    v += 1
+    # Ranged changes over multi-byte and astral text.
+    cur = text
+    o = rng.randrange(len(cur) + 1)
+    cur = g.ranged(uri, cur, o, o, '/* é😀 */', v)
+    v += 1
+    o2 = cur.find('😀')
+    cur = g.ranged(uri, cur, o2, o2 + 1, '🎉x', v)
+    v += 1
+    g.at('textDocument/hover', uri, cur, o2 + 1)
+    # Completion right after `.`, `use `, `<T: ` and inside a closure.
+    fn_end = cur.rfind('}')
+    for ins in ['x.', 'use ', 'fn g<T: ', 'let c = |v: i64| v.']:
+        at = cur.rfind('\n', 0, fn_end) + 1 if fn_end > 0 else len(cur)
+        new = cur[:at] + ins + '\n' + cur[at:]
+        g.change(uri, new, v)
+        v += 1
+        g.at('textDocument/completion', uri, new, at + len(ins))
+    g.change(uri, text, v)
+    v += 1
+    # didSave; didClose and reopen; a program closed while its module stays
+    # open; requests on an unopened URI; an unknown method; a target change.
+    g.msg('textDocument/didSave', {'textDocument': {'uri': uri}}, False)
+    g.msg('textDocument/didClose', {'textDocument': {'uri': uri}}, False)
+    g.at('textDocument/hover', uri, text, 0)
+    g.open(uri, text, v)
+    g.at('textDocument/hover', 'file:///kl-nowhere/none.kl', '', 0)
+    g.msg('kl/unknownMethod', {})
+    g.msg('workspace/didChangeConfiguration', {'settings': {'kl': {'target': rng.choice(TARGETS)}}}, False)
+    if toks:
+        g.at('textDocument/hover', uri, text, toks[len(toks) // 2][0])
+    g.msg('workspace/didChangeConfiguration', {'settings': {'target': 'x86_64-linux'}}, False)
+    if mods:
+        g.msg('textDocument/didClose', {'textDocument': {'uri': uri}}, False)
+        mp = os.path.join(d, mods[0])
+        g.at('textDocument/hover', uri_of(mp), open(mp, encoding='utf-8', errors='replace').read(), 0)
+    # Exit without shutdown, now and then (status 1).
+    g.end(rng.random() < .85)
+    return g.log()
+
+
+def form_sessions(a):
+    """Write the generated sessions into --out/gen (deterministic)."""
+    out = os.path.join(a.sessions, 'gen')
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    os.makedirs(out)
+    # (Not the files over SESSION_MAX bytes: the stress probes, whose one
+    # analysis takes up to a minute, would make a session of twenty
+    # analyses take a quarter of an hour; the ide and onoff forms take them.)
+    progs = sorted({p for p, _ in stages.corpus(REPO) if os.path.getsize(p) < SESSION_MAX})
+    progs = [p for i, p in enumerate(progs) if i % a.every == 0]
+    ps = probes(10) if a.probes is None else (probes(a.probes) if a.probes else [])
+    ps = [p for p in ps if os.path.getsize(p) < SESSION_MAX]
+    n = 0
+    for i, p in enumerate(progs + ps):
+        name = os.path.relpath(p, REPO).replace('/', '_') if p.startswith(REPO) else 'probe_' + os.path.basename(os.path.dirname(p))
+        open(os.path.join(out, f'{i:05d}-{name}.log'), 'wb').write(gen_program(p, i))
+        n += 1
+    print(f'sessions: {n} written to {out} ({len(progs)} programs, {len(ps)} probes)')
+    return 0
+
+
+# ---- the in-crate tests' data -----------------------------------------------------------------
+
+# The in-crate lsp tests whose sessions aren't kept: property tests and
+# fuzzers over every file (the props form and the generator cover them).
+LSP_SKIP = re.compile(r'rename_keeps_the_program|rename_to_other_names|fuzz_|same_def_maps_each_definition|declarations_are_unique|did_you_mean_is_linear|^main$')
+
+
+def form_import(a):
+    """From a `cargo test` run with KLC_TEST_CAPTURE=C and KLC_LSP_LOG=L/
+    (and XDG_CACHE_HOME=X): tests/fmt/, tests/doc/md/ and tests/lsp/sessions/
+    (`$REPO` for this checkout's path), each session first replayed by --klc
+    and checked against what it sent while recorded."""
+    c, l = a.capture, a.logs
+    tests = os.path.join(REPO, 'tests')
+    n = {}
+    for kind, dst, ext in (('fmt', 'fmt', '.kl'), ('md', 'doc/md', '.md')):
+        d = os.path.join(tests, dst)
+        os.makedirs(d, exist_ok=True)
+        src = os.path.join(c, kind)
+        for t in sorted(os.listdir(src)) if os.path.isdir(src) else []:
+            for f in sorted(os.listdir(os.path.join(src, t))):
+                if f.endswith(ext):
+                    shutil.copy(os.path.join(src, t, f), os.path.join(d, f))
+                    n[kind] = n.get(kind, 0) + 1
+    sd = os.path.join(tests, 'lsp/sessions')
+    os.makedirs(sd, exist_ok=True)
+    tmp = tmpdir(a, 'import')
+    bad = 0
+    for f in sorted(os.listdir(l)):
+        data = open(os.path.join(l, f), 'rb').read()
+        name = re.search(rb'^name (.*)$', data, re.M)
+        name = name.group(1).decode() if name else 'live'
+        short = name.split('.')[-1]
+        if LSP_SKIP.search(short) or b'\ntruncated\n' in data:
+            n['lsp skipped'] = n.get('lsp skipped', 0) + 1
+            continue
+        # The recorded bytes against the replay's (faithfulness).
+        ev = read_log(data)
+        sent = b'\n'.join(norm_version(b) for t, b in ev if t == '<')
+        r = replay(a.klc, os.path.join(l, f), tmp, env_of({'XDG_CACHE_HOME': a.xdg}) if a.xdg else None)
+        if r[1] != sent:
+            bad += 1
+            print(f'DIFF import {f}: the replay differs from the recording: {first_difference(sent, r[1])}')
+            continue
+        # Scratch directories (target/klc-lsp-unit-PID-NAME) kept beside it.
+        body = data
+        for m in sorted(set(re.findall(rb'target/klc-lsp-unit-\d+-([A-Za-z0-9_]+)', data))):
+            src = glob_one(os.path.join(REPO, 'target'), b'klc-lsp-unit-*-' + m)
+            if src:
+                dst = os.path.join(sd, 'files', m.decode())
+                if os.path.isdir(dst):
+                    shutil.rmtree(dst)
+                shutil.copytree(src, dst)
+            body = re.sub(rb'(/[^"\s]*)?/target/klc-lsp-unit-\d+-' + m, b'$SESSIONS/files/' + m, body)
+        body = body.replace(REPO.encode(), b'$REPO')
+        keep = [b'klc-lsp-log 1\n']
+        for t, b in read_log(body):
+            if t == '>':
+                keep.append(b'> %d\n' % len(b) + b + b'\n')
+            elif t not in ('<',) and not t.startswith('name'):
+                keep.append(t.encode() + b'\n')
+        out = os.path.join(sd, f'{short}.log')
+        k = 1
+        while os.path.exists(out):
+            k += 1
+            out = os.path.join(sd, f'{short}.{k}.log')
+        open(out, 'wb').write(b''.join(keep))
+        n['lsp'] = n.get('lsp', 0) + 1
+    print('import:', ', '.join(f'{k} {v}' for k, v in sorted(n.items())), f', replay differs {bad}')
+    return 1 if bad else 0
+
+
+def glob_one(d, pat):
+    import fnmatch
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if fnmatch.fnmatch(f.encode(), pat):
+            return os.path.join(d, f)
+    return None
+
+
+# ---- sites ---------------------------------------------------------------------------------------
+
+RECORD_FNS = ['use_', 'expr', 'local', 'note', 'dropped', 'op', 'inst', 'assoc', 'unuse', 'reuse', 'retype', 'rescope', 'rekind', 'forget',
+              'enums', 'top_level', 'verdicts', 'view_verdicts', 'held_results']
+
+
+def fn_starts(path):
+    starts = []
+    for i, ln in enumerate(open(path, errors='replace').read().split('\n'), 1):
+        m = re.match(r'\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+([A-Za-z0-9_]+)', ln)
+        if m:
+            starts.append((i, m.group(1)))
+    return starts
+
+
+def fn_at(starts, line):
+    name = '?'
+    for i, n in starts:
+        if i > line:
+            break
+        name = n
+    return name
+
+
+def static_sites(root=REPO):
+    """klc's fix and record sites, outside the tests: (kind, file, line,
+    function)."""
+    out = []
+    src = os.path.join(root, 'src')
+    for r, _, fs in os.walk(src):
+        for f in sorted(fs):
+            if not f.endswith('.rs') or f.endswith('_tests.rs') or f in ('ide.rs', 'capture.rs'):
+                continue
+            p = os.path.join(r, f)
+            rel = os.path.relpath(p, root)
+            text = open(p, errors='replace').read()
+            cut = text.find('#[cfg(test)]\nmod tests')
+            starts = fn_starts(p)
+            for i, ln in enumerate(text.split('\n'), 1):
+                if cut >= 0 and text.count('\n', 0, cut) < i - 1:
+                    break
+                s = ln.strip()
+                if s.startswith('//'):
+                    continue
+                for m in re.finditer(r'\.(fix|did_you_mean)\(', ln):
+                    if 'fn fix' in ln or 'fn did_you_mean' in ln:
+                        continue
+                    out.append(('fix' if m.group(1) == 'fix' else 'did_you_mean', rel, i, fn_at(starts, i)))
+                for m in re.finditer(r'ide::(%s)\(' % '|'.join(RECORD_FNS), ln):
+                    out.append(('ide.' + m.group(1), rel, i, fn_at(starts, i)))
+    # (diag.rs's did_you_mean makes its fix at its caller's site:
+    # `#[track_caller]`; its own `.fix(` isn't a site.)
+    return sorted((x for x in out if not (x[1] == 'src/diag.rs' and x[0] == 'fix')), key=lambda x: (x[1], x[2], x[0]))
+
+
+def site_key(kind, rel, fn, k):
+    return f'{kind}\t{os.path.basename(rel) if rel.count("/") == 1 else rel[4:]}:{fn}#{k}'
+
+
+def form_sites(a):
+    sites = static_sites()
+    keyed = []
+    seen = {}
+    for kind, rel, line, fn in sites:
+        base = (kind, rel, fn)
+        seen[base] = seen.get(base, 0) + 1
+        keyed.append((site_key(kind, rel, fn, seen[base]), f'{rel}:{line}'))
+    old = {}
+    if os.path.exists(SITES):
+        for ln in open(SITES):
+            if ln.startswith('#') or not ln.strip():
+                continue
+            parts = ln.rstrip('\n').split('\t')
+            old['\t'.join(parts[:2])] = parts[3] if len(parts) > 3 else '-'
+    if not a.count:
+        with open(SITES, 'w') as f:
+            f.write("# SH6's site map (SH6a0; SH6's design §2.5): each klc fix site (`.fix(`, `did_you_mean`) and\n"
+                    '# record site (an `ide::` report), by KIND, klc FILE:FUNCTION#K (the Kth in the function), klc\n'
+                    '# FILE:LINE now, and klk\'s site (`-` until SH6e/g port it). Made by `sh6.py sites`; the harness\n'
+                    '# fails on a klc site with no line, or a line with no klc site, once klk has sites (SH6e).\n')
+            for key, at in keyed:
+                f.write(f'{key}\t{at}\t{old.get(key, "-")}\n')
+        kinds = {}
+        for kind, *_ in sites:
+            kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
+        print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))})')
+        return 0
+    # --count: the sites the corpus reached, from dump-ide's records and
+    # fixes (the new side's).
+    table = {}
+    for ln in open(SITES):
+        if ln.startswith('#') or not ln.strip():
+            continue
+        p = ln.rstrip('\n').split('\t')
+        table[p[2]] = '\t'.join(p[:2])
+    reached = {}
+    tmp = tmpdir(a, 'sites')
+
+    def one(job):
+        p, opts = job
+        r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p))
+        return set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M))
+    for s in pool(a, ide_jobs(a), one):
+        for x in s:
+            reached[x.decode()] = reached.get(x.decode(), 0) + 1
+    unknown = sorted(x for x in reached if x not in table)
+    hit = sorted(k for at, k in table.items() if at in reached)
+    miss = sorted(k for at, k in table.items() if at not in reached)
+    for k in miss:
+        print('UNREACHED', k.replace('\t', ' '))
+    for x in unknown:
+        print('UNMAPPED', x)
+    print(f'sites: {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached, {len(unknown)} reached but not in the map')
+    open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{k}\t{v}\n' for k, v in sorted(reached.items())))
+    return 1 if unknown else 0
+
+
+# ---- props ---------------------------------------------------------------------------------------
+
+def form_props(a):
+    """Properties of the new side's tools (kept after klc's retirement)."""
+    rep = Report('props', a)
+    tmp = tmpdir(a, 'props')
+    k = a.new
+    # fmt: idempotent, and the tokens kept.
+    def fmt_one(p):
+        rep.n += 1
+        text = open(p, 'rb').read()
+        r = fmt_stdin(k, text, tmp)
+        if r[0] == 101 or b'panicked' in r[2]:
+            rep.differ(f'fmt crash {p}', r[2][-200:])
+            return
+        if r[0] != 0:
+            return
+        if fmt_stdin(k, r[1], tmp)[1] != r[1]:
+            rep.differ(f'fmt idempotence {p}', '')
+        f1 = os.path.join(tmp, digest(p.encode()) + '.a.kl')
+        f2 = os.path.join(tmp, digest(p.encode()) + '.b.kl')
+        open(f1, 'wb').write(text)
+        open(f2, 'wb').write(r[1])
+        strip = lambda b: re.sub(rb', span: Span \{ lo: \d+, hi: \d+ \}', b'', b).split(b'\n', 1)[-1]
+        t1 = run([k, 'dump-ast', '--tokens', f1], tmp)[1]
+        t2 = run([k, 'dump-ast', '--tokens', f2], tmp)[1]
+        if strip(t1) != strip(t2):
+            rep.differ(f'fmt tokens {p}', first_difference(strip(t1), strip(t2)))
+    pool(a, [p for p in kl_files(a) if p.startswith(REPO)], fmt_one)
+    # doc on every program: no crash.
+    def doc_one(p):
+        rep.n += 1
+        d = os.path.join(tmp, 'doc-' + digest(p.encode()))
+        r = run([k, 'doc', os.path.basename(p), '-o', d], os.path.dirname(p))
+        if r[0] not in (0, 1) or b'panicked' in r[2]:
+            rep.differ(f'doc crash {p}', f'status {r[0]} {r[2][-200:]!r}')
+        shutil.rmtree(d, ignore_errors=True)
+    pool(a, [p for p, _ in prog_jobs(a)], doc_one)
+    # The language server: no crash at the generated sessions' positions or
+    # on their broken text (no internal error, no klc-panic diagnostic).
+    def lsp_one(f):
+        rep.n += 1
+        r = replay(k, instantiate(f, tmp), tmp)
+        if r[0] not in (0, 1) or r[3] or b'an internal error' in r[1]:
+            rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
+            if b'an internal error' in r[1]:
+                rep.count('sessions with an internal error')
+    pool(a, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0], lsp_one)
+    # Rename keeps the program: each rename's edits applied, the IR the
+    # same with the new name read as the old (three kinds of name).
+    pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
+    return rep.done()
+
+
+def apply_edits(text, edits):
+    """Apply LSP text edits (UTF-16 positions) to a text."""
+    lines_start = [0] + [i + 1 for i, c in enumerate(text) if c == '\n']
+
+    def off(q):
+        ln = q['line']
+        if ln >= len(lines_start):
+            return len(text)
+        s = lines_start[ln]
+        e = lines_start[ln + 1] - 1 if ln + 1 < len(lines_start) else len(text)
+        units = 0
+        for i in range(s, e):
+            if units >= q['character']:
+                return i
+            units += len(text[i].encode('utf-16-le')) // 2
+        return e
+    es = sorted(((off(e['range']['start']), off(e['range']['end']), e['newText']) for e in edits), reverse=True)
+    for lo, hi, t in es:
+        text = text[:lo] + t + text[hi:]
+    return text
+
+
+def rename_prop(a, rep, k, p, tmp):
+    text = open(p, encoding='utf-8', errors='replace').read()
+    names = sorted({t for _, t in tokens(text) if re.match(r'[a-z_][a-z0-9_]*$', t)})
+    g = Gen(1)
+    g.init()
+    g.open(uri_of(p), text)
+    tried = []
+    for o, t in tokens(text)[::7][:16]:
+        if not re.match(r'[A-Za-z_]\w*$', t):
+            continue
+        for kind, new in (('same', 'z' * len(t) if t != 'z' * len(t) else 'y' * len(t)), ('longer', t + '_q9'), ('existing', names[hash(t) % len(names)] if names else t)):
+            g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
+            tried.append((kind, t, new, g.id))
+    g.end()
+    lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
+    open(lf, 'wb').write(g.log())
+    st, out, _, _ = replay(k, lf, tmp)
+    answers = {}
+    for m in out.split(b'\n'):
+        try:
+            j = json.loads(m)
+        except ValueError:
+            continue
+        if 'id' in j:
+            answers[j['id']] = j
+    base_ir = build_ir(k, p, None, tmp)
+    for kind, old, new, rid in tried:
+        rep.n += 1
+        ans = answers.get(rid)
+        if ans is None or 'error' in ans or not ans.get('result'):
+            rep.count(f'rename {kind} refused')
+            continue
+        res = ans['result']
+        changes = res.get('changes') or {c['textDocument']['uri']: c['edits'] for c in res.get('documentChanges', [])}
+        texts = {}
+        for u, edits in changes.items():
+            from urllib.parse import unquote
+            path = unquote(u[len('file://'):])
+            texts[path] = apply_edits(open(path, encoding='utf-8', errors='replace').read(), edits)
+        ir = build_ir(k, p, texts, tmp)
+        if ir is None or base_ir is None:
+            rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', 'no IR')
+            continue
+        back = ir.replace(new.encode(), old.encode())
+        if kind == 'longer':
+            back, base = re.sub(rb'\d+', b'N', back), re.sub(rb'\d+', b'N', base_ir)
+        else:
+            base = base_ir
+        if back != base:
+            rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', first_difference(base, back))
+        else:
+            rep.count(f'rename {kind} kept')
+
+
+def build_ir(k, p, texts, tmp):
+    """The program's IR, with some of its files' texts replaced."""
+    d = os.path.dirname(p)
+    work = os.path.join(tmp, 'ren-' + digest((p + repr(sorted((texts or {}).items()))).encode()))
+    if os.path.basename(p) == 'main.kl':
+        shutil.copytree(d, work, dirs_exist_ok=True)
+    else:
+        os.makedirs(work, exist_ok=True)
+        shutil.copy(p, work)
+    for path, t in (texts or {}).items():
+        if os.path.dirname(path) == d or path.startswith(d + os.sep):
+            open(os.path.join(work, os.path.relpath(path, d)), 'w').write(t)
+    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work)
+    shutil.rmtree(work, ignore_errors=True)
+    return r[1] if r[0] == 0 else None
+
+
+# ---- nochange ----------------------------------------------------------------------------------
+
+def cut_section(b, head, end=None):
+    i = b.find(b'\n' + head + b'\n')
+    if i < 0:
+        return b
+    if end is None:
+        return b[:i + 1]
+    j = b.find(b'\n' + end, i + 1)
+    return b[:i + 1] + (b[j + 1:] if j >= 0 else b'')
+
+
+def form_nochange(a):
+    """klc's existing dumps byte-identical between --old and --new, and the
+    new flags' sections the only difference they make."""
+    rep = Report('nochange', a)
+
+    def one(job):
+        p, opts = job
+        cwd, base = os.path.dirname(p), os.path.basename(p)
+        hosted = [o for o in opts if o not in ('--test',)]
+        cmds = [['dump-ast', base], ['dump-ast', '--tokens', base], ['dump-ast', '--modules', '--digest-builtin', '--sites', base], ['dump-ast', '--merged', '--digest-builtin', base],
+                ['dump-hir'] + opts + [base], ['dump-hir', '--sigs'] + hosted + [base]]
+        for c in cmds:
+            rep.n += 1
+            o = run([a.old] + c, cwd)
+            n = run([a.new] + c, cwd)
+            if o != n:
+                rep.differ(f'{p} {" ".join(c)}', first_difference(o, n))
+        # With the new flags, less their section: the same.
+        rep.n += 2
+        n = run([a.new, 'dump-hir'] + opts + [base], cwd)
+        f = run([a.new, 'dump-hir', '--fixes'] + opts + [base], cwd)
+        if (f[0], cut_section(f[1], b'fixes'), f[2]) != n:
+            rep.differ(f'{p} dump-hir --fixes less its section', first_difference(n, f))
+        n = run([a.new, 'dump-ast', base], cwd)
+        f = run([a.new, 'dump-ast', '--fixes', base], cwd)
+        if (f[0], cut_section(f[1], b'fixes'), f[2]) != n:
+            rep.differ(f'{p} dump-ast --fixes less its section', first_difference(n, f))
+    pool(a, prog_jobs(a), one)
+    return rep.done()
+
+
+# ---- the command line ------------------------------------------------------------------------------
+
+FORMS = {'roles': form_roles, 'fmt': form_fmt, 'fmt-mut': form_fmt_mut, 'md': form_md, 'doc': form_doc, 'doctest': form_doctest, 'test': form_test,
+         'buildg': form_buildg, 'gen-board': form_gen_board, 'cli': form_cli, 'ide': form_ide, 'fixes': form_fixes, 'onoff': form_onoff,
+         'lsp': form_lsp, 'lsp-live': form_lsp_live, 'fault': form_fault, 'stress': form_stress, 'props': form_props, 'sites': form_sites,
+         'sessions': form_sessions, 'import': form_import, 'nochange': form_nochange}
+
+
+def add_args(s, name):
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--new', help='the program judged (default: --klc)')
+    s.add_argument('--kind', choices=['klc', 'klk'], default='klc', help="the new side's hidden interface (klk: `check --record`, KLK_LSP_FAULT)")
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--probes', type=int, default=None, metavar='N', help="also every Nth probe of SH5's corpus")
+    s.add_argument('--jobs', type=int, default=12)
+    s.add_argument('--twice', action='store_true')
+    s.add_argument('--keep', metavar='DIR')
+    s.add_argument('--tmp', default=os.path.join(HOME, '.cache/kl-sh6-tmp/run'))
+    s.add_argument('--sessions', default=os.path.join(SH6, 'sessions'))
+    if name == 'sites':
+        s.add_argument('--count', action='store_true')
+    if name == 'import':
+        s.add_argument('--capture', required=True)
+        s.add_argument('--logs', required=True)
+        s.add_argument('--xdg')
+    if name == 'nochange':
+        s.add_argument('--old', required=True)
+
+
+def add_parsers(sub):
+    for name in FORMS:
+        add_args(sub.add_parser('sh6-' + name), name)
+
+
+def run_form(a):
+    a.klc = os.path.abspath(a.klc)
+    a.new = os.path.abspath(a.new or a.klc)
+    if getattr(a, 'old', None):
+        a.old = os.path.abspath(a.old)
+    if a.keep:
+        a.keep = os.path.abspath(a.keep)
+    if a.probes is None and a.cmd not in ('sessions',):
+        a.probes = 0
+    os.makedirs(a.tmp, exist_ok=True)
+    return FORMS[a.cmd.removeprefix('sh6-')](a)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    for name in FORMS:
+        add_args(sub.add_parser(name), name)
+    a = ap.parse_args()
+    sys.exit(run_form(a))
+
+
+if __name__ == '__main__':
+    main()
