@@ -40,7 +40,7 @@ impl Tmp {
     fn new() -> Result<Tmp, String> {
         match process.temp_dir("klk-") {
             Ok(d) => Ok(Tmp { dir: d, files: [] }),
-            Err(e) => Err(format("klk: can't create a temporary directory: ", e.message())),
+            Err(e) => Err(format("klk: can't create a temporary directory: ", io_text(e))),
         }
     }
 
@@ -62,6 +62,12 @@ impl Tmp {
 /// The machine klk runs on: `x86_64-linux` or `klausscpu-linux` (the
 /// kernel's `arch`, else `uname -m`).
 pub fn host() -> String {
+    // (target.rs: `KLC_HOST` pretends to be the other host. SH6c.)
+    if let Some(h) = os.getenv("KLC_HOST") {
+        if h == "x86_64-linux" || h == "klausscpu-linux" {
+            return format(h);
+        }
+    }
     var arch: String = [];
     if let Ok(t) = os.read_file("/proc/sys/kernel/arch") {
         arch = t;
@@ -171,14 +177,15 @@ fn absolute(p: str) -> String {
     format(cwd, "/", p)
 }
 
+/// Rust's `ExitStatus` display: `exit status: 3`, `signal: 9 (SIGKILL)`.
 fn status_text(s: process.ExitStatus) -> String {
-    match s.code() {
-        Some(c) => format("exit status: ", c),
-        None => match s.signal() {
-            Some(n) => format("signal: ", n),
-            None => format("failed"),
-        },
-    }
+    format(s)
+}
+
+/// Rust's `io::Error` display of an OS error: `No such file or directory
+/// (os error 2)` (paths.kl's `os_error`).
+fn io_text(e: os.Error) -> String {
+    format(e.message(), " (os error ", e.code(), ")")
 }
 
 /// Run a hosted build's clang; an error names it (driver.rs `run_clang`).
@@ -197,7 +204,7 @@ fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
                     hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it; klk on the board runs the board's clang, /opt/llvm/bin/clang)" } else { " (klk on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)" };
                 }
             }
-            Err(format("klk: can't run ", clang, ": ", e.message(), hint))
+            Err(format("klk: can't run ", clang, ": ", io_text(e), hint))
         }
     }
 }
@@ -211,7 +218,7 @@ fn run(cmd: process.Command, prog: str) -> Result<(), String> {
             }
             Ok(())
         }
-        Err(e) => Err(format("klk: can't run ", prog, ": ", e.message())),
+        Err(e) => Err(format("klk: can't run ", prog, ": ", io_text(e))),
     }
 }
 
@@ -282,7 +289,7 @@ pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, head
     }
     if let Err(e) = os.write_file(rt[..], klrt) {
         t.remove();
-        return Err(format("klk: ", e.message()));
+        return Err(format("klk: ", io_text(e)));
     }
     let r = if o.target == "klausscpu-none" {
         baremetal(o, &t, ll[..], rt[..], ir.uses_double(), ir.uses_atomics())
@@ -368,7 +375,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     if let Err(e) = os.remove(o.output[..]) {
         if let os.ErrorKind.NotFound = e.kind() {
         } else {
-            return Err(format("klk: can't replace ", o.output, ": ", e.message()));
+            return Err(format("klk: can't replace ", o.output, ": ", io_text(e)));
         }
     }
     let ar = archiver(o);
@@ -376,7 +383,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     let h = header_path(o.output[..]);
     match os.write_file(h[..], header) {
         Ok(()) => Ok(()),
-        Err(e) => Err(format("klk: can't write ", h, ": ", e.message())),
+        Err(e) => Err(format("klk: can't write ", h, ": ", io_text(e))),
     }
 }
 

@@ -944,7 +944,9 @@ def kf9_limits(klk, klc):
         # exit 0, with each command; an unknown command a usage error.
         h = subprocess.run([klk, '--help'], cwd=REPO, capture_output=True, timeout=60)
         cmds = [l.split('klk ', 1)[1].split()[0] for l in h.stdout.decode().splitlines() if l.startswith(('usage: klk ', '       klk '))]
-        if h.returncode != 0 or cmds[:5] != ['build', 'test', 'check', 'dump-ast', 'dump-hir']:
+        # (klc's usage since SH6c: build, run, test, ...; klk's own commands
+        # are `klk --help-klk`'s.)
+        if h.returncode != 0 or cmds[:3] != ['build', 'run', 'test']:
             print(f'kf9: klk --help: exit {h.returncode}, commands {cmds}')
             ok = False
         u = subprocess.run([klk, 'nosuch'], cwd=REPO, capture_output=True, timeout=60)

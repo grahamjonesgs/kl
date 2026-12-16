@@ -945,9 +945,23 @@ def form_cli(a):
         open(os.path.join(root, 'other.kl'), 'w').write(HELLO)
         open(os.path.join(root, 'x.c'), 'w').write('int x(void) { return 1; }\n')
     cases = [c for i, c in enumerate(cli_cases()) if i % a.every == 0]
+    if a.kind == 'klk':
+        # (klk is the compiler (SH6c): its commands build, run and test,
+        # the top level and the environment's cases. fmt, doc, gen-board,
+        # lsp and `test --doc` are klc-tools' (SH6b, SH6d, the cli form for
+        # the tools at SH6h); the hidden dumps are their own forms'.)
+        cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and '--doc' not in c[1]]
     for name, args, env in cases:
-        both(a, rep, name, lambda k: mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300)))
+        both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
     return rep.done()
+
+
+def named_all(a, k, r):
+    """`named` for the cli form: klk's name read as klc's wherever it is
+    a word of the output (its usage names it throughout). SH6c."""
+    if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple):
+        return r
+    return tuple(re.sub(rb'\bklk\b', b'klc', x) if isinstance(x, bytes) else x for x in r)
 
 
 # ---- the language server ------------------------------------------------------------------

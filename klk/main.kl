@@ -176,6 +176,21 @@ export fn klk_thread(size: u64) -> u64 {
 /// and the tests run, if klk raised it (0: it didn't).
 fn klk_main(stack0: u64) {
     let args = os.args();
+    // (main.rs: a KLC_HOST that names no host refuses any command. SH6c.)
+    if let Some(h) = os.getenv("KLC_HOST") {
+        if h != "x86_64-linux" && h != "klausscpu-linux" {
+            os.eprint(format("klk: KLC_HOST is `", h, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
+            os.exit(2);
+        }
+    }
+    if args.len >= 2 && args[1] == "run" {
+        pipeline.run_prog_cmd(args[..], stack0);
+        return;
+    }
+    if args.len >= 2 && args[1] == "--help-klk" {
+        print(pipeline.KLK_USAGE);
+        return;
+    }
     if args.len >= 2 && args[1] == "build" {
         pipeline.build_cmd(args[..], stack0);
         return;
@@ -203,7 +218,7 @@ fn klk_main(stack0: u64) {
     // (As klc: no command, or one it doesn't have, is a usage error; the
     // usage asked for goes to stdout. KF9.)
     if args.len < 2 {
-        os.eprint(format("klk: no command given\n", USAGE));
+        os.eprint(format("klk: no command given\n", USAGE, "\n"));
         os.exit(2);
     }
     if args[1] == "-h" || args[1] == "--help" || args[1] == "help" {
@@ -211,7 +226,7 @@ fn klk_main(stack0: u64) {
         return;
     }
     if args[1] != "dump-ast" {
-        os.eprint(format("klk: unknown command `", args[1], "`\n", USAGE));
+        os.eprint(format("klk: unknown command `", args[1], "`\n", USAGE, "\n"));
         os.exit(2);
     }
     var tokens = false;
