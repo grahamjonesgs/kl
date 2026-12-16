@@ -817,6 +817,15 @@ impl Bd {
         out
     }
 
+    /// `list`'s ids, read in place (SHM3: no copy, where they are only
+    /// read).
+    pub fn lv(self, l: VL) -> []const i64 {
+        if l.n <= 0 {
+            return self.pool[0..0];
+        }
+        self.pool[l.at..l.at + l.n]
+    }
+
     pub fn sid(var self, s: String) -> i64 {
         self.strs.push(s);
         self.strs.len - 1
