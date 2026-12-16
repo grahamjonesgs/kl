@@ -762,7 +762,10 @@ def lldb(k, p, tmp):
     # numbered the two locations in either order under load. `kill`: else
     # lldb waits a minute at its end.)
     cmds = ['b kl.main', 'run', 'bt 3', 'frame variable', 'next', 'next', 'frame variable', 'bt 3', 'kill']
-    r = run(['lldb', '--batch', '--no-lldbinit'] + sum((['-o', c] for c in cmds), []) + [exe], tmp, timeout=300)
+    # (No symbol server: libc's frames read the same whatever the network
+    # does, and a run takes seconds, not minutes.)
+    r = run(['lldb', '--batch', '--no-lldbinit', '-O', 'settings set symbols.enable-external-lookup false'] + sum((['-o', c] for c in cmds), []) + [exe], tmp,
+            env=env_of({'DEBUGINFOD_URLS': ''}), timeout=300)
     f = lambda x: re.sub(rb'0x[0-9a-f]+', b'0xX', re.sub(rb'[Pp]rocess \d+', b'process P', x))
     # (A variable not yet set shows what the stack held, which varies: the
     # numbers in `frame variable`'s output are masked, the names, types
