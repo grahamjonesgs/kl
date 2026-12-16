@@ -8249,3 +8249,28 @@ the design's option B with bitcode seeds and `--verify-seed`) is decided after t
 is built and used. The design's other recommendations stand as Claude's decisions for Graham to
 review: tools as a second program; new library modules `fs` and `child` (no existing IR changes);
 Opus builds b, c, e, g, i and reviews every step; one builder at a time.
+
+### 60.1 Added step SH6s: klk stands alone (Graham, 2026-12-16)
+
+A standalone Fable review of klk (~/.cache/kl-fable-klk/review.md; klc deliberately not read) found
+klk sound and fast but hard to maintain without klc: its tests are almost all "compare with klc",
+its comments explain code as "klc's X", about 10% of it is comparison tooling, and the trust-era
+"pending" machinery is still there. Graham approved adding a step **before h2 (klc's retirement)**:
+
+- **SH6s (order: … → i → s → h2):**
+  1. *Expected results for the whole corpus*, stored in the repo in a form klk checks on its own
+     (verdicts, diagnostics, run output; IR digests where stable), generated while klc is still the
+     reference and checked identical by both. SH6i's golden dumps of the 240 checker unit tests
+     are a subset.
+  2. *Module headers and an architecture note in klk's own terms*: what each module does and the
+     cross-stage invariants (for example, that views of block locals rely on every local keeping
+     its own stack slot for the whole function), without klc file names or milestone codes as the
+     explanation.
+  3. *Delete the pending machinery* (nothing pends since SH5h-2), with outputs unchanged.
+- **After h2:** move the comparison tooling (hirio, dump, dumphir, cfgdump, the comparison parts
+  of ownstage) out of the compiler, once the stored expected results replace it as the test hook.
+- **Not before the switch (the freeze and byte-identity make it risky):** splitting check.kl,
+  turning `Ck`'s ambient switches into parameters, one driver for check/run, a shared
+  `fold_const`, id wrapper types, removing cross-stage globals. These come after the switch.
+- The review's four defects (a deep-chain segfault under an 8 MB stack limit, cubic struct
+  containment (shared with klc), slow many-arm `match`, the usage text) are step **KF9**.
