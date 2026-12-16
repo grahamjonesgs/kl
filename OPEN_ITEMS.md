@@ -4139,6 +4139,8 @@ verdict is the same, only the text of a note changed.
   mutants run `--checked` with no use after free or double free. Five `check_use` sites reached for
   the first time; 50 tests/fail/sh5m_*.kl.
 
+- **SHM3 merged (2026-12-16; SELF_HOSTING_PLAN §59).** Board self-compile speed, quick wins only (Graham: the board self-compile is a one-off proof; normal work cross-compiles). Finding: the board's stage 3 is CPU-bound (user ~92% of wall; drops ~52%, lower ~27%); the old "swap peak" counted the system's swap cache. Changes, all byte-identical: `Bd` caches `lt2x_now` and a sticky `any_vs`; hir walks share scratch stacks; in-place `s_add_all` (precondition: both sorted, documented) at 28 union sites; `Bd.lv` in-place pool reads at 33 loans sites; lower.kl prescan reads each spill run once (falls back to the read-back if a run doesn't end in `\n`); board-stage3.sh reports klk-kc's own swap/CPU/major faults; opt-in `board-run.sh --oldmalloc`. Board stage 3: 23m04s → 21m18s (default) / 20m20s (`--oldmalloc`) per target; digests identical. Opus review: 0 blocker / 0 major, 1 minor + 4 nits, fixed in 5303dd2 except the untested `same_heads` fallback (recorded). Closed; no further board speed work planned.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
@@ -4567,3 +4569,10 @@ verdict is the same, only the text of a note changed.
   agreed. A future worktree in ~/.cache needs them again (klc finds the
   toolchain and runtime next to its checkout): `ln -s ~/Documents/src/NAME
   ~/.cache/NAME`, or put worktrees next to the checkouts.
+
+- **SHM3 NIT 4, the untested `same_heads` fallback (lower.kl, 2026-12-16):**
+  `Lw.module`'s read-back of the spill file, taken when the type heads
+  changed after the prescan (or, since the SHM3 minor fixes, when a spilled
+  run does not end in a line end), has never run in any gate; it is the
+  pre-SHM3 code, unchanged. A forced run (an environment switch that makes
+  `same_heads` false, in one `stages.py build` form) would keep it honest.

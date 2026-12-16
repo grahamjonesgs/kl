@@ -1106,41 +1106,62 @@ impl Hir {
     /// first (post-order); `Assign`'s target before its value. `out`
     /// gets the expression ids in visiting order.
     pub fn post_block(self, b: i64, out: *[dyn]i64) {
-        for s in self.items(self.blocks[b].stmts) {
-            self.post_stmt(s, out);
-        }
-        if let Some(t) = self.blocks[b].tail {
-            self.post_expr(t, out);
-        }
+        var w = Walk { kids: [], blk: [] };
+        self.post_block_in(b, out, &w);
     }
 
     pub fn post_stmt(self, s: i64, out: *[dyn]i64) {
-        match self.stmts[s] {
-            Stmt.Let(_, x) => self.post_expr(x, out),
-            Stmt.Expr(x) => self.post_expr(x, out),
-            Stmt.Assign(p, x, _) => {
-                self.post_expr(p, out);
-                self.post_expr(x, out);
-            }
-            Stmt.CompoundAssign(_, p, x) => {
-                self.post_expr(p, out);
-                self.post_expr(x, out);
-            }
-            Stmt.Defer(inner) => self.post_stmt(inner, out),
-        }
+        var w = Walk { kids: [], blk: [] };
+        self.post_stmt_in(s, out, &w);
     }
 
     pub fn post_expr(self, e: i64, out: *[dyn]i64) {
-        var kids: [dyn]i64 = [];
-        var blk: [dyn]bool = [];
-        self.children(e, &kids, &blk);
-        for i in 0..kids.len {
-            if blk[i] {
-                self.post_block(kids[i], out);
+        var w = Walk { kids: [], blk: [] };
+        self.post_expr_in(e, out, &w);
+    }
+
+    fn post_block_in(self, b: i64, out: *[dyn]i64, w: *Walk) {
+        let l = self.blocks[b].stmts;
+        for i in 0..l.len {
+            self.post_stmt_in(self.ids[l.start + i], out, w);
+        }
+        if let Some(t) = self.blocks[b].tail {
+            self.post_expr_in(t, out, w);
+        }
+    }
+
+    fn post_stmt_in(self, s: i64, out: *[dyn]i64, w: *Walk) {
+        match self.stmts[s] {
+            Stmt.Let(_, x) => self.post_expr_in(x, out, w),
+            Stmt.Expr(x) => self.post_expr_in(x, out, w),
+            Stmt.Assign(p, x, _) => {
+                self.post_expr_in(p, out, w);
+                self.post_expr_in(x, out, w);
+            }
+            Stmt.CompoundAssign(_, p, x) => {
+                self.post_expr_in(p, out, w);
+                self.post_expr_in(x, out, w);
+            }
+            Stmt.Defer(inner) => self.post_stmt_in(inner, out, w),
+        }
+    }
+
+    /// (The children of `e` go on `w`'s stacks above what its callers put
+    /// there, are visited, and are taken off again: one pair of stacks
+    /// for the whole walk instead of two lists per expression, SHM3.)
+    fn post_expr_in(self, e: i64, out: *[dyn]i64, w: *Walk) {
+        let base = w.kids.len;
+        self.children(e, &w.kids, &w.blk);
+        let end = w.kids.len;
+        for i in base..end {
+            if w.blk[i] {
+                self.post_block_in(w.kids[i], out, w);
             } else {
-                self.post_expr(kids[i], out);
+                self.post_expr_in(w.kids[i], out, w);
             }
         }
+        w.kids.truncate(base);
+        w.blk.truncate(base);
         out.push(e);
     }
 
@@ -1149,44 +1170,69 @@ impl Hir {
     /// the ids in visiting order; `order` interleaves them (an expression
     /// id `e` as `e`, a statement id `s` as `-1 - s`).
     pub fn pre_block(self, b: i64, order: *[dyn]i64) {
-        for s in self.items(self.blocks[b].stmts) {
-            self.pre_stmt(s, order);
-        }
-        if let Some(t) = self.blocks[b].tail {
-            self.pre_expr(t, order);
-        }
+        var w = Walk { kids: [], blk: [] };
+        self.pre_block_in(b, order, &w);
     }
 
     pub fn pre_stmt(self, s: i64, order: *[dyn]i64) {
-        order.push(-1 - s);
-        match self.stmts[s] {
-            Stmt.Let(_, x) => self.pre_expr(x, order),
-            Stmt.Expr(x) => self.pre_expr(x, order),
-            Stmt.Assign(p, x, _) => {
-                self.pre_expr(x, order);
-                self.pre_expr(p, order);
-            }
-            Stmt.CompoundAssign(_, p, x) => {
-                self.pre_expr(x, order);
-                self.pre_expr(p, order);
-            }
-            Stmt.Defer(inner) => self.pre_stmt(inner, order),
-        }
+        var w = Walk { kids: [], blk: [] };
+        self.pre_stmt_in(s, order, &w);
     }
 
     pub fn pre_expr(self, e: i64, order: *[dyn]i64) {
-        order.push(e);
-        var kids: [dyn]i64 = [];
-        var blk: [dyn]bool = [];
-        self.children(e, &kids, &blk);
-        for i in 0..kids.len {
-            if blk[i] {
-                self.pre_block(kids[i], order);
-            } else {
-                self.pre_expr(kids[i], order);
-            }
+        var w = Walk { kids: [], blk: [] };
+        self.pre_expr_in(e, order, &w);
+    }
+
+    fn pre_block_in(self, b: i64, order: *[dyn]i64, w: *Walk) {
+        let l = self.blocks[b].stmts;
+        for i in 0..l.len {
+            self.pre_stmt_in(self.ids[l.start + i], order, w);
+        }
+        if let Some(t) = self.blocks[b].tail {
+            self.pre_expr_in(t, order, w);
         }
     }
+
+    fn pre_stmt_in(self, s: i64, order: *[dyn]i64, w: *Walk) {
+        order.push(-1 - s);
+        match self.stmts[s] {
+            Stmt.Let(_, x) => self.pre_expr_in(x, order, w),
+            Stmt.Expr(x) => self.pre_expr_in(x, order, w),
+            Stmt.Assign(p, x, _) => {
+                self.pre_expr_in(x, order, w);
+                self.pre_expr_in(p, order, w);
+            }
+            Stmt.CompoundAssign(_, p, x) => {
+                self.pre_expr_in(x, order, w);
+                self.pre_expr_in(p, order, w);
+            }
+            Stmt.Defer(inner) => self.pre_stmt_in(inner, order, w),
+        }
+    }
+
+    fn pre_expr_in(self, e: i64, order: *[dyn]i64, w: *Walk) {
+        order.push(e);
+        let base = w.kids.len;
+        self.children(e, &w.kids, &w.blk);
+        let end = w.kids.len;
+        for i in base..end {
+            if w.blk[i] {
+                self.pre_block_in(w.kids[i], order, w);
+            } else {
+                self.pre_expr_in(w.kids[i], order, w);
+            }
+        }
+        w.kids.truncate(base);
+        w.blk.truncate(base);
+    }
+}
+
+/// The walks' scratch stacks (`Hir.pre_expr_in`, `post_expr_in`): the
+/// children found and whether each is a block id.
+struct Walk {
+    kids: [dyn]i64,
+    blk: [dyn]bool,
 }
 
 // ---- the program ------------------------------------------------------------------

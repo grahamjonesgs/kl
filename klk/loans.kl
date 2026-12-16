@@ -33,7 +33,7 @@ use text;
 use check;
 use graph.{Bd, Ev, Paths, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_APPEND, WK_TAKE, WK_SWAP, WK_LEND, WK_LENDHELD, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP, DA_BLOCK, DA_RETURN, DA_BREAK, DA_CONTINUE, DA_ARM, DA_STMT, DA_TAIL, DA_COND, DA_GUARD, DA_ARMBODY, BF_WRITE, BF_RESERVED, BF_OPAQUE, BF_CLAMP};
 use graph;
-use moves.{s_has, s_insert, s_remove, s_same, s_union, path_text};
+use moves.{s_has, s_insert, s_remove, s_same, s_union, s_add_all, path_text};
 use moves;
 use drops;
 use lt2x;
@@ -399,12 +399,12 @@ impl LState {
         for e in o.vars.iter() {
             let k = self.at(e.v);
             if k >= 0 {
-                self.vars[k].ls = s_union(self.vars[k].ls[..], e.ls[..]);
+                s_add_all(&self.vars[k].ls, e.ls[..]);
             } else {
                 self.set(e.v, e.ls.clone());
             }
         }
-        self.reserved = s_union(self.reserved[..], o.reserved[..]);
+        s_add_all(&self.reserved, o.reserved[..]);
         for h in o.held.iter() {
             let k = self.held_at(h.l);
             if k >= 0 {
@@ -430,7 +430,7 @@ impl LState {
                 self.vid_put(v, vid_phi(at, v));
             }
         }
-        self.stale = s_union(self.stale[..], o.stale[..]);
+        s_add_all(&self.stale, o.stale[..]);
         // (Milestone TH: a fact on every path, where on a path it may also
         // hold as a variable holds no loans there; an element's loans known
         // on every path, all of them; a taint on any.)
@@ -482,12 +482,12 @@ impl LState {
         for e in o.taint.iter() {
             let k = self.ta_at(e.v);
             if k >= 0 {
-                self.taint[k].t = s_union(self.taint[k].t[..], e.t[..]);
+                s_add_all(&self.taint[k].t, e.t[..]);
             } else {
                 self.ta_put(e.v, e.t.clone());
             }
         }
-        self.inh = s_union(self.inh[..], o.inh[..]);
+        s_add_all(&self.inh, o.inh[..]);
         // (Milestone V-b: an origin on every path, the same; a path where
         // the variable holds no loans doesn't count, as for TH's facts.)
         var origin: [dyn]OE = [];
@@ -706,7 +706,7 @@ impl LState {
     fn el_add(var self, h: i64, ls: []const i64) {
         let k = self.el_at(h);
         if k >= 0 {
-            self.eloans[k].ls = s_union(self.eloans[k].ls[..], ls);
+            s_add_all(&self.eloans[k].ls, ls);
         } else {
             self.el_put(h, to_dyn(ls));
         }
@@ -907,7 +907,7 @@ fn transfer(b: *Bd, ev: Ev, live: *[dyn]i64, drops_live: []const i64) {
         }
         Ev.Copy(dst, srcs) => {
             s_remove(live, dst);
-            let xs = b.list(srcs);
+            let xs = b.lv(srcs);
             for s in xs.iter() {
                 s_insert(live, *s);
             }
@@ -952,17 +952,17 @@ fn transfer(b: *Bd, ev: Ev, live: *[dyn]i64, drops_live: []const i64) {
             }
         }
         Ev.Merge(lent) => {
-            let xs = b.list(lent);
+            let xs = b.lv(lent);
             for s in xs.iter() {
                 s_insert(live, *s);
             }
         }
         Ev.Flow(k) => {
-            let a = b.list(b.flows[k].lent);
+            let a = b.lv(b.flows[k].lent);
             for s in a.iter() {
                 s_insert(live, *s);
             }
-            let c = b.list(b.flows[k].from);
+            let c = b.lv(b.flows[k].from);
             for s in c.iter() {
                 s_insert(live, *s);
             }
@@ -999,7 +999,7 @@ fn liveness(b: *Bd, drops_live: []const i64, lv: *Loans) {
         while k >= 0 {
             var live: [dyn]i64 = [];
             for s in b.blocks[k].succ.iter() {
-                live = s_union(live[..], live_in[*s][..]);
+                s_add_all(&live, live_in[*s][..]);
             }
             var i = b.blocks[k].evs.len - 1;
             while i >= 0 {
@@ -1017,7 +1017,7 @@ fn liveness(b: *Bd, drops_live: []const i64, lv: *Loans) {
     for k in 0..n {
         var live: [dyn]i64 = [];
         for s in b.blocks[k].succ.iter() {
-            live = s_union(live[..], live_in[*s][..]);
+            s_add_all(&live, live_in[*s][..]);
         }
         let ne = b.blocks[k].evs.len;
         var after: [dyn][dyn]i64 = [];
@@ -1167,7 +1167,7 @@ impl Loans {
         let key = ((site * 16777216 + path) * 2 + (if approx { 1 } else { 0 })) * 2 + (if write { 1 } else { 0 });
         if let Some(id) = self.index.get(&key) {
             let id = *id;
-            self.loans[id].parents = s_union(self.loans[id].parents[..], parents);
+            s_add_all(&self.loans[id].parents, parents);
             return id;
         }
         let id = self.loans.len;
@@ -1263,7 +1263,7 @@ impl Loans {
             if v != skip {
                 let j = st.at(v);
                 if j >= 0 {
-                    out = s_union(out[..], st.vars[j].ls[..]);
+                    s_add_all(&out, st.vars[j].ls[..]);
                 }
             }
         }
@@ -1359,7 +1359,7 @@ impl Loans {
                     let ls = st.get(v);
                     for m in ls.iter() {
                         let a = self.ancestors_of(*m);
-                        through = s_union(through[..], a[..]);
+                        s_add_all(&through, a[..]);
                     }
                 }
             }
@@ -1794,7 +1794,7 @@ impl Loans {
                 let ps = lists(b, narrow);
                 for q in ps.iter() {
                     let r = self.rec(st, s, (*q)[..]);
-                    keep = s_union(keep[..], r[..]);
+                    s_add_all(&keep, r[..]);
                 }
                 let cur = st.get(dst);
                 var new: [dyn]i64 = [];
@@ -1841,10 +1841,10 @@ impl Loans {
     /// seeded again (LD270).
     fn merge(var self, b: *Bd, st: *LState, lent: VL) {
         var lam: [dyn]i64 = [];
-        let xs = b.list(lent);
+        let xs = b.lv(lent);
         for v in xs.iter() {
             let ls = st.get(*v);
-            lam = s_union(lam[..], ls[..]);
+            s_add_all(&lam, ls[..]);
         }
         var marked: [dyn]i64 = [];
         loop {
@@ -1871,14 +1871,14 @@ impl Loans {
             if more.len == 0 {
                 break;
             }
-            lam = s_union(lam[..], more[..]);
+            s_add_all(&lam, more[..]);
         }
         // (A loan meets Λ: it is in Λ, or an ancestor of one in Λ, or one of
         // its own ancestors is in Λ.)
         var above: [dyn]i64 = [];
         for l in lam.iter() {
             let a = self.ancestors_of(*l);
-            above = s_union(above[..], a[..]);
+            s_add_all(&above, a[..]);
         }
         var gone = marked;
         var nv = st.vars.len;
@@ -1936,7 +1936,7 @@ impl Loans {
         let ev = b.blocks[k].evs[i];
         match ev {
             Ev.Copy(dst, srcs) => {
-                let xs = b.list(srcs);
+                let xs = b.lv(srcs);
                 var have = false;
                 var ok = true;
                 var avid = NO_VAL;
@@ -1985,7 +1985,7 @@ impl Loans {
                     let ex = w.ex && exact;
                     // (`base_exact`: an inexact one stays where it stopped.)
                     if ex {
-                        let xs = b.list(path);
+                        let xs = b.lv(path);
                         for x in xs.iter() {
                             p.push(*x);
                         }
@@ -2140,7 +2140,7 @@ impl Loans {
         let nl = st.get(n);
         for l in nl.iter() {
             let a = self.ancestors_of(*l);
-            seen = s_union(seen[..], a[..]);
+            s_add_all(&seen, a[..]);
         }
         for m in seen.iter() {
             let m = *m;
@@ -2209,7 +2209,7 @@ impl Loans {
             return true;
         }
         if leaf.n >= 0 {
-            let r = b.list(leaf);
+            let r = b.lv(leaf);
             for x in r.iter() {
                 want.push(*x);
             }
@@ -2477,12 +2477,12 @@ impl Loans {
         // The target's own loans: the held set and the view's place loans.
         var own = st.get(via);
         let vl = st.get(view);
-        own = s_union(own[..], vl[..]);
+        s_add_all(&own, vl[..]);
         for id in vr.locals.iter() {
             let id = *id;
             if id >= 0 && id < b.local_var.len && b.local_var[id] >= 0 {
                 let ll = st.get(b.local_var[id]);
-                own = s_union(own[..], ll[..]);
+                s_add_all(&own, ll[..]);
             }
         }
         let self_flow = s_subset(nl[..], own[..]);
@@ -2497,7 +2497,7 @@ impl Loans {
             var near: [dyn]i64 = [];
             for l in own.iter() {
                 let a = self.ancestors_of(*l);
-                near = s_union(near[..], a[..]);
+                s_add_all(&near, a[..]);
             }
             for l in nl.iter() {
                 let l = *l;
@@ -3026,7 +3026,7 @@ impl Loans {
                     for x in 0..leaves.len {
                         if leaves[x].j == j {
                             let r = self.rec(st, v, leaves[x].path[..]);
-                            set = s_union(set[..], r[..]);
+                            s_add_all(&set, r[..]);
                         }
                     }
                     var mine: [dyn]i64 = [];
@@ -3035,7 +3035,7 @@ impl Loans {
                             mine.push(*l);
                         }
                     }
-                    seen = s_union(seen[..], mine[..]);
+                    s_add_all(&seen, mine[..]);
                     var one: [dyn]i64 = [];
                     one.push(rl[j]);
                     if self.returned_by(b, mine[..], one[..], span, errs) {
@@ -3264,7 +3264,7 @@ impl Loans {
 
     /// `apart`: a call's view arguments, apart when one may write.
     fn apart(var self, b: *Bd, st: *const LState, args: VL, span: Span, errs: *[dyn]Found) {
-        let xs = b.list(args);
+        let xs = b.lv(args);
         let n = xs.len / 2;
         for i in 0..n {
             let vi = xs[2 * i];
@@ -3418,7 +3418,7 @@ impl Loans {
                         s_remove(&hs, dst);
                     }
                     Ev.Copy(dst, srcs) => {
-                        let xs = b.list(srcs);
+                        let xs = b.lv(srcs);
                         var any = false;
                         for x in xs.iter() {
                             if s_has(hs[..], *x) {
@@ -3722,7 +3722,7 @@ impl Loans {
             var new_vid = vid_at(k, i);
             match ev {
                 Ev.Copy(_, srcs) => {
-                    let xs = b.list(srcs);
+                    let xs = b.lv(srcs);
                     if xs.len == 1 {
                         let x = st.vid(xs[0]);
                         if x != NO_VAL {
@@ -3807,17 +3807,17 @@ impl Loans {
                     }
                 }
                 if reserved {
-                    st.reserved = s_union(st.reserved[..], new[..]);
+                    s_add_all(&st.reserved, new[..]);
                 }
                 st.set(dst, new);
             }
             Ev.Copy(dst, srcs) => {
                 var new: [dyn]i64 = [];
-                let xs = b.list(srcs);
+                let xs = b.lv(srcs);
                 for s in xs.iter() {
                     let j = st.at(*s);
                     if j >= 0 {
-                        new = s_union(new[..], st.vars[j].ls[..]);
+                        s_add_all(&new, st.vars[j].ls[..]);
                     }
                 }
                 st.set(dst, new);
@@ -4655,7 +4655,7 @@ fn th_vars(b: *const Bd, ev: Ev, reads: *[dyn]i64, all: *[dyn]i64) {
             sets.push(dst);
         }
         Ev.Copy(dst, srcs) => {
-            let xs = b.list(srcs);
+            let xs = b.lv(srcs);
             for x in xs.iter() {
                 reads.push(*x);
             }
@@ -4696,30 +4696,30 @@ fn th_vars(b: *const Bd, ev: Ev, reads: *[dyn]i64, all: *[dyn]i64) {
             }
         }
         Ev.Args(args, _) => {
-            let xs = b.list(args);
+            let xs = b.lv(args);
             let n = xs.len / 2;
             for j in 0..n {
                 reads.push(xs[2 * j]);
             }
         }
         Ev.Captures(l, _) => {
-            let ids = b.list(l);
+            let ids = b.lv(l);
             for c in ids.iter() {
                 reads.push(b.caps[*c].v);
             }
         }
         Ev.Elems(l, _) => {
-            let ids = b.list(l);
+            let ids = b.lv(l);
             for e in ids.iter() {
                 reads.push(b.elems[*e].v);
             }
         }
         Ev.Made(dst, srcs, fl) => {
-            let xs = b.list(srcs);
+            let xs = b.lv(srcs);
             for x in xs.iter() {
                 reads.push(*x);
             }
-            let ids = b.list(fl);
+            let ids = b.lv(fl);
             for m in ids.iter() {
                 if b.mfields[*m].v >= 0 {
                     reads.push(b.mfields[*m].v);
@@ -4743,17 +4743,17 @@ fn th_vars(b: *const Bd, ev: Ev, reads: *[dyn]i64, all: *[dyn]i64) {
             reads.push(y);
         }
         Ev.Merge(lent) => {
-            let xs = b.list(lent);
+            let xs = b.lv(lent);
             for x in xs.iter() {
                 reads.push(*x);
             }
         }
         Ev.Flow(k) => {
-            let a = b.list(b.flows[k].lent);
+            let a = b.lv(b.flows[k].lent);
             for x in a.iter() {
                 reads.push(*x);
             }
-            let c = b.list(b.flows[k].from);
+            let c = b.lv(b.flows[k].from);
             for x in c.iter() {
                 reads.push(*x);
             }
@@ -4846,7 +4846,7 @@ fn th_dead(b: *const Bd) -> [dyn][dyn][dyn]i64 {
         while bk >= 0 {
             var live: [dyn]i64 = [];
             for s in b.blocks[bk].succ.iter() {
-                live = s_union(live[..], live_in[*s][..]);
+                s_add_all(&live, live_in[*s][..]);
             }
             var k = b.blocks[bk].evs.len - 1;
             while k >= 0 {
@@ -4864,7 +4864,7 @@ fn th_dead(b: *const Bd) -> [dyn][dyn][dyn]i64 {
     for bk in 0..n {
         var live: [dyn]i64 = [];
         for s in b.blocks[bk].succ.iter() {
-            live = s_union(live[..], live_in[*s][..]);
+            s_add_all(&live, live_in[*s][..]);
         }
         let ne = b.blocks[bk].evs.len;
         var dead: [dyn][dyn]i64 = [];
@@ -4947,7 +4947,7 @@ fn ev_key(bk: i64, i: i64) -> i64 {
 fn seed_add(keys: *[dyn][dyn]i64, vals: *[dyn][dyn]i64, p: []const i64, ls: []const i64) {
     let k = seed_find(keys, p);
     if k >= 0 {
-        vals[k] = s_union(vals[k][..], ls);
+        s_add_all(&vals[k], ls);
     } else {
         keys.push(to_dyn(p));
         vals.push(to_dyn(ls));
@@ -4967,7 +4967,7 @@ fn seed_find(keys: *const [dyn][dyn]i64, p: []const i64) -> i64 {
 /// A list of lists in the graph's pool (`vll`).
 fn lists(b: *const Bd, l: VL) -> [dyn][dyn]i64 {
     var out: [dyn][dyn]i64 = [];
-    let ids = b.list(l);
+    let ids = b.lv(l);
     for id in ids.iter() {
         out.push(b.list(b.vls[*id]));
     }
@@ -5393,7 +5393,7 @@ impl Loans {
             Ev.ElemAssign(x) => x,
             _ => return out,
         };
-        let at = b.list(b.eas[ea].at);
+        let at = b.lv(b.eas[ea].at);
         let others = lists(b, b.eas[ea].others);
         let leaves = lists(b, b.eas[ea].leaves);
         let a = self.hd(t, at[..]);
@@ -5518,7 +5518,7 @@ impl Loans {
         let dead = self.th_dead[bk][i].clone();
         match ev {
             Ev.Copy(dst, srcs) => {
-                let xs = b.list(srcs);
+                let xs = b.lv(srcs);
                 if xs.len == 1 {
                     let s = xs[0];
                     if s == dst {
@@ -5619,7 +5619,7 @@ impl Loans {
                 }
                 // (Its Copy set `dst` as a copy of `src`: it is the part.)
                 self.kill_var(st, dst);
-                let path = b.list(pathl);
+                let path = b.lv(pathl);
                 var none: [dyn]i64 = [];
                 var imgs: [dyn]IM = [];
                 let hs = self.holders_in(st, src);
@@ -5686,7 +5686,7 @@ impl Loans {
         self.kill_var(st, d);
         var none: [dyn]i64 = [];
         let dh = self.hd(d, none[..]);
-        let ids = b.list(fl);
+        let ids = b.lv(fl);
         var paths: [dyn][dyn]i64 = [];
         var vs: [dyn]i64 = [];
         var ros: [dyn]bool = [];
@@ -6018,7 +6018,7 @@ impl Loans {
         var rs: [dyn]Option<Span> = [];
         match ev {
             Ev.Copy(dst, srcs) => {
-                let xs = b.list(srcs);
+                let xs = b.lv(srcs);
                 if xs.len != 1 {
                     for s in xs.iter() {
                         if *s != dst {
@@ -6029,7 +6029,7 @@ impl Loans {
                 }
             }
             Ev.Made(dst, srcs, _) => {
-                let xs = b.list(srcs);
+                let xs = b.lv(srcs);
                 for s in xs.iter() {
                     if *s != dst {
                         rv.push(*s);
@@ -6112,7 +6112,7 @@ impl Loans {
                 rs.push(Some(span));
             }
             Ev.Args(args, span) => {
-                let xs = b.list(args);
+                let xs = b.lv(args);
                 let n = xs.len / 2;
                 for j in 0..n {
                     rv.push(xs[2 * j]);
@@ -6120,14 +6120,14 @@ impl Loans {
                 }
             }
             Ev.Captures(l, span) => {
-                let ids = b.list(l);
+                let ids = b.lv(l);
                 for c in ids.iter() {
                     rv.push(b.caps[*c].v);
                     rs.push(Some(span));
                 }
             }
             Ev.Elems(l, _) => {
-                let ids = b.list(l);
+                let ids = b.lv(l);
                 for e in ids.iter() {
                     rv.push(b.elems[*e].v);
                     rs.push(Some(b.elems[*e].span));
@@ -6577,14 +6577,14 @@ impl Loans {
     /// parameter points to, and the function flows; an unknown root
     /// refuses a non-empty `F`. (F2 step 3's check is debug-only in klc.)
     fn flow(var self, b: *Bd, st: *LState, x: i64, chk: bool) -> Option<Found> {
-        let lent = b.list(b.flows[x].lent);
-        let from = b.list(b.flows[x].from);
+        let lent = b.lv(b.flows[x].lent);
+        let from = b.lv(b.flows[x].from);
         let span = b.flows[x].span;
         let store = b.flows[x].store;
         var f_loans: [dyn]i64 = [];
         for v in from.iter() {
             let ls = st.get(*v);
-            f_loans = s_union(f_loans[..], ls[..]);
+            s_add_all(&f_loans, ls[..]);
         }
         // Λw
         var todo: [dyn]i64 = [];
