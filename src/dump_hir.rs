@@ -74,7 +74,7 @@ use crate::{check, driver, modules, names};
 
 pub mod sh5;
 
-const USAGE: &str = "usage: klc dump-hir [--sigs | --raw --at B|C|D] [--digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
+const USAGE: &str = "usage: klc dump-hir [--sigs | --raw --at B|C|D] [--digest-builtin] [--layouts] [--fixes] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
@@ -107,6 +107,8 @@ thread_local! {
     static INPUTS: RefCell<std::collections::BTreeMap<usize, Vec<String>>> = const { RefCell::new(std::collections::BTreeMap::new()) };
     /// The raw dump's hook was reached.
     static RAW_DONE: Cell<bool> = const { Cell::new(false) };
+    /// `--fixes` (self-hosting SH6a0): the `fixes` section at the end.
+    static FIXES: Cell<bool> = const { Cell::new(false) };
     /// `static_edges`: (from, to, growing, undecided) of each static edge,
     /// in order (`undecided` since SH2d3's built review, MINOR 3).
     static EDGES: RefCell<Vec<(usize, usize, bool, bool)>> = const { RefCell::new(Vec::new()) };
@@ -1851,6 +1853,9 @@ fn raw_main(path: String, text: String, at: char, target: Target, mmio: Mmio, te
     let _ = writeln!(out, "phases B {} C {} D {}", show(AT_B.with(Cell::get)), show(AT_C.with(Cell::get)), show(AT_D.with(Cell::get)));
     let errors = f.diags.list.iter().filter(|d| !d.warning).count();
     let _ = writeln!(out, "diagnostics {} errors {errors}", f.diags.list.len());
+    if FIXES.with(|x| x.replace(false)) {
+        crate::dump::fixes(&mut out, &f.diags);
+    }
     print!("{out}");
     ON.with(|x| x.set(false));
     RAW.with(|r| r.set(None));
@@ -1888,6 +1893,8 @@ pub fn main(args: &[String]) -> ExitCode {
             },
             "--digest-builtin" => digest = true,
             "--layouts" => LAYOUTS.with(|x| x.set(true)),
+            // (Hidden, self-hosting SH6a0: each diagnostic's fixes.)
+            "--fixes" => FIXES.with(|x| x.set(true)),
             "--lib" => c_library = true,
             "--test" => test = true,
             "--target" => match it.next().and_then(|t| Target::from_name(t)) {
@@ -1969,6 +1976,9 @@ pub fn main(args: &[String]) -> ExitCode {
     out.push_str("sites\n");
     for (i, d) in diags.list.iter().enumerate() {
         let _ = writeln!(out, "site {i} {}:{}", d.site.file(), d.site.line());
+    }
+    if FIXES.with(|x| x.replace(false)) {
+        crate::dump::fixes(&mut out, &diags);
     }
     print!("{out}");
     ON.with(|x| x.set(false));

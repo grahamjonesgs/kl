@@ -23,6 +23,15 @@
 //! where klc made each one (`Diag::site`), for klk's harness, which compares
 //! the output without it.
 //!
+//! Self-hosting SH6a0 (hidden, as the rest):
+//! - `klc dump-ast --roles FILE`: each token (`{:?}`) with the role the
+//!   parser gave it (`parser::Role`, what `klc fmt` spaces by), then the
+//!   diagnostics;
+//! - `--fixes` (here, in `klc dump-hir` and `klc dump-ide`) adds a `fixes`
+//!   section at the end: each fix of each diagnostic (`Diag::fixes`, which
+//!   the language server's quick fixes are), with its edits and where klc
+//!   made it (`Fix::site`).
+//!
 //! The diagnostics are printed twice: as the list holds them (in the order
 //! they were pushed, with every span, `fixes` left out), then as klc renders
 //! them. Exit status 0 when the dump is printed (errors or not), 1 when the
@@ -36,7 +45,7 @@ use crate::ast;
 use crate::diag::{Diags, Source};
 use crate::{driver, lexer, modules, parser};
 
-const USAGE: &str = "usage: klc dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--sites] FILE";
+const USAGE: &str = "usage: klc dump-ast [--tokens | --roles | --modules [--digest-builtin] | --merged [--digest-builtin]] [--sites] [--fixes] FILE";
 
 /// FNV-1a, 64 bits.
 fn fnv(bytes: &[u8]) -> u64 {
@@ -49,7 +58,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 /// A message on one line: `\` and line ends escaped.
-fn escaped(s: &str) -> String {
+pub fn escaped(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r")
 }
 
@@ -160,6 +169,21 @@ pub fn diagnostics_sites(out: &mut String, diags: &Diags, src: &Source, sites: b
     }
 }
 
+/// `--fixes` (SH6a0): each fix of each diagnostic, in the list's order,
+/// with its site and edits (spans in the position space of all files).
+pub fn fixes(out: &mut String, diags: &Diags) {
+    out.push_str("fixes\n");
+    for (i, d) in diags.list.iter().enumerate() {
+        for (j, f) in d.fixes.iter().enumerate() {
+            let crate::diag::Fix { title, edits, site } = f;
+            let _ = writeln!(out, "fix {i} {j} {}:{} {}", site.file(), site.line(), escaped(title));
+            for (sp, t) in edits {
+                let _ = writeln!(out, "  edit {} {} {}", sp.lo, sp.hi, escaped(t));
+            }
+        }
+    }
+}
+
 /// The diagnostics: the list as pushed, then rendered.
 pub fn diagnostics(out: &mut String, diags: &Diags, src: &Source) {
     out.push_str("diagnostics\n");
@@ -189,10 +213,14 @@ pub fn main(args: &[String]) -> ExitCode {
     let mut digest = false;
     let mut merged = false;
     let mut sites = false;
+    let mut roles = false;
+    let mut with_fixes = false;
     let mut file = None;
     for a in args {
         match a.as_str() {
             "--tokens" => tokens = true,
+            "--roles" => roles = true,
+            "--fixes" => with_fixes = true,
             "--modules" => mods = true,
             "--digest-builtin" => digest = true,
             "--merged" => merged = true,
@@ -208,7 +236,7 @@ pub fn main(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if (tokens as u8 + mods as u8 + merged as u8) > 1 || (digest && !mods && !merged) {
+    if (tokens as u8 + roles as u8 + mods as u8 + merged as u8) > 1 || (digest && !mods && !merged) {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
@@ -228,6 +256,15 @@ pub fn main(args: &[String]) -> ExitCode {
         let toks = lexer::lex(&src.files[0].text, 0, &mut diags);
         for t in &toks {
             let _ = writeln!(out, "tok {t:?}");
+        }
+    } else if roles {
+        let toks = lexer::lex(&src.files[0].text, 0, &mut diags);
+        let (_, roles) = parser::parse_with_roles(toks.clone(), &mut diags);
+        for (t, r) in toks.iter().zip(&roles) {
+            let _ = writeln!(out, "tok {t:?} {r:?}");
+        }
+        if roles.len() != toks.len() {
+            let _ = writeln!(out, "roles {} tokens {}", roles.len(), toks.len());
         }
     } else if merged {
         let files = modules::Files { library: &driver::library, read: &driver::read_file, context: &[] };
@@ -258,6 +295,9 @@ pub fn main(args: &[String]) -> ExitCode {
         let _ = writeln!(out, "regions {:?}", l.regions);
     }
     diagnostics_sites(&mut out, &diags, &src, sites);
+    if with_fixes {
+        fixes(&mut out, &diags);
+    }
     print!("{out}");
     ExitCode::SUCCESS
 }

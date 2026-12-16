@@ -142,6 +142,10 @@ pub struct Diag {
 pub struct Fix {
     pub title: String,
     pub edits: Vec<(Span, String)>,
+    /// Where klc made it (`#[track_caller]` on `fix` and `did_you_mean`,
+    /// self-hosting SH6a0): `--fixes`' and `klc dump-ide`'s site. Never
+    /// shown to users.
+    pub site: &'static std::panic::Location<'static>,
 }
 
 impl Diag {
@@ -167,13 +171,15 @@ impl Diag {
     }
 
     /// A quick fix for the language server (not rendered).
+    #[track_caller]
     pub fn fix(mut self, title: impl Into<String>, edits: Vec<(Span, String)>) -> Diag {
-        self.fixes.push(Fix { title: title.into(), edits });
+        self.fixes.push(Fix { title: title.into(), edits, site: std::panic::Location::caller() });
         self
     }
 
     /// `= help: did you mean `x`?` and its fix, when one of `candidates`
     /// is close to `name` (written at `at`).
+    #[track_caller]
     pub fn did_you_mean<'a>(self, name: &str, at: Span, candidates: impl IntoIterator<Item = &'a str>) -> Diag {
         match suggest(name, candidates) {
             Some(s) => self.help(format!("did you mean `{s}`?")).fix(format!("change `{name}` to `{s}`"), vec![(at, s)]),
