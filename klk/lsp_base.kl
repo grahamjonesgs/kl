@@ -1,0 +1,632 @@
+//! The language server's base (klc's src/lsp.rs, ported in SH6f1): an analysis of a document and
+//! what every method needs of it. UTF-16 positions (`Lines`), URIs and paths, the copies of klc's
+//! libraries an editor is shown, and the diagnostics a document's analysis gives (`diagnostics`).
+//!
+//! The method families (lsp_hover.kl, lsp_nav.kl, ...) `use` this module and lsp_server.kl; the
+//! server (lsp.kl) uses them all.
+use os;
+use c;
+use collections;
+use process;
+use child;
+use fs;
+use diag;
+use diag.{Diag, Source, Span};
+use lexer;
+use parser;
+use symtab.{Syms};
+use ast;
+use modules;
+use ide;
+use pipeline;
+use dump;
+use paths;
+use json;
+use json.{Json, Obj};
+
+extern fn mkdir(path: *const u8, mode: u32) -> i32;
+extern fn getpid() -> i32;
+extern fn unlink(path: *const u8) -> i32;
+
+// ---- UTF-16 positions --------------------------------------------------------------------
+
+/// Line starts of a text, for UTF-16 positions.
+pub struct Lines {
+    starts: [dyn]i64,
+}
+
+impl Lines {
+    pub fn new(text: str) -> Lines {
+        var starts: [dyn]i64 = [];
+        starts.push(0);
+        for i in 0..text.len {
+            if text[i] == '\n' {
+                starts.push(i + 1);
+            }
+        }
+        Lines { starts: starts }
+    }
+
+    /// Byte offset to (line, UTF-16 column), both 0-based.
+    pub fn pos(self, text: str, off: i64) -> (i64, i64) {
+        var o = if off > text.len { text.len } else { off };
+        if o < 0 {
+            o = 0;
+        }
+        while o < text.len && diag.is_continuation(text[o]) {
+            o -= 1;
+        }
+        // The last line starting at or before o.
+        var lo = 0;
+        var hi = self.starts.len - 1;
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            if self.starts[mid] <= o {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        (lo, utf16_len(text[self.starts[lo]..o]))
+    }
+
+    /// (line, UTF-16 column) to a byte offset, clamped to the line.
+    pub fn offset(self, text: str, line: i64, col: i64) -> i64 {
+        if line < 0 || line >= self.starts.len {
+            return text.len;
+        }
+        let start = self.starts[line];
+        let end = if line + 1 < self.starts.len { self.starts[line + 1] - 1 } else { text.len };
+        var units = 0;
+        var i = start;
+        while i < end {
+            if units >= col {
+                return i;
+            }
+            let n = char_len(text[i]);
+            units += if n == 4 { 2 } else { 1 };
+            i += n;
+        }
+        end
+    }
+}
+
+/// The bytes of the UTF-8 character starting with byte `b`.
+pub fn char_len(b: u8) -> i64 {
+    if b < 0x80 {
+        1
+    } else if b >= 0xF0 {
+        4
+    } else if b >= 0xE0 {
+        3
+    } else if b >= 0xC0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// UTF-16 code units of a UTF-8 text.
+pub fn utf16_len(s: str) -> i64 {
+    var n = 0;
+    for b in s {
+        if !diag.is_continuation(b) {
+            n += if b >= 0xF0 { 2 } else { 1 };
+        }
+    }
+    n
+}
+
+// ---- URIs, paths and klc's libraries -------------------------------------------------------
+
+fn hex_digit(b: u8) -> i64 {
+    if b >= '0' && b <= '9' {
+        (b - '0') as i64
+    } else if b >= 'a' && b <= 'f' {
+        (b - 'a') as i64 + 10
+    } else if b >= 'A' && b <= 'F' {
+        (b - 'A') as i64 + 10
+    } else {
+        -1
+    }
+}
+
+/// A `file://` URI's path, `%XX` decoded (Rust's `u8::from_str_radix` of the two bytes: `%+F`
+/// is 15 too), the bytes shown as Rust's `from_utf8_lossy` shows them; any other URI as it is.
+pub fn uri_to_path(uri: str) -> String {
+    if uri.len < 7 || uri[..7] != "file://" {
+        return format(uri);
+    }
+    let b = uri[7..];
+    var out: String = [];
+    var i = 0;
+    while i < b.len {
+        if b[i] == '%' && i + 2 < b.len {
+            let x = b[i + 1];
+            let y = b[i + 2];
+            var v = -1;
+            if x == '+' {
+                v = hex_digit(y);
+            } else if hex_digit(x) >= 0 && hex_digit(y) >= 0 {
+                v = hex_digit(x) * 16 + hex_digit(y);
+            }
+            if v >= 0 {
+                diag.push_byte(&out, v as u8);
+                i += 3;
+                continue;
+            }
+        }
+        diag.push_byte(&out, b[i]);
+        i += 1;
+    }
+    let (shown, _) = dump.lossy(out[..]);
+    shown
+}
+
+let HEX_UP: str = "0123456789ABCDEF";
+
+/// A path's `file://` URI: letters, digits and `/-_.~` as they are, every other byte `%XX`.
+pub fn path_to_uri(path: str) -> String {
+    var out = format("file://");
+    for b in path {
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~' {
+            diag.push_byte(&out, b);
+        } else {
+            diag.push_byte(&out, '%');
+            diag.push_byte(&out, HEX_UP[(b >> 4) as i64]);
+            diag.push_byte(&out, HEX_UP[(b & 15) as i64]);
+        }
+    }
+    out
+}
+
+/// Where a library's text is copied, so an editor can show it: a directory per content
+/// (`library_copy`). `XDG_CACHE_HOME`, else `$HOME/.cache`, else the temporary directory.
+pub fn library_dir() -> String {
+    let base = match os.getenv("XDG_CACHE_HOME") {
+        Some(x) => format(x),
+        None => match os.getenv("HOME") {
+            Some(h) => paths.join(h, ".cache"),
+            None => match os.getenv("TMPDIR") {
+                Some(t) => format(t),
+                None => format("/tmp"),
+            },
+        },
+    };
+    paths.join(paths.join(base[..], "klc")[..], "lib")
+}
+
+/// Does path `p` start with the directory `dir` (Rust's `Path::starts_with`: whole components)?
+pub fn path_starts_with(p: str, dir: str) -> bool {
+    let a = components(p);
+    let d = components(dir);
+    if d.len > a.len {
+        return false;
+    }
+    for i in 0..d.len {
+        if a[i] != d[i] {
+            return false;
+        }
+    }
+    true
+}
+
+/// A path's components, as Rust's `Path::components` gives them: a leading `/` is one, `.`
+/// inside the path and empty ones are dropped (a leading `.` is kept).
+fn components(p: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var i = 0;
+    if p.len > 0 && p[0] == '/' {
+        out.push(format("/"));
+        i = 1;
+    }
+    var first = true;
+    while i <= p.len {
+        var j = i;
+        while j < p.len && p[j] != '/' {
+            j += 1;
+        }
+        let part = p[i..j];
+        if part.len > 0 && (part != "." || (first && out.len == 0)) {
+            out.push(format(part));
+        }
+        first = false;
+        i = j + 1;
+    }
+    out
+}
+
+/// `mkdir -p`, as Rust's `create_dir_all` (errors dropped: the write after it says).
+fn create_dir_all(dir: str) {
+    if dir.len == 0 || process.is_dir(dir) {
+        return;
+    }
+    var j = dir.len;
+    while j > 0 && dir[j - 1] == '/' {
+        j -= 1;
+    }
+    while j > 0 && dir[j - 1] != '/' {
+        j -= 1;
+    }
+    if j > 1 {
+        create_dir_all(dir[..j - 1]);
+    }
+    let cs = c.string(dir);
+    let _ = unsafe { mkdir(c.ptr(cs), 0o777) };
+    free(cs);
+}
+
+/// The copy of klc's library `name` with text `text`, written if it isn't there: in a directory
+/// named after an FNV-1a hash of the text, written whole (a temporary file renamed).
+pub fn library_copy(name: str, text: str) -> String {
+    var hex: String = [];
+    dump.hex16(&hex, dump.fnv(text));
+    let dir = paths.join(library_dir()[..], hex[..]);
+    let path = paths.join(dir[..], name);
+    let same = match os.read_file(path[..]) {
+        Ok(t) => paths.valid_up_to(t[..]) == t.len && t[..] == text,
+        Err(_) => false,
+    };
+    if !same {
+        create_dir_all(dir[..]);
+        let tmp = paths.join(dir[..], format(".", name, ".", unsafe { getpid() })[..]);
+        if os.write_file(tmp[..], text).is_ok() {
+            if fs.rename(tmp[..], path[..]).is_err() {
+                let ts = c.string(tmp[..]);
+                let _ = unsafe { unlink(c.ptr(ts)) };
+                free(ts);
+            }
+        }
+    }
+    path
+}
+
+/// Paths made canonical (only those that could be), remembered: a document's analysis asks
+/// often.
+var CANON_KEYS: [dyn]String = [];
+var CANON_VALS: [dyn]String = [];
+
+/// `p` made canonical (realpath), remembered.
+pub fn canonical(p: str) -> Option<String> {
+    for i in 0..CANON_KEYS.len {
+        if CANON_KEYS[i][..] == p {
+            return Some(format(CANON_VALS[i][..]));
+        }
+    }
+    match process.canonicalize(p) {
+        Ok(x) => {
+            let k = format(p);
+            let v = x.clone();
+            CANON_KEYS.push(k);
+            CANON_VALS.push(v);
+            Some(x)
+        }
+        Err(_) => None,
+    }
+}
+
+/// Is `a` the file `b`?
+pub fn same_file(a: str, b: str) -> bool {
+    if a == b {
+        return true;
+    }
+    match (canonical(a), canonical(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Does the text declare a `fn main` (not a method), as parsed? (A program, not a module; a
+/// comment or string saying `fn main` doesn't count.)
+pub fn has_main(text: str) -> bool {
+    if !diag.contains(text, "main") {
+        return false;
+    }
+    var d = diag.Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(text, 0, &d, &sy);
+    var tree = ast.Ast.new();
+    let m = parser.parse(toks, &d, &sy, &tree);
+    for it in m.items.iter() {
+        match *it {
+            ast.Item.Fn(f) => {
+                if f.method.is_none() && sy.text(f.name.name) == "main" {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+// ---- the analysis -----------------------------------------------------------------------
+
+/// An open document as an analysis saw it: its URI and path.
+pub struct OpenRef {
+    path: String,
+    uri: String,
+}
+
+/// What one analysis of a document's text found (klc's lsp.rs `Analysis`). The method families
+/// of SH6f2/f3 add what they need (the recorded index, the tree) here and in `analyze`.
+pub struct Analysis {
+    /// The document's URI, as the client gave it.
+    uri: String,
+    /// The open documents when it was made.
+    open: [dyn]OpenRef,
+    /// The open program this document is a module of, when it was checked with that program's
+    /// modules: that program's analysis gives this document's diagnostics.
+    program: Option<String>,
+    src: Source,
+    lines: Lines,
+    /// The modules (the document is module 0); empty after a failed analysis.
+    mods: [dyn]modules.ModInfo,
+    diags: [dyn]Diag,
+    /// The document's outline (`textDocument/documentSymbol`), made from the merged module while
+    /// the analysis had it (lsp_symbols.kl).
+    symbols: Json,
+    /// klc's failed analysis ("klc's checker failed"): the supervisor's poisoned documents keep
+    /// it across a worker's restart (super.kl).
+    failed: bool,
+    /// What the analysis recorded (ide.kl, klc's `ide::take`; empty after a failed analysis):
+    /// SH6f2's methods read it.
+    index: ide.Index,
+}
+
+/// The outline the front end's hook made (lsp_symbols.kl), for the analysis being made.
+pub var SYMBOLS: Option<Json> = None;
+
+impl Analysis {
+    pub fn text(self) -> str {
+        self.src.files[0].text[..]
+    }
+
+    /// Is position `pos` in the document (not a library)?
+    pub fn in_main(self, pos: u32) -> bool {
+        (pos as i64) <= self.src.files[0].text.len
+    }
+}
+
+/// The open documents' texts (the server's), for the analysis' module reader.
+var OPEN_PATHS: [dyn]String = [];
+var OPEN_TEXTS: [dyn]String = [];
+
+/// modules.kl's `READ_HOOK` while an analysis runs: the open document that is file `p`.
+fn read_open(p: str) -> Option<String> {
+    for i in 0..OPEN_PATHS.len {
+        let q = format(OPEN_PATHS[i][..]);
+        if same_file(q[..], p) {
+            return Some(format(OPEN_TEXTS[i][..]));
+        }
+    }
+    None
+}
+
+/// The message of an analysis klc's checker failed on (klc catches the panic).
+pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
+
+/// Analyse a document's text (klc's `analyze`): `open`'s texts are the open documents'
+/// (paths, texts), read for the modules. `context`, the other modules of the open program this
+/// document is a module of, loaded for their devices (klc's `Files.context`). `failed`: the analysis
+/// klc gives when its checker panicked (the supervisor's poisoned analysis).
+pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_texts: [dyn]String, context: []const String, program: Option<String>, failed: bool) -> Analysis {
+    let path = uri_to_path(uri);
+    let lines = Lines.new(text[..]);
+    if failed {
+        var src = Source.new();
+        src.add(path, text);
+        var ds: [dyn]Diag = [];
+        ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
+        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false) };
+    }
+    var ps: [dyn]String = [];
+    for o in open.iter() {
+        ps.push(o.path.clone());
+    }
+    OPEN_PATHS = ps;
+    OPEN_TEXTS = open_texts;
+    modules.READ_HOOK = Some(read_open);
+    var ctx: [dyn]String = [];
+    for x in context.iter() {
+        ctx.push(x.clone());
+    }
+    var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
+    modules.READ_HOOK = None;
+    OPEN_PATHS = [];
+    OPEN_TEXTS = [];
+    let symbols = match take(&SYMBOLS) {
+        Some(j) => j,
+        None => json.empty_arr(),
+    };
+    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index) }
+}
+
+/// The module whose text holds position `pos` (klc's `Modules::at`).
+pub fn mod_at(mods: []const modules.ModInfo, pos: i64) -> i64 {
+    var i = mods.len - 1;
+    while i >= 0 {
+        if mods[i].base <= pos {
+            return i;
+        }
+        i -= 1;
+    }
+    0
+}
+
+// ---- positions and places as LSP says them ---------------------------------------------------
+
+pub fn position(l: i64, ch: i64) -> Json {
+    Obj.new().put("line", json.n(l)).put("character", json.n(ch)).done()
+}
+
+/// A span's Range, in the document or in the file holding it.
+pub fn range(a: *const Analysis, sp: Span) -> Json {
+    if a.in_main(sp.lo) {
+        let t = a.text();
+        let hi = if sp.hi > sp.lo { sp.hi } else { sp.lo };
+        let (l0, c0) = a.lines.pos(t, sp.lo as i64);
+        let (l1, c1) = a.lines.pos(t, hi as i64);
+        return Obj.new().put("start", position(l0, c0)).put("end", position(l1, c1)).done();
+    }
+    let k = a.src.file_at(sp.lo);
+    let f = &a.src.files[k];
+    let lines = Lines.new(f.text[..]);
+    var lo = sp.lo as i64 - f.base;
+    if lo < 0 {
+        lo = 0;
+    }
+    let hv = if sp.hi > sp.lo { sp.hi } else { sp.lo };
+    var hi = hv as i64 - f.base;
+    if hi < 0 {
+        hi = 0;
+    }
+    let (l0, c0) = lines.pos(f.text[..], lo);
+    let (l1, c1) = lines.pos(f.text[..], hi);
+    Obj.new().put("start", position(l0, c0)).put("end", position(l1, c1)).done()
+}
+
+/// The last component of a path (Rust's `rsplit('/').next()`).
+pub fn last_part(p: str) -> str {
+    var i = p.len;
+    while i > 0 && p[i - 1] != '/' {
+        i -= 1;
+    }
+    p[i..]
+}
+
+/// The URI of the file holding position `pos`: the document, a module's file (its open
+/// document's URI if it is open), or a built-in library's copy on disk.
+pub fn file_uri(a: *const Analysis, pos: u32) -> String {
+    if a.in_main(pos) {
+        return a.uri.clone();
+    }
+    let m = mod_at(a.mods[..], pos as i64);
+    if m < a.mods.len {
+        if let Some(disk) = a.mods[m].disk.clone() {
+            for d in a.open.iter() {
+                if same_file(d.path[..], disk[..]) {
+                    return d.uri.clone();
+                }
+            }
+            let abs = match canonical(disk[..]) {
+                Some(x) => x,
+                None => disk,
+            };
+            let (shown, _) = dump.lossy(abs[..]);
+            return path_to_uri(shown[..]);
+        }
+    }
+    let k = a.src.file_at(pos);
+    let f = &a.src.files[k];
+    let name = format(last_part(f.path[..]));
+    let copy = library_copy(name[..], f.text[..]);
+    let (shown, _) = dump.lossy(copy[..]);
+    path_to_uri(shown[..])
+}
+
+/// A Location of a span: the document, a module's file, or a built-in library's copy on disk.
+pub fn location(a: *const Analysis, sp: Span) -> Json {
+    Obj.new().put("uri", Json.Str(file_uri(a, sp.lo))).put("range", range(a, sp)).done()
+}
+
+// ---- diagnostics -------------------------------------------------------------------------
+
+/// One diagnostic as published: the URI of the document it is shown on, a key of where (two
+/// problems at one place, of one severity and message, are one), and the Diagnostic.
+pub struct Shown {
+    on: String,
+    key: String,
+    d: Json,
+}
+
+/// The analysis' diagnostics in order of where they start (klc's stable sort).
+pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
+    var order: [dyn]i64 = [];
+    for i in 0..a.diags.len {
+        order.push(i);
+    }
+    // (Stable: by the start, then the list's order.)
+    order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
+    var out: [dyn]Shown = [];
+    for i in order.iter() {
+        out.push(diagnostic(a, &a.diags[*i]));
+    }
+    out
+}
+
+/// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
+/// goes into the message as `= note: ...`; a problem of a module that isn't open is shown at the
+/// `use` that brings it in.
+fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
+    var msg = d.msg.clone();
+    var related: [dyn]Json = [];
+    for nt in d.notes.iter() {
+        match nt.span {
+            Some(sp) => related.push(Obj.new().put("location", location(a, sp)).put("message", Json.Str(nt.msg.clone())).done()),
+            None => append(&msg, "\n= note: ", nt.msg),
+        }
+    }
+    for h in d.helps.iter() {
+        append(&msg, "\n= help: ", h);
+    }
+    let file = file_uri(a, d.span.lo);
+    var shown_there = a.in_main(d.span.lo);
+    if !shown_there {
+        for o in a.open.iter() {
+            if o.uri == file {
+                shown_there = true;
+            }
+        }
+    }
+    var on: String = [];
+    var span = d.span;
+    if shown_there {
+        on = file;
+    } else {
+        // Each problem of a module that isn't open, at the `use` that brings it in: the message
+        // says where it is.
+        var rel: [dyn]Json = [];
+        rel.push(Obj.new().put("location", location(a, d.span)).put("message", json.s("the problem is here")).done());
+        for r in related.iter() {
+            rel.push(r.clone());
+        }
+        related = rel;
+        let loc = a.src.locate(d.span.lo);
+        let fpath = a.src.files[loc.file].path.clone();
+        msg = format(last_part(fpath[..]), ":", loc.line, ":", loc.col, ": ", msg);
+        let m = mod_at(a.mods[..], d.span.lo as i64);
+        var via = Span.new(0, 0);
+        if m < a.mods.len {
+            if let Some(v) = a.mods[m].via {
+                via = v;
+            }
+        }
+        // An error of a generic module's instance is caused by a call of this document's own:
+        // there (the outermost "is made here" in this document), not at the `use`.
+        var made: Option<Span> = None;
+        var k = d.notes.len - 1;
+        while k >= 0 {
+            if let Some(sp) = d.notes[k].span {
+                if diag.contains(d.notes[k].msg[..], "is made here") && a.in_main(sp.lo) {
+                    made = Some(sp);
+                    break;
+                }
+            }
+            k -= 1;
+        }
+        on = a.uri.clone();
+        span = match made {
+            Some(sp) => sp,
+            None => via,
+        };
+    }
+    let r = range(a, span);
+    let severity = if d.warning { 2 } else { 1 };
+    let key = format(r.text(), " ", severity, " ", msg);
+    var o = Obj.new().put("range", r).put("severity", json.n(severity)).put("source", json.s("klc")).put("message", Json.Str(msg));
+    if related.len > 0 {
+        o.add("relatedInformation", Json.Arr(related));
+    }
+    Shown { on: on, key: key, d: o.done() }
+}

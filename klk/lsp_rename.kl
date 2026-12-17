@@ -1,0 +1,24 @@
+//! The language server's rename (klc's lsp_rename.rs; SH6g ports it). Until then:
+//! prepareRename finds no name (`null`) after analysing the document as klc does, and rename,
+//! which has no neutral answer, is answered -32601 (after the analyses klc's `fresh` makes).
+use json;
+use json.{Json};
+use lsp_server;
+use lsp_server.{Server};
+
+/// `textDocument/prepareRename`: Ok(the answer), Err(a refusal's message, answered -32803), or
+/// None (not ported, answered -32601).
+pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
+    let uri = lsp_server.uri_of(p);
+    let _ = sv.analysed(uri[..]);
+    Some(Ok(Json.Null))
+}
+
+/// `textDocument/rename`.
+pub fn rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
+    let uri = lsp_server.uri_of(p);
+    if sv.find(uri[..]) >= 0 {
+        let _ = sv.program_of(uri[..]);
+    }
+    None
+}

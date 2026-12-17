@@ -1,0 +1,14 @@
+//! The language server's completion (klc's lsp.rs `complete`, `complete_member` and the rest;
+//! SH6f2 ports it). klc always offers something (keywords at least), so there is no neutral
+//! answer: until then the request is answered -32601 (after the document's analysis, as klc
+//! analyses it).
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+
+/// `textDocument/completion` (None: not ported, answered -32601).
+pub fn completion(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (a, uri, off, target);
+    None
+}

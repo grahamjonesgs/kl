@@ -28,6 +28,11 @@
 //!   - `write:METHOD[:N]`: the Nth request of METHOD dies while its answer
 //!     is written: its handler runs (what it analyses is analysed), and
 //!     its answer is replaced by the request death's.
+//!   - `crash:MARK` (SH6f1's review fix-up): every document analysis of a
+//!     text that contains MARK panics, as a checker that really crashes on
+//!     a document does (the document gets "klc's checker failed" each time
+//!     it is analysed); klk's worker dies in each such analysis, while a
+//!     restarted worker restores too, unless the supervisor poisoned it.
 //!   With the log, a klc panic's transcript is what klk's supervisor must
 //!   answer. klk's `KLK_LSP_FAULT` takes the same SPECs (SH6's design
 //!   §3.2): `analysis:N` kills the worker in its Nth document analysis,
@@ -275,6 +280,7 @@ enum Kind {
     Analysis,
     Request,
     Write,
+    Crash,
 }
 
 struct Faults {
@@ -298,6 +304,12 @@ fn faults<R>(f: impl FnOnce(&mut Faults) -> R) -> Option<R> {
                     }
                     "request" => Kind::Request,
                     "write" => Kind::Write,
+                    "crash" => {
+                        if !rest.is_empty() {
+                            specs.push((Kind::Crash, rest.to_string(), 0));
+                        }
+                        continue;
+                    }
                     _ => continue,
                 };
                 // METHOD[:N] (a method with `:` in it: the last `:N`).
@@ -334,6 +346,18 @@ pub fn analysis() {
     }
 }
 
+/// A document analysis of `text` is under way: panic if `crash:` names
+/// a mark in it.
+pub fn crash(text: &str) {
+    if !DOCUMENT.with(|d| d.get()) {
+        return;
+    }
+    let hit = faults(|f| f.specs.iter().any(|(k, m, _)| *k == Kind::Crash && text.contains(m.as_str()))).unwrap_or(false);
+    if hit {
+        panic!("KLC_LSP_FAULT: crash");
+    }
+}
+
 /// A request of `method` starts: does it die now (`request:`)? A
 /// `write:` death is noted, for `written`.
 pub fn request(method: &str) -> bool {
@@ -348,7 +372,7 @@ pub fn request(method: &str) -> bool {
                 1
             }
         };
-        f.specs.iter().find(|(k, m, c)| *k != Kind::Analysis && m == method && *c == n).map(|s| s.0)
+        f.specs.iter().find(|(k, m, c)| matches!(k, Kind::Request | Kind::Write) && m == method && *c == n).map(|s| s.0)
     })
     .flatten();
     WRITING.with(|w| *w.borrow_mut() = (kind == Some(Kind::Write)).then(|| method.to_string()));

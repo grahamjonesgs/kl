@@ -4192,6 +4192,9 @@ verdict is the same, only the text of a note changed.
 
 - **SH6c on the board (2026-12-17):** klk built for klausscpu-linux, running natively on the board: `build --emit-ll` with `--checked` and with `-g` gives byte-identical IR to the PC klk and klc on 6 tests/run programs (for `-g`, after normalising DIFile's `directory:`, the cwd); `klk run` and `run --checked` give identical stdout, stderr and exit (panic 101 included) on all 12 runs, 49–59 s each on the board (build + clang link + run; clang found at /opt/llvm/bin); `klk test --checked tests/klctest/checked.kl` matches klc (the leak failure reported). Report ~/.cache/kl-board6c/report.md.
 
+- **SH6f1 merged (2026-12-17; SELF_HOSTING_PLAN §68).** The language server's foundation in Kl: json.kl, the server loop (framing, batching, document store with UTF-16 edits, diagnostics, formatting, documentSymbol), super.kl (the supervisor: `klc lsp` runs `klc-tools lsp --worker`, relays, keeps a compacted log, restarts a dead worker, serves a crashing document as failed as klc's `catch_unwind` does), analysis on SH6e's recording front end (`ide_begin`/`ide_end`, `Files.context`). lsp 6,772 / lsp-live 678 / fault 520 / batch 297 (judged against `klc lsp --replay`) / stress 3: 0 differ, with unported methods masked (`--mask`). Opus review: 2 majors (several poisoned analyses; recovery paths ungated), fixed with late/two-death/crash fault specs and the batch form. klk's checker gained klc's `item_names` memo (8,000 unknown names: 42 s → 0.3 s).
+- **Fixed-point headroom ~0.9 MB (SH6f1 merge):** peaks 119,724 / 119,924 KiB against 120,832. Raise the ceiling when crossed (board self-compile is a one-off proof).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

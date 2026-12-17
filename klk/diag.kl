@@ -238,6 +238,15 @@ impl Diag {
         }
     }
 
+    /// `did_you_mean` of the candidates `a` then `b` (as one list; SH6f1: the checker's item
+    /// names are cached apart from the locals, as klc's `item_names`).
+    pub fn did_you_mean2(self: Self, name: str, at: Span, a: []const String, b: []const String, site: str) -> Diag {
+        match suggest2(name, a, b) {
+            Some(s) => self.help(format("did you mean `", s, "`?")).fix(format("change `", name, "` to `", s, "`"), edit1(at, s), site),
+            None => self,
+        }
+    }
+
     /// Renders as `file:line:col: error: msg`, the source line and a caret.
     pub fn render(self, src: *const Source, out: *String) {
         let kind = if self.warning { "warning" } else { "error" };
@@ -464,6 +473,12 @@ pub fn replace(s: str, from: str, to: str) -> String {
 /// difference counting as closest and a swap of neighbours first among equals.
 /// (Names are ASCII: klc's lexer's identifiers.)
 pub fn suggest(name: str, candidates: []const String) -> Option<String> {
+    suggest2(name, candidates, candidates[0..0])
+}
+
+/// `suggest` of the candidates `xs` then `ys`, as one list (the checker's locals and its cached
+/// items, SH6f1).
+pub fn suggest2(name: str, xs: []const String, ys: []const String) -> Option<String> {
     if starts_with(name, "kl__") {
         return None;
     }
@@ -480,8 +495,8 @@ pub fn suggest(name: str, candidates: []const String) -> Option<String> {
     var best = -1;
     var best_d = 0;
     var best_swap = false;
-    for k in 0..candidates.len {
-        let c = candidates[k][..];
+    for k in 0..xs.len + ys.len {
+        let c = if k < xs.len { xs[k][..] } else { ys[k - xs.len][..] };
         if c == name || c.len == 0 || starts_with(c, "kl__") {
             continue;
         }
@@ -508,7 +523,7 @@ pub fn suggest(name: str, candidates: []const String) -> Option<String> {
     if best < 0 {
         return None;
     }
-    Some(format(candidates[best]))
+    Some(format(if best < xs.len { xs[best][..] } else { ys[best - xs.len][..] }))
 }
 
 pub fn starts_with(s: str, p: str) -> bool {
