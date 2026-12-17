@@ -1552,6 +1552,11 @@ class Live:
 
     def __init__(self, k, tmp, env):
         os.makedirs(OUT_DIR, exist_ok=True)
+        # (klk finds lib/ and the runtime through KLK_LIB, as main() sets it: here too, for
+        # live_one and live_groups called from outside main(), the SH6g review's NIT 1. klc
+        # ignores it.)
+        env = dict(os.environ if env is None else env)
+        env.setdefault('KLK_LIB', os.path.join(REPO, 'lib'))
         self.err = tempfile.TemporaryFile(dir=OUT_DIR)
         self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, cwd=tmp, env=env,
                                   preexec_fn=limit_out, start_new_session=True)
@@ -1845,6 +1850,15 @@ def form_batch(a):
                 rep.failed(what, 'klk\'s own fault never fired (no report in its stderr)')
             n = n[:2] + (n[2].replace(b'<panic>\n', b''),)
             rep.count('klk-only faults')
+        elif spec and any(KLK_ONLY.match(x) for x in spec.split(',')):
+            # (A klc fault with klk's own, probe_specs' `probe:N,answered:...`: klc ignores the
+            # klk-only part, so klk reports one panic more for each that fires.)
+            k = sum(1 for x in spec.split(',') if KLK_ONLY.match(x))
+            if n[2].count(b'<panic>') != r[2].count(b'<panic>') + k:
+                rep.failed(what, f'klk\'s own faults didn\'t fire as given (panics: klc {r[2].count(b"<panic>")}, klk {n[2].count(b"<panic>")})')
+            r = r[:2] + (r[2].replace(b'<panic>\n', b''),)
+            n = n[:2] + (n[2].replace(b'<panic>\n', b''),)
+            rep.count('mixed faults')
         if r != n:
             rep.differ(what, first_difference(r, n), r, n)
         if b'internal error' in r[1]:
@@ -2100,10 +2114,50 @@ def probe_count(klc, logf, tmp):
     return lo
 
 
-def probe_specs(count, probes):
+def probe_owner(klc, logf, tmp, n):
+    """The request whose handling makes probe `n` in klc's replay of `logf`:
+    (method, its ordinal among that method's requests), as `write:` and
+    `answered:` count them, or None. From klc's own log of the replay with
+    `probe:n` (the `! panic` after the message it was caught in)."""
+    lf = os.path.join(tmp, 'po-' + digest(f'{logf} {n}'.encode()) + '.log')
+    try:
+        run([klc, 'lsp', '--replay', logf], tmp, env=env_of({'KLC_LSP_FAULT': f'probe:{n}', 'KLC_LSP_LOG': lf}, tmp), timeout=600)
+        ev = read_log(open(lf, 'rb').read())
+    except (OSError, ValueError):
+        return None
+    finally:
+        try:
+            os.unlink(lf)
+        except OSError:
+            pass
+    seen, last = {}, None
+    for tag, body in ev:
+        if tag == '>':
+            try:
+                m = json.loads(body)
+            except ValueError:
+                last = None
+                continue
+            if isinstance(m, dict) and m.get('id') is not None and isinstance(m.get('method'), str):
+                seen[m['method']] = seen.get(m['method'], 0) + 1
+                last = (m['method'], seen[m['method']])
+            else:
+                last = None
+        elif tag in ('p', 'd'):
+            last = None
+        elif tag == '! panic':
+            return last
+    return None
+
+
+def probe_specs(count, probes, owner=None):
     """Probe deaths (SH6g): over the session's `probes` probes, two in a
     request's probes in a row (the second after the first is given again
-    failed), and one with an analysis death."""
+    failed), and one with an analysis death. With `owner` (the batch form:
+    n -> probe n's request, `probe_owner`), the SH6g review's MINOR 2: a
+    probe death and then a `write:` or an `answered:` death of the same
+    request (it isn't given again, and the requests after it in its batch
+    get none of its failed probes), and every probe of one request dying."""
     if probes < 1:
         return []
     out = [f'probe:{n}' for n in sorted({1, (probes + 1) // 2, probes})]
@@ -2112,6 +2166,27 @@ def probe_specs(count, probes):
         out += [f'probe:{h},probe:{h + 1}' if h < probes else f'probe:{h - 1},probe:{h}']
     if count >= 2:
         out.append(f'analysis:{count // 2},probe:{probes}')
+    if owner is None:
+        return out
+    first = owner(1)
+    for n in sorted({1, (probes + 1) // 2}):
+        o = first if n == 1 else owner(n)
+        if o is not None:
+            out += [f'probe:{n},write:{o[0]}:{o[1]}', f'probe:{n},answered:{o[0]}:{o[1]}']
+    # (The first probing request's last probe, at most the 16th: its probes are consecutive.)
+    if first is not None and probes >= 2:
+        lo, hi = 1, 2
+        while hi <= min(probes, 16) and owner(hi) == first:
+            lo, hi = hi, hi * 2
+        hi = min(hi, min(probes, 16) + 1)
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if owner(mid) == first:
+                lo = mid
+            else:
+                hi = mid
+        if lo >= 2:
+            out.append(','.join(f'probe:{x}' for x in range(1, lo + 1)))
     return out
 
 
@@ -2222,7 +2297,8 @@ def fault_sessions(a, rep, tmp, gen_files, lockstep):
         # (A fixture's own analysis deaths past the analyses its batches make are left out: the
         # batch form's groups make fewer than the lockstep form's.)
         extra = [x for x in extra if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
-        specs = late_specs(count, req_counts(groups)) + probe_specs(count, probes) + extra + klk_specs(req_counts(groups))
+        owner = None if lockstep else (lambda n: probe_owner(a.klc, lf, tmp, n))
+        specs = late_specs(count, req_counts(groups)) + probe_specs(count, probes, owner) + extra + klk_specs(req_counts(groups))
         return (name, groups, lf, list(dict.fromkeys(specs)))
     return pool(a, out, one)
 
