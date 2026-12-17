@@ -10,14 +10,29 @@ hidden developer check: the directory's texts, and DIR/../runtime/klrt.c, must b
 refuses to run for a `klc` built with another library.
 
   libpin.py          write klk/libtext.kl from lib/ and runtime/klrt.c
-  libpin.py --check  exit 1 if klk/libtext.kl isn't current
+  libpin.py --check  exit 1 if klk/libtext.kl isn't current, or a lib/*.kl isn't embedded
+
+The files are klk/modules.kl's LIBRARY_NAMES (read from it: the SH6h review's m2), the prelude and
+lib/slice.kl (check_lib's list), in that order.
 """
-import os, sys
+import os, re, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# modules.kl's LIBRARY_NAMES, the prelude and lib/slice.kl (check_lib's list).
-NAMES = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash",
-         "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp", "prelude", "slice"]
+
+
+def names():
+    """modules.kl's LIBRARY_NAMES, the prelude and lib/slice.kl (check_lib's list)."""
+    src = open(os.path.join(REPO, "klk", "modules.kl")).read()
+    m = re.search(r'^pub let LIBRARY_NAMES: \[(\d+)\]str = \[([^\]]*)\];$', src, re.M)
+    if not m:
+        sys.exit("libpin.py: no `pub let LIBRARY_NAMES: [N]str = [...];` line in klk/modules.kl")
+    got = re.findall(r'"([a-z0-9_]+)"', m.group(2))
+    if not got or len(got) != int(m.group(1)) or len(got) != len(m.group(2).split(',')):
+        sys.exit("libpin.py: can't read klk/modules.kl's LIBRARY_NAMES")
+    return got + ["prelude", "slice"]
+
+
+NAMES = names()
 
 
 def fnv(b):
@@ -91,6 +106,10 @@ def main():
     p = os.path.join(REPO, "klk", "libtext.kl")
     t = text()
     if "--check" in sys.argv[1:]:
+        extra = sorted(f for f in os.listdir(os.path.join(REPO, "lib")) if f.endswith(".kl") and f[:-3] not in NAMES)
+        if extra:
+            print("lib/ has files klc doesn't embed (add them to klk/modules.kl's LIBRARY_NAMES, or move them): " + ", ".join(extra))
+            sys.exit(1)
         cur = open(p).read() if os.path.exists(p) else ""
         if cur != t:
             print("klk/libtext.kl isn't current: run klk/tools/libpin.py (the library or runtime/klrt.c changed)")
