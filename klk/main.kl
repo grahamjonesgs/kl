@@ -7,6 +7,8 @@
 //! ... --from-dump X` runs a pass on one. The usage (`klk --help`) is
 //! pipeline.kl's `USAGE`.
 use os;
+use child;
+use fs;
 use spill;
 use diag.{Diags, Source};
 use symtab.{Syms};
@@ -172,10 +174,95 @@ export fn klk_thread(size: u64) -> u64 {
     0
 }
 
+/// Is it a command of klc's tools (`klc-tools`, tools.kl; SH6's design section 3.1): `fmt`,
+/// `doc`, `lsp`, `gen-board`, or `test` with `--doc` as an option (before any `--`; the value
+/// after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's option
+/// loop takes it: `klc test t.kl --filter --doc` filters by the text `--doc`)?
+fn is_tool(args: []const str) -> bool {
+    if args.len < 2 {
+        return false;
+    }
+    let c = args[1];
+    if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" {
+        return true;
+    }
+    if c == "test" {
+        var i = 2;
+        while i < args.len {
+            let a = args[i];
+            if a == "--" {
+                return false;
+            }
+            if a == "--doc" {
+                return true;
+            }
+            if a == "--filter" || a == "--timeout" || a == "-o" || a == "--target" || a == "--mmio" || a == "-l" {
+                i += 1;
+            }
+            i += 1;
+        }
+    }
+    false
+}
+
+extern fn getpid() -> i32;
+extern fn signal(sig: i32, handler: u64) -> u64;
+extern fn raise(sig: i32) -> i32;
+
+/// Runs `klc-tools` beside this executable with the same arguments and standard streams, and
+/// exits with its status. A child, not an `exec`: the library has no `exec`, and the language and
+/// library are frozen. So that the two act as klc's one process (SELF_HOSTING_PLAN §66.3,
+/// decision 1): the child dies with klk (`KLC_TOOLS_PARENT`, tools.kl `tie_to_klk`), and a child
+/// killed by a signal kills klk with the same signal (its default action again first), so the
+/// caller sees klc's death, not an exit status.
+fn run_tools(args: []const str) -> ! {
+    let exe = match fs.exe_path() {
+        Ok(p) => p,
+        Err(e) => {
+            os.eprint("klc: can't find its own executable: ", fs.io_text(e), "\n");
+            os.exit(2);
+        }
+    };
+    let tools = paths.join(paths.parent(exe[..]).unwrap_or("."), "klc-tools");
+    var cmd = child.Command.new(tools[..]);
+    for i in 1..args.len {
+        cmd = cmd.arg(args[i]);
+    }
+    let me = unsafe { getpid() };
+    cmd = cmd.env("KLC_TOOLS_PARENT", format(me)[..]);
+    var ch = match cmd.spawn() {
+        Ok(x) => x,
+        Err(e) => {
+            os.eprint("klc: can't run ", tools, ": ", fs.io_text(e), "\n");
+            os.exit(2);
+        }
+    };
+    match ch.wait() {
+        Ok(st) => match st.code() {
+            Some(code) => os.exit(code),
+            None => {
+                let sig = st.signal().unwrap_or(0);
+                if sig > 0 {
+                    let _ = unsafe { signal(sig as i32, 0) };
+                    let _ = unsafe { raise(sig as i32) };
+                }
+                os.exit(128 + sig);
+            }
+        },
+        Err(e) => {
+            os.eprint("klc: can't wait for ", tools, ": ", fs.io_text(e), "\n");
+            os.exit(2);
+        }
+    }
+}
+
 /// `stack0`: the soft stack limit klk started with, given back before clang
 /// and the tests run, if klk raised it (0: it didn't).
 fn klk_main(stack0: u64) {
     let args = os.args();
+    if is_tool(args) {
+        run_tools(args);
+    }
     if args.len >= 2 && args[1] == "build" {
         pipeline.build_cmd(args[..], stack0);
         return;
@@ -215,6 +302,7 @@ fn klk_main(stack0: u64) {
         os.exit(2);
     }
     var tokens = false;
+    var roles = false;
     var mods = false;
     var merged = false;
     var digest = false;
@@ -225,6 +313,8 @@ fn klk_main(stack0: u64) {
         let a = args[i];
         if a == "--tokens" {
             tokens = true;
+        } else if a == "--roles" {
+            roles = true;
         } else if a == "--modules" {
             mods = true;
         } else if a == "--merged" {
@@ -247,7 +337,7 @@ fn klk_main(stack0: u64) {
     }
     let Some(path) = file else { usage() };
     var forms = 0;
-    for f in [tokens, mods, merged] {
+    for f in [tokens, roles, mods, merged] {
         if f {
             forms += 1;
         }
@@ -272,6 +362,14 @@ fn klk_main(stack0: u64) {
     if tokens {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         dump.tokens(&out, toks[..], &sy);
+    } else if roles {
+        // (The tokens as lexed: the parse splits a `<<` or a `>>` in its
+        // own copy.)
+        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
+        var tree = ast.Ast.new();
+        var rs: [dyn]parser.Role = [];
+        let _ = parser.parse_with_roles(toks.clone(), &diags, &sy, &tree, &rs);
+        dump.roles(&out, toks[..], rs[..], &sy);
     } else if !mods && !merged {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         var tree = ast.Ast.new();

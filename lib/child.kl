@@ -53,6 +53,7 @@ extern fn kl_os_kill(pid: i64, sig: i64) -> i64;
 extern fn kl_os_ignore_sigpipe();
 
 let EINTR: i64 = 4;
+let EIO: i64 = 5;
 let EAGAIN: i64 = 11;
 let EINVAL: i64 = 22;
 let EPIPE: i64 = 32;
@@ -499,12 +500,18 @@ fn wait_for(fd: i64, event: i16) -> Result<(), os.Error> {
     Ok(())
 }
 
-/// Writes all of `bytes` (waiting for room on a non-blocking descriptor).
+/// Writes all of `bytes` (waiting for room on a non-blocking descriptor). A write that takes
+/// nothing is `Err` with EIO (Rust's `WriteZero`), as `os.File.write_all`'s.
 pub fn write_all(fd: i64, bytes: []const u8) -> Result<(), os.Error> {
     var at: i64 = 0;
     while at < bytes.len {
         match write_fd(fd, bytes[at..]) {
-            Ok(n) => at += n,
+            Ok(n) => {
+                if n == 0 {
+                    return Err(os.Error { errno: EIO });
+                }
+                at += n;
+            }
             Err(e) => {
                 if e.code() != EAGAIN {
                     return Err(e);
