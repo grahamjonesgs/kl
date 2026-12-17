@@ -9128,3 +9128,63 @@ the repository's lib/.
 - The board: nothing of SH6c's runs there yet (the brief: no board run). A board klk built from this
   branch, and `klk run`/`-g`/`--checked` on the board, are left.
 - The merge with sh6d: klk/tools.kl (both create it) and pipeline.kl's `test --doc` line.
+- The merge with sh6b (§65.5, NIT 6): put klc's usage lines for fmt, doc, gen-board and lsp back in
+  pipeline.kl's USAGE, and delete sh6.py's `unlisted`/TOOL_USAGE.
+
+### 65.5 Review fix-up (2026-12-17)
+
+The built review (~/.cache/kl-sh6c-review/review.md, head e5d0e41) found one MAJOR, four MINORs and
+five NITs. Fixed in d447607 (klk) and 0dc5ce3 (the gates):
+
+- **MAJOR 1, `klk test --checked` didn't judge leaks.** pipeline.kl's `TestOpts` takes `leaks:
+  leak_check || checked_build` (testrun.rs:98). Bare metal reads the same field, so it is fixed too.
+  `klc test checked.kl --checked --filter leaks --exact` (a run whose only fault is a leak) gives
+  `0 passed, 1 failed`, exit 1, under both compilers at both targets. The gate: sh6.py's test form
+  now runs `test --checked` on each tests/klctest file at both targets, `test --leak-check` at this
+  machine's, and, for checked.kl (the file with `test fn leaks`), `--checked` and `--leak-check`
+  with `--filter leaks --exact` at both targets. No new file: checked.kl filtered to `leaks` is the
+  leak-only test, and a new tests/klctest file would move the corpus and suite.rs.
+- **MINOR 2, gate coverage.**
+  - buildg compares the test builds' IR: each `--test` job at x86_64-linux with `-g` and with
+    `--checked`, the IR caught from `test` by a stand-in clang (`test_ir`, KLC_CLANG, as stages.py's
+    lower form catches it). `test` refuses klausscpu-linux, and bare metal finds its clang by
+    directory, so those targets are left out.
+  - `stages.py build` does the same for its `--test` jobs at x86_64-linux, with and without
+    `--flag`. The jobs at the other targets are still counted "not klk build's".
+  - The test form applies `named` (stderr's word `klk` read as `klc`), so `sh6.py test --kind klk`
+    compares klk's `run` and `test`. The review's 24 name-only differences are gone.
+  - buildg builds every 16th hosted, non-`--lib` job with `-g --checked` too (GC_EVERY).
+  - `--checked` at klausscpu-none and with `--lib` stays out of buildg (1,181 + 15 jobs, compared
+    once by the review, 0 differ). It isn't cheap.
+- **MINOR 3, `-g`'s non-UTF-8 directory.** debuginfo.kl's `Di.new` and `file` read the directory
+  and the file name through `dump.lossy`, giving klc's `display()` (each invalid sequence U+FFFD). In
+  a directory `bad\xff\xfename`, both compilers write `bad\EF\BF\BD\EF\BF\BDname`.
+- **MINOR 9, an unreadable source.** klk says `klk: can't read X: stream did not contain valid UTF-8`,
+  without `error: `, which is klc's message under sh6.py's naming. `klk check` has the same message.
+  sh5.py's verdict form reads only its exit status, which stays 1.
+- **NIT 4.** A non-UTF-8 KLC_HOST is shown through `dump.lossy`, as klc's `to_string_lossy`. Both
+  print the same bytes.
+- **NIT 6.** klk's usage leaves out klc's lines for fmt, doc, gen-board and lsp (the four synopsis
+  lines and their descriptions) until klk runs them. This is the smaller change: SH6b already has
+  the dispatch to klc-tools (branch sh6b, main.kl `is_tool`/`run_tools`), and building it here
+  would build it twice. In the cli form under `--kind klk`, `unlisted` drops those lines from
+  klc's usage before comparing (TOOL_USAGE). **At the sh6b merge, put klc's lines back in USAGE
+  and delete `unlisted`/TOOL_USAGE.** `klk fmt` still says ``unknown command `fmt` `` until then.
+- Skipped:
+  - NIT 5 (drop_plan restores the location where klc's early return doesn't): believed
+    unreachable, recorded by the review.
+  - NIT 7 (`--timeout` above 1e300): predates SH6c, an absurd value; left for SH6h's cleanup.
+  - NIT 8 (klc-tools gen-board needs `lib/` and the runtime outside the repository): expected
+    until the libraries are embedded.
+
+Gates (klk built from d447607 by the branch's release klc, KLK_LIB the repository's lib/):
+
+| gate | result |
+|---|---|
+| sh6.py buildg, full, `--kind klk` | 11,456 jobs, 0 differ (11,095 before: +64 test builds, +297 `-g --checked`) |
+| sh6.py cli, full, `--kind klk` | 231 jobs, 0 differ |
+| sh6.py test, full, `--kind klk` | 1,148 jobs, 0 differ (2 with leak counts masked, as before) |
+| the same test form, review's klk (e5d0e41), klctest jobs | 4 differ, all checked.kl's `leaks` under `--checked`: the gate sees MAJOR 1 |
+| stages.py build `--every 16` | 225 identical (2 of them test builds), 0 differ; `--flag=--checked` 149 identical (1 test without IR on both sides), 0 differ; `--flag=-g` 225 identical, 0 differ; KF9's limits and usage hold |
+| fixedpoint.sh `--quick --dumps` | holds; peaks 114,504 / 114,908 KiB (ceiling 120,832); dumps B, C, D identical |
+| `cargo test --release` | 408 passed, 0 failed; the suite 16,137 passed, 0 failed |
