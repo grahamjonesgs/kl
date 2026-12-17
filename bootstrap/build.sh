@@ -214,21 +214,22 @@ fi
 
 command -v git >/dev/null || die "--verify-seed needs git"
 V=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/kl-verify-seed.XXXXXX") || exit 2
-WTS=()
 cleanup_v() {
     local w
-    for w in "${WTS[@]}"; do git -C "$REPO" worktree remove --force "$w" > /dev/null 2>&1; done
+    for w in "$V"/wt.*; do
+        [ -d "$w" ] && git -C "$REPO" worktree remove --force "$w" > /dev/null 2>&1
+    done
     rm -rf "$V"
+    git -C "$REPO" worktree prune
 }
 trap cleanup_v EXIT
 
-# worktree COMMIT: a new worktree at COMMIT (its path).
-NW=0
+# worktree COMMIT: a new worktree at COMMIT (its path). (Called in $(...), a subshell: the
+# directory's name, not a variable, is what tells cleanup_v about it.)
 worktree() {
-    NW=$((NW + 1))
-    local w=$V/wt-$NW
+    local w
+    w=$(mktemp -d "$V/wt.XXXXXX") || return 1
     git -C "$REPO" worktree add --detach "$w" "$1" > /dev/null 2>&1 || return 1
-    WTS+=("$w")
     echo "$w"
 }
 
