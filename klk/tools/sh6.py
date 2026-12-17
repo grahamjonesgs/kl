@@ -3395,8 +3395,11 @@ def rename_vs_references(changes, refs, old, new):
     key = lambda u, r: (u, r['start']['line'], r['start']['character'], r['end']['line'], r['end']['character'])
     rs = {key(x['uri'], x['range']) for x in refs}
     es = [(u, e) for u, edits in changes.items() for e in edits]
+    # (An edit in a file that has no reference at all is another program's use of the renamed
+    # module's item, which klc's rename edits too (tests/lsp/rename/other.kl, SH6g): not judged here.)
+    ref_files = {k[0] for k in rs}
     for u, e in es:
-        if e['newText'] == new and key(u, e['range']) not in rs:
+        if e['newText'] == new and u in ref_files and key(u, e['range']) not in rs:
             return f'an edit on no reference: {key(u, e["range"])}'
     texts = {}
     for r in sorted(rs):
