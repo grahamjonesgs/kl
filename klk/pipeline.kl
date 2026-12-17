@@ -32,6 +32,8 @@ use ownstage;
 use mono;
 use instcheck;
 use dump;
+use dumpide;
+use ide;
 use ast;
 use modules;
 use merge;
@@ -175,6 +177,12 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     out.recs_a = records_a(&ck.g);
     for d in ck.funcs.iter() {
         if d.func.is_none() {
+            // (A pending function: no verdicts; the index still has the
+            // tables.)
+            if ck.g.rec.on {
+                ide.verdicts(&ck.g.rec, &out.vd, "ide.verdicts/check.rs:check#1");
+                check.ide_enums(&ck.g, "ide.enums/check.rs:check#1");
+            }
             return out;
         }
     }
@@ -187,6 +195,20 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     marks[3] = ck.diags.list.len;
     callonly.check_obligations(&ck.g, &ck.hir, ck.funcs[..], &out.vd, co.rescued[..], co.j_why[..], &ck.diags);
     marks[4] = ck.diags.list.len;
+    // The language server's hover (milestone V-a, plan §32.12, VA25): in a
+    // program with a closure or an `Fn` bound, as JD53's lines (SH6e).
+    if ck.g.rec.on && viewparams.closures_written(&ck.g) {
+        var ix = take(&ck.g.rec);
+        if co.vv.is_some() {
+            let v = take(&co.vv).unwrap();
+            ide.view_verdicts(&ix, &v, &ck.g.src, "ide.view_verdicts/check.rs:check#1");
+            co.vv = Some(v);
+        } else {
+            let v = viewparams.verdicts_of(&ck.g, &ck.hir, ck.funcs[..], &out.vd);
+            ide.view_verdicts(&ix, &v, &ck.g.src, "ide.view_verdicts/check.rs:check#1");
+        }
+        ck.g.rec = ix;
+    }
     out.vv = take(&co.vv);
     // The mixed rule on the concrete code's types (milestone V-a, VA29),
     // in every program (the built tools review's MAJOR 1).
@@ -201,6 +223,10 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
         }
     }
     marks[5] = ck.diags.list.len;
+    if ck.g.rec.on {
+        ide.verdicts(&ck.g.rec, &out.vd, "ide.verdicts/check.rs:check#1");
+        check.ide_enums(&ck.g, "ide.enums/check.rs:check#1");
+    }
     out
 }
 
@@ -293,7 +319,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     let nf = g.funcs.len;
     var missing = by.len < nf;
-    var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), pend_ids: [], pend_why: [] };
+    var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), pend_ids: [], pend_why: [], rec: take(&g.rec) };
     for k in 0..by.len {
         match by[k] {
             Some(f) => p.funcs.push(f.clone()),
@@ -466,6 +492,15 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
                 ls.push(fps[off + *j]);
             }
         }
+        // Its hover line (milestone LT3b, H6, LD456).
+        if out.rec.on {
+            for l in ls.iter() {
+                if *l < p.funcs[body].locals.len {
+                    let x = &p.funcs[body].locals[*l];
+                    ide.note(&out.rec, x.span, format("`", x.name, "` is a view of an item that is itself a view (plan §38.29, R9): read it in place here (`*", x.name, "`, a field, an element); it can't be passed on, kept or borrowed from"), "ide.note/check.rs:check#1");
+                }
+            }
+        }
         p.admitted.closures.insert(body, ls);
     }
     p.last_call_id = g.call_ids;
@@ -535,6 +570,8 @@ struct Bridged {
     prog: Program,
     pend_ids: [dyn]i64,
     pend_why: [dyn]String,
+    /// What the language server's recorder has (ide.kl, SH6e).
+    rec: ide.Index,
 }
 
 /// A bodiless stand-in for function `k`, which the checker left pending:
@@ -868,6 +905,15 @@ fn runtime_text(libdir: str) -> String {
 /// check's keys, SH5a0); what pends goes to `why`; `rt`: the runtime's
 /// text, read once (the SH5f1 built review's NIT 4).
 fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
+    front_rec(path, given, target, m, lib, pinned, test, c_lib, false, false, false, [], why, marks, pp, parts, rt)
+}
+
+/// `front`, recording what the language server learns (`record`, ide.kl;
+/// `sites`: each record's site kept, for `klk dump-ide`) and with a file without `fn main` checked as a module (`module_ok`,
+/// klc's library mode: lsp.rs's `analyze`, `klk dump-ide --module`), and
+/// `context`, the other modules of the open program a module is checked
+/// for (klc's `Files.context`: loaded for their devices; the server's).
+fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, sites: bool, module_ok: bool, context: [dyn]String, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
     let text = match given {
         Some(t) => t,
         None => match paths.read_to_string(path) {
@@ -886,7 +932,7 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: context };
     if pinned {
         if let Err(why) = modules.check_pin(&env, klrt[..]) {
             os.eprint(format(why, "\n"));
@@ -898,17 +944,20 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
         os.exit(2);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     phase("merge");
-    if LSP_MODULE_OK {
-        if let Some(h) = LSP_FRONT_HOOK {
-            h(&g.m, &tree, &sy, src.files[0].text[..]);
-        }
+    // (The language server's outline, from the merged module before the checker: lsp_symbols.kl;
+    // set only in the server.)
+    if let Some(h) = LSP_FRONT_HOOK {
+        h(&g.m, &tree, &sy, src.files[0].text[..]);
     }
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: LSP_MODULE_OK && !lsp_has_main(&g.m, &sy), test: test, c_library: c_lib, force_views: false };
+    // (klc's library mode: a module checked without a program, which has
+    // no `fn main` to miss; driver.rs `front_end_opts`.)
+    let library = module_ok && !has_main(&g.m, &sy);
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record, record_sites: record && sites };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -1005,6 +1054,9 @@ pub fn check_cmd(args: []const str) {
     var c_lib = false;
     var test = false;
     var keys = false;
+    var fixes = false;
+    var record = false;
+    var module_ok = false;
     var i = 2;
     while i < args.len {
         let a = args[i];
@@ -1016,6 +1068,18 @@ pub fn check_cmd(args: []const str) {
             test = true;
         } else if a == "--diag-keys" {
             keys = true;
+        } else if a == "--fixes" {
+            // (Hidden, SH6e: the diagnostics as `klc dump-hir --fixes`
+            // lists them, and their fixes, on stdout; sh6.py's fixes form.)
+            fixes = true;
+        } else if a == "--record" {
+            // (Hidden, SH6e: the language server's recorder on, what it
+            // records dropped; sh6.py's on/off form.)
+            record = true;
+        } else if a == "--module" {
+            // (Hidden, SH6e: a file without `fn main` checked as a module,
+            // klc's library mode.)
+            module_ok = true;
         } else if a == "--help" || a == "-h" {
             // (SH5a0's built review, NIT 1.)
             print(CHECK_USAGE);
@@ -1057,8 +1121,9 @@ pub fn check_cmd(args: []const str) {
         os.eprint("klk check: --mmio is for hosted targets; bare metal accesses registers directly\n");
         os.exit(2);
     }
-    if c_lib && target == "klausscpu-none" {
-        // (Refused before the front end, as `klk build` refuses it.)
+    if c_lib && target == "klausscpu-none" && !fixes {
+        // (Refused before the front end, as `klk build` refuses it; not
+        // with `--fixes`, which lists what `klc dump-hir` does.)
         os.eprint(format(build.LIB_BAREMETAL, "\n"));
         os.exit(1);
     }
@@ -1066,6 +1131,197 @@ pub fn check_cmd(args: []const str) {
         os.eprint(CHECK_USAGE);
         os.exit(2)
     };
+    // (`--fixes`: an unreadable file as `klc dump-hir` says it, on stdout.)
+    if fixes {
+        if let Err(why) = paths.read_to_string(path) {
+            spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
+            os.exit(1);
+        }
+    }
+    let mode = CheckMode { keys: keys, fixes: fixes, record: record, module_ok: module_ok, ide: false };
+    check_file(path, target, mmio, lib, pinned, test, c_lib, mode);
+}
+
+/// The usage of `klk dump-ide` (hidden, SH6e).
+pub let IDE_USAGE: str = "usage: klc dump-ide [--target TARGET] [--module] [--off] FILE\n";
+
+/// `klk dump-ide [--target T] [--module] [--off] FILE` (hidden, SH6e):
+/// klc's dump-ide (src/dump_hir/ide.rs), the oracle of the recorder and
+/// the fixes: the front end as the language server's analysis runs it
+/// (every library of J's loaded, `--module` a file without `fn main` as a
+/// module), the index recorded (not with `--off`), then the diagnostics
+/// and their fixes.
+pub fn ide_cmd(args: []const str) {
+    var target = "x86_64-linux";
+    var module_ok = false;
+    var off = false;
+    var file: Option<str> = None;
+    var i = 2;
+    while i < args.len {
+        let a = args[i];
+        if a == "--target" {
+            i += 1;
+            if i >= args.len || (args[i] != "x86_64-linux" && args[i] != "klausscpu-linux" && args[i] != "klausscpu-none") {
+                os.eprint(IDE_USAGE);
+                os.exit(2);
+            }
+            target = args[i];
+        } else if a == "--module" {
+            module_ok = true;
+        } else if a == "--off" {
+            off = true;
+        } else if a.len > 0 && a[0] == '-' {
+            os.eprint(format("klc dump-ide: unknown option `", a, "`\n", IDE_USAGE));
+            os.exit(2);
+        } else {
+            if file.is_some() {
+                os.eprint(IDE_USAGE);
+                os.exit(2);
+            }
+            file = Some(a);
+        }
+        i += 1;
+    }
+    let Some(path) = file else {
+        os.eprint(IDE_USAGE);
+        os.exit(2)
+    };
+    // (Unreadable: klc's line, on stdout, before anything else.)
+    if let Err(why) = paths.read_to_string(path) {
+        spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
+        os.exit(1);
+    }
+    // (klc's `jlib::with_all`, as lsp.rs's `analyze`: `check_file`'s
+    // `ide_begin`.)
+    let mode = CheckMode { keys: false, fixes: false, record: !off, module_ok: module_ok, ide: true };
+    check_file(path, target, None, os.getenv("KLK_LIB"), os.getenv("KLK_PINNED").is_some(), false, false, mode);
+}
+
+/// The module state an analysis that records uses (SH6e's review, MINOR 1;
+/// plan §67.3), as it was before `ide_begin`, for `ide_end`.
+pub struct IdeRun {
+    all0: bool,
+    quiet0: bool,
+}
+
+/// Starts one analysis (`check_file`; the language server's, which runs
+/// many in one process): the module state the recording path uses starts
+/// clean, and `jlib.ALL` (klc's `jlib::with_all`, every library region
+/// loaded) is `all` until `ide_end`. That state is:
+/// - `graph.REC` and `graph.NOTES`: borrow.rs's `build` notes, kept while
+///   the borrow check's graphs are built. Between `ide_begin` and
+///   `ide_end` the analysis sets `graph.REC = rec.on` before
+///   `ownstage.run_checked` (which narrows and restores it) and calls
+///   `graph_notes` after `run_checked` and after mono;
+/// - `jlib.ALL`;
+/// - `check.PRE`: what `len_hook`'s checker leaves for the next `new_ck`;
+/// - `graph.GQUIET`: no builder inputs lines (stderr only).
+pub fn ide_begin(all: bool) -> IdeRun {
+    let r = IdeRun { all0: jlib.ALL, quiet0: graph.GQUIET };
+    jlib.ALL = all;
+    graph.REC = false;
+    graph.NOTES = [];
+    check.clear_pre();
+    r
+}
+
+/// Ends the analysis `ide_begin` started: the recording's module state
+/// cleared (notes not drained are dropped), `jlib.ALL` and `graph.GQUIET`
+/// as they were.
+pub fn ide_end(r: IdeRun) {
+    graph.REC = false;
+    graph.NOTES = [];
+    check.clear_pre();
+    jlib.ALL = r.all0;
+    graph.GQUIET = r.quiet0;
+}
+
+/// borrow.rs's `build` notes the graphs kept (`graph.NOTES`, SH6e), into
+/// the index in order (between `ide_begin` and `ide_end`).
+pub fn graph_notes(rec: *ide.Index) {
+    let ns = take(&graph.NOTES);
+    for n in ns.iter() {
+        ide.note(rec, n.span, n.text.clone(), "ide.note/borrow.rs:build#1");
+    }
+}
+
+/// Does the merged program have a `fn main` (its root file's)?
+fn has_main(m: *const ast.Module, sy: *const Syms) -> bool {
+    for it in m.items.iter() {
+        match *it {
+            ast.Item.Fn(f) => {
+                if sy.text(f.name.name) == "main" {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The F8 view's hover lines (check.rs, T2; SH6e): each F8 local's and
+/// parameter's, by span, once.
+fn f8_notes(p: *Program, rec: *ide.Index) {
+    var at: [dyn]i64 = [];
+    var sp: [dyn]diag.Span = [];
+    var ro: [dyn]bool = [];
+    for f in p.f8_locals.keys() {
+        for l in p.f8_locals.get(&f).unwrap().iter() {
+            let x = &p.funcs[f].locals[*l];
+            sp.push(x.span);
+            ro.push(is_const_ptr(&p.tys, x.ty));
+        }
+    }
+    for g in 0..p.funcs.len {
+        for k in 0..p.funcs[g].params.len {
+            if f8walk.param_f8(p, g, k).is_some() {
+                let x = &p.funcs[g].locals[p.funcs[g].params[k]];
+                sp.push(x.span);
+                ro.push(is_const_ptr(&p.tys, x.ty));
+            }
+        }
+    }
+    for i in 0..sp.len {
+        at.push(i);
+    }
+    // (Sorted by (lo, hi, read-only), each once: klc's `sort_unstable`
+    // and `dedup`.)
+    at.sort_by_key(|i| (sp[*i].lo as i64 * 4294967296 + sp[*i].hi as i64) * 2 + if ro[*i] { 1 } else { 0 });
+    var last = -1;
+    for i in at.iter() {
+        let key = (sp[*i].lo as i64 * 4294967296 + sp[*i].hi as i64) * 2 + if ro[*i] { 1 } else { 0 };
+        if key == last {
+            continue;
+        }
+        last = key;
+        let text = if ro[*i] { "a read-only view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is" } else { "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store" };
+        ide.note(rec, sp[*i], format(text), "ide.note/check.rs:check#2");
+    }
+}
+
+fn is_const_ptr(t: *const Tys, x: i64) -> bool {
+    match t.ty(x) {
+        types.Type.Ptr(_, types.View.Const) => true,
+        _ => false,
+    }
+}
+
+/// What `check_file` is asked for: `--diag-keys`, `--fixes`, `--record`
+/// (the recorder on, the index dropped: sh6.py's on/off form), `--module`
+/// (a file without `fn main` as a module), and `klk dump-ide`'s dump.
+pub struct CheckMode {
+    keys: bool,
+    fixes: bool,
+    record: bool,
+    module_ok: bool,
+    ide: bool,
+}
+
+/// `klk check` of `path` (or `klk dump-ide`: `mode.ide`).
+fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, mode: CheckMode) {
+    let keys = mode.keys;
+    let fixes = mode.fixes;
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
@@ -1075,7 +1331,16 @@ pub fn check_cmd(args: []const str) {
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
-    var ck = front(path, None, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &rt);
+    // (One analysis's module state: `ide_begin`, `ide_end`; `dump-ide` loads
+    // every library region.)
+    let run = ide_begin(mode.ide);
+    var ck = front_rec(path, None, target, m, lib, pinned, test, c_lib, mode.record, mode.ide, mode.module_ok, [], &why, &marks, &pp, &ckd, &rt);
+    // (What was recorded, from the bridge on: the passes after the checker
+    // add to it.)
+    var rec = ide.Index.new(false, false);
+    // (klk dump-ide: the type tables at the end, for the index's types and
+    // klc's shared projection index.)
+    var fin: [dyn]types.Tys = [];
     // What the checker left pending (as the bridge counts it).
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
@@ -1119,8 +1384,14 @@ pub fn check_cmd(args: []const str) {
         whole = format("front");
     }
     var ds = take(&ck.diags);
-    let csrc = take(&ck.src);
+    let csrc = take(&ck.g.src);
     let front_refused = ds.has_errors();
+    if front_refused {
+        rec = take(&ck.g.rec);
+        if mode.ide && rec.on {
+            fin.push(ck.g.tys.snapshot());
+        }
+    }
     // (The handlers' places and names, for the rules after mono, as `klk
     // build` takes them.)
     var hinfo: [dyn]contexts.HInfo = [];
@@ -1146,7 +1417,8 @@ pub fn check_cmd(args: []const str) {
     var mono_pend = format("");
     var pw = Why.new();
     if !front_refused {
-        let b = bridge(ck, &why);
+        var b = bridge(ck, &why);
+        rec = take(&b.rec);
         var p = b.prog;
         p.verdicts = ckd.vd;
         p.view_verdicts = ckd.vv;
@@ -1165,6 +1437,11 @@ pub fn check_cmd(args: []const str) {
             walks[0] = ds.list.len;
             if p.f8 {
                 f8walk.walk(&p, &ds);
+                // T2: the hover's line on an F8 view (a local or a
+                // parameter).
+                if rec.on {
+                    f8_notes(&p, &rec);
+                }
             }
             walks[1] = ds.list.len;
         }
@@ -1172,7 +1449,11 @@ pub fn check_cmd(args: []const str) {
         var nreg = 0;
         // (The drops' plans applied where nothing refused, as klc's before
         // hook C: mono copies them into the instances.)
-        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        // (The borrow check's graphs keep borrow.rs's `build` notes while
+        // recording: `graph.NOTES`, given to the index in order.)
+        graph.REC = rec.on;
+        var q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        graph_notes(&rec);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
         }
@@ -1206,6 +1487,28 @@ pub fn check_cmd(args: []const str) {
         }
         post[3] = ds.list.len;
         ownstage.hidden_names(&ds.list);
+        // (The editor: where each owning local is dropped, drops.rs's
+        // `hover_texts`, where klc applies the drops: nothing refused.)
+        // (The editor: what a view struct's methods return, milestone V-b,
+        // ide.rs's `held_results`, where the borrow check ran.)
+        if rec.on && cd.ran {
+            var hl: [dyn]ownstage.HeldText = [];
+            ownstage.held_texts(&q, &cd, &hl);
+            for h in hl.iter() {
+                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/check.rs:check#1");
+            }
+        }
+        if rec.on && cd.ran && !ds.has_errors() {
+            var hv: [dyn]drops.HoverText = [];
+            for f in 0..q.funcs.len {
+                if !q.funcs[f].bodiless() {
+                    drops.hover_texts(&q, f, &hv);
+                }
+            }
+            for h in hv.iter() {
+                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/drops.rs:hover_texts#1");
+            }
+        }
         // What pends before hook C (the front end's, run_checked's, the
         // builder's): mono isn't run, its passes pend on the first.
         let dw = take(&drops.PEND_WHY);
@@ -1237,6 +1540,10 @@ pub fn check_cmd(args: []const str) {
             seed.given = true;
             seed.flowing = cd.flowing.clone();
             var r = mono.run_handled(q, test, seed, true, hinfo[..]);
+            graph_notes(&rec);
+            if mode.ide && rec.on {
+                fin.push(r.prog.tys.snapshot());
+            }
             mono_at = ds.list.len;
             for d in r.diags.list.iter() {
                 ds.push(d.clone());
@@ -1255,9 +1562,13 @@ pub fn check_cmd(args: []const str) {
                 pw.add("check_instances", ck_pend[..]);
             }
         } else {
+            if mode.ide && rec.on {
+                fin.push(q.tys.snapshot());
+            }
             drop(q);
         }
     }
+    ide_end(run);
     let refused = ds.has_errors();
     if keys {
         if whole.len > 0 {
@@ -1317,6 +1628,39 @@ pub fn check_cmd(args: []const str) {
         let judged = !refused && !why.any() && mono_at >= 0 && !pw.any();
         append(&out, "verdict ", if refused { "refuse" } else if judged { "accept" } else { "not-judged" }, "\n");
         print(out);
+    }
+    if mode.ide {
+        // `klk dump-ide` (SH6e): as klc's src/dump_hir/ide.rs prints it.
+        var o: String = [];
+        append(&o, "file ", path, "\ntarget ", target, " module ", mode.module_ok, " record ", if mode.record { "on" } else { "off" }, "\n");
+        if rec.on {
+            dumpide.index_lines(&o, &rec, &fin[0]);
+        }
+        dump.diagnostics(&o, &ds, &csrc);
+        // (klk keeps no diagnostic sites: sh6.py's ide form writes klc's
+        // `-` too, SH6e's decision.)
+        append(&o, "sites\n");
+        for k in 0..ds.list.len {
+            append(&o, "site ", k, " -\n");
+        }
+        dump.fixes(&o, &ds);
+        var nerr = 0;
+        for d in ds.list.iter() {
+            if !d.warning {
+                nerr += 1;
+            }
+        }
+        append(&o, "end diagnostics ", ds.list.len, " errors ", nerr, " checked ", nerr == 0, "\n");
+        spill.say(o);
+        os.exit(0);
+    }
+    if fixes {
+        var o: String = [];
+        append(&o, "file ", path, "\n");
+        dump.diagnostics(&o, &ds, &csrc);
+        dump.fixes(&o, &ds);
+        spill.say(o);
+        os.exit(0);
     }
     if ds.list.len > 0 {
         os.eprint(ds.render_all(&csrc));
@@ -1454,9 +1798,8 @@ fn graph_records(g: *const names.Names) -> String {
 
 /// klc's `--sh5` records at hook A (sh5.rs `at_a`): each obligation
 /// (callonly.rs `Obligation`, viewparams.rs `ViewObligation`) as pushed,
-/// types as the raw dumps print them. (`stmt -`: klk doesn't keep klc's
-/// `stmt_lo`, which places only a quick fix; the views form doesn't compare
-/// it, SH5b-2.)
+/// types as the raw dumps print them. (`stmt -`: the views form doesn't
+/// compare klc's `stmt_lo`, which places only a quick fix, SH5b-2.)
 fn records_a(g: *const names.Names) -> String {
     var o: String = [];
     for ob in g.obligations.iter() {
@@ -1981,7 +2324,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
     var ds = take(&ck.diags);
-    let csrc = take(&ck.src);
+    let csrc = take(&ck.g.src);
     if ds.has_errors() {
         if sh5 {
             print(views_section(&marks, ckd.skipped, fp[..], vrecs[..], grecs[..], None, None, true));
@@ -2532,7 +2875,7 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
     }
     var why = Why.new();
     var ds = take(&c.diags);
-    let csrc = take(&c.src);
+    let csrc = take(&c.g.src);
     let texts_lib = lib_texts(&csrc, &c.g);
     let b = bridge(c, &why);
     if why.any() || b.pend_ids.len > 0 {
@@ -2581,62 +2924,45 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
     Some(flowing)
 }
 
-// ---- the language server's analysis (SH6f1) ----------------------------------------------
-
-/// The language server's analysis is running (`analyze_text`): a file
-/// without `fn main` is checked as a module (klc's library mode, driver.rs
-/// `front_end`'s `module_ok`). (SH6f1, before SH6e's `front_rec` takes a
-/// `module_ok` parameter: at their merge this global goes.)
-var LSP_MODULE_OK: bool = false;
+// ---- the language server's analysis (SH6f1; on SH6e's recording front end since the merge) ----
 
 /// The language server's look at the merged module, its tree and names and the document's text,
-/// before the checker (lsp_symbols.kl's outline).
+/// before the checker (lsp_symbols.kl's outline; set only in the server, so `klk check` and
+/// `dump-ide` never call it).
 pub var LSP_FRONT_HOOK: Option<fn(*const ast.Module, *const ast.Ast, *const Syms, str)> = None;
 
-/// Does the merged program have a `fn main` (its root file's)?
-fn lsp_has_main(m: *const ast.Module, sy: *const Syms) -> bool {
-    for it in m.items.iter() {
-        match *it {
-            ast.Item.Fn(f) => {
-                if sy.text(f.name.name) == "main" {
-                    return true;
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
 /// What the language server's analysis of a document found (klc's
-/// `driver::Front` less the tree and the program): the sources (the
-/// document first), every diagnostic in klc's order, and the modules.
+/// `driver::Front` less the tree and the program, and its `ide::take`): the
+/// sources (the document first), every diagnostic in klc's order, the
+/// modules, and what was recorded (ide.kl, for SH6f2's methods).
 pub struct Analyzed {
     src: Source,
     diags: Diags,
     /// The modules (`Modules.list`: the document is module 0).
     mods: [dyn]modules.ModInfo,
+    index: ide.Index,
 }
 
 /// The language server's analysis of `text` (the document at `path`), as
-/// klc's lsp.rs `analyze` runs `driver::front_end` (module_ok): every check
-/// `klk check` runs to hook D (`check_cmd` without its outputs), a file
-/// without `fn main` checked as a module. The modules are read from the
-/// open documents first (modules.kl `READ_HOOK`, which the server sets).
-pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> Analyzed {
+/// klc's lsp.rs `analyze` runs `driver::front_end` under `ide::start` and
+/// `jlib::with_all`: `check_file`'s sequence (`klk dump-ide --module`'s)
+/// without its outputs. One analysis's module state between `ide_begin(true)`
+/// and `ide_end` (plan §67.3 item 7): the index recorded (`record` on, sites
+/// off), `graph.REC` set before `run_checked`, the graphs' notes drained
+/// after it and after mono. A file without `fn main` is checked as a module
+/// (`module_ok`), with `context`, the other modules of the open program it
+/// belongs to (klc's `Files.context`). The modules are read from the open
+/// documents first (modules.kl `READ_HOOK`, which the server sets).
+pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, context: [dyn]String) -> Analyzed {
     let m = if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
     var why = Why.new();
     var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
-    // (klc's server loads every library region whatever the program names: `jlib::with_all`.)
-    LSP_MODULE_OK = true;
-    let all0 = jlib.ALL;
-    jlib.ALL = true;
-    var ck = front(path, Some(text), target, m, lib, false, false, false, &why, &marks, &pp, &ckd, &rt);
-    jlib.ALL = all0;
-    LSP_MODULE_OK = false;
+    let run = ide_begin(true);
+    var ck = front_rec(path, Some(text), target, m, lib, false, false, false, true, false, true, context, &why, &marks, &pp, &ckd, &rt);
+    var rec = ide.Index.new(false, false);
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
             why.add("check", format("global-", ck.gpend[k])[..]);
@@ -2652,9 +2978,12 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> A
         whole = format("front");
     }
     var ds = take(&ck.diags);
-    let csrc = take(&ck.src);
+    let csrc = take(&ck.g.src);
     let mods = ck.g.mods.list.clone();
     let front_refused = ds.has_errors();
+    if front_refused {
+        rec = take(&ck.g.rec);
+    }
     var hinfo: [dyn]contexts.HInfo = [];
     for ho in ck.handlers_out.iter() {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
@@ -2662,7 +2991,8 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> A
     let texts_lib = lib_texts(&csrc, &ck.g);
     var cd = ownstage.Checked.new();
     if !front_refused {
-        let b = bridge(ck, &why);
+        var b = bridge(ck, &why);
+        rec = take(&b.rec);
         var p = b.prog;
         p.verdicts = ckd.vd;
         p.view_verdicts = ckd.vv;
@@ -2678,12 +3008,16 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> A
             }
             if p.f8 {
                 f8walk.walk(&p, &ds);
+                if rec.on {
+                    f8_notes(&p, &rec);
+                }
             }
         }
-        let quiet0 = graph.GQUIET;
         graph.GQUIET = true;
         var nreg = 0;
-        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        graph.REC = rec.on;
+        var q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        graph_notes(&rec);
         for d in cd.own.iter() {
             ds.push(d.clone());
         }
@@ -2697,6 +3031,24 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> A
             ds.push(d.clone());
         }
         ownstage.hidden_names(&ds.list);
+        if rec.on && cd.ran {
+            var hl: [dyn]ownstage.HeldText = [];
+            ownstage.held_texts(&q, &cd, &hl);
+            for h in hl.iter() {
+                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/check.rs:check#1");
+            }
+        }
+        if rec.on && cd.ran && !ds.has_errors() {
+            var hv: [dyn]drops.HoverText = [];
+            for f in 0..q.funcs.len {
+                if !q.funcs[f].bodiless() {
+                    drops.hover_texts(&q, f, &hv);
+                }
+            }
+            for h in hv.iter() {
+                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/drops.rs:hover_texts#1");
+            }
+        }
         let dw = take(&drops.PEND_WHY);
         var mono_pend = false;
         if whole.len > 0 || cd.own_pend.len > 0 || cd.pends.len > 0 || cd.borrow_pend.len > 0 || cd.gates_pend.len > 0 || cd.items_pend.len > 0 || dw.len > 0 {
@@ -2709,15 +3061,16 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> A
             seed.given = true;
             seed.flowing = cd.flowing.clone();
             var r = mono.run_handled(q, false, seed, true, hinfo[..]);
+            graph_notes(&rec);
             for d in r.diags.list.iter() {
                 ds.push(d.clone());
             }
         } else {
             drop(q);
         }
-        graph.GQUIET = quiet0;
     } else {
         drop(ck);
     }
-    Analyzed { src: csrc, diags: ds, mods: mods }
+    ide_end(run);
+    Analyzed { src: csrc, diags: ds, mods: mods, index: rec }
 }

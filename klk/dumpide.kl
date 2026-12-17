@@ -1,0 +1,600 @@
+//! `klk dump-ide` (hidden, SH6e): the index ide.kl records, as klc's
+//! src/dump_hir/ide.rs prints it (the oracle of sh6.py's ide form): the
+//! tables by id (raw), then each list in recorded order, each record with
+//! its site, then the calls that set or edit records. Each site is the site
+//! map's key (klk/tools/sh6-sites.txt), where klc prints its FILE:LINE.
+
+use diag.{Span};
+use types.{Tys, ParamOf, BuiltinStruct, Builtin, CaptureMode, FnKind};
+use types;
+use ast.{FnAbi};
+use names;
+use ide.{Index, type_debug, types_debug, types_list_debug, inst_debug, insts_debug, str_debug, int_debug, view_debug, def_debug};
+use ide;
+use dump.{escaped};
+use dump;
+use dumphir;
+use hirio.{wty, wtys, winst};
+use hirio;
+
+fn span_d(o: *String, s: Span) {
+    append(o, "Span { lo: ", s.lo, ", hi: ", s.hi, " }")
+}
+
+fn opt_i64(o: *String, x: Option<i64>) {
+    match x {
+        Some(v) => append(o, "Some(", v, ")"),
+        None => append(o, "None"),
+    }
+}
+
+fn usizes(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, xs[i]);
+    }
+    append(o, "]");
+}
+
+fn trait_ids(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "TraitId(", xs[i], ")");
+    }
+    append(o, "]");
+}
+
+fn bools_text(b: bool) -> str {
+    if b { "true" } else { "false" }
+}
+
+/// `{:?}` of a `StructDef` (types.rs).
+fn struct_debug(o: *String, t: *const Tys, id: i64) {
+    let d = &t.structs[id];
+    append(o, "StructDef { name: ");
+    str_debug(o, d.name[..]);
+    append(o, ", fields: [");
+    for i in 0..d.fields.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(");
+        str_debug(o, d.fields[i].name[..]);
+        append(o, ", ");
+        type_debug(o, t, d.fields[i].ty);
+        append(o, ")");
+    }
+    append(o, "], params: ");
+    usizes(o, d.params[..]);
+    append(o, ", inst: ");
+    match d.inst {
+        Some(x) => {
+            append(o, "Some((", x.tm, ", ");
+            types_list_debug(o, t, x.args);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", tuple: ", d.tuple, ", packed: ");
+    opt_i64(o, d.packed);
+    append(o, ", align: ");
+    opt_i64(o, d.align);
+    append(o, ", generic: ");
+    match d.generic {
+        Some(r) => {
+            append(o, "Some((", if r.b == BuiltinStruct.Range { "Range" } else { "RangeInclusive" }, ", ");
+            type_debug(o, t, r.t);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", union: ", d.union, ", bits: [");
+    for i in 0..d.bits.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        if d.bits[i] >= 0 {
+            append(o, "Some(", d.bits[i], ")");
+        } else {
+            append(o, "None");
+        }
+    }
+    append(o, "], pads: [");
+    for i in 0..d.pads.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", d.pads[i].at, ", ");
+        type_debug(o, t, d.pads[i].ty);
+        append(o, ", ", d.pads[i].w, ")");
+    }
+    append(o, "], allow_zero: ", d.allow_zero, ", closure: ");
+    match d.closure {
+        Some(k) => {
+            append(o, "Some(");
+            closure_debug(o, t, k);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", views: ", d.views, " }");
+}
+
+fn fn_kind(k: FnKind) -> str {
+    match k {
+        FnKind.Once => "Once",
+        FnKind.Mut => "Mut",
+        FnKind.Fn => "Fn",
+    }
+}
+
+fn opt_span(o: *String, s: Option<Span>) {
+    match s {
+        Some(x) => {
+            append(o, "Some(");
+            span_d(o, x);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+}
+
+/// `{:?}` of a `ClosureDef` (a `Box`'s is its value's).
+fn closure_debug(o: *String, t: *const Tys, k: i64) {
+    let c = &t.closures[k];
+    append(o, "ClosureDef { shown: ");
+    str_debug(o, c.shown[..]);
+    append(o, ", span: ");
+    span_d(o, c.span);
+    append(o, ", move_: ", c.move_, ", kind: ", fn_kind(c.kind), ", params: ");
+    types_list_debug(o, t, c.params);
+    append(o, ", ret: ");
+    type_debug(o, t, c.ret);
+    append(o, ", body: ", c.body, ", captures: [");
+    for i in 0..c.captures.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let x = &c.captures[i];
+        append(o, "Capture { name: ");
+        str_debug(o, x.name[..]);
+        append(o, ", mode: ");
+        match x.mode {
+            CaptureMode.Copy => append(o, "Copy"),
+            CaptureMode.StaticStr => append(o, "StaticStr"),
+            CaptureMode.Move => append(o, "Move"),
+            CaptureMode.View(v) => append(o, "View(", view_debug(v), ")"),
+        }
+        append(o, ", decl: ");
+        span_d(o, x.decl);
+        append(o, ", used: ");
+        span_d(o, x.used);
+        append(o, ", writes: ", x.writes, ", assigns: ", x.assigns, ", of_var: ", x.of_var, ", moves: ", x.moves, ", write_at: ");
+        opt_span(o, x.write_at);
+        append(o, ", move_at: ");
+        opt_span(o, x.move_at);
+        append(o, " }");
+    }
+    append(o, "], key: ");
+    str_debug(o, c.key[..]);
+    append(o, ", enc: ");
+    opt_i64(o, c.enc);
+    append(o, " }");
+}
+
+/// `{:?}` of an `EnumDef`.
+fn enum_debug(o: *String, t: *const Tys, id: i64) {
+    let d = &t.enums[id];
+    append(o, "EnumDef { name: ");
+    str_debug(o, d.name[..]);
+    append(o, ", tag: ", int_debug(d.tag), ", variants: [");
+    for i in 0..d.variants.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let v = &d.variants[i];
+        append(o, "VariantDef { name: ");
+        str_debug(o, v.name[..]);
+        append(o, ", value: ");
+        v.value.sdec(o);
+        append(o, ", fields: ");
+        types_list_debug(o, t, v.fields);
+        append(o, " }");
+    }
+    append(o, "], tagged: ", d.tagged, ", generic: ");
+    match d.generic {
+        Some(g) => {
+            append(o, "Some((", if g.b == Builtin.Option { "Option" } else { "Result" }, ", ");
+            types_list_debug(o, t, g.args);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", params: ");
+    usizes(o, d.params[..]);
+    append(o, ", inst: ");
+    match d.inst {
+        Some(x) => {
+            append(o, "Some((", x.tm, ", ");
+            types_list_debug(o, t, x.args);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", allow_zero: ", d.allow_zero, ", views: ", d.views, " }");
+}
+
+/// `{:?}` of a `ParamDef`.
+fn param_debug(o: *String, t: *const Tys, id: i64) {
+    let d = &t.params[id];
+    append(o, "ParamDef { name: ");
+    str_debug(o, d.name[..]);
+    append(o, ", written: ");
+    trait_ids(o, d.written[..]);
+    append(o, ", bounds: Bounds(");
+    trait_ids(o, d.bounds[..]);
+    append(o, "), span: ");
+    span_d(o, d.span);
+    append(o, ", decl: ");
+    span_d(o, d.decl);
+    append(o, ", of: ");
+    match d.of {
+        ParamOf.Func(f) => append(o, "Func(", f, ")"),
+        ParamOf.Struct(s) => append(o, "Struct(", s, ")"),
+        ParamOf.Enum(e) => append(o, "Enum(", e, ")"),
+        ParamOf.Impl(s) => {
+            append(o, "Impl(");
+            span_d(o, s);
+            append(o, ")");
+        }
+        ParamOf.Trait(x) => append(o, "Trait(TraitId(", x, "))"),
+        ParamOf.TraitImpl(i) => append(o, "TraitImpl(", i, ")"),
+        ParamOf.TraitParam(x) => append(o, "TraitParam(TraitId(", x, "))"),
+        ParamOf.Projection(q) => append(o, "Projection(", q, ")"),
+    }
+    append(o, ", insts: ");
+    insts_debug(o, t, d.insts[..]);
+    append(o, ", written_insts: ");
+    insts_debug(o, t, d.written_insts[..]);
+    append(o, ", proj: ");
+    match d.proj {
+        Some(p) => {
+            append(o, "Some((");
+            type_debug(o, t, p.owner);
+            append(o, ", ");
+            inst_debug(o, t, p.inst);
+            append(o, ", ", p.k, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", copy_of: ");
+    opt_i64(o, d.copy_of);
+    append(o, " }");
+}
+
+fn at(o: *String, s: str) {
+    append(o, "@", s);
+}
+
+fn sp2(o: *String, s: Span) {
+    append(o, s.lo, " ", s.hi);
+}
+
+/// The whole index, in recorded order, each record with its site (ide.rs's
+/// `index_lines`). `fin`: the type tables at the end (the records' types).
+pub fn index_lines(o: *String, ix: *const Index, fin: *const Tys) {
+    append(o, "index\n");
+    // (The tables as klc's `Index` keeps them: structs and enums as at
+    // `enums`, parameters and traits as at `top_level`.)
+    let top: *const Tys = if ix.tys_top.len > 0 { &ix.tys_top[0] } else { fin };
+    let end: *const Tys = if ix.tys_end.len > 0 { &ix.tys_end[0] } else { top };
+    for id in 0..end.structs.len {
+        append(o, "table struct ", id, " ");
+        struct_debug(o, end, id);
+        append(o, "\n");
+    }
+    for id in 0..end.enums.len {
+        append(o, "table enum ", id, " ");
+        enum_debug(o, end, id);
+        append(o, "\n");
+    }
+    for id in 0..top.params.len {
+        append(o, "table param ", id, " ");
+        param_debug(o, top, id);
+        append(o, "\n");
+    }
+    hirio.wmarks(o, end);
+    // (klc's `Index.traits` is a clone, whose projection index starts
+    // empty: `proj-count 0`.)
+    hirio.wtraits(o, top, 0);
+    for k in 0..ix.struct_spans.len {
+        append(o, "struct-span ", k, " ");
+        dumphir.sp(o, ix.struct_spans[k]);
+        append(o, "\n");
+    }
+    for k in 0..ix.enum_spans.len {
+        append(o, "enum-span ", k, " ");
+        dumphir.sp(o, ix.enum_spans[k]);
+        append(o, "\n");
+    }
+    for k in 0..ix.devices.len {
+        append(o, "device ", k, " ");
+        dumphir.device_debug(o, &ix.devices[k]);
+        append(o, " span ");
+        if k < ix.device_spans.len {
+            dumphir.sp(o, ix.device_spans[k]);
+        } else {
+            append(o, "-");
+        }
+        append(o, "\n");
+    }
+    if ix.device_spans.len > ix.devices.len {
+        append(o, "device-spans ", ix.device_spans.len, "\n");
+    }
+    for k in 0..ix.regs.len {
+        append(o, "reg ", k, " ");
+        dumphir.reg_debug(fin, o, &ix.regs[k]);
+        append(o, "\n");
+    }
+    for k in 0..ix.funcs.len {
+        let f = &ix.funcs[k];
+        append(o, "func ", k, " ");
+        str_debug(o, f.name[..]);
+        append(o, " (");
+        for i in 0..f.params.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, f.param_names[i], ": ");
+            wty(o, fin, f.params[i]);
+        }
+        append(o, ") -> ");
+        wty(o, fin, f.ret);
+        append(o, " @");
+        dumphir.sp(o, f.span);
+        append(o, " abi ");
+        dumphir.abi_debug(o, f.abi);
+        append(o, " unsafe ", f.unsafe_, " method ");
+        match f.method {
+            Some(m) => {
+                append(o, "Some(MethodSig { owner: ");
+                if names.owner_is_enum(m.owner) {
+                    append(o, "Enum(", names.owner_id(m.owner), ")");
+                } else {
+                    append(o, "Struct(", names.owner_id(m.owner), ")");
+                }
+                append(o, ", name: ");
+                str_debug(o, m.name[..]);
+                append(o, ", recv: ");
+                dumphir.recv_debug(o, m.recv);
+                append(o, ", public: ", m.public, " })");
+            }
+            None => append(o, "None"),
+        }
+        append(o, " test ", f.test, " variadic ", f.variadic, " generics ");
+        usizes(o, f.generics[..]);
+        append(o, " impl_generics ", f.impl_generics, " trait_fn ");
+        match f.trait_fn {
+            Some(tf) => {
+                if tf.decl {
+                    append(o, "Some(Decl(TraitId(", tf.a, "), ", tf.b, "))");
+                } else {
+                    append(o, "Some(Impl(", tf.a, ", ");
+                    if tf.b < 0 {
+                        append(o, "18446744073709551615");
+                    } else {
+                        append(o, tf.b);
+                    }
+                    append(o, "))");
+                }
+            }
+            None => append(o, "None"),
+        }
+        append(o, " recv ");
+        dumphir.recv_debug(o, f.recv);
+        append(o, " wheres [");
+        for i in 0..f.wheres.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            wty(o, fin, f.wheres[i].ty);
+            append(o, ": ");
+            winst(o, fin, f.wheres[i].inst);
+        }
+        append(o, "] local_bounds [");
+        for i in 0..f.local_bounds.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, f.local_bounds[i].ty, ": ");
+            winst(o, fin, f.local_bounds[i].inst);
+        }
+        append(o, "] regions ");
+        match f.regions {
+            Some(r) => dumphir.regions_text(o, r),
+            None => append(o, "-"),
+        }
+        append(o, "\n");
+    }
+    for k in 0..ix.globals.len {
+        let g = &ix.globals[k];
+        append(o, "global ", k, " ");
+        str_debug(o, g.name[..]);
+        append(o, " ");
+        match g.ty {
+            Some(t) => wty(o, fin, t),
+            None => append(o, "-"),
+        }
+        append(o, " mutable ", g.mutable, " shared ", g.shared, " @");
+        dumphir.sp(o, g.span);
+        append(o, " attrs [");
+        for i in 0..g.attrs.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            str_debug(o, g.attrs[i][..]);
+        }
+        append(o, "] extern ", g.extern_, "\n");
+    }
+    for i in 0..ix.uses.len {
+        append(o, "use ");
+        sp2(o, ix.uses[i].span);
+        append(o, " ");
+        def_debug(o, &ix.uses[i].def);
+        append(o, " ");
+        at(o, ix.s_uses[i][..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.exprs.len {
+        append(o, "expr ");
+        sp2(o, ix.exprs[i].span);
+        append(o, " ");
+        wty(o, fin, ix.exprs[i].ty);
+        append(o, " ");
+        at(o, ix.s_exprs[i][..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.locals.len {
+        let l = &ix.locals[i];
+        append(o, "local ");
+        str_debug(o, l.name[..]);
+        append(o, " ");
+        wty(o, fin, l.ty);
+        append(o, " decl ");
+        sp2(o, l.decl);
+        append(o, " kind ", l.kind, " scope ");
+        sp2(o, l.scope);
+        append(o, " ");
+        at(o, ix.s_locals[i][..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.insts.len {
+        append(o, "inst ");
+        sp2(o, ix.insts[i].span);
+        append(o, " [");
+        for k in 0..ix.insts[i].targs.len {
+            if k > 0 {
+                append(o, ", ");
+            }
+            append(o, "P", ix.insts[i].targs[k].p, "=");
+            wty(o, fin, ix.insts[i].targs[k].t);
+        }
+        append(o, "] ");
+        at(o, ix.s_insts[i][..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.ops.len {
+        append(o, "op ");
+        sp2(o, ix.ops[i].span);
+        append(o, " [");
+        for k in 0..ix.ops[i].answers.len {
+            if k > 0 {
+                append(o, ", ");
+            }
+            append(o, "(", ix.ops[i].answers[k].imp, ", ");
+            opt_i64(o, ix.ops[i].answers[k].func);
+            append(o, ")");
+        }
+        append(o, "] ");
+        at(o, ix.s_ops[i][..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.drops.len {
+        append(o, "drop ");
+        sp2(o, ix.drops[i].span);
+        append(o, " ");
+        at(o, ix.s_drops[i][..]);
+        append(o, " ");
+        escaped(o, ix.drops[i].text[..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.notes.len {
+        append(o, "note ");
+        sp2(o, ix.notes[i].span);
+        append(o, " ");
+        at(o, ix.s_notes[i][..]);
+        append(o, " ");
+        escaped(o, ix.notes[i].text[..]);
+        append(o, "\n");
+    }
+    for i in 0..ix.assoc.len {
+        append(o, "assoc ");
+        sp2(o, ix.assoc[i].span);
+        append(o, " ");
+        opt_i64(o, ix.assoc[i].imp);
+        append(o, " ");
+        wty(o, fin, ix.assoc[i].ty);
+        append(o, " ");
+        at(o, ix.s_assoc[i][..]);
+        append(o, "\n");
+    }
+    for v in ix.verdicts.iter() {
+        append(o, "verdict F", v.f, " P", v.p, if v.call { " call-only " } else { " result-only " });
+        match v.why {
+            Some(w) => escaped(o, w[..]),
+            None => append(o, "-"),
+        }
+        append(o, "\n");
+    }
+    // (By parameter: klc's is a map.)
+    var vv: [dyn]i64 = [];
+    for i in 0..ix.view_verdicts.len {
+        vv.push(i);
+    }
+    vv.sort_by_key(|i| ix.view_verdicts[*i].p);
+    for i in vv.iter() {
+        let v = &ix.view_verdicts[*i];
+        append(o, "view-verdict P", v.p, " ");
+        match v.why {
+            Some(w) => escaped(o, w[..]),
+            None => append(o, "-"),
+        }
+        append(o, "\n");
+    }
+    // (By the function's span, stably, as klc's dump.)
+    var hs: [dyn]i64 = [];
+    for i in 0..ix.held.len {
+        hs.push(i);
+    }
+    var i = 1;
+    while i < hs.len {
+        var j = i;
+        while j > 0 && held_after(ix, hs[j - 1], hs[j]) {
+            let x = hs[j];
+            hs[j] = hs[j - 1];
+            hs[j - 1] = x;
+            j -= 1;
+        }
+        i += 1;
+    }
+    for k in hs.iter() {
+        append(o, "held ");
+        sp2(o, ix.held[*k].span);
+        append(o, " ");
+        at(o, ix.s_held[*k][..]);
+        append(o, " ");
+        escaped(o, ix.held[*k].text[..]);
+        append(o, "\n");
+    }
+    for c in ix.calls.iter() {
+        append(o, "call ", c.what, " ");
+        escaped(o, c.args[..]);
+        append(o, " uses ", c.uses, " locals ", c.locals, " ");
+        at(o, c.site[..]);
+        append(o, "\n");
+    }
+    append(o, "end-index\n");
+}
+
+/// Does held record `a` sort after `b` (by span)?
+fn held_after(ix: *const Index, a: i64, b: i64) -> bool {
+    let x = ix.held[a].span;
+    let y = ix.held[b].span;
+    x.lo > y.lo || (x.lo == y.lo && x.hi > y.hi)
+}

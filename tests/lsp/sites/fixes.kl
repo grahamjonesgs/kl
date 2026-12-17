@@ -1,0 +1,35 @@
+// SH6e's site programs: quick fixes of klc that the rest of the corpus doesn't reach
+// (klk/tools/sh6-unreached.txt): a bound fix through `Why::Bound` (generic.rs
+// arg_bounds_in#2), an `impl` method's failing `where` predicate followed by a comma
+// (names/traits.rs impl_method_wheres#2), `T.Item` of two traits written whole in a
+// body's type (names/traits.rs project_named#1); a generic `unsafe fn` called outside
+// `unsafe` (check/generic.rs generic_fn_call#1, extern_needs_unsafe's caller there); a
+// `box` of a closure that views a variable (check/dyn_.rs box_holds_view#1).
+trait Tr<A> { fn go(self) -> A; }
+fn need<T: Copy + Tr<i64>>(x: T) -> i64 { x.go() }
+fn pass<V: Tr<i64>>(x: V) -> i64 { need(x) }
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+trait Go {
+    fn go(self: Self) -> i64;
+}
+struct W<I> { i: I }
+impl<I: Src> Go for W<I> {
+    fn go(self: Self) -> i64 where I.A: Copy, I.A: Clone {
+        2
+    }
+}
+trait A { type Item; }
+trait B { type Item; }
+fn both<T: A + B>(x: T) {
+    let y: Option<T.Item> = None;
+}
+unsafe fn raw<T>(x: T) -> T { x }
+fn main() {
+    print(raw(1));
+    let s = format("ab");
+    let b = box || s.len;
+    print(s);
+}

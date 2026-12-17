@@ -17,6 +17,7 @@ use parser;
 use symtab.{Syms};
 use ast;
 use modules;
+use ide;
 use pipeline;
 use dump;
 use paths;
@@ -368,6 +369,9 @@ pub struct Analysis {
     /// klc's failed analysis ("klc's checker failed"): the supervisor's poisoned documents keep
     /// it across a worker's restart (super.kl).
     failed: bool,
+    /// What the analysis recorded (ide.kl, klc's `ide::take`; empty after a failed analysis):
+    /// SH6f2's methods read it.
+    index: ide.Index,
 }
 
 /// The outline the front end's hook made (lsp_symbols.kl), for the analysis being made.
@@ -404,7 +408,7 @@ pub let FAILED: str = "klc's checker failed on this file (an internal error); pl
 
 /// Analyse a document's text (klc's `analyze`): `open`'s texts are the open documents'
 /// (paths, texts), read for the modules. `context`, the other modules of the open program this
-/// document is a module of, isn't loaded yet (SH6e's `Files.context`). `failed`: the analysis
+/// document is a module of, loaded for their devices (klc's `Files.context`). `failed`: the analysis
 /// klc gives when its checker panicked (the supervisor's poisoned analysis).
 pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_texts: [dyn]String, context: []const String, program: Option<String>, failed: bool) -> Analysis {
     let path = uri_to_path(uri);
@@ -414,7 +418,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true };
+        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false) };
     }
     var ps: [dyn]String = [];
     for o in open.iter() {
@@ -423,16 +427,19 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
     OPEN_PATHS = ps;
     OPEN_TEXTS = open_texts;
     modules.READ_HOOK = Some(read_open);
-    let r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"));
+    var ctx: [dyn]String = [];
+    for x in context.iter() {
+        ctx.push(x.clone());
+    }
+    var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     modules.READ_HOOK = None;
     OPEN_PATHS = [];
     OPEN_TEXTS = [];
-    let _ = context;
     let symbols = match take(&SYMBOLS) {
         Some(j) => j,
         None => json.empty_arr(),
     };
-    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false }
+    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index) }
 }
 
 /// The module whose text holds position `pos` (klc's `Modules::at`).

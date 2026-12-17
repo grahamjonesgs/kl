@@ -90,6 +90,11 @@ pub struct Env {
     /// No module is read from the disk (klc's `read = none` for `doc --lib` and `test --doc
     /// --lib`): a `use` finds only klc's libraries, whatever the current directory holds.
     no_disk: bool,
+    /// Modules to load besides those the file uses, for their devices
+    /// (global) only (klc's `Files.context`, SH6e): the language server
+    /// checks a module that is open with the other modules of an open
+    /// program that uses it.
+    context: [dyn]String,
 }
 
 /// The language server's reader of a module's file (SH6f1; klc's `Files.read`, lsp.rs
@@ -302,6 +307,24 @@ impl Loader {
             self.ids.push(IdEntry { key: format("L:$", rstem), id: 0 });
         }
         self.visit(0);
+        // The context's modules: loaded, not used (their problems are the
+        // program's).
+        let ctx = self.env.context.clone();
+        for name in ctx.iter() {
+            var skip = self.infos[0].name == *name;
+            for u in self.infos[0].uses.iter() {
+                if u.name == *name {
+                    skip = true;
+                }
+            }
+            if skip {
+                continue;
+            }
+            let saved = take(&self.diags);
+            let u = Use { name: Ident { name: self.sy.intern(name[..]), span: Span.new(0, 0) }, names: ast.empty(), listed: false, span: Span.new(0, 0) };
+            self.find(0, u);
+            self.diags = saved;
+        }
         // The prelude: loaded with every program, after every other module.
         self.find_internal(PRELUDE);
         // Milestone I: lib/ops.kl and lib/num.kl too.

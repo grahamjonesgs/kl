@@ -275,7 +275,11 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
             diags.push(
                 Diag.error(f.name.span, format("`main` can't be an `export fn`"))
                 .note(None, format("klc makes the program's C `main`, which runs Kl's `fn main`"))
-                .help(format("write `fn main` without `export`")),
+                .help(format("write `fn main` without `export`"))
+                .fix(format("remove `export`"), match f.abi {
+                    FnAbi.Export(at) => diag.edit1(at, format("")),
+                    _ => [],
+                }, "fix/names.rs:c_names#1"),
             );
             continue;
         }
@@ -309,11 +313,14 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                 ps.push(format(g.sy.text(p.name.name), ": ", g.tys.show(t)));
             }
             let with = if ps.len == 0 { format("...") } else { format(names.join(ps[..], ", "), ", ...") };
-            diags.push(
-                Diag.error(f.name.span, format("`", sym, "` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so"))
+            var d = Diag.error(f.name.span, format("`", sym, "` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so"))
                 .note(None, format("declared with a fixed parameter list, it would be called as a different function (on x86-64 f64 arguments arrive wrong)"))
-                .help(format("declare it with `...` after its named parameters: `extern fn ", sym, "(", with, ")`")),
-            );
+                .help(format("declare it with `...` after its named parameters: `extern fn ", sym, "(", with, ")`"));
+            if f.params.len > 0 {
+                let at = g.tree.types[param_at(g, f, f.params.len - 1).ty].span;
+                d = d.fix(format("add `, ...`"), diag.edit1(Span { lo: at.hi, hi: at.hi }, format(", ...")), "fix/names.rs:c_names#2");
+            }
+            diags.push(d);
             continue;
         }
         if export && cabi.f64_runtime(sym[..]) {

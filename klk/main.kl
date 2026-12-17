@@ -130,16 +130,16 @@ fn dump_hir(args: []const str) {
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
+    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library, force_views: false };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library, force_views: false, record: false, record_sites: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     if sigs {
         append(&out, "sigs\n");
@@ -152,7 +152,7 @@ fn dump_hir(args: []const str) {
     var ck = check.check(c, take(&diags), take(&src));
     dumphir.hook_a(&out, &ck, digest);
     let ds = take(&ck.diags);
-    dump.diagnostics(&out, &ds, &ck.src);
+    dump.diagnostics(&out, &ds, &ck.g.src);
     dumphir.items(&out, &ck);
     spill.say(out);
 }
@@ -293,6 +293,10 @@ fn klk_main(stack0: u64) {
         pipeline.check_cmd(args[..]);
         return;
     }
+    if args.len >= 2 && args[1] == "dump-ide" {
+        pipeline.ide_cmd(args[..]);
+        return;
+    }
     if args.len >= 2 && args[1] == "stage" {
         stage(args[..]);
         return;
@@ -324,6 +328,7 @@ fn klk_main(stack0: u64) {
     var mods = false;
     var merged = false;
     var digest = false;
+    var with_fixes = false;
     var file: Option<str> = None;
     var lib: Option<str> = os.getenv("KLK_LIB");
     var i = 2;
@@ -331,6 +336,9 @@ fn klk_main(stack0: u64) {
         let a = args[i];
         if a == "--tokens" {
             tokens = true;
+        } else if a == "--fixes" {
+            // (Hidden, SH6e: each diagnostic's fixes, as klc's.)
+            with_fixes = true;
         } else if a == "--roles" {
             roles = true;
         } else if a == "--modules" {
@@ -397,13 +405,13 @@ fn klk_main(stack0: u64) {
         // klc embeds its libraries (`include_str!`, which Kl lacks: OPEN_ITEMS
         // §1h, item 18); klk reads them from a directory: `--lib`,
         // else `KLK_LIB`, else `lib` in the current directory.
-        let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
+        let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
         if let Err(why) = modules.check_lib(&env) {
             os.eprint(format(why, "\n"));
             os.exit(2);
         }
         var tree = ast.Ast.new();
-        let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
+        let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
         let l = modules.load_files(env, &src, &diags, &sy, &tree);
         if merged {
             let g = merge.merge(l, &env2, &diags, &sy, &tree);
@@ -413,6 +421,9 @@ fn klk_main(stack0: u64) {
         }
     }
     dump.diagnostics(&out, &diags, &src);
+    if with_fixes {
+        dump.fixes(&out, &diags);
+    }
     spill.say(out);
 }
 
