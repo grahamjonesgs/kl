@@ -932,6 +932,23 @@ fn top_level(ck: *Ck, site: str) {
     ck.g.rec = ix;
 }
 
+fn add_answer(out: *[dyn]ide.Answer, x: Option<ide.Answer>) {
+    let Some(a) = x else { return };
+    for y in out.iter() {
+        let same_f = match y.func {
+            Some(f) => match a.func {
+                Some(g) => f == g,
+                None => false,
+            },
+            None => a.func.is_none(),
+        };
+        if y.imp == a.imp && same_f {
+            return;
+        }
+    }
+    out.push(a);
+}
+
 fn has_dot(s: str) -> bool {
     for c in s {
         if c == '.' {
@@ -3062,7 +3079,24 @@ impl Ck {
         // stay out of this recursive frame (the SH2c2a review's MAJOR 1:
         // `expr` 2,792 B made 15,000-term chains overflow 64 MB; now 184 B).
         match self.ast_kind(e) {
-            ast.ExprKind.Binary(op, l, r) => return self.binary(op, l, r, expected, self.ast_span(e)),
+            ast.ExprKind.Binary(op, l, r) => {
+                let x = self.binary(op, l, r, expected, self.ast_span(e));
+                // The operator, for the editor: the `impl` it runs
+                // (milestone W's review).
+                if self.g.rec.on {
+                    let lo0 = self.ast_span(l).hi;
+                    let hi0 = self.ast_span(r).lo;
+                    let sym = ast.binop_symbol(op);
+                    if let Some(gap) = self.text_of(Span { lo: lo0, hi: hi0 }) {
+                        let i = diag.find_from(gap, sym, 0);
+                        if i >= 0 {
+                            let lo = lo0 + i as u32;
+                            self.ide_op(Span { lo: lo, hi: lo + sym.len as u32 }, x);
+                        }
+                    }
+                }
+                return x;
+            }
             ast.ExprKind.Cast(x, te) => return self.cast(x, te, self.ast_span(e)),
             ast.ExprKind.Call(callee, args) => return self.call(callee, args, expected, self.ast_span(e)),
             ast.ExprKind.Field(base, field) => return self.field(base, field, expected, self.ast_span(e)),
@@ -14310,7 +14344,11 @@ impl Ck {
             ide.use_(&self.g.rec, name_span, Def.Builtin(format("eprint")), "ide.use_/check.rs:named_call#3");
         }
         if name == "print" || name == "format" || eprint {
-            return self.print_call(name, eprint, args, span);
+            let e = self.print_call(name, eprint, args, span);
+            if self.g.rec.on {
+                self.ide_op(name_span, e);
+            }
+            return e;
         }
         if name == "assert" || name == "assert_eq" || name == "assert_ne" {
             return self.assert_call(name, args, span);
@@ -14322,13 +14360,26 @@ impl Ck {
                 self.formatter_operand_error(ft, format("`", name, "`")[..], span);
                 return self.err(span);
             }
+            if self.g.rec.on {
+                self.ide_op(name_span, x);
+            }
             return x;
         }
         let here = self.g.mods.at(name_span.lo as i64);
         if name == "drop" && self.g.func_ids.get(&key).is_none() && !self.g.hides_prelude(here, "drop") {
-            return self.drop_call(args, false, span);
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name_span, Def.Builtin(format("drop")), "ide.use_/check/traits.rs:drop_call#1");
+            }
+            let e = self.drop_call(args, false, span);
+            if self.g.rec.on {
+                self.ide_op(name_span, e);
+            }
+            return e;
         }
         if name == "forget" && self.g.func_ids.get(&key).is_none() && !self.g.hides_prelude(here, "forget") {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name_span, Def.Builtin(format("forget")), "ide.use_/check/traits.rs:forget_call#1");
+            }
             return self.drop_call(args, true, span);
         }
         let Some(idp) = self.g.func_ids.get(&key) else {
@@ -22813,6 +22864,10 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
+        if self.g.rec.on && self.g.tys.traits.defs[t].params.len == 0 {
+            let resolved = self.resolved_fn(t, mi, st);
+            ide.use_(&self.g.rec, name.span, Def.Func(resolved), "ide.use_/check/traits.rs:trait_call_on#1");
+        }
         let sp = self.sig_pend(fid);
         if sp != types.Pend.No {
             return self.pend_args(pend_step(sp), args, span);
@@ -22924,6 +22979,9 @@ impl Ck {
         let rty = self.subst_all(ret, gens[..], targs[..]);
         self.call_edges(fid, targs[..], span);
         self.trait_edges(t, Some(mi), targs[0], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name.span, gens[..], targs[..], "ide.inst/check/traits.rs:trait_call_on#1");
+        }
         // viewparams.rs `collect_obligation`: V-a's obligation for a
         // closure-held receiver (traits.rs 560).
         if is_collect && targs.len > 1 {
@@ -22933,6 +22991,16 @@ impl Ck {
                 item = self.g.tys.project(targs[0], bi, 0);
             }
             self.collect_obligation(targs[0], targs[1], item, span);
+            if self.g.rec.on {
+                let text = self.collect_builder(targs[0], targs[1]);
+                ide.note(&self.g.rec, name.span, text, "ide.note/check/traits.rs:trait_call_on#1");
+            }
+        }
+        // (The editor: the `impl` of the arguments found, milestone I.)
+        let np_t = self.g.tys.traits.defs[t].params.len;
+        if self.g.rec.on && np_t > 0 && targs.len >= 1 + np_t {
+            let f = self.resolved_fn_args(t, mi, targs[0], targs[1..1 + np_t]);
+            ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:trait_call_on#2");
         }
         var vals: [dyn]i64 = [];
         vals.push(recv);
@@ -22950,6 +23018,50 @@ impl Ck {
         let sl = self.hir.list([stm][..]);
         let blk = self.hir.block(sl, Some(call), rty);
         self.mk(hir.ExprKind.Block(blk), rty, span)
+    }
+
+    /// collect.rs's `collect_builder` (SH6e): what builds `it.collect()`'s
+    /// target `b` (`it` of type `st`), for the hover (plan §35.9): an
+    /// `impl` (klc's or the program's), or klc's rule for an `Option` or a
+    /// `Result`.
+    fn collect_builder(var self, st: i64, b: i64) -> String {
+        var item: Option<i64> = None;
+        if let Some(it) = self.g.tys.traits.lang.iterator {
+            let bi = self.g.tys.bare_inst(it);
+            item = self.g.tys.project(st, bi, 0);
+        }
+        let bs = self.show(b);
+        if let Some(x) = item {
+            if let Type.Tagged(id) = self.g.tys.ty(b) {
+                if let Some(gk) = self.g.tys.enums[id].generic {
+                    if self.g.tys.from_iter_rule(b, Some(x)).is_some() {
+                        let is = self.show(x);
+                        return if gk.b == types.Builtin.Option {
+                            format("built by klc's rule: `", bs, "` from `", is, "`s, stopping at the first `None`")
+                        } else {
+                            format("built by klc's rule: `", bs, "` from `", is, "`s, stopping at the first `Err`")
+                        };
+                    }
+                }
+            }
+        }
+        if let Some(fi) = self.g.tys.traits.lang.from_iterator {
+            if let Some(x) = item {
+                let one: [1]i64 = [x];
+                let al = self.g.tys.list(one[..]);
+                let inst = self.g.tys.inst(fi, al, types.NIL);
+                if let Some(hit) = self.g.tys.impl_for_inst(b, inst) {
+                    let i = hit.i;
+                    let im_span = self.g.tys.traits.impls[i].span;
+                    let whose = if self.g.mods.list[self.g.mods.at(im_span.lo as i64)].builtin { "klc's " } else { "" };
+                    let ity = self.g.tys.traits.impls[i].ty;
+                    let ii = self.g.tys.inst(self.g.tys.traits.impls[i].trait_, self.g.tys.traits.impls[i].trait_args, types.NIL);
+                    let it = self.g.inst_text(ii, ity);
+                    return format("built by ", whose, "`impl ", it, " for ", self.show(ity), "`");
+                }
+            }
+        }
+        format("builds a `", bs, "`")
     }
 
     /// viewparams.rs `collect_obligation` (milestone E, ED25): `it.collect()`
@@ -22996,6 +23108,32 @@ impl Ck {
         if np > 0 || self.g.tys.traits.lang.is_lang(t) {
             if np == 0 {
                 let inst = self.g.tys.inst(t, types.NIL, types.NIL);
+                if let Some(hit) = self.g.tys.impl_for_inst(st, inst) {
+                    return self.impl_method_or(hit.i, mi, decl);
+                }
+            }
+            if let Some(h) = self.g.tys.head_of(st) {
+                let is = self.g.tys.impls_of(t, h);
+                if is.len == 1 {
+                    return self.impl_method_or(is[0], mi, decl);
+                }
+            }
+            return decl;
+        }
+        let Some(i) = self.g.tys.impl_for(t, st) else { return decl };
+        self.impl_method_or(i, mi, decl)
+    }
+
+    /// `resolved_fn` for a generic trait's instance (milestone I; the
+    /// editor's, SH6e): the `impl` of those arguments (or the one `impl` of
+    /// the head, when they aren't known).
+    fn resolved_fn_args(var self, t: i64, mi: i64, st: i64, args: []const i64) -> i64 {
+        let decl = self.g.tys.traits.defs[t].methods[mi].func;
+        let np = self.g.tys.traits.defs[t].params.len;
+        if np > 0 || self.g.tys.traits.lang.is_lang(t) {
+            if args.len == np {
+                let al = self.g.tys.list(args);
+                let inst = self.g.tys.inst(t, al, types.NIL);
                 if let Some(hit) = self.g.tys.impl_for_inst(st, inst) {
                     return self.impl_method_or(hit.i, mi, decl);
                 }
@@ -23069,6 +23207,9 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(if debug { "Formatter.write_debug" } else { "Formatter.write" })), "ide.use_/check/traits.rs:formatter_call#1");
+        }
         if let Type.Ptr(_, View.Const) = self.g.tys.ty(self.ty_of(b)) {
             self.diags.push(Diag.error(bspan, format("a `*const Formatter` can't be written to: `fmt` gets a `*Formatter`")).note(None, format("writing to the sink changes it")));
             self.exprs_none(args);
@@ -23127,7 +23268,106 @@ impl Ck {
             vals.push(x);
         }
         let l = self.hir.list(vals[..]);
-        self.mk(hir.ExprKind.Print(l, hir.PrintTo.Formatter(debug)), types.UNIT, span)
+        let e = self.mk(hir.ExprKind.Print(l, hir.PrintTo.Formatter(debug)), types.UNIT, span);
+        if self.g.rec.on {
+            self.ide_op(name.span, e);
+        }
+        e
+    }
+
+    /// traits.rs's `ide_op` (SH6e): for the editor (milestone W's review,
+    /// plan §25.13), the program's implementations the operation `e`
+    /// (named or written at `at`) runs on its values at the top.
+    fn ide_op(var self, at: Span, e: i64) {
+        var out: [dyn]ide.Answer = [];
+        match self.hir.exprs[e].kind {
+            hir.ExprKind.Equal(ne, a, _) => {
+                let ms: [2]str = ["ne", "eq"];
+                let x = self.ide_answer(types.PARTIAL_EQ, self.ty_of(a), if ne { ms[..] } else { ms[1..] });
+                add_answer(&out, x);
+            }
+            hir.ExprKind.Order(op, a, _) => {
+                let m = match op {
+                    ast.BinOp.Lt => "lt",
+                    ast.BinOp.Le => "le",
+                    ast.BinOp.Gt => "gt",
+                    _ => "ge",
+                };
+                let ms: [2]str = [m, "partial_cmp"];
+                let x = self.ide_answer(types.PARTIAL_ORD, self.ty_of(a), ms[..]);
+                add_answer(&out, x);
+            }
+            hir.ExprKind.Clone(x) => {
+                let ms: [1]str = ["clone"];
+                let y = self.ide_answer(types.CLONE, self.ty_of(x), ms[..]);
+                add_answer(&out, y);
+            }
+            hir.ExprKind.Drop(x) => {
+                let ms: [1]str = ["drop"];
+                let y = self.ide_answer(types.DROP, self.ty_of(x), ms[..]);
+                add_answer(&out, y);
+            }
+            hir.ExprKind.Print(xs, to) => {
+                let (skip, debug) = match to {
+                    hir.PrintTo.Formatter(d) => (1, d),
+                    _ => (0, false),
+                };
+                let ms: [1]str = ["fmt"];
+                for i in skip..xs.len {
+                    let xt = self.ty_of(self.hir.ids[xs.start + i]);
+                    var y: Option<ide.Answer> = None;
+                    if !debug {
+                        y = self.ide_answer(types.DISPLAY, xt, ms[..]);
+                    }
+                    if y.is_none() {
+                        y = self.ide_answer(types.DEBUG, xt, ms[..]);
+                    }
+                    add_answer(&out, y);
+                }
+            }
+            hir.ExprKind.Append(p, xs) => {
+                let is_string = match self.g.tys.ty(self.ty_of(p)) {
+                    Type.Ptr(t, _) => t == types.STRING,
+                    _ => false,
+                };
+                if is_string {
+                    let ms: [1]str = ["fmt"];
+                    for i in 0..xs.len {
+                        let xt = self.ty_of(self.hir.ids[xs.start + i]);
+                        var y = self.ide_answer(types.DISPLAY, xt, ms[..]);
+                        if y.is_none() {
+                            y = self.ide_answer(types.DEBUG, xt, ms[..]);
+                        }
+                        add_answer(&out, y);
+                    }
+                }
+            }
+            _ => {}
+        }
+        ide.op(&self.g.rec, at, out, "ide.op/check/traits.rs:ide_op#1");
+    }
+
+    /// traits.rs's `ide_answer`: the program's `impl` of trait `t` for
+    /// type `ty`, if it has one: its index, and the first of the methods
+    /// `prefer` it writes (None for a derive, whose code is klc's).
+    fn ide_answer(var self, t: i64, ty: i64, prefer: []const str) -> Option<ide.Answer> {
+        let Some(i) = self.g.tys.user_impl_of(ty, t) else { return None };
+        if self.g.tys.traits.impls[i].derived {
+            return Some(ide.Answer { imp: i, func: None });
+        }
+        for m in prefer {
+            var pos = -1;
+            for k in 0..self.g.tys.traits.defs[t].methods.len {
+                if self.g.tys.traits.defs[t].methods[k].name == m {
+                    pos = k;
+                    break;
+                }
+            }
+            if pos >= 0 && pos < self.g.tys.traits.impls[i].methods.len && self.g.tys.traits.impls[i].methods[pos] >= 0 {
+                return Some(ide.Answer { imp: i, func: Some(self.g.tys.traits.impls[i].methods[pos]) });
+            }
+        }
+        Some(ide.Answer { imp: i, func: None })
     }
 }
 
@@ -23683,6 +23923,9 @@ impl Ck {
             None => false,
         };
         if !has_self && !from_ret {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check/traits.rs:trait_path_call_with#1");
+            }
             self.diags.push(
                 Diag.error(span, format("can't infer `Self` for `", shown, "`: nothing here says which type it is for"))
                 .note(None, format("`", mn, "` takes no value of its type, so only the type its result is given can say it"))
@@ -23695,11 +23938,25 @@ impl Ck {
         self.lazy_hint = Some(t);
         let r = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span);
         self.lazy_hint = None;
-        let Some((targs, vals)) = r else { return self.err(span) };
+        let Some((targs, vals)) = r else {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check/traits.rs:trait_path_call_with#2");
+            }
+            return self.err(span)
+        };
+        // For the editor: the function that answers it, `Self` now known
+        // (the `impl`'s method, milestone W's review).
+        if self.g.rec.on {
+            let f = self.resolved_fn(t, mi, targs[0]);
+            ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:trait_path_call_with#3");
+        }
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
         self.call_edges(fid, targs[..], span);
         self.trait_edges(t, Some(mi), targs[0], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name.span, gens[..], targs[..], "ide.inst/check/traits.rs:trait_path_call_with#1");
+        }
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -23737,6 +23994,11 @@ impl Ck {
             return Some(self.err(span));
         }
         let fid = self.g.tys.traits.defs[t].methods[mi].func;
+        // (A generic trait's: once its arguments are known, below.)
+        if self.g.rec.on && self.g.tys.traits.defs[t].params.len == 0 {
+            let f = self.resolved_fn(t, mi, st);
+            ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:type_trait_call#1");
+        }
         let sp = self.sig_pend(fid);
         if sp != types.Pend.No {
             return Some(self.pend_args(pend_step(sp), args, span));
@@ -23765,6 +24027,14 @@ impl Ck {
         let ty = self.subst_all(ret, gens[..], targs[..]);
         self.call_edges(fid, targs[..], span);
         self.trait_edges(t, Some(mi), targs[0], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name.span, gens[..], targs[..], "ide.inst/check/traits.rs:type_trait_call#1");
+            let np = self.g.tys.traits.defs[t].params.len;
+            if np > 0 && targs.len >= 1 + np {
+                let f = self.resolved_fn_args(t, mi, targs[0], targs[1..1 + np]);
+                ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:type_trait_call#2");
+            }
+        }
         let tl2 = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -25046,10 +25316,17 @@ impl Ck {
         if !self.bare_generic_self_ok(t, st, o, tname[..], shown[..], name, true, span) {
             return Some(self.err(span));
         }
+        if self.g.rec.on {
+            let f = self.resolved_fn(t, mi, st);
+            ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:bare_generic_trait_call#1");
+        }
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
         self.call_edges(fid, targs[..], span);
         self.trait_edges(t, Some(mi), targs[0], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name.span, gens[..], targs[..], "ide.inst/check/traits.rs:bare_generic_trait_call#1");
+        }
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -26042,6 +26319,13 @@ impl Ck {
             return self.err(span);
         }
         let fid = self.g.tys.traits.defs[t].methods[mi].func;
+        if self.g.rec.on {
+            let f = match st {
+                Some(x) => self.resolved_fn(t, mi, x),
+                None => fid,
+            };
+            ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:trait_fn_value#1");
+        }
         let n = self.g.funcs[fid].generics.len;
         var known: [dyn]Option<i64> = [];
         for _ in 0..n {
