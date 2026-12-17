@@ -137,6 +137,14 @@ no npm, no build step.
   holding one views; its quick fixes mark a struct whose field is a view
   and delete a lifetime written where only the declaration takes one
   (the guide's chapters 6 and 21).
+- **The Kl klc** (0.16.0): the compiler and its tools are the Kl
+  programs `klc` and `klc-tools` that `bootstrap/build.sh` installs in the
+  checkout's `build/` (SELF_HOSTING_PLAN §76). `install-vscode.sh` records
+  `build/klc` when it is there; the server runs it and restarts when it is
+  rebuilt (`klc lsp` runs `klc-tools` beside it). A klc in `<kl>/build/`
+  finds `lldb-dap` and `klausscc` in the checkouts beside `<kl>`, as one in
+  `<kl>/target/<profile>/` does. The Rust klc (`target/release/klc`) still
+  works the same, for comparison.
 - **Lifetimes** (0.15.0): lifetimes (`*'a const T`, `str<'a>`,
   `'static`) and loop labels (`'outer: loop`, `break 'outer`) are told
   apart: by the grammar (a label is after `break` or `continue` or before
@@ -208,7 +216,7 @@ For debugging, also install the **LLDB DAP** extension
 
 | Setting | Default | |
 |---|---|---|
-| `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (recorded in `kl-install.json` in the installed copy; when that is `target/release/klc` or `target/debug/klc`, the newer of the two existing builds is used, and both are watched for restarts). An explicit setting runs and watches only that file. |
+| `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (recorded in `kl-install.json` in the installed copy: `build/klc` if `bootstrap/build.sh` made it, which is run and watched for restarts; when that is `target/release/klc` or `target/debug/klc`, the newer of the two existing builds is used, and both are watched). An explicit setting runs and watches only that file. |
 | `kl.restartOnKlcChange` | `true` | Restart the language server when the klc binary changes. |
 | `kl.target` | `x86_64-linux` | The target for checking, building, running, debugging. |
 | `kl.buildArgs` | `[]` | More klc arguments for every build (Build, Run, Run on board, Debug): the program's C files, relative to its folder, and libraries (`["helpers.c", "-l", "m"]`). Set it for the program's folder. |
@@ -310,7 +318,8 @@ node here): every .js file compiles; unit tests of the pure parts (LSP
 framing, quoting of the board commands, the diagnostics parser, tool
 lookup, task commands); and an end-to-end test that activates the
 extension against a stub of the vscode API with the real `klc lsp`
-(target/debug/klc), klc `-g` builds, klausscc's gdbserver and
+(build/klc, the Kl klc `bootstrap/build.sh` installs; KL_E2E_KLC names
+another), klc `-g` builds, klausscc's gdbserver and
 klausscpu-llvm's lldb-dap: it checks diagnostics, hover, definition,
 references, symbols, completion while typing, the target switch, the
 Build task, a build error stopping a debug start, and that lldb-dap, given

@@ -5,7 +5,8 @@
 #   2. unit tests of the pure parts (LSP framing, quoting, the diagnostics
 #      parser, tool lookup, task commands) with a fake file system;
 #   3. end to end: the extension activated against a stub vscode API with
-#      the real klc lsp (target/debug/klc: cargo build first), klc -g
+#      the real klc lsp (build/klc, the Kl klc: bootstrap/build.sh first;
+#      KL_E2E_KLC=target/debug/klc runs the Rust one), klc -g
 #      builds, klausscc's gdbserver and klausscpu-llvm's lldb and lldb-dap.
 # The board's Linux (scp, ssh, lldb-server) is not exercised.
 set -eu
@@ -18,6 +19,10 @@ echo "== unit"
 gjs "$HERE/harness.js" "$EXT" "$HERE/test-pure.js"
 gjs "$HERE/harness.js" "$EXT" "$HERE/test-tasks.js"
 echo "== end to end"
+KLC=${KL_E2E_KLC:-$(cd "$HERE/../.." && pwd -P)/build/klc}
+[ -x "$KLC" ] || { echo "no $KLC: run bootstrap/build.sh (or set KL_E2E_KLC)" >&2; exit 2; }
+KLC=$(realpath "$KLC"); export KL_E2E_KLC=$KLC
+echo "klc: $KLC"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/kl-e2e.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 KL_E2E_TMP=$TMP timeout 300 gjs "$HERE/e2e-shim.js" "$EXT" "$HERE/e2e.js"

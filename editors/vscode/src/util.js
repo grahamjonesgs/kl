@@ -37,7 +37,9 @@ function which(cmd) {
   return undefined;
 }
 
-// The kl checkout a klc lives in, when it is <kl>/target/<profile>/klc.
+// The kl checkout a klc lives in, when it is <kl>/build/klc (the Kl klc that
+// bootstrap/build.sh installs, 0.16.0) or <kl>/target/<profile>/klc (the Rust
+// klc, klc-rust).
 function klCheckout(klc) {
   const found = which(klc);
   if (!found) return undefined;
@@ -47,6 +49,7 @@ function klCheckout(klc) {
   } catch (e) {
     return undefined;
   }
+  if (path.basename(path.dirname(real)) === 'build') return path.dirname(path.dirname(real));
   const targetDir = path.dirname(path.dirname(real));
   if (path.basename(targetDir) !== 'target') return undefined;
   return path.dirname(targetDir);
@@ -78,7 +81,9 @@ function toolPath(setting, klc, rel, name) {
 // The klc to run and the files to watch for a rebuild: {path, watch}.
 // With the default setting, `klc`, and no klc on PATH, it is the klc of the
 // checkout the extension was installed from (install-vscode.sh writes it to
-// kl-install.json). When that is <kl>/target/<release|debug>/klc, both
+// kl-install.json). When that is <kl>/build/klc (the Kl klc, 0.16.0), it is
+// run and watched (bootstrap/build.sh replaces it, with klc-tools beside it).
+// When that is <kl>/target/<release|debug>/klc (the Rust klc), both
 // profiles count: the one that exists and has the newer mtime is chosen, and
 // both are watched (so a debug-only `cargo build` is noticed). Otherwise
 // (an explicit setting, a klc on PATH, any other kl-install.json) only that

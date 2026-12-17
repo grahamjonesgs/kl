@@ -1,13 +1,20 @@
 #!/bin/sh
 # tools/build-board-klc.sh [OUTDIR]
 #
-# Cross-build klc to run on the board's Linux (klausscpu-unknown-linux-musl,
-# static) into OUTDIR (default target/klc-board), with:
-#   klc                          the compiler; copy it to the board's PATH
-#                                (/data/bin, say). It needs the board's
+# Cross-build klc for the board's Linux (klausscpu-linux: KlaussCPU, musl,
+# static) into OUTDIR (default build/board), with (SH6h, SELF_HOSTING_PLAN §76):
+#   klc, klc-tools               the compiler and its tools (fmt, doc, lsp,
+#                                gen-board, test --doc), the Kl programs,
+#                                cross-built by the PC's Kl klc
+#                                (`klc build --target klausscpu-linux
+#                                klk/main.kl` and `klk/tools.kl`); copy both
+#                                into one directory on the board's PATH
+#                                (/data/bin, say): klc runs klc-tools from
+#                                its own directory. They need the board's
 #                                clang (/opt/llvm/bin, on PATH in login
 #                                shells) and nothing else: the runtime and
-#                                libraries (lib/*.kl) are compiled into it.
+#                                libraries (lib/*.kl) are compiled into them
+#                                (klk/libtext.kl), and no path of the PC is.
 #   klc-baremetal-kit.tar.gz     what `--target klausscpu-none` needs from
 #                                klausscpu-runtime (klausscpu.ld, mmio.h,
 #                                exc.h, the start-up code and atomic.c in
@@ -18,37 +25,31 @@
 #                                unpack it on the board and point
 #                                KLC_KLAUSSCPU_RUNTIME at it. Optional.
 #
-# Needs the KlaussCPU Rust cross-compiler (a host rustc that knows the
-# target klausscpu-unknown-linux-musl and has its std) and klausscpu-runtime's
-# clang wrapper as the linker:
-#   KLC_BOARD_RUSTC   default ../klausscpu-p5-rust-build/klausscpu-rust/build-cross/
-#                     x86_64-unknown-linux-gnu/stage1/bin/rustc
-#   KLC_BOARD_LINKER  default ../klausscpu-runtime/linux/rustc/klausscpu-clang
+# Needs the PC's Kl klc: KLC (default build/klc, which bootstrap/build.sh
+# makes), with klausscpu-runtime's clang wrapper beside the checkout (or
+# KLC_KLAUSSCPU_CLANG) for the link. The Rust klc (target/release/klc) can be
+# given as KLC too: the IR is the same.
 #   KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout for the kit
 #                     (default ../klausscpu-runtime)
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=$(cd "$ROOT/.." && pwd)
-OUT=${1:-$ROOT/target/klc-board}
+OUT=${1:-$ROOT/build/board}
 case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
 OUT=${OUT%/}
-RUSTC_BOARD=${KLC_BOARD_RUSTC:-$SRC/klausscpu-p5-rust-build/klausscpu-rust/build-cross/x86_64-unknown-linux-gnu/stage1/bin/rustc}
-LINKER=${KLC_BOARD_LINKER:-$SRC/klausscpu-runtime/linux/rustc/klausscpu-clang}
+KLC=${KLC:-$ROOT/build/klc}
 RT=${KLC_KLAUSSCPU_RUNTIME:-$SRC/klausscpu-runtime}
-T=klausscpu-unknown-linux-musl
 
-for f in "$RUSTC_BOARD" "$LINKER"; do
-	[ -x "$f" ] || { echo "build-board-klc: $f is missing (see the top of this script)" >&2; exit 1; }
-done
-
-# Its own target directory, so the PC's builds (another rustc) stay as they are.
-RUSTC=$RUSTC_BOARD CARGO_TARGET_KLAUSSCPU_UNKNOWN_LINUX_MUSL_LINKER=$LINKER \
-	cargo build -q --release --manifest-path "$ROOT/Cargo.toml" --target $T --target-dir "$ROOT/target/board" --bin klc
+[ -x "$KLC" ] || { echo "build-board-klc: no klc at $KLC: run bootstrap/build.sh (or set KLC)" >&2; exit 1; }
 mkdir -p "$OUT"
-cp "$ROOT/target/board/$T/release/klc" "$OUT/klc"
-chmod 755 "$OUT/klc"
-rm -f "$OUT/klc-baremetal-kit.tar.gz"
-echo "built $OUT/klc ($(wc -c < "$OUT/klc") bytes)"
+rm -f "$OUT/klc" "$OUT/klc-tools" "$OUT/klc-baremetal-kit.tar.gz"
+# (From the repository root: the IR's source_filename is the relative path, as the PC's.)
+for pair in "main.kl klc" "tools.kl klc-tools"; do
+	set -- $pair
+	(cd "$ROOT" && ulimit -v 8000000 && "$KLC" build --target klausscpu-linux "klk/$1" -o "$OUT/$2")
+	chmod 755 "$OUT/$2"
+	echo "built $OUT/$2 ($(wc -c < "$OUT/$2") bytes)"
+done
 
 # The bare-metal kit: the files klc's bare-metal build reads from a
 # klausscpu-runtime checkout (src/driver.rs, build_baremetal).

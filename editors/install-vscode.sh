@@ -37,12 +37,13 @@ run() {
   if [ "$DRY" = 0 ]; then "$@"; fi
 }
 
-# This checkout's klc (release, else debug), if built.
+# This checkout's klc: the Kl klc bootstrap/build.sh installs (build/klc), else
+# the Rust klc (target/release, else target/debug), if built.
 KLC=
-for k in "$ROOT/target/release/klc" "$ROOT/target/debug/klc"; do
+for k in "$ROOT/build/klc" "$ROOT/target/release/klc" "$ROOT/target/debug/klc"; do
   if [ -x "$k" ]; then KLC=$k; break; fi
 done
-[ -n "$KLC" ] || echo "note: no klc built in $ROOT/target; build it (cargo build --release) or set kl.klcPath"
+[ -n "$KLC" ] || echo "note: no klc built in $ROOT/build; build it (bootstrap/build.sh) or set kl.klcPath"
 
 CODE=${CODE:-code}
 command -v "$CODE" >/dev/null 2>&1 || { echo "no \`$CODE\` on PATH (set CODE=/path/to/code)" >&2; exit 1; }

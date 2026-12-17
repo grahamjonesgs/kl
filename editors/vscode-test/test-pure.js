@@ -111,6 +111,8 @@ __vfs['/src/kl/target/release/klc'] = { exec: true };
 __vfs['/src/klausscpu-llvm/build/bin/lldb-dap'] = { exec: true };
 __vfs['/usr/bin/lldb-dap'] = { exec: true };
 check('klCheckout', [U.klCheckout('klc'), U.klCheckout('/src/kl/target/release/klc'), U.klCheckout('nope')], ['/src/kl', '/src/kl', undefined]);
+__vfs['/src/kl2/build/klc'] = { exec: true };
+check('klCheckout of build/klc (the Kl klc)', U.klCheckout('/src/kl2/build/klc'), '/src/kl2');
 check('toolPath sibling', U.toolPath('', 'klc', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/src/klausscpu-llvm/build/bin/lldb-dap', found: true, from: 'sibling' });
 check('toolPath PATH', U.toolPath('', 'nope', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/usr/bin/lldb-dap', found: true, from: 'PATH' });
 check('toolPath none', U.toolPath('', 'klc', 'klausscc/target/release/klausscc', 'klausscc'), { path: 'klausscc', found: false, from: 'PATH' });
@@ -137,6 +139,8 @@ mk(100, undefined); check('klcChoice only release exists', choose('klc', DBG), {
 mk(undefined, undefined); check('klcChoice neither exists', choose('klc', REL), { path: 'klc', watch: ['klc'] });
 mk(100, 200); check('klcChoice explicit setting', choose('/x/klc', REL), { path: '/x/klc', watch: ['/x/klc'] });
 check('klcChoice klc on PATH', choose('klc', REL, '/fake/bin'), { path: 'klc', watch: ['/fake/bin/klc'] });
+__vfs['/k/build/klc'] = { exec: true, mtime: 1 };
+check('klcChoice install says build/klc (the Kl klc): it alone', choose('klc', '/k/build/klc'), { path: '/k/build/klc', watch: ['/k/build/klc'] });
 __vfs['/other/klc'] = { exec: true, mtime: 1 };
 check('klcChoice install elsewhere', choose('klc', '/other/klc'), { path: '/other/klc', watch: ['/other/klc'] });
 __vfs['/k/target/profile/klc'] = { exec: true, mtime: 1 };
