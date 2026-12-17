@@ -395,6 +395,12 @@ pub fn replace(s: str, from: str, to: str) -> String {
 /// difference counting as closest and a swap of neighbours first among equals.
 /// (Names are ASCII: klc's lexer's identifiers.)
 pub fn suggest(name: str, candidates: []const String) -> Option<String> {
+    suggest2(name, candidates, candidates[0..0])
+}
+
+/// `suggest` of the candidates `xs` then `ys`, as one list (the checker's locals and its cached
+/// items, SH6f1).
+pub fn suggest2(name: str, xs: []const String, ys: []const String) -> Option<String> {
     if starts_with(name, "kl__") {
         return None;
     }
@@ -411,8 +417,8 @@ pub fn suggest(name: str, candidates: []const String) -> Option<String> {
     var best = -1;
     var best_d = 0;
     var best_swap = false;
-    for k in 0..candidates.len {
-        let c = candidates[k][..];
+    for k in 0..xs.len + ys.len {
+        let c = if k < xs.len { xs[k][..] } else { ys[k - xs.len][..] };
         if c == name || c.len == 0 || starts_with(c, "kl__") {
             continue;
         }
@@ -439,7 +445,7 @@ pub fn suggest(name: str, candidates: []const String) -> Option<String> {
     if best < 0 {
         return None;
     }
-    Some(format(candidates[best]))
+    Some(format(if best < xs.len { xs[best][..] } else { ys[best - xs.len][..] }))
 }
 
 pub fn starts_with(s: str, p: str) -> bool {

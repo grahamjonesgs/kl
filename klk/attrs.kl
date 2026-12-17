@@ -25,6 +25,14 @@ fn name_of(syms: *const Syms, a: *const Attr) -> str {
 }
 
 /// `Diag::did_you_mean`'s help.
+/// `did_you_mean` of the candidates `a` then `b` (as one list).
+pub fn did_you_mean2(d: Diag, name: str, a: []const String, b: []const String) -> Diag {
+    match diag.suggest2(name, a, b) {
+        Some(s) => d.help(format("did you mean `", s, "`?")),
+        None => d,
+    }
+}
+
 pub fn did_you_mean(d: Diag, name: str, candidates: []const String) -> Diag {
     match suggest(name, candidates) {
         Some(s) => d.help(format("did you mean `", s, "`?")),
