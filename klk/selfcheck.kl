@@ -850,7 +850,9 @@ fn graph_check(b: *Bd, what: i64, x: i64) {
                     ran("holder_coverage");
                 }
                 if !temp && !seen(e) && b.p.tys.holder_type(b.p.hir.exprs[e].ty) {
-                    fail(&b.p, x, b.p.hir.exprs[e].span, "a holder's use that X7 doesn't see (plan §38.36.6)");
+                    let t = b.p.hir.exprs[e].ty;
+                    let what = format("a holder's use that X7 doesn't see (plan §38.36.6): a `", b.p.tys.type_name(t, types.Form.Shown), "`");
+                    fail(&b.p, x, b.p.hir.exprs[e].span, what[..]);
                 }
             }
         }
