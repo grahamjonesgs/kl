@@ -51,7 +51,8 @@
 //! - Dying in a probe (`probe:N`, or a crash of the checker in an analysis a request makes that
 //!   isn't a document's): the request is given again with that probe failed (a `probes` control
 //!   before it): klc's answer, its panic caught in that analysis. Each death fails one more probe
-//!   of the request, so they can't loop.
+//!   of the request, so they can't loop. The failed probes are the request's own: a recovery
+//!   that doesn't give it again (it was answered, or a death after it) drops them.
 //! - Dying in a publish: the batch's end is given again, without the documents whose
 //!   notifications were relayed already (no notification twice).
 //! - Then a new worker (`--worker --again`) is given the log (`replay`: it sends nothing and
@@ -877,12 +878,19 @@ impl Super {
                         absorbed = true;
                     }
                 }
+                if from > k {
+                    // The request isn't given again (it was answered, or klc's -32803 was): its
+                    // probes' failures were its own, so the next request gets none of them (the
+                    // SH6g review's MAJOR 1).
+                    self.probe_fail = [];
+                }
                 for i in from..self.batch.len {
                     resend.push(self.batch[i].clone_msg());
                 }
             } else if self.in_pub {
                 // The batch's end is given again: the documents whose notifications were relayed
-                // aren't published again.
+                // aren't published again. (No request is given again.)
+                self.probe_fail = [];
                 if self.w.mark == 'P' {
                     var left: [dyn]String = [];
                     for u in self.dirty.iter() {

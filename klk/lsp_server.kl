@@ -341,12 +341,15 @@ impl Server {
         }
     }
 
-    /// The open documents (klc's `open_docs`): each one's path, URI and text.
+    /// The open documents (klc's `open_docs`): each one's path, URI and text, in order of their
+    /// URIs (KF11: klc's are a HashMap's, now sorted; the order picks which program's failure a
+    /// rename reports, and which text wins for a file open under two URIs).
     pub fn open_docs(self) -> [dyn]OpenRef {
         var open: [dyn]OpenRef = [];
         for d in self.docs.iter() {
             open.push(OpenRef { path: lsp_base.uri_to_path(d.uri[..]), uri: d.uri.clone(), text: d.text.clone() });
         }
+        open.sort_by(|x: *const OpenRef, y: *const OpenRef| x.uri.cmp(&y.uri));
         open
     }
 

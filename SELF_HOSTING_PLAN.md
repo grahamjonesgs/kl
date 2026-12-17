@@ -10587,3 +10587,68 @@ These ran on 11e224c, with binaries built by build-tools.sh from a clean tree (s
 
 The repo already has a headless harness, editors/vscode-test/run.sh. It uses gjs with a stubbed vscode API (e2e.js) and drives the extension's real providers against a real `klc lsp`; rename, quick fixes and signature help are among them. To drive it against klk, the setting `kl.klcPath` (which e2e.js fixes as target/debug/klc) has to point at build-tools.sh's `klc`, and the steps needing klausscc and lldb-dap have to be skipped or kept. Driving the real VS Code headless would take node and npm (neither is installed), `@vscode/test-electron`, `xvfb-run` (installed) and a VS Code build. The snap `code` may not work with test-electron, which downloads its own build. Nothing was built here.
 
+
+### 74.6 Review fix-ups
+
+The SH6g review (Opus, ~/.cache/kl-sh6g-review/review.md) found one MAJOR, two MINORs and a NIT.
+Branch `sh6g-fix` from sh6g c46bdc4: efa0f51 (KF11), 451d4de (MAJOR 1, MINOR 2, NIT 1).
+
+- **MAJOR 1: a re-given request's failed probes outlived it** (super.kl). `probe_fail` was cleared
+  only at a message's `S`. A request given again after a probe death (`probes` control) that
+  then died after its answer (`write:`: the supervisor answers klc's -32803; `answered:`: the
+  answer was relayed whole) took `from = k + 1` and kept the list, so `restore_batch` sent the
+  control again in front of the next request, whose probe of that number became klc's failed
+  analysis. `recover` now clears `probe_fail` on every path that doesn't give the request again
+  (`from > k`), and in a publish's death (no request is given again). The other paths were
+  checked: the restore's own death gives the same batch again (the request first: the list is
+  right), and a death between messages resends from `done` (the re-given request only when it
+  hasn't started, else its `S` cleared the list). Lockstep hid it: each `kl/sync` request
+  consumed the stale list. The review's reproductions (`batchf.py specs/pfb.py
+  'probe:3,write:textDocument/rename:1'`, and `answered:`) now match klc, with `probe:10` with
+  `write:`/`answered:` of rename 2, `probe:3,write:...:1,probe:10`, every probe of rename 1, and
+  `probe:3,request:...:2`; lockstep (`fault.py` on pf.py) is unchanged.
+- **MINOR 2: the batch form's probe specs** (sh6.py `probe_specs`, the batch form only). Per
+  session, for the first and the middle probe, `probe:N,write:M:i` and `probe:N,answered:M:i`
+  for the request holding probe N, and every probe of the first probing request dying (up to
+  16). `probe_owner` finds the request from klc's own log of a replay with `probe:N` (the
+  message before `! panic`; at most ~6 more replays a session). The batch judge takes a mixed
+  spec (a klc fault with klk's own `answered:`): klk must report one panic more for each
+  klk-only part, then the panics are left out of the comparison.
+- **MINOR 1 → KF11: the open documents' order** (a klc bug, fixed in klc and klk under Graham's
+  rule). klc kept the open documents in a `HashMap`, and `open_docs()` followed its order. It
+  decides the first failure `programs_using` reports among open documents outside the module's
+  directory, and which text `find(same_file)` reads for a file open under two URIs (`analyze`'s
+  module reader, `programs_using`, `edits_json`, `file_uri`). `open_docs()` is now sorted by URI
+  (lsp.rs), and klk's (lsp_server.kl, opening order before) too. Every other `docs` iteration in
+  src/lsp*.rs was sorted already (KF8's publish, `program_of`, `workspace_symbols`) or sets flags
+  or looks up (`values_mut`, `get`, the `programs` map); `CANONICAL` is only looked up. KF8's
+  audit (§56) missed this one: the iteration is collected into a Vec, and the order matters only
+  downstream.
+  - **Found with it, a klk bug:** klk's `same_file` compared paths as strings, where klc's
+    `Path` equality compares components, so `file:///d/./util.kl` (or `//`) wasn't the file
+    `/d/util.kl` when neither was on disk, and a program's module wasn't read from that open
+    document. It compares `components` now (lsp_base.kl).
+  - **The test:** lsp_tests.rs `open_documents_in_order_of_their_uris` and its session
+    tests/lsp/sessions/open_documents_in_order_of_their_uris.log (imported with `sh6.py
+    import`): six broken documents mentioning `util` opened out of order (x0.kl is named), and
+    util.kl open as `./util.kl` too (main's diagnostics read its text). The previous klc gave 4
+    different transcripts of it in 5 replays, this one 1; the review's hm.py: x5/x1/x4/x5/x4
+    before, x0 always now, as klk.
+  - (OPEN_ITEMS' "KF11 candidate" of SH6d's fix-up was fixed by KF10, §69; this KF11 is the
+    next klc fix by number.)
+- **NIT 1:** `Live` sets `KLK_LIB` (as `main` does) when it isn't set, so `live_one` and
+  `live_groups` work from outside `main` (checked: the review's fault.py without its own
+  `KLK_LIB`).
+
+Gates (on 451d4de; binaries by build-tools.sh from a clean tree, sources a91b259d, klc 0f8c46f4;
+sessions generated for this checkout, 6,580; `--tmp` ~/.cache/kl-sh6g-fix/run):
+
+| gate | result |
+|---|---|
+| the review's reproductions (its tools, retargeted: ~/.cache/kl-sh6g-fix/tools) | `batchf.py specs/pfb.py` with `probe:3,write:`/`answered:textDocument/rename:1` and the others above: SAME; `lspx.py cmp` on 13 of its specs (hm, fs, users, mods, mods2, fixws, pf, pfb, cglob, qf, sigb, within, within2): SAME; `fault.py` (lockstep) on pf.py: SAME |
+| `sh6.py lsp` (whole, nothing masked) | 6,779 jobs (the new session too), 0 differ, 0 harness failures |
+| `sh6.py lsp-live` | 678 jobs, 0 differ |
+| `sh6.py fault` | 578 jobs, 0 differ, 0 harness failures (klk-only faults 114) |
+| `sh6.py batch` (with the new specs) | 372 jobs, 0 differ, 0 harness failures (klk-only faults 88, mixed 16). With sh6g's klk (11e224c, `--any-build`): 10 differ, the new `probe:N,write:`/`answered:` specs of 5 sessions: MAJOR 1, now caught |
+| KF11: `sh6.py lsp --kind klc`, the previous klc (369248e2) against this one | 6,779 jobs, 1 differ: the new session (x1.kl named in that run, x0.kl now). No other answer changed |
+| `cargo test --release` | unit tests 411 passed, 1 failed: `kf9_tests::long_matches_are_quick`'s time limit under the gates' load; alone, it passes (0.7 s). Then tests/kf10.rs 4 passed, tests/suite.rs 16,141 passed, 0 failed |
