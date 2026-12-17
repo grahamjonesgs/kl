@@ -186,7 +186,12 @@ if [ $VERIFY = 0 ]; then
     if ! python3 klk/tools/libpin.py --check > /dev/null; then
         die "klk/libtext.kl isn't the library's: run klk/tools/libpin.py (lib/ or runtime/klrt.c changed)"
     fi
+    # The sources' digest, as klk/tools/build-tools.sh records it (sh6.py's `sources_digest`,
+    # which sh6.py checks before it judges OUT/klc), before and after the build.
+    digest() { python3 -c 'import sys; sys.path.insert(0, "klk/tools"); import sh6; print(sh6.sources_digest())'; }
+    before=$(digest)
     if chain; then
+        [ "$(digest)" = "$before" ] || die "the sources changed while building; build again"
         rm -f "$OUT/klc.new" "$OUT/klc-tools.new"
         cp "$W/c2" "$OUT/klc.new" && cp "$W/klc-tools" "$OUT/klc-tools.new" \
             && mv "$OUT/klc.new" "$OUT/klc" && mv "$OUT/klc-tools.new" "$OUT/klc-tools" || die "can't install into $OUT"
@@ -200,6 +205,8 @@ if [ $VERIFY = 0 ]; then
             echo "klc $(sha256sum < "$OUT/klc" | cut -c1-16)"
             echo "klc-tools $(sha256sum < "$OUT/klc-tools" | cut -c1-16)"
             for t in $TARGETS; do echo "ir $t $(sha256sum < "$W/c-$t.ll" | cut -c1-16)"; done
+            echo "target x86_64-linux"
+            echo "sources $before"
         } > "$OUT/BUILD-INFO"
         [ $KEEP = 1 ] || rm -rf "$W"
         echo "bootstrap: built $OUT/klc and $OUT/klc-tools; the fixed point holds"
