@@ -824,3 +824,12 @@ pub fn view_verdicts(ix: *Index, v: *const hir.ViewVerdicts, src: *const diag.So
         ix.view_verdicts.push(ViewVerdict { p: p, why: why });
     }
 }
+
+/// A trait's `Def`: the prelude's are built-ins (`Builtin("Copy")`).
+pub fn trait_def(t: i64) -> Def {
+    if t >= 0 && t < 9 {
+        Def.Builtin(format(types.prelude_name(t)))
+    } else {
+        Def.Trait(t)
+    }
+}

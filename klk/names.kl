@@ -2407,9 +2407,15 @@ impl Names {
             return types.ERROR;
         } else if let Some(s) = self.struct_ids.get(&k) {
             id = *s;
+            if self.rec.on {
+                ide.use_(&self.rec, name.span, ide.Def.Struct(id), "ide.use_/names.rs:user_generic#1");
+            }
             params = self.tys.structs[id].params.clone();
         } else if let Some(e) = self.enum_ids.get(&k) {
             id = *e;
+            if self.rec.on {
+                ide.use_(&self.rec, name.span, ide.Def.Enum(id), "ide.use_/names.rs:user_generic#2");
+            }
             is_enum = true;
             params = self.tys.enums[id].params.clone();
         } else if self.is_broken(k) {
@@ -2476,6 +2482,11 @@ impl Names {
                     self.expansion_edges.push(Edge { from: *p, to: params[i], growing: a != pt, span: span, what: n.clone(), arg: a, undecided: false, auto: false });
                 }
             }
+        }
+        // The use's arguments, for the hover (milestone LT3b, H2, LD452):
+        // `T = i64` on `iter.Iter<i64>`.
+        if self.rec.on {
+            ide.inst(&self.rec, name.span, params[..], ts, "ide.inst/names.rs:user_generic#1");
         }
         let al = self.tys.list(ts);
         var t = types.ERROR;
@@ -2722,6 +2733,9 @@ impl Names {
                 let gk = self.key_sym(gn[..], name.span);
                 if let Some(b) = BuiltinStruct.from_name(gn[..]) {
                     if !self.struct_ids.contains_key(&gk) && !self.enum_ids.contains_key(&gk) {
+                        if self.rec.on {
+                            ide.use_(&self.rec, name.span, ide.Def.Builtin(format(b.name())), "ide.use_/names.rs:resolve_in#9");
+                        }
                         if ts.len != 1 {
                             diags.push(Diag.error(te.span, format("`", b.name(), "` takes one type argument, `", b.name(), "<T>`, but ", ts.len, " ", if ts.len == 1 { "was" } else { "were" }, " given")));
                             return types.ERROR;
@@ -2966,6 +2980,9 @@ impl Names {
             diags.error(self.tree.types[rte].span, format("a closure's result can't be ", self.tys.show(r)));
             return None;
         }
+        if self.rec.on {
+            ide.use_(&self.rec, b.name.span, ide.Def.Trait(tid), "ide.use_/names/dyntrait.rs:early_fn_dyn#1");
+        }
         let one: [1]i64 = [args];
         let al = self.tys.list(one[..]);
         let pr: [1]types.Pair = [types.Pair { a: 0, b: r }];
@@ -3172,9 +3189,28 @@ impl Names {
             return self.tys.int(t);
         }
         if let Some(p) = self.scope_param(sc, n) {
+            if self.rec.on {
+                // A trait's `Self` (milestone W) stands for the trait.
+                let d = match self.tys.params[p].of {
+                    ParamOf.Trait(t) => ide.Def.Trait(t),
+                    _ => ide.Def.Param(p),
+                };
+                ide.use_(&self.rec, span, d, "ide.use_/names.rs:resolve_in#1");
+            }
             return self.tys.param(p);
         }
         if sc.self_ty >= 0 && n == "Self" {
+            // `Self` of a generic `impl` is its template, for the editor
+            // (hover, definition).
+            if self.rec.on {
+                if let Some(gp) = self.tys.generic_parts(sc.self_ty) {
+                    if gp.is_enum {
+                        ide.use_(&self.rec, span, ide.Def.Enum(gp.tm), "ide.use_/names.rs:resolve_in#2");
+                    } else {
+                        ide.use_(&self.rec, span, ide.Def.Struct(gp.tm), "ide.use_/names.rs:resolve_in#3");
+                    }
+                }
+            }
             return sc.self_ty;
         }
         let k = self.key_sym(n, span);
@@ -3205,18 +3241,30 @@ impl Names {
         if let Some(sp) = self.struct_ids.get(&k) {
             let id = *sp;
             if self.tys.structs[id].params.len > 0 {
+                if self.rec.on {
+                    ide.use_(&self.rec, span, ide.Def.Struct(id), "ide.use_/names.rs:resolve_in#4");
+                }
                 let ps = self.tys.structs[id].params.clone();
                 self.needs_args(n, ps[..], span, diags);
                 return types.ERROR;
+            }
+            if self.rec.on {
+                ide.use_(&self.rec, span, ide.Def.Struct(id), "ide.use_/names.rs:resolve_in#5");
             }
             return self.tys.struct_ty(id);
         }
         if let Some(ep) = self.enum_ids.get(&k) {
             let id = *ep;
             if self.tys.enums[id].params.len > 0 {
+                if self.rec.on {
+                    ide.use_(&self.rec, span, ide.Def.Enum(id), "ide.use_/names.rs:resolve_in#6");
+                }
                 let ps = self.tys.enums[id].params.clone();
                 self.needs_args(n, ps[..], span, diags);
                 return types.ERROR;
+            }
+            if self.rec.on {
+                ide.use_(&self.rec, span, ide.Def.Enum(id), "ide.use_/names.rs:resolve_in#7");
             }
             return self.tys.enum_ty(id);
         }
@@ -3224,6 +3272,9 @@ impl Names {
             return types.ERROR;
         }
         if n == "Formatter" && !self.hides_prelude(self.mods.at(span.lo as i64), n) {
+            if self.rec.on {
+                ide.use_(&self.rec, span, ide.Def.Builtin(format("Formatter")), "ide.use_/names.rs:resolve_in#8");
+            }
             if !sc.behind_ptr {
                 diags.push(
                     Diag.error(span, format("a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`"))
@@ -4298,6 +4349,10 @@ impl Names {
     pub fn trait_ref(var self, id: Ident, what: str, diags: *Diags) -> Option<i64> {
         let n = format(self.text(id.name));
         if let Some(t) = self.trait_named(n[..], id.span) {
+            // (The prelude's as U's bounds were, for the editor.)
+            if self.rec.on {
+                ide.use_(&self.rec, id.span, ide.trait_def(t), "ide.use_/names/traits.rs:trait_ref#1");
+            }
             return Some(t);
         }
         let k = self.key_sym(n[..], id.span);
@@ -4689,12 +4744,33 @@ impl Names {
     }
 
     /// `project_named`: `t.name` in a type.
+    /// For the editor (milestone I): the projection of `t`'s associated
+    /// type `a` of `inst` at `span` is `x`, given by the `impl` of `t`'s
+    /// head where it is known (`record_projection`, SH6e).
+    fn record_projection(var self, t: i64, inst: i64, a: i64, span: Span, x: i64) {
+        if !self.rec.on {
+            return;
+        }
+        let imp = match self.tys.ty(t) {
+            Type.Param(_) => None,
+            _ => match self.tys.impl_for_inst(t, inst) {
+                Some(h) => Some(h.i),
+                None => None,
+            },
+        };
+        let tr = self.tys.inst_trait(inst);
+        ide.assoc(&self.rec, span, ide.Def.AssocType(tr, a), imp, x, "ide.assoc/names/traits.rs:record_projection#1");
+    }
+
     pub fn project_named(var self, t: i64, name: str, span: Span, diags: *Diags) -> i64 {
         let cands = self.assoc_cands(t, name);
         let shown = self.tys.show(t);
         if cands.len == 1 {
             return match self.tys.project(t, cands[0].inst, cands[0].a) {
-                Some(x) => x,
+                Some(x) => {
+                    self.record_projection(t, cands[0].inst, cands[0].a, span, x);
+                    x
+                }
                 None => {
                     var d = Diag.error(span, format("`", shown, ".", name, "` can't be worked out here")).note(None, format("its bound's associated type isn't known in this item"));
                     if count_dots(shown[..]) >= 3 {
@@ -4896,6 +4972,7 @@ impl Names {
             Some(y) => y,
             None => types.ERROR,
         };
+        self.record_projection(t, da.a, da.b, first.span, ty);
         for k in 1..ns.len {
             if self.tys.contains_error(ty) {
                 return types.ERROR;
@@ -5016,7 +5093,15 @@ impl Names {
             return None;
         }
         if fk.is_some() && b.paren.is_some() {
+            if self.rec.on {
+                ide.use_(&self.rec, b.name.span, ide.Def.Trait(tid), "ide.use_/names/traits.rs:resolve_bound_for#1");
+            }
             return self.resolve_fn_bound(tid, b, sc, diags);
+        }
+        // For the editor (the tools review's T10: a `where` predicate's and
+        // a qualified type's trait are uses of it).
+        if self.rec.on {
+            ide.use_(&self.rec, b.name.span, ide.trait_def(tid), "ide.use_/names/traits.rs:resolve_bound_for#2");
         }
         let tname = self.trait_name(tid);
         let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
@@ -5142,6 +5227,9 @@ impl Names {
             if twice {
                 diags.push(Diag.error(bd.name.span, format("`", nm, "` is bound twice")));
                 return None;
+            }
+            if self.rec.on {
+                ide.assoc(&self.rec, bd.name.span, ide.Def.AssocType(dt, a), None, t, "ide.assoc/names/traits.rs:resolve_bound_for#1");
             }
         }
         let mb = self.tys.bindings_of(me.binds[..]);

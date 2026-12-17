@@ -20,6 +20,7 @@ use merge;
 use parser;
 use hir;
 use regions;
+use ide;
 
 fn has_i64(xs: []const i64, x: i64) -> bool {
     for y in xs {
@@ -138,6 +139,18 @@ pub fn collect_traits(g: *Names, diags: *Diags) {
             assoc: assoc,
             consts: consts,
         });
+        // For the editor (milestone I): the declarations of its associated
+        // items.
+        if g.rec.on {
+            for a in 0..t.assoc.len {
+                let ad = g.tree.assoc_types[g.tree.ids[t.assoc.start + a]];
+                ide.use_(&g.rec, ad.name.span, ide.Def.AssocType(tid, a), "ide.use_/names/traits.rs:collect_traits#1");
+            }
+            for c in 0..t.consts.len {
+                let cd = g.tree.consts[g.tree.ids[t.consts.start + c]];
+                ide.use_(&g.rec, cd.name.span, ide.Def.AssocConst(tid, c), "ide.use_/names/traits.rs:collect_traits#2");
+            }
+        }
         registered.push(types.Pair { a: tid, b: idx });
     }
     // Supertraits.
@@ -681,6 +694,9 @@ fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, di
             diags.push(e);
             continue;
         };
+        if g.rec.on {
+            ide.use_(&g.rec, d.span, ide.Def.Builtin(format(types.prelude_name(t))), "ide.use_/names/traits.rs:record#1");
+        }
         if t == types.DISPLAY || t == types.DROP {
             let why = if t == types.DISPLAY { "how a value is shown to users is for its type to say: write `impl Display for ...`" } else { "cleanup is code of the type's own: write `impl Drop for ...`" };
             diags.push(Diag.error(d.span, format("`", dn, "` can't be derived")).note(None, format(why)));
@@ -1942,6 +1958,9 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                         }
                     }
                 }
+                if pass == 1 && g.rec.on {
+                    ide.assoc(&g.rec, bd.name.span, ide.Def.AssocType(tid, a), Some(idx), t, "ide.assoc/names/traits.rs:impl_assoc#1");
+                }
                 g.tys.traits.impls[idx].assoc[a] = t;
             }
             if pass == 1 {
@@ -2088,6 +2107,9 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                 let ws = g.tys.show(want);
                 diags.push(Diag.error(g.tree.types[c.ty].span, format("`", cn, "` is ", types.a_code(ws[..]), " in trait `", tname, "`, so here too")).note(Some(td.consts[k].span), format("the trait's constant is declared here")));
                 continue;
+            }
+            if g.rec.on {
+                ide.assoc(&g.rec, c.name.span, ide.Def.AssocConst(tid, k), Some(idx), want, "ide.assoc/names/traits.rs:impl_assoc#2");
             }
             let Some(v) = c.value else { continue };
             let vi = g.tys.traits.values.len;
