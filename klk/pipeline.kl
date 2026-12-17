@@ -1165,10 +1165,24 @@ pub fn ide_cmd(args: []const str) {
         os.eprint(IDE_USAGE);
         os.exit(2)
     };
+    // (Unreadable: klc's line, on stdout, before anything else.)
+    if let Err(why) = paths.read_to_string(path) {
+        spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
+        os.exit(1);
+    }
     // (klc's `jlib::with_all`, as lsp.rs's `analyze`.)
     jlib.ALL = true;
     let mode = CheckMode { keys: false, fixes: false, record: !off, module_ok: module_ok, ide: true };
     check_file(path, target, None, os.getenv("KLK_LIB"), os.getenv("KLK_PINNED").is_some(), false, false, mode);
+}
+
+/// borrow.rs's `build` notes the graphs kept (`graph.NOTES`, SH6e), into
+/// the index in order.
+fn graph_notes(rec: *ide.Index) {
+    let ns = take(&graph.NOTES);
+    for n in ns.iter() {
+        ide.note(rec, n.span, n.text.clone(), "ide.note/borrow.rs:build#1");
+    }
 }
 
 /// Does the merged program have a `fn main` (its root file's)?
@@ -1372,7 +1386,11 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
         var nreg = 0;
         // (The drops' plans applied where nothing refused, as klc's before
         // hook C: mono copies them into the instances.)
+        // (The borrow check's graphs keep borrow.rs's `build` notes while
+        // recording: `graph.NOTES`, given to the index in order.)
+        graph.REC = rec.on;
         var q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        graph_notes(&rec);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
         }
@@ -1459,6 +1477,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             seed.given = true;
             seed.flowing = cd.flowing.clone();
             var r = mono.run_handled(q, test, seed, true, hinfo[..]);
+            graph_notes(&rec);
             if mode.ide && rec.on {
                 fin.push(r.prog.tys.clone());
             }
@@ -1486,6 +1505,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             drop(q);
         }
     }
+    graph.REC = false;
     let refused = ds.has_errors();
     if keys {
         if whole.len > 0 {

@@ -1421,7 +1421,11 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
             if waited < remaining + 1 && remaining > 0 {
                 let sc = mk_scope(g, scope[..], self_ty);
                 var quiet = Diags.new();
+                // (A trial: not recorded, klc's `ide::unrecorded`.)
+                let was = g.rec.on;
+                g.rec.on = false;
                 let rt = g.resolve_in(w.ty, sc, &quiet);
+                g.rec.on = was;
                 if g.tys.contains_error(rt) {
                     pending.push(wi);
                     waited += 1;

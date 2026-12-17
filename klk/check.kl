@@ -27137,11 +27137,18 @@ impl Ck {
             let nk = self.q_name(ns, k);
             var bspan = Span { lo: n0.span.lo, hi: nk.span.hi };
             var x = self.qualified_value(t, br, ast.List { start: ns.start, len: k + 1 }, None, bspan);
+            // (Each of klc's expressions recorded, as its `expr` does.)
+            if self.g.rec.on {
+                ide.expr(&self.g.rec, bspan, self.ty_of(x), "ide.expr/check.rs:expr#1");
+            }
             for j in k + 1..upto {
                 let n = self.q_name(ns, j);
                 let fspan = Span { lo: bspan.lo, hi: n.span.hi };
                 x = self.field_access(x, bspan, n, fspan, false);
                 self.union_access(x, n, if j == ns.len - 1 && !is_call { store } else { false });
+                if self.g.rec.on {
+                    ide.expr(&self.g.rec, fspan, self.ty_of(x), "ide.expr/check.rs:expr#1");
+                }
                 bspan = fspan;
             }
             if is_call {

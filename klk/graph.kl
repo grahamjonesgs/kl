@@ -9399,6 +9399,12 @@ impl Bd {
             self.r9 = self.p.admitted.r9(f);
         }
         self.inputs_line(f, gate);
+        // Milestone LT2x (LD569): the hover of each holder local of an
+        // active function says what it may hold and where it may go (the
+        // editor's, SH6e: only while recording).
+        if self.active && REC {
+            self.holder_notes(f);
+        }
         let entry = self.new_block();
         self.exit = self.new_block();
         self.cur = entry;
@@ -9571,6 +9577,65 @@ impl Bd {
 
 /// No builder inputs lines (`klk build`).
 pub var GQUIET: bool = false;
+
+/// The editor's recording is on (SH6e): `Bd.build` keeps borrow.rs's
+/// `build` notes in `NOTES`, which the pipeline gives to the index.
+pub var REC: bool = false;
+pub var NOTES: [dyn]HoverNote = [];
+
+/// One `NOTES` line.
+pub struct HoverNote {
+    span: Span,
+    text: String,
+}
+
+impl Bd {
+    /// borrow.rs's `build` notes (LT2x, LD569), into `NOTES`.
+    fn holder_notes(var self, f: i64) {
+        let nl = self.p.funcs[f].locals.len;
+        for id in 0..nl {
+            let ty = self.p.funcs[f].locals[id].ty;
+            if !self.p.tys.holder_type(ty) {
+                continue;
+            }
+            var k = -1;
+            for j in 0..self.p.funcs[f].params.len {
+                if k < 0 && self.p.funcs[f].params[j] == id {
+                    k = j;
+                }
+            }
+            let name = self.p.funcs[f].locals[id].name.clone();
+            var line = format("");
+            if self.p.tys.str_holder(ty) {
+                if !contains(self.hinfo.dynamic[..], id) {
+                    continue;
+                }
+                line = format("`", name, "` holds strs that aren't static (they view other text): it stays in this function, where it is read, pushed to and looped over (plan §38.36)");
+            } else {
+                var lt: Option<String> = None;
+                if k >= 0 {
+                    if let Some(r) = self.p.regions_of(f) {
+                        if k < r.obj.len {
+                            if let Some(x) = r.obj[k] {
+                                lt = Some(r.show(x));
+                            }
+                        }
+                    }
+                }
+                match lt {
+                    Some(l) => line = format("`", name, "` may hold views that live for `", l, "` (its written bound): it is called, lent as a `*dyn`, moved, or passed on where a signature writes `+ ", l, "` (plan §38.36)"),
+                    None => {
+                        if k >= 0 {
+                            continue;
+                        }
+                        line = format("`", name, "` may hold views (its bound is inferred in this body: `+ '_`): it stays in this function, its calls and `+ 'a` parameters (plan §38.36)");
+                    }
+                }
+            }
+            NOTES.push(HoverNote { span: self.p.funcs[f].locals[id].span, text: line });
+        }
+    }
+}
 
 /// What `call_args_of` hands `call_shared_rest`.
 struct CallArgs {
