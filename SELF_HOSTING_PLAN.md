@@ -9114,6 +9114,8 @@ server of f may sit nearer 2.1, so ~25,000–28,000 is the fairer range.
   targets (8.57 MB).
 - **unicode.kl** against Rust on every scalar value: identical; `klc test klk/tools.kl`: 9 passed.
 - `klc fmt --check klk/*.kl`: clean.
+- `cargo test --release`: unit 408 passed, suite 16,137 passed, 0 failed (klc is unchanged; its
+  fmt tests run over the repository, klk's new files included).
 
 ### 66.3 Decisions (Claude's, for Graham to review)
 
