@@ -4199,6 +4199,20 @@ verdict is the same, only the text of a note changed.
 - **SH6f1 merged (2026-12-17; SELF_HOSTING_PLAN §68).** The language server's foundation in Kl: json.kl, the server loop (framing, batching, document store with UTF-16 edits, diagnostics, formatting, documentSymbol), super.kl (the supervisor: `klc lsp` runs `klc-tools lsp --worker`, relays, keeps a compacted log, restarts a dead worker, serves a crashing document as failed as klc's `catch_unwind` does), analysis on SH6e's recording front end (`ide_begin`/`ide_end`, `Files.context`). lsp 6,772 / lsp-live 678 / fault 520 / batch 297 (judged against `klc lsp --replay`) / stress 3: 0 differ, with unported methods masked (`--mask`). Opus review: 2 majors (several poisoned analyses; recovery paths ungated), fixed with late/two-death/crash fault specs and the batch form. klk's checker gained klc's `item_names` memo (8,000 unknown names: 42 s → 0.3 s).
 - **Fixed-point headroom ~0.9 MB (SH6f1 merge):** peaks 119,724 / 119,924 KiB against 120,832. Raise the ceiling when crossed (board self-compile is a one-off proof).
 
+### KF10, SH6f2, SH6f3, varcall merged (2026-12-17, main c282e09)
+
+- **KF10** (SELF_HOSTING_PLAN §69): klc bugs found while self-hosting (z50 help, references
+  matching rename, `--timeout`, stdout/stderr failures, arguments), fixed in klc and mirrored in klk.
+- **SH6f2** (§71): hover, definition, implementation, references, workspace/symbol and semantic
+  tokens in Kl; `sh6.py columns`.
+- **SH6f3** (§72): completion in Kl; `klk/tools/sh6_compl.py`.
+- **varcall** (§73): klk's checker now checks the type of a called global `var` first, as klc does.
+- Validated on the merged tree: every sh6.py form 0 differ (only SH6g's four methods masked),
+  fixed point 118,824 / 119,480 KiB under the 120,832 ceiling, `cargo test --release` clean.
+- **Open:** `sites --count --kind klk` has two unreached klk places in `pipeline.analyze_text`
+  (`ide.held_results/check.rs:check#1`, `ide.dropped/drops.rs:hover_texts#1`), from SH6f1;
+  being settled with SH6g's gates.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
