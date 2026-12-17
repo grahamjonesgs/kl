@@ -10577,8 +10577,11 @@ These ran on 11e224c, with binaries built by build-tools.sh from a clean tree (s
 | `sh6.py columns` | 93 jobs, 0 differ |
 | `sh6_compl.py` sets (384 sessions) | 582 jobs, 0 differ |
 | signature help's own targeted sets (second agent, on `sh6g-sig`) | 0 differ over ~55,000 signatureHelp requests |
-| `cargo test --release` | unit tests: 410 passed and 1 failed. The failure is `kf9_tests::long_matches_are_quick`'s time limit, on a machine fully loaded by the forms. It is to run again on a quiet machine; the suite didn't run after it. |
-| `props --parts lsp`, `props --parts rename`, `sites --count --kind klk`, `fixedpoint.sh --quick --dumps` | **pending** (see the handover) |
+| `cargo test --release` (quiet machine, rerun) | unit tests 411 passed, 0 failed (`kf9_tests::long_matches_are_quick` ok; 3,145 s, `fuzz_every_position` the long one); 4 passed; suite 16,141 passed, 0 failed |
+| `props --parts lsp` | 6,580 jobs, 0 differ, 0 harness failures |
+| `props --parts rename` | first run 3,471 jobs, 2 differ: `helper` renamed in tests/lsp/rename/main.kl also edits other.kl (another program using util.kl), which no reference of main.kl's program covers. klc's own rename gives the same two (the same run with klc as the subject), so the check was too strict: `rename_vs_references` now judges only edits in files that have a reference. Rerun: 3,471 jobs, 0 differ, 0 harness failures |
+| `sites` (map regenerated, 12cec9f: 286 sites, lines moved; did_you_mean 33, fix 92, ide 151, lspfix 10) and `sites --count --probes 1 --kind klk` | 286 in the map, 284 reached, 2 unreached (both allowed), 0 reached but not in the map, no NO KLK SITE (`LSPFIX_EXEMPT` no longer applies: klk has `lspfix/` keys, so `lsp_started` is true and the exemption is off); fix kinds 44, all offered by a session; 5,318 code actions in 6,778 sessions. klk: 303 places of 286 keys, 295 reached, 8 unreached, 0 not allowed; exit 0. The first run failed with two unreached places, `analyze_text`'s `ide.held_results/check.rs:check#1` and `ide.dropped/drops.rs:hover_texts#1` (pipeline.kl, the server's analysis path, SH6f1): the forms run klk as dump-ide, check --fixes and dump-ast, never as the server, so no session can reach them in this count; listed in sh6-unreached.txt as `place` lines (the other place of each key is reached; the server's hovers are compared by `sh6.py lsp`) |
+| `fixedpoint.sh --quick --dumps` (klc-ref, klc 369248e2) | holds; peaks 119,608 / 119,972 KiB (ceiling 120,832, not raised); chunks gone 7 of 8; dumps B, C, D identical |
 
 ### 74.4 VS Code
 
