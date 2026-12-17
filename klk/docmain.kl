@@ -1,0 +1,164 @@
+//! `klc doc`'s command line (doc.rs `main`): the options, the pages written, the fragment.
+use os;
+use paths;
+use markdown;
+use doc;
+use dochtml;
+use docfs;
+
+// ---- the command ----------------------------------------------------------------------------
+
+let DOC_USAGE: str = "usage: klc doc FILE.kl [-o DIR] [--private]
+       klc doc --lib [-o DIR] [--private]
+       klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+
+  Writes reference pages from doc comments: an index, a page per module
+  (FILE.kl's and each module it uses, klc's libraries included), the
+  built-ins, and each module's source. `///` comments document the item
+  below them, `//!` comments at the top of a file its module; both are
+  Markdown.
+
+  --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+  -o DIR        the directory for the pages (default: kldoc); klc doc
+                writes its files there and leaves others alone
+  --private     include items that aren't `pub`
+  --fragment F  write one HTML fragment to F (`-`: standard output) for
+                embedding in a page (the guide's appendix), not a site
+  --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+
+  `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+  doc comments' Kl examples.
+";
+
+fn usage_err(m: str) -> i64 {
+    os.eprint(format("klc doc: ", m, "\n", DOC_USAGE, "\n"));
+    2
+}
+
+fn print_err(msg: String) {
+    os.eprint(msg);
+    if msg.len == 0 || msg[msg.len - 1] != '\n' {
+        os.eprint("\n");
+    }
+}
+
+/// The prelude's text (`lib/prelude.kl`), whose trait declarations the built-ins page shows.
+pub fn prelude_text() -> String {
+    match paths.read_to_string(format(doc.libdir(), "/prelude.kl")[..]) {
+        Ok(t) => t,
+        Err(_) => [],
+    }
+}
+
+/// `klc doc ARGS`: the exit status.
+pub fn run(args: []const str) -> i64 {
+    var input: Option<String> = None;
+    var lib = false;
+    var private = false;
+    var out_dir: Option<String> = None;
+    var fragment: Option<String> = None;
+    var source_url: Option<String> = None;
+    var i = 0;
+    while i < args.len {
+        let a = args[i];
+        i += 1;
+        if a == "-h" || a == "--help" {
+            print(DOC_USAGE);
+            return 0;
+        } else if a == "--lib" {
+            lib = true;
+        } else if a == "--private" {
+            private = true;
+        } else if a == "--markdown" {
+            // (Hidden, self-hosting SH6a0: the md form's oracle.)
+            if i >= args.len {
+                return usage_err("--markdown needs a Markdown file");
+            }
+            return markdown.markdown_main(args[i]);
+        } else if a == "-o" {
+            if i >= args.len {
+                return usage_err("-o needs a directory");
+            }
+            out_dir = Some(format(args[i]));
+            i += 1;
+        } else if a == "--fragment" {
+            if i >= args.len {
+                return usage_err("--fragment needs a file name (`-`: standard output)");
+            }
+            fragment = Some(format(args[i]));
+            i += 1;
+        } else if a == "--source-url" {
+            if i >= args.len {
+                return usage_err("--source-url needs a URL");
+            }
+            source_url = Some(format(args[i]));
+            i += 1;
+        } else if a.len > 0 && a[0] == '-' {
+            return usage_err(format("unknown option `", a, "`")[..]);
+        } else {
+            if input.is_some() {
+                return usage_err("more than one Kl file (a program's modules are found through `use`)");
+            }
+            input = Some(format(a));
+        }
+    }
+    if lib == input.is_some() {
+        return usage_err(if lib { "--lib documents klc's libraries: give no file with it" } else { "no input file (or --lib)" });
+    }
+    if fragment.is_some() && out_dir.is_some() {
+        return usage_err("--fragment writes one file: give no -o with it");
+    }
+    if source_url.is_some() && fragment.is_none() {
+        return usage_err("--source-url goes with --fragment (a site has source pages of its own)");
+    }
+    let set = match doc.collect_set(doc.Options { input: input, lib: lib, private: private }) {
+        Ok(s) => s,
+        Err(msg) => {
+            print_err(msg);
+            return 1;
+        }
+    };
+    let prelude = prelude_text();
+    if let Some(f) = fragment {
+        var html: String = [];
+        match source_url {
+            Some(u) => html = dochtml.fragment(&set, Some(u[..]), prelude[..]),
+            None => html = dochtml.fragment(&set, None, prelude[..]),
+        }
+        if f == "-" {
+            print(html);
+            return 0;
+        }
+        if let Err(e) = os.write_file(f[..], html[..]) {
+            os.eprint(format("klc doc: can't write ", f, ": ", paths.os_error(e), "\n"));
+            return 1;
+        }
+        return 0;
+    }
+    let dir = match out_dir {
+        Some(d) => d,
+        None => format("kldoc"),
+    };
+    if let Err(e) = docfs.create_dir_all(dir[..]) {
+        os.eprint(format("klc doc: can't create ", dir, ": ", e, "\n"));
+        return 1;
+    }
+    let files = dochtml.site(&set, prelude[..]);
+    for k in 0..files.len {
+        let p = if dir.len > 0 && dir[dir.len - 1] == '/' { format(dir, files[k].name) } else { format(dir, "/", files[k].name) };
+        if let Err(e) = os.write_file(p[..], files[k].html[..]) {
+            os.eprint(format("klc doc: can't write ", p, ": ", paths.os_error(e), "\n"));
+            return 1;
+        }
+    }
+    var items = 0;
+    for pi in 0..set.pages.len {
+        items += set.pages[pi].items.len + set.pages[pi].devices.len;
+        for ii in 0..set.pages[pi].items.len {
+            items += set.pages[pi].items[ii].methods.len;
+        }
+    }
+    let idx = if dir.len > 0 && dir[dir.len - 1] == '/' { format(dir, "index.html") } else { format(dir, "/index.html") };
+    print("klc doc: wrote ", dir, " (", set.pages.len, " modules, ", items, " items, ", files.len, " files); open ", idx, "\n");
+    0
+}

@@ -661,9 +661,20 @@ def doc_programs(a):
     return [p for i, p in enumerate(out) if i % a.every == 0]
 
 
+def long_sum(n):
+    """A function whose body is an n-term sum (the KF2/KF9 chains: the review's MAJOR 3)."""
+    return '/// A long sum.\npub fn f() -> i64 {\n    ' + ' + '.join(['1'] * n) + '\n}\n\nfn main() {}\n'
+
+
 def form_doc(a):
     rep = Report('doc', a)
     tmp = tmpdir(a, 'doc')
+    # docb.kl and dochtml_data.kl are generated from doc_builtins.rs and doc_html.rs: they must be
+    # current (the review's MINOR 9).
+    rep.n += 1
+    g = run([sys.executable, os.path.join(REPO, 'klk/tools/gen_docb.py'), '--check'], REPO)
+    if g[0] != 0:
+        rep.differ('gen_docb.py --check', f'status {g[0]}: {(g[1] + g[2])[-300:]!r}')
 
     def copy_of(p):
         def build(root):
@@ -674,37 +685,127 @@ def form_doc(a):
                 os.makedirs(os.path.join(root, 'prog'))
                 shutil.copy(p, os.path.join(root, 'prog'))
         return build
+
+    def text_of(name, text):
+        def build(root):
+            os.makedirs(os.path.join(root, 'prog'))
+            open(os.path.join(root, 'prog', name), 'w').write(text)
+        return build
     cases = [('lib', lambda root: None, ['doc', '--lib', '-o', 'out']),
              ('lib private', lambda root: None, ['doc', '--lib', '--private', '-o', 'out']),
              ('lib fragment', lambda root: None, ['doc', '--lib', '--fragment', '-', '--source-url', 'https://example.org/kl/']),
              ('help', lambda root: None, ['doc', '--help'])]
+    # (`--lib` reads no module from the current directory: the review's MINOR 6.)
+    cases.append(('lib with a collections.kl here', lambda root: open(os.path.join(root, 'collections.kl'), 'w').write('fn main( {\n'), ['doc', '--lib', '--fragment', '-']))
     for bad in (['doc'], ['doc', '--lib', 'x.kl'], ['doc', '--lib', '-o'], ['doc', '--fragment'], ['doc', '--lib', '--fragment', 'f.html', '-o', 'o'],
-                ['doc', '--lib', '--source-url', 'u'], ['doc', '--frob'], ['doc', 'missing.kl'], ['doc', 'a.kl', 'b.kl']):
-        cases.append((' '.join(bad), lambda root: None, bad))
+                ['doc', '--lib', '--source-url', 'u'], ['doc', '--frob'], ['doc', 'missing.kl'], ['doc', 'a.kl', 'b.kl'],
+                # (`create_dir_all`'s errors: the review's MINOR 8.)
+                ['doc', '--lib', '-o', '/dev/null/x'], ['doc', '--lib', '-o', 'help/y']):
+        cases.append((' '.join(bad), lambda root: open(os.path.join(root, 'help'), 'w').write('a file\n'), bad))
     for p in doc_programs(a):
         base = os.path.basename(p)
         rel = os.path.relpath(p, REPO)
         cases.append((f'{rel}', copy_of(p), ['doc', f'prog/{base}', '-o', 'out']))
         cases.append((f'{rel} private', copy_of(p), ['doc', f'prog/{base}', '--private', '-o', 'out']))
         cases.append((f'{rel} fragment', copy_of(p), ['doc', f'prog/{base}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/']))
-    for name, build, args in cases:
-        both(a, rep, name, lambda k: scenario(k, tmp, build, args, None))
+    # Refused programs (the review's MAJOR 2: no closure notes where klc's check refuses), the
+    # fragment only: tests/fail, each.
+    for p in refused_programs(a):
+        base = os.path.basename(p)
+        cases.append((f'{os.path.relpath(p, REPO)} fragment', copy_of(p), ['doc', f'prog/{base}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/']))
+    for n in (8000, 16000):
+        cases.append((f'long sum {n}', text_of('long.kl', long_sum(n)), ['doc', 'prog/long.kl', '-o', 'out']))
+        cases.append((f'long sum {n} fragment', text_of('long.kl', long_sum(n)), ['doc', 'prog/long.kl', '--fragment', '-']))
+
+    def one(x):
+        k, (name, build, args) = x
+        t = os.path.join(tmp, str(k))
+        os.makedirs(t, exist_ok=True)
+        both(a, rep, name, lambda kk: scenario(kk, t, build, args, None))
+    pool(a, list(enumerate(cases)), one)
     return rep.done()
 
 
+def refused_programs(a):
+    """tests/fail's programs (each file, each directory's main.kl), every Nth."""
+    out = []
+    d = os.path.join(REPO, 'tests/fail')
+    for e in sorted(os.listdir(d)):
+        q = os.path.join(d, e)
+        if os.path.isdir(q) and os.path.exists(os.path.join(q, 'main.kl')):
+            out.append(os.path.join(q, 'main.kl'))
+        elif e.endswith('.kl'):
+            out.append(q)
+    return [p for i, p in enumerate(out) if i % a.every == 0]
+
+
+OUTCOMES = os.path.join(REPO, 'tests/doc/outcomes')
+
+
 def form_doctest(a):
+    """`test --doc`, each job in a copy of its program's directory (its own, so jobs run in
+    parallel), run by each side at the same path: the transcript, the status and the tree left,
+    and the tree must be the one made (the review's BLOCKER 1: nothing beside the file is created,
+    changed or deleted)."""
     rep = Report('doctest', a)
     tmp = tmpdir(a, 'doctest')
-    files = [p for p in doc_programs(a) if '```' in open(p, errors='replace').read()] + [os.path.join(REPO, 'tests/doc/sample/shapes.kl')]
-    jobs = [('lib', ['test', '--doc', '--lib'], None)] + [(os.path.relpath(p, REPO), ['test', '--doc', os.path.basename(p)], p) for p in files]
-    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g']):
-        jobs.append((f'sample {extra}', ['test', '--doc', 'main.kl'] + extra, os.path.join(REPO, 'tests/doc/sample/main.kl')))
+    sample = os.path.join(REPO, 'tests/doc/sample')
 
-    def one(j):
-        name, args, p = j
-        cwd = os.path.dirname(p) if p else tmp
-        both(a, rep, name, lambda k: mask_times(run([k] + args, cwd, timeout=1200)))
-    pool(a, jobs, one)
+    def copy(d, extra=None):
+        def build(root):
+            for f in sorted(os.listdir(d)):
+                if os.path.isfile(os.path.join(d, f)):
+                    shutil.copy(os.path.join(d, f), os.path.join(root, f))
+            if extra:
+                extra(root)
+        return build
+
+    def empty(root):
+        pass
+
+    def lib_cwd(root):
+        open(os.path.join(root, 'collections.kl'), 'w').write('fn main( {\n')
+        open(os.path.join(root, 'fs.kl'), 'w').write('pub fn mine() {}\n')
+
+    def stray(root):
+        # Files with the names klc gives the examples, and a link with one: left as they are.
+        open(os.path.join(root, 'doctest_1.kl'), 'w').write('// a user file\n')
+        open(os.path.join(root, 'target.txt'), 'w').write('kept\n')
+        os.symlink('target.txt', os.path.join(root, 'doctest_2.kl'))
+
+    def deep(root):
+        open(os.path.join(root, 'deep.kl'), 'w').write('/// An example with an 8,000-term sum.\n///\n/// ```\n/// let x: i64 = ' + ' + '.join(['1'] * 8000) + ';\n/// assert(x == 8000);\n/// ```\npub fn f() {}\n\nfn main() {}\n')
+    files = [p for p in doc_programs(a) if '```' in open(p, errors='replace').read()]
+    jobs = [('lib', empty, ['test', '--doc', '--lib']),
+            ('lib with collections.kl and fs.kl here', lib_cwd, ['test', '--doc', '--lib', '--filter', 'collections'])]
+    for p in files:
+        jobs.append((os.path.relpath(p, REPO), copy(os.path.dirname(p)), ['test', '--doc', os.path.basename(p)]))
+    jobs.append(('tests/doc/sample/shapes.kl', copy(sample), ['test', '--doc', 'shapes.kl']))
+    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g']):
+        jobs.append((f'sample {extra}', copy(sample), ['test', '--doc', 'main.kl'] + extra))
+    o = OUTCOMES
+    for extra in ([], ['--leak-check'], ['--mmio', 'mock'], ['--filter', 'no_compile'], ['--filter', 'warns'], ['--filter', 'sigsys', '--exact'], ['--filter', 'nothing']):
+        jobs.append((f'outcomes {extra}', copy(o), ['test', '--doc', 'outcomes.kl'] + extra))
+    jobs.append(('outcomes with stray doctest files', copy(o, stray), ['test', '--doc', 'outcomes.kl']))
+    jobs.append(('doctest_0.kl itself', copy(o), ['test', '--doc', 'doctest_0.kl']))
+    jobs.append(('doctest_0.kl --filter two', copy(o), ['test', '--doc', 'doctest_0.kl', '--filter', 'two']))
+    jobs.append(('spins --timeout 0.5', copy(o), ['test', '--doc', 'spins.kl', '--timeout', '0.5']))
+    jobs.append(('deep', deep, ['test', '--doc', 'deep.kl']))
+    jobs = [j for i, j in enumerate(jobs) if i % a.every == 0]
+
+    def one(x):
+        k, (name, build, args) = x
+        t = os.path.join(tmp, str(k))
+        os.makedirs(t, exist_ok=True)
+        made = os.path.join(t, 'made')
+        fresh(made)
+        build(made)
+        want = tree(made)
+        r, n = both(a, rep, name, lambda kk: mask_times(scenario(kk, t, build, args, None, timeout=1200)))
+        for side, x in (('klc', r), ('new', n)):
+            if x[3] != want:
+                rep.differ(f'{name} ({side})', 'the directory changed: ' + first_difference(want.encode(), x[3].encode()))
+    pool(a, list(enumerate(jobs)), one)
     return rep.done()
 
 

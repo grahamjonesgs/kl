@@ -24,7 +24,7 @@ use process;
 use libpin;
 
 /// klc's built-in libraries, in its order (driver.rs's LIBRARIES).
-let LIBRARY_NAMES: [21]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
+pub let LIBRARY_NAMES: [21]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
 
 /// Is `name` one of klc's built-in libraries (driver.rs `library`: not the
 /// prelude, nor lib/slice.kl)?
@@ -87,6 +87,9 @@ pub struct Env {
     lib: String,
     no_i: bool,
     no_j: bool,
+    /// No module is read from the disk (klc's `read = none` for `doc --lib` and `test --doc
+    /// --lib`): a `use` finds only klc's libraries, whatever the current directory holds.
+    no_disk: bool,
 }
 
 struct Loader {
@@ -152,6 +155,14 @@ impl Env {
             Ok(t) => Some(t),
             Err(_) => None,
         }
+    }
+
+    /// The module file `p`, as `paths.read_module` reads it (missing under `no_disk`).
+    fn read_disk(self, p: str) -> Read {
+        if self.no_disk {
+            return Read.Missing;
+        }
+        paths.read_module(p)
     }
 
     /// Is `name` one of milestone I's libraries in a `KLC_NO_I_LIBS=1` run?
@@ -431,7 +442,7 @@ impl Loader {
             let local = paths.join(self.dir_of(from)[..], format(name, ".kl")[..]);
             var take_lib = true;
             if !self.infos[from].builtin {
-                match paths.read_module(local[..]) {
+                match self.env.read_disk(local[..]) {
                     // (klc's own lib/cmp.kl, in klc's checkout, is klc's.)
                     Read.Text(t) => take_lib = t == text,
                     Read.Failed(_) => take_lib = false,
@@ -495,7 +506,7 @@ impl Loader {
         } else {
             let local = paths.join(self.dir_of(from)[..], format(name, ".kl")[..]);
             var local_text: Option<String> = None;
-            match paths.read_module(local[..]) {
+            match self.env.read_disk(local[..]) {
                 Read.Text(t) => local_text = Some(t),
                 // A file that is there but can't be read is an error, not a
                 // reason to take a built-in library of the same name.

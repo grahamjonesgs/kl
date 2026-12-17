@@ -1,0 +1,1083 @@
+//! `klc test --doc` (klc's src/doc.rs, doc tests, SH6d, and the part of main.rs that reads its
+//! options): the Kl examples in the doc comments of a program, its modules or klc's libraries,
+//! each built as a program of its own and run.
+//!
+//! An example is a fenced code block with no language or `kl` (`markdown.code_blocks`); `fn main`
+//! makes it a whole program, any other is the body of a `fn main` (`example_program`). As klc's,
+//! each example is built in memory (`pipeline.build_text`, klk's own front end, checks, lowering
+//! and clang, from the libraries the doc side read) as if it were `HOME/doctest_K.kl` (HOME: the
+//! directory of the file given, so that its `use` finds the file's modules, else a temporary
+//! directory), K its place among the examples chosen; nothing is written beside the file (the
+//! review's BLOCKER 1). The executables go in a private temporary directory. A build's failure is
+//! the build's messages. The built example runs as testrun.rs's `run_limited` runs a test (the
+//! `child` library; the lines are testrun.kl's own, copied here).
+use os;
+use diag.{Diags};
+use symtab.{Syms};
+use lexer.{Token, Tok};
+use markdown;
+use docb;
+use doc;
+use modules;
+use process;
+use child;
+use fs;
+use text;
+use pipeline;
+use docfs;
+use dump;
+
+// ---- the options (main.rs) -----------------------------------------------------------
+
+/// klc's usage text (main.rs `USAGE`; also tools.kl's for an unknown `KLC_HOST`).
+pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]\n       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]\n       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]\n       klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]\n       klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)\n       klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)\n       klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)\n       klc lsp                                 (a language server on stdin/stdout)\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  run        build for the machine klc runs on (x86_64-linux on the PC,\n             klausscpu-linux on the board) and run the program, with the\n             ARGS after `--` as its arguments; exits with its status\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  test --doc build and run the Kl examples in the doc comments of FILE.kl\n             and its modules (--lib: of klc's libraries and built-ins),\n             each a program of its own for this machine; prints `ok` or\n             `FAIL` per example and a summary\n  doc        write reference pages (HTML) from the doc comments of FILE.kl\n             and the modules it uses (--lib: klc's libraries), to DIR\n             (default kldoc); --private includes items that aren't pub\n  fmt        format Kl files in place (a directory: its .kl files) in Kl's\n             one style; --check lists the files that would change and\n             --diff shows how, both changing nothing (exit status 1 if\n             anything would change); --stdin formats standard input to\n             standard output. `klc fmt --help` says more\n  gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and\n             lib/board.overrides\n  lsp        serve the Language Server Protocol on stdin and stdout, for\n             editors: diagnostics, hover, go to definition, references,\n             completion, the outline and formatting (editors/vscode uses it)\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board).\n             klc on the board builds for klausscpu-linux with the board's\n             clang, and for klausscpu-none with a bare-metal kit\n             (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  -g         debug information (DWARF) for lldb or gdb; the default\n             optimisation level becomes -O0\n  -O<n>      clang optimisation level (default: -O2, or -O0 with -g)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --checked  a checked build: panic on use after free, double free, freeing\n             what isn't a heap block's start, views of a [dyn] array or\n             String that grew and moved, and pointers into returned stack\n             frames (slower, and freed memory is never reused; implies\n             --leak-check)\n";
+
+fn usage_error(msg: str) -> i64 {
+    os.eprint(format("klc: ", msg, "\n", USAGE, "\n"));
+    2
+}
+
+/// The machine klc runs on, as `target::host`: `$KLC_HOST` if it is a hosted target, else the
+/// kernel's architecture.
+fn host() -> String {
+    if let Some(h) = os.getenv("KLC_HOST") {
+        if h == "x86_64-linux" || h == "klausscpu-linux" {
+            return format(h);
+        }
+    }
+    var arch: String = [];
+    if let Ok(t) = os.read_file("/proc/sys/kernel/arch") {
+        arch = t;
+    } else if let Ok(o) = process.Command.new("uname").arg("-m").output() {
+        arch = o.stdout;
+    }
+    if trim(arch[..]) == "x86_64" { format("x86_64-linux") } else { format("klausscpu-linux") }
+}
+
+fn target_name(t: str) -> bool {
+    t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
+}
+
+/// Does the `test` command's argument list ask for `--doc` as an option (before a `--`; the
+/// value after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's
+/// option loop takes it, and as main.kl's `is_tool` does: SH6b's review, m4)?
+pub fn wants_doc(args: []const str) -> bool {
+    var i = 0;
+    while i < args.len {
+        let a = args[i];
+        if a == "--" {
+            return false;
+        }
+        if a == "--doc" {
+            return true;
+        }
+        if a == "--filter" || a == "--timeout" || a == "-o" || a == "--target" || a == "--mmio" || a == "-l" {
+            i += 1;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// What `klc test --doc` takes.
+pub struct TestOptions {
+    input: Option<String>,
+    lib: bool,
+    filter: Option<String>,
+    exact: bool,
+    timeout: f64,
+    leak_check: bool,
+    checked: bool,
+    mmio: Option<String>,
+}
+
+/// `klc test --doc ...`: `args` are those after `test` (main.rs's option loop, up to and
+/// including the checks of `--doc`). The exit status.
+pub fn test_doc_main(args: []const str) -> i64 {
+    if let Some(h) = os.getenv("KLC_HOST") {
+        if h != "x86_64-linux" && h != "klausscpu-linux" {
+            return usage_error(format("KLC_HOST is `", h, "`; it can be x86_64-linux or klausscpu-linux")[..]);
+        }
+    }
+    var filter: Option<String> = None;
+    var exact = false;
+    var lib = false;
+    var timeout: Option<f64> = None;
+    var input: Option<String> = None;
+    var target: Option<String> = None;
+    var debug = false;
+    var leak_check = false;
+    var checked = false;
+    var mmio: Option<String> = None;
+    var has_c = false;
+    var has_libs = false;
+    var has_opt = false;
+    var has_args = false;
+    var i = 0;
+    while i < args.len {
+        let a = args[i];
+        i += 1;
+        if a == "--" {
+            has_args = i < args.len;
+            break;
+        } else if a == "--filter" {
+            if i >= args.len {
+                return usage_error("--filter needs the text a test's name contains");
+            }
+            filter = Some(format(args[i]));
+            i += 1;
+        } else if a == "--exact" {
+            exact = true;
+        } else if a == "--doc" {
+        } else if a == "--lib" {
+            lib = true;
+        } else if a == "--timeout" {
+            var ok = false;
+            if i < args.len && seconds(args[i]) {
+                if let Ok(t) = text.parse_float(args[i]) {
+                    timeout = Some(t);
+                    ok = true;
+                }
+            }
+            if !ok {
+                return usage_error("--timeout needs a number of seconds (`--timeout 30`)");
+            }
+            i += 1;
+        } else if a == "-o" {
+            if i >= args.len {
+                return usage_error("-o needs a file name");
+            }
+            i += 1;
+        } else if a == "--target" {
+            if i >= args.len {
+                return usage_error("--target needs a target name");
+            }
+            if !target_name(args[i]) {
+                return usage_error(format("unknown target `", args[i], "`")[..]);
+            }
+            target = Some(format(args[i]));
+            i += 1;
+        } else if a == "--mmio" {
+            if i >= args.len {
+                return usage_error("--mmio needs linux or mock");
+            }
+            if args[i] != "linux" && args[i] != "mock" {
+                return usage_error(format("unknown --mmio `", args[i], "` (linux or mock)")[..]);
+            }
+            mmio = Some(format(args[i]));
+            i += 1;
+        } else if a == "-l" {
+            if i < args.len && args[i].len > 0 && args[i][0] != '-' {
+                has_libs = true;
+                i += 1;
+            } else {
+                return usage_error("-l needs a library name (`-l m` links libm)");
+            }
+        } else if a.len > 2 && a[0] == '-' && a[1] == 'l' {
+            has_libs = true;
+        } else if a == "--emit-ll" {
+        } else if a == "--leak-check" {
+            leak_check = true;
+        } else if a == "--checked" {
+            checked = true;
+        } else if a == "-g" {
+            debug = true;
+        } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
+            has_opt = true;
+        } else if a.len > 0 && a[0] == '-' && a != "-" {
+            return usage_error(format("unknown option `", a, "`")[..]);
+        } else if a.len >= 2 && a[a.len - 2..] == ".c" {
+            has_c = true;
+        } else {
+            if input.is_some() {
+                return usage_error("more than one Kl file (a program's modules are found through `use`; C files end in `.c`)");
+            }
+            input = Some(format(a));
+        }
+    }
+    if lib == input.is_some() {
+        return usage_error(if lib { "`klc test --doc --lib` takes no file" } else { "no input file (or --lib)" });
+    }
+    var other_target = false;
+    if let Some(t) = target {
+        other_target = t != host();
+    }
+    if other_target || has_c || has_libs || debug || has_args || has_opt {
+        return usage_error("`klc test --doc` builds each example for this machine; it takes no --target, C files, -l, -g, -O or arguments");
+    }
+    if exact && filter.is_none() {
+        return usage_error("--exact goes with --filter NAME: it runs the example named NAME");
+    }
+    if checked {
+        // (klc builds each example checked; klk's checked build is SH6c's, on branch sh6c. Until
+        // it is merged, refused rather than built unchecked: the review's MAJOR 4.)
+        os.eprint("klc-tools test --doc: --checked isn't built yet (klk's checked build is SH6c's)\n");
+        return 2;
+    }
+    let opts = TestOptions { input: input, lib: lib, filter: filter, exact: exact, timeout: timeout.unwrap_or(10.0), leak_check: leak_check, checked: checked, mmio: mmio };
+    test_main(&opts)
+}
+
+// ---- small text helpers ----------------------------------------------------------------
+
+/// Is `s` a time limit `--timeout` takes (a positive, finite number of seconds)?
+fn seconds(s: str) -> bool {
+    match text.parse_float(s) {
+        Ok(t) => t > 0.0 && t - t == 0.0,
+        Err(_) => false,
+    }
+}
+
+fn has_str(s: str, w: str) -> bool {
+    find(s, w, 0) >= 0
+}
+
+fn find(s: str, w: str, from: i64) -> i64 {
+    if w.len == 0 {
+        return from;
+    }
+    var i = from;
+    while i + w.len <= s.len {
+        if s[i] == w[0] && s[i..i + w.len] == w {
+            return i;
+        }
+        i += 1;
+    }
+    -1
+}
+
+fn starts(s: str, w: str) -> bool {
+    s.len >= w.len && s[0..w.len] == w
+}
+
+fn white(c: u8) -> bool {
+    c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 0x0c || c == 0x0b
+}
+
+/// Rust's `trim` (ASCII white space; the doc comments here have no other).
+fn trim(s: str) -> str {
+    var a = 0;
+    var b = s.len;
+    while a < b && white(s[a]) {
+        a += 1;
+    }
+    while b > a && white(s[b - 1]) {
+        b -= 1;
+    }
+    s[a..b]
+}
+
+fn trim_start(s: str) -> str {
+    var a = 0;
+    while a < s.len && white(s[a]) {
+        a += 1;
+    }
+    s[a..]
+}
+
+/// Rust's `lines`: split at `\n`, no last empty line, each without the `\r` of a `\r\n` (a final
+/// `\r` with no `\n` after it stays: the review's MINOR 7).
+fn lines(s: str) -> [dyn]String {
+    var v: [dyn]String = [];
+    var a = 0;
+    var i = 0;
+    while i < s.len {
+        if s[i] == '\n' {
+            var e = i;
+            if e > a && s[e - 1] == '\r' {
+                e -= 1;
+            }
+            v.push(format(s[a..e]));
+            a = i + 1;
+        }
+        i += 1;
+    }
+    if a < s.len {
+        v.push(format(s[a..]));
+    }
+    v
+}
+
+/// Is `s` (UTF-8) only Unicode white space, as Rust's `trim().is_empty()`?
+fn blank(s: str) -> bool {
+    var i = 0;
+    while i < s.len {
+        let n = markdown.ws_at(s, i);
+        if n == 0 {
+            return false;
+        }
+        i += n;
+    }
+    true
+}
+
+/// An f64 as Rust's `{}` shows it where it is a number of seconds: `10`, `0.5`.
+fn fnum(f: f64) -> String {
+    let whole = f as i64;
+    if whole as f64 == f { format(whole) } else { format(f) }
+}
+
+// ---- the examples ----------------------------------------------------------------------
+
+/// One Kl example of a doc comment.
+pub struct DocTest {
+    /// `text.Split.next (lib/text.kl:148)`.
+    name: String,
+    program: String,
+    /// Build only (`no_run`).
+    run: bool,
+    /// `targets=x86,baremetal`: the machines it is for; on another, it is skipped.
+    targets: Option<[dyn]String>,
+}
+
+/// A doc comment with its owner's name.
+struct Owned {
+    owner: String,
+    doc: doc.Doc,
+}
+
+/// Every doc comment of a page, with its owner's name.
+fn page_docs(p: *const doc.Page) -> [dyn]Owned {
+    var out: [dyn]Owned = [];
+    out.push(Owned { owner: p.name.clone(), doc: clone(p.intro) });
+    for it in p.items.iter() {
+        out.push(Owned { owner: it.full.clone(), doc: clone(it.doc) });
+        for m in it.members.iter() {
+            out.push(Owned { owner: format(it.full, ".", m.name), doc: clone(m.doc) });
+        }
+        for m in it.methods.iter() {
+            out.push(Owned { owner: m.full.clone(), doc: clone(m.doc) });
+        }
+    }
+    for d in p.devices.iter() {
+        out.push(Owned { owner: d.name.clone(), doc: clone(d.doc) });
+        for r in d.regs.iter() {
+            out.push(Owned { owner: format(d.name, ".", r.name), doc: clone(r.doc) });
+        }
+    }
+    out
+}
+
+fn ident_is(toks: []const Token, sy: *const Syms, k: i64, w: str) -> bool {
+    if k >= toks.len {
+        return false;
+    }
+    match toks[k].tok {
+        Tok.Ident(n) => sy.text(n) == w,
+        _ => false,
+    }
+}
+
+/// The number of `\n` in `code` before byte `pos`.
+fn line_of(code: str, pos: i64) -> i64 {
+    var n = 0;
+    let end = if pos < code.len { pos } else { code.len };
+    for i in 0..end {
+        if code[i] == '\n' {
+            n += 1;
+        }
+    }
+    n
+}
+
+fn col0(code: str, pos: i64) -> bool {
+    pos == 0 || code[pos - 1] == '\n'
+}
+
+/// The program an example is: itself if it has `fn main` (a `fn`, `main` and `(` as tokens, so not
+/// in a comment or a string), else a `fn main` holding its statements, after its items: those
+/// starting at column 0 (`use`, `fn`, `struct`, `enum`, `impl`, `device`, `extern fn`, and `let` or
+/// `var` after `pub` or `shared`), hoisted in their order. A module's example gets `use MODULE;`
+/// first if it doesn't say it.
+pub fn example_program(code: str, module: Option<str>) -> String {
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(code, 0, &d, &sy);
+    var has_main = false;
+    for k in 0..toks.len {
+        if toks[k].tok == Tok.Fn && ident_is(toks[..], &sy, k + 1, "main") && k + 2 < toks.len && toks[k + 2].tok == Tok.LParen {
+            has_main = true;
+        }
+    }
+    if has_main {
+        return format(code);
+    }
+    let ls = lines(code);
+    var hoisted: [dyn]bool = [];
+    for _ in 0..ls.len {
+        hoisted.push(false);
+    }
+    var depth = 0;
+    var k = 0;
+    while k < toks.len {
+        let t = toks[k];
+        if depth == 0 && col0(code, t.span.lo as i64) {
+            // An item's words: its prefixes, then what it is.
+            var j = k;
+            var global = false;
+            var ext = false;
+            loop {
+                if ident_is(toks[..], &sy, j, "pub") || ident_is(toks[..], &sy, j, "shared") {
+                    global = true;
+                } else if ident_is(toks[..], &sy, j, "extern") {
+                    ext = true;
+                } else if ident_is(toks[..], &sy, j, "export") || ident_is(toks[..], &sy, j, "test") {
+                } else if toks[j].tok == Tok.Unsafe && j + 1 < toks.len && toks[j + 1].tok == Tok.Fn {
+                } else {
+                    break;
+                }
+                j += 1;
+            }
+            // 0: not an item; 1: ends at its `}`; 2: ends at its `;`.
+            var item = 0;
+            if toks[j].tok == Tok.Fn {
+                item = if ext { 2 } else { 1 };
+            } else if toks[j].tok == Tok.Struct || toks[j].tok == Tok.Enum {
+                item = 1;
+            } else if (ident_is(toks[..], &sy, j, "impl") || ident_is(toks[..], &sy, j, "device")) && j == k {
+                item = 1;
+            } else if ident_is(toks[..], &sy, j, "use") && j == k {
+                item = 2;
+            } else if (toks[j].tok == Tok.Let || toks[j].tok == Tok.Var) && global {
+                item = 2;
+            }
+            if item != 0 {
+                let ends_at_semi = item == 2;
+                // To its `;` (a declaration), or the `}` closing its body.
+                var d2 = 0;
+                var e = j;
+                while e < toks.len {
+                    let tk = toks[e].tok;
+                    if tk == Tok.LParen || tk == Tok.LBracket || tk == Tok.LBrace {
+                        d2 += 1;
+                    } else if tk == Tok.RParen || tk == Tok.RBracket {
+                        d2 -= 1;
+                    } else if tk == Tok.RBrace {
+                        d2 -= 1;
+                        if d2 <= 0 && !ends_at_semi {
+                            break;
+                        }
+                    } else if tk == Tok.Semi && d2 <= 0 {
+                        break;
+                    } else if tk == Tok.Eof {
+                        e = if e > 0 { e - 1 } else { 0 };
+                        break;
+                    }
+                    e += 1;
+                }
+                if e > toks.len - 1 {
+                    e = toks.len - 1;
+                }
+                if e < k {
+                    e = k;
+                }
+                let a = line_of(code, t.span.lo as i64);
+                var hi = toks[e].span.hi as i64 - 1;
+                if hi < 0 {
+                    hi = 0;
+                }
+                if hi < toks[e].span.lo as i64 {
+                    hi = toks[e].span.lo as i64;
+                }
+                let b = line_of(code, hi);
+                var h = a;
+                while h < b + 1 && h < ls.len {
+                    hoisted[h] = true;
+                    h += 1;
+                }
+                k = e + 1;
+                continue;
+            }
+        }
+        let tk = t.tok;
+        if tk == Tok.LParen || tk == Tok.LBracket || tk == Tok.LBrace {
+            depth += 1;
+        } else if tk == Tok.RParen || tk == Tok.RBracket || tk == Tok.RBrace {
+            depth -= 1;
+        }
+        k += 1;
+    }
+    var out: String = [];
+    if let Some(m) = module {
+        var uses = false;
+        for i in 0..ls.len {
+            if !hoisted[i] {
+                continue;
+            }
+            let t = trim(ls[i][..]);
+            if starts(t, "use ") {
+                let r = t[4..];
+                if starts(r, m) && r.len > m.len && (r[m.len] == ';' || r[m.len] == '.') {
+                    uses = true;
+                }
+            }
+        }
+        if !uses {
+            append(&out, "use ", m, ";\n");
+        }
+    }
+    for i in 0..ls.len {
+        if hoisted[i] {
+            append(&out, ls[i], "\n");
+        }
+    }
+    append(&out, "fn main() {\n");
+    for i in 0..ls.len {
+        if !hoisted[i] {
+            append(&out, ls[i], "\n");
+        }
+    }
+    append(&out, "}\n");
+    out
+}
+
+pub fn push_test(out: *[dyn]DocTest, name: String, program: String, b: *const markdown.CodeBlock) {
+    out.push(DocTest { name: name, program: program, run: !b.has("no_run"), targets: b.targets() });
+}
+
+/// The doc tests of the pages (all with `all`, else those of the program's own files and its
+/// modules, not klc's libraries'), and of the built-ins and the prelude if `builtins`; and warnings
+/// about fences that look meant as Kl examples but aren't tested (`norun`, `kl norun`).
+/// `prelude` is the text of lib/prelude.kl.
+pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, warnings: *[dyn]String) -> [dyn]DocTest {
+    var out: [dyn]DocTest = [];
+    for p in set.pages.iter() {
+        if !(all || !p.builtin) {
+            continue;
+        }
+        let module: Option<str> = if p.program { None } else { Some(p.name[..]) };
+        let docs = page_docs(p);
+        for od in docs.iter() {
+            let bs = markdown.code_blocks(od.doc.text[..]);
+            for b in bs.iter() {
+                var fence = 0;
+                if b.line >= 1 && b.line - 1 < od.doc.lines.len {
+                    fence = od.doc.lines[b.line - 1];
+                }
+                if let Some(w) = b.suspicious() {
+                    warnings.push(format(p.path, ":", fence, ": ", w));
+                }
+                if !b.is_kl() || b.has("fragment") || b.has("ignore") {
+                    continue;
+                }
+                push_test(&out, format(od.owner, " (", p.path, ":", fence, ")"), example_program(b.text[..], module), b);
+            }
+        }
+    }
+    if builtins {
+        for bi in 0..docb.BUILTINS.len {
+            let bu = &docb.BUILTINS[bi];
+            let cs = markdown.code_blocks(bu.doc);
+            for k in 0..cs.len {
+                let c = &cs[k];
+                if let Some(w) = c.suspicious() {
+                    warnings.push(format("built-in ", bu.id, ": ", w));
+                }
+                if !c.is_kl() || c.has("fragment") || c.has("ignore") {
+                    continue;
+                }
+                push_test(&out, format("built-in ", bu.id, " (example ", k + 1, ")"), example_program(c.text[..], None), c);
+            }
+        }
+        // The prelude's own doc examples (it has no page).
+        let pl = lines(prelude);
+        var k = 0;
+        while k < pl.len {
+            if !starts(trim_start(pl[k][..]), "///") {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            var dtext: String = [];
+            while k < pl.len && starts(trim_start(pl[k][..]), "///") {
+                var dl = trim_start(pl[k][..]);
+                while dl.len > 0 && dl[0] == '/' {
+                    dl = dl[1..];
+                }
+                if dl.len > 0 && dl[0] == ' ' {
+                    dl = dl[1..];
+                }
+                append(&dtext, dl, "\n");
+                k += 1;
+            }
+            var owner: str = "";
+            if k < pl.len {
+                owner = trim(pl[k][..]);
+            }
+            var cut = owner.len;
+            for q in 0..owner.len {
+                let c = owner[q];
+                if (c == '{' || c == '<' || c == '(' || c == ':') && q < cut {
+                    cut = q;
+                }
+            }
+            let oname = format(trim(owner[0..cut]));
+            let cbs = markdown.code_blocks(dtext[..]);
+            for c in cbs.iter() {
+                if !c.is_kl() || c.has("fragment") || c.has("ignore") {
+                    continue;
+                }
+                push_test(&out, format(oname, " (lib/prelude.kl:", start + c.line, ")"), example_program(c.text[..], None), c);
+            }
+        }
+    }
+    out
+}
+
+// ---- running ---------------------------------------------------------------------------
+
+/// What a limited run left: what the example printed, and how it ended (None after the time limit).
+struct Ran {
+    out: String,
+    err: String,
+    status: Option<process.ExitStatus>,
+}
+
+/// Reads what is there on the non-blocking pipe `fd` into `into`; at its end (or an error) closes
+/// it and sets `fd` to -1. (testrun.kl's.)
+fn pump(fd: *i64, into: *String) {
+    if *fd < 0 {
+        return;
+    }
+    var buf: [8192]u8 = [0; 8192];
+    loop {
+        match child.read_fd(*fd, buf[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    child.close_fd(*fd);
+                    *fd = -1;
+                    return;
+                }
+                append(into, buf[0..n] as str);
+            }
+            Err(e) => {
+                if e.code() != 11 {
+                    child.close_fd(*fd);
+                    *fd = -1;
+                }
+                return;
+            }
+        }
+    }
+}
+
+fn wait_pipes(a: i64, b: i64, ms: i64) {
+    var ps = [child.PollFd { fd: a as i32, events: child.POLLIN, revents: 0 }, child.PollFd { fd: b as i32, events: child.POLLIN, revents: 0 }];
+    let _ = child.poll(ps[..], ms);
+}
+
+/// testrun.rs `run_limited` (testrun.kl's copy): standard input from /dev/null, output piped, in a
+/// process group of its own, killed with everything the example started when it ends or `limit`
+/// seconds go by. `Err` is the message of a program that can't be started.
+fn run_limited(prog: str, limit: f64) -> Result<Ran, String> {
+    child.ignore_sigpipe();
+    var c = match child.Command.new(prog).stdin(child.Stdio.Null).stdout(child.Stdio.Piped).stderr(child.Stdio.Piped).process_group().spawn() {
+        Ok(c) => c,
+        Err(e) => return Err(format("can't run ", prog, ": ", fs.io_text(e))),
+    };
+    var fo = c.stdout;
+    var fe = c.stderr;
+    let _ = child.set_nonblocking(fo, true);
+    let _ = child.set_nonblocking(fe, true);
+    var out: String = [];
+    var err: String = [];
+    let l = if limit > 0.001 { limit } else { 0.001 };
+    let ms = l * 1000.0;
+    var lim = ms as i64;
+    if (lim as f64) < ms {
+        lim += 1;
+    }
+    if lim < 1 {
+        lim = 1;
+    }
+    let start = os.now_ms();
+    var status: Option<process.ExitStatus> = None;
+    loop {
+        pump(&fo, &out);
+        pump(&fe, &err);
+        match c.try_wait() {
+            Ok(Some(s)) => {
+                status = Some(s);
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let _ = child.kill(0 - c.pid, child.SIGKILL);
+                child.close_fd(fo);
+                child.close_fd(fe);
+                return Err(fs.io_text(e));
+            }
+        }
+        let spent = (os.now_ms() - start) as i64;
+        if spent >= lim {
+            break;
+        }
+        let left = lim - spent;
+        wait_pipes(fo, fe, if left < 5 { left } else { 5 });
+    }
+    let _ = child.kill(0 - c.pid, child.SIGKILL);
+    if status.is_none() {
+        let _ = c.wait();
+    }
+    let until = os.now_ms() + 500;
+    loop {
+        pump(&fo, &out);
+        pump(&fe, &err);
+        if (fo < 0 && fe < 0) || os.now_ms() >= until {
+            break;
+        }
+        wait_pipes(fo, fe, 5);
+    }
+    child.close_fd(fo);
+    child.close_fd(fe);
+    Ok(Ran { out: out, err: err, status: status })
+}
+
+/// Rust's name of a signal in an `ExitStatus`'s text.
+fn signal_name(n: i64) -> str {
+    match n {
+        1 => " (SIGHUP)",
+        2 => " (SIGINT)",
+        3 => " (SIGQUIT)",
+        4 => " (SIGILL)",
+        5 => " (SIGTRAP)",
+        6 => " (SIGABRT)",
+        7 => " (SIGBUS)",
+        8 => " (SIGFPE)",
+        9 => " (SIGKILL)",
+        10 => " (SIGUSR1)",
+        11 => " (SIGSEGV)",
+        12 => " (SIGUSR2)",
+        13 => " (SIGPIPE)",
+        14 => " (SIGALRM)",
+        15 => " (SIGTERM)",
+        16 => " (SIGSTKFLT)",
+        17 => " (SIGCHLD)",
+        18 => " (SIGCONT)",
+        19 => " (SIGSTOP)",
+        20 => " (SIGTSTP)",
+        21 => " (SIGTTIN)",
+        22 => " (SIGTTOU)",
+        23 => " (SIGURG)",
+        24 => " (SIGXCPU)",
+        25 => " (SIGXFSZ)",
+        26 => " (SIGVTALRM)",
+        27 => " (SIGPROF)",
+        28 => " (SIGWINCH)",
+        29 => " (SIGIO)",
+        30 => " (SIGPWR)",
+        31 => " (SIGSYS)",
+        _ => "",
+    }
+}
+
+/// Rust's `Display` of an `ExitStatus` that isn't an exit: `signal: 11 (SIGSEGV) (core dumped)`.
+fn status_text(s: process.ExitStatus) -> String {
+    match s.signal() {
+        Some(n) => format("signal: ", n, signal_name(n), if s.core_dumped() { " (core dumped)" } else { "" }),
+        None => format("exit status: ", s.code().unwrap_or(0)),
+    }
+}
+
+/// How an example ended: `ok` (with a note) or why not, and what it printed.
+struct Result2 {
+    ok: bool,
+    note: String,
+    why: String,
+    output: String,
+    /// klk couldn't build it: a part it can't build yet pends (not judged).
+    pend: bool,
+}
+
+fn ok(note: str) -> Result2 {
+    Result2 { ok: true, note: format(note), why: [], output: [], pend: false }
+}
+
+fn not_ok(why: String, output: String) -> Result2 {
+    Result2 { ok: false, note: [], why: why, output: output, pend: false }
+}
+
+/// `HOME` joined with a file name (Rust's `Path::join`).
+fn join(home: str, f: str) -> String {
+    if home.len == 0 {
+        return format(f);
+    }
+    if home[home.len - 1] == '/' {
+        return format(home, f);
+    }
+    format(home, "/", f)
+}
+
+/// Rust's `Path::file_stem`.
+fn file_stem(p: str) -> str {
+    var i = p.len;
+    while i > 0 && p[i - 1] != '/' {
+        i -= 1;
+    }
+    let name = p[i..];
+    if name == ".." || name == "." {
+        return "";
+    }
+    var j = name.len;
+    while j > 0 && name[j - 1] != '.' {
+        j -= 1;
+    }
+    if j > 1 { name[0..j - 1] } else { name }
+}
+
+/// Builds example `t` as `HOME/doctest_K.kl` into `exe` (in memory: nothing is written in HOME)
+/// and runs it. `dir`: the private temporary directory; `libdir`: the libraries the doc side read.
+fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o: *const TestOptions) -> Result2 {
+    let src = join(home, format("doctest_", k, ".kl")[..]);
+    var mmio: String = [];
+    if let Some(m) = o.mmio {
+        mmio = format(m);
+    }
+    let b = pipeline.build_text(src[..], t.program.clone(), host()[..], mmio[..], libdir, o.leak_check, exe, dir);
+    if b.code == 3 {
+        // (klc would have built it; klk can't yet: not a failure of the example's, MAJOR 4.)
+        var r = not_ok(format("not judged: a part klk can't build yet pends"), b.msg);
+        r.pend = true;
+        return r;
+    }
+    if b.code != 0 {
+        return not_ok(format("does not compile"), b.msg);
+    }
+    if !t.run {
+        return ok(" (built, not run)");
+    }
+    let r = match run_limited(exe, o.timeout) {
+        Ok(r) => r,
+        Err(e) => return not_ok(e, []),
+    };
+    // (Rust's `from_utf8_lossy`, each on its own.)
+    let (out, _) = dump.lossy(r.out[..]);
+    let (err, _) = dump.lossy(r.err[..]);
+    let both = format(out, err);
+    let Some(status) = r.status else {
+        return not_ok(format("timed out after ", fnum(o.timeout), " s"), both);
+    };
+    var leak: Option<String> = None;
+    if o.leak_check || o.checked {
+        let el = lines(err[..]);
+        for l in el.iter() {
+            if starts(l[..], "leak check: ") && !has_str(l[..], ": 0 allocations outstanding") {
+                leak = Some(l.clone());
+                break;
+            }
+        }
+    }
+    if !status.success() {
+        var why: String = [];
+        var found = false;
+        let el = lines(err[..]);
+        for l in el.iter() {
+            if has_str(l[..], "panic at ") {
+                var s = l[..];
+                while s.len > 0 && s[0] == 1 {
+                    s = s[1..];
+                }
+                why = format(s);
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            why = match status.code() {
+                Some(c) => format("exit status ", c),
+                None => format("killed (", status_text(status), ")"),
+            };
+        }
+        return not_ok(why, both);
+    }
+    if let Some(l) = leak {
+        return not_ok(l, both);
+    }
+    ok("")
+}
+
+/// Runs the examples `tests` as `klc test --doc` does (those the filter picks), printing its lines.
+/// `home`: where each example's file would be (never written); `dir`: the private temporary
+/// directory for the executables and the build's files; `libdir`: the libraries the doc side
+/// read. The exit status: 0 all passed, 1 one failed, 3 none failed but klk couldn't build one
+/// (it pends: not judged, as `klk build`'s 3).
+pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
+    var chosen: [dyn]i64 = [];
+    for i in 0..tests.len {
+        var picked = true;
+        if let Some(f) = o.filter {
+            picked = if o.exact { tests[i].name == f } else { has_str(tests[i].name[..], f[..]) };
+        }
+        if picked {
+            chosen.push(i);
+        }
+    }
+    if tests.len == 0 {
+        print("no doc tests: the doc comments of ", what, " have no Kl examples\n");
+        return 0;
+    }
+    if chosen.len == 0 {
+        let how = if o.exact { "is" } else { "contains" };
+        var f: String = [];
+        if let Some(x) = o.filter {
+            f = format(x);
+        }
+        print("no doc test matches: no example's name ", how, " `", f, "` (of ", tests.len, ")\n");
+        print("0 passed, 0 failed\n");
+        return 1;
+    }
+    let here = if host() == "klausscpu-linux" { "linux" } else { "x86" };
+    var passed = 0;
+    var pended = 0;
+    var failed = 0;
+    var skipped = 0;
+    for ci in 0..chosen.len {
+        let k = chosen[ci];
+        let t = &tests[k];
+        if let Some(ts) = t.targets {
+            var any = false;
+            for x in ts.iter() {
+                if x[..] == here {
+                    any = true;
+                }
+            }
+            if !any {
+                skipped += 1;
+                var joined: String = [];
+                for q in 0..ts.len {
+                    if q > 0 {
+                        append(&joined, ", ");
+                    }
+                    append(&joined, ts[q]);
+                }
+                print("skip  ", t.name, " (for ", joined, ", not ", here, ")\n");
+                continue;
+            }
+        }
+        let exe = format(dir, "/doc", ci);
+        // (The file's name numbers the example among those chosen, as klc's: the review's MINOR 5.)
+        let r = one(t, ci, home, exe[..], dir, libdir, o);
+        let _ = os.remove(exe[..]);
+        if r.ok {
+            passed += 1;
+            print("ok    ", t.name, r.note, "\n");
+        } else {
+            failed += 1;
+            if r.pend {
+                pended += 1;
+            }
+            print("FAIL  ", t.name, " (", r.why, ")\n");
+            if !blank(r.output[..]) {
+                let ol = lines(r.output[..]);
+                for l in ol.iter() {
+                    print("      ", l, "\n");
+                }
+            }
+            print("      --- the example as compiled\n");
+            let pl = lines(t.program[..]);
+            for n in 0..pl.len {
+                let num = format(n + 1);
+                var pad: String = [];
+                var q = num.len;
+                while q < 3 {
+                    append(&pad, " ");
+                    q += 1;
+                }
+                print("      ", pad, num, " ", pl[n], "\n");
+            }
+        }
+    }
+    if skipped > 0 {
+        print(passed, " passed, ", failed, " failed, ", skipped, " skipped\n");
+    } else {
+        print(passed, " passed, ", failed, " failed\n");
+    }
+    if failed == 0 { 0 } else if failed == pended { 3 } else { 1 }
+}
+
+/// `klc test --doc`: build each example (and run it, unless `no_run`); `ok` or `FAIL` per example
+/// and a summary, as `klc test` prints.
+pub fn test_main(o: *const TestOptions) -> i64 {
+    let set = match doc.collect_set(doc.Options { input: o.input.clone(), lib: o.lib, private: true }) {
+        Ok(s) => s,
+        Err(msg) => {
+            os.eprint(msg[..]);
+            if !(msg.len > 0 && msg[msg.len - 1] == '\n') {
+                os.eprint("\n");
+            }
+            return 1;
+        }
+    };
+    let dir = match process.temp_dir("klc-") {
+        Ok(d) => d,
+        Err(e) => {
+            os.eprint(format("klc: can't create a temporary directory: ", e.message(), "\n")[..]);
+            return 1;
+        }
+    };
+    let libdir = match os.getenv("KLK_LIB") {
+        Some(l) => format(l),
+        None => format("lib"),
+    };
+    var prelude: String = [];
+    if o.lib {
+        match os.read_file(format(libdir, "/prelude.kl")[..]) {
+            Ok(t) => prelude = t,
+            Err(_) => {}
+        }
+    }
+    // The examples of the file given and its own modules (not klc's libraries'), or of the
+    // libraries and the built-ins.
+    var warnings: [dyn]String = [];
+    let tests = doc_tests(&set, o.lib, o.lib, prelude[..], &warnings);
+    for w in warnings.iter() {
+        os.eprint(format("warning: ", w, "\n")[..]);
+    }
+    // An example is a program next to the file, so that its `use` finds the file's modules; klc's
+    // own library files (`klc test --doc lib/text.kl` in klc's checkout) are used as klc's built-in
+    // libraries, from a directory of their own.
+    let has_input = o.input.is_some();
+    var inp: String = [];
+    if let Some(i) = o.input {
+        inp = format(i);
+    }
+    var own_library = false;
+    if has_input {
+        let stem = file_stem(inp[..]);
+        if modules.is_library(stem) {
+            if let (Ok(a), Ok(b)) = (os.read_file(inp[..]), os.read_file(format(libdir, "/", stem, ".kl")[..])) {
+                own_library = a == b;
+            }
+        }
+    }
+    var home: String = format(dir);
+    if has_input && !own_library {
+        home = docfs.parent(inp[..]).unwrap_or(format(""));
+    }
+    var what: String = format("klc's libraries");
+    if has_input {
+        what = inp.clone();
+    }
+    let status = run_tests(tests, o, home[..], dir[..], libdir[..], what[..]);
+    let _ = process.remove_dir(dir[..]);
+    status
+}
+
+test fn transcript_helpers_as_rust() {
+    // `lines`: a `\r\n` ends a line; a final lone `\r` stays (the review's MINOR 7).
+    let l = lines("a\r\nb\rc\nprogress\r");
+    assert(l.len == 3);
+    assert(l[0] == "a");
+    assert(l[1] == "b\rc");
+    assert(l[2] == "progress\r");
+    // `blank`: Unicode white space only, as `trim().is_empty()`.
+    assert(blank(" \t\n"));
+    assert(blank("\xc2\xa0\xe3\x80\x80\n"));
+    assert(!blank("\xc2\xa0x"));
+    assert(signal_name(24) == " (SIGXCPU)");
+    assert(signal_name(31) == " (SIGSYS)");
+    assert(signal_name(34) == "");
+    assert(seconds("1e305"));
+    assert(!seconds("inf"));
+    assert(!seconds("0"));
+}

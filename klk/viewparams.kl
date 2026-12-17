@@ -1808,7 +1808,7 @@ fn seen_sp(xs: []const SpanParam, span: Span, p: i64) -> bool {
 /// its `from_iter`, `rule_instance_why`).
 pub fn check_views(g: *Names, h: *const Hir, fs: []const check.Done, jv: *const Verdicts, diags: *Diags) -> CheckOut {
     let obs = take(&g.view_obligations);
-    var needed = program_from_iter(g);
+    var needed = g.opts.force_views || program_from_iter(g);
     for o in obs.iter() {
         if needed {
             break;

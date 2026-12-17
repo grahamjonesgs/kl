@@ -4177,6 +4177,9 @@ verdict is the same, only the text of a note changed.
 
 - **SH6a merged (2026-12-17; SELF_HOSTING_PLAN §62).** New library modules `fs` (read_dir, lstat, rename, chmod, fchown, readlink, exe_path, `io_text` with Rust's "… (os error N)") and `child` (Command with piped fds, env, process group; spawn, poll, try_wait, kill, read_exact), klrt.c helpers, both compilers' library lists (libc names in `PROCESS_LIBC`, as SH0), klk's testrun.kl off coreutils onto `child`. Opus review: 1 major (env changes not last-wins), fixed with the minors; `Child.wait/try_wait/kill` take `var self` as Rust's `&mut self`. Gates: no existing program's IR changes; fixed point holds on the merged tree. **Pending:** the fs/child library tests natively on the board (awaits Graham's OK).
 
+- **SH6d merged (2026-12-17; SELF_HOSTING_PLAN §64).** klc's doc tools in Kl (~7,900 lines): markdown.kl, docb.kl (generated), doc.kl, dochtml.kl, doctest.kl, docmain.kl, docfs.kl, run by `klc-tools`. md/doc/doctest forms 0 differ over the corpus (doc 4,958 jobs incl. every tests/fail program; doctest 21 jobs covering every outcome, each job in its own directory with the tree compared). Opus review: 1 blocker (`test --doc` wrote and deleted `doctest_K.kl` beside the source) and 3 majors, all fixed: examples are now built in memory through klk's own pipeline as klc does (klc-tools contains klk's back end), closure notes only for programs the whole check accepts, klc-tools on the big stack. Pending: `test --doc --checked` (refuses until SH6c merges).
+- **KF11 candidate (SH6d fix-up):** klc's `run_limited` starts a doc example before converting `--timeout`, so `klc test --doc --timeout 1e305` panics and leaves the example running (an orphan spun at 100% CPU for 1.5 h on 12-17).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
