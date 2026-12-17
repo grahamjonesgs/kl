@@ -62,11 +62,15 @@ export fn tools_thread(size: u64) -> u64 {
 }
 
 fn tools_main() {
-    // (`--self-check` anywhere, hidden (SH6i): klk's `klc` hands any command with it to klc-tools,
-    // which runs it with selfcheck.kl's checks.)
+    // (`--self-check` anywhere before a `--`, hidden (SH6i): klk's `klc` hands any command with it
+    // to klc-tools, which runs it with selfcheck.kl's checks. After `--` it is a program's.)
     var a: [dyn]str = [];
+    var ours = true;
     for x in os.args() {
-        if x == "--self-check" {
+        if x == "--" {
+            ours = false;
+        }
+        if ours && x == "--self-check" {
             selfcheck.install();
         } else {
             a.push(x);

@@ -186,8 +186,11 @@ fn is_tool(args: []const str) -> bool {
     if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" {
         return true;
     }
-    // (`--self-check` anywhere, hidden: klc-tools runs the command with klc's debug checks, SH6i.)
+    // (`--self-check` before any `--`, hidden: klc-tools runs the command with klc's debug checks, SH6i.)
     for a in args {
+        if a == "--" {
+            break;
+        }
         if a == "--self-check" {
             return true;
         }
