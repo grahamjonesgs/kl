@@ -215,6 +215,21 @@ fn shown(p: str) -> String {
     s
 }
 
+/// The hint for a toolchain program that isn't there because this klc found no checkout: it isn't
+/// `<repo>/build/klc`, so the default paths are beside the current directory, `./../klausscpu-...`
+/// (`checkout`'s "."; the SH6h review's m3). "" for any other program.
+fn no_checkout_hint(prog: str) -> str {
+    let k = "./../klausscpu-";
+    var i = 0;
+    while i + k.len <= prog.len {
+        if prog[i..i + k.len] == k {
+            return " (this klc isn't a kl checkout's build/klc, so it looks for the KlaussCPU toolchain beside the current directory: set KLC_KLAUSSCPU_RUNTIME and KLAUSSCPU_LLVM_BIN, or make klc a symbolic link to <kl>/build/klc instead of a copy)";
+        }
+        i += 1;
+    }
+    ""
+}
+
 /// Run a hosted build's clang; an error names it (driver.rs `run_clang`).
 fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
     match cmd.status() {
@@ -226,9 +241,11 @@ fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
         }
         Err(e) => {
             var hint = "";
-            if on_board() {
-                if let os.ErrorKind.NotFound = e.kind() {
+            if let os.ErrorKind.NotFound = e.kind() {
+                if on_board() {
                     hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it; klc on the board runs the board's clang, /opt/llvm/bin/clang)" } else { " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)" };
+                } else {
+                    hint = no_checkout_hint(clang);
                 }
             }
             Err(format("klc: can't run ", clang, ": ", io_text(e), hint))
@@ -245,7 +262,13 @@ fn run(cmd: process.Command, prog: str) -> Result<(), String> {
             }
             Ok(())
         }
-        Err(e) => Err(format("klc: can't run ", prog, ": ", io_text(e))),
+        Err(e) => {
+            var hint = "";
+            if let os.ErrorKind.NotFound = e.kind() {
+                hint = no_checkout_hint(prog);
+            }
+            Err(format("klc: can't run ", prog, ": ", io_text(e), hint))
+        }
     }
 }
 
