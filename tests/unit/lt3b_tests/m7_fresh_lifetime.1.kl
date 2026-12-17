@@ -1,3 +1,0 @@
-struct L<'a> { x: str }
-impl<'a> L<'a> { fn g(o: *const L, p: *const L) -> L { *o } }
-fn main() { }

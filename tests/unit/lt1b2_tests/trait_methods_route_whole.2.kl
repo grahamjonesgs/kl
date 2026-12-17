@@ -1,4 +1,0 @@
-trait Get { fn get(self) -> str; }
-struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
-impl Get for Two { fn get(self) -> str { self.x } }
-fn main() { let t = Two { x: "x", y: "y" }; print(t.get(), "\n"); }

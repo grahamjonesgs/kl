@@ -1,3 +1,0 @@
-struct R<'a> { s: str }
-fn ex<'a>(p: *R<'a>, q: *R<'a>) { swap(p, q); }
-fn main() { let a = format("a"); var x = R { s: a[..] }; { let b = format("b"); var y = R { s: b[..] }; ex(&x, &y); } print(x.s, "\n"); }

@@ -1,7 +1,0 @@
-struct In<'a> { s: str }
-struct Two<'a, 'b> { x: str<'a>, y: str<'b>, n: i64 }
-struct Out<'a, 'b> { i: In<'a>, p: (str<'a>, str<'b>), t: Two<'b, 'a> }
-enum Tok<'a, 'b> { A(str<'a>), B(i64, str<'b>), C }
-struct W<'a, 'b, T> { f: T, x: *'a const i64, y: []'b i64 }
-struct Same<'a, 'b> { t: Two<'a, 'a>, z: str<'b> }
-fn main() {}

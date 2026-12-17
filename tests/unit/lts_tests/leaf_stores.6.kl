@@ -1,7 +1,0 @@
-fn main() {
-    var x = 1;
-    var ps: [dyn]*i64 = [];
-    ps.push(&x);
-    ps.push(&x);
-    *ps[0] = 2;
-}

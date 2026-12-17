@@ -1,3 +1,0 @@
-struct V<'a> { bx: box *[dyn]i64 }
-fn g(b: *const V) -> i64 { (*b.bx).len }
-fn main() {}

@@ -1,3 +1,0 @@
-struct S<'a> { f: str }
-let G: [dyn]S = [];
-fn main() {}

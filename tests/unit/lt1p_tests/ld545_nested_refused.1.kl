@@ -1,2 +1,0 @@
-fn put2<'a>(t: (*str<'a>, i64), q: *const str<'a>) { *t.0 = *q; }
-fn main() {}

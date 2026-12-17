@@ -1,1 +1,0 @@
-fn main() { let t = format("ab"); var o: Option<str> = None; let q = &o; *q = Some(t[1..2]); print(o.unwrap(), "\n"); }

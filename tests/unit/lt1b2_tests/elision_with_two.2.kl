@@ -1,3 +1,0 @@
-struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
-fn gx<'a>(t: *const Two<'a>) -> str<'a> { t.x }
-fn main() {}

@@ -1,4 +1,0 @@
-struct V<'a> { bx: box *[dyn]i64 }
-fn n(p: *const box *[dyn]i64) -> i64 { (**p).len }
-fn g(b: *const V) -> i64 { n(&b.bx) }
-fn main() {}

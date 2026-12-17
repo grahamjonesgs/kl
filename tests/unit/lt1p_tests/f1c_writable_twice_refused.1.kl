@@ -1,3 +1,0 @@
-struct W<'a> { a: *[dyn]i64, b: *[dyn]i64 }
-impl W { fn dup(var self, t: *'a [dyn]i64) { self.a = t; self.b = t; } }
-fn main() {}

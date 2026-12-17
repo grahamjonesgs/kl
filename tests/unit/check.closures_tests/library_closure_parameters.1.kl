@@ -1,1 +1,0 @@
-fn main() { let a: i64 = (0..3).map(|x| x).sum(); var v = [2, 1]; v.sort(); print(a, v, "\n"); }

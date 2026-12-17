@@ -1,8 +1,0 @@
-struct Lexer<'a> { src: str, pos: i64 }
-struct Window<'a, T> { data: []const T, at: i64 }
-enum Tok<'a> { Word(str), Num(i64) }
-struct Person { name: str }
-fn main() {
-    let w = Window { data: [1, 2][..], at: 0 };
-    print(w.at, "\n");
-}

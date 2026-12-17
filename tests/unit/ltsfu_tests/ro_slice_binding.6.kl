@@ -1,3 +1,0 @@
-struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
-fn h(b: *const [dyn]Option<W>) -> *[dyn]i64 { match b[0] { Some(W { vs, k }) => vs[0], None => panic("x") } }
-fn main() {}

@@ -1,3 +1,0 @@
-struct L<'a> { s: str }
-impl L { fn label(self, s: str) -> str { self.s } }
-fn main() {}

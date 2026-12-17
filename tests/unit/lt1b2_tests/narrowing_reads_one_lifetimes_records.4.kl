@@ -1,3 +1,0 @@
-struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
-fn f(t: Two) -> i64 { let r = t.x; r.len }
-fn main() { print(f(Two { x: "a", y: "b" }), "\n"); }

@@ -1,8 +1,0 @@
-fn id<T>(x: T) -> T { twice(x) }
-fn twice<T>(x: T) -> T { x }
-fn main() {
-    let a = id(1);
-    let b = id(true);
-    let n = (0..3).count();
-    print(a, b, n, "\n");
-}

@@ -1,7 +1,0 @@
-fn f(c: bool) {
-    let s = format("a");
-    if c {
-        free(s);
-    }
-}
-fn main() { f(true); }

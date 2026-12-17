@@ -1,3 +1,0 @@
-trait Shape { fn a(self) -> i64; }
-fn f(a: box dyn Fn(i64), b: box dyn FnMut(i64), c: box dyn FnOnce(i64), d: *dyn FnMut(i64), e: *const dyn Fn(i64), g: box dyn Iterator<Item = i64>, h: box dyn Shape) {}
-fn main() {}

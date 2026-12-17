@@ -1,5 +1,0 @@
-struct S<'a> { f: str }
-fn main() {
-    let b = alloc(S);
-    print(b.f, "\n");
-}

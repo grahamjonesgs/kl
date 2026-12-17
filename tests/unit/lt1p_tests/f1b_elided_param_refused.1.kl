@@ -1,3 +1,0 @@
-struct S<'a> { f: str, n: i64 }
-impl S { fn set(var self, t: str) { self.f = t; } }
-fn main() {}

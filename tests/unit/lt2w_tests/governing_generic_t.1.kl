@@ -1,2 +1,0 @@
-fn bump_all<T: Copy>(xs: []T, z: T) -> [dyn]T { xs.iter_mut().map(|x| { *x = z; *x }).collect() }
-fn main() { var v = [1, 2]; print(bump_all(v[..], 7).len); }

@@ -1,6 +1,6 @@
 # Expected results (unit-ltsfu_tests): klk/tools/unitgold.py writes this file (--update) and checks it;
 # SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
-# tests/unit/).
+# tests/unit/programs.txt).
 
 == unit ltsfu_tests/held_writes_attacks.1.kl
 status 1

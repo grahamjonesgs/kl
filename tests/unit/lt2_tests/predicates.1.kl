@@ -1,6 +1,0 @@
-struct Rest<'a> { s: str }
-struct W<'a> { p: *i64 }
-struct D<'a> { s: str }
-impl Drop for D { fn drop(var self) {} }
-fn shapes(a: str, b: *const i64, c: *i64, e: []const i64, f: []i64, g: Rest, h: W, i: [dyn]*const i64, j: [dyn]*i64, k: (str, *const i64), l: Option<*i64>, m: [dyn]str, n: Option<[dyn]str>, o: Option<[dyn]*const i64>, q: D, r: Option<D>, s: (i64, [dyn]str), t: [dyn]Rest) {}
-fn main() {}

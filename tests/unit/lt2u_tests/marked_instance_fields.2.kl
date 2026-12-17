@@ -1,3 +1,0 @@
-struct Pair<T> { a: T, b: T }
-struct Foo { p: Pair<str> }
-fn main() { }

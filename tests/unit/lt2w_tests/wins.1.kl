@@ -1,5 +1,0 @@
-fn main() {
-    var v: [dyn]i64 = [];
-    v.push(3); v.push(4); v.push(7);
-    for p in v.iter_mut().enumerate() { *p.1 += p.0; }
-}

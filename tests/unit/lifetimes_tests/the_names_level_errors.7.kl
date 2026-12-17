@@ -1,4 +1,0 @@
-trait T { fn f(self) -> i64; }
-struct R<'a> { s: str }
-impl T for R<'static> { fn f(self) -> i64 { 0 } }
-fn main() {}

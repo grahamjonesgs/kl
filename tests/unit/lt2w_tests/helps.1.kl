@@ -1,3 +1,0 @@
-struct Rest<'a> { s: str, n: i64 }
-fn count_all<I: Iterator>(it: I) -> i64 { it.count() }
-fn main() { let t = format("ab"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 }); print(count_all(rs.iter_mut())); }

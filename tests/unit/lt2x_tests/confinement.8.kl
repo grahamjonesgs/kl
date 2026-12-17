@@ -1,3 +1,0 @@
-var G: [dyn]str = [];
-fn keep(p: *const str) { G.push(*p); }
-fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); keep(&ws[0]); }

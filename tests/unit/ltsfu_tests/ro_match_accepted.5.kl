@@ -1,4 +1,0 @@
-struct W<'a> { w: *[dyn]i64 }
-struct H<'a> { o: Option<W> }
-fn g(b: *const H) -> bool { b.o.is_some() }
-fn main() {}

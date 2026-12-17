@@ -1,2 +1,0 @@
-var G: [dyn]str = [];
-fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); G = ws; }

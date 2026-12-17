@@ -1,8 +1,0 @@
-fn main() {
-    var v: [dyn]i64 = [];
-    v.push(3); v.push(4); v.push(7);
-    let w = [10, 20, 30];
-    let z = v.iter_mut().zip(w.iter());
-    print(v[0]);
-    print(z.count());
-}

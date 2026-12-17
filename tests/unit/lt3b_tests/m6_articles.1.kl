@@ -1,3 +1,0 @@
-struct H<'a> { v: *[dyn]i64 }
-impl H { fn grow(self) { let c = *self; c.v.push(9); } }
-fn main() {}

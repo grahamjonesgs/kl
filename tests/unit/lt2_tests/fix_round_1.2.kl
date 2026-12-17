@@ -1,6 +1,0 @@
-use iter;
-trait Put { fn put(var self) -> i64; }
-impl<T: Copy> Put for iter.Iter<T> {
-    fn put(var self) -> i64 { 1 }
-}
-fn main() {}

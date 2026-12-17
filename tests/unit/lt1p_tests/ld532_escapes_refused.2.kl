@@ -1,2 +1,0 @@
-fn keep(p: *str) {}
-fn main() { var x: str = "a"; keep(&x); }

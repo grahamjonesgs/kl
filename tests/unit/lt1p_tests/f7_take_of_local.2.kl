@@ -1,2 +1,0 @@
-struct S<'a> { f: str }
-fn main() { let t = format("x"); var all: [dyn]S = []; all.push(S { f: t[..] }); let x = take(&all); print(x[0].f, "\n"); }

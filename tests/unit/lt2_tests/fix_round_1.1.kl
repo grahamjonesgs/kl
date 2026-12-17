@@ -1,7 +1,0 @@
-struct Cnt { n: i64 }
-impl Iterator for Cnt {
-    type Item = i64;
-    fn next(var self) -> Option<i64> { None }
-    fn zip<U: Iterator>(self: Self, other: U) -> iter.Zip<Self, U> { iter.Zip { a: self, b: other } }
-}
-fn main() { var v: [dyn]i64 = []; v.push(1); let n = Cnt { n: 0 }.zip(v.iter()).count(); print(n); }

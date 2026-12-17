@@ -1,1 +1,0 @@
-fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); ws.sort(); }

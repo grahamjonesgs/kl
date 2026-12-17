@@ -1,7 +1,0 @@
-fn main() {
-    let x = 1;
-    var ps: [dyn]*const i64 = [];
-    ps.push(&x);
-    ps.push(&x);
-    print(*ps[0] + *ps[1], "\n");
-}

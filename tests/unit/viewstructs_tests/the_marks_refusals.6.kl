@@ -1,2 +1,0 @@
-struct Pair<T> { a: T, data: []const i64 }
-fn main() {}

@@ -1,6 +1,0 @@
-use iter;
-struct Cents { c: i64 }
-impl iter.Sum for Cents {
-    fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents { var t = 0; for x in it { t += x.c; } Cents { c: t } }
-}
-fn main() { var v: [dyn]i64 = []; v.push(1); let t: Cents = v.iter_mut().map(|x| Cents { c: *x }).sum(); print(t.c); }

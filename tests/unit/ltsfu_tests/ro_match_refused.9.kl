@@ -1,3 +1,0 @@
-struct W<'a> { w: *[dyn]i64 }
-fn g(b: *const [dyn](W, i64)) -> i64 { match b[0] { (x, n) => x.w[0] + n } }
-fn main() {}

@@ -1,9 +1,0 @@
-struct P { a: String, b: String }
-fn f(c: bool) {
-    let p = P { a: format("a"), b: format("b") };
-    if c {
-        let a = p.a;
-        free(a);
-    }
-}
-fn main() { f(true); }

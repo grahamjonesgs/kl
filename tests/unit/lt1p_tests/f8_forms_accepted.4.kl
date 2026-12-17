@@ -1,3 +1,0 @@
-struct L<'a> { src: str, pos: i64 }
-fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
-fn main() { let t = format("abc"); var lx = L { src: t[..], pos: 0 }; bump(&lx.src); print(lx.src, "\n"); }

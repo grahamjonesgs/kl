@@ -1,4 +1,0 @@
-struct S<'a> { f: str }
-fn main() {
-    let r: *raw [dyn]S = null;
-}

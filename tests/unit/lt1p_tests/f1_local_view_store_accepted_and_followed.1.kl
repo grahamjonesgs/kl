@@ -1,2 +1,0 @@
-struct L<'a> { src: str, peeked: Option<str> }
-fn main() { let t = format("ab"); var lx = L { src: t[..], peeked: None }; let q = &lx; q.peeked = Some(q.src[0..1]); print(lx.peeked.unwrap(), "\n"); }

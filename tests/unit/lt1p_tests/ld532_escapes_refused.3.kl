@@ -1,1 +1,0 @@
-fn main() { let t = format("x"); var x: str = t[..]; let q = &x; let c = || (*q).len; print(c(), "\n"); }

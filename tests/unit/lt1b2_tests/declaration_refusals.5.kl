@@ -1,2 +1,0 @@
-struct Two<'a, 'b> { x: str<'a>, y: str<'static> }
-fn main() {}

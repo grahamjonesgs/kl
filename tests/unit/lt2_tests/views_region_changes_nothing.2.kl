@@ -1,3 +1,0 @@
-struct S { v: [dyn]i64 }
-impl S { fn iter(self) -> i64 { self.v.len } }
-fn main() { var s = S { v: [] }; s.v.push(2); print(s.iter(), "\n"); }

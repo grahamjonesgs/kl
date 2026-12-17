@@ -1,3 +1,0 @@
-var G: [dyn]str = [];
-fn keep(q: *str) { G.push(*q); }
-fn main() { var ws: [dyn]str = []; ws.push("a"); keep(&ws[0]); }

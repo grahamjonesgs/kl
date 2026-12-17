@@ -1,6 +1,0 @@
-fn main() {
-    var v: [dyn][dyn]i64 = [];
-    v.push([]); v[0].push(7);
-    let n = v.iter_mut().filter(|x| (**x).len > 0 && (**x)[0] > 0).count();
-    print(n);
-}

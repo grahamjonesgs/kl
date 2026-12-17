@@ -1,8 +1,0 @@
-fn f(s: String, c: bool) {
-    if c {
-        free(s);
-        return;
-    }
-    print(s, "\n");
-}
-fn main() { f(format("a"), true); }

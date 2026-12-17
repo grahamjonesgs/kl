@@ -1,2 +1,0 @@
-fn f(x: str<'b>) -> i64 { x.len }
-fn main() {}

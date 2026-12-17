@@ -1,4 +1,0 @@
-struct S<'a> { f: str }
-struct W<'a> { all: *[dyn]S }
-fn f(w: *W, x: *S) { swap(&w.all[0], x); }
-fn main() {}

@@ -1,3 +1,0 @@
-struct L<'a> { s: str }
-impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }
-fn main() {}

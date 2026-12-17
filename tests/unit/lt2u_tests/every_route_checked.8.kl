@@ -1,3 +1,0 @@
-struct Wrap<T> { v: T }
-impl<T> PartialEq for Wrap<T> { fn eq(self, o: *const Wrap<T>) -> bool { let r: *const T = &self.v; true } }
-fn main() { let s = format("hello"); let w = Wrap { v: s[0..2] }; print(w == w, "\n"); }

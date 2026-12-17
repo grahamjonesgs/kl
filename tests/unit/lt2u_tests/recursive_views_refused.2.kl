@@ -1,2 +1,0 @@
-struct Tree<T> { v: T, kids: [dyn]Tree<T> }
-fn main() { let s = format("hello"); let t = Tree { v: s[0..2], kids: [] }; print(t.v, "\n"); }

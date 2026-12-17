@@ -1,4 +1,0 @@
-trait M {}
-struct S {}
-impl M for S {}
-fn main() { let b: box dyn M = box S {}; }

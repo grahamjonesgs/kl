@@ -1,3 +1,0 @@
-struct Pair<T> { a: T, b: T }
-struct Foo<'a> { p: Pair<str> }
-fn main() { let s = format("ab"); let f = Foo { p: Pair { a: s[..], b: s[..] } }; drop(s); print(f.p.a, "\n"); }

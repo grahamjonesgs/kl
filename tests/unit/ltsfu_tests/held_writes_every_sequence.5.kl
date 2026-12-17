@@ -1,8 +1,0 @@
-struct W<'a> { w: *[dyn]i64 }
-fn main() {
-    var v: [dyn]i64 = []; v.push(7);
-    var b: box [dyn]W = box [];
-    b.push(W { w: &v });
-    for x in &*b { x.w.push(1); }
-    print(v.len, "\n");
-}

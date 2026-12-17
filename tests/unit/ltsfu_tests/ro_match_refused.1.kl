@@ -1,3 +1,0 @@
-enum E<'a> { A(*[dyn]i64), B(i64) }
-fn g(p: *const E) { match *p { E.A(w) => w.push(9), E.B(_) => {} } }
-fn main() {}

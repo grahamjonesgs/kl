@@ -9,9 +9,12 @@ decision 4).
   klk/tools/unitgold.py [check] [--compiler K] [--update] [--match TEXT]
                                                       judge K against tests/expect/unit-*.txt
 
-The programs are under tests/unit/MODULE/TEST.N.kl (MODULE: the Rust test module's path,
-`lt2u_tests`, `drops.tests`; TEST: the test; N: the test's Nth program, by digest), with their options
-in tests/unit/index.tsv (`FILE<TAB>TEST<TAB>OPTIONS`: the target, the MMIO model, --lib).
+The programs are in one file, tests/unit/programs.txt, each as `== FILE<TAB>TEST<TAB>OPTIONS<TAB>
+BYTES`, a newline, then its text (BYTES bytes) and a newline: FILE is MODULE/TEST.N.kl (MODULE: the
+Rust test module's path, `lt2u_tests`, `drops.tests`; TEST: the test; N: the test's Nth program,
+by digest), OPTIONS the target, the MMIO model and --lib. (Not .kl files of the repository: some
+have syntax errors on purpose, and the walks over the repository's .kl files, fmt's property
+test among them, would take them.) Each run writes them into a scratch directory (`--tmp`).
 Each program's record (tests/expect/unit-MODULE.txt, in expect.py's form: `== unit FILE`, then
 field lines) holds
 
@@ -42,8 +45,7 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-UNIT = os.path.join(REPO, 'tests/unit')
-INDEX = os.path.join(UNIT, 'index.tsv')
+PROGRAMS = os.path.join(REPO, 'tests/unit/programs.txt')
 EXPECT = os.path.join(REPO, 'tests/expect')
 
 # The in-crate tests whose programs aren't the checker's (by the test thread's module path):
@@ -80,13 +82,9 @@ def form_import(a):
     repo = set()
     for d in ('tests', 'examples', 'lib', 'klk'):
         for r, _, fs in os.walk(os.path.join(REPO, d)):
-            if os.path.relpath(r, REPO).startswith('tests/unit'):
-                continue
             for f in fs:
                 if f.endswith('.kl'):
                     repo.add(hashlib.sha256(open(os.path.join(r, f), 'rb').read()).digest())
-    if os.path.isdir(UNIT):
-        shutil.rmtree(UNIT)
     for t in sorted(os.listdir(src)):
         mod, test = t.rsplit('.', 1) if '.' in t else (t, t)
         if mod.split('.', 1)[0] in NOT_CHECKER:
@@ -107,29 +105,48 @@ def form_import(a):
                 continue
             n += 1
             rel = f'{mod}/{test}.{n}.kl'
-            os.makedirs(os.path.join(UNIT, mod), exist_ok=True)
-            shutil.copy(os.path.join(src, t, d + '.kl'), os.path.join(UNIT, rel))
             opts = ['--target', target, '--mmio', mmio.lower()]
             if c_library == 'c_library=true':
                 opts.append('--lib')
-            rows.append((rel, t, ' '.join(opts)))
-    with open(INDEX, 'w') as f:
-        f.write('# The checker unit tests\' programs (klk/tools/unitgold.py import): FILE, TEST, OPTIONS.\n')
-        for r in rows:
-            f.write('\t'.join(r) + '\n')
+            rows.append((rel, t, ' '.join(opts), open(os.path.join(src, t, d + '.kl'), 'rb').read()))
+    os.makedirs(os.path.dirname(PROGRAMS), exist_ok=True)
+    with open(PROGRAMS, 'wb') as f:
+        f.write(b"# The checker unit tests' programs (klk/tools/unitgold.py import; SELF_HOSTING_PLAN \xc2\xa775):\n"
+                b'# `== FILE<TAB>TEST<TAB>OPTIONS<TAB>BYTES`, then the text (BYTES bytes) and a newline.\n')
+        for rel, t, opts, text in rows:
+            f.write(f'== {rel}\t{t}\t{opts}\t{len(text)}\n'.encode() + text + b'\n')
     print(f'import: {len(rows)} programs of {len(set(r[1] for r in rows))} tests;', ', '.join(f'{k} {v}' for k, v in sorted(skipped.items())) or 'none skipped')
     return 0
 
 
 # ---- judging -------------------------------------------------------------------------------
 
-def jobs():
-    out = []
-    for ln in open(INDEX):
-        if ln.startswith('#') or not ln.strip():
+def programs():
+    """[(FILE, TEST, OPTIONS, text)] of tests/unit/programs.txt."""
+    b = open(PROGRAMS, 'rb').read()
+    out, i = [], 0
+    while i < len(b):
+        j = b.index(b'\n', i)
+        ln = b[i:j].decode()
+        i = j + 1
+        if ln.startswith('#') or not ln:
             continue
-        rel, test, opts = ln.rstrip('\n').split('\t')
-        out.append((rel, test, opts.split()))
+        if not ln.startswith('== '):
+            sys.exit(f'unitgold.py: {PROGRAMS}: `{ln[:60]}` where a program\'s header should be')
+        rel, test, opts, n = ln[3:].split('\t')
+        out.append((rel, test, opts.split(), b[i:i + int(n)]))
+        i += int(n) + 1
+    return out
+
+
+def jobs(a):
+    """The programs, written under the scratch directory: [(FILE, TEST, OPTIONS)]."""
+    out = []
+    for rel, test, opts, text in programs():
+        f = os.path.join(a.work, rel)
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, 'wb').write(text)
+        out.append((rel, test, opts))
     return out
 
 
@@ -169,7 +186,7 @@ def own_records(ls):
 
 
 def text_lines(b, a):
-    t = b.decode(errors='replace').replace(REPO, '{repo}')
+    t = b.decode(errors='replace').replace(a.work, '{work}').replace(REPO, '{repo}')
     if a.kind == 'klk':
         t = t.replace('klk', 'klc')
     ls = t.split('\n')
@@ -179,7 +196,7 @@ def text_lines(b, a):
 
 
 def record(a, rel, opts):
-    path = os.path.join(UNIT, rel)
+    path = os.path.join(a.work, rel)
     cwd, base = os.path.dirname(path), os.path.basename(path)
     env = dict(os.environ)
     if a.kind == 'klk':
@@ -227,7 +244,7 @@ def read_shard(p):
 
 HEAD = '''# Expected results ({shard}): klk/tools/unitgold.py writes this file (--update) and checks it;
 # SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
-# tests/unit/).
+# tests/unit/programs.txt).
 '''
 
 
@@ -248,7 +265,9 @@ def form_check(a):
         return 2
     if a.kind == 'auto':
         a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
-    js = [j for j in jobs() if not a.match or any(m in j[0] for m in a.match)]
+    own_tmp = a.tmp is None
+    a.work = os.path.realpath(a.tmp or tempfile.mkdtemp(prefix='kl-unitgold-'))
+    js = [j for j in jobs(a) if not a.match or any(m in j[0] for m in a.match)]
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         got = dict(zip([j[0] for j in js], ex.map(lambda j: record(a, j[0], j[2]), js)))
     shards = {}
@@ -272,6 +291,8 @@ def form_check(a):
             diff = list(difflib.unified_diff(want or [], got[rel], 'stored', a.compiler, lineterm='', n=1))
             for ln in diff[:a.diff_lines] if a.diff_lines else diff:
                 print('  ' + ln)
+    if own_tmp:
+        shutil.rmtree(a.work, ignore_errors=True)
     if a.update:
         print(f'unitgold: stored {len(got)} records ({a.kind} {a.compiler})')
         return 0
@@ -300,6 +321,7 @@ def main():
         s.add_argument('--update', action='store_true')
         s.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
         s.add_argument('--diff-lines', type=int, default=40)
+        s.add_argument('--tmp', default=None, help='the scratch directory the programs are written to (default a new one, removed after)')
     a = ap.parse_args()
     if a.cmd == 'import':
         return form_import(a)

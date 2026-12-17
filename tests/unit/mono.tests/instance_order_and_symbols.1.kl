@@ -1,4 +1,0 @@
-fn id<T>(x: T) -> T { x }
-struct P<T> { v: T }
-impl<T> P<T> { fn get<U: Copy>(self, u: U) -> U { u } }
-fn main() { let a = id(1); let b = id(true); let c = id(2); let p = P { v: 1 }; print(a, b, c, p.get(1.5), "\n"); }

@@ -1,5 +1,0 @@
-struct G2<'a> { s: str }
-impl Drop for G2 { fn drop(var self) { print(self.s); } }
-trait Tag { fn tag(self) -> i64; }
-impl Tag for G2 { fn tag(self) -> i64 { 1 } }
-fn main() { var a = format("one"); let g: box dyn Tag = box G2 { s: a[..] }; a = format("two"); print("end"); }

@@ -1,3 +1,0 @@
-struct W<'a> { vs: [2]*[dyn]i64 }
-fn h(b: *const W) { let a = b.vs; a[1].clear(); }
-fn main() {}

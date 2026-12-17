@@ -1,3 +1,0 @@
-struct Wrap<T> { v: T }
-impl<T> Drop for Wrap<T> { fn drop(var self) { let r: *const T = &self.v; } }
-fn main() { let w = Wrap { v: 5 }; print(w.v, "\n"); }

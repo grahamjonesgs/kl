@@ -1,1 +1,0 @@
-fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; let s = r[0..3] as str; var ws: [dyn]str = []; ws.push(s); print(ws.len); } }

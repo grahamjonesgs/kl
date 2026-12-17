@@ -1,3 +1,0 @@
-struct L<'a> { src: str, peeked: Option<str> }
-impl L { fn next(var self) -> Option<str> { take(&self.peeked) } }
-fn main() {}

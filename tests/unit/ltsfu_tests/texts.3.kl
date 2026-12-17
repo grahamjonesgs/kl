@@ -1,2 +1,0 @@
-fn h(p: *[dyn]i64) { for y in p { p.push(1); } }
-fn main() {}

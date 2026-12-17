@@ -1,7 +1,0 @@
-struct W<'a> { w: *[dyn]i64 }
-fn g(b: *const [dyn]Option<W>) -> i64 { match b[0] { o @ Some(_) => 1, None => 0 } }
-fn main() {
-    var v: [dyn]i64 = []; v.push(7);
-    var os: [dyn]Option<W> = []; os.push(Some(W { w: &v }));
-    print(g(&os), "\n");
-}

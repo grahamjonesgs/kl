@@ -1,3 +1,0 @@
-struct L<'a> { s: str }
-fn set<T>(p: (*T, i64), v: T) { *p.0 = v; }
-fn main() { let long = format("long"); var l = L { s: long[..] }; let short = format("hello"); set((&l, 1), L { s: short[0..2] }); print(l.s, "\n"); }

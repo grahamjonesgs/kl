@@ -1,6 +1,0 @@
-struct Pusher<'a> { v: *[dyn]i64 }
-impl Iterator for Pusher {
-    type Item = *i64;
-    fn next(var self) -> Option<*i64> { self.v.push(1); let n = self.v.len; Some(&self.v[n - 1]) }
-}
-fn main() { var v: [dyn]i64 = []; let l = Pusher { v: &v }.take(3).last(); }

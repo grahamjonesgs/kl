@@ -1,3 +1,0 @@
-struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
-impl<'a, 'b> Two<'a, 'b> { fn new(x: str<'a>, y: str<'b>) -> Self { Two { x: x, y: y } } }
-fn main() {}

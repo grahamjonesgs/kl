@@ -1,5 +1,0 @@
-struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
-fn n(t: *const Two) -> i64 { 0 }
-fn mk(x: str) -> Two { Two { x: x, y: "lit" } }
-impl Two { fn first(self) -> str { self.x } }
-fn main() {}

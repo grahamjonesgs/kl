@@ -1,5 +1,0 @@
-struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
-struct O<'a> { sv: *const S, x: *const [dyn]i64 }
-trait M { fn m(var self); }
-impl M for O { fn m(var self) { self.x = self.sv.r1; } }
-fn main() {}

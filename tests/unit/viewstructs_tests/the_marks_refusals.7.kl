@@ -1,3 +1,0 @@
-struct L<'a> { s: str }
-fn f(l: *const L<'a>) -> str { l.s }
-fn main() {}

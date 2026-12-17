@@ -1,3 +1,0 @@
-struct P<'a, 'b> { a: []'a const i64, b: []'a const i64, c: []'b const i64 }
-impl<'a, 'b> P<'a, 'b> { fn same(var self) { self.a = self.b; } }
-fn main() { let x = [1]; let y = [2]; let z = [3]; var p = P { a: x[..], b: y[..], c: z[..] }; p.same(); print(p.a[0], "\n"); }

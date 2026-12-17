@@ -1,7 +1,0 @@
-struct Words<'a> { src: str, pos: i64 }
-impl Iterator for Words {
-    type Item = str;
-    fn next(var self) -> Option<str> { if self.pos >= self.src.len { None } else { let p = self.pos; self.pos += 1; Some(self.src[p..p + 1]) } }
-}
-fn count_all<I: Iterator>(it: I) -> i64 { it.count() }
-fn main() { let t = format("ab"); print(count_all(Words { src: t[..], pos: 0 }), "\n"); }

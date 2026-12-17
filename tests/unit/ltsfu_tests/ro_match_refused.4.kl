@@ -1,9 +1,0 @@
-struct W<'a> { w: *[dyn]i64 }
-fn g(b: *const [dyn]Option<W>) -> *const [dyn]i64 { match b[0] { Some(W { w }) => w, None => panic("none") } }
-fn main() {
-    var os: [dyn]Option<W> = [];
-    var v: [dyn]i64 = []; v.push(7); os.push(Some(W { w: &v }));
-    let r = g(&os);
-    v.clear();
-    print(r.len, "\n");
-}

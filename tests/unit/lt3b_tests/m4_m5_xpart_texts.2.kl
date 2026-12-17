@@ -1,4 +1,0 @@
-struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
-fn permf(s: *S) { s.r1 = s.r2; }
-var G: fn(*S) = |x: *S| permf(x);
-fn main() {}

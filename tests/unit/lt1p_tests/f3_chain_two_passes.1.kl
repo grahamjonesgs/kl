@@ -1,4 +1,0 @@
-struct S<'a> { f: str, n: i64 }
-impl S { fn set(var self, t: str<'a>) { self.f = t; } }
-fn relay<'a>(p: *S<'a>, t: str<'a>) { p.set(t); }
-fn main() { let a = format("one"); let b = format("two"); var s = S { f: a[..], n: 0 }; relay(&s, b[..]); print(s.f, "\n"); }

@@ -1,6 +1,6 @@
 # Expected results (unit-drops.tests): klk/tools/unitgold.py writes this file (--update) and checks it;
 # SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
-# tests/unit/).
+# tests/unit/programs.txt).
 
 == unit drops.tests/all_zero.1.kl
 status 0

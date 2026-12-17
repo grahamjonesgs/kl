@@ -1,9 +1,0 @@
-struct H<F> { f: F }
-fn keep<F: Fn()>(f: F) -> H<F> { H { f: f } }
-fn calls<F: Fn()>(f: F) { f(); }
-fn fwd<F: Fn()>(f: F) { calls(f); }
-fn bad<F: Fn()>(f: F) { let h = keep(f); }
-fn ping<F: Fn()>(n: i64, f: *const F) { if n > 0 { pong(n - 1, f); } }
-fn pong<F: Fn()>(n: i64, f: *const F) { f(); if n > 0 { ping(n - 1, f); } }
-fn cap<F: Fn()>(f: F) { calls(|| f()); }
-fn main() { calls(|| {}); fwd(|| {}); bad(|| {}); let c = || {}; ping(2, &c); cap(|| {}); }

@@ -1,5 +1,0 @@
-fn f() {
-    let xs: [dyn]String = [];
-    print(xs.len, "\n");
-}
-fn main() { f(); }

@@ -1,7 +1,0 @@
-struct S<'a> { f: str }
-fn put(v: *[dyn]S) { v.push(S { f: "lit" }); }
-fn main() {
-    var all: [dyn]S = [];
-    put(&all);
-    print(all.len, "\n");
-}

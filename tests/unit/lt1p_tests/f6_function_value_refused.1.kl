@@ -1,3 +1,0 @@
-struct S<'a> { f: str, n: i64 }
-fn put<'a>(p: *S<'a>, t: str<'a>) { p.f = t; }
-fn main() { let g: fn(*S, str) = put; }

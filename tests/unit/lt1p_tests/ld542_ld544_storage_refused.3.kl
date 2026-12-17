@@ -1,2 +1,0 @@
-fn len<'a>(p: *const str<'a>) -> i64 { (*p).len }
-fn main() { var ws: [dyn]str = []; ws.push("ab"); print(len(&ws[0]), "\n"); }

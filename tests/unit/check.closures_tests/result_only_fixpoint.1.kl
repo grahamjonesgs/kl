@@ -1,5 +1,0 @@
-fn with<R, F: FnOnce() -> R>(f: F) -> R { let r = f(); r }
-fn twice<R, F: FnOnce() -> R>(f: F) -> R { with(f) }
-fn opt<R, F: FnMut() -> Option<R>>(f: F) -> Option<R> { var f = f; if let Some(r) = f() { return Some(r); } None }
-fn store<R, F: FnOnce() -> R>(f: F) -> [dyn]R { var v: [dyn]R = []; append(&v, f()); v }
-fn main() { with(|| {}); twice(|| {}); opt(|| Some(())); let v = store(|| 1); }

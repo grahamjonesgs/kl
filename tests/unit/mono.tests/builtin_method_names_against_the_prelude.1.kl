@@ -1,3 +1,0 @@
-fn main() {
-    let v: [dyn]i64 = (0..1).collect();
-}

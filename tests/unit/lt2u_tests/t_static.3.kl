@@ -1,2 +1,0 @@
-fn keep<T: 'static + Copy>(x: T) -> T { x }
-fn main() { print(keep(5), "\n"); }

@@ -1,3 +1,0 @@
-var G: str = "";
-fn keepf<'a>(p: *str<'a>) { G = *p; }
-fn main() {}

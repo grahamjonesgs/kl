@@ -1,3 +1,0 @@
-struct P<T> { peeked: Option<T> }
-fn peek<T>(p: *P<T>) -> Option<*const T> { match p.peeked { Some(v) => Some(v), None => None } }
-fn main() { }

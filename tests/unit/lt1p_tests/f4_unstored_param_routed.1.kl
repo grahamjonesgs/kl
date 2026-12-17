@@ -1,3 +1,0 @@
-struct S<'a> { f: str, n: i64 }
-impl S { fn set2(var self, t: str<'a>, u: str<'a>) { self.f = t; } }
-fn main() { let a = format("one"); let b = format("two"); var s = S { f: a[..], n: 0 }; { let c = format("three"); s.set2(b[..], c[..]); } print(s.f, "\n"); }

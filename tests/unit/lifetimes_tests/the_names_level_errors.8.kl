@@ -1,2 +1,0 @@
-fn f<'a, T: 'a>(x: str<'a>, t: T) -> str<'a> { let y: str<'_> = x; y }
-fn main() {}

@@ -1,1 +1,0 @@
-fn main() { var v: [dyn]str = []; v.push("a"); let n = v.into_iter().map(|s| s.len).count(); print(n); }

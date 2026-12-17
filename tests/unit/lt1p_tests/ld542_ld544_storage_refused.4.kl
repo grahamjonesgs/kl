@@ -1,1 +1,0 @@
-fn main() { var ws: [dyn]str = []; ws.push("a"); var y: str = "b"; var r = &y; r = &ws[0]; }

@@ -1,5 +1,0 @@
-struct W<'a, 'b> { src: str<'a>, sep: str<'b> }
-impl<'a, 'b> Iterator for W<'a, 'b> { type Item = i64; fn next(var self) -> Option<i64> { None } }
-struct V<'a, 'b> { src: str<'a>, sep: str<'b> }
-impl<'a, 'b> Iterator for V<'a, 'b> { type Item = str<'a>; fn next(var self) -> Option<str> { None } }
-fn main() {}

@@ -1,8 +1,0 @@
-struct W<F> { f: F, n: i64 }
-fn main() {
-    var n = 1;
-    let s = "x";
-    let c = || n + 1;
-    let w = W { f: 1, n: 2 };
-    print(c(), w.n, s, "\n");
-}

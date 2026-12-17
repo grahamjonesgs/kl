@@ -1,2 +1,0 @@
-fn keep(p: (*const str, i64)) {}
-fn main() { var x: str = "a"; keep((&x, 1)); }

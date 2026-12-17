@@ -1,8 +1,0 @@
-fn p(b: []const u8) -> *raw u8 { &b[0] as *raw u8 }
-fn main() {
-    let s = format("a");
-    let r = p(s);
-    var t = format("b");
-    let q = t[..] as []raw u8;
-    t = format("c");
-}

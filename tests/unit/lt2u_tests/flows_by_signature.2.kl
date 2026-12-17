@@ -1,3 +1,0 @@
-struct L<'a> { s: str }
-fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
-fn main() { let s = format("ab"); var all: [dyn]L = []; put(&all, L { s: s[..] }); print(all[0].s, "\n"); }

@@ -1,7 +1,0 @@
-fn f() -> String {
-    var s = format("a");
-    let old = take(&s);
-    s = old;
-    s
-}
-fn main() { free(f()); }

@@ -1,2 +1,0 @@
-struct P<'_, 'b> { x: str<'b> }
-fn main() {}

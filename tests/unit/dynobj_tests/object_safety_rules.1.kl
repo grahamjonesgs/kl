@@ -1,3 +1,0 @@
-trait T { let N: i64; }
-fn f(x: *const dyn T) {}
-fn main() {}

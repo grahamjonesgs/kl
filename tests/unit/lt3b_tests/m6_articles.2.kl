@@ -1,4 +1,0 @@
-struct In<'a> { w: *[dyn]i64 }
-struct W<'a> { i: In, k: [dyn]i64 }
-fn h(b: *const W) { match *b { W { i, k } => i.w.push(1) } }
-fn main() {}

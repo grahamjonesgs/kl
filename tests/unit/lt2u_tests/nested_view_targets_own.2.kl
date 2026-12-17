@@ -1,3 +1,0 @@
-struct L<'a> { s: str }
-fn get<T: Copy>(p: (*const T, i64), o: Option<*const T>, q: *const T) -> i64 { p.1 }
-fn main() { let s = format("ab"); let x = L { s: s[..] }; print(get((&x, 1), Some(&x), &x), "\n"); }

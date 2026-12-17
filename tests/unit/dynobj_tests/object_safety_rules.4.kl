@@ -1,3 +1,0 @@
-trait C<R = Self> { fn c(self, r: R); }
-fn f(x: *const dyn C) {}
-fn main() {}

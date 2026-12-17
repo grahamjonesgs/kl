@@ -1,3 +1,0 @@
-struct S<'a> { f: str }
-struct H { v: [dyn]S }
-fn main() {}

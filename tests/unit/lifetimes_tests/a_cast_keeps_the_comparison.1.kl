@@ -1,1 +1,0 @@
-fn main() { let s = "ab"; let b = s.len as i64 < 'x: { break 'x 5; }; print(b, "\n"); }

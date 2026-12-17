@@ -1,3 +1,0 @@
-struct Pair<T> { a: T, b: T }
-enum Opt<T> { No, Yes(T) }
-fn main() { let s = format("ab"); let p: Pair<str> = Pair { a: s[..], b: s[..] }; let o = Opt.Yes(s[..]); match o { Opt.Yes(x) => print(x, p.a, "\n"), Opt.No => {} } let q = Pair { a: 1, b: 2 }; print(q.a, "\n"); }

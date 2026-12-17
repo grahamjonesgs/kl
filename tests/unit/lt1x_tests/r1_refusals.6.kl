@@ -1,4 +1,0 @@
-struct Lexer<'a> { src: str, pos: i64 }
-fn rev(a: *const [dyn]Lexer) -> [dyn]Lexer { var out: [dyn]Lexer = []; var i = a.len; while i > 0 { i -= 1; out.push(a[i]); } out }
-fn flip(all: *[dyn]Lexer) { *all = rev(all); }
-fn main() { let t = format("ab"); var all: [dyn]Lexer = []; all.push(Lexer { src: t[0..1], pos: 0 }); flip(&all); print(all[0].src, "\n"); }

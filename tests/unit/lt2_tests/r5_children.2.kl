@@ -1,1 +1,0 @@
-fn main() { var v: [dyn]i64 = []; v.push(1); v.push(2); var it = v.iter(); let a = it.next().unwrap(); let b = it.next().unwrap(); print(*a + *b); }

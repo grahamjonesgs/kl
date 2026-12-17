@@ -1,6 +1,0 @@
-fn f() {
-    let s = format("a");
-    let t = format("b");
-    free(t);
-}
-fn main() { f(); }

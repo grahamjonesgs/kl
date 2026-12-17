@@ -1,2 +1,0 @@
-fn f<'a, 'a>(x: str<'a>) {}
-fn main() {}

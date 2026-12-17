@@ -1,2 +1,0 @@
-struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }
-fn main() { print("x\n"); }

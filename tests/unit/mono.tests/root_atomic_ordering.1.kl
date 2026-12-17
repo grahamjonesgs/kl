@@ -1,5 +1,0 @@
-pub enum Ordering { Relaxed, Acquire, Release, AcqRel, SeqCst }
-shared var count: i64 = 0;
-fn main() {
-    count.fetch_add(1, Ordering.Relaxed);
-}

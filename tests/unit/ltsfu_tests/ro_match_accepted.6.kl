@@ -1,3 +1,0 @@
-struct W<'a> { w: *[dyn]i64 }
-fn g(p: *const W) -> i64 { match *p { W { w } => w[0] } }
-fn main() {}

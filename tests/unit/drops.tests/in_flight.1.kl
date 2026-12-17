@@ -1,7 +1,0 @@
-fn two(a: String, b: String) {}
-fn g() -> Option<String> { None }
-fn f() -> Option<i64> {
-    two(format("a"), g()?);
-    Some(1)
-}
-fn main() { f(); }

@@ -1,4 +1,0 @@
-use iter;
-struct Lx<'a> { src: str, b: iter.Bytes }
-impl Lx { fn reset(var self) { self.b = self.src.bytes(); } }
-fn main() { let t = format("ab"); var l = Lx { src: t[..], b: t.bytes() }; l.reset(); print(l.b.count(), "\n"); }

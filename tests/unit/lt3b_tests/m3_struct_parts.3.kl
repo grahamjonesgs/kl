@@ -1,9 +1,0 @@
-struct O<'a> { r: *const [dyn]i64, w: *[dyn]i64 }
-fn main() {
-    var v1: [dyn]i64 = []; v1.push(1);
-    var v2: [dyn]i64 = []; v2.push(2);
-    var o = O { r: &v1, w: &v2 };
-    let p: *const i64 = &o.r[0];
-    o.w.push(3);
-    print(*p, "\n");
-}

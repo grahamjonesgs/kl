@@ -1,4 +1,0 @@
-struct S<'a> { f: str, n: i64 }
-impl S { fn set(var self, t: str<'a>) { self.f = t; } }
-fn down<'a>(p: *S<'a>, t: str<'a>, k: i64) { if k == 0 { p.set(t); } else { down(p, t, k - 1); } }
-fn main() { let a = format("a"); let b = format("b"); var s = S { f: a[..], n: 0 }; down(&s, b[..], 3); print(s.f, "\n"); }

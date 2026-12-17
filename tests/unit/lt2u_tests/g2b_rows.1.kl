@@ -1,5 +1,0 @@
-struct Wrap<T> { v: T }
-trait Show { fn show(self) -> i64; }
-impl<T> Show for Wrap<T> { fn show(self) -> i64 { 1 } }
-fn sh<T>(x: T) -> i64 { let w = Wrap { v: x }; let d: *const dyn Show = &w; d.show() }
-fn main() { let s = format("hi"); print(sh(s[..]), "\n"); }
