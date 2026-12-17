@@ -1,0 +1,65 @@
+use cmp;
+use ops;
+use fmt;
+use hash;
+
+/// A stack.
+struct Stack<T> { items: [dyn]T, n: i64 }
+impl<T> Stack<T> {
+    fn push(var self, x: T) { self.items.push(x); self.n += 1; }
+    fn depth(self) -> i64 { self.n }
+}
+impl<T: Copy> Stack<T> {
+    fn top(self) -> T { self.items[self.items.len - 1] }
+}
+impl<T: Ord> Stack<T> {
+    fn total(self) -> i64 { 0 }
+}
+/// Named things.
+trait Named { fn name(self) -> str; fn shout(self) -> str { self.name() } }
+trait Loud: Named { fn loud(self) -> i64; }
+trait Vol { let VOLUME: i64; }
+impl<T> Named for Stack<T> { fn name(self) -> str { "stack" } }
+impl Named for i64 { fn name(self) -> str { "int" } }
+/// A blanket impl.
+trait Big { fn big(self) -> bool; }
+impl<T: Ord> Big for Stack<T> { fn big(self) -> bool { true } }
+impl Big for i64 { fn big(self) -> bool { true } }
+struct Plain { a: i64 }
+impl Named for Plain { fn name(self) -> str { "plain" } }
+impl Loud for Plain { fn loud(self) -> i64 { self.a } }
+impl Vol for Plain { let VOLUME: i64 = 3; }
+struct Up { i: i64 }
+impl Iterator for Up {
+    type Item = i64;
+    fn next(var self) -> Option<i64> { self.i += 1; if self.i < 5 { Some(self.i) } else { None } }
+}
+impl Display for Plain { fn fmt(self, f: *Formatter) { f.write(self.a); } }
+impl ops.Add for Plain { type Output = Plain; fn add(self: Self, o: Plain) -> Plain { Plain { a: self.a + o.a } } }
+impl PartialEq for Plain { fn eq(self, o: *const Plain) -> bool { self.a == o.a } }
+struct Pair<A, B> { a: A, b: B }
+impl<A: Copy, B> Pair<A, B> { fn first(self) -> A { self.a } }
+enum Shape { Dot, Line(i64), Box2(i64, i64) }
+impl Shape { fn area(self) -> i64 { 0 } }
+impl Named for Shape { fn name(self) -> str { "shape" } }
+fn gen1<T: Named + Big>(t: T) -> bool { t.big() }
+fn gen2<T>(t: T) -> i64 where T: Loud + Vol { T.VOLUME }
+fn takes(f: fn(i64) -> i64) -> i64 { f(1) }
+fn main() {
+    var s: Stack<i64> = Stack { items: [], n: 0 };
+    var u: Stack<u8> = Stack { items: [], n: 0 };
+    var q: Stack<Plain> = Stack { items: [], n: 0 };
+    let p = Plain { a: 1 };
+    let d: box dyn Loud = box Plain { a: 2 };
+    let dn: *const dyn Named = &p;
+    let up = Up { i: 0 };
+    let pr = Pair { a: 1, b: "x" };
+    let sh = Shape.Line(3);
+    let cl = |x: i64| x + 1;
+    let it = Up { i: 0 }.map(|x| x * 2);
+    let ch = up.filter(|x| *x > 1);
+    let o: Option<Plain> = None;
+    let st = "héllo";
+    //@
+    print(s.depth(), u.depth(), q.depth(), p.a, d.loud(), dn.name(), pr.first(), sh.area(), cl(1), gen1(3), gen2(p));
+}
