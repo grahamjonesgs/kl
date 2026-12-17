@@ -1968,8 +1968,9 @@ def static_sites(root=REPO):
         if len(at) != 1:
             raise SystemExit(f'sh6.py: LSPFIX {rel} {lit!r} is on {len(at)} lines (update LSPFIX)')
         out.append(('lspfix', rel, at[0], fn_at(fn_starts(os.path.join(root, rel)), at[0])))
-    # A `#[track_caller]` helper's sites are its callers' (in its file),
-    # through helpers that call helpers.
+    # A `#[track_caller]` helper's sites are its callers' (in its file, and
+    # for a checker's method in check.rs, in check/: SH6e, generic.rs's
+    # `extern_needs_unsafe`), through helpers that call helpers.
     for _ in range(8):
         moved = False
         for rel in sorted({x[1] for x in out}):
@@ -1985,12 +1986,20 @@ def static_sites(root=REPO):
                 continue
             moved = True
             out = [x for x in out if not (x[1] == rel and x[3] in helpers)]
+            callers = [rel]
+            if rel == 'src/check.rs':
+                sub = os.path.join(root, 'src', 'check')
+                callers += ['src/check/' + f for f in sorted(os.listdir(sub)) if f.endswith('.rs') and not f.endswith('_tests.rs')]
             for h, kinds in sorted(helpers.items()):
-                for i, ln in enumerate(lines, 1):
-                    if ln.strip().startswith('//') or re.search(r'\bfn\s+%s\b' % h, ln):
-                        continue
-                    for _m in re.finditer(r'(?<![A-Za-z0-9_])%s\(' % h, ln):
-                        out += [(k, rel, i, fn_at(starts, i)) for k in kinds]
+                for crel in callers:
+                    cp = os.path.join(root, crel)
+                    clines = lines if crel == rel else open(cp, errors='replace').read().split('\n')
+                    cstarts = starts if crel == rel else fn_starts(cp)
+                    for i, ln in enumerate(clines, 1):
+                        if ln.strip().startswith('//') or re.search(r'\bfn\s+%s\b' % h, ln):
+                            continue
+                        for _m in re.finditer(r'(?<![A-Za-z0-9_])%s\(' % h, ln):
+                            out += [(k, crel, i, fn_at(cstarts, i)) for k in kinds]
         if not moved:
             break
     return sorted(out, key=lambda x: (x[1], x[2], x[0]))

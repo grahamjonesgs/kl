@@ -3,6 +3,3 @@
 # here and reached fails the count too (drop it from this list).
 did_you_mean attrs.rs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.rs, `on_enum`), so no other attribute reaches derives()
 did_you_mean attrs.rs:fn_attrs#1  klc's library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text)
-fix check/generic.rs:arg_bounds_in#2  no program found yet (a bound fix through Why::Bound); SH6e adds one
-fix names/traits.rs:impl_method_wheres#2  no program found yet (an impl method's failing `where` predicate followed by a comma); SH6e adds one
-fix names/traits.rs:project_named#1  no program found yet (`T.Item` of two traits, written whole, in a type); SH6e adds one

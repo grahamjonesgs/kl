@@ -5,6 +5,8 @@
 
 use collections;
 use diag.{Span, Diag};
+use diag;
+use markdown;
 use types.{Type, View, CaptureMode};
 use types;
 use hir.{Program, ExprKind, Stmt};
@@ -905,7 +907,16 @@ impl Moves {
                     } else {
                         format("require `", n, ": Copy`, or copy it with `clone(", qn, ")` (with `", n, ": Clone`)")
                     };
-                    out.push(d2.help(h));
+                    d2 = d2.help(h);
+                    // (A projection's bound goes in a `where`, not at its
+                    // owner.)
+                    if b.p.tys.params[pp].proj.is_none() {
+                        let pd = &b.p.tys.params[pp];
+                        let bname = types.prelude_name(bd);
+                        let e = if pd.written.len == 0 { format(": ", bname) } else { format(" + ", bname) };
+                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(Span { lo: pd.decl.hi, hi: pd.decl.hi }, e), "fix/borrow.rs:check_use#1");
+                    }
+                    out.push(d2);
                     return;
                 }
                 _ => {}
@@ -1273,9 +1284,52 @@ pub fn overwrites(b: *Bd, out: *[dyn]Diag) {
 // ---- escape warnings --------------------------------------------------------------
 
 /// borrow.rs's `escape_warnings` (milestone A, plan §27.6): an automatic
-/// drop of a local a raw pointer was made from (its fixes aren't dumped).
+/// drop of a local a raw pointer was made from, with the fixes `forget`
+/// and `drop` where the drop is sure.
 pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
     var done: [dyn]IdLo = [];
+    // The locals a deferred statement uses, the blocks by their closing
+    // brace and the exits' values by where they start (the last of each
+    // place, as klc's maps keep).
+    var deferred: [dyn]i64 = [];
+    var blocks: [dyn]IdLo = [];
+    var exits: [dyn]IdLo = [];
+    let body = b.p.funcs[b.f].body;
+    blocks.push(IdLo { l: body, lo: b.p.hir.blocks[body].end.lo as i64 });
+    var order: [dyn]i64 = [];
+    b.p.hir.pre_block(body, &order);
+    for o in order.iter() {
+        let o = *o;
+        if o < 0 {
+            if let Stmt.Defer(inner) = b.p.hir.stmts[-1 - o] {
+                var es: [dyn]i64 = [];
+                b.p.hir.pre_stmt(inner, &es);
+                for e in es.iter() {
+                    if *e >= 0 {
+                        if let ExprKind.Local(id) = b.p.hir.exprs[*e].kind {
+                            deferred.push(id);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        var kids: [dyn]i64 = [];
+        var blk: [dyn]bool = [];
+        b.p.hir.children(o, &kids, &blk);
+        for i in 0..kids.len {
+            if blk[i] {
+                blocks.push(IdLo { l: kids[i], lo: b.p.hir.blocks[kids[i]].end.lo as i64 });
+            }
+        }
+        let lo = b.p.hir.exprs[o].span.lo as i64;
+        match b.p.hir.exprs[o].kind {
+            ExprKind.Return(v, _) => exits.push(IdLo { l: match v { Some(x) => x, None => -1 }, lo: lo }),
+            ExprKind.Break(_, v, _) => exits.push(IdLo { l: match v { Some(x) => x, None => -1 }, lo: lo }),
+            ExprKind.Continue(_, _) => exits.push(IdLo { l: -1, lo: lo }),
+            _ => {}
+        }
+    }
     for x in fd.escapes.iter() {
         var seen = false;
         for d in done.iter() {
@@ -1301,8 +1355,154 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
         if let Some(a) = x.after {
             d = d.note(Some(a), format("after this deferred statement, which runs first"));
         }
+        var count = 0;
+        var shadowed = false;
+        for lc in b.p.funcs[b.f].locals.iter() {
+            if lc.name[..] == name[..] {
+                count += 1;
+            }
+            if lc.name[..] == "drop" || lc.name[..] == "forget" {
+                shadowed = true;
+            }
+        }
+        var in_defer = false;
+        for id in deferred.iter() {
+            if *id == x.l {
+                in_defer = true;
+            }
+        }
+        if x.sure && count == 1 && !shadowed && !in_defer && !text.contains(name[..], "$") {
+            let at = x.at.lo as i64;
+            let before = b.p.text_before(at);
+            let after = b.p.text_after(at);
+            let prev = markdown.trim_end(before);
+            let ends_ok = text.ends_with(prev, ";") || text.ends_with(prev, "{") || text.ends_with(prev, "}");
+            var fixes: [dyn]DropFix = [];
+            if text.starts_with(after, "}") {
+                // A block's end: only where the block gives no value.
+                let bk = last_at(blocks[..], at);
+                var no_value = false;
+                if bk >= 0 {
+                    no_value = match b.p.hir.blocks[bk].tail {
+                        None => true,
+                        Some(t) => b.p.hir.exprs[t].ty == types.UNIT && text.ends_with(prev, "}"),
+                    };
+                }
+                if no_value && ends_ok {
+                    fixes.push(call_at_end(b, "forget", name[..], x.at.lo));
+                    fixes.push(call_at_end(b, "drop", name[..], x.at.lo));
+                }
+            } else if (text.starts_with(after, "return") || text.starts_with(after, "break") || text.starts_with(after, "continue")) && ends_ok {
+                var exit_ok = false;
+                var k = exits.len;
+                while k > 0 {
+                    k -= 1;
+                    if exits[k].lo == at {
+                        exit_ok = exits[k].l < 0 || !reads_local(b, exits[k].l, x.l);
+                        break;
+                    }
+                }
+                if exit_ok {
+                    fixes.push(call_before(b, "forget", name[..], x.at.lo));
+                    fixes.push(call_before(b, "drop", name[..], x.at.lo));
+                }
+            }
+            for f in fixes.iter() {
+                d = d.fix(f.title.clone(), diag.edit1(f.span, f.text.clone()), "fix/borrow.rs:escape_warnings#1");
+            }
+        }
         out.push(d);
     }
+}
+
+/// The id kept last for place `lo` in `xs` (-1 if none).
+fn last_at(xs: []const IdLo, lo: i64) -> i64 {
+    var k = xs.len;
+    while k > 0 {
+        k -= 1;
+        if xs[k].lo == lo {
+            return xs[k].l;
+        }
+    }
+    -1
+}
+
+/// Does `e` read local `l`, or any view (which may be of `l`)?
+fn reads_local(b: *Bd, e: i64, l: i64) -> bool {
+    var es: [dyn]i64 = [];
+    b.p.hir.pre_expr(e, &es);
+    for x in es.iter() {
+        if *x < 0 {
+            continue;
+        }
+        if let ExprKind.Local(id) = b.p.hir.exprs[*x].kind {
+            if id == l || b.p.tys.view_like(b.p.funcs[b.f].locals[id].ty) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Where the last newline of `s` is (-1 if none).
+fn last_nl(s: str) -> i64 {
+    var i = s.len;
+    while i > 0 {
+        i -= 1;
+        if s[i] == '\n' {
+            return i;
+        }
+    }
+    -1
+}
+
+/// borrow.rs `DropFix`: a drop warning's fix, one edit.
+pub struct DropFix {
+    title: String,
+    span: Span,
+    text: String,
+}
+
+/// borrow.rs `call_before`: `verb(name);` inserted before the statement
+/// starting at `at` (on a line of its own when the statement starts its
+/// line).
+fn call_before(b: *Bd, verb: str, name: str, at: u32) -> DropFix {
+    let before = b.p.text_before(at as i64);
+    let nl = last_nl(before);
+    let prefix = if nl < 0 { before } else { before[nl + 1..] };
+    let t = if markdown.trim(prefix).len == 0 { format(verb, "(", name, ");\n", prefix) } else { format(verb, "(", name, "); ") };
+    DropFix { title: format("insert `", verb, "(", name, ");`"), span: Span { lo: at, hi: at }, text: t }
+}
+
+/// borrow.rs `call_at_end`: `verb(name);` inserted as the last statement
+/// of a block whose closing brace is at `close`.
+fn call_at_end(b: *Bd, verb: str, name: str, close: u32) -> DropFix {
+    let before = b.p.text_before(close as i64);
+    let nl = last_nl(before);
+    let prefix = if nl < 0 { before } else { before[nl + 1..] };
+    var ni = 0;
+    while ni < prefix.len && (prefix[ni] == ' ' || prefix[ni] == '\t') {
+        ni += 1;
+    }
+    let indent = prefix[..ni];
+    let pt = markdown.trim_end(prefix);
+    var span = Span { lo: close, hi: close };
+    var t = format("");
+    if markdown.trim(prefix).len == 0 {
+        // The brace on a line of its own.
+        let lo = close - prefix.len as u32;
+        span = Span { lo: lo, hi: lo };
+        t = format(indent, "    ", verb, "(", name, ");\n");
+    } else if text.ends_with(pt, "{") {
+        // An empty body, `{}`: the statement on a line between the braces.
+        let lo = close - (prefix.len - pt.len) as u32;
+        span = Span { lo: lo, hi: close };
+        t = format("\n", indent, "    ", verb, "(", name, ");\n", indent);
+    } else {
+        let sp = if pt.len < prefix.len { "" } else { " " };
+        t = format(sp, verb, "(", name, "); ");
+    }
+    DropFix { title: format("insert `", verb, "(", name, ");`"), span: span, text: t }
 }
 
 struct IdLo {

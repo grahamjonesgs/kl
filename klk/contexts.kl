@@ -1110,9 +1110,19 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
             let dot = diag.find_from(gname[..], ".", 0);
             let decl = if dot >= 0 { format(gname[dot + 1..]) } else { gname.clone() };
             let gspan = ck.g.globals[gk].span;
-            let d = Diag.error(at, format("`", name, "` is used by ", what, " and ", how, " by the main program, so it must be `shared`"))
+            var d = Diag.error(at, format("`", name, "` is used by ", what, " and ", how, " by the main program, so it must be `shared`"))
                 .note(Some(other), format("the main program's ", if how == "written" { "write" } else { "use" }))
                 .note(Some(gspan), format("declare it `shared var ", decl, "`, so that every access reads or writes memory"));
+            // The quick fix adds `shared`, if the type can be shared.
+            let share = match ck.g.globals[gk].ty {
+                Some(t) => ck.shareable(t),
+                None => false,
+            };
+            if share {
+                if let Some(v) = ck.g.word_before(gspan.lo, "var") {
+                    d = d.fix(format("declare `", decl, "` `shared var`"), diag.edit1(Span { lo: v.lo, hi: v.lo }, format("shared ")), "fix/check.rs:contexts#1");
+                }
+            }
             ck.diags.push(d);
         }
     }

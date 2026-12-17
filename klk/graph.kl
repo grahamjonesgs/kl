@@ -5267,16 +5267,24 @@ impl Bd {
         }
     }
 
-    /// klc's `drop_warning` (its quick fixes aren't dumped).
-    fn drop_warning(var self, d: Diag, p: i64) -> Diag {
+    /// klc's `drop_warning`: its notes, the bound's fix and (`free_at`,
+    /// where the warning's `free` is written) the `drop` fix.
+    fn drop_warning(var self, d: Diag, p: i64, free_at: Option<u32>) -> Diag {
         let n = format(self.p.tys.params[p].name);
         let span = self.p.tys.params[p].span;
-        var d = d.note(Some(span), format("`", n, "` isn't `Copy`, so for ", types.a_code(n), " that owns memory (a String, a `[dyn]` array) this leaks"))
+        let decl = self.p.tys.params[p].decl;
+        let e = if self.p.tys.params[p].written.len == 0 { format(": Copy") } else { format(" + Copy") };
+        var d = d.fix(format("add the bound `", n, ": Copy`"), diag.edit1(Span { lo: decl.hi, hi: decl.hi }, e), "fix/borrow.rs:drop_warning#1");
+        d = d.note(Some(span), format("`", n, "` isn't `Copy`, so for ", types.a_code(n), " that owns memory (a String, a `[dyn]` array) this leaks"))
             .help(format("return or store it, give it back to the caller, or require `", n, ": Copy`"));
         if !self.p.drop_is_prelude(d.span.lo as i64) {
             return d;
         }
-        d.help(format("`drop(x)` frees a value and everything it owns"))
+        d = d.help(format("`drop(x)` frees a value and everything it owns"));
+        if let Some(lo) = free_at {
+            d = d.fix(format("use `drop`, which frees the box and what it holds"), diag.edit1(Span { lo: lo, hi: lo + 4 }, format("drop")), "fix/borrow.rs:drop_warning#2");
+        }
+        d
     }
 }
 
@@ -5655,7 +5663,9 @@ fn ek_free(b: *Bd, e: i64, fl: i64) -> i64 {
             let q = b.dropped_param(t);
             if q >= 0 {
                 let shown = b.show(t);
-                let w = b.drop_warning(Diag.new_warning(b.espan(e), format("`free` frees the box, not the `", shown, "` in it")), q);
+                let es = b.espan(e);
+                let free_at = if text.starts_with(b.p.text_after(es.lo as i64), "free") { Some(es.lo) } else { None };
+                let w = b.drop_warning(Diag.new_warning(es, format("`free` frees the box, not the `", shown, "` in it")), q, free_at);
                 let key = match b.place_key(x) {
                     Some(k) => b.sid(format("*", k)),
                     None => -1,
