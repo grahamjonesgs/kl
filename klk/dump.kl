@@ -364,6 +364,28 @@ pub fn diagnostics(out: *String, diags: *const Diags, src: *const Source) {
     append(out, r);
 }
 
+/// `--fixes` (SH6e): each fix of each diagnostic, in the list's order, with
+/// its site (the site map's key, where klc prints its own FILE:LINE) and
+/// edits (spans in the position space of all files), as klc's dump.rs
+/// `fixes`.
+pub fn fixes(out: *String, diags: *const Diags) {
+    append(out, "fixes\n");
+    for i in 0..diags.list.len {
+        let d = &diags.list[i];
+        for j in 0..d.fixes.len {
+            let f = &d.fixes[j];
+            append(out, "fix ", i, " ", j, " ", f.site, " ");
+            escaped(out, f.title);
+            append(out, "\n");
+            for e in f.edits.iter() {
+                append(out, "  edit ", e.span.lo, " ", e.span.hi, " ");
+                escaped(out, e.text);
+                append(out, "\n");
+            }
+        }
+    }
+}
+
 // ---- the syntax tree, as Rust's `{:?}` of ast.rs's types ----------------
 
 /// What printing a node reads: the arenas and the symbols.

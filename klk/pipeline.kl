@@ -993,6 +993,7 @@ pub fn check_cmd(args: []const str) {
     var c_lib = false;
     var test = false;
     var keys = false;
+    var fixes = false;
     var i = 2;
     while i < args.len {
         let a = args[i];
@@ -1004,6 +1005,10 @@ pub fn check_cmd(args: []const str) {
             test = true;
         } else if a == "--diag-keys" {
             keys = true;
+        } else if a == "--fixes" {
+            // (Hidden, SH6e: the diagnostics as `klc dump-hir --fixes`
+            // lists them, and their fixes, on stdout; sh6.py's fixes form.)
+            fixes = true;
         } else if a == "--help" || a == "-h" {
             // (SH5a0's built review, NIT 1.)
             print(CHECK_USAGE);
@@ -1305,6 +1310,14 @@ pub fn check_cmd(args: []const str) {
         let judged = !refused && !why.any() && mono_at >= 0 && !pw.any();
         append(&out, "verdict ", if refused { "refuse" } else if judged { "accept" } else { "not-judged" }, "\n");
         print(out);
+    }
+    if fixes {
+        var o: String = [];
+        append(&o, "file ", path, "\n");
+        dump.diagnostics(&o, &ds, &csrc);
+        dump.fixes(&o, &ds);
+        spill.say(o);
+        os.exit(0);
     }
     if ds.list.len > 0 {
         os.eprint(ds.render_all(&csrc));

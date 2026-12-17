@@ -341,7 +341,14 @@ def form_fixes(a):
         p, opts = job
         cwd = os.path.dirname(p)
         what = f'{p} {" ".join(opts)}'
-        r, _ = both(a, rep, what, lambda k: mapped(a, rep, what, k, run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX)))
+        def side(k):
+            # (klk, SH6e: `check --fixes`, the full check's diagnostics and
+            # fixes; klc's dump-hir cut to those sections.)
+            if klk_side(a, k):
+                return mapped(a, rep, what, k, run([k, 'check', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX))
+            r = mapped(a, rep, what, k, run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX))
+            return (r[0], fix_sections(r[1])) + tuple(r[2:]) if a.kind == 'klk' else r
+        r, _ = both(a, rep, what, side)
         sec = r[1].split(b'\nfixes\n', 1)[-1] if r[1] else b''
         rep.count('fixes', sec.count(b'\nfix ') + sec.startswith(b'fix '))
     pool(a, prog_jobs(a), one)
@@ -2028,11 +2035,27 @@ def fn_of_site(at):
 
 def map_sites(out, kind):
     """A dump's sites as keys (review M5): each record's `@FILE:LINE` and
-    each fix's `fix I J FILE:LINE` through the site map (klc's line column,
-    or klk's column for `--kind klk`), each diagnostic's `site N FILE:LINE`
-    as FILE:FUNCTION. (output, the sites with no key): a site with no key
-    is written `?FILE:LINE`."""
-    m = site_maps()[kind]
+    each fix's `fix I J FILE:LINE` through the site map (klc's line column),
+    each diagnostic's `site N FILE:LINE` as FILE:FUNCTION. (output, the
+    sites with no key): a site with no key is written `?FILE:LINE`.
+    klk (`--kind klk`, SH6e) can't name its own lines (Kl has no `line!`),
+    so each klk site passes the map's key as a literal and klk prints the
+    key itself (`@ide.use_/check.rs:call#1`, `fix I J fix/...`): those are
+    checked against the map's keys (`?KEY` if unknown); klk keeps no
+    diagnostic sites (`site N -`), so klc's are written `-` too."""
+    if kind == 'klk':
+        keys = set(site_maps()['klc'].values())
+        missing = set()
+
+        def known(k):
+            if k.decode() not in keys:
+                missing.add(k.decode())
+                return b'?' + k
+            return k
+        out = re.sub(rb'@((?:ide\.[a-z_]+)/\S+#\d+)', lambda mo: b'@' + known(mo.group(1)), out)
+        out = re.sub(rb'^(fix \d+ \d+ )((?:fix|did_you_mean)/\S+#\d+)', lambda mo: mo.group(1) + known(mo.group(2)), out, flags=re.M)
+        return out, sorted(missing)
+    m = site_maps()['klc']
     missing = set()
 
     def key(at):
@@ -2043,15 +2066,40 @@ def map_sites(out, kind):
         return k.encode()
     out = re.sub(rb'@((?:src|klk|lib)/[^\s:]+:\d+)', lambda mo: b'@' + key(mo.group(1)), out)
     out = re.sub(rb'^(fix \d+ \d+ )(\S+:\d+)', lambda mo: mo.group(1) + key(mo.group(2)), out, flags=re.M)
-    if kind == 'klc':
-        out = re.sub(rb'^(site \d+ )(src/\S+:\d+)$', lambda mo: mo.group(1) + fn_of_site(mo.group(2).decode()).encode(), out, flags=re.M)
+    out = re.sub(rb'^(site \d+ )(src/\S+:\d+)$', lambda mo: mo.group(1) + fn_of_site(mo.group(2).decode()).encode(), out, flags=re.M)
     return out, sorted(missing)
+
+
+def klk_side(a, k):
+    """Is `k` the judged side and klk (`--kind klk`)?"""
+    return a.kind == 'klk' and k == a.new and k != a.klc
+
+
+def no_diag_sites(out):
+    """`site N WHERE` as `site N -` (klk keeps no diagnostic sites)."""
+    return re.sub(rb'^(site \d+ )\S+$', rb'\1-', out, flags=re.M)
+
+
+def fix_sections(out):
+    """`dump-hir --fixes`' `file` line, diagnostics and fixes, which `klk
+    check --fixes` prints (`--kind klk`: the rest is klc's own)."""
+    if not out.startswith(b'file '):
+        return out
+    head = out[:out.index(b'\n') + 1]
+    i = out.find(b'\ndiagnostics\n')
+    j = out.find(b'\nphases ', i + 1)
+    f = out.find(b'\nfixes\n', j + 1)
+    if i < 0 or j < 0 or f < 0:
+        return out
+    return head + out[i + 1:j + 1] + out[f + 1:]
 
 
 def mapped(a, rep, what, k, r):
     """run()'s result with its sites mapped; a reference site with no key
     is a harness failure (the map is stale: `sh6.py sites`)."""
-    out, missing = map_sites(r[1], 'klk' if (a.kind == 'klk' and k == a.new and k != a.klc) else 'klc')
+    out, missing = map_sites(r[1], 'klk' if klk_side(a, k) else 'klc')
+    if a.kind == 'klk':
+        out = no_diag_sites(out)
     if missing and k == a.klc:
         rep.failed(what, f'sites not in the map: {" ".join(missing[:5])}')
     return (r[0], out) + tuple(r[2:])

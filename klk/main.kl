@@ -218,6 +218,7 @@ fn klk_main(stack0: u64) {
     var mods = false;
     var merged = false;
     var digest = false;
+    var with_fixes = false;
     var file: Option<str> = None;
     var lib: Option<str> = os.getenv("KLK_LIB");
     var i = 2;
@@ -225,6 +226,9 @@ fn klk_main(stack0: u64) {
         let a = args[i];
         if a == "--tokens" {
             tokens = true;
+        } else if a == "--fixes" {
+            // (Hidden, SH6e: each diagnostic's fixes, as klc's.)
+            with_fixes = true;
         } else if a == "--modules" {
             mods = true;
         } else if a == "--merged" {
@@ -297,6 +301,9 @@ fn klk_main(stack0: u64) {
         }
     }
     dump.diagnostics(&out, &diags, &src);
+    if with_fixes {
+        dump.fixes(&out, &diags);
+    }
     spill.say(out);
 }
 
