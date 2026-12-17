@@ -9383,3 +9383,103 @@ the whole corpus once under the oracle lock):**
 - Left for SH6c's cli form: `klc test t.kl --timeout --doc` (and `-o`, `--mmio`, `-l`,
   `--target` with `--doc` as the value) is now klk's own `test`, as in klc, but klk's `test`
   words its usage errors as klk (`klk test: ...`), not klc.
+
+## 68. SH6f1: the language server's foundation in Kl (2026-12-17)
+
+SH6's step f, its first part (§60.2: the server split so that it finishes sooner; design
+~/.cache/kl-sh6-tmp/sh6-design.md §0.2, §3.2, §3.3's json.kl and §4's SH6f row). Branch `sh6f1`
+from main b33c7dd. Built by Opus.
+
+### 68.1 As built
+
+- **json.kl** (json.rs): `Json` (Null, Bool, Num f64, Str, Arr, Obj of members in order), the
+  writer (`text`, `write`: an integral number below 9e15 as an integer, other finite numbers as
+  Rust's `{}`, NaN and infinities `null`; `quote` escapes `"`, `\`, `\n`, `\r`, `\t` and the other
+  controls as `\u00xx`), the parser (klc's messages, depth 200, `\u` with Rust's `from_str_radix`
+  tolerance of a `+`, surrogate pairs, a lone surrogate U+FFFD, numbers through
+  `text.parse_float`), the builder `Obj.new().put(k, v)...done()` and the lookups (`get`, `at`,
+  `str_at`, `num_at`, `null_at`, `clone_at`: Kl can't return a view of a global's `Null`).
+- **lsp_base.kl**: `Lines` (UTF-16 positions both ways), `uri_to_path`/`path_to_uri` (klc's
+  percent coding, its `+` quirk), `library_dir` and `library_copy` (FNV-1a directory, temporary
+  file renamed), `canonical` (remembered) and `same_file`, `has_main`, the `Analysis` (its
+  source, lines, modules, diagnostics and outline) and `analyze`, `position`/`range`/`location`
+  /`file_uri`, and the diagnostics as LSP says them (`diagnostics`, `diagnostic`: notes as
+  related information or `= note:`, a module not open as "the problem is here").
+- **lsp_log.kl** (lsp_log.rs): the session log (`KLC_LSP_LOG`, its size limit), its reader for
+  `--replay` (klc's messages), and the faults (`KLK_LSP_FAULT`: `analysis:N`, `request:M[:N]`,
+  `write:M[:N]`), each reported on stderr as Rust's panic hook writes klc's (the harnesses see
+  `<panic>`).
+- **lsp_server.kl**: the document store (`didOpen`, `didChange` with UTF-16 ranges and whole
+  texts, `didSave`, `didClose` publishing `[]`, `didChangeConfiguration`'s target), the analyses
+  (`analysed`: the program a module belongs to first, a fault, a poisoned document), `publish`
+  (klc's order, keys, library directories, versions), `send` (the `write:` fault).
+- **lsp.kl**: `handle` and the dispatch, `initialize` (capabilities in klc's order),
+  `shutdown`/`exit`, the requests at a position (`at`), formatting and range formatting
+  (klfmt.kl's `format_with`, `hunks`, `range_hunks`; an internal failure is klc's
+  `window/showMessage`), `workspace/symbol` (the loop; its items are f2's), the replay
+  (`klc-tools lsp --replay FILE`) and the worker (`--worker`).
+- **super.kl**, the supervisor (`klc lsp` = `klc-tools lsp`; its header comment gives the
+  protocol). It reads fd 0 itself and frames as klc's `read_message` (case-insensitive
+  `Content-Length`, a header line that isn't UTF-8 ending the input, a body that isn't UTF-8 or
+  JSON skipped); everything is non-blocking through `child.poll`; SIGPIPE ignored and EPIPE drops
+  the client's output, as klc. Batches as klc's reader thread makes them: the worker says `B`
+  and gets every message waiting, then a `batch` control (`Klk-Control: N` frames, so a client's
+  message can't be one), or its input closed at the client's end. The worker's fd 3 lines (`B`,
+  `M`, `A uri`/`a`, `S {"d":..,"c":..}`, `P`/`p`, `X`) tell the supervisor where it is. The log
+  of state-changing messages is compacted without parsing edits (a `didOpen` drops the
+  document's entries, a `didClose` all of them, a whole-text `didChange` the earlier changes).
+  A death: a request with no analysis under way is answered with klc's -32803 text; a death in
+  an analysis poisons that document (the new worker's analysis is klc's failed one) and the
+  request is given again; a death in a notification drops it; in a publish the batch's end is
+  given again. The new worker gets the log silently (`replay`), then `restore` (the last `S`
+  and the analyses since, the fault counts), then the rest of the batch. More than 5 deaths in
+  60 s end the server with a message on stderr. The worker has `KLC_TOOLS_PARENT` (it dies with
+  the supervisor).
+- **The method families** each in a module of its own, for SH6f2/f3/g to fill without touching
+  the core: lsp_hover.kl, lsp_nav.kl (definition, implementation, references), lsp_complete.kl,
+  lsp_symbols.kl (the outline is ported; workspace items aren't), lsp_tokens.kl (the legend is
+  klc's), lsp_sig.kl, lsp_rename.kl (prepareRename, rename) and lsp_fix.kl (the kind filter and
+  the analyses as klc; `actions_in` empty). A family's function returning None is answered
+  -32601, as klc answers an unknown method.
+- **The compiler's side** (small, for the server): pipeline.kl `analyze_text` (check_cmd's
+  sequence without outputs, every library region loaded as klc's `jlib::with_all`),
+  `LSP_MODULE_OK` (klc's `module_ok`), `LSP_FRONT_HOOK` (the outline is made from the merged
+  module before the checker), modules.kl `READ_HOOK` (open documents' texts for the modules).
+- **check.kl**: `value_names`' item list made once per module and kind, as klc's `item_names`
+  caches it (`vn_cache`, `diag.suggest2` over the two lists). Without it a file with thousands
+  of unknown names (the stress form's) was cubic in klk: 8,000 took 42 s (klc 1.5 s), now 0.3 s.
+
+### 68.2 The methods
+
+Ported and gated: `initialize`, `initialized`, `shutdown`, `exit`, `didOpen`, `didChange`,
+`didSave`, `didClose`, `didChangeConfiguration`, unknown methods and notifications, responses,
+malformed and batched input, `textDocument/publishDiagnostics`, `textDocument/formatting`,
+`textDocument/rangeFormatting`, `textDocument/documentSymbol`.
+
+Not ported (answered as klc answers when it has nothing; differing until f2/f3/g land):
+`hover` (`null`), `definition` (`null`), `implementation` (`[]`), `references` (`null`),
+`signatureHelp` (`null`), `prepareRename` (`null`, after the analysis), `semanticTokens/full`
+(`{"data":[]}`), `workspace/symbol` (`[]` after the analyses), `codeAction` (`[]` after the
+analyses); `completion` and `rename` have no neutral answer and are -32601.
+
+### 68.3 Decisions
+
+1. **An interim analysis driver** (pipeline.kl `analyze_text`), since every session publishes
+   diagnostics and SH6e's hooks weren't merged. At SH6e's merge: take SH6e's `let opts` line in
+   `front` (the one conflicting line) and move `analyze_text` onto `front_rec` and
+   `Files.context` (the open program's modules, not loaded yet: `context` is passed and
+   unused).
+2. **The supervisor's protocol** above (control frames on stdin, lines on fd 3). Faults under
+   the supervisor kill the worker (SIGKILL), alone (`--replay`) they answer as klc's
+   `catch_unwind` does.
+3. **sh6.py `--mask M,M`** (lsp, lsp-live, fault): the answers to the methods not ported are
+   `<masked M>` on both sides (an internal-error answer still compared), and the library-copy
+   tree keeps only the copies the transcript names. The gates below are masked by the methods of
+   68.2's second list.
+4. **The outline was ported here** (not left to f2) because the stress form's `documentSymbol`
+   is the bulk of its bytes; it is made from the merged module through a hook, as klc's
+   `symbols` walks `a.module`.
+5. **The checker's cache** (68.1): klc's own memo, so klk's answers stay klc's; the fixed point
+   and the oracle's hir form judge it (68.4).
+
+### 68.4 Gates
