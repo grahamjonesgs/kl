@@ -9576,3 +9576,135 @@ klk/tools.kl and this file (§64, §65 and §66 all kept, in that order).
 | stages.py build `--every 16` | 225 identical, 0 differ; `--flag=--checked` 149 identical, 0 differ; KF9's checks hold |
 | fixedpoint.sh `--quick --dumps` | holds; peaks 114,472 / 115,660 KiB; dumps B, C, D identical |
 | `cargo test --release` | 408 passed, 0 failed; the suite 16,137 passed, 0 failed |
+
+## 69. KF10: z50's help, references against rename, `--timeout`, stdout and arguments (2026-12-17)
+
+The klc bugs SH5 and SH6 found (Graham's rule: fixed in klc, and in klk wherever klk copied
+them), on branch `kf10` from main 2ae63bb. Four OPEN_ITEMS records: z50 (§1h), and the KF10,
+KF11 and KF12 candidates. klc's IR doesn't change (klk/main.kl's `--emit-ll` at both targets, and
+klk/tools.kl's, is byte-identical from main's klc and the branch's; the gates below).
+
+### 69.1 z50: a trait method's `method_own`
+
+traits.rs set `method_own` (how many type parameters the receiver gives) around a trait method
+call's `generic_args` and cleared it after; the arguments are checked inside, so a method call
+nested in them cleared it for the outer call, whose "give them" help then listed `<Self, B, F>`
+for `Iterator.map`. The probes found a second face of it: a plain generic call nested in a trait
+method's arguments saw the outer call's value and dropped its own first parameters
+(`(0..3).map(|x| gb()).count()`: "`gb` takes `<>`"; `pick<A, B>`: "takes `<B>`"). Not the stack
+the record proposed: `generic_args` takes `method_own` at its start (before the arguments'
+count check, whose `args` checks them) and hands it to `infer`, which takes it as it takes
+`admit_next` and gives it back to `settle` alone. That is klk's shape exactly (it passes `own` as
+a parameter, 0 for every other call), and klk already printed the right text for every probe (z50
+and five variants, byte-identical diagnostics). Diagnostics only: the call ids are given in the
+same order. Written as tuple assignments (`(self.admit_next, self.method_own) = ...`) so that
+check.rs and generic.rs keep main's line numbers: klk/tools/sh6-sites.txt's klc column (which
+SH6e is filling in) needs no change, and main's klc and the branch's compare through one map. sh5-known.txt is empty (z50 was its last entry). tests/fail/kf10_z50_give_them.kl
+(three faces, with `// no-error: <Self` and `takes \`<>\``; listed in sh5-ratchet.txt as refused by
+both) and src/kf10_tests.rs `z50_give_them_help`.
+
+### 69.2 References are rename's edits
+
+klc's `textDocument/references` returned each use's recorded span; rename (`occurrences`)
+narrows each to the name's token. Where a use is written with more than the name the two
+differed: a struct named in a view type with lifetime arguments (the span is `Two<'a, 'b>`) and a
+use through a module of the program's own (`atomic.fence`, `m.drop`). Now references narrows the
+same way (lsp_rename.rs `name_tokens`: the last token of the definition's name in the span; a span
+without it, `Self` or an operator, kept whole). With `RENAME_REFS_KNOWN` emptied, the props form's
+rename check (klc against klc) found a twelfth: `impl<'a> L<'a>`, a header the index records no
+use for, which rename adds explicitly; references adds the same headers (`impl_headers`, shared
+with `occurrences`). klk's server has no references yet; SH6f2 ports this one. lsp_tests
+`kf10_references_are_rename_edits` (eight programs: references' ranges equal rename's edits).
+
+### 69.3 KF11: a `--timeout` past a `Duration`
+
+`klc test --doc --timeout 1e305` passed the command line (positive, finite), started the example,
+then panicked in `Duration::from_secs_f64` and left the example running (its process group was
+killed only on the normal path); `klc test` the same. Now the command line takes a time a
+`Duration` holds (`Duration::try_from_secs_f64`: under 2^64 s), refusing more with the usage
+error it gives for `--timeout x`, and `run_limited` converts its limit before the spawn (past a
+`Duration`: no limit; it can't be reached from the command line). Its other callers
+(`run_native`, `run_emulated`) are the same function. klk took under 1e300 for `test`
+(testrun.kl) and any finite time for `test --doc` (doctest.kl); both now take klc's bound
+(`MAX_SECONDS`, 2^64). So 1e305, 2^64 and `inf` are refused by both, 1e19 and 2^64 − 2048 run.
+The cli and doctest forms then found a klk bug under them: the limit in milliseconds is `ms as
+i64` rounded up, and past 9.2e18 ms the saturated i64::MAX + 1 wrapped to i64::MIN, a 1 ms limit
+(every test "timed out after 10000000000000000000 s"). Past 9e18 ms the limit is now 9e18 (about
+285 million years), in testrun.kl and doctest.kl.
+
+### 69.4 KF12: standard output, and arguments that aren't UTF-8
+
+**Standard output.** klc's `print!`/`println!` panic when the write fails, exit 101. The rule in
+both compilers now: a failed write of a command's output to standard output (a full disk, a
+closed pipe) ends the command with exit status 1 and says nothing, as `fmt --stdin` did. klc:
+main.rs `out` (a write and a flush, checked), at every site of a command's output: the usage
+(`--help`/`-h`/`help`, `fmt --help`, `doc --help`), `fmt --check`/`--diff`, `build --emit-ll -o -`
+(an empty error, which main prints as nothing), `test`'s report, `test --doc`'s report, `doc
+--fragment -` and doc's summary line, `gen-board`, and the hidden `doc --markdown`. `klc test` set
+SIGPIPE's default so that `| head` ended it quietly; it killed klc between tests and left its
+temporary directory: dropped, so a closed pipe is the same exit 1. What klk did: klc-tools' fmt
+already this; its doc and `test --doc` ignored the failure (`print`, exit 0); the compiler's
+usage ignored it or died of SIGPIPE; its IR and test report said `klk: can't write standard
+output: ...` and exited 1. Now klc's everywhere: spill.kl `put` (SIGPIPE ignored first, then the
+checked write) in main.kl, testrun.kl, doctest.kl, docmain.kl, genboard.kl and lower.kl's `-o -`;
+spilltest.sh's two IR cases expect the quiet exit 1.
+
+**Arguments.** klc read `std::env::args`, which panics on an argument that isn't UTF-8. It reads
+`args_os` now: files and directories as given (the program, `-o`, C files, fmt's paths, doc's
+file, `-o` and `--fragment`, gen-board's two files) and the program's arguments after `--`; the
+rest as text with U+FFFD (options, commands, values, `--filter`, `-l`, `--source-url`). klk read
+every argument as given and printed it so: now it shows them as klc does (`dump.lossy`): unknown
+commands, options, targets and `--mmio` values, `--filter`, `-l`, `--source-url`, doc's paths in
+its messages and summary, gen-board's in its, and the program's name (pipeline.kl `front`: read
+by the path given, named by the lossy text, so diagnostics, the IR's header and
+`source_filename`, and the tests' locations are klc's), a doc example's location (doctest.kl)
+and doc's program, whose module name is its file's (doc.kl `read_input`; both found by the forms). So `klc build h\xff.kl` builds in both, the IR saying `h\u{FFFD}.kl`.
+
+**Left, noted:** the hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`) still panic in klc on a
+failed write (klk exits 1, quietly through `spill.out`, or saying so for `--dump-at`); klc reads
+their and `lsp`'s arguments with U+FFFD, klk as given. A program whose directory isn't UTF-8
+finds its modules in neither compiler (both look in the lossy directory).
+
+**Also noted (not KF10's):** main's klk/tools/sh6-sites.txt is stale against main's own klc (82
+of its 285 klc lines moved since SH6a0's review: check.rs, generic.rs, names.rs), so the ide and
+fixes forms fail on main with "sites not in the map". `sh6.py sites` regenerates it; left for
+SH6e, which rewrites the file for its klk column. KF10's ide and fixes gates ran on a regenerated
+copy, put back after.
+
+### 69.5 Tests and harness
+
+- src/kf10_tests.rs: `z50_give_them_help`, `run_limited_takes_any_limit`; lsp_tests
+  `kf10_references_are_rename_edits`; tests/kf10.rs (klc's command line): `--timeout` refused and
+  taken, ten commands against /dev/full and a closed pipe (exit 1, stderr empty), non-UTF-8
+  files, `-o`, commands and options.
+- sh6.py: `run`/`scenario` take `sink` ('full': /dev/full; 'closed': a pipe whose reader is gone,
+  SIGPIPE's default restored). fmt: `--check`, `--diff`, `--help`, `--stdin` to each sink, and
+  four non-UTF-8 arguments in the mixed tree; cli: KF12's 32 cases (16 non-UTF-8, 16 sinks; under
+  `--kind klk` the compiler's), `--timeout` 1e305, 2^64 and 1e19 in the matrix; doctest: the
+  sample with `--timeout` 1e305, 2^64, 2^64 − 2048 and 1e19, to each sink, with non-UTF-8 values
+  and a non-UTF-8 file; doc: help, fragment and site to each sink, six non-UTF-8 cases.
+- tests/fail/kf10_z50_give_them.kl (above).
+
+### 69.6 Gates
+
+klc built from the branch (`klc-new3`, 61d913ed); klk's `klc` and klc-tools by build-tools.sh from
+the branch's sources (9ff6f70b, tree clean). "main's klc" is 2ae63bb's.
+
+| gate | result |
+|---|---|
+| `cargo test --release` | 411 passed, 0 failed (unit, with the three KF10 tests); tests/kf10.rs 3 passed; the suite 16,138 passed, 0 failed |
+| klk/main.kl and klk/tools.kl `--emit-ll`, main's klc against the branch's | identical (both targets; tools.kl at x86_64-linux) |
+| sh6.py props `--parts rename`, klc against klc, `RENAME_REFS_KNOWN` empty | 3,452 jobs, 0 differ, 0 harness failures |
+| sh6.py lsp, klc against klc (sessions regenerated: 6,575 + tests/lsp) | 6,773 jobs, 1 differ: klk/main.kl's session, whose workspace symbols moved as klk's doc.kl changed in the tree during the run; that session again: 0 differ |
+| sh6.py ide `--probes 10`, main's klc against the branch's | 10,364 jobs, 1 differ: tests/fail/kf10_z50_give_them.kl's help (the fix) |
+| sh6.py fixes `--probes 10`, main's klc against the branch's | 17,545 jobs, 1 differ (the same), 787 fixes |
+| sh6.py nochange `--old` main's klc | 50,984 jobs, 1 differ (the same) |
+| sh6.py fmt / cli / doctest / doc, `--kind klk` | 4,150 / 268 / 36 / 4,971 jobs, 0 differ, 0 harness failures |
+| stages.py fail | against the baseline (4 entries): 0 new, 0 no longer seen |
+| stages.py build `--exe --bparts --every 16` | kf9 checks pass; IR byte-identical 224, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 221 identical, 0 differ |
+| fixedpoint.sh `--quick --dumps` | holds; s2 peaks 115,404 / 114,416 KiB (≤ 120,832); dumps B, C, D identical |
+| spilltest.sh `--klk` | 0 failed |
+
+The forms first found the three klk bugs fixed after (the 1e19 limit, an example's file, doc's
+program name); fmt, cli and doctest were 0 differ with them fixed before the doc fix, and all four
+ran again after it.
