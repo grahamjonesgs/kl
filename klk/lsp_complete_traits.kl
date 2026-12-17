@@ -1,0 +1,733 @@
+//! The language server's completion on trait code (SH6f3; klc's lsp_traits.rs, its completion
+//! parts: `trait_name_completion`, `without_line`, `missing_methods`, `inherent_consts`,
+//! `assoc_items`), and what lsp_complete.kl shares with them: the probes (an analysis of the
+//! document's text changed), the tokens before the cursor and completion items with more members.
+use diag;
+use diag.{Span, Diags};
+use symtab.{Syms};
+use lexer;
+use lexer.{Tok, Token};
+use ast;
+use ide;
+use ide.{Def};
+use types;
+use types.{Tys, Type, Sub};
+use dynobj;
+use docb;
+use text;
+use unicode;
+use json;
+use json.{Json, Obj};
+use lsp_base;
+use lsp_base.{Analysis, OpenRef};
+use lsp_common;
+use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, trait_name, mod_at, CI_METHOD, CI_FUNCTION};
+
+// LSP's CompletionItemKind numbers (klc's `kind::CI_*`; METHOD and FUNCTION are lsp_common's).
+pub let CI_FIELD: i64 = 5;
+pub let CI_VARIABLE: i64 = 6;
+pub let CI_INTERFACE: i64 = 8;
+pub let CI_MODULE: i64 = 9;
+pub let CI_PROPERTY: i64 = 10;
+pub let CI_ENUM: i64 = 13;
+pub let CI_KEYWORD: i64 = 14;
+pub let CI_ENUM_MEMBER: i64 = 20;
+pub let CI_CONSTANT: i64 = 21;
+pub let CI_STRUCT: i64 = 22;
+pub let CI_TYPE_PARAMETER: i64 = 25;
+pub let CI_TYPE: i64 = 25;
+
+// ---- probes ----------------------------------------------------------------------------------
+
+/// The open documents' texts when the request came (lsp.kl sets them before a completion): a
+/// probe reads the modules among them as klc's `analyze` reads `a.open`'s texts. (Every change
+/// of a document drops every analysis, so they are the texts the analysis saw.)
+pub var OPEN_TEXTS: [dyn]String = [];
+
+/// An analysis of the document as `a`'s, with text `t` (klc's `analyze(uri, &t, target,
+/// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
+pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
+    let ctx = lsp_common.probe_context(a);
+    var texts: [dyn]String = [];
+    for i in 0..OPEN_TEXTS.len {
+        texts.push(format(OPEN_TEXTS[i][..]));
+    }
+    var open: [dyn]OpenRef = [];
+    for o in a.open.iter() {
+        open.push(OpenRef { path: o.path.clone(), uri: o.uri.clone() });
+    }
+    lsp_base.analyze(uri, t, target, open, texts, ctx[..], a.program.clone(), false)
+}
+
+/// Where the line holding offset `at` of `t` starts.
+pub fn line_start(t: str, at: i64) -> i64 {
+    var i = at;
+    while i > 0 && t[i - 1] != '\n' {
+        i -= 1;
+    }
+    i
+}
+
+/// Where the line holding offset `at` of `t` ends (its `\n`, or the text's end).
+pub fn line_end(t: str, at: i64) -> i64 {
+    var i = at;
+    while i < t.len && t[i] != '\n' {
+        i += 1;
+    }
+    i
+}
+
+/// An analysis of the document with the line holding `at` left empty (being typed, it may not
+/// parse): same offsets before it (klc's `without_line`).
+pub fn without_line(a: *const Analysis, uri: str, at: i64, target: str) -> Analysis {
+    let t = a.text();
+    let ls = line_start(t, at);
+    let le = line_end(t, at);
+    let p = format(t[..ls], t[le..]);
+    probe(a, uri, p, target)
+}
+
+// ---- tokens ------------------------------------------------------------------------------------
+
+/// Tokens of a text (klc's lsp_sig.rs `tokens`: without the end of file) and the names they hold.
+pub struct Toks {
+    toks: [dyn]Token,
+    sy: Syms,
+}
+
+pub fn tokens(t: str) -> Toks {
+    var d = Diags.new();
+    var sy = Syms.new();
+    var toks = lexer.lex(t, 0, &d, &sy);
+    let _ = toks.pop();
+    Toks { toks: toks, sy: sy }
+}
+
+impl Toks {
+    /// Token `k`'s name if it is a name, else "".
+    pub fn word(self, k: i64) -> str {
+        if k < 0 || k >= self.toks.len {
+            return "";
+        }
+        match self.toks[k].tok {
+            Tok.Ident(n) => self.sy.text(n),
+            _ => "",
+        }
+    }
+
+    pub fn is_ident(self, k: i64) -> bool {
+        match self.toks[k].tok {
+            Tok.Ident(_) => true,
+            _ => false,
+        }
+    }
+}
+
+// ---- items -------------------------------------------------------------------------------------
+
+/// A completion item as an object still open (klc's `item`, then members pushed onto it).
+pub fn item_obj(label: str, kind: i64, detail: String, doc: str) -> Obj {
+    var o = Obj.new().put("label", json.s(label)).put("kind", json.n(kind));
+    if detail.len > 0 {
+        o.add("detail", Json.Str(detail));
+    }
+    if doc.len > 0 {
+        o.add("documentation", json.s(doc));
+    }
+    o
+}
+
+/// An item's label ("" if it has none).
+pub fn label_of(j: *const Json) -> str {
+    match j.get("label") {
+        Some(l) => match l.str() {
+            Some(s) => s,
+            None => "",
+        },
+        None => "",
+    }
+}
+
+/// Is there an item labelled `l` in `out`?
+pub fn has_label(out: []const Json, l: str) -> bool {
+    for j in out.iter() {
+        if label_of(j) == l {
+            return true;
+        }
+    }
+    false
+}
+
+/// Do items `x` and `y` have equal labels (klc's `o.get("label") == j.get("label")`)?
+pub fn same_label(x: *const Json, y: *const Json) -> bool {
+    match x.get("label") {
+        Some(l) => match y.get("label") {
+            Some(m) => l.same(m),
+            None => false,
+        },
+        None => y.get("label").is_none(),
+    }
+}
+
+/// `items` pushed onto `out` where no item of `out` has its label.
+pub fn push_new(out: *[dyn]Json, items: [dyn]Json) {
+    for j in items.iter() {
+        var dup = false;
+        for o in out.iter() {
+            if same_label(o, j) {
+                dup = true;
+                break;
+            }
+        }
+        if !dup {
+            out.push(j.clone());
+        }
+    }
+}
+
+/// Rust's `str::split(',')` with each part trimmed.
+fn split_trimmed(s: str, sep: u8) -> [dyn]String {
+    var out: [dyn]String = [];
+    var from = 0;
+    for k in 0..s.len + 1 {
+        if k == s.len || s[k] == sep {
+            out.push(format(unicode.trim(s[from..k])));
+            from = k + 1;
+        }
+    }
+    out
+}
+
+fn listed(xs: []const str, s: str) -> bool {
+    for x in xs.iter() {
+        if *x == s {
+            return true;
+        }
+    }
+    false
+}
+
+/// A trait's completion item where its name goes: the prelude's with klc's text, the program's
+/// with its doc comment.
+fn trait_item(a: *const Analysis, n: str, t: i64) -> Json {
+    let tt = lsp_base.top(a);
+    var doc: String = [];
+    if t < 9 {
+        doc = builtin_doc(types.prelude_name(t));
+    } else if t >= 0 && t < tt.traits.defs.len {
+        doc = doc_comment(a, tt.traits.defs[t].span);
+    }
+    item(n, CI_INTERFACE, format("trait"), doc[..])
+}
+
+/// The traits seen at `start` as completion items.
+fn trait_items_seen(a: *const Analysis, start: i64, qualified: bool) -> [dyn]Json {
+    var out: [dyn]Json = [];
+    let xs1 = lsp_common.traits_seen(a, start, qualified);
+    for s in xs1.iter() {
+        out.push(trait_item(a, s.name[..], s.t));
+    }
+    out
+}
+
+// ---- where a trait's name goes ------------------------------------------------------------------
+
+/// Completion where a trait's name goes: after `impl ` (with the program's types, for an `impl` of
+/// a type's own), in `#[derive(` (the derivable ones), after `trait NAME: ` or `+` there (the
+/// supertraits); `#[` and `#[allow(`; after `box dyn `. None elsewhere (klc's
+/// `trait_name_completion`).
+pub fn trait_name_completion(a: *Analysis, uri: str, tk: *const Toks, start: i64, target: str) -> Option<[dyn]Json> {
+    let t = a.text();
+    let ls = line_start(t, start);
+    let line = t[ls..start];
+    // `#[` and `#[allow(` (milestone A): `allow(all_zero_drop)`.
+    let doc = "`#[allow(all_zero_drop)]` on a struct or enum with a `Drop`: no warning for a value of it that may be all zero, whose `Drop` would never run (plan §27.4.1).";
+    if text.ends_with(unicode.trim_end(line), "#[") {
+        var out: [dyn]Json = [];
+        out.push(item("allow(all_zero_drop)", CI_KEYWORD, format("attribute"), doc));
+        return Some(out);
+    }
+    let ai = lsp_common.rfind_in(line, "#[allow(");
+    if ai >= 0 && diag.find_from(line[ai..], ")", 0) < 0 {
+        let written = split_trimmed(line[ai + 8..], ',');
+        var out: [dyn]Json = [];
+        if !listed_s(written[..], "all_zero_drop") {
+            out.push(item("all_zero_drop", CI_KEYWORD, format("lint"), doc));
+        }
+        return Some(out);
+    }
+    // `#[derive(A, `: the derivable traits not hidden.
+    let di = lsp_common.rfind_in(line, "#[derive(");
+    if di >= 0 && diag.find_from(line[di..], ")", 0) < 0 {
+        let m = mod_at(a, start);
+        let written = split_trimmed(line[di + 9..], ',');
+        var out: [dyn]Json = [];
+        for n in ["PartialOrd", "Ord", "Copy", "Clone", "PartialEq", "Eq", "Debug"].iter() {
+            if lsp_common.hides_prelude(a, m, *n) || listed_s(written[..], *n) {
+                continue;
+            }
+            let what = if *n == "PartialOrd" || *n == "Ord" { "derive: generated" } else { "derive: checked" };
+            let bd = builtin_doc(*n);
+            out.push(item(*n, CI_INTERFACE, format(what), bd[..]));
+        }
+        return Some(out);
+    }
+    let n = tk.toks.len;
+    // `box dyn `, `*dyn `, `*const dyn ` (milestone Y): the traits that can be `dyn`, from this
+    // analysis.
+    if n >= 2 && tk.word(n - 1) == "dyn" {
+        let before = match tk.toks[n - 2].tok {
+            Tok.Box | Tok.Star | Tok.Const => true,
+            _ => false,
+        };
+        if before {
+            var out: [dyn]Json = [];
+            let xs2 = lsp_common.traits_seen(a, start, true);
+            for s in xs2.iter() {
+                if dynobj.trait_refusal(&a.tys, s.t).is_none() {
+                    out.push(trait_item(a, s.name[..], s.t));
+                }
+            }
+            return Some(out);
+        }
+    }
+    // `trait NAME: A + `: supertraits (the program's traits from an analysis without this line,
+    // which may not parse while it is typed).
+    if n >= 3 {
+        let last = match tk.toks[n - 1].tok {
+            Tok.Colon | Tok.Plus => true,
+            _ => false,
+        };
+        if last {
+            var lt = -1;
+            var k = n - 1;
+            while k >= 0 {
+                let other = match tk.toks[k].tok {
+                    Tok.Ident(_) | Tok.Colon | Tok.Plus | Tok.Dot => false,
+                    _ => true,
+                };
+                if other {
+                    lt = k;
+                    break;
+                }
+                k -= 1;
+            }
+            let from = lt + 1;
+            let at = if tk.word(from) == "pub" { from + 1 } else { from };
+            var colon = false;
+            if at + 2 < n {
+                colon = match tk.toks[at + 2].tok {
+                    Tok.Colon => true,
+                    _ => false,
+                };
+            }
+            if tk.word(at) == "trait" && tk.word(at + 1).len > 0 && colon {
+                let p = without_line(a, uri, start, target);
+                return Some(trait_items_seen(&p, start, true));
+            }
+        }
+    }
+    // `impl ` and `impl<T: Ord> `: traits, then the program's types.
+    var last_impl = -1;
+    var k = n - 1;
+    while k >= 0 {
+        if tk.word(k) == "impl" {
+            last_impl = k;
+            break;
+        }
+        k -= 1;
+    }
+    if last_impl < 0 {
+        return None;
+    }
+    let rn = n - (last_impl + 1);
+    var generics_closed = false;
+    if rn == 0 {
+        generics_closed = true;
+    } else {
+        let lt0 = match tk.toks[last_impl + 1].tok {
+            Tok.Lt => true,
+            _ => false,
+        };
+        if lt0 {
+            var depth = 0;
+            var end = -1;
+            for j in 0..rn {
+                match tk.toks[last_impl + 1 + j].tok {
+                    Tok.Lt => depth += 1,
+                    Tok.Gt => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = j;
+                            break;
+                        }
+                    }
+                    Tok.Shr => {
+                        depth -= 2;
+                        if depth <= 0 {
+                            end = j;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            generics_closed = end == rn - 1;
+        }
+    }
+    // At the item level only (`impl` starts the line's item).
+    var item_start = last_impl == 0;
+    if !item_start {
+        item_start = match tk.toks[last_impl - 1].tok {
+            Tok.RBrace | Tok.Semi | Tok.RBracket => true,
+            _ => false,
+        };
+    }
+    if !generics_closed || !item_start {
+        return None;
+    }
+    var p = without_line(a, uri, start, target);
+    var out = trait_items_seen(&p, start, true);
+    let te = lsp_base.end(&p);
+    for st in te.structs.iter() {
+        if st.tuple || st.generic.is_some() || st.inst.is_some() {
+            continue;
+        }
+        if let Some(l) = impl_label(&p, st.name[..], start) {
+            out.push(item(l[..], CI_STRUCT, format(if st.union { "union" } else { "struct" }), ""));
+        }
+    }
+    for e in te.enums.iter() {
+        if e.generic.is_some() || e.inst.is_some() {
+            continue;
+        }
+        if let Some(l) = impl_label(&p, e.name[..], start) {
+            out.push(item(l[..], CI_ENUM, format("enum"), ""));
+        }
+    }
+    Some(out)
+}
+
+/// How the type keyed `key` is written after `impl ` at `start`: its own name in its module,
+/// where `use m.{x}` brought it in, none elsewhere.
+fn impl_label(p: *const Analysis, key: str, start: i64) -> Option<String> {
+    let m = mod_at(p, start);
+    var dot = key.len - 1;
+    while dot >= 0 && key[dot] != '.' {
+        dot -= 1;
+    }
+    if dot < 0 && m == 0 {
+        return Some(format(key));
+    }
+    if dot >= 0 && m >= 0 && m < p.mm.list.len && p.mm.list[m].name[..] == key[..dot] {
+        return Some(format(key[dot + 1..]));
+    }
+    if m < 0 || m >= p.mm.list.len || m >= p.mm.imports.len {
+        return None;
+    }
+    for nm in p.mm.imports[m].keys() {
+        let im = p.mm.imports[m].get(&nm).unwrap();
+        if p.sy.text(im.key) == key {
+            return Some(format(p.sy.text(nm)));
+        }
+    }
+    None
+}
+
+// ---- an `impl`'s missing methods ------------------------------------------------------------------
+
+/// A trait method's parameter or result type as `impl` `i` writes it (klc's names/traits.rs
+/// `impl_method_types`, for one type): the trait's arguments for its parameters, `Self` kept, a
+/// projection of it as the `impl` gives it.
+fn impl_method_type(p: *Analysis, i: i64, t: i64) -> i64 {
+    let tt = lsp_base.top(p);
+    let tr = tt.traits.impls[i].trait_;
+    if tr < 0 || tr >= tt.traits.defs.len {
+        return t;
+    }
+    let args = tt.traits.impls[i].trait_args;
+    let ity = tt.traits.impls[i].ty;
+    let sp = tt.traits.defs[tr].self_param;
+    let inst = p.tys.inst(tr, args, types.NIL);
+    let map = p.tys.trait_map(inst, ity);
+    var args_only: [dyn]Sub = [];
+    for x in map.iter() {
+        if x.p != sp {
+            args_only.push(Sub { p: x.p, t: x.t });
+        }
+    }
+    var y = p.tys.subst(t, args_only[..]);
+    if p.tys.contains_error(y) {
+        y = t;
+    }
+    let shown = lsp_common.type_name(p, y);
+    if diag.find_from(shown[..], "Self.", 0) >= 0 {
+        let x = p.tys.subst(t, map[..]);
+        if !p.tys.contains_error(x) {
+            return x;
+        }
+    }
+    y
+}
+
+/// Inside `impl Trait for X {`, where an item starts: the trait's methods the `impl` doesn't
+/// write, each as its whole declaration with a body that panics; on an empty line its
+/// associated types and constants it doesn't give. `start`: the word being typed's start (klc's
+/// `missing_methods`).
+pub fn missing_methods(a: *Analysis, uri: str, start: i64, off: i64, target: str) -> Option<[dyn]Json> {
+    let t = a.text();
+    let ls = line_start(t, start);
+    let before = unicode.trim(t[ls..start]);
+    if !(before.len == 0 || before == "fn") {
+        return None;
+    }
+    // Nothing after the cursor on its line: a new item is being written.
+    let le = line_end(t, off);
+    if unicode.trim(t[off..le]).len > 0 {
+        return None;
+    }
+    // Cheaply first: the innermost open brace is an `impl ... for ... {`.
+    var depth = 0;
+    var open = -1;
+    var k = ls - 1;
+    while k >= 0 {
+        let b = t[k];
+        if b == '}' {
+            depth += 1;
+        } else if b == '{' {
+            if depth == 0 {
+                open = k;
+                break;
+            }
+            depth -= 1;
+        }
+        k -= 1;
+    }
+    if open < 0 {
+        return None;
+    }
+    var head_start = 0;
+    var j = open - 1;
+    while j >= 0 {
+        if t[j] == '}' || t[j] == ';' {
+            head_start = j + 1;
+            break;
+        }
+        j -= 1;
+    }
+    let head0 = t[head_start..open];
+    let ki = lsp_common.rfind_in(head0, "impl");
+    if ki < 0 {
+        return None;
+    }
+    if ki > 0 && is_ident(head0[ki - 1]) {
+        return None;
+    }
+    let head = head0[ki + 4..];
+    if !text.contains(head, " for ") && !text.contains(head, "\tfor ") && !text.contains(head, "\nfor ") {
+        return None;
+    }
+    let before_fn = before == "fn";
+    let before_empty = before.len == 0;
+    // The `impl` around: from an analysis of the text without this line.
+    var p = without_line(a, uri, start, target);
+    let at = ls;
+    let tt = lsp_base.top(&p);
+    var i = -1;
+    for x in 0..tt.traits.impls.len {
+        let im = &tt.traits.impls[x];
+        if !im.derived && p.in_main(im.span.lo) && (im.span.lo as i64) < at && at < (im.span.hi as i64) {
+            i = x;
+            break;
+        }
+    }
+    if i < 0 {
+        return None;
+    }
+    let im = tt.traits.impls[i].clone();
+    if im.trait_ < 0 || im.trait_ >= tt.traits.defs.len {
+        return None;
+    }
+    let td = tt.traits.defs[im.trait_].clone();
+    // Directly in the `impl`'s braces, not in a method's body.
+    let pt = p.text();
+    var d = 0;
+    for x in (im.span.lo as i64)..ls {
+        if pt[x] == '{' {
+            d += 1;
+        } else if pt[x] == '}' {
+            d -= 1;
+        }
+    }
+    if d != 1 {
+        return None;
+    }
+    let m = mod_at(&p, im.span.lo as i64);
+    var out: [dyn]Json = [];
+    for mi in 0..td.methods.len {
+        let x = &td.methods[mi];
+        if (mi < im.methods.len && im.methods[mi] >= 0) || (im.trait_ == types.DROP && x.name[..] != "drop") {
+            continue;
+        }
+        let f = x.func;
+        if f < 0 || f >= p.index.funcs.len {
+            continue;
+        }
+        // The trait's arguments substituted (milestone I): `rhs: V`, not the trait's `rhs: Rhs`.
+        // (decl_in reads the index's copy of the signature: given the substituted types, then
+        // given back.)
+        let old_params = p.index.funcs[f].params.clone();
+        let old_ret = p.index.funcs[f].ret;
+        var ps: [dyn]i64 = [];
+        for q in old_params.iter() {
+            ps.push(impl_method_type(&p, i, *q));
+        }
+        let r = impl_method_type(&p, i, old_ret);
+        p.index.funcs[f].params = ps;
+        p.index.funcs[f].ret = r;
+        var needs: [dyn]String = [];
+        let decl = lsp_common.decl_in(&p, f, x.name[..], m, &needs);
+        p.index.funcs[f].params = old_params;
+        p.index.funcs[f].ret = old_ret;
+        let body = format(decl, " {\n    panic(\"not implemented\");\n}");
+        let insert = if before_fn && text.starts_with(body[..], "fn ") { format(body[3..]) } else { body };
+        let what = if x.provided { "provided: write it to replace the trait's" } else { "required" };
+        var o = item_obj(x.name[..], CI_METHOD, decl, what);
+        o.add("insertText", Json.Str(insert));
+        o.add("filterText", json.s(x.name[..]));
+        o.add("sortText", Json.Str(format(if x.provided { "1" } else { "0" }, pad3(mi))));
+        out.push(o.done());
+    }
+    // Its associated types and constants it doesn't give (milestone I): `type Output = ` and
+    // `let MIN: u8 = `, the value for the author to write (on an empty line only).
+    if before_empty {
+        var types_w: [dyn]String = [];
+        var consts_w: [dyn]String = [];
+        for it in p.m.items.iter() {
+            match *it {
+                ast.Item.Impl(x) => {
+                    if x.span.lo == im.span.lo && x.span.hi == im.span.hi {
+                        for q in 0..x.assoc.len {
+                            let bd = p.tree.bindings[p.tree.at(x.assoc, q)];
+                            types_w.push(format(p.sy.text(bd.name.name)));
+                        }
+                        for q in 0..x.consts.len {
+                            let c = &p.tree.consts[p.tree.at(x.consts, q)];
+                            consts_w.push(format(p.sy.text(c.name.name)));
+                        }
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let tn = trait_name(&p, im.trait_);
+        let inst = p.tys.inst(im.trait_, im.trait_args, types.NIL);
+        let map = p.tys.trait_map(inst, im.ty);
+        for q in 0..td.assoc.len {
+            let x = &td.assoc[q];
+            if listed_s(types_w[..], x.name[..]) {
+                continue;
+            }
+            var o = item_obj(x.name[..], CI_TYPE_PARAMETER, format("type ", x.name, " (trait ", tn, ")"), "required: its value");
+            o.add("insertText", Json.Str(format("type ", x.name, " = ")));
+            o.add("sortText", Json.Str(format("/", pad3(q))));
+            out.push(o.done());
+        }
+        for q in 0..td.consts.len {
+            let c = &td.consts[q];
+            if listed_s(consts_w[..], c.name[..]) {
+                continue;
+            }
+            let st = p.tys.subst(c.ty, map[..]);
+            let ty = show(&p, st);
+            let what = if c.default.is_some() { "provided: write it to replace the trait's default" } else { "required: its value" };
+            var o = item_obj(c.name[..], CI_CONSTANT, format("let ", c.name, ": ", ty, " (trait ", tn, ")"), what);
+            o.add("insertText", Json.Str(format("let ", c.name, ": ", ty, " = ")));
+            o.add("sortText", Json.Str(format("/", if c.default.is_some() { "1" } else { "0" }, pad3(q))));
+            out.push(o.done());
+        }
+    }
+    Some(out)
+}
+
+fn listed_s(xs: []const String, s: str) -> bool {
+    for x in xs.iter() {
+        if x[..] == s {
+            return true;
+        }
+    }
+    false
+}
+
+/// `n` in at least three digits (Rust's `{:03}`).
+fn pad3(n: i64) -> String {
+    if n < 10 {
+        return format("00", n);
+    }
+    if n < 100 {
+        return format("0", n);
+    }
+    format(n)
+}
+
+// ---- after `Type.` and `T.` ---------------------------------------------------------------------
+
+/// The inherent constants of `t`'s struct or enum (milestone I: the top-level constants keyed
+/// `Type::NAME`) as completion items after `Type.` (klc's `inherent_consts`).
+pub fn inherent_consts(a: *Analysis, t: i64) -> [dyn]Json {
+    var out: [dyn]Json = [];
+    let te = lsp_base.end(a);
+    var key: String = [];
+    match a.tys.head_of(t) {
+        Some(types.Head.Struct(s)) => {
+            if s < 0 || s >= te.structs.len {
+                return out;
+            }
+            key = te.structs[s].name.clone();
+        }
+        Some(types.Head.Enum(e)) => {
+            if e < 0 || e >= te.enums.len {
+                return out;
+            }
+            key = te.enums[e].name.clone();
+        }
+        _ => return out,
+    }
+    let prefix = format(key, "::");
+    for gi in 0..a.index.globals.len {
+        let gn = a.index.globals[gi].name.clone();
+        if !text.starts_with(gn[..], prefix[..]) {
+            continue;
+        }
+        let name = gn[prefix.len..];
+        let ty = match a.index.globals[gi].ty {
+            Some(x) => show(a, x),
+            None => format("?"),
+        };
+        let doc = doc_comment(a, a.index.globals[gi].span);
+        out.push(item(name, CI_CONSTANT, format("let ", name, ": ", ty, " (inherent constant)"), doc[..]));
+    }
+    out
+}
+
+/// A trait's associated types (`types`) or constants as completion items (milestone I): after
+/// `T.` in a type, its bounds' types; in an expression, their constants beside the functions
+/// (klc's `assoc_items`).
+pub fn assoc_items(a: *Analysis, t: i64, types_: bool) -> [dyn]Json {
+    var out: [dyn]Json = [];
+    let tt = lsp_base.top(a);
+    if t < 0 || t >= tt.traits.defs.len {
+        return out;
+    }
+    let tn = trait_name(a, t);
+    let n = if types_ { tt.traits.defs[t].assoc.len } else { tt.traits.defs[t].consts.len };
+    for k in 0..n {
+        let def = if types_ { Def.AssocType(t, k) } else { Def.AssocConst(t, k) };
+        let Some(ad) = lsp_common.assoc_decl(a, &def) else { continue };
+        let Some(name) = lsp_common.def_name(a, &def) else { continue };
+        let doc = doc_comment(a, ad.span);
+        out.push(item(name[..], if types_ { CI_TYPE_PARAMETER } else { CI_CONSTANT }, format(ad.decl, " (trait ", tn, ")"), doc[..]));
+    }
+    out
+}

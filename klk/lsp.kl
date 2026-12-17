@@ -26,6 +26,7 @@ use lsp_server.{Server};
 use lsp_hover;
 use lsp_nav;
 use lsp_complete;
+use lsp_complete_traits;
 use lsp_symbols;
 use lsp_tokens;
 use lsp_sig;
@@ -150,7 +151,14 @@ fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
     } else if method[..] == "textDocument/references" {
         result = at(sv, &p, lsp_nav.references);
     } else if method[..] == "textDocument/completion" {
+        // (Its probes read the open documents' texts, as klc's `a.open`'s.)
+        var texts: [dyn]String = [];
+        for d in sv.docs.iter() {
+            texts.push(d.text.clone());
+        }
+        lsp_complete_traits.OPEN_TEXTS = texts;
         result = at(sv, &p, lsp_complete.completion);
+        lsp_complete_traits.OPEN_TEXTS = [];
     } else if method[..] == "textDocument/formatting" {
         result = Some(formatting(sv, &p, false));
     } else if method[..] == "textDocument/rangeFormatting" {
