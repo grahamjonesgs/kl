@@ -1060,6 +1060,13 @@ pub fn check_cmd(args: []const str) {
         os.eprint(CHECK_USAGE);
         os.exit(2)
     };
+    // (`--fixes`: an unreadable file as `klc dump-hir` says it, on stdout.)
+    if fixes {
+        if let Err(why) = paths.read_to_string(path) {
+            spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
+            os.exit(1);
+        }
+    }
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
