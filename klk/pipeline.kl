@@ -1112,7 +1112,7 @@ pub fn check_cmd(args: []const str) {
         whole = format("front");
     }
     var ds = take(&ck.diags);
-    let csrc = take(&ck.src);
+    let csrc = take(&ck.g.src);
     let front_refused = ds.has_errors();
     // (The handlers' places and names, for the rules after mono, as `klk
     // build` takes them.)
@@ -1926,7 +1926,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
     var ds = take(&ck.diags);
-    let csrc = take(&ck.src);
+    let csrc = take(&ck.g.src);
     if ds.has_errors() {
         if sh5 {
             print(views_section(&marks, ckd.skipped, fp[..], vrecs[..], grecs[..], None, None, true));
@@ -2423,7 +2423,7 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
     }
     var why = Why.new();
     var ds = take(&c.diags);
-    let csrc = take(&c.src);
+    let csrc = take(&c.g.src);
     let texts_lib = lib_texts(&csrc, &c.g);
     let b = bridge(c, &why);
     if why.any() || b.pend_ids.len > 0 {

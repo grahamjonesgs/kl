@@ -128,6 +128,7 @@ fix	check/generic.rs:arg_bounds_in#2	src/check/generic.rs:1051	-
 fix	check/generic.rs:arg_bounds_in#3	src/check/generic.rs:1055	-
 fix	check/generic.rs:arg_bounds#1	src/check/generic.rs:1120	-
 fix	check/generic.rs:require#1	src/check/generic.rs:1278	-
+fix	check/generic.rs:generic_fn_call#1	src/check/generic.rs:1291	-
 ide.inst	check/generic.rs:generic_fn_call#1	src/check/generic.rs:1302	-
 ide.inst	check/generic.rs:generic_fn_value#1	src/check/generic.rs:1328	-
 ide.inst	check/generic.rs:generic_fn_value_known#1	src/check/generic.rs:1407	-

@@ -285,7 +285,7 @@ pub fn impl_methods(g: *Names, diags: *Diags) {
                     d = d.note(None, format("its methods are: ", names.join(names_[..], ", ")));
                 }
                 d = d.note(None, format("a trait's `impl` holds only the trait's methods; write other functions in an `impl` of the type itself, or outside"));
-                diags.push(attrs.did_you_mean(d, mn[..], names_[..]));
+                diags.push(d.did_you_mean(mn[..], m.span, names_[..], "did_you_mean/names/traits.rs:impl_methods#1"));
                 g.broken.push(ks);
             }
         }
@@ -555,7 +555,8 @@ pub fn impl_heads(g: *Names, diags: *Diags) {
                 diags.push(
                     Diag.error(pd.span.to(pd.decl), format("`impl Drop for ", shown, "` can't bound `", pd.name, "`: a `Drop` is for every `", shown, "`"))
                     .note(None, format("a struct's or enum's parameters take no bounds, so every `", shown, "` has this `Drop`, whatever `", pd.name, "` is: its `drop` can't assume `", pd.name, ": ", bounds, "`"))
-                    .help(format("remove the bounds; cleanup that needs an operation of a parameter goes in a method of an `impl` with the bound, called before `drop`")),
+                    .help(format("remove the bounds; cleanup that needs an operation of a parameter goes in a method of an `impl` with the bound, called before `drop`"))
+                    .fix(format("remove the bounds"), diag.edit1(Span { lo: pd.span.hi, hi: pd.decl.hi }, format("")), "fix/names/traits.rs:impl_heads#1"),
                 );
             }
         }
@@ -676,7 +677,7 @@ fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, di
             } else {
                 e = e.note(None, format("`#[derive]` takes `PartialOrd` and `Ord` (generated), and `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug` (checked)"));
                 let cands: [7]String = [format("PartialOrd"), format("Ord"), format("Copy"), format("Clone"), format("PartialEq"), format("Eq"), format("Debug")];
-                e = attrs.did_you_mean(e, dn[..], cands[..]);
+                e = e.did_you_mean(dn[..], d.span, cands[..], "did_you_mean/names/traits.rs:record#1");
             }
             diags.push(e);
             continue;
@@ -691,7 +692,8 @@ fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, di
             continue;
         }
         if t == types.ORD && !has_po {
-            diags.push(Diag.error(d.span, format("`Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]`")));
+            diags.push(Diag.error(d.span, format("`Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]`"))
+                .fix(format("derive `PartialOrd` too"), diag.edit1(Span { lo: d.span.lo, hi: d.span.lo }, format("PartialOrd, ")), "fix/names/traits.rs:record#1"));
             continue;
         }
         if t == types.PARTIAL_ORD || t == types.ORD {
@@ -1911,7 +1913,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                         } else {
                             d = d.note(None, format("its associated types are: ", quoted(have[..])));
                         }
-                        diags.push(attrs.did_you_mean(d, nm[..], have[..]));
+                        diags.push(d.did_you_mean(nm[..], bd.name.span, have[..], "did_you_mean/names/traits.rs:impl_assoc#1"));
                     }
                     continue;
                 }
@@ -2005,10 +2007,16 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                 if missing.len > 0 {
                     let tname = g.trait_name(tid);
                     let s = if missing.len == 1 { "" } else { "s" };
+                    var text: String = [];
+                    for m in missing.iter() {
+                        append(&text, "    type ", m, " = TYPE;\n");
+                    }
+                    let close = Span { lo: i.span.hi - 1, hi: i.span.hi - 1 };
                     diags.push(
                         Diag.error(i.trait_.name.span, format("`impl ", tname, "` is missing the associated type", s, " ", quoted(missing[..])))
                         .note(Some(td.span), format("trait `", tname, "` is declared here"))
-                        .help(format("give it its value: `type ", missing[0], " = ...;`")),
+                        .help(format("give it its value: `type ", missing[0], " = ...;`"))
+                        .fix(format("add the missing type", s), diag.edit1(close, text), "fix/names/traits.rs:impl_assoc#1"),
                     );
                 }
             }
@@ -2065,7 +2073,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                 } else {
                     d = d.note(None, format("its constants are: ", quoted(have[..])));
                 }
-                diags.push(attrs.did_you_mean(d, cn[..], have[..]));
+                diags.push(d.did_you_mean(cn[..], c.name.span, have[..], "did_you_mean/names/traits.rs:impl_assoc#2"));
                 continue;
             }
             if let Head.Enum(e) = g.tys.traits.impls[idx].head {
@@ -2110,10 +2118,27 @@ fn impl_assoc(g: *Names, diags: *Diags) {
         }
         if missing.len > 0 {
             let s = if missing.len == 1 { "" } else { "s" };
+            // The fix: each as a line without its value, its type
+            // substituted, which klc then asks the value of.
+            var text: String = [];
+            for x in td.consts.iter() {
+                var is_missing = false;
+                for m in missing.iter() {
+                    if *m == x.name {
+                        is_missing = true;
+                    }
+                }
+                if is_missing {
+                    let xt = g.tys.subst(x.ty, map[..]);
+                    append(&text, "    let ", x.name, ": ", g.tys.show(xt), ";\n");
+                }
+            }
+            let close = Span { lo: i.span.hi - 1, hi: i.span.hi - 1 };
             diags.push(
                 Diag.error(i.trait_.name.span, format("`impl ", tname, "` is missing the constant", s, " ", quoted(missing[..])))
                 .note(Some(td.span), format("trait `", tname, "` is declared here"))
-                .help(format("give it its value: `let ", missing[0], ": ... = ...;`")),
+                .help(format("give it its value: `let ", missing[0], ": ... = ...;`"))
+                .fix(format("add the missing constant", s), diag.edit1(close, text), "fix/names/traits.rs:impl_assoc#2"),
             );
         }
     }

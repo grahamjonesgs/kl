@@ -189,6 +189,14 @@ pub fn edit1(span: Span, text: String) -> [dyn]Edit {
     v
 }
 
+/// Two edits, in order: `[(s1, t1), (s2, t2)]`.
+pub fn edit2(s1: Span, t1: String, s2: Span, t2: String) -> [dyn]Edit {
+    var v: [dyn]Edit = [];
+    v.push(Edit { span: s1, text: t1 });
+    v.push(Edit { span: s2, text: t2 });
+    v
+}
+
 impl Diag {
     pub fn error(span: Span, msg: String) -> Diag {
         Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [] }

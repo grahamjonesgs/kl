@@ -150,7 +150,7 @@ fn dump_hir(args: []const str) {
     var ck = check.check(c, take(&diags), take(&src));
     dumphir.hook_a(&out, &ck, digest);
     let ds = take(&ck.diags);
-    dump.diagnostics(&out, &ds, &ck.src);
+    dump.diagnostics(&out, &ds, &ck.g.src);
     dumphir.items(&out, &ck);
     spill.say(out);
 }
