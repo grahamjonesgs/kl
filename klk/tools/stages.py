@@ -943,14 +943,15 @@ def kf9_limits(klk, klc):
         # The usage (KF9 4: it listed only the dumps): `klk --help` on stdout,
         # exit 0, with each command; an unknown command a usage error.
         h = subprocess.run([klk, '--help'], cwd=REPO, capture_output=True, timeout=60)
-        cmds = [l.split('klk ', 1)[1].split()[0] for l in h.stdout.decode().splitlines() if l.startswith(('usage: klk ', '       klk '))]
+        # (Named klc since SH6h: klk is the klc users run.)
+        cmds = [l.split('klc ', 1)[1].split()[0] for l in h.stdout.decode().splitlines() if l.startswith(('usage: klc ', '       klc '))]
         # (klc's usage since SH6c: build, run, test, ...; klk's own commands
         # are `klk --help-klk`'s.)
         if h.returncode != 0 or cmds[:3] != ['build', 'run', 'test']:
             print(f'kf9: klk --help: exit {h.returncode}, commands {cmds}')
             ok = False
         u = subprocess.run([klk, 'nosuch'], cwd=REPO, capture_output=True, timeout=60)
-        if u.returncode != 2 or not u.stderr.startswith(b'klk: unknown command `nosuch`\nusage: klk build '):
+        if u.returncode != 2 or not u.stderr.startswith(b'klc: unknown command `nosuch`\nusage: klc build '):
             print(f'kf9: klk nosuch: exit {u.returncode}, {u.stderr[:80]!r}')
             ok = False
         print(f'kf9: {"deep chains, nested structs and long matches as klc, in time; the usage" if ok else "NOT AS KF9 SAYS"}')

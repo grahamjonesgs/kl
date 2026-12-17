@@ -7,6 +7,7 @@ use dochtml;
 use docfs;
 use dump;
 use spill;
+use modules;
 
 // ---- the command ----------------------------------------------------------------------------
 
@@ -46,10 +47,7 @@ fn print_err(msg: String) {
 
 /// The prelude's text (`lib/prelude.kl`), whose trait declarations the built-ins page shows.
 pub fn prelude_text() -> String {
-    match paths.read_to_string(format(doc.libdir(), "/prelude.kl")[..]) {
-        Ok(t) => t,
-        Err(_) => [],
-    }
+    modules.lib_text("prelude")
 }
 
 /// `klc doc ARGS`: the exit status.

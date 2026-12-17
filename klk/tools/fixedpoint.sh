@@ -34,7 +34,7 @@
 #              differ), x86_64-linux: byte for byte but for klc's dump
 #              tail, held out (borrow.rs's builder inputs, SH5's, and the
 #              diagnostics trailer klk's --dump-at doesn't print)
-# First `klk/tools/libpin.py --check` (design §1.4: klk/libpin.kl is the
+# First `klk/tools/libpin.py --check` (design §1.4: klk/libtext.kl is the
 # library's). Then `--klc` must embed the tree's library (the design
 # review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
 # and by klk1 (which reads lib/) must be equal; a stale klc fails there,
@@ -106,7 +106,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if ! python3 klk/tools/libpin.py --check; then
-    echo "fixedpoint: FAILS (klk/libpin.kl isn't the library's)"
+    echo "fixedpoint: FAILS (klk/libtext.kl isn't the library's)"
     exit 1
 fi
 if [ $CHECKED = 1 ]; then ulimit -v 24000000; else ulimit -v 8000000; fi

@@ -131,7 +131,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Mutex;
 
-const KLC: &str = env!("CARGO_BIN_EXE_klc");
+/// The klc the suite runs: `$KLC` if set (SH6h: `KLC=build/klc cargo test --release --test suite`
+/// runs it against the Kl klc that bootstrap/build.sh installs; a relative path is taken from the
+/// directory cargo runs the suite in, the checkout), else the Rust klc cargo built.
+const KLC: Klc = Klc;
+
+#[derive(Clone, Copy)]
+struct Klc;
+
+fn klc_path() -> &'static str {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| match std::env::var("KLC") {
+        Ok(k) if !k.is_empty() => std::path::absolute(&k).map(|p| p.to_string_lossy().into_owned()).unwrap_or(k),
+        _ => env!("CARGO_BIN_EXE_klc").to_string(),
+    })
+}
+
+impl AsRef<std::ffi::OsStr> for Klc {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        klc_path().as_ref()
+    }
+}
 
 #[derive(Default)]
 struct Expect {
@@ -2168,7 +2188,7 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     let hello = dir.join("ulimit_hello.kl");
     std::fs::write(&hello, "fn main() {\n    print(\"hello\\n\");\n}\n").unwrap();
     for lim in ["250000", "300000", "1000000"] {
-        let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, KLC, "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
+        let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, klc_path(), "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
         let o = klc(&hello);
         if !o.status.success() {
             problems.push(format!("hello world under ulimit -v {lim}: status {:?}\n{}", o.status.code(), show(&o.stderr)));
@@ -2204,7 +2224,7 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
 fn global_repeat_memory(out_dir: &Path) -> Result<(), String> {
     let f = out_dir.join("global_repeat_memory.kl");
     std::fs::write(&f, "var G: [16777216]u8 = [1; 16777216];\nfn main() { print(G[5], \"\\n\"); }\n").map_err(|e| e.to_string())?;
-    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", KLC, f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", klc_path(), f.to_str().unwrap()]), FAIL_TIMEOUT)?;
     if !o.status.success() {
         return Err(format!("status {:?}\n{}", o.status.code(), show(&o.stderr)));
     }

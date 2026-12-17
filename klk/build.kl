@@ -10,6 +10,7 @@ use process;
 use paths;
 use lower;
 use dump;
+use fs;
 
 /// klc's `BuildOptions` (the fields `klk build` takes).
 pub struct Opts {
@@ -25,8 +26,9 @@ pub struct Opts {
     c_files: [dyn]String,
     libs: [dyn]String,
     lib: bool,
-    /// klk's library directory (`--libdir`, `KLK_LIB`, `lib`): the
-    /// checkouts next to klk's repository are found from it.
+    /// A library directory a developer named (`--libdir`, `KLK_LIB`; "" if none): the
+    /// checkouts next to klk's repository are found from it, else from the executable
+    /// (`checkout`).
     libdir: String,
 }
 
@@ -39,9 +41,9 @@ struct Tmp {
 
 impl Tmp {
     fn new() -> Result<Tmp, String> {
-        match process.temp_dir("klk-") {
+        match process.temp_dir("klc-") {
             Ok(d) => Ok(Tmp { dir: d, files: [] }),
-            Err(e) => Err(format("klk: can't create a temporary directory: ", io_text(e))),
+            Err(e) => Err(format("klc: can't create a temporary directory: ", io_text(e))),
         }
     }
 
@@ -91,18 +93,36 @@ fn on_board() -> bool {
     host() == "klausscpu-linux"
 }
 
-/// klk's repository (the library directory's parent): where klc's
-/// `CARGO_MANIFEST_DIR` is.
-fn repo(o: *const Opts) -> String {
-    let l = match process.canonicalize(o.libdir[..]) {
-        Ok(p) => p,
-        Err(_) => o.libdir.clone(),
-    };
-    var i = l.len;
-    while i > 0 && l[i - 1] != '/' {
-        i -= 1;
+/// The kl checkout this klc belongs to, in place of klc's `CARGO_MANIFEST_DIR` (SH6's design
+/// §6.3; a path baked in at build time would make the PC's and the board's IR differ): the parent
+/// of a library directory a developer named (`--libdir`, KLK_LIB), else `<repo>` when this
+/// executable is `<repo>/build/NAME` and `<repo>/lib/prelude.kl` is there; "." if neither.
+pub fn checkout(libdir: str) -> String {
+    if libdir.len > 0 {
+        let l = match process.canonicalize(libdir) {
+            Ok(p) => p,
+            Err(_) => format(libdir),
+        };
+        var i = l.len;
+        while i > 0 && l[i - 1] != '/' {
+            i -= 1;
+        }
+        return if i <= 1 { format(".") } else { format(l[0..i - 1]) };
     }
-    if i <= 1 { format(".") } else { format(l[0..i - 1]) }
+    if let Ok(exe) = fs.exe_path() {
+        let d = dir_of(exe[..]);
+        if d.len > 6 && d[d.len - 6..] == "/build" {
+            let r = dir_of(d[..]);
+            if r.len > 0 && process.is_file(format(r, "/lib/prelude.kl")[..]) {
+                return r;
+            }
+        }
+    }
+    format(".")
+}
+
+fn repo(o: *const Opts) -> String {
+    checkout(o.libdir[..])
 }
 
 /// The klausscpu-runtime checkout: `KLC_KLAUSSCPU_RUNTIME`, else next to
@@ -164,7 +184,7 @@ fn clang_for(o: *const Opts) -> Result<String, String> {
             None => format(runtime_dir(o).unwrap_or([]), "/linux/rustc/klausscpu-clang"),
         });
     }
-    Err(format("klk: this klk runs on the board, which has no x86_64 toolchain: build for `--target klausscpu-linux` (the default) or `klausscpu-none`"))
+    Err(format("klc: this klc runs on the board, which has no x86_64 toolchain: build for `--target klausscpu-linux` (the default) or `klausscpu-none`"))
 }
 
 fn absolute(p: str) -> String {
@@ -200,7 +220,7 @@ fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
     match cmd.status() {
         Ok(s) => {
             if !s.success() {
-                return Err(format("klk: ", clang, " failed (", status_text(s), ")"));
+                return Err(format("klc: ", clang, " failed (", status_text(s), ")"));
             }
             Ok(())
         }
@@ -208,10 +228,10 @@ fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
             var hint = "";
             if on_board() {
                 if let os.ErrorKind.NotFound = e.kind() {
-                    hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it; klk on the board runs the board's clang, /opt/llvm/bin/clang)" } else { " (klk on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)" };
+                    hint = if os.getenv("KLC_CLANG").is_some() { " (KLC_CLANG names it; klc on the board runs the board's clang, /opt/llvm/bin/clang)" } else { " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)" };
                 }
             }
-            Err(format("klk: can't run ", clang, ": ", io_text(e), hint))
+            Err(format("klc: can't run ", clang, ": ", io_text(e), hint))
         }
     }
 }
@@ -221,11 +241,11 @@ fn run(cmd: process.Command, prog: str) -> Result<(), String> {
     match cmd.status() {
         Ok(s) => {
             if !s.success() {
-                return Err(format("klk: ", prog, " failed (", status_text(s), ")"));
+                return Err(format("klc: ", prog, " failed (", status_text(s), ")"));
             }
             Ok(())
         }
-        Err(e) => Err(format("klk: can't run ", prog, ": ", io_text(e))),
+        Err(e) => Err(format("klc: can't run ", prog, ": ", io_text(e))),
     }
 }
 
@@ -266,7 +286,7 @@ fn c_object(k: i64, c: str) -> String {
     format("c", k, "-", stem, ".o")
 }
 
-pub let LIB_BAREMETAL: str = "klk: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)\n  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts\n  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klk the C files";
+pub let LIB_BAREMETAL: str = "klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)\n  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts\n  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files";
 
 /// `klc build` from the IR on: the program's executable (or `--lib`'s
 /// archive and header) at `o.output`. `process_`: the program loads
@@ -276,7 +296,7 @@ pub let LIB_BAREMETAL: str = "klk: a library for C (--lib) is for x86_64-linux a
 pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, header: str) -> Result<(), String> {
     for c in o.c_files.iter() {
         if !process.is_file(c[..]) {
-            return Err(format("klk: can't find the C file ", shown(c[..])));
+            return Err(format("klc: can't find the C file ", shown(c[..])));
         }
     }
     if o.lib {
@@ -292,11 +312,11 @@ pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, head
     let rt = t.path("klrt.c");
     if let Err(e) = ir.write_to(ll[..]) {
         t.remove();
-        return Err(format("klk: ", e));
+        return Err(format("klc: ", e));
     }
     if let Err(e) = os.write_file(rt[..], klrt) {
         t.remove();
-        return Err(format("klk: ", io_text(e)));
+        return Err(format("klc: ", io_text(e)));
     }
     let r = if o.target == "klausscpu-none" {
         baremetal(o, &t, ll[..], rt[..], ir.uses_double(), ir.uses_atomics())
@@ -382,7 +402,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     if let Err(e) = os.remove(o.output[..]) {
         if let os.ErrorKind.NotFound = e.kind() {
         } else {
-            return Err(format("klk: can't replace ", shown(o.output[..]), ": ", io_text(e)));
+            return Err(format("klc: can't replace ", shown(o.output[..]), ": ", io_text(e)));
         }
     }
     let ar = archiver(o);
@@ -390,7 +410,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     let h = header_path(o.output[..]);
     match os.write_file(h[..], header) {
         Ok(()) => Ok(()),
-        Err(e) => Err(format("klk: can't write ", shown(h[..]), ": ", io_text(e))),
+        Err(e) => Err(format("klc: can't write ", shown(h[..]), ": ", io_text(e))),
     }
 }
 
@@ -407,7 +427,7 @@ fn header_replaceable(h: str) -> Result<(), String> {
     if contains(text[0..i], HEADER_MARK) {
         return Ok(());
     }
-    Err(format("klk: ", shown(h), " is there and klk didn't write it, so `klk build --lib` won't replace it with the library's header\n  = help: name the library with -o, and its header follows: `-o libNAME.a` writes NAME.h (or `-o DIR/libNAME.a`), or remove the file"))
+    Err(format("klc: ", shown(h), " is there and klc didn't write it, so `klc build --lib` won't replace it with the library's header\n  = help: name the library with -o, and its header follows: `-o libNAME.a` writes NAME.h (or `-o DIR/libNAME.a`), or remove the file"))
 }
 
 /// The library `out`'s C header: `NAME.h` beside `libNAME.a`.
@@ -444,7 +464,7 @@ fn archiver(o: *const Opts) -> String {
     format("ar")
 }
 
-let BOARD_BAREMETAL: str = "klk: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board\n  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h, exc.h,\n  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c, picolibc-install and lib/libclang_rt.builtins.a) and set KLC_KLAUSSCPU_RUNTIME to its directory";
+let BOARD_BAREMETAL: str = "klc: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board\n  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h, exc.h,\n  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c, picolibc-install and lib/libclang_rt.builtins.a) and set KLC_KLAUSSCPU_RUNTIME to its directory";
 
 /// klausscpu-runtime's CFLAGS (baremetal/Makefile).
 fn cflags(cmd: process.Command) -> process.Command {
@@ -465,7 +485,7 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics:
     for n in needs.iter() {
         if !os.exists(n[..]) {
             let what = if on_board() { "bare metal needs clang and ld.lld (the directory of the clang on PATH, or KLAUSSCPU_LLVM_BIN) and the bare-metal kit from tools/build-board-klc.sh in KLC_KLAUSSCPU_RUNTIME" } else { "bare metal needs klausscpu-llvm's build/bin, or KLAUSSCPU_LLVM_BIN, and a klausscpu-runtime checkout with picolibc-install, or KLC_KLAUSSCPU_RUNTIME" };
-            return Err(format("klk: ", n, " is missing (", what, ")"));
+            return Err(format("klc: ", n, " is missing (", what, ")"));
         }
     }
     var glue: [dyn]str = [];
@@ -476,7 +496,7 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics:
     let has_atomic_c = os.exists(format(rt, "/src/atomic.c")[..]) && os.exists(format(rt, "/exc.h")[..]);
     if atomics {
         if !has_atomic_c {
-            return Err(format("klk: the program uses atomic operations, and ", rt, " lacks src/atomic.c or exc.h (an older bare-metal kit: make a new one with tools/build-board-klc.sh)"));
+            return Err(format("klc: the program uses atomic operations, and ", rt, " lacks src/atomic.c or exc.h (an older bare-metal kit: make a new one with tools/build-board-klc.sh)"));
         }
         glue.push("atomic.c");
     } else if o.c_files.len > 0 && has_atomic_c {
@@ -542,7 +562,7 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics:
         Some(a) => cmd = cmd.arg(a[..]),
         None => {
             if double {
-                return Err(format("klk: the program uses f64, which needs compiler-rt's soft-float routines for KlaussCPU (libclang_rt.builtins.a), and neither ", rt, "/lib/libclang_rt.builtins.a nor `", clang, " --target=klausscpu-unknown-elf -print-libgcc-file-name` has them: build them with klausscpu-runtime's build-builtins.sh"));
+                return Err(format("klc: the program uses f64, which needs compiler-rt's soft-float routines for KlaussCPU (libclang_rt.builtins.a), and neither ", rt, "/lib/libclang_rt.builtins.a nor `", clang, " --target=klausscpu-unknown-elf -print-libgcc-file-name` has them: build them with klausscpu-runtime's build-builtins.sh"));
             }
         }
     }
