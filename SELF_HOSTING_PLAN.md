@@ -10682,4 +10682,4 @@ Final binaries by build-tools.sh at 591f311 (sources 639bdf36; klk's sources unc
 | hook cost (§67's A/B): klk0 (c282e09) and the new klk building this tree's klk/main.kl (`--pinned --emit-ll`, x86_64-linux), 5 runs each alternately; the machine was loaded (load 14–21, other sessions' gates) | IR identical; peak medians 118,932 / 118,776 KiB (−156 KiB); times 4.38 / 4.67 s median, within the load's noise (3.4–6.5 s on both sides); klk's `klc` is 160 bytes of text larger |
 | `unitgold.py` with klc and with klk's `klc` | 777 programs (453 build, 324 refused): 0 differ, 0 differ |
 | `sh6.py props --parts fmt,doc,lsp --every 4 --klc /nonexistent` (klk alone, own sessions from `sh6.py sessions`) | 4,294 jobs, 0 differ, 0 harness failures, 93 s |
-| `cargo test --release` | @CARGO@ |
+| `cargo test --release` | unit 411 passed (the lsp fuzz 2,773 s); suite 16,141 passed, 0 failed (on de5721c's tree). Earlier runs: fmt's `repository_formats_idempotently` failed on tests/unit/*.kl (the first layout, 75.3); `kf9_tests::long_matches_are_quick` (a timing test) failed twice under the machine's load and passes alone and in this run |
