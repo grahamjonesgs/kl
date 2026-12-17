@@ -3,7 +3,8 @@
 //! `start_handlers`, the parts of a program with handlers that aren't a
 //! function's body. lower.kl calls them; the expression arms (registers,
 //! `wait`, atomics, `critical`, intrinsics) are methods of its `Lw`.
-//! Debug information (`-g`) is SH3f's: not here.
+//! With `-g`, lower.kl makes the dispatcher's debug nodes (`every_sp`) and
+//! passes them in.
 use hir.{Program, HandlerKind};
 
 /// The hardware's addresses (target.rs).
@@ -54,7 +55,19 @@ pub fn handler_body_name(p: *Program, h: i64, baremetal: bool) -> String {
 /// (the periods' gcd), which counts each handler's ticks and runs those
 /// whose period is up, in declaration order; hosted (milestone Q2) the
 /// runtime's dispatcher's tables. Empty with one handler or none.
-pub fn every_dispatcher(p: *Program, baremetal: bool) -> String {
+/// With -g (`sp`, ` !dbg !N`, and `call_dbg`, each body's call's `, !dbg
+/// !N`; else empty): the bodies LLVM inlines here keep their lines.
+/// The `every` handlers' functions' starts, in declaration order (the
+/// dispatcher's debug information, lower.kl).
+pub fn every_starts(p: *Program) -> [dyn]u32 {
+    var out: [dyn]u32 = [];
+    for f in everies(p) {
+        out.push(p.funcs[f].span.lo);
+    }
+    out
+}
+
+pub fn every_dispatcher(p: *Program, baremetal: bool, sp: str, call_dbg: []const String) -> String {
     let periods = p.every_periods();
     var out: String = [];
     if periods.len < 2 {
@@ -91,7 +104,7 @@ pub fn every_dispatcher(p: *Program, baremetal: bool) -> String {
     for k in 1..n + 1 {
         append(&out, "@kl.every.ticks.", k, " = internal global i64 0\n");
     }
-    append(&out, "\ndefine void @", base, "() #0 {\nentry:\n");
+    append(&out, "\ndefine void @", base, "() #0", sp, " {\nentry:\n");
     for i in 0..n {
         let k = i + 1;
         append(&out, "  %c", k, " = load i64, ptr @kl.every.ticks.", k, "\n");
@@ -100,7 +113,11 @@ pub fn every_dispatcher(p: *Program, baremetal: bool) -> String {
         append(&out, "  %s", k, " = select i1 %due", k, ", i64 0, i64 %n", k, "\n");
         append(&out, "  store i64 %s", k, ", ptr @kl.every.ticks.", k, "\n");
         append(&out, "  br i1 %due", k, ", label %run", k, ", label %next", k, "\n");
-        append(&out, "run", k, ":\n  call void @", base, ".", k, "()\n  br label %next", k, "\n");
+        append(&out, "run", k, ":\n  call void @", base, ".", k, "()");
+        if i < call_dbg.len {
+            append(&out, call_dbg[i]);
+        }
+        append(&out, "\n  br label %next", k, "\n");
         append(&out, "next", k, ":\n");
     }
     append(&out, "  ret void\n}\n\n");

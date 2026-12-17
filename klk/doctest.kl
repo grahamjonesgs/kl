@@ -208,12 +208,6 @@ pub fn test_doc_main(args: []const str) -> i64 {
     if exact && filter.is_none() {
         return usage_error("--exact goes with --filter NAME: it runs the example named NAME");
     }
-    if checked {
-        // (klc builds each example checked; klk's checked build is SH6c's, on branch sh6c. Until
-        // it is merged, refused rather than built unchecked: the review's MAJOR 4.)
-        os.eprint("klc-tools test --doc: --checked isn't built yet (klk's checked build is SH6c's)\n");
-        return 2;
-    }
     let opts = TestOptions { input: input, lib: lib, filter: filter, exact: exact, timeout: timeout.unwrap_or(10.0), leak_check: leak_check, checked: checked, mmio: mmio };
     test_main(&opts)
 }
@@ -833,7 +827,7 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
     if let Some(m) = o.mmio {
         mmio = format(m);
     }
-    let b = pipeline.build_text(src[..], t.program.clone(), host()[..], mmio[..], libdir, o.leak_check, exe, dir);
+    let b = pipeline.build_text(src[..], t.program.clone(), host()[..], mmio[..], libdir, o.leak_check, o.checked, exe, dir);
     if b.code == 3 {
         // (klc would have built it; klk can't yet: not a failure of the example's, MAJOR 4.)
         var r = not_ok(format("not judged: a part klk can't build yet pends"), b.msg);

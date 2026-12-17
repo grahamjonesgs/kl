@@ -4183,6 +4183,8 @@ verdict is the same, only the text of a note changed.
 - **SH6b merged (2026-12-17; SELF_HOSTING_PLAN §66).** klc's formatter in Kl (klk/klfmt.kl, a faithful port of fmt.rs), the parser's roles (`parse_with_roles`; plain `parse` unchanged), klk/unicode.kl (generated; identical to Rust on all 1,112,064 scalar values, `klk/tools/unicode_check.sh`), and klk's dispatch of fmt/doc/lsp/gen-board/`test --doc` to `klc-tools` as a child (parent-death signal, signals re-raised). `klk/tools/build-tools.sh` builds the pair with a BUILD-INFO that sh6.py checks. fmt/fmt-mut/roles/props(fmt) 0 differ. Opus review: 1 major (output order) and 8 minors, fixed. Ratio 1.5 Kl lines per Rust line (design assumed 2.1).
 - **KF12 candidates (SH6b fix-up):** klc panics (exit 101) when writing to stdout fails in `fmt --check`/`--diff`/`--help` (EPIPE, ENOSPC), and on a non-UTF-8 argument (`std::env::args`). klk exits 1 quietly / handles it.
 
+- **SH6c merged (2026-12-17; SELF_HOSTING_PLAN §65).** klk's `-g` (debuginfo.kl; `!dbg` attached when a function's text is finished), `--checked`, `klk run`, `KLC_HOST`, klc's command line and usage verbatim, and genboard.kl in klc-tools (~3,050 Kl lines). buildg 11,456 / cli 237 / test 1,148 jobs 0 differ, stages build (no flag, --checked, -g) 0 differ; also SH6b's and SH6d's forms 0 differ on the merged tree. Opus review: 1 major (`test --checked` didn't turn on the leak check), fixed, with a gate case that catches it. `test --doc --checked` now works (SH6d's pending item). Left out of buildg: `--checked` at klausscpu-none and with `--lib` (compared once by the review, 0 differ).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
