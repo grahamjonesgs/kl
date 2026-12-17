@@ -9,6 +9,7 @@ use merge.{Merged};
 use merge;
 use symtab.{Syms};
 use debugesc;
+use parser;
 
 /// FNV-1a, 64 bits, of `bytes`.
 pub fn fnv(bytes: str) -> u64 {
@@ -315,6 +316,24 @@ pub fn tokens(out: *String, toks: []const Token, sy: *const Syms) {
         append(out, ", span: ");
         dspan(out, t.span);
         append(out, " }\n");
+    }
+}
+
+/// `klc dump-ast --roles`: each token with its role (parser.kl `Role`), and
+/// a line if the counts differ.
+pub fn roles(out: *String, toks: []const Token, roles: []const parser.Role, sy: *const Syms) {
+    var i = 0;
+    while i < toks.len && i < roles.len {
+        let t = toks[i];
+        append(out, "tok Token { tok: ");
+        dtok(out, t.tok, sy);
+        append(out, ", span: ");
+        dspan(out, t.span);
+        append(out, " } ", parser.role_name(roles[i]), "\n");
+        i += 1;
+    }
+    if roles.len != toks.len {
+        append(out, "roles ", roles.len, " tokens ", toks.len, "\n");
     }
 }
 
