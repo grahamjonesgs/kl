@@ -24042,6 +24042,7 @@ refused	tests/fail/irq_heap.kl --target klausscpu-none
 refused	tests/fail/irq_linux.kl --target klausscpu-linux
 refused	tests/fail/irq_sources.kl --target klausscpu-none
 refused	tests/fail/irq_x86.kl --target x86_64-linux
+refused	tests/fail/kf10_z50_give_them.kl --target x86_64-linux
 refused	tests/fail/kf7_held_class_source.kl --target x86_64-linux
 refused	tests/fail/kf8b_collect_blanked_library.kl --target x86_64-linux
 refused	tests/fail/kf9_containment_order.kl --target x86_64-linux

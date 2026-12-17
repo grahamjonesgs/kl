@@ -919,7 +919,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
         None => match paths.read_to_string(path) {
             Ok(t) => t,
             Err(why) => {
-                os.eprint(format("klk: can't read ", path, ": ", why, "\n"));
+                os.eprint(format("klk: can't read ", text_arg(path), ": ", why, "\n"));
                 os.exit(1);
             }
         },
@@ -927,9 +927,10 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     let libdir = format(lib.unwrap_or("lib"));
     var klrt = runtime_text(libdir[..]);
     phase("read");
-    // The front end and the checker (as `klk dump-hir`).
+    // The front end and the checker (as `klk dump-hir`). (The file read by
+    // its path as given; named as klc's `display()` shows it, KF12.)
     var src = Source.new();
-    src.add(format(path), text);
+    src.add(text_arg(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
     let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: context };
@@ -2053,6 +2054,14 @@ fn usage_error(msg: str) -> ! {
     os.exit(2)
 }
 
+/// An argument as klc reads it into text, a byte that isn't UTF-8 read as
+/// U+FFFD (main.rs `to_string_lossy`, KF12): for what is shown or matched,
+/// not for a file's path.
+pub fn text_arg(a: str) -> String {
+    let (s, _) = dump.lossy(a);
+    s
+}
+
 /// Is `t` a target's name (target.rs `Target::from_name`)?
 fn is_target(t: str) -> bool {
     t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
@@ -2099,7 +2108,7 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
             if i >= args.len {
                 usage_error("--filter needs the text a test's name contains");
             }
-            filter = Some(format(args[i]));
+            filter = Some(text_arg(args[i]));
         } else if test && a == "--exact" {
             exact = true;
         } else if test && a == "--doc" {
@@ -2124,7 +2133,7 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
                 usage_error("--target needs a target name");
             }
             if !is_target(args[i]) {
-                usage_error(format("unknown target `", args[i], "`")[..]);
+                usage_error(format("unknown target `", text_arg(args[i]), "`")[..]);
             }
             target_opt = Some(args[i]);
         } else if a == "--mmio" {
@@ -2133,7 +2142,7 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
                 usage_error("--mmio needs linux or mock");
             }
             if args[i] != "linux" && args[i] != "mock" {
-                usage_error(format("unknown --mmio `", args[i], "` (linux or mock)")[..]);
+                usage_error(format("unknown --mmio `", text_arg(args[i]), "` (linux or mock)")[..]);
             }
             mmio = Some(args[i]);
         } else if a == "-l" {
@@ -2141,9 +2150,9 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
             if i >= args.len || args[i].len == 0 || args[i][0] == '-' {
                 usage_error("-l needs a library name (`-l m` links libm)");
             }
-            libs.push(format(args[i]));
+            libs.push(text_arg(args[i]));
         } else if a.len > 2 && a[0..2] == "-l" {
-            libs.push(format(a[2..]));
+            libs.push(text_arg(a[2..]));
         } else if a == "--emit-ll" {
             emit_ll = true;
         } else if a == "--leak-check" {
@@ -2177,7 +2186,7 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
                 dump_at = args[i];
             }
         } else if a.len > 0 && a[0] == '-' && a != "-" {
-            usage_error(format("unknown option `", a, "`")[..]);
+            usage_error(format("unknown option `", text_arg(a), "`")[..]);
         } else if a.len >= 2 && a[a.len - 2..] == ".c" {
             c_files.push(format(a));
         } else {
@@ -2574,7 +2583,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k });
     }
     let run_args = prog_args.clone();
-    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: target == "klausscpu-none", input: format(path), libdir: libdir.clone() };
+    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: target == "klausscpu-none", input: text_arg(path), libdir: libdir.clone() };
     if test && tests.len == 0 {
         if why.any() {
             why.say_to(sink);
@@ -2647,7 +2656,8 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         let r = ir.write_to(out_file[..]);
         ir.remove();
         if let Err(e) = r {
-            sink.say(format("klk build: ", e, "\n")[..]);
+            // (klc's `klc: can't write OUT: ...`, the KF10 review.)
+            sink.say(format("klk: ", e, "\n")[..]);
             return 1;
         }
         phase("write");

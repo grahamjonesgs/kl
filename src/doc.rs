@@ -1973,31 +1973,31 @@ fn markdown_main(path: &str) -> ExitCode {
         out.push_str(&crate::markdown::inline(l, &link));
         out.push('\n');
     }
-    print!("{out}");
-    ExitCode::SUCCESS
+    // (A failed write: status 1, nothing said, KF12.)
+    if crate::out(&out) { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 
-pub fn main(args: &[String]) -> ExitCode {
+/// `klc doc ARGS` (as given: the files and directories needn't be UTF-8,
+/// KF12; the other arguments are read as text).
+pub fn main(args: &[std::ffi::OsString]) -> ExitCode {
     let mut opts = Options { input: None, lib: false, private: false };
     let mut out_dir: Option<PathBuf> = None;
-    let mut fragment: Option<String> = None;
+    let mut fragment: Option<PathBuf> = None;
     let mut source_url: Option<String> = None;
     let mut it = args.iter();
     let usage = |m: &str| {
         eprintln!("klc doc: {m}\n{DOC_USAGE}");
         ExitCode::from(2)
     };
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "-h" | "--help" => {
-                print!("{DOC_USAGE}");
-                return ExitCode::SUCCESS;
-            }
+    while let Some(raw) = it.next() {
+        match raw.to_string_lossy().as_ref() {
+            // (A failed write to standard output: status 1, nothing said, KF12.)
+            "-h" | "--help" => return if crate::out(DOC_USAGE) { ExitCode::SUCCESS } else { ExitCode::from(1) },
             "--lib" => opts.lib = true,
             "--private" => opts.private = true,
             // (Hidden, self-hosting SH6a0: the md form's oracle.)
             "--markdown" => match it.next() {
-                Some(f) => return markdown_main(f),
+                Some(f) => return markdown_main(&f.to_string_lossy()),
                 None => return usage("--markdown needs a Markdown file"),
             },
             "-o" => match it.next() {
@@ -2005,19 +2005,19 @@ pub fn main(args: &[String]) -> ExitCode {
                 None => return usage("-o needs a directory"),
             },
             "--fragment" => match it.next() {
-                Some(f) => fragment = Some(f.clone()),
+                Some(f) => fragment = Some(PathBuf::from(f)),
                 None => return usage("--fragment needs a file name (`-`: standard output)"),
             },
             "--source-url" => match it.next() {
-                Some(u) => source_url = Some(u.clone()),
+                Some(u) => source_url = Some(u.to_string_lossy().into_owned()),
                 None => return usage("--source-url needs a URL"),
             },
             s if s.starts_with('-') => return usage(&format!("unknown option `{s}`")),
-            s => {
+            _ => {
                 if opts.input.is_some() {
                     return usage("more than one Kl file (a program's modules are found through `use`)");
                 }
-                opts.input = Some(PathBuf::from(s));
+                opts.input = Some(PathBuf::from(raw));
             }
         }
     }
@@ -2042,12 +2042,11 @@ pub fn main(args: &[String]) -> ExitCode {
     };
     if let Some(f) = fragment {
         let html = crate::doc_html::fragment(&set, source_url.as_deref());
-        if f == "-" {
-            print!("{html}");
-            return ExitCode::SUCCESS;
+        if f.as_os_str() == "-" {
+            return if crate::out(&html) { ExitCode::SUCCESS } else { ExitCode::from(1) };
         }
         if let Err(e) = std::fs::write(&f, html) {
-            eprintln!("klc doc: can't write {f}: {e}");
+            eprintln!("klc doc: can't write {}: {e}", f.display());
             return ExitCode::from(1);
         }
         return ExitCode::SUCCESS;
@@ -2066,7 +2065,9 @@ pub fn main(args: &[String]) -> ExitCode {
         }
     }
     let items: usize = set.pages.iter().map(|p| p.items.len() + p.items.iter().map(|i| i.methods.len()).sum::<usize>() + p.devices.len()).sum();
-    println!("klc doc: wrote {} ({} modules, {} items, {} files); open {}", dir.display(), set.pages.len(), items, files.len(), dir.join("index.html").display());
+    if !crate::out(&format!("klc doc: wrote {} ({} modules, {} items, {} files); open {}\n", dir.display(), set.pages.len(), items, files.len(), dir.join("index.html").display())) {
+        return ExitCode::from(1);
+    }
     ExitCode::SUCCESS
 }
 
@@ -2328,15 +2329,24 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
     };
     let wanted = |t: &DocTest| opts.filter.as_ref().is_none_or(|f| if opts.exact { t.name == *f } else { t.name.contains(f.as_str()) });
     let chosen: Vec<&DocTest> = tests.iter().filter(|t| wanted(t)).collect();
+    // Each line written as it is made; a failed write ends the report,
+    // exit status 1 and nothing said (KF12: `println!` panicked).
+    macro_rules! say {
+        ($($t:tt)*) => {
+            if !crate::out(&format!("{}\n", format_args!($($t)*))) {
+                return ExitCode::from(1);
+            }
+        };
+    }
     let what = opts.input.as_ref().map_or("klc's libraries".to_string(), |i| i.display().to_string());
     if tests.is_empty() {
-        println!("no doc tests: the doc comments of {what} have no Kl examples");
+        say!("no doc tests: the doc comments of {what} have no Kl examples");
         return ExitCode::SUCCESS;
     }
     if chosen.is_empty() {
         let how = if opts.exact { "is" } else { "contains" };
-        println!("no doc test matches: no example's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
-        println!("0 passed, 0 failed");
+        say!("no doc test matches: no example's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
+        say!("0 passed, 0 failed");
         return ExitCode::from(1);
     }
     let host = crate::target::host();
@@ -2345,7 +2355,7 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
     for (k, t) in chosen.iter().enumerate() {
         if let Some(ts) = t.targets.as_ref().filter(|ts| !ts.iter().any(|x| x == here)) {
             skipped += 1;
-            println!("skip  {} (for {}, not {here})", t.name, ts.join(", "));
+            say!("skip  {} (for {}, not {here})", t.name, ts.join(", "));
             continue;
         }
         let exe = dir.0.join(format!("doc{k}"));
@@ -2394,27 +2404,27 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
         match result {
             Ok(note) => {
                 passed += 1;
-                println!("ok    {}{note}", t.name);
+                say!("ok    {}{note}", t.name);
             }
             Err((why, output)) => {
                 failed += 1;
-                println!("FAIL  {} ({why})", t.name);
+                say!("FAIL  {} ({why})", t.name);
                 if !output.trim().is_empty() {
                     for l in output.lines() {
-                        println!("      {l}");
+                        say!("      {l}");
                     }
                 }
-                println!("      --- the example as compiled");
+                say!("      --- the example as compiled");
                 for (n, l) in t.program.lines().enumerate() {
-                    println!("      {:3} {l}", n + 1);
+                    say!("      {:3} {l}", n + 1);
                 }
             }
         }
     }
     if skipped > 0 {
-        println!("{passed} passed, {failed} failed, {skipped} skipped");
+        say!("{passed} passed, {failed} failed, {skipped} skipped");
     } else {
-        println!("{passed} passed, {failed} failed");
+        say!("{passed} passed, {failed} failed");
     }
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }

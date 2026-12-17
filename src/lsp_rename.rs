@@ -589,10 +589,7 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
         Def::Enum(id) => Some(&ix.enums[*id].name),
         _ => None,
     };
-    if let Some(k) = ty_key {
-        // Every `impl T` header, an empty block's too.
-        spans.extend(a.module.impls.iter().map(|h| &h.ty).filter(|t| mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span));
-    }
+    spans.extend(impl_headers(a, def));
     // `use m.{x}` of a module's item.
     let item_key = match def {
         Def::Func(id) if ix.funcs[*id].method.is_none() && ix.funcs[*id].trait_fn.is_none() => Some(ix.funcs[*id].name.clone()),
@@ -605,7 +602,37 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
             spans.extend(m.imports.values().filter(|(key, _)| *key == k).map(|(_, sp)| *sp));
         }
     }
-    let mut out: Vec<Span> = spans.into_iter().filter_map(|sp| idents_in(a, sp).into_iter().rev().find(|(_, t)| t == name).map(|(s, _)| s)).collect();
+    let mut out: Vec<Span> = spans.into_iter().filter_map(|sp| name_token(a, sp, name)).collect();
+    out.sort_by_key(|s| (s.lo, s.hi));
+    out.dedup();
+    out
+}
+
+/// Every `impl T` header of the struct or enum `def`, an empty block's too
+/// (the index has no use there for a header with lifetime arguments,
+/// `impl<'a> L<'a>`: KF10).
+pub(super) fn impl_headers(a: &Analysis, def: &Def) -> Vec<Span> {
+    let ix = &a.index;
+    let key = match def {
+        Def::Struct(id) => ix.structs.get(*id).map(|x| &x.name),
+        Def::Enum(id) => ix.enums.get(*id).map(|x| &x.name),
+        _ => None,
+    };
+    let Some(k) = key else { return Vec::new() };
+    a.module.impls.iter().map(|h| &h.ty).filter(|t| a.module.mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span).collect()
+}
+
+/// The token `name` in the span `sp` (its last), if it has one.
+fn name_token(a: &Analysis, sp: Span, name: &str) -> Option<Span> {
+    idents_in(a, sp).into_iter().rev().find(|(_, t)| t == name).map(|(s, _)| s)
+}
+
+/// References' spans (KF10): each narrowed to the token of `def`'s name in
+/// it, as `occurrences` does for rename (a span without it, `Self` or an
+/// operator, kept whole); sorted, without repeats.
+pub(super) fn name_tokens(a: &Analysis, def: &Def, spans: Vec<Span>) -> Vec<Span> {
+    let name = def_name(a, def);
+    let mut out: Vec<Span> = spans.into_iter().map(|sp| name.as_deref().and_then(|n| name_token(a, sp, n)).unwrap_or(sp)).collect();
     out.sort_by_key(|s| (s.lo, s.hi));
     out.dedup();
     out

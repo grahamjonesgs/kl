@@ -26,6 +26,7 @@ use text;
 use pipeline;
 use docfs;
 use dump;
+use spill;
 
 // ---- the options (main.rs) -----------------------------------------------------------
 
@@ -124,7 +125,8 @@ pub fn test_doc_main(args: []const str) -> i64 {
             if i >= args.len {
                 return usage_error("--filter needs the text a test's name contains");
             }
-            filter = Some(format(args[i]));
+            // (Read as klc reads it into text, KF12: a byte that isn't UTF-8 is U+FFFD.)
+            filter = Some(shown(args[i]));
             i += 1;
         } else if a == "--exact" {
             exact = true;
@@ -153,7 +155,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
                 return usage_error("--target needs a target name");
             }
             if !target_name(args[i]) {
-                return usage_error(format("unknown target `", args[i], "`")[..]);
+                return usage_error(format("unknown target `", shown(args[i]), "`")[..]);
             }
             target = Some(format(args[i]));
             i += 1;
@@ -162,7 +164,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
                 return usage_error("--mmio needs linux or mock");
             }
             if args[i] != "linux" && args[i] != "mock" {
-                return usage_error(format("unknown --mmio `", args[i], "` (linux or mock)")[..]);
+                return usage_error(format("unknown --mmio `", shown(args[i]), "` (linux or mock)")[..]);
             }
             mmio = Some(format(args[i]));
             i += 1;
@@ -185,7 +187,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
         } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
             has_opt = true;
         } else if a.len > 0 && a[0] == '-' && a != "-" {
-            return usage_error(format("unknown option `", a, "`")[..]);
+            return usage_error(format("unknown option `", shown(a), "`")[..]);
         } else if a.len >= 2 && a[a.len - 2..] == ".c" {
             has_c = true;
         } else {
@@ -214,10 +216,28 @@ pub fn test_doc_main(args: []const str) -> i64 {
 
 // ---- small text helpers ----------------------------------------------------------------
 
-/// Is `s` a time limit `--timeout` takes (a positive, finite number of seconds)?
+/// An argument or a path as klc shows it (`to_string_lossy`, `display()`): a byte that isn't
+/// UTF-8 is U+FFFD (KF12).
+fn shown(s: str) -> String {
+    let (t, _) = dump.lossy(s);
+    t
+}
+
+/// A line of the report on standard output, written as it is made (KF12): false if the write
+/// failed (a closed pipe, a full disk), when `test --doc` ends with status 1, saying nothing, as
+/// klc's.
+fn say(s: String) -> bool {
+    spill.put(s[..])
+}
+
+/// 2^64 seconds, testrun.kl's `MAX_SECONDS` (KF11).
+let MAX_SECONDS: f64 = 18446744073709551616.0;
+
+/// Is `s` a time limit `--timeout` takes (a positive number of seconds, under
+/// `MAX_SECONDS`, as klc's `Duration` holds: KF11)?
 fn seconds(s: str) -> bool {
     match text.parse_float(s) {
-        Ok(t) => t > 0.0 && t - t == 0.0,
+        Ok(t) => t > 0.0 && t < MAX_SECONDS,
         Err(_) => false,
     }
 }
@@ -543,18 +563,20 @@ pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, w
         let docs = page_docs(p);
         for od in docs.iter() {
             let bs = markdown.code_blocks(od.doc.text[..]);
+            // (The file as klc names it: its text with U+FFFD, KF12.)
+            let file = shown(p.path[..]);
             for b in bs.iter() {
                 var fence = 0;
                 if b.line >= 1 && b.line - 1 < od.doc.lines.len {
                     fence = od.doc.lines[b.line - 1];
                 }
                 if let Some(w) = b.suspicious() {
-                    warnings.push(format(p.path, ":", fence, ": ", w));
+                    warnings.push(format(file, ":", fence, ": ", w));
                 }
                 if !b.is_kl() || b.has("fragment") || b.has("ignore") {
                     continue;
                 }
-                push_test(&out, format(od.owner, " (", p.path, ":", fence, ")"), example_program(b.text[..], module), b);
+                push_test(&out, format(od.owner, " (", file, ":", fence, ")"), example_program(b.text[..], module), b);
             }
         }
     }
@@ -678,7 +700,10 @@ fn run_limited(prog: str, limit: f64) -> Result<Ran, String> {
     let l = if limit > 0.001 { limit } else { 0.001 };
     let ms = l * 1000.0;
     var lim = ms as i64;
-    if (lim as f64) < ms {
+    // (Past ~292 million years, forever: rounding up the saturated i64::MAX wrapped, KF11.)
+    if ms >= 9.0e18 {
+        lim = 9000000000000000000;
+    } else if (lim as f64) < ms {
         lim += 1;
     }
     if lim < 1 {
@@ -894,7 +919,8 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
 /// `home`: where each example's file would be (never written); `dir`: the private temporary
 /// directory for the executables and the build's files; `libdir`: the libraries the doc side
 /// read. The exit status: 0 all passed, 1 one failed, 3 none failed but klk couldn't build one
-/// (it pends: not judged, as `klk build`'s 3).
+/// (it pends: not judged, as `klk build`'s 3). Each line is written as it is made; a failed write
+/// ends the report with status 1 (KF12).
 pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
     var chosen: [dyn]i64 = [];
     for i in 0..tests.len {
@@ -907,7 +933,9 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
         }
     }
     if tests.len == 0 {
-        print("no doc tests: the doc comments of ", what, " have no Kl examples\n");
+        if !say(format("no doc tests: the doc comments of ", what, " have no Kl examples\n")) {
+            return 1;
+        }
         return 0;
     }
     if chosen.len == 0 {
@@ -916,8 +944,12 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
         if let Some(x) = o.filter {
             f = format(x);
         }
-        print("no doc test matches: no example's name ", how, " `", f, "` (of ", tests.len, ")\n");
-        print("0 passed, 0 failed\n");
+        if !say(format("no doc test matches: no example's name ", how, " `", f, "` (of ", tests.len, ")\n")) {
+            return 1;
+        }
+        if !say(format("0 passed, 0 failed\n")) {
+            return 1;
+        }
         return 1;
     }
     let here = if host() == "klausscpu-linux" { "linux" } else { "x86" };
@@ -944,7 +976,9 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
                     }
                     append(&joined, ts[q]);
                 }
-                print("skip  ", t.name, " (for ", joined, ", not ", here, ")\n");
+                if !say(format("skip  ", t.name, " (for ", joined, ", not ", here, ")\n")) {
+                    return 1;
+                }
                 continue;
             }
         }
@@ -954,20 +988,28 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
         let _ = os.remove(exe[..]);
         if r.ok {
             passed += 1;
-            print("ok    ", t.name, r.note, "\n");
+            if !say(format("ok    ", t.name, r.note, "\n")) {
+                return 1;
+            }
         } else {
             failed += 1;
             if r.pend {
                 pended += 1;
             }
-            print("FAIL  ", t.name, " (", r.why, ")\n");
+            if !say(format("FAIL  ", t.name, " (", r.why, ")\n")) {
+                return 1;
+            }
             if !blank(r.output[..]) {
                 let ol = lines(r.output[..]);
                 for l in ol.iter() {
-                    print("      ", l, "\n");
+                    if !say(format("      ", l, "\n")) {
+                        return 1;
+                    }
                 }
             }
-            print("      --- the example as compiled\n");
+            if !say(format("      --- the example as compiled\n")) {
+                return 1;
+            }
             let pl = lines(t.program[..]);
             for n in 0..pl.len {
                 let num = format(n + 1);
@@ -977,14 +1019,20 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
                     append(&pad, " ");
                     q += 1;
                 }
-                print("      ", pad, num, " ", pl[n], "\n");
+                if !say(format("      ", pad, num, " ", pl[n], "\n")) {
+                    return 1;
+                }
             }
         }
     }
     if skipped > 0 {
-        print(passed, " passed, ", failed, " failed, ", skipped, " skipped\n");
+        if !say(format(passed, " passed, ", failed, " failed, ", skipped, " skipped\n")) {
+            return 1;
+        }
     } else {
-        print(passed, " passed, ", failed, " failed\n");
+        if !say(format(passed, " passed, ", failed, " failed\n")) {
+            return 1;
+        }
     }
     if failed == 0 { 0 } else if failed == pended { 3 } else { 1 }
 }
@@ -1050,7 +1098,7 @@ pub fn test_main(o: *const TestOptions) -> i64 {
     }
     var what: String = format("klc's libraries");
     if has_input {
-        what = inp.clone();
+        what = shown(inp[..]);
     }
     let status = run_tests(tests, o, home[..], dir[..], libdir[..], what[..]);
     let _ = process.remove_dir(dir[..]);

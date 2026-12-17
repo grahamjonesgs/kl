@@ -1153,14 +1153,17 @@ impl Server {
         }
         // A trait brought in by `use m.{Shape}`: that entry too.
         spans.extend(import_spans(a, &def));
+        // A struct's or an enum's `impl` headers, as rename finds them (KF10).
+        spans.extend(rename::impl_headers(a, &def));
         // Not klc's internal modules' (the prelude's, lib/cmp.kl's) uses of
         // what isn't declared there (`panic`, a bound).
         let internal = |sp: &Span| a.module.mods.list.get(a.module.mods.at(sp.lo)).is_some_and(|m| crate::modules::internal(&m.name) && !a.in_main(sp.lo));
         if !def_span(a, &def).is_some_and(|d| internal(&d)) && !family.iter().any(|d| def_span(a, d).is_some_and(|d| internal(&d))) {
             spans.retain(|sp| !internal(sp));
         }
-        spans.sort_by_key(|s| (s.lo, s.hi));
-        spans.dedup();
+        // A use written with more than the name (`m.f`, `*Two<'a, 'b>`):
+        // the name's own token, as rename edits it (`occurrences`, KF10).
+        let spans = rename::name_tokens(a, &def, spans);
         Json::Arr(spans.into_iter().map(|sp| location(a, sp)).collect())
     }
 

@@ -374,8 +374,9 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     }
     if opts.emit_ll {
         if opts.output == Path::new("-") {
-            print!("{ll}");
-            return Ok(tests);
+            // (A failed write: an empty message, so `klc build` exits with
+            // status 1 saying nothing, KF12.)
+            return if crate::out(&ll) { Ok(tests) } else { Err(String::new()) };
         }
         return std::fs::write(&opts.output, ll).map_err(|e| format!("klc: can't write {}: {e}", opts.output.display())).map(|()| tests);
     }

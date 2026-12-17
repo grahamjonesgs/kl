@@ -1119,23 +1119,22 @@ fn usage_error(msg: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// `klc fmt ARGS`.
-pub fn main(args: &[String]) -> ExitCode {
+/// `klc fmt ARGS` (as given: a path needn't be UTF-8, KF12).
+pub fn main(args: &[std::ffi::OsString]) -> ExitCode {
     let (mut check, mut diff, mut stdin) = (false, false, false);
     let mut paths = Vec::new();
     let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
+    while let Some(raw) = it.next() {
+        match raw.to_string_lossy().as_ref() {
             "--" => paths.extend(it.by_ref().map(PathBuf::from)),
             "--check" => check = true,
             "--diff" => diff = true,
             "--stdin" => stdin = true,
-            "-h" | "--help" => {
-                print!("{USAGE}");
-                return ExitCode::SUCCESS;
-            }
+            // (A failed write to standard output: exit status 1, nothing
+            // said, as `--stdin`'s, KF12.)
+            "-h" | "--help" => return if crate::out(USAGE) { ExitCode::SUCCESS } else { ExitCode::from(1) },
             s if s.starts_with('-') => return usage_error(&format!("unknown option `{s}`")),
-            s => paths.push(PathBuf::from(s)),
+            _ => paths.push(PathBuf::from(raw)),
         }
     }
     if stdin {
@@ -1217,9 +1216,13 @@ pub fn main(args: &[String]) -> ExitCode {
         }
         changed = true;
         if check {
-            println!("{name}");
+            if !crate::out(&format!("{name}\n")) {
+                return ExitCode::from(1);
+            }
         } else if diff {
-            print!("{}", unified_diff(&text, &out, &name));
+            if !crate::out(&unified_diff(&text, &out, &name)) {
+                return ExitCode::from(1);
+            }
         } else if let Err(e) = write_back(f, &out) {
             eprintln!("klc fmt: can't write {name}: {e}");
             failed = true;

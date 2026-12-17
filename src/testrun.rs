@@ -18,7 +18,7 @@
 //! (an exit status, a signal, the time limit). The exit status is 0 only if
 //! every test that ran passed.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -39,8 +39,8 @@ pub struct TestOptions {
     pub exact: bool,
     /// Seconds a test may run.
     pub timeout: f64,
-    /// Arguments for each test's process (Linux).
-    pub args: Vec<String>,
+    /// Arguments for each test's process (Linux), as given.
+    pub args: Vec<std::ffi::OsString>,
 }
 
 /// The line the test program writes when a test returned (runtime/klrt.c
@@ -54,7 +54,6 @@ const PANIC: &str = "\u{1}panic at ";
 
 unsafe extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
-    fn signal(sig: i32, handler: usize) -> usize;
 }
 
 /// How one test ended.
@@ -79,11 +78,9 @@ fn klausscc() -> PathBuf {
 }
 
 pub fn main(mut opts: TestOptions) -> ExitCode {
-    // `klc test ... | head`: end quietly when the reader goes, as a filter
-    // does (SIGPIPE's default), rather than panic on a failed write.
-    unsafe {
-        signal(13, 0);
-    }
+    // (`klc test ... | head`: the report ends quietly when the reader goes,
+    // exit status 1, as when the disk is full: `crate::out`, KF12. SIGPIPE's
+    // default ended klc before, leaving its temporary directory.)
     let dir = match crate::driver::TempDir::new() {
         Ok(d) => d,
         Err(e) => {
@@ -108,43 +105,51 @@ pub fn main(mut opts: TestOptions) -> ExitCode {
     };
     let wanted = |t: &TestInfo| opts.filter.as_ref().is_none_or(|f| if opts.exact { t.name == *f } else { t.name.contains(f.as_str()) });
     let chosen: Vec<(usize, &TestInfo)> = tests.iter().filter(|t| wanted(t)).map(|t| (t.index, t)).collect();
-    let out = std::io::stdout();
+    // (Each line written as it is made; a failed write ends the report.)
+    let stopped = || ExitCode::from(1);
     if tests.is_empty() {
-        println!("no tests: {} has no `test fn`", opts.build.input.display());
+        if !crate::out(&format!("no tests: {} has no `test fn`\n", opts.build.input.display())) {
+            return stopped();
+        }
     } else if chosen.is_empty() {
         // Asked for tests that aren't there: a typo shouldn't pass.
         let how = if opts.exact { "is" } else { "contains" };
-        println!("no test matches: no test's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
-        println!("0 passed, 0 failed");
+        let _ = crate::out(&format!("no test matches: no test's name {how} `{}` (of {})\n", opts.filter.as_deref().unwrap_or(""), tests.len())) && crate::out("0 passed, 0 failed\n");
         return ExitCode::from(1);
     }
     let (mut passed, mut failed) = (0, 0);
     for (k, t) in chosen {
         let r = if bare { run_emulated(&exe, k, t, &dir.0, opts.timeout, leaks) } else { run_native(&exe, k, t, &opts.args, opts.timeout, leaks) };
-        let mut o = out.lock();
+        let mut lines = Vec::new();
         match r {
             Outcome::Pass => {
                 passed += 1;
-                let _ = writeln!(o, "ok    {}", t.name);
+                lines.push(format!("ok    {}", t.name));
             }
             Outcome::Fail { loc, msg, output } => {
                 failed += 1;
                 let first = msg.first().map_or("", String::as_str);
-                let _ = writeln!(o, "FAIL  {} ({loc}: {first})", t.name);
+                lines.push(format!("FAIL  {} ({loc}: {first})", t.name));
                 for l in msg.iter().skip(1) {
-                    let _ = writeln!(o, "      {l}");
+                    lines.push(format!("      {l}"));
                 }
                 if !output.trim().is_empty() {
-                    let _ = writeln!(o, "      --- output");
+                    lines.push("      --- output".to_string());
                     for l in output.lines() {
-                        let _ = writeln!(o, "      {l}");
+                        lines.push(format!("      {l}"));
                     }
                 }
             }
         }
-        let _ = o.flush();
+        for l in lines {
+            if !crate::out(&format!("{l}\n")) {
+                return stopped();
+            }
+        }
     }
-    println!("{passed} passed, {failed} failed");
+    if !crate::out(&format!("{passed} passed, {failed} failed\n")) {
+        return stopped();
+    }
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 
@@ -170,13 +175,15 @@ fn drain(mut r: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, std::thread
 /// its time runs out (milestone P's review, m5). What it printed until
 /// then, and its status (None after the time limit).
 pub(crate) fn run_limited(cmd: &mut Command, limit: f64) -> Result<(Vec<u8>, Vec<u8>, Option<std::process::ExitStatus>), String> {
+    // (Before the process starts: a limit past a `Duration`'s panicked after
+    // it had, leaving it running, KF11. The command line refuses one.)
+    let limit = Duration::try_from_secs_f64(limit.max(0.001)).unwrap_or(Duration::MAX);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     let mut child = cmd.spawn().map_err(|e| format!("can't run {}: {e}", cmd.get_program().to_string_lossy()))?;
     let pid = child.id() as i32;
     let (ob, oh) = drain(child.stdout.take().unwrap());
     let (eb, eh) = drain(child.stderr.take().unwrap());
     let start = Instant::now();
-    let limit = Duration::from_secs_f64(limit.max(0.001));
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
@@ -274,7 +281,7 @@ fn shown(s: &str) -> String {
 }
 
 /// A test in a process of its own: the test program with KLC_TEST set.
-fn run_native(exe: &Path, k: usize, t: &TestInfo, args: &[String], timeout: f64, leaks: bool) -> Outcome {
+fn run_native(exe: &Path, k: usize, t: &TestInfo, args: &[std::ffi::OsString], timeout: f64, leaks: bool) -> Outcome {
     let mut cmd = Command::new(exe);
     cmd.args(args).env("KLC_TEST", k.to_string());
     let fail = |msg: String, output: String| Outcome::Fail { loc: t.loc.clone(), msg: vec![msg], output };
