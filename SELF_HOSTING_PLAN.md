@@ -5970,6 +5970,16 @@ pages are not the cause by themselves). Still under the design's 30 minutes. To 
 work resumes: per-phase RSS on the board (KLK_PHASES=1 with klk-kc), whether `give_back`'s madvise
 frees there, and SHM2 (parked, `shm2`).
 
+### 45.10 The ceiling raised to 128 MiB (2026-12-18)
+
+SH6h (§76) embeds the library and runtime in both programs (klk/libtext.kl), which adds about
+2 MiB to stage 2's peak: 121,144 / 121,476 KiB against the 118 MiB ceiling, which main already came
+within 0.9 MiB of. Graham's standing plan since §45.8 (the board self-compile is a one-off proof,
+2026-12-16) is to raise the ceiling when a step crosses it rather than spend a step on memory, so
+klk/tools/peak-ceiling.txt is now 131,072 KiB. At the measured board/PC ratio (~0.8) that is about
+100 MiB on the board, where the self-compile swaps more and is slower but stays correct. The memory
+options of §45.8 (SHM2's parked work, moving dumpide.kl into klc-tools) remain if it matters later.
+
 ## 46. SH5b-2: loans' TH half, and the rest of SH5b (2026-12-15)
 
 Branch `sh5b2` from sh5a2 cec6f3a. SH5's design §4's SH5b row, its second half (SH5b-1, §39, did

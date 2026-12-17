@@ -4,5 +4,7 @@
 # ~100 MiB after SH5a2 (§45.6); 110 MiB leaves the rest of SH5 room under
 # the 115 MiB the board needs. Raise it only with a plan section that says
 # why. Raised to 118 MiB on 2026-12-15 (§45.8): Graham's call, to save
-# budget instead of a second memory step now.
-120832
+# budget instead of a second memory step now. Raised to 128 MiB on
+# 2026-12-18 (§45.10): SH6h's embedded library crossed 118 MiB; Graham's
+# standing plan is to raise it when crossed (the board run is a one-off).
+131072
