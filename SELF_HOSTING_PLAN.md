@@ -10522,7 +10522,7 @@ fix). Built by Opus. **No language change, no klc change.**
 | the hooks (`Option<fn>` globals, None in klk's `klc`), the inline checks under `diag.SELF_CHECK`, `sc_fail`; the hand-off of any command with `--self-check` (before `--`) to klc-tools | diag, hir, pipeline, ownstage, instcheck, mono, holders, graph, loans, check, f8walk, lower, main, tools (.kl) | +261, −34 (main.kl +10, tools.kl +23) |
 | `stages.py selfcheck`: the gate | klk/tools/stages.py | +90 |
 | the golden dumps' tool | klk/tools/unitgold.py (new) | 300 |
-| the checker unit tests' programs; their records | tests/unit/ (777 programs, index.tsv); tests/expect/unit-*.txt (19 shards) | |
+| the checker unit tests' programs; their records | tests/unit/programs.txt (777 programs, 366 KB); tests/expect/unit-*.txt (18 shards, 1.97 MB) | |
 
 **`klc --self-check CMD ...`** (hidden; klk's `klc` only: klc has no such flag) runs `build`,
 `check`, `test`, `run` or `dump-ide` as without it, with the ports of klc's debug-only checks on.
@@ -10583,9 +10583,12 @@ tests' ones (every module but the language server's, the doc tools' and fmt's, w
 tests/lsp/sessions, tests/doc/md and tests/fmt already), single-file programs only (all of the
 checker tests' are), and leaves out the 343 that are the repository's own files (tests that loop
 over tests/run): **777 programs of 208 tests** (src/*_tests.rs, drops.rs's, mono.rs's
-generics_tests.rs, check.rs's closures_tests.rs and viewparams_tests.rs, jlib.rs's), 359 KB, as
-tests/unit/MODULE/TEST.N.kl with their options (target, MMIO model, `--lib`) in
-tests/unit/index.tsv.
+generics_tests.rs, check.rs's closures_tests.rs and viewparams_tests.rs, jlib.rs's), in one
+file, tests/unit/programs.txt (366 KB): each as `== MODULE/TEST.N.kl<TAB>TEST<TAB>OPTIONS<TAB>BYTES`
+and its text, the options being the target, the MMIO model and `--lib`. They are not .kl files of
+the repository because some have syntax errors on purpose, and every walk over the repository's
+.kl files would take them (fmt's `repository_formats_idempotently` failed on the first layout;
+sh6s1's expect.py `fmt` family would too). Each run writes them into a scratch directory.
 
 `klk/tools/unitgold.py [--compiler K] [--update] [--match TEXT]` records, per program, in
 expect.py's form (sh6s1's: `== unit FILE` then field lines; one shard per test module,
@@ -10609,10 +10612,9 @@ diagnostics); `stages.py dumps` and `fixedpoint.sh --dumps` never saw it, as the
 programs with no diagnostic by the hook. It is a dump field only; the record's `err|` lines hold
 the diagnostics themselves.
 
-**Merge note for SH6s-1 (branch sh6s1):** tests/unit/*.kl are .kl files of the repository, so
-expect.py's `fmt` family (every .kl file: `same`) will want records for them at the merge
-(`expect.py --update --only fmt`); unitgold.py's shards don't collide with expect.py's, which
-reads only its own families' shards.
+**Beside SH6s-1 (branch sh6s1):** unitgold.py's shards (`unit-*.txt`) sit in expect.py's
+directory and form, and don't collide with it: expect.py reads only its own families' shards.
+Folding unitgold.py into expect.py as a `unit` family after the merge is a small change.
 
 ### 75.4 The props gate (klk alone)
 
@@ -10637,8 +10639,10 @@ part runs once SH6g is merged.
    `*const *const [2]str` parameter by `ws.push((**x)[0])`, is reached by neither `expr` nor
    `place` (X7's allow-list doesn't judge it). klc's debug build (target/debug/klc) reports the
    same (`klc bug: a holder's use that X7 doesn't see` at 8:66 and 8:85); the program is refused
-   anyway (8:96). A variant without the `sort` (only the push) is **built** by both compilers,
-   and their debug/self-check builds report the gap there too: the port is faithful, and the gap
+   anyway (8:96). A variant with only the push (~/.cache/kl-sh6i-tmp/x7-variant.kl:
+   `v.iter().filter(|x| { var ws: [dyn]str = []; ws.push((**x)[0]); ws.len > 1 })`) is
+   **built** by both compilers' release builds, and klc's debug build and `--self-check` both
+   report the gap there: the port is faithful, and the gap
    is a checker question for Graham (sound or not: the str read is a copy of what the holder
    holds, W2's case, but the node goes through no W2 arm). `stages.py selfcheck` lists the program
    in `SELFCHECK_KNOWN` (it must keep failing with that message). No compiler change here.
@@ -10662,3 +10666,20 @@ part runs once SH6g is merged.
 a holder local) without its `cover_placed()`: `--self-check` fails on 8 of the 52 tests/run/lt2x
 programs (`a holder's use that X7 doesn't see`, e.g. lt2x_a22_elem_assign.kl,
 lt2x_a27_array_copy.kl, lt2x_a28_str_read_out_and_kept.kl); the build without the seed: 0.
+
+### 75.6 Gates
+
+Final binaries by build-tools.sh at 591f311 (sources 639bdf36; klk's sources unchanged since).
+
+| gate | result |
+|---|---|
+| `stages.py selfcheck --guide G --probes 10` (whole corpus at its targets, the guide's programs, every 10th probe; oracle lock) | 10,059 jobs: 10,040 clean (and byte-identical status, stdout and stderr with and without the flag), 1 known (75.5, 1), 18 skipped (`--test` jobs at other targets), 0 failed; 147 s |
+| the checks that met their case there (jobs) | assert_recorded 8,836; assert_own_recorded formed 8,836, calls 1,252; elision_agrees 8,677; check_families 8,677; TH event order 8,677; lower's () 5,677; recheck_drops 3,587; mono shapes 1,975; mono recheck 1,624; holder coverage 295; LD155 243; assert_routed 69; F2 step 3 58 |
+| klc's debug build (target/debug/klc) over every non-test job of the corpus (oracle lock), the cross-check | 5,185 jobs: 2 with a debug finding, both known: sh5a1_r9_index_holder.kl (X7, the same as `--self-check`) and held_unknown_no_loan.kl (the debug note at loans.rs 1181, not a check, 75.2); no `debug_assert!` fails |
+| the seeded bug | 75.5: 8 of 52 lt2x programs fail; 0 without the seed |
+| `fixedpoint.sh --quick --dumps` (flag off) | holds; s2-T.ll identical; dumps B, C, D identical; **peaks 119,816 / 120,764 KiB** (x86_64-linux / klausscpu-linux; ceiling 120,832, not raised: 68 KiB left on klausscpu-linux). c282e09 measured the same way: 118,668 / 120,740. An earlier build of this branch (before 591f311's ten lines in main.kl): 120,272 / 120,384: the peak moves by a few hundred KiB with the input, as §71.3 found |
+| `stages.py build --every 16` (flag off) | 328 programs x targets: IR identical 223, differ 0, klk refused 0, failed 0, UNSOUND 0; klc refuses: both 102 |
+| hook cost (§67's A/B): klk0 (c282e09) and the new klk building this tree's klk/main.kl (`--pinned --emit-ll`, x86_64-linux), 5 runs each alternately; the machine was loaded (load 14–21, other sessions' gates) | IR identical; peak medians 118,932 / 118,776 KiB (−156 KiB); times 4.38 / 4.67 s median, within the load's noise (3.4–6.5 s on both sides); klk's `klc` is 160 bytes of text larger |
+| `unitgold.py` with klc and with klk's `klc` | 777 programs (453 build, 324 refused): 0 differ, 0 differ |
+| `sh6.py props --parts fmt,doc,lsp --every 4 --klc /nonexistent` (klk alone, own sessions from `sh6.py sessions`) | 4,294 jobs, 0 differ, 0 harness failures, 93 s |
+| `cargo test --release` | @CARGO@ |
