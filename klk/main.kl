@@ -175,7 +175,9 @@ export fn klk_thread(size: u64) -> u64 {
 }
 
 /// Is it a command of klc's tools (`klc-tools`, tools.kl; SH6's design section 3.1): `fmt`,
-/// `doc`, `lsp`, `gen-board`, or `test` with `--doc` (before any `--`)?
+/// `doc`, `lsp`, `gen-board`, or `test` with `--doc` as an option (before any `--`; the value
+/// after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's option
+/// loop takes it: `klc test t.kl --filter --doc` filters by the text `--doc`)?
 fn is_tool(args: []const str) -> bool {
     if args.len < 2 {
         return false;
@@ -185,21 +187,34 @@ fn is_tool(args: []const str) -> bool {
         return true;
     }
     if c == "test" {
-        for i in 2..args.len {
-            if args[i] == "--" {
+        var i = 2;
+        while i < args.len {
+            let a = args[i];
+            if a == "--" {
                 return false;
             }
-            if args[i] == "--doc" {
+            if a == "--doc" {
                 return true;
             }
+            if a == "--filter" || a == "--timeout" || a == "-o" || a == "--target" || a == "--mmio" || a == "-l" {
+                i += 1;
+            }
+            i += 1;
         }
     }
     false
 }
 
+extern fn getpid() -> i32;
+extern fn signal(sig: i32, handler: u64) -> u64;
+extern fn raise(sig: i32) -> i32;
+
 /// Runs `klc-tools` beside this executable with the same arguments and standard streams, and
-/// exits with its status (a signal's death as 128 + the signal, as a shell shows it). A child,
-/// not an `exec`: the library has no `exec`, and the language and library are frozen.
+/// exits with its status. A child, not an `exec`: the library has no `exec`, and the language and
+/// library are frozen. So that the two act as klc's one process (SELF_HOSTING_PLAN §66.3,
+/// decision 1): the child dies with klk (`KLC_TOOLS_PARENT`, tools.kl `tie_to_klk`), and a child
+/// killed by a signal kills klk with the same signal (its default action again first), so the
+/// caller sees klc's death, not an exit status.
 fn run_tools(args: []const str) -> ! {
     let exe = match fs.exe_path() {
         Ok(p) => p,
@@ -213,6 +228,8 @@ fn run_tools(args: []const str) -> ! {
     for i in 1..args.len {
         cmd = cmd.arg(args[i]);
     }
+    let me = unsafe { getpid() };
+    cmd = cmd.env("KLC_TOOLS_PARENT", format(me)[..]);
     var ch = match cmd.spawn() {
         Ok(x) => x,
         Err(e) => {
@@ -223,7 +240,14 @@ fn run_tools(args: []const str) -> ! {
     match ch.wait() {
         Ok(st) => match st.code() {
             Some(code) => os.exit(code),
-            None => os.exit(128 + st.signal().unwrap_or(0)),
+            None => {
+                let sig = st.signal().unwrap_or(0);
+                if sig > 0 {
+                    let _ = unsafe { signal(sig as i32, 0) };
+                    let _ = unsafe { raise(sig as i32) };
+                }
+                os.exit(128 + sig);
+            }
         },
         Err(e) => {
             os.eprint("klc: can't wait for ", tools, ": ", fs.io_text(e), "\n");

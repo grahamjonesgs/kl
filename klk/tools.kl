@@ -4,20 +4,69 @@
 //! arguments as given. SH6b builds `fmt` (klfmt.kl) and unicode.kl (Rust's char tables, for the
 //! tools' Unicode sites from SH6d on; its test runs with `klc test klk/tools.kl`); SH6d `doc` and
 //! `test --doc`.
+//!
+//! As Rust's runtime does for klc before `main` (`startup`): a closed descriptor 0, 1 or 2 is
+//! opened on /dev/null, and SIGPIPE is ignored (a write to a closed pipe is the error EPIPE, not a
+//! death). Run by klk (`KLC_TOOLS_PARENT`, klk's pid), it dies with klk (`tie_to_klk`).
 use os;
+use c;
 use child;
+use dump;
 use klfmt;
 use unicode;
+use parser;
+use stacklimit;
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS\n";
 
+/// klc's usage text (main.rs `USAGE`), for klc's own usage errors.
+let KLC_USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]\n       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]\n       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]\n       klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]\n       klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)\n       klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)\n       klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)\n       klc lsp                                 (a language server on stdin/stdout)\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  run        build for the machine klc runs on (x86_64-linux on the PC,\n             klausscpu-linux on the board) and run the program, with the\n             ARGS after `--` as its arguments; exits with its status\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  test --doc build and run the Kl examples in the doc comments of FILE.kl\n             and its modules (--lib: of klc's libraries and built-ins),\n             each a program of its own for this machine; prints `ok` or\n             `FAIL` per example and a summary\n  doc        write reference pages (HTML) from the doc comments of FILE.kl\n             and the modules it uses (--lib: klc's libraries), to DIR\n             (default kldoc); --private includes items that aren't pub\n  fmt        format Kl files in place (a directory: its .kl files) in Kl's\n             one style; --check lists the files that would change and\n             --diff shows how, both changing nothing (exit status 1 if\n             anything would change); --stdin formats standard input to\n             standard output. `klc fmt --help` says more\n  gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and\n             lib/board.overrides\n  lsp        serve the Language Server Protocol on stdin and stdout, for\n             editors: diagnostics, hover, go to definition, references,\n             completion, the outline and formatting (editors/vscode uses it)\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board).\n             klc on the board builds for klausscpu-linux with the board's\n             clang, and for klausscpu-none with a bare-metal kit\n             (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  -g         debug information (DWARF) for lldb or gdb; the default\n             optimisation level becomes -O0\n  -O<n>      clang optimisation level (default: -O2, or -O0 with -g)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --checked  a checked build: panic on use after free, double free, freeing\n             what isn't a heap block's start, views of a [dyn] array or\n             String that grew and moved, and pointers into returned stack\n             frames (slower, and freed memory is never reused; implies\n             --leak-check)\n";
+
+extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+extern fn open(path: *const u8, flags: i32, ...) -> i32;
+extern fn prctl(option: i32, ...) -> i32;
+extern fn getppid() -> i32;
+extern fn unsetenv(name: *const u8) -> i32;
+extern fn __errno_location() -> *raw i32;
+
+let F_GETFD: i32 = 1;
+let O_RDWR: i32 = 2;
+let EBADF: i32 = 9;
+let PR_SET_PDEATHSIG: i32 = 1;
+
+/// On a thread of its own with klc's stack, the parser's height limit following it, as klk's
+/// main.kl (stacklimit.kl, KF9; the review's MAJOR 3: on the 8 MB main thread a long expression
+/// overflowed the stack). Without a thread, on the main thread with its soft limit raised (not
+/// given back: the examples `test --doc` runs then inherit it).
 fn main() {
-    // (As Rust's runtime does for klc: a write to a closed pipe is an error, EPIPE, not a death.)
-    child.ignore_sigpipe();
+    startup();
+    if stacklimit.run(tools_thread) == 0 {
+        parser.set_height(stacklimit.height_for(stacklimit.main_stack(), parser.MAX_HEIGHT));
+        let _ = stacklimit.raise();
+        tools_main();
+    }
+}
+
+/// klc-tools' thread (stacklimit.kl `run`): `size` is its stack's.
+export fn tools_thread(size: u64) -> u64 {
+    parser.set_height(stacklimit.height_for(size, parser.MAX_HEIGHT));
+    tools_main();
+    0
+}
+
+fn tools_main() {
     let a = os.args();
     var rest: [dyn]str = [];
     for i in 2..a.len {
         rest.push(a[i]);
+    }
+    // (klc's main refuses an unknown host before any command.)
+    if let Some(h) = os.getenv("KLC_HOST") {
+        if h != "x86_64-linux" && h != "klausscpu-linux" {
+            let (shown, _) = dump.lossy(h);
+            os.eprint("klc: KLC_HOST is `", shown, "`; it can be x86_64-linux or klausscpu-linux\n", KLC_USAGE, "\n");
+            os.exit(2);
+        }
     }
     if a.len < 2 {
         os.eprint(USAGE);
@@ -29,4 +78,50 @@ fn main() {
     os.eprint("klc-tools: not built yet: ", a[1], "\n");
     os.eprint(USAGE);
     os.exit(2);
+}
+
+/// What Rust's runtime does before klc's `main`, and klk's tie (on the main thread: a parent-death
+/// signal is the calling thread's).
+fn startup() {
+    for fd in 0..3 {
+        if unsafe { fcntl(fd as i32, F_GETFD) } == -1 && unsafe { *__errno_location() } == EBADF {
+            // (The lowest free descriptor: this one.)
+            let p = c.string("/dev/null");
+            let _ = unsafe { open(c.ptr(p), O_RDWR) };
+            free(p);
+        }
+    }
+    child.ignore_sigpipe();
+    tie_to_klk();
+}
+
+/// Run by klk (main.kl `run_tools`, which sets `KLC_TOOLS_PARENT` to its pid), klc-tools must not
+/// outlive it: klc is one process, so a `kill` of klk must end the tool too (a format in place
+/// must not go on changing files, nor a server stay behind). The kernel sends SIGKILL when klk
+/// dies (PR_SET_PDEATHSIG); if klk is already gone (the parent isn't klk's pid any more), klc-tools
+/// ends now. The variable is removed, so the programs klc-tools runs don't see it. Run directly,
+/// klc-tools is tied to nothing.
+fn tie_to_klk() {
+    let v = match os.getenv("KLC_TOOLS_PARENT") {
+        Some(v) => v,
+        None => return,
+    };
+    var want: i64 = 0;
+    for b in v {
+        if b < '0' || b > '9' || want > 1000000000 {
+            want = -1;
+            break;
+        }
+        want = want * 10 + (b - '0') as i64;
+    }
+    let name = c.string("KLC_TOOLS_PARENT");
+    let _ = unsafe { unsetenv(c.ptr(name)) };
+    free(name);
+    if want <= 0 {
+        return;
+    }
+    let _ = unsafe { prctl(PR_SET_PDEATHSIG, child.SIGKILL as u64) };
+    if unsafe { getppid() } as i64 != want {
+        os.exit(1);
+    }
 }
