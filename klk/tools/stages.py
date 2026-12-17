@@ -964,8 +964,9 @@ def build(a):
     against `klc build --emit-ll` on each program and target: where both
     give IR it must be byte-identical; where klk refuses (exit 3) its
     `pending STAGE REASON` lines are counted; klk must not fail (exit 1)
-    where klc builds. `--test` and `--lib` programs are not klk build's
-    (no `--test`, no C header yet)."""
+    where klc builds. A `--test` program at x86_64-linux: `klc test`'s and
+    `klk test`'s IR, caught by a stand-in clang (SH6c's review fix-up); at
+    the other targets it is skipped."""
     # klk build runs --pinned (SH4's library pin): klk/libpin.kl must be
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
@@ -976,19 +977,56 @@ def build(a):
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
+    tgt = lambda o: o[o.index('--target') + 1] if '--target' in o else 'klausscpu-linux'
     if a.flag:
         # (SH6c: `-g` at every target; `--checked` at the hosted ones, not
         # with --lib, as sh6.py's buildg form takes them.)
-        tgt = lambda o: o[o.index('--target') + 1] if '--target' in o else 'klausscpu-linux'
         jobs = [(p, o + [a.flag]) for p, o in jobs
                 if a.flag == '-g' or (tgt(o) in ('x86_64-linux', 'klausscpu-linux') and '--lib' not in o)]
     jobs = jobs[::a.every]
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-build-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
+    catcher = os.path.join(tmp, 'catch-clang.sh')
+    with open(catcher, 'w') as c:
+        c.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+    os.chmod(catcher, 0o755)
+
+    def test_ir(k, p, o):
+        """A `--test` job at x86_64-linux: `klc test` and `klk test` (no
+        --emit-ll), each one's prog.ll caught by a stand-in clang
+        (KLC_CLANG), compared (the SH6c review's MINOR 2: with --flag, the
+        test build's -g and --checked)."""
+        cwd, base = os.path.dirname(p), os.path.basename(p)
+        o2 = [x for x in o if x != '--test']
+        irs = []
+        for who, cmd in (('klc', [a.klc, 'test', base] + o2), ('klk', [a.klk, 'test', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + o2 + [base])):
+            f = os.path.join(tmp, f'{k}.{who}.test.ll')
+            if os.path.exists(f):
+                os.unlink(f)
+            try:
+                r = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit, env=dict(os.environ, KLC_CLANG=catcher, KLK_CATCH_LL=f))
+            except subprocess.TimeoutExpired:
+                return k, f'{who} timed out', None
+            irs.append((r.returncode, open(f, 'rb').read() if os.path.exists(f) else None, r.stderr))
+            if os.path.exists(f) and not a.keep:
+                os.unlink(f)
+        (rc, x, re_), (qc, y, qe) = irs
+        if x is None and y is None:
+            if rc == qc and re_.replace(b'klk', b'klc') == qe.replace(b'klk', b'klc'):
+                return k, 'test: no IR on both sides, same exit', None
+            return k, 'differ', [f'test: no IR; exits klc {rc}, klk {qc}', qe[-300:]]
+        if x == y:
+            return k, 'identical', None
+        if x is None or y is None:
+            return k, 'differ', [f'test IR: klc {"none" if x is None else len(x)}, klk {"none" if y is None else len(y)}', qe[-300:]]
+        errs, _ = check_ir(x.decode(errors='replace'), y.decode(errors='replace'))
+        return k, 'differ', ['test IR'] + errs[:6]
 
     def one(k):
         p, o = jobs[k]
         if '--test' in o:
+            if tgt(o) == 'x86_64-linux':
+                return test_ir(k, p, o)
             return k, 'not klk build\'s (--test, --lib)', None
         cwd = os.path.dirname(p)
         try:
@@ -1134,7 +1172,7 @@ def build(a):
     print(f'{len(jobs)} programs x targets: byte-identical IR {ident}, differ {tally["differ"]}, '
           f'B parts differ {tally["B parts differ"]}, klk refused {tally["refused"]} (WRONG), klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
           f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds"]} (UNSOUND); '
-          f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
+          f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, test without IR on both sides {tally["test: no IR on both sides, same exit"]}, klc timed out {tally["klc timed out"]}')
     if a.exe:
         print(f'  executables (--exe): byte-identical {tally["identical"]}, differ {tally["exe: differ"]}, klk failed '
               f'{tally["exe: klk failed"]}, klc failed {tally["identical (IR; klc build failed)"]}, both fail {tally["identical (IR; both builds fail)"]}; IR only (--checked) '
@@ -1157,6 +1195,7 @@ def build(a):
         else:
             print(f'  floor: byte-identical {ident} >= {BUILD_FLOOR["identical"]}, refused {tally["refused"]} <= {BUILD_FLOOR["refused"]}')
     if not a.keep:
+        os.unlink(catcher)
         try:
             os.rmdir(tmp)
         except OSError:

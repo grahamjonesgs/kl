@@ -71,6 +71,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import tempfile
 import time
 
@@ -760,6 +761,14 @@ def form_test(a):
         for tg in ([], ['--target', 'klausscpu-none']):
             jobs.append((p, ['test'] + tg + ['--timeout', '3']))
             jobs.append((p, ['test', '--filter', 'a', '--timeout', '3'] + tg))
+            # (--checked implies --leak-check: a leak fails the test (the
+            # SH6c review's MAJOR 1). checked.kl's `leaks` alone: a file
+            # whose only fault is a leak.)
+            jobs.append((p, ['test', '--checked', '--timeout', '3'] + tg))
+            if re.search(r'^test fn leaks\(', open(p).read(), re.M):
+                jobs.append((p, ['test', '--checked', '--filter', 'leaks', '--exact', '--timeout', '3'] + tg))
+                jobs.append((p, ['test', '--leak-check', '--filter', 'leaks', '--exact', '--timeout', '3'] + tg))
+        jobs.append((p, ['test', '--leak-check', '--timeout', '3']))
         jobs.append((p, ['test', '--filter', 'spins', '--exact', '--timeout', '1']))
     runs = [p for p, o in stages.corpus(REPO) if p.startswith(os.path.join(REPO, 'tests/run') + os.sep) and '--target' in o and o[o.index('--target') + 1] == 'x86_64-linux' and '--lib' not in o]
     runs = [p for i, p in enumerate(sorted(set(runs))) if i % a.every == 0 and os.path.relpath(p, REPO) not in NONDET_RUN]
@@ -772,7 +781,9 @@ def form_test(a):
         p, args = j[:2]
         inp = j[2] if len(j) > 2 else None
         rel = os.path.relpath(p, REPO)
-        go = lambda k: mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600)))
+        # (`named`: klk's `run` and `test` say `klk: clang failed` where
+        # klc says `klc: ...`. SH6c's review fix-up.)
+        go = lambda k: named(a, k, mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600))))
         # The leak check's counts are masked only for the programs whose
         # counts vary (their timer or signal handlers allocate as they run:
         # six runs each of the 161 --leak-check programs, 2026-12-16), or
@@ -786,19 +797,38 @@ def form_test(a):
     return rep.done()
 
 
+# Every Nth hosted job of buildg is built with `-g --checked` too (the SH6c
+# review's MINOR 2: the pair has code of its own).
+GC_EVERY = 16
+
+
 def form_buildg(a):
     rep = Report('buildg', a)
     jobs = []
+    hosted = 0
     for p, opts in prog_jobs(a):
+        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
         if '--test' in opts:
+            # (`test` has no --emit-ll: its IR is caught by a stand-in
+            # clang, at this machine's target alone (`test` refuses
+            # klausscpu-linux, and bare metal finds its clang by
+            # directory). The SH6c review's MINOR 2.)
+            if t == 'x86_64-linux':
+                jobs += [(p, opts + ['-g']), (p, opts + ['--checked'])]
             continue
         jobs.append((p, opts + ['-g']))
-        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
         if t in ('x86_64-linux', 'klausscpu-linux') and '--lib' not in opts:
             jobs.append((p, opts + ['--checked']))
+            if hosted % GC_EVERY == 0:
+                jobs.append((p, opts + ['-g', '--checked']))
+            hosted += 1
+    tmp = tmpdir(a, 'testir')
 
     def one(j):
         p, opts = j
+        if '--test' in opts:
+            both(a, rep, f'{p} test {" ".join(opts)}', lambda k: named(a, k, test_ir(k, p, opts, tmp)))
+            return
         both(a, rep, f'{p} {" ".join(opts)}', lambda k: named(a, k, run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p))))
     pool(a, jobs, one)
     if shutil.which('lldb'):
@@ -809,6 +839,27 @@ def form_buildg(a):
             if p.endswith('.kl') and os.path.exists(p) and e not in LLDB_SKIP:
                 both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: named(a, k, lldb(k, p, tmp)))
     return rep.done()
+
+
+def test_ir(k, p, opts, tmp):
+    """`k test` of p with opts (less `--test`): (status, the caught IR,
+    stderr). `test` has no --emit-ll, so a stand-in clang (KLC_CLANG) keeps
+    the prog.ll it is given and fails (stages.py's catcher)."""
+    catcher = os.path.join(tmp, 'catch-clang.sh')
+    if not os.path.exists(catcher):
+        c = catcher + f'.{os.getpid()}.{threading.get_ident()}'
+        with open(c, 'w') as f:
+            f.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+        os.chmod(c, 0o755)
+        os.replace(c, catcher)
+    fd, out = tempfile.mkstemp(dir=tmp, suffix='.ll')
+    os.close(fd)
+    try:
+        st, _, err = mask_times(run([k, 'test', os.path.basename(p)] + [o for o in opts if o != '--test'], os.path.dirname(p),
+                                    env=env_of({'KLC_CLANG': catcher, 'KLK_CATCH_LL': out})))
+        return st, open(out, 'rb').read(), err
+    finally:
+        os.unlink(out)
 
 
 # (tests/debug/every: timer handlers run while lldb steps main, so where a
@@ -953,8 +1004,21 @@ def form_cli(a):
         # the tools at SH6h); the hidden dumps are their own forms'.)
         cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and '--doc' not in c[1]]
     for name, args, env in cases:
-        both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
+        both(a, rep, name, lambda k: unlisted(a, k, named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300)))))
     return rep.done()
+
+
+# klc's usage lines for fmt, doc, gen-board and lsp: klk's usage leaves them
+# out until it runs them (SH6b's dispatch to klc-tools; the SH6c review's
+# NIT 6). Drop this when the two merge.
+TOOL_USAGE = re.compile(rb'^       klc (?:fmt|doc|gen-board|lsp) [^\n]*\n|^  (?:doc|fmt|gen-board|lsp) +[^\n]*\n(?: {13}[^\n]*\n)*', re.M)
+
+
+def unlisted(a, k, r):
+    """Under `--kind klk`, the reference's usage without TOOL_USAGE's lines."""
+    if a.kind != 'klk' or k != a.klc or k == a.new or not isinstance(r, tuple):
+        return r
+    return tuple(TOOL_USAGE.sub(b'', x) if isinstance(x, bytes) and b'usage: klc ' in x else x for x in r)
 
 
 def named_all(a, k, r):
