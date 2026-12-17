@@ -152,6 +152,54 @@ fn rust_klc() -> bool {
     klc_path() == env!("CARGO_BIN_EXE_klc")
 }
 
+/// Why `$KLC` is stale, if it is: a klc with a BUILD-INFO beside it (bootstrap/build.sh's,
+/// klk/tools/build-tools.sh's) whose `sources` aren't this tree's klk/*.kl, lib/*.kl and
+/// runtime/klrt.c. The Kl klc embeds its library, so after an edit of lib/ it would test the old
+/// one with no message (cargo rebuilds the Rust klc; the SH6h review's m1). The digest is
+/// bootstrap/sources_digest.py's: sha256 (by sha256sum) over each file's "NAME SIZE\n" and bytes,
+/// names sorted, runtime/klrt.c last, its first 32 hex digits.
+fn stale_klc() -> Option<String> {
+    if rust_klc() {
+        return None;
+    }
+    let info = Path::new(klc_path()).parent()?.join("BUILD-INFO");
+    let text = std::fs::read_to_string(&info).ok()?;
+    let built = text.lines().find_map(|l| l.strip_prefix("sources "))?.trim().to_string();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut names = Vec::new();
+    for d in ["klk", "lib"] {
+        for e in std::fs::read_dir(repo.join(d)).ok()? {
+            let n = e.ok()?.file_name().to_string_lossy().into_owned();
+            if n.ends_with(".kl") {
+                names.push(format!("{d}/{n}"));
+            }
+        }
+    }
+    names.sort();
+    names.push("runtime/klrt.c".to_string());
+    let mut stream = Vec::new();
+    for n in &names {
+        let b = std::fs::read(repo.join(n)).ok()?;
+        stream.extend_from_slice(format!("{n} {}\n", b.len()).as_bytes());
+        stream.extend_from_slice(&b);
+    }
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let writer = std::thread::spawn(move || stdin.write_all(&stream));
+    let out = child.wait_with_output().ok()?;
+    writer.join().ok()?.ok()?;
+    let now: String = String::from_utf8_lossy(&out.stdout).chars().take(32).collect();
+    if now == built {
+        return None;
+    }
+    Some(format!(
+        "{} was built from other sources than this tree's (its BUILD-INFO's `sources` {built}, the tree's {now}): klk/, lib/ or runtime/klrt.c changed since, and this klc embeds its library, so the suite tests the old one; rebuild it with bootstrap/build.sh",
+        klc_path()
+    ))
+}
+
 impl AsRef<std::ffi::OsStr> for Klc {
     fn as_ref(&self) -> &std::ffi::OsStr {
         klc_path().as_ref()
@@ -2546,6 +2594,11 @@ fn main() {
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests");
     std::fs::create_dir_all(&out_dir).unwrap();
 
+    let stale = stale_klc();
+    if let Some(why) = &stale {
+        println!("warning: {why}");
+        eprintln!("warning: {why}");
+    }
     let board = klausscpu_clang_available() && std::env::var_os("KL_SKIP_KLAUSSCPU").is_none();
     let baremetal = baremetal_available() && std::env::var_os("KL_SKIP_BAREMETAL").is_none();
     let mut jobs: Vec<Job> = Vec::new();
@@ -2834,6 +2887,9 @@ fn main() {
         println!("note: debug-information tests skipped (no opt, llvm-dwarfdump and lldb in klausscpu-llvm's build/bin or KLAUSSCPU_LLVM_BIN)");
     }
     println!("note: the guide has {} tested programs and {} untested fragments", guide.files.len(), guide.fragments);
+    if let Some(why) = &stale {
+        println!("warning: {why}");
+    }
     println!("\n{} passed, {} failed", results.len() - failed, failed);
     if failed > 0 {
         std::process::exit(1);

@@ -9,12 +9,14 @@ no npm, no build step.
   related locations), hover, go to definition, find references, completion
   (also after `.`), the outline. The checker uses the current target (which
   registers Linux allows, whether `interrupt` handlers are allowed). When
-  the klc binary changes (a `cargo build`), the server restarts on the new
-  one within a few seconds (`kl.restartOnKlcChange`). Since 0.5.3, when
-  `kl.klcPath` is the default and the klc comes from the checkout the
-  extension was installed from, the newer of its `target/release/klc` and
-  `target/debug/klc` runs and both are watched, so a debug-only
-  `cargo build` is noticed too (the output channel says which was chosen).
+  the klc binary changes (`bootstrap/build.sh` installing a new
+  `build/klc`), the server restarts on the new one within a few seconds
+  (`kl.restartOnKlcChange`). With the default `kl.klcPath`, the klc is the
+  checkout's `build/klc`, the Kl klc (0.16.0; see "The Kl klc" below). For
+  the Rust klc (`klc-rust`, until h2), when the klc recorded at install is
+  `target/release/klc` or `target/debug/klc`, the newer of the two runs and
+  both are watched, so a debug-only `cargo build` is noticed too (0.5.3;
+  the output channel says which was chosen).
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
   one layout: the guide's chapter 22). A file with syntax errors isn't
@@ -144,7 +146,11 @@ no npm, no build step.
   rebuilt (`klc lsp` runs `klc-tools` beside it). A klc in `<kl>/build/`
   finds `lldb-dap` and `klausscc` in the checkouts beside `<kl>`, as one in
   `<kl>/target/<profile>/` does. The Rust klc (`target/release/klc`) still
-  works the same, for comparison.
+  works the same, for comparison. Since 0.16.1 the output channel warns,
+  when the server starts, if `build/klc` is stale: its `BUILD-INFO` names
+  other sources than the checkout's `klk/`, `lib/` and `runtime/klrt.c`
+  (klc embeds its library, so an edit of `lib/` needs `bootstrap/build.sh`
+  before klc sees it).
 - **Lifetimes** (0.15.0): lifetimes (`*'a const T`, `str<'a>`,
   `'static`) and loop labels (`'outer: loop`, `break 'outer`) are told
   apart: by the grammar (a label is after `break` or `continue` or before

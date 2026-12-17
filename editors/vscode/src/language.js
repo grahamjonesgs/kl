@@ -183,6 +183,8 @@ class KlLanguageClient {
     const cwd = folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : os.homedir();
     this.log(`starting ${klc} lsp` + (choice.watch.length > 1 ? ` (the newer of ${choice.watch.join(' and ')})` : ''));
     this.watchKlc(choice.watch);
+    const stale = util.staleBuild(klc);
+    if (stale) this.log('warning: ' + stale);
     let child;
     try {
       child = cp.spawn(klc, ['lsp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
