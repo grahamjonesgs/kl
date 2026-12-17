@@ -1091,15 +1091,15 @@ fn run_check(lib: str, klrt: str) -> Checked {
     src.add(format("(check of the generated board.kl)"), format("use board;\nfn main() {}\n"));
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: format(lib), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    let env = modules.Env { lib: format(lib), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
     if let Err(why) = modules.check_lib(&env) {
         return Checked.Unable(why);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false };
+    let opts = names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt, Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     let ds = take(&ck.diags);

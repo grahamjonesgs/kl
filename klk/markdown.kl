@@ -1,0 +1,1781 @@
+//! Markdown for doc comments, and Kl's syntax colouring in HTML: klc's
+//! src/markdown.rs (milestone G, `klc doc`), SH6d.
+//!
+//! A small subset of CommonMark, written for safety first: every character
+//! of the input is escaped. Blocks: paragraphs, fenced and indented code,
+//! ATX headings, lists, block quotes, rules. Inline: code spans, backslash
+//! escapes, strong, emphasis, links and autolinks. See markdown.rs.
+//!
+//! Kl's shape:
+//! - **The resolver** (Rust's `Resolver<'a> = &dyn Fn(&str) -> Option<String>`)
+//!   is a `*const dyn Fn(str) -> Option<String>`: a caller passes `&f` of a
+//!   closure it made (`let f = |t: str| -> Option<String> {...}`), and it
+//!   gets the code span's text and answers the href, if any.
+//! - **Tokens** (`tokens`) are `Tok { class, lo, hi }`: a class number
+//!   (`CLS_*`; `class_name` gives Rust's text: "", "kw", "type", ...) and the
+//!   byte range of the text in the source given.
+//! - **Unicode:** the text is bytes; where Rust asks `char::is_whitespace`
+//!   or `is_control` (trim, blank lines, rules, a link's characters) the
+//!   helpers `ws_at` and `ws_before` know White_Space, which is all of it
+//!   that these sites use.
+use os;
+use text;
+use paths;
+use spill;
+use ascii;
+use diag;
+
+/// Rust's `MAX_NESTING`: how deep blocks and inline spans may nest.
+pub let MAX_NESTING: i64 = 64;
+
+// ---- characters ----------------------------------------------------------------
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn is_alpha(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+fn is_alnum(c: u8) -> bool {
+    is_alpha(c) || is_digit(c)
+}
+
+fn is_id(c: u8) -> bool {
+    is_alnum(c) || c == '_'
+}
+
+fn is_upper(c: u8) -> bool {
+    c >= 'A' && c <= 'Z'
+}
+
+/// `u8::is_ascii_punctuation`.
+fn is_punct(c: u8) -> bool {
+    (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126)
+}
+
+/// `u8::is_ascii_whitespace`: not the vertical tab.
+fn is_aws(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == 12 || c == '\r'
+}
+
+fn is_hex(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+/// The length of the White_Space character starting at byte `i` of `s`
+/// (`char::is_whitespace`), or 0.
+pub fn ws_at(s: str, i: i64) -> i64 {
+    if i >= s.len {
+        return 0;
+    }
+    let b = s[i];
+    if b < 0x80 {
+        if b == ' ' || (b >= 9 && b <= 13) {
+            return 1;
+        }
+        return 0;
+    }
+    if b == 0xC2 {
+        if i + 1 < s.len && (s[i + 1] == 0x85 || s[i + 1] == 0xA0) {
+            return 2;
+        }
+        return 0;
+    }
+    if i + 2 >= s.len {
+        return 0;
+    }
+    let b1 = s[i + 1];
+    let b2 = s[i + 2];
+    if b == 0xE1 && b1 == 0x9A && b2 == 0x80 {
+        return 3;
+    }
+    if b == 0xE2 && b1 == 0x80 && ((b2 >= 0x80 && b2 <= 0x8A) || b2 == 0xA8 || b2 == 0xA9 || b2 == 0xAF) {
+        return 3;
+    }
+    if b == 0xE2 && b1 == 0x81 && b2 == 0x9F {
+        return 3;
+    }
+    if b == 0xE3 && b1 == 0x80 && b2 == 0x80 {
+        return 3;
+    }
+    0
+}
+
+/// The length of the White_Space character ending just before byte `i`, or 0.
+pub fn ws_before(s: str, i: i64) -> i64 {
+    if i <= 0 {
+        return 0;
+    }
+    let b = s[i - 1];
+    if b < 0x80 {
+        if b == ' ' || (b >= 9 && b <= 13) {
+            return 1;
+        }
+        return 0;
+    }
+    if i >= 2 && ws_at(s, i - 2) == 2 {
+        return 2;
+    }
+    if i >= 3 && ws_at(s, i - 3) == 3 {
+        return 3;
+    }
+    0
+}
+
+pub fn trim_start(s: str) -> str {
+    var a = 0;
+    while true {
+        let n = ws_at(s, a);
+        if n == 0 {
+            break;
+        }
+        a += n;
+    }
+    s[a..]
+}
+
+pub fn trim_end(s: str) -> str {
+    var b = s.len;
+    while true {
+        let n = ws_before(s, b);
+        if n == 0 {
+            break;
+        }
+        b -= n;
+    }
+    s[..b]
+}
+
+pub fn trim(s: str) -> str {
+    trim_end(trim_start(s))
+}
+
+/// `s.trim().is_empty()`.
+fn blank(s: str) -> bool {
+    var i = 0;
+    while i < s.len {
+        let n = ws_at(s, i);
+        if n == 0 {
+            return false;
+        }
+        i += n;
+    }
+    true
+}
+
+fn ends_with_byte(s: str, c: u8) -> bool {
+    s.len > 0 && s[s.len - 1] == c
+}
+
+/// The number of characters of `s`.
+pub fn char_count(s: str) -> i64 {
+    var n = 0;
+    for b in s {
+        if b < 0x80 || b >= 0xC0 {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The length of the ASCII identifier characters (letters, digits, `_`) that start `s`.
+fn id_prefix(s: str) -> i64 {
+    var n = 0;
+    while n < s.len && is_id(s[n]) {
+        n += 1;
+    }
+    n
+}
+
+/// Rust's `str::lines`: split at `\n`, one `\r` before it dropped, no last empty line.
+/// A line of the text: its bytes `lo..hi` (lines are kept as ranges, since a
+/// `[dyn]str` can hold only static text).
+struct Ln {
+    lo: i64,
+    hi: i64,
+}
+
+fn txt(md: str, l: Ln) -> str {
+    md[l.lo..l.hi]
+}
+
+fn split_lines(md: str, out: *[dyn]Ln) {
+    var start = 0;
+    var i = 0;
+    while i < md.len {
+        if md[i] == '\n' {
+            var e = i;
+            if e > start && md[e - 1] == '\r' {
+                e -= 1;
+            }
+            out.push(Ln { lo: start, hi: e });
+            start = i + 1;
+        }
+        i += 1;
+    }
+    // (A final `\r` with no `\n` after it stays, as in Rust's `lines`: the review's NIT 10.)
+    if start < md.len {
+        out.push(Ln { lo: start, hi: md.len });
+    }
+}
+
+fn lower_eq_prefix(s: str, prefix: str) -> bool {
+    if s.len < prefix.len {
+        return false;
+    }
+    for k in 0..prefix.len {
+        var c = s[k];
+        if c >= 'A' && c <= 'Z' {
+            c += 32;
+        }
+        if c != prefix[k] {
+            return false;
+        }
+    }
+    true
+}
+
+fn ascii_lower(s: str) -> String {
+    var o: String = [];
+    for c in s {
+        if c >= 'A' && c <= 'Z' {
+            diag.push_byte(&o, c + 32);
+        } else {
+            diag.push_byte(&o, c);
+        }
+    }
+    o
+}
+
+// ---- escaping ------------------------------------------------------------------
+
+/// HTML-escape `s` onto `out`.
+pub fn escape_into(out: *String, s: str) {
+    var from = 0;
+    for i in 0..s.len {
+        let c = s[i];
+        var rep = "";
+        if c == '&' {
+            rep = "&amp;";
+        } else if c == '<' {
+            rep = "&lt;";
+        } else if c == '>' {
+            rep = "&gt;";
+        } else if c == '"' {
+            rep = "&quot;";
+        } else if c == '\'' {
+            rep = "&#39;";
+        }
+        if rep.len > 0 {
+            append(out, s[from..i], rep);
+            from = i + 1;
+        }
+    }
+    append(out, s[from..]);
+}
+
+/// HTML-escape text (for element content and attribute values).
+pub fn escape(s: str) -> String {
+    var o: String = [];
+    escape_into(&o, s);
+    o
+}
+
+// ---- blocks --------------------------------------------------------------------
+
+pub let B_PARA: i64 = 0;
+pub let B_HEADING: i64 = 1;
+pub let B_CODE: i64 = 2;
+pub let B_LIST: i64 = 3;
+pub let B_QUOTE: i64 = 4;
+pub let B_RULE: i64 = 5;
+/// A list item (the children of a list).
+pub let B_ITEM: i64 = 6;
+
+/// A block of a Markdown document, one struct for every kind (Rust's `Block`):
+/// `text` is a paragraph's or heading's text or a code block's text; `n` a
+/// heading's level or a list's start (-1: a bullet list); `kids` a quote's
+/// blocks, a list's items (`B_ITEM`s) or an item's blocks.
+pub struct Block {
+    kind: i64,
+    text: String,
+    info: String,
+    n: i64,
+    line: i64,
+    fenced: bool,
+    tight: bool,
+    kids: [dyn]Block,
+}
+
+fn block(kind: i64) -> Block {
+    Block { kind: kind, text: [], info: [], n: 0, line: 0, fenced: false, tight: false, kids: [] }
+}
+
+/// A fenced code block of a document, for doc tests.
+pub struct CodeBlock {
+    /// The info string (` ```kl no_run ` gives `kl no_run`).
+    info: String,
+    text: String,
+    /// The line of its first line of code, 0-based, in the document.
+    line: i64,
+}
+
+/// The words of an info string after the language that `klc test --doc` knows.
+pub let FLAGS: [3]str = ["no_run", "ignore", "fragment"];
+
+fn is_flag(w: str) -> bool {
+    w == "no_run" || w == "ignore" || w == "fragment"
+}
+
+/// The `k`th word of an info string: split at white space and commas, but a
+/// `targets=A,B` word whole.
+fn word_at(info: str, k: i64) -> Option<str> {
+    var n = 0;
+    var i = 0;
+    while i < info.len {
+        // The next whitespace-delimited token.
+        let w = ws_at(info, i);
+        if w > 0 {
+            i += w;
+            continue;
+        }
+        var e = i;
+        while e < info.len && ws_at(info, e) == 0 {
+            e += 1;
+        }
+        let tok = info[i..e];
+        if text.starts_with(tok, "targets=") {
+            if n == k {
+                return Some(tok);
+            }
+            n += 1;
+        } else {
+            var a = 0;
+            while a < tok.len {
+                if tok[a] == ',' {
+                    a += 1;
+                    continue;
+                }
+                var z = a;
+                while z < tok.len && tok[z] != ',' {
+                    z += 1;
+                }
+                if n == k {
+                    return Some(tok[a..z]);
+                }
+                n += 1;
+                a = z;
+            }
+        }
+        i = e;
+    }
+    None
+}
+
+impl CodeBlock {
+    /// The machines a Kl example is for (`targets=x86,baremetal`), if it says.
+    pub fn targets(self) -> Option<[dyn]String> {
+        var k = 0;
+        while true {
+            let Some(w) = word_at(self.info[..], k) else { return None };
+            if text.starts_with(w, "targets=") {
+                var out: [dyn]String = [];
+                let rest = w[8..];
+                var a = 0;
+                while a < rest.len {
+                    if rest[a] == ',' {
+                        a += 1;
+                        continue;
+                    }
+                    var z = a;
+                    while z < rest.len && rest[z] != ',' {
+                        z += 1;
+                    }
+                    out.push(format(rest[a..z]));
+                    a = z;
+                }
+                return Some(out);
+            }
+            k += 1;
+        }
+        None
+    }
+
+    /// The language: the info string's first word ("" for none, or when the
+    /// first word is a flag).
+    pub fn lang(self) -> str {
+        let info = self.info[..];
+        let Some(w) = word_at(info, 0) else { return "" };
+        if is_flag(w) {
+            return "";
+        }
+        // The first piece of the info string split at white space and commas.
+        var i = 0;
+        while i < info.len {
+            if info[i] == ',' {
+                i += 1;
+                continue;
+            }
+            let n = ws_at(info, i);
+            if n > 0 {
+                i += n;
+                continue;
+            }
+            var e = i;
+            while e < info.len && info[e] != ',' && ws_at(info, e) == 0 {
+                e += 1;
+            }
+            return info[i..e];
+        }
+        ""
+    }
+
+    /// Is it Kl code (no language, `kl`, or only flags)?
+    pub fn is_kl(self) -> bool {
+        let l = self.lang();
+        l == "" || l == "kl"
+    }
+
+    /// Does its info string have the flag `w`?
+    pub fn has(self, w: str) -> bool {
+        var k = 0;
+        while true {
+            let Some(x) = word_at(self.info[..], k) else { return false };
+            if x == w {
+                return true;
+            }
+            k += 1;
+        }
+        false
+    }
+
+    /// Why this fence may not be tested as meant, if so.
+    pub fn suspicious(self) -> Option<String> {
+        let info = self.info[..];
+        if self.is_kl() {
+            var k = 0;
+            while true {
+                let Some(w) = word_at(info, k) else { return None };
+                if w != "kl" && !is_flag(w) && !text.starts_with(w, "targets=") {
+                    return Some(format("unknown word `", w, "` in the fence's info string `", info, "`: klc test --doc knows no_run, ignore, fragment"));
+                }
+                k += 1;
+            }
+        }
+        let l = ascii_lower(self.lang());
+        let ls = l[..];
+        var flaggy = text.starts_with(ls, "kl");
+        let fl = ["run", "ignore", "fragment", "panic", "fail", "test"];
+        for f in fl {
+            if text.contains(ls, f) {
+                flaggy = true;
+            }
+        }
+        if flaggy {
+            return Some(format("the fence ```", info, " isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)"));
+        }
+        None
+    }
+}
+
+/// Leading spaces of a line (a tab counts as up to the next multiple of 4).
+fn indent_of(l: str) -> i64 {
+    var n = 0;
+    for c in l {
+        if c == ' ' {
+            n += 1;
+        } else if c == '\t' {
+            n += 4 - n % 4;
+        } else {
+            break;
+        }
+    }
+    n
+}
+
+/// Where `l` is cut by `strip_indent`: `n` columns of leading white space (or all it has).
+fn strip_off(l: str, n: i64) -> i64 {
+    var col = 0;
+    var i = 0;
+    while i < l.len {
+        if col >= n {
+            return i;
+        }
+        let c = l[i];
+        if c == ' ' {
+            col += 1;
+        } else if c == '\t' {
+            col += 4 - col % 4;
+        } else {
+            return i;
+        }
+        i += 1;
+    }
+    l.len
+}
+
+fn strip_indent(l: str, n: i64) -> str {
+    l[strip_off(l, n)..]
+}
+
+struct Fence {
+    ok: bool,
+    c: u8,
+    n: i64,
+    ind: i64,
+    info: String,
+}
+
+/// A fence's opening, if `l` opens one (at most three spaces in).
+fn fence_open(l: str) -> Fence {
+    let none = Fence { ok: false, c: 0, n: 0, ind: 0, info: [] };
+    let ind = indent_of(l);
+    if ind > 3 {
+        return none;
+    }
+    let t = trim_start(l);
+    if t.len == 0 {
+        return none;
+    }
+    let c = t[0];
+    if c != '`' && c != '~' {
+        return none;
+    }
+    var n = 0;
+    while n < t.len && t[n] == c {
+        n += 1;
+    }
+    if n < 3 {
+        return none;
+    }
+    let info = trim(t[n..]);
+    if c == '`' && text.find_char(info, '`').is_some() {
+        return none;
+    }
+    Fence { ok: true, c: c, n: n, ind: ind, info: format(info) }
+}
+
+fn fence_close(l: str, c: u8, n: i64) -> bool {
+    if indent_of(l) > 3 {
+        return false;
+    }
+    let t = trim(l);
+    if char_count(t) < n {
+        return false;
+    }
+    for x in t {
+        if x != c {
+            return false;
+        }
+    }
+    true
+}
+
+struct Heading {
+    ok: bool,
+    n: i64,
+    text: String,
+}
+
+fn heading(l: str) -> Heading {
+    let none = Heading { ok: false, n: 0, text: [] };
+    if indent_of(l) > 3 {
+        return none;
+    }
+    let t = trim_start(l);
+    var n = 0;
+    while n < t.len && t[n] == '#' {
+        n += 1;
+    }
+    if n == 0 || n > 6 {
+        return none;
+    }
+    let rest = t[n..];
+    if rest.len > 0 && rest[0] != ' ' && rest[0] != '\t' {
+        return none;
+    }
+    // A closing run of #s goes.
+    var tx = trim(rest);
+    var e = tx.len;
+    while e > 0 && tx[e - 1] == '#' {
+        e -= 1;
+    }
+    let stripped = tx[..e];
+    if stripped.len == 0 || ends_with_byte(stripped, ' ') {
+        tx = trim_end(stripped);
+    }
+    Heading { ok: true, n: n, text: format(tx) }
+}
+
+fn rule(l: str) -> bool {
+    if indent_of(l) > 3 {
+        return false;
+    }
+    var c: u8 = 0;
+    var count = 0;
+    var i = 0;
+    while i < l.len {
+        let w = ws_at(l, i);
+        if w > 0 {
+            i += w;
+            continue;
+        }
+        let b = l[i];
+        if c == 0 {
+            if b != '-' && b != '*' && b != '_' {
+                return false;
+            }
+            c = b;
+        } else if b != c {
+            return false;
+        }
+        count += 1;
+        i += 1;
+    }
+    count >= 3
+}
+
+struct Marker {
+    ok: bool,
+    kind: u8,
+    /// An ordered list's number, else -1.
+    num: i64,
+    col: i64,
+    /// Where the content starts in the line.
+    rest: i64,
+}
+
+/// A list item's marker.
+fn list_marker(l: str) -> Marker {
+    let none = Marker { ok: false, kind: 0, num: 0, col: 0, rest: 0 };
+    let ind = indent_of(l);
+    if ind > 3 {
+        return none;
+    }
+    let toff = strip_off(l, ind);
+    let t = l[toff..];
+    if t.len == 0 {
+        return none;
+    }
+    var kind: u8 = 0;
+    var num: i64 = -1;
+    var mlen = 0;
+    let c0 = t[0];
+    if c0 == '-' || c0 == '*' || c0 == '+' {
+        kind = c0;
+        mlen = 1;
+    } else if is_digit(c0) {
+        var digits = 0;
+        while digits < t.len && is_digit(t[digits]) {
+            digits += 1;
+        }
+        if digits > 9 {
+            return none;
+        }
+        if digits >= t.len {
+            return none;
+        }
+        let d = t[digits];
+        if d != '.' && d != ')' {
+            return none;
+        }
+        kind = d;
+        num = 0;
+        for k in 0..digits {
+            num = num * 10 + (t[k] - '0') as i64;
+        }
+        mlen = digits + 1;
+    } else {
+        return none;
+    }
+    let after = t[mlen..];
+    if after.len == 0 {
+        return Marker { ok: true, kind: kind, num: num, col: ind + mlen + 1, rest: l.len };
+    }
+    if after[0] != ' ' && after[0] != '\t' {
+        return none;
+    }
+    var sp = indent_of(after);
+    // Five or more spaces: the content is indented code; take one.
+    if sp > 4 {
+        sp = 1;
+    }
+    Marker { ok: true, kind: kind, num: num, col: ind + mlen + sp, rest: toff + mlen + strip_off(after, sp) }
+}
+
+/// Can line `l` start a block that interrupts a paragraph?
+fn interrupts(l: str) -> bool {
+    if fence_open(l).ok || heading(l).ok || rule(l) {
+        return true;
+    }
+    if indent_of(l) <= 3 {
+        let t = trim_start(l);
+        if t.len > 0 && t[0] == '>' {
+            return true;
+        }
+    }
+    let m = list_marker(l);
+    if m.ok {
+        // An ordered list interrupts only from 1, and no empty item does.
+        return !blank(l[m.rest..]) && (m.num < 0 || m.num == 1);
+    }
+    false
+}
+
+/// Parse lines (`base`: the first's line in the document) into blocks.
+fn parse(md: str, lines: []const Ln, base: i64) -> [dyn]Block {
+    parse_at(md, lines, base, 0)
+}
+
+/// `parse` at nesting `depth`: from MAX_NESTING on, quotes and lists are paragraphs' text.
+fn parse_at(md: str, lines: []const Ln, base: i64, depth: i64) -> [dyn]Block {
+    let deep = depth >= MAX_NESTING;
+    var out: [dyn]Block = [];
+    var i = 0;
+    while i < lines.len {
+        let l = txt(md, lines[i]);
+        if blank(l) {
+            i += 1;
+            continue;
+        }
+        let fo = fence_open(l);
+        if fo.ok {
+            var tx: String = [];
+            var j = i + 1;
+            while j < lines.len && !fence_close(txt(md, lines[j]), fo.c, fo.n) {
+                append(&tx, strip_indent(txt(md, lines[j]), fo.ind), "\n");
+                j += 1;
+            }
+            var b = block(B_CODE);
+            b.info = fo.info;
+            b.text = tx;
+            b.line = base + i + 1;
+            b.fenced = true;
+            out.push(b);
+            i = j + 1;
+            continue;
+        }
+        if indent_of(l) >= 4 {
+            var j = i;
+            var last = i;
+            while j < lines.len && (blank(txt(md, lines[j])) || indent_of(txt(md, lines[j])) >= 4) {
+                if !blank(txt(md, lines[j])) {
+                    last = j;
+                }
+                j += 1;
+            }
+            var tx: String = [];
+            for x in i..last + 1 {
+                append(&tx, strip_indent(txt(md, lines[x]), 4), "\n");
+            }
+            var b = block(B_CODE);
+            b.text = tx;
+            b.line = base + i;
+            out.push(b);
+            i = last + 1;
+            continue;
+        }
+        let h = heading(l);
+        if h.ok {
+            var b = block(B_HEADING);
+            b.n = h.n;
+            b.text = h.text;
+            out.push(b);
+            i += 1;
+            continue;
+        }
+        if rule(l) {
+            out.push(block(B_RULE));
+            i += 1;
+            continue;
+        }
+        let tl = trim_start(l);
+        if !deep && tl.len > 0 && tl[0] == '>' {
+            var inner: [dyn]Ln = [];
+            var j = i;
+            while j < lines.len && !blank(txt(md, lines[j])) {
+                let lj = lines[j];
+                let lt = txt(md, lj);
+                let t = trim_start(lt);
+                let toff = lt.len - t.len;
+                if t.len > 0 && t[0] == '>' {
+                    let r = t[1..];
+                    if r.len > 0 && r[0] == ' ' {
+                        inner.push(Ln { lo: lj.lo + toff + 2, hi: lj.hi });
+                    } else {
+                        inner.push(Ln { lo: lj.lo + toff + 1, hi: lj.hi });
+                    }
+                } else if !interrupts(lt) {
+                    // A lazy continuation of the quote's paragraph.
+                    inner.push(lj);
+                } else {
+                    break;
+                }
+                j += 1;
+            }
+            var b = block(B_QUOTE);
+            b.kids = parse_at(md, inner[..], base + i, depth + 1);
+            out.push(b);
+            i = j;
+            continue;
+        }
+        if !deep {
+            let m = list_marker(l);
+            if m.ok {
+                var b = block(B_LIST);
+                let next = parse_list(md, lines, i, m.kind, m.num, base, depth, &b);
+                out.push(b);
+                i = next;
+                continue;
+            }
+        }
+        // A paragraph.
+        var j = i + 1;
+        while j < lines.len && !blank(txt(md, lines[j])) && !interrupts(txt(md, lines[j])) {
+            j += 1;
+        }
+        var tx: String = [];
+        for k in i..j {
+            if k > i {
+                append(&tx, "\n");
+            }
+            append(&tx, trim(txt(md, lines[k])));
+        }
+        var b = block(B_PARA);
+        b.text = tx;
+        out.push(b);
+        i = j;
+    }
+    out
+}
+
+/// A list starting at line `i`, into `list`; the line after it.
+fn parse_list(md: str, lines: []const Ln, start_i: i64, kind: u8, start: i64, base: i64, depth: i64, list: *Block) -> i64 {
+    var i = start_i;
+    var tight = true;
+    let ordered = start >= 0;
+    while true {
+        let m = list_marker(txt(md, lines[i]));
+        if !m.ok {
+            break;
+        }
+        if m.kind != kind || (m.num >= 0) != ordered {
+            break;
+        }
+        var item: [dyn]Ln = [];
+        item.push(Ln { lo: lines[i].lo + m.rest, hi: lines[i].hi });
+        let item_line = i;
+        let col = m.col;
+        var j = i + 1;
+        var blank_run = 0;
+        while j < lines.len {
+            let lj = lines[j];
+            let l = txt(md, lj);
+            if blank(l) {
+                blank_run += 1;
+                item.push(Ln { lo: 0, hi: 0 });
+                j += 1;
+                continue;
+            }
+            if indent_of(l) >= col {
+                if blank_run > 0 && item.len > 1 {
+                    tight = false;
+                }
+                blank_run = 0;
+                item.push(Ln { lo: lj.lo + strip_off(l, col), hi: lj.hi });
+                j += 1;
+                continue;
+            }
+            // A lazy continuation of the item's paragraph (not the next item,
+            // which any list marker here starts).
+            if blank_run == 0 && !interrupts(l) && !list_marker(l).ok {
+                item.push(Ln { lo: lj.hi - trim_start(l).len, hi: lj.hi });
+                j += 1;
+                continue;
+            }
+            break;
+        }
+        // Trailing blank lines belong between items.
+        while item.len > 1 && item[item.len - 1].hi == item[item.len - 1].lo {
+            item.truncate(item.len - 1);
+        }
+        var it = block(B_ITEM);
+        it.kids = parse_at(md, item[..], base + item_line, depth + 1);
+        list.kids.push(it);
+        i = j;
+        if i >= lines.len {
+            break;
+        }
+        if blank_run > 0 {
+            // Another item after a blank line makes the list loose.
+            let m2 = list_marker(txt(md, lines[i]));
+            if m2.ok && m2.kind == kind && (m2.num >= 0) == ordered {
+                tight = false;
+            } else {
+                break;
+            }
+        }
+    }
+    list.n = start;
+    list.tight = tight;
+    i
+}
+
+fn walk(bs: []const Block, out: *[dyn]CodeBlock) {
+    for k in 0..bs.len {
+        let b = &bs[k];
+        if b.kind == B_CODE && b.fenced {
+            out.push(CodeBlock { info: format(b.info[..]), text: format(b.text[..]), line: b.line });
+        } else if b.kind == B_LIST || b.kind == B_QUOTE || b.kind == B_ITEM {
+            walk(b.kids[..], out);
+        }
+    }
+}
+
+/// Every fenced code block of a document, in order (nested in lists and quotes too).
+pub fn code_blocks(md: str) -> [dyn]CodeBlock {
+    var lines: [dyn]Ln = [];
+    split_lines(md, &lines);
+    var out: [dyn]CodeBlock = [];
+    let bs = parse(md, lines[..], 0);
+    walk(bs[..], &out);
+    out
+}
+
+// ---- HTML ----------------------------------------------------------------------
+
+/// A document as HTML. Headings start at `<h{h1}>` (`#` is h1, `##` one
+/// below...), at most h6.
+pub fn to_html(md: str, link: *const dyn Fn(str) -> Option<String>, h1: i64) -> String {
+    var lines: [dyn]Ln = [];
+    split_lines(md, &lines);
+    var out: String = [];
+    let bs = parse(md, lines[..], 0);
+    render(bs[..], link, h1, &out, false);
+    out
+}
+
+fn trim_nl_end(s: str) -> str {
+    var e = s.len;
+    while e > 0 && s[e - 1] == '\n' {
+        e -= 1;
+    }
+    s[..e]
+}
+
+fn render(bs: []const Block, link: *const dyn Fn(str) -> Option<String>, h1: i64, out: *String, tight: bool) {
+    for k in 0..bs.len {
+        let b = &bs[k];
+        if b.kind == B_PARA {
+            if tight {
+                inline_into(b.text[..], link, out);
+            } else {
+                append(out, "<p>");
+                inline_into(b.text[..], link, out);
+                append(out, "</p>\n");
+            }
+        } else if b.kind == B_HEADING {
+            var h = b.n + h1 - 1;
+            if h > 6 {
+                h = 6;
+            }
+            append(out, "<h", h, ">");
+            inline_into(b.text[..], link, out);
+            append(out, "</h", h, ">\n");
+        } else if b.kind == B_CODE {
+            let cb = CodeBlock { info: format(b.info[..]), text: [], line: 0 };
+            if b.fenced && cb.is_kl() {
+                append(out, "<pre class=\"code kl\"><code>", highlight(trim_nl_end(b.text[..])), "</code></pre>\n");
+            } else {
+                append(out, "<pre class=\"code plain\"><code>");
+                escape_into(out, trim_nl_end(b.text[..]));
+                append(out, "</code></pre>\n");
+            }
+        } else if b.kind == B_LIST {
+            if b.n == 1 {
+                append(out, "<ol>\n");
+            } else if b.n >= 0 {
+                append(out, "<ol start=\"", b.n, "\">\n");
+            } else {
+                append(out, "<ul>\n");
+            }
+            for x in 0..b.kids.len {
+                append(out, "<li>");
+                render(b.kids[x].kids[..], link, h1, out, b.tight);
+                append(out, "</li>\n");
+            }
+            append(out, if b.n >= 0 { "</ol>\n" } else { "</ul>\n" });
+        } else if b.kind == B_QUOTE {
+            append(out, "<blockquote>\n");
+            render(b.kids[..], link, h1, out, false);
+            append(out, "</blockquote>\n");
+        } else if b.kind == B_RULE {
+            append(out, "<hr>\n");
+        }
+    }
+}
+
+/// Is `url` one a link may have (http, https or mailto)?
+fn safe_url(url: str) -> bool {
+    if !(lower_eq_prefix(url, "https://") || lower_eq_prefix(url, "http://") || lower_eq_prefix(url, "mailto:")) {
+        return false;
+    }
+    var i = 0;
+    while i < url.len {
+        let c = url[i];
+        if c < 0x80 {
+            if c <= 32 || c == 0x7f || c == '<' || c == '>' || c == '"' {
+                return false;
+            }
+        } else {
+            if ws_at(url, i) > 0 {
+                return false;
+            }
+            // The C1 controls.
+            if c == 0xC2 && i + 1 < url.len && url[i + 1] >= 0x80 && url[i + 1] <= 0x9F {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The end of a run of `c` starting at byte `i` of `s`.
+fn run_end(s: str, i: i64, c: u8) -> i64 {
+    var j = i;
+    while j < s.len && s[j] == c {
+        j += 1;
+    }
+    j
+}
+
+struct CodeEnt {
+    n: i64,
+    f: i64,
+    r: i64,
+}
+
+/// Searches for closing delimiters, remembered so that a line of openers
+/// without closers costs linear time (Rust's `Closers`; -1 is `None`).
+struct Closers {
+    code: [dyn]CodeEnt,
+    no_close: [2]i64,
+    nf: [3]i64,
+    nr: [3]i64,
+}
+
+fn closers() -> Closers {
+    Closers { code: [], no_close: [-1, -1], nf: [0, 0, 0], nr: [-1, -1, -1] }
+}
+
+impl Closers {
+    /// Where the code span opened by a run of `n` backticks ending at `from`
+    /// closes: the start of the next run of exactly `n` backticks (-1: none).
+    fn find_code(var self, s: str, from: i64, n: i64) -> i64 {
+        var at = -1;
+        for k in 0..self.code.len {
+            if self.code[k].n == n {
+                at = k;
+            }
+        }
+        if at >= 0 {
+            let f = self.code[at].f;
+            let r = self.code[at].r;
+            if from >= f && (r < 0 || r >= from) {
+                return r;
+            }
+        }
+        var j = from;
+        var r = -1;
+        while j < s.len {
+            if s[j] == '`' {
+                let e = run_end(s, j, '`');
+                if e - j == n {
+                    r = j;
+                    break;
+                }
+                j = e;
+            } else {
+                j += 1;
+            }
+        }
+        if at >= 0 {
+            self.code[at].f = from;
+            self.code[at].r = r;
+        } else {
+            self.code.push(CodeEnt { n: n, f: from, r: r });
+        }
+        r
+    }
+
+    /// The next byte `c` (one of `]`, `)`, `>`) at or after `from` (-1: none).
+    fn find_next(var self, s: str, from: i64, c: u8) -> i64 {
+        var k = 2;
+        if c == ']' {
+            k = 0;
+        } else if c == ')' {
+            k = 1;
+        }
+        let f = self.nf[k];
+        let r = self.nr[k];
+        if from >= f && (r < 0 || r >= from) && !(f == 0 && r < 0) {
+            return r;
+        }
+        var start = from;
+        if start > s.len {
+            start = s.len;
+        }
+        var res = -1;
+        var p = start;
+        while p < s.len {
+            if s[p] == c {
+                res = p;
+                break;
+            }
+            p += 1;
+        }
+        self.nf[k] = from;
+        self.nr[k] = res;
+        res
+    }
+
+    /// The start of the next unescaped `delim` in `s[from..]` that isn't
+    /// inside a code span and is preceded by a non-space (-1: none).
+    fn emphasis(var self, s: str, from: i64, delim: str) -> i64 {
+        let k = delim.len - 1;
+        if self.no_close[k] >= 0 && from >= self.no_close[k] {
+            return -1;
+        }
+        var j = from;
+        while j < s.len {
+            let c = s[j];
+            if c == '\\' {
+                j += 2;
+            } else if c == '`' {
+                let e = run_end(s, j, '`');
+                let cl = self.find_code(s, e, e - j);
+                if cl >= 0 {
+                    j = run_end(s, cl, '`');
+                } else {
+                    j = e;
+                }
+            } else if text.starts_with(s[j..], delim) {
+                let before_ok = j > from && !is_aws(s[j - 1]);
+                var after_ok = true;
+                if delim.len == 1 {
+                    // `*a*b`: a closing `*` isn't followed by a word character.
+                    after_ok = j + 1 >= s.len || (!is_alnum(s[j + 1]) && s[j + 1] != '*');
+                }
+                if before_ok && after_ok {
+                    return j;
+                }
+                j += delim.len;
+            } else {
+                j += 1;
+            }
+        }
+        if self.no_close[k] < 0 || from < self.no_close[k] {
+            self.no_close[k] = from;
+        }
+        -1
+    }
+}
+
+/// A code span's text: line breaks as spaces, one space stripped from both
+/// ends when both have one (and it isn't all spaces).
+fn code_text(raw: str) -> String {
+    var t: String = [];
+    for c in raw {
+        diag.push_byte(&t, if c == '\n' { ' ' } else { c });
+    }
+    let ts = t[..];
+    if ts.len >= 2 && ts[0] == ' ' && ts[ts.len - 1] == ' ' && !blank(ts) {
+        return format(ts[1..ts.len - 1]);
+    }
+    t
+}
+
+/// Inline Markdown as HTML.
+pub fn inline(s: str, link: *const dyn Fn(str) -> Option<String>) -> String {
+    var out: String = [];
+    inline_at(s, link, 0, true, &out);
+    out
+}
+
+/// `inline`, onto `out`.
+pub fn inline_into(s: str, link: *const dyn Fn(str) -> Option<String>, out: *String) {
+    inline_at(s, link, 0, true, out);
+}
+
+fn contains_byte(s: str, c: u8) -> bool {
+    for x in s {
+        if x == c {
+            return true;
+        }
+    }
+    false
+}
+
+/// Inline Markdown at nesting `depth`; `links`: false inside a link's text.
+fn inline_at(s: str, link: *const dyn Fn(str) -> Option<String>, depth: i64, links: bool, out: *String) {
+    var i = 0;
+    // The start of the text not yet written (escaped when it is).
+    var lit = 0;
+    let deep = depth >= MAX_NESTING;
+    var cl = closers();
+    while i < s.len {
+        let c = s[i];
+        if c == '\\' && i + 1 < s.len && is_punct(s[i + 1]) {
+            escape_into(out, s[lit..i]);
+            escape_into(out, s[i + 1..i + 2]);
+            i += 2;
+            lit = i;
+        } else if c == '`' {
+            let e = run_end(s, i, '`');
+            let cc = cl.find_code(s, e, e - i);
+            if cc >= 0 {
+                escape_into(out, s[lit..i]);
+                let tx = code_text(s[e..cc]);
+                var href: Option<String> = None;
+                if links {
+                    href = link(tx[..]);
+                }
+                match href {
+                    Some(h) => {
+                        append(out, "<a href=\"");
+                        escape_into(out, h[..]);
+                        append(out, "\"><code>");
+                        escape_into(out, tx[..]);
+                        append(out, "</code></a>");
+                    }
+                    None => {
+                        append(out, "<code>");
+                        escape_into(out, tx[..]);
+                        append(out, "</code>");
+                    }
+                }
+                i = run_end(s, cc, '`');
+                lit = i;
+            } else {
+                // No closing run: the backticks are text.
+                i = e;
+            }
+        } else if c == '*' && !deep && text.starts_with(s[i..], "**") && i + 2 < s.len && !is_aws(s[i + 2]) {
+            let cc = cl.emphasis(s, i + 2, "**");
+            if cc >= 0 {
+                escape_into(out, s[lit..i]);
+                append(out, "<strong>");
+                inline_at(s[i + 2..cc], link, depth + 1, links, out);
+                append(out, "</strong>");
+                i = cc + 2;
+                lit = i;
+            } else {
+                i += 2;
+            }
+        } else if c == '*' && !deep && i + 1 < s.len && (is_alnum(s[i + 1]) || s[i + 1] == '`') && (i == 0 || !is_alnum(s[i - 1])) {
+            let cc = cl.emphasis(s, i + 1, "*");
+            if cc >= 0 {
+                escape_into(out, s[lit..i]);
+                append(out, "<em>");
+                inline_at(s[i + 1..cc], link, depth + 1, links, out);
+                append(out, "</em>");
+                i = cc + 1;
+                lit = i;
+            } else {
+                i += 1;
+            }
+        } else if c == '[' && !deep && links {
+            // [text](url), the text without brackets of its own.
+            let close = cl.find_next(s, i + 1, ']');
+            var p = -1;
+            if close >= 0 && close + 1 < s.len && s[close + 1] == '(' {
+                p = cl.find_next(s, close + 2, ')');
+            }
+            if p >= 0 && !contains_byte(s[i + 1..close], '[') && safe_url(s[close + 2..p]) {
+                escape_into(out, s[lit..i]);
+                append(out, "<a href=\"");
+                escape_into(out, s[close + 2..p]);
+                append(out, "\">");
+                inline_at(s[i + 1..close], link, depth + 1, false, out);
+                append(out, "</a>");
+                i = p + 1;
+                lit = i;
+            } else {
+                i += 1;
+            }
+        } else if c == '<' && links {
+            let cc = cl.find_next(s, i + 1, '>');
+            if cc >= 0 && safe_url(s[i + 1..cc]) {
+                escape_into(out, s[lit..i]);
+                let u = escape(s[i + 1..cc]);
+                append(out, "<a href=\"", u, "\">", u, "</a>");
+                i = cc + 1;
+                lit = i;
+            } else {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    escape_into(out, s[lit..s.len]);
+}
+
+/// Does `s` end with an abbreviation (`e.g`, a single letter), so that the
+/// period after it doesn't end a sentence?
+fn abbreviation(s: str) -> bool {
+    var a = s.len;
+    while a > 0 && s[a - 1] != ' ' {
+        a -= 1;
+    }
+    let w = s[a..];
+    if char_count(w) <= 1 {
+        return true;
+    }
+    let l = ascii_lower(w);
+    let ls = l[..];
+    ls == "e.g" || ls == "i.e" || ls == "etc" || ls == "vs" || ls == "cf"
+}
+
+/// A document's summary: its first paragraph's first sentence, as plain text
+/// (code spans without their backticks), at most about 160 characters.
+pub fn summary(md: str) -> String {
+    var lines: [dyn]Ln = [];
+    split_lines(md, &lines);
+    let bs = parse(md, lines[..], 0);
+    var first = -1;
+    for k in 0..bs.len {
+        if first < 0 && bs[k].kind == B_PARA {
+            first = k;
+        }
+    }
+    if first < 0 {
+        return [];
+    }
+    var t: String = [];
+    for c in bs[first].text[..] {
+        diag.push_byte(&t, if c == '\n' { ' ' } else { c });
+    }
+    let ts = t[..];
+    var plain: String = [];
+    var in_code = false;
+    var k = 0;
+    while k < ts.len {
+        let c = ts[k];
+        if c == '`' {
+            in_code = !in_code;
+        } else if c == '*' && !in_code {
+        } else if c == '\\' && !in_code && k + 1 < ts.len && is_punct(ts[k + 1]) {
+        } else {
+            diag.push_byte(&plain, c);
+            // A sentence ends at ". " outside code.
+            let p = plain[..];
+            if !in_code && c == ' ' && text.ends_with(p, ". ") && !abbreviation(p[..p.len - 2]) {
+                let cut = format(plain[..plain.len - 1]);
+                plain = cut;
+                break;
+            }
+        }
+        k += 1;
+    }
+    let pl = trim(plain[..]);
+    if char_count(pl) > 160 {
+        // The first 157 characters, cut at the last space.
+        var n = 0;
+        var e = 0;
+        while e < pl.len && n < 157 {
+            e += ascii.len_utf8(pl[e]);
+            n += 1;
+        }
+        var cut = pl[..e];
+        var a = cut.len;
+        while a > 0 && cut[a - 1] != ' ' {
+            a -= 1;
+        }
+        if a > 0 {
+            cut = cut[..a - 1];
+        }
+        return format(cut, " ...");
+    }
+    format(pl)
+}
+
+// ---- Kl's colouring ------------------------------------------------------------
+
+pub let CLS_NONE: i64 = 0;
+pub let CLS_KW: i64 = 1;
+pub let CLS_TYPE: i64 = 2;
+pub let CLS_NUM: i64 = 3;
+pub let CLS_STR: i64 = 4;
+pub let CLS_COM: i64 = 5;
+pub let CLS_FN: i64 = 6;
+pub let CLS_ATTR: i64 = 7;
+pub let CLS_DEV: i64 = 8;
+pub let CLS_CONST: i64 = 9;
+
+/// Rust's class text: "", kw, type, num, str, com, fn, attr, dev, const.
+pub fn class_name(c: i64) -> str {
+    if c == CLS_KW {
+        return "kw";
+    }
+    if c == CLS_TYPE {
+        return "type";
+    }
+    if c == CLS_NUM {
+        return "num";
+    }
+    if c == CLS_STR {
+        return "str";
+    }
+    if c == CLS_COM {
+        return "com";
+    }
+    if c == CLS_FN {
+        return "fn";
+    }
+    if c == CLS_ATTR {
+        return "attr";
+    }
+    if c == CLS_DEV {
+        return "dev";
+    }
+    if c == CLS_CONST {
+        return "const";
+    }
+    ""
+}
+
+/// One piece of Kl source: its class and its bytes `lo..hi`.
+pub struct Tok {
+    class: i64,
+    lo: i64,
+    hi: i64,
+}
+
+let KW = ["fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at", "interrupt", "shared", "critical", "every", "wait", "until", "change", "from", "within", "ack", "box", "unsafe", "raw", "pub", "extern", "export", "impl", "self", "Self", "test"];
+let CONSTS = ["true", "false", "null", "Some", "None", "Ok", "Err"];
+let TYPES = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter", "From", "Into", "TryFrom", "TryInto", "Iterator", "Fn", "FnMut", "FnOnce"];
+let BUILTINS = ["print", "eprint", "alloc", "free", "drop", "forget", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
+let ATTRS = ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit", "bits", "ms", "s"];
+
+fn in_list(list: []const str, w: str) -> bool {
+    for x in list {
+        if x == w {
+            return true;
+        }
+    }
+    false
+}
+
+/// `u8`, `i64`, ... and the register widths `u1`..`u64`.
+fn is_int_type(w: str) -> bool {
+    if w.len < 2 || (w[0] != 'u' && w[0] != 'i') {
+        return false;
+    }
+    for k in 1..w.len {
+        if !is_digit(w[k]) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `s` starts with an ASCII identifier start (letter or `_`).
+fn starts_alpha(s: str) -> bool {
+    s.len > 0 && (is_alpha(s[0]) || s[0] == '_')
+}
+
+/// Is the word `w` ending at `i` of `src` a keyword here (the context rules
+/// for `trait`, `derive`, `where`, `move`, `type`)?
+fn word_kw(src: str, w: str, start: i64, i: i64, before: str) -> bool {
+    let rest = src[i..];
+    if w == "trait" {
+        let next = trim_start(rest);
+        let nl = id_prefix(next);
+        let name = next[..nl];
+        return rest.len > 0 && is_aws(rest[0]) && starts_alpha(next) && name != "in" && name != "as";
+    }
+    if w == "derive" {
+        return text.ends_with(trim_end(before), "#[");
+    }
+    if w == "where" {
+        var le = 0;
+        while le < rest.len && (rest[le] == ' ' || rest[le] == '\t') {
+            le += 1;
+        }
+        let line_end = rest[le..];
+        let next = trim_start(rest);
+        let nl = id_prefix(next);
+        let name = next[..nl];
+        let after = trim_start(next[nl..]);
+        let spaced = rest.len > 0 && is_aws(rest[0]);
+        var qualified = false;
+        if next.len > 0 && next[0] == '<' {
+            let q = trim_start(next[1..]);
+            if starts_alpha(q) {
+                var e = 0;
+                while e < q.len && q[e] != '>' {
+                    e += 1;
+                }
+                qualified = text.contains(q[..e], " as ");
+            }
+        }
+        var array = false;
+        if next.len > 0 && next[0] == '[' {
+            var d = 1;
+            while d < next.len && is_digit(next[d]) {
+                d += 1;
+            }
+            array = d < next.len && next[d] == ']';
+        }
+        var pointer = false;
+        if next.len > 0 && next[0] == '*' {
+            var q = next[1..];
+            if text.starts_with(q, "const ") {
+                q = trim_start(q[6..]);
+            } else if text.starts_with(q, "raw ") {
+                q = trim_start(q[4..]);
+            }
+            pointer = starts_alpha(q);
+        }
+        if line_end.len == 0 || line_end[0] == '\n' {
+            return true;
+        }
+        if spaced && starts_alpha(next) && name != "as" && name != "in" && after.len > 0 && (after[0] == ':' || after[0] == '<' || after[0] == '.') {
+            return true;
+        }
+        return spaced && (qualified || array || pointer);
+    }
+    if w == "move" {
+        let t = trim_start(rest);
+        return t.len > 0 && t[0] == '|';
+    }
+    if w == "type" {
+        let next = trim_start(rest);
+        let nl = id_prefix(next);
+        let a = trim_start(next[nl..]);
+        return rest.len > 0 && is_aws(rest[0]) && starts_alpha(next) && a.len > 0 && (a[0] == ':' || a[0] == ';' || a[0] == '=');
+    }
+    in_list(KW[..], w)
+}
+
+/// Kl source as pieces: the class (`CLS_NONE` for plain text) and the bytes.
+pub fn tokens(src: str) -> [dyn]Tok {
+    var out: [dyn]Tok = [];
+    var i = 0;
+    var plain = 0;
+    while i < src.len {
+        let start = i;
+        var class = CLS_NONE;
+        let c = src[i];
+        if text.starts_with(src[i..], "//") {
+            var k = start;
+            while k < src.len && src[k] != '\n' {
+                k += 1;
+            }
+            i = k;
+            class = CLS_COM;
+        } else if text.starts_with(src[i..], "/*") {
+            var depth = 0;
+            while i < src.len {
+                if text.starts_with(src[i..], "/*") {
+                    depth += 1;
+                    i += 2;
+                } else if text.starts_with(src[i..], "*/") {
+                    depth -= 1;
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            class = CLS_COM;
+        } else if c == '"' {
+            i += 1;
+            while i < src.len && src[i] != '"' {
+                i += if src[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+            if i > src.len {
+                i = src.len;
+            }
+            class = CLS_STR;
+        } else if c == '\'' {
+            // A character ('a', '\n', '\x41'), else a label ('outer).
+            let rest = src[i + 1..];
+            var ch_len = -1;
+            if text.starts_with(rest, "\\x") && rest.len >= 4 && is_hex(rest[2]) && is_hex(rest[3]) {
+                ch_len = 4;
+            } else if rest.len >= 1 && rest[0] == '\\' && rest.len >= 2 {
+                ch_len = 1 + ascii.len_utf8(rest[1]);
+            } else if rest.len > 0 && rest[0] != '\'' && rest[0] != '\n' {
+                ch_len = ascii.len_utf8(rest[0]);
+            }
+            if ch_len >= 0 && ch_len <= rest.len && ch_len < rest.len && rest[ch_len] == '\'' {
+                i += ch_len + 2;
+                class = CLS_STR;
+            } else if rest.len > 0 && (is_alpha(rest[0]) || rest[0] == '_') {
+                i += 1;
+                while i < src.len && is_id(src[i]) {
+                    i += 1;
+                }
+                class = CLS_ATTR;
+            } else {
+                i += 1;
+                continue;
+            }
+        } else if is_digit(c) && (i == 0 || !is_id(src[i - 1])) {
+            while i < src.len && is_id(src[i]) {
+                i += 1;
+            }
+            class = CLS_NUM;
+        } else if is_alpha(c) || c == '_' {
+            while i < src.len && is_id(src[i]) {
+                i += 1;
+            }
+            let w = src[start..i];
+            var from = start - 40;
+            if from < 0 {
+                from = 0;
+            }
+            while from < src.len && src[from] >= 0x80 && src[from] < 0xC0 {
+                from += 1;
+            }
+            let before = src[from..start];
+            if word_kw(src, w, start, i, before) {
+                class = CLS_KW;
+            } else if in_list(TYPES[..], w) || is_int_type(w) {
+                class = CLS_TYPE;
+            } else if in_list(CONSTS[..], w) {
+                class = CLS_CONST;
+            } else if in_list(BUILTINS[..], w) {
+                class = CLS_FN;
+            } else if in_list(ATTRS[..], w) && (text.contains(before, "reg") || text.contains(before, "device") || text.contains(before, "bit") || contains_byte(before, '@') || contains_byte(before, ':')) {
+                class = CLS_ATTR;
+            } else if is_upper(w[0]) {
+                class = CLS_DEV;
+            } else if i < src.len && src[i] == '(' {
+                class = CLS_FN;
+            } else {
+                class = CLS_NONE;
+            }
+        } else {
+            // One character of plain text.
+            i += ascii.len_utf8(c);
+            continue;
+        }
+        if class == CLS_NONE {
+            continue;
+        }
+        if plain < start {
+            out.push(Tok { class: CLS_NONE, lo: plain, hi: start });
+        }
+        out.push(Tok { class: class, lo: start, hi: i });
+        plain = i;
+    }
+    if plain < src.len {
+        out.push(Tok { class: CLS_NONE, lo: plain, hi: src.len });
+    }
+    out
+}
+
+/// Kl source as HTML with `tok-` spans (escaped).
+pub fn highlight(src: str) -> String {
+    var out: String = [];
+    let ts = tokens(src);
+    for k in 0..ts.len {
+        let t = ts[k];
+        if t.class == CLS_NONE {
+            escape_into(&out, src[t.lo..t.hi]);
+        } else {
+            append(&out, "<span class=\"tok-", class_name(t.class), "\">");
+            escape_into(&out, src[t.lo..t.hi]);
+            append(&out, "</span>");
+        }
+    }
+    out
+}
+
+/// Kl source as HTML, one string per line (a span that runs over lines is
+/// closed at each line's end and opened again on the next).
+pub fn highlight_lines(src: str) -> [dyn]String {
+    var lines: [dyn]String = [];
+    lines.push([]);
+    let ts = tokens(src);
+    for k in 0..ts.len {
+        let t = ts[k];
+        let tx = src[t.lo..t.hi];
+        var a = 0;
+        var part = 0;
+        var e = 0;
+        while e <= tx.len {
+            if e == tx.len || tx[e] == '\n' {
+                if part > 0 {
+                    lines.push([]);
+                }
+                let seg = tx[a..e];
+                if seg.len > 0 {
+                    let l = &lines[lines.len - 1];
+                    if t.class == CLS_NONE {
+                        escape_into(l, seg);
+                    } else {
+                        append(l, "<span class=\"tok-", class_name(t.class), "\">");
+                        escape_into(l, seg);
+                        append(l, "</span>");
+                    }
+                }
+                part += 1;
+                a = e + 1;
+            }
+            e += 1;
+        }
+    }
+    if src.len > 0 && src[src.len - 1] == '\n' {
+        lines.pop();
+    }
+    lines
+}
+
+// ---- `klc doc --markdown FILE` (the hidden md form) ------------------------------
+
+/// FILE's Markdown as `klc doc` renders a doc comment (headings from `<h2>`,
+/// a code span that is a name linked to `#NAME`), then its `summary`, then
+/// each line `inline`. Exit 1 when FILE can't be read.
+pub fn markdown_main(path: str) -> i64 {
+    let md = match paths.read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            os.eprint(format("klc doc: can't read ", path, ": ", e, "\n"));
+            return 1;
+        }
+    };
+    let link = |s: str| -> Option<String> {
+        if s.len == 0 || !(is_alpha(s[0]) || s[0] == '_') {
+            return None;
+        }
+        for c in s {
+            if !(is_id(c) || c == '.') {
+                return None;
+            }
+        }
+        Some(format("#", s))
+    };
+    var out: String = [];
+    append(&out, "html\n");
+    append(&out, to_html(md[..], &link, 2));
+    append(&out, "\nsummary\n");
+    append(&out, summary(md[..]));
+    append(&out, "\ninline\n");
+    var lines: [dyn]Ln = [];
+    split_lines(md[..], &lines);
+    for k in 0..lines.len {
+        append(&out, inline(txt(md[..], lines[k]), &link), "\n");
+    }
+    spill.say(out);
+    0
+}

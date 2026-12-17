@@ -17,6 +17,10 @@ pub struct Want {
     v: bool,
 }
 
+/// Everything is loaded whatever the program names (`klc doc`'s and the language server's: klc's
+/// `jlib::with_all`).
+pub var ALL: bool = false;
+
 pub fn none() -> Want {
     Want { j: false, e: false, v: false }
 }
@@ -30,6 +34,9 @@ pub fn all() -> Want {
 pub fn want_of(named: Want, off: bool) -> Want {
     if off {
         return none();
+    }
+    if ALL {
+        return all();
     }
     Want { j: named.j || named.e || named.v, e: named.e || named.v, v: named.v }
 }
@@ -46,7 +53,7 @@ let E_SCAN: [20]str = [
     "collect", "partition", "unzip", "from_iter", "FromIterator", "next_back", "rev", "nth_back", "rfind", "rfold", "DoubleEndedIterator", "Rev", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice",
 ];
 
-let V_METHODS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
+pub let V_METHODS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
 
 let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
 

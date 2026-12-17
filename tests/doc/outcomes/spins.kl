@@ -1,0 +1,18 @@
+//! A doc test that never ends (sh6.py's doctest form runs it with `--timeout 0.5`).
+
+/// Spins, after printing.
+///
+/// ```
+/// print("spinning\n");
+/// loop {}
+/// ```
+pub fn spins() {}
+
+/// Passes.
+///
+/// ```
+/// assert(1 + 1 == 2);
+/// ```
+pub fn quick() {}
+
+fn main() {}

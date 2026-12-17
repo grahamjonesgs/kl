@@ -128,16 +128,16 @@ fn dump_hir(args: []const str) {
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     if sigs {
         append(&out, "sigs\n");
@@ -298,13 +298,13 @@ fn klk_main(stack0: u64) {
         // klc embeds its libraries (`include_str!`, which Kl lacks: OPEN_ITEMS
         // §1h, item 18); klk reads them from a directory: `--lib`,
         // else `KLK_LIB`, else `lib` in the current directory.
-        let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+        let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
         if let Err(why) = modules.check_lib(&env) {
             os.eprint(format(why, "\n"));
             os.exit(2);
         }
         var tree = ast.Ast.new();
-        let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+        let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
         let l = modules.load_files(env, &src, &diags, &sy, &tree);
         if merged {
             let g = merge.merge(l, &env2, &diags, &sy, &tree);

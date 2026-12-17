@@ -1,0 +1,11 @@
+//! A module the examples of outcomes.kl `use`: found beside the file documented.
+
+/// Twice `x`.
+///
+/// ```
+/// use helper;
+/// assert(helper.twice(2) == 4);
+/// ```
+pub fn twice(x: i64) -> i64 {
+    x * 2
+}

@@ -1,0 +1,195 @@
+//! Doc tests of every outcome `klc test --doc` reports (SH6d's review, MINOR 9): passes, failures
+//! to compile, panics, exit statuses, signals, leaks, output that isn't UTF-8 or is only white
+//! space, and the fences that aren't run (a time-out is spins.kl's). sh6.py's doctest form runs it
+//! with klc and with klc-tools; neither may create, change or delete a file here.
+use helper;
+
+/// Passes, through the module beside this file.
+///
+/// ```
+/// use helper;
+/// assert(helper.twice(3) == 6);
+/// ```
+pub fn passes() {}
+
+/// Does not compile.
+///
+/// ```
+/// let y: i64 = "no";
+/// ```
+pub fn no_compile() {}
+
+/// Panics after printing.
+///
+/// ```
+/// let v: [dyn]i64 = [];
+/// print("before\n");
+/// let x = v[3];
+/// ```
+pub fn panics() {}
+
+/// Exits with status 3, saying why on stderr.
+///
+/// ```
+/// use os;
+/// os.eprint("bye\n");
+/// os.exit(3);
+/// ```
+pub fn exits() {}
+
+/// Prints bytes that aren't UTF-8, then exits with status 1.
+///
+/// ```
+/// use os;
+/// let b: [3]u8 = [0xff, 0xfe, 'a'];
+/// print(b[..] as str, "\n");
+/// os.exit(1);
+/// ```
+pub fn bad_utf8() {}
+
+/// Ends its output with a lone carriage return.
+///
+/// ```
+/// use os;
+/// print("progress\r");
+/// os.exit(1);
+/// ```
+pub fn lone_cr() {}
+
+/// Prints only Unicode white space (U+00A0, U+3000), then exits with status 2.
+///
+/// ```
+/// use os;
+/// let b: [5]u8 = [0xc2, 0xa0, 0xe3, 0x80, 0x80];
+/// print(b[..] as str, "\n");
+/// os.exit(2);
+/// ```
+pub fn unicode_blank() {}
+
+/// Killed by SIGXCPU (24), a signal past 15.
+///
+/// ```
+/// extern fn raise(sig: i32) -> i32;
+/// unsafe {
+///     let _ = raise(24);
+/// }
+/// ```
+pub fn sigxcpu() {}
+
+/// Killed by SIGSYS (31).
+///
+/// ```
+/// extern fn raise(sig: i32) -> i32;
+/// unsafe {
+///     let _ = raise(31);
+/// }
+/// ```
+pub fn sigsys() {}
+
+/// Killed by SIGABRT.
+///
+/// ```
+/// extern fn abort();
+/// unsafe {
+///     abort();
+/// }
+/// ```
+pub fn sigabrt() {}
+
+/// Leaks a block (`--leak-check` reports it).
+///
+/// ```
+/// var v: [dyn]i64 = [];
+/// v.push(1);
+/// forget(v);
+/// ```
+pub fn leaks() {}
+
+/// Warns (overlapping ranges) and passes.
+///
+/// ```
+/// let x: i64 = 5;
+/// let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+/// assert(y == 1);
+/// ```
+pub fn warns() {}
+
+/// Warns and does not compile.
+///
+/// ```
+/// let x: i64 = 5;
+/// let y = match x { 0..=5 => 1, 5..=9 => 2, _ => 3 };
+/// let z: i64 = "s";
+/// ```
+pub fn warns_no_compile() {}
+
+/// Built, not run.
+///
+/// ```no_run
+/// loop {}
+/// ```
+pub fn built_only() {}
+
+/// The fences that aren't tested: ignored, fragments, other languages, and flags klc doesn't
+/// know (`should_panic`, `compile_fail`, `norun`: each a warning).
+///
+/// ```ignore
+/// garbage
+/// ```
+///
+/// ```kl fragment
+/// garbage
+/// ```
+///
+/// ```rust
+/// fn x() {}
+/// ```
+///
+/// ```should_panic
+/// panic("expected");
+/// ```
+///
+/// ```kl,should_panic
+/// panic("expected");
+/// ```
+///
+/// ```compile_fail
+/// let y: i64 = "no";
+/// ```
+///
+/// ```norun
+/// let x = 1;
+/// ```
+pub fn untested() {}
+
+/// For other targets: skipped on this one, or run.
+///
+/// ```kl,targets=baremetal
+/// let x = 1;
+/// ```
+///
+/// ```kl targets=x86
+/// let x = 2;
+/// ```
+pub fn targets() {}
+
+/// Its items hoisted out of `main`.
+///
+/// ```
+/// struct P { x: i64 }
+/// pub let G: i64 = 4;
+/// fn f(p: P) -> i64 { p.x + G }
+/// assert(f(P { x: 1 }) == 5);
+/// ```
+pub fn hoisted() {}
+
+/// A whole program, `fn main` its own.
+///
+/// ```
+/// fn main() {
+///     panic("from main");
+/// }
+/// ```
+pub fn whole() {}
+
+fn main() {}

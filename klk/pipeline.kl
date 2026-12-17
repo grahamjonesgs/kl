@@ -88,11 +88,41 @@ impl Why {
     }
 
     fn say_as(self, cmd: str) {
+        os.eprint(self.text_as(cmd));
+    }
+
+    fn text_as(self, cmd: str) -> String {
         var e: String = [];
         for k in 0..self.n.len {
             append(&e, cmd, ": pending ", self.stage[k], " ", self.reason[k], " (", self.n[k], ")\n");
         }
-        os.eprint(e);
+        e
+    }
+
+    fn say_to(self, sink: *Sink) {
+        sink.say(self.text_as("klk build")[..]);
+    }
+}
+
+/// Where a build's messages go (`compile_link`): to stderr as they come (`klk build`, `klk
+/// test`), or kept (klc-tools' doc tests: klc's `build_program`'s `Err` text). The warnings of a
+/// program that compiles go to stderr either way, as klc's do.
+pub struct Sink {
+    keep: bool,
+    text: String,
+}
+
+impl Sink {
+    pub fn new(keep: bool) -> Sink {
+        Sink { keep: keep, text: [] }
+    }
+
+    fn say(var self, s: str) {
+        if self.keep {
+            append(&self.text, s);
+        } else {
+            os.eprint(s);
+        }
     }
 }
 
@@ -836,13 +866,16 @@ fn runtime_text(libdir: str) -> String {
 /// the diagnostics' count after the checker and after each pass (klk
 /// check's keys, SH5a0); what pends goes to `why`; `rt`: the runtime's
 /// text, read once (the SH5f1 built review's NIT 4).
-fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
-    let text = match paths.read_to_string(path) {
-        Ok(t) => t,
-        Err(why) => {
-            os.eprint(format("klk: can't read ", path, ": ", why, "\n"));
-            os.exit(1);
-        }
+fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
+    let text = match given {
+        Some(t) => t,
+        None => match paths.read_to_string(path) {
+            Ok(t) => t,
+            Err(why) => {
+                os.eprint(format("klk: can't read ", path, ": ", why, "\n"));
+                os.exit(1);
+            }
+        },
     };
     let libdir = format(lib.unwrap_or("lib"));
     var klrt = runtime_text(libdir[..]);
@@ -852,7 +885,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
     if pinned {
         if let Err(why) = modules.check_pin(&env, klrt[..]) {
             os.eprint(format(why, "\n"));
@@ -864,12 +897,12 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
         os.exit(2);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     phase("merge");
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -1036,7 +1069,7 @@ pub fn check_cmd(args: []const str) {
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &rt);
+    var ck = front(path, None, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &rt);
     // What the checker left pending (as the bridge counts it).
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
@@ -1880,12 +1913,47 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
+    var sink = Sink.new(false);
+    let code = compile_link(path, None, target, m, lib, pinned, test, run, c_lib, opt, leak_check, checked_build, debug, emit_ll, keep_going, dump_at, sh5, out_path, spill_dir, c_files, libs, filter, exact, timeout, prog_args, &sink, stack0);
+    if code != 0 {
+        os.exit(code);
+    }
+}
+
+/// A doc test's example built (`build_text`): the exit status `compile_link` gives (0 built, 1
+/// refused, 3 a part klk can't build yet pends) and, unless 0, its messages.
+pub struct Built {
+    code: i64,
+    msg: String,
+}
+
+/// klc-tools' `test --doc` (SH6d's review fix-up, BLOCKER 1 and MAJOR 4): an example built in
+/// memory, through klk's pipeline (`compile_link`), as klc's `doc::test_main` builds one with
+/// `build_program` and `text`. `path` is where the example's file would be (beside the file
+/// documented, so that its `use` finds that file's modules), but nothing is read or written
+/// there; `out` is the executable and `tmp` the private directory for the spill file. At -O0 for
+/// `target`, with `mmio` ("": the target's default), from the libraries in `libdir` (the ones the
+/// doc side read). The warnings of an example that builds go to stderr, as klc's do.
+pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, leak_check: bool, checked: bool, out: str, tmp: str) -> Built {
+    // (What an earlier program's collect kept: `klc doc`'s loads, the examples before.)
+    check.clear_pre();
+    let m = if mmio != "" { mmio } else if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
+    var sink = Sink.new(true);
+    let code = compile_link(path, Some(text), target, m, Some(libdir), os.getenv("KLK_PINNED").is_some(), false, false, false, 0, leak_check, checked, false, false, false, "", false, Some(out), Some(tmp), [], [], None, false, format("10"), [], &sink, 0);
+    Built { code: code, msg: take(&sink.text) }
+}
+
+/// The build after the options (run_cmd's; klc's `build_program`), shared by `klk build`, `klk
+/// test` and klc-tools' doc tests (`build_text`): the exit status, the messages of a failure said
+/// to `sink`. `text`: the program's text, if not `path`'s file (a doc test's example, whose path
+/// is beside the file documented but never written there).
+fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, run: bool, c_lib: bool, opt: i64, leak_check: bool, checked_build: bool, debug: bool, emit_ll: bool, keep_going: bool, dump_at: str, sh5: bool, out_path: Option<str>, spill_dir: Option<str>, c_files: [dyn]String, libs: [dyn]String, filter: Option<String>, exact: bool, timeout: String, prog_args: [dyn]String, sink: *Sink, stack0: u64) -> i64 {
     var why = Why.new();
     var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var klrt: String = [];
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &klrt);
+    var ck = front(path, text, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &klrt);
     // (An item the checker left pending, as `klk check` counts it: its
     // passes after the bridge pend whole on `front`. Each such item is a
     // pending function, global or constant the bridge counts too; this
@@ -1912,8 +1980,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
         if sh5 {
             print(views_section(&marks, ckd.skipped, fp[..], vrecs[..], grecs[..], None, None, true));
         }
-        os.eprint(ds.render_all(&csrc));
-        os.exit(1);
+        sink.say(ds.render_all(&csrc)[..]);
+        return 1;
     }
     // The handlers' places and names, for the rules after
     // monomorphization (check.rs's `handler_info`).
@@ -1968,23 +2036,25 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     // driver refuses after. Past B, own.rs's run still runs and the borrow
     // check doesn't (check.rs), so they refuse with own.rs's below.)
     if ds.has_errors() && dump_at == "B" {
-        os.eprint(ds.render_all(&csrc));
+        sink.say(ds.render_all(&csrc)[..]);
         dump_out(raw_dump(p, &csrc, "B", target, m, n_diags, test, c_lib), out_path);
-        os.exit(1);
+        return 1;
     }
     // `--lib`'s header (cheader.rs), from the checked program.
     var header: String = [];
     if c_lib {
         header = cheader.header(&p, csrc.files[0].path[..]);
     }
-    stop(&why, keep_going);
+    if stop(&why, keep_going, sink) {
+        return 3;
+    }
     if dump_at == "B" {
         if why.any() {
-            why.say();
-            os.exit(3);
+            why.say_to(sink);
+            return 3;
         }
         dump_out(raw_dump(p, &csrc, "B", target, m, n_diags, test, c_lib), out_path);
-        return;
+        return 0;
     }
     // own.rs's run and the borrow check's pass 1 (SH5a2), then the drops
     // (SH3b): hoist, exits, plans, apply. R9's and F8's records are klk's
@@ -2018,8 +2088,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
             all.push(d.clone());
         }
         ownstage.hidden_names(&all.list);
-        os.eprint(all.render_all(&csrc));
-        os.exit(1);
+        sink.say(all.render_all(&csrc)[..]);
+        return 1;
     }
     // (SH5h-3: run_checked's pends, `klk check`'s `pending-item` and
     // `pending-pass` lines, refuse; before, `--trust` built past them.)
@@ -2042,16 +2112,18 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     for w in dw.iter() {
         why.add("drops", w[..]);
     }
-    stop(&why, keep_going);
+    if stop(&why, keep_going, sink) {
+        return 3;
+    }
     if dump_at == "C" {
         if why.any() {
-            why.say();
-            os.exit(3);
+            why.say_to(sink);
+            return 3;
         }
         var dc = raw_dump(p, &csrc, "C", target, m, n_diags, test, c_lib);
         dc.inst_regions = nreg;
         dump_out(dc, out_path);
-        return;
+        return 0;
     }
     // Mono (SH3c). (E3's cap, SH2d3: with the checker's edges, `may_grow`
     // and the budget are klc's, so a build has no cap; under
@@ -2090,11 +2162,11 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     }
     if r.diags.has_errors() || !r.reached {
         if why.any() {
-            why.say();
-            os.exit(3);
+            why.say_to(sink);
+            return 3;
         }
-        os.eprint(all.render_all(&csrc));
-        os.exit(1);
+        sink.say(all.render_all(&csrc)[..]);
+        return 1;
     }
     // (SH5h-3: the instance check's pends, `klk check`'s, refuse; before,
     // `--trust` ran it past them. After mono's errors, as `klk check`
@@ -2125,16 +2197,18 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
             why.add(if keep_going { "reached" } else { "check" }, w[..]);
         }
     }
-    stop(&why, keep_going);
+    if stop(&why, keep_going, sink) {
+        return 3;
+    }
     if dump_at == "D" {
         if why.any() {
-            why.say();
-            os.exit(3);
+            why.say_to(sink);
+            return 3;
         }
         var dd = raw_dump(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib);
         dd.inst_regions = nreg + r.regions;
         dump_out(dd, out_path);
-        return;
+        return 0;
     }
     // The lowering (SH3d).
     let before = lower.PENDED;
@@ -2154,11 +2228,11 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: target == "klausscpu-none", input: format(path), libdir: libdir.clone() };
     if test && tests.len == 0 {
         if why.any() {
-            why.say();
-            os.exit(3);
+            why.say_to(sink);
+            return 3;
         }
         os.eprint(warnings);
-        os.exit(testrun.run(&topts, tests[..], "", ""));
+        return testrun.run(&topts, tests[..], "", "");
     }
     // The bridge's stand-ins, by function id (an instance through its
     // template): the lowering pends them, never an intrinsic (the SH4b1+2
@@ -2191,8 +2265,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     let sf = match spill.choose(spill_dir, out_file[..]) {
         Ok(f) => f,
         Err(e) => {
-            os.eprint(format(e, "\n"));
-            os.exit(1);
+            sink.say(format(e, "\n")[..]);
+            return 1;
         }
     };
     // (`-g`: the debugger finds the source as this directory and the path
@@ -2215,8 +2289,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     if why.any() {
         // (`--keep-going` ends here too: a report, no IR.)
         ir.remove();
-        why.say();
-        os.exit(3);
+        why.say_to(sink);
+        return 3;
     }
     // (klc prints the warnings once it has the IR, `--emit-ll` too.)
     if emit_ll {
@@ -2224,11 +2298,11 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
         let r = ir.write_to(out_file[..]);
         ir.remove();
         if let Err(e) = r {
-            os.eprint(format("klk build: ", e, "\n"));
-            os.exit(1);
+            sink.say(format("klk build: ", e, "\n")[..]);
+            return 1;
         }
         phase("write");
-        return;
+        return 0;
     }
     os.eprint(warnings);
     // (The compiling is done: clang and the tests get the stack limit klk
@@ -2239,8 +2313,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
             Ok(d) => d,
             Err(e) => {
                 ir.remove();
-                os.eprint(format("klk: can't create a temporary directory: ", e.message(), "\n"));
-                os.exit(1);
+                sink.say(format("klk: can't create a temporary directory: ", e.message(), "\n")[..]);
+                return 1;
             }
         };
         let exe = format(dir, if topts.bare { "/tests.elf" } else { "/tests" });
@@ -2249,13 +2323,13 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
         ir.remove();
         if let Err(e) = lr {
             let _ = process.remove_dir(dir[..]);
-            os.eprint(format(e, "\n"));
-            os.exit(1);
+            sink.say(format(e, "\n")[..]);
+            return 1;
         }
         let code = testrun.run(&topts, tests[..], exe[..], dir[..]);
         let _ = os.remove(exe[..]);
         let _ = process.remove_dir(dir[..]);
-        os.exit(code);
+        return code;
     }
     if run {
         // main.rs `run_program`: in a private temporary directory, removed
@@ -2304,10 +2378,11 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     let lr = build.link(&bo, &ir, klrt[..], process_, header[..]);
     ir.remove();
     if let Err(e) = lr {
-        os.eprint(format(e, "\n"));
-        os.exit(1);
+        sink.say(format(e, "\n")[..]);
+        return 1;
     }
     phase("link");
+    0
 }
 
 /// `KLK_PHASES=1` (SH4-4's memory measurements): the phase just ended,
@@ -2369,11 +2444,12 @@ fn lib_name(p: str) -> String {
 /// A refusal (exit 3), unless `--keep-going` (a report of how far klk
 /// gets: every stage runs, a pending function a bodiless stand-in, and
 /// the refusal comes at the end, with every stage's reasons).
-fn stop(why: *const Why, keep_going: bool) {
+fn stop(why: *const Why, keep_going: bool, sink: *Sink) -> bool {
     if why.any() && !keep_going {
-        why.say();
-        os.exit(3);
+        why.say_to(sink);
+        return true;
     }
+    false
 }
 
 test fn admitting_finds_plain_view_type_arguments() {
@@ -2415,4 +2491,86 @@ test fn trust_gone_names_the_command_and_the_flag() {
         }
     }
     assert(has);
+}
+
+/// `klc doc`'s store-effect notes (SH6d; doc.rs `closure_notes`, borrow.rs `last_flowing`): the
+/// functions the borrow check finds to flow, for a program `ck` checked through `mixed` (the doc
+/// side runs the checker and check.rs's passes to there itself). klc's `check` runs on to hook D
+/// and gives no program on any error, so neither does this (the review's MAJOR 2): the passes
+/// `front` runs after the checker, the bridge, R9's and F8's walks, own.rs's run and the borrow
+/// check, and mono with its rules, as `compile_link` runs them; None on an error or a pend.
+pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) -> Option<[dyn]i64> {
+    var c = ck;
+    if c.pend_at.len > 0 || contexts.linux_library_uses(&c).len > 0 {
+        return None;
+    }
+    var bodies: [dyn]i64 = [];
+    for d in c.funcs.iter() {
+        if let Some(f) = d.func {
+            bodies.push(f.body);
+        }
+    }
+    expand.operation_edges(&c.g, &c.hir, bodies[..]);
+    expand.expansion(&c.g, &c.diags);
+    recviews.recursive_views(&c.g, &c.diags);
+    if c.pend_at.len > 0 || c.diags.has_errors() {
+        return None;
+    }
+    let am = contexts.ast_marks(&c);
+    if contexts.contexts(&c, &am).len > 0 || c.diags.has_errors() {
+        return None;
+    }
+    var hinfo: [dyn]contexts.HInfo = [];
+    for ho in c.handlers_out.iter() {
+        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
+    }
+    var why = Why.new();
+    var ds = take(&c.diags);
+    let csrc = take(&c.src);
+    let texts_lib = lib_texts(&csrc, &c.g);
+    let b = bridge(c, &why);
+    if why.any() || b.pend_ids.len > 0 {
+        return None;
+    }
+    var p = b.prog;
+    p.verdicts = vd;
+    p.view_verdicts = vv;
+    if p.admitted.closures.len() > 0 {
+        r9walk.r9_walk(&p, &ds);
+    }
+    if p.f8 {
+        f8walk.walk(&p, &ds);
+    }
+    if ds.has_errors() {
+        return None;
+    }
+    for f in csrc.files.iter() {
+        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+    }
+    for x in texts_lib.iter() {
+        p.texts_lib.push(*x);
+    }
+    // (GQUIET as it was, for what runs after: the review's NIT 11.)
+    let quiet0 = graph.GQUIET;
+    graph.GQUIET = true;
+    var nreg = 0;
+    var cd = ownstage.Checked.new();
+    p = ownstage.run_checked(p, &nreg, &cd, "", "", true, true);
+    let dw = take(&drops.PEND_WHY);
+    if !cd.ran || cd.has_errors() || cd.pends.len > 0 || cd.own_pend.len > 0 || cd.borrow_pend.len > 0 || cd.gates_pend.len > 0 || cd.items_pend.len > 0 || dw.len > 0 {
+        graph.GQUIET = quiet0;
+        return None;
+    }
+    let flowing = cd.flowing.clone();
+    mono.BUILD_CAP = 0;
+    var seed = instcheck.Seed.none();
+    seed.xp = take(&cd.xpart);
+    seed.given = true;
+    seed.flowing = take(&cd.flowing);
+    let r = mono.run_handled(p, false, seed, true, hinfo[..]);
+    graph.GQUIET = quiet0;
+    if r.diags.has_errors() || !r.reached || r.pending.len > 0 || r.ckitems.len > 0 || r.ckpend.len > 0 {
+        return None;
+    }
+    Some(flowing)
 }
