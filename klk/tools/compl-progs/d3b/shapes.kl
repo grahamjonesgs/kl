@@ -1,0 +1,12 @@
+use cmp;
+/// A library trait.
+pub trait Area { fn area(self) -> i64; fn twice(self) -> i64 { self.area() * 2 } }
+pub trait Tag { let TAG: str; }
+pub struct Sq { s: i64 }
+impl Area for Sq { fn area(self) -> i64 { self.s * self.s } }
+impl Tag for Sq { let TAG: str = "sq"; }
+pub struct Wrap<T> { v: T }
+impl<T: Area> Area for Wrap<T> { fn area(self) -> i64 { self.v.area() } }
+impl<T> Wrap<T> { pub fn get(self) -> *const T { &self.v } }
+pub enum Mode { Fast, Slow(i64) }
+impl PartialEq for Mode { fn eq(self, o: *const Mode) -> bool { true } }

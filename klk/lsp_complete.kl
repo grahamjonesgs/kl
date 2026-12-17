@@ -7,6 +7,7 @@
 //! lsp_complete_traits.kl `probe`. Every type is an id of its own analysis' table, so a probe's
 //! types are shown through the probe.
 use diag;
+use dump;
 use lexer;
 use lexer.{Tok};
 use ide;
@@ -31,6 +32,11 @@ use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, signature, varia
 use lsp_complete_traits;
 use lsp_complete_traits.{Toks, tokens, probe, label_of, has_label, push_new, item_obj, line_start, line_end, CI_FIELD, CI_VARIABLE, CI_INTERFACE, CI_MODULE, CI_PROPERTY, CI_ENUM, CI_KEYWORD, CI_ENUM_MEMBER, CI_CONSTANT, CI_STRUCT, CI_TYPE_PARAMETER, CI_TYPE};
 
+// The copied lists below, and klc's source for each (compare them there when klc changes):
+//   KEYWORDS: src/lsp.rs:432; TYPES: src/lsp.rs:437; VARIANTS: src/types.rs:3098 `BUILTIN_VARIANTS`;
+//   BOUNDS: src/types.rs:2113 `TraitId::ALL`'s first eight (`Bound::ALL`); SLICE_METHODS: src/jlib.rs:44;
+//   F64_CONSTS, F64_INT_CONSTS (and F64_INT_TYPES): src/check/float.rs:17 and :49 (klk's check.kl has its own
+//   copy of these two, ~16721).
 let KEYWORDS: [39]str = [
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
@@ -682,6 +688,9 @@ fn trait_members(a: *Analysis, t: i64) -> [dyn]Json {
             continue;
         }
         let td = tt.traits.defs[*tr].clone();
+        // (`imp` below comes from `a.tys` (the end table) and indexes `tt`'s impl list (the top-level
+        // table): safe, as nothing in check/ or mono pushes to `traits.impls` after `top_level`, so
+        // the two lists are identical (§72.2 item 3; SH6f3's review, NIT 1).)
         // (Its `impl` for `t`, for whether the type writes `fmt`.)
         var imp = -2;
         for m in td.methods.iter() {
@@ -1335,7 +1344,10 @@ fn module_names(a: *const Analysis) -> [dyn]Json {
     if dir.len > 0 {
         if let Ok(es) = fs.read_dir(dir[..]) {
             for e in es.iter() {
-                let p = if dir[dir.len - 1] == '/' { format(dir, e.name) } else { format(dir, "/", e.name) };
+                // (A name that isn't UTF-8 is read lossily, U+FFFD for each bad sequence, as klc's
+                // `to_string_lossy` on the stem and the file name: the answer stays valid JSON.)
+                let (nm, _) = dump.lossy(e.name[..]);
+                let p = if dir[dir.len - 1] == '/' { format(dir, nm[..]) } else { format(dir, "/", nm[..]) };
                 near(p[..], dir[..], me[..], &found);
             }
         }

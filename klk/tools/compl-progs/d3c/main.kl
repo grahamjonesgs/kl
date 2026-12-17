@@ -1,0 +1,44 @@
+use ops;
+/// Conversion with a parameter.
+trait Conv<U> { fn conv(self) -> U; }
+trait Keyed: Copy { type Key; fn key(self) -> Self.Key; }
+struct Plain { a: i64 }
+impl Conv<i64> for Plain { fn conv(self) -> i64 { self.a } }
+impl Conv<bool> for Plain { fn conv(self) -> bool { true } }
+impl Keyed for Plain { type Key = i64; fn key(self) -> i64 { self.a } }
+struct Wrap<T> { v: T }
+impl<T: Display> Display for Wrap<T> { fn fmt(self, f: *Formatter) { f.write(self.v); } }
+impl<T: Keyed> Keyed for Wrap<T> { type Key = T.Key; fn key(self) -> T.Key { self.v.key() } }
+impl From<i64> for Plain { fn from(x: i64) -> Plain { Plain { a: x } } }
+struct Up { i: i64 }
+impl Iterator for Up {
+    type Item = Plain;
+    fn next(var self) -> Option<Plain> { self.i += 1; if self.i < 5 { Some(Plain { a: self.i }) } else { None } }
+}
+fn proj<I: Iterator>(it: *I) -> i64 where I.Item: Keyed {
+    let x = it.next();
+    //@1
+    0
+}
+fn gclos<T: Keyed + Clone>(t: T) -> i64 {
+    let f = |u: T| u;
+    let g = |n: i64| t.clone();
+    //@2
+    0
+}
+fn main() {
+    let p = Plain { a: 1 };
+    let w = Wrap { v: Plain { a: 2 } };
+    let wi = Wrap { v: 3 };
+    let tu = (1, Plain { a: 3 });
+    let ar = [Plain { a: 1 }, Plain { a: 2 }];
+    let o: Option<Plain> = None;
+    let r: Result<Plain, str> = Err("x");
+    let dy: box dyn Iterator<Item = Plain> = box Up { i: 0 };
+    let cl = |x: Plain| x.a;
+    let up = Up { i: 0 };
+    var up2 = Up { i: 0 };
+    let m = up.map(|q| q.key());
+    //@
+    print(p.a, w.v.a, wi.v, tu.0, ar.len, o.is_none(), r.is_err(), cl(p), proj(&up2), gclos(Plain { a: 1 }));
+}

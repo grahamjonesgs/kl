@@ -1,0 +1,16 @@
+use shapes;
+use shapes.{Area, Sq, Wrap, Tag};
+struct Circle { r: i64 }
+impl Area for Circle { fn area(self) -> i64 { self.r * 3 } }
+impl shapes.Tag for Circle { let TAG: str = "c"; }
+fn all<T: Area + Tag>(t: T) -> i64 { t.area() }
+fn main() {
+    let a = Sq { s: 2 };
+    let c = Circle { r: 1 };
+    let w = Wrap { v: Sq { s: 1 } };
+    let wc = Wrap { v: c };
+    let m = shapes.Mode.Slow(2);
+    let d: box dyn Area = box Sq { s: 3 };
+    //@
+    print(a.area(), w.area(), all(a), d.twice());
+}

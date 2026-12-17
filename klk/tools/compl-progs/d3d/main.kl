@@ -1,0 +1,38 @@
+use ops;
+trait Keyed: Copy { type Key; fn key(self) -> Self.Key; }
+trait Deep { type In: Iterator; fn inner(self) -> Self.In; }
+struct Plain { a: i64 }
+impl Keyed for Plain { type Key = i64; fn key(self) -> i64 { self.a } }
+struct Wrap<T> { v: T }
+impl<T: Copy> Wrap<T> {
+    fn m(self) -> i64 where T: Keyed {
+        let k = self.v;
+        let kk = k.key();
+        //@1
+        0
+    }
+    fn n(self) -> i64 where T: Ord {
+        let k = self.v;
+        let c = |z: T| z;
+        //@2
+        0
+    }
+    fn plainm(self) -> i64 { 0 }
+}
+fn deep<D: Deep>(d: D) -> i64 {
+    var it = d.inner();
+    let x = it.next();
+    //@3
+    0
+}
+fn adds<T: ops.Add + Copy>(t: T) -> i64 {
+    let s = t + t;
+    //@4
+    0
+}
+fn main() {
+    let w = Wrap { v: Plain { a: 1 } };
+    let wi = Wrap { v: 3 };
+    //@
+    print(w.v.a, wi.v);
+}

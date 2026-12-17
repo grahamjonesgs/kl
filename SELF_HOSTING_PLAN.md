@@ -10098,3 +10098,30 @@ semanticTokens/full, workspace/symbol; signatureHelp, prepareRename, rename, cod
 | `sh6.py props --parts lsp` (no crash at the sessions' positions, completion among them) | 6,576 jobs, 0 differ |
 | `fixedpoint.sh --quick --dumps` | holds; peaks 119,236 / 119,884 KiB (ceiling 120,832, not raised); dumps B, C, D identical |
 | `cargo test --release` | unit 408 passed; suite 16,137 passed, 0 failed |
+
+### 72.5 Review fix-ups (SH6f3's built review: 0 blocker, 0 major, 2 minor, 3 nit)
+
+- **MINOR 1 (fixed).** `module_names` read `fs.read_dir`'s raw names; klc takes `to_string_lossy` of the stem and the
+  file name, so a file `\xff\xfe.kl` gave `U+FFFD U+FFFD` in klc and raw bytes (invalid JSON) in klk. Now the name goes
+  through `dump.lossy` before `near`. The other places completion shows a file or directory name hold none from the
+  file system: the open documents' paths come from URIs (strings), and the library copies' names are klc's constants.
+- **MINOR 2 (accepted divergence, no code change).** A real checker panic inside a completion probe (`without_line`,
+  `closure_probe`) kills klk's worker, so the supervisor answers -32803; klc's `analyze` wraps its front end in
+  `catch_unwind`, so a probe that crashes is a failed probe and the completion is still answered (after
+  `session::panicked()`). It needs a checker crash, itself a bug to fix. SH6g's probes (signature help, rename) raise the
+  same question and take the same divergence unless a way is found (for example the worker announcing a probe so that
+  the supervisor can give the request again with the probe poisoned). `KLK_LSP_FAULT` and `crash:` count document
+  analyses only, so nothing tests this.
+- **NIT 1.** `trait_members` indexes the top-level table's impl list with an index from `a.tys`: a comment says the two
+  lists are identical (nothing after `top_level` pushes to `traits.impls`).
+- **NIT 2.** `OPEN_TEXTS` stays a global of lsp_complete_traits.kl. **SH6g should move it onto `Analysis`** when it adds
+  probes (a caller of `probe` that forgets to set it indexes out of range and kills the worker).
+- **NIT 3.** A comment above the copied lists names klc's source for each (file and line), so drift is easy to check.
+- **Gaps.** `klk/tools/sh6_compl.py OUT [--every N]` (self-contained, no form of sh6.py; its programs are
+  klk/tools/compl-progs/d3a..d3d) writes the review's completion sessions into OUT/gen: the targeted programs as LF,
+  CRLF, no final newline and with the modules open (astral characters, positions past the end and mid-surrogate,
+  strings and comments, `::`); corpus programs with astral prefixes, CRLF or no final newline; the same on files of
+  20,000 bytes and over (up to 120,000; compgen skips them); valid documents with a closure head split onto its own
+  line (the closure probe on a text that differs from the document, checked through mono); and a directory of odd file
+  names (OUT/files/odd, with the bytes ff fe). Gate: `sh6_compl.py OUT; sh6.py lsp --sessions OUT --mask ...` (default
+  every 10: 388 sessions, 586 jobs with the committed ones, under a minute at 8 jobs).
