@@ -161,7 +161,8 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         SH5's probes with --probes: no `self-check:` line, and the output
         (status, stdout, stderr) byte-identical to K's without the flag.
         It counts the jobs in which each check met its case
-        (KLK_SELFCHECK_TRACE). Exit 1 on a failure.
+        (KLK_SELFCHECK_TRACE). SELFCHECK_KNOWN: programs klc's debug build
+        fails too (each must still fail so). Exit 1 on a failure.
     stages.py sh6-FORM [--klc K] [--new K] [--kind klc|klk] [--every N] [--probes N] [--twice] ...
         SH6's forms (SH6a0; SH6's design §2.2), in sh6.py (`sh6.py --help`):
         roles, fmt, fmt-mut, md, doc, doctest, test, buildg, gen-board, cli,
@@ -1577,6 +1578,17 @@ def routes_refuse(a, tmp):
     return True
 
 
+# Programs on which a self-check fails in klc's debug build too (target/debug/klc reports the
+# same), by path: klc's latent bugs that the port finds faithfully, owned in
+# SELF_HOSTING_PLAN §75.5. A known program must still fail with the message given (else it is
+# reported, so that a fixed one leaves the list).
+SELFCHECK_KNOWN = {
+    'tests/fail/sh5a1_r9_index_holder.kl': ("a holder's use that X7 doesn't see",
+                                            "klc's debug build: `klc bug: a holder's use that X7 doesn't see` at 8:66 and 8:85, the `[2]str` `(**x)` "
+                                            "of a closure's `*const *const [2]str` parameter read by `ws.push((**x)[0])` (§75.5)"),
+}
+
+
 def selfcheck(a):
     """SH6i: `klk --self-check` against `klk` on each job (see the usage)."""
     import sh5
@@ -1621,6 +1633,11 @@ def selfcheck(a):
         said = re.findall(rb'^self-check ran (\S+)\n', sc[2], re.M)
         sc = (sc[0], sc[1], re.sub(rb'^self-check ran \S+\n', b'', sc[2], flags=re.M))
         ran.update(x.decode() for x in said)
+        known = SELFCHECK_KNOWN.get(os.path.relpath(p, REPO))
+        if known:
+            if known[0].encode() in sc[2]:
+                return k, 'known', None
+            return k, 'known but not failing', [known[0], sc[2][-300:].decode(errors='replace')]
         if b'self-check:' in sc[2]:
             return k, 'self-check failed', [ln for ln in sc[2].decode(errors='replace').split('\n') if 'self-check:' in ln][:3]
         if sc[0] == 'timeout' or plain[0] == 'timeout':
@@ -1635,7 +1652,7 @@ def selfcheck(a):
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for k, what, why in ex.map(one, range(len(jobs))):
             counts[what] += 1
-            if what not in ('clean', 'skipped'):
+            if what not in ('clean', 'skipped', 'known'):
                 bad.append((jobs[k], what, why))
     for (p, o), what, why in sorted(bad, key=lambda x: x[0][0]):
         print(f'{what.upper()}: {os.path.relpath(p, REPO)} {" ".join(o)}: {why}')
