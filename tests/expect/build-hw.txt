@@ -1,0 +1,1585 @@
+# Expected results (build-hw): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== build tests/hw/atomic_bool_irq.kl klausscpu-linux
+status 1
+err| tests/hw/atomic_bool_irq.kl:16:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 16 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/atomic_bool_irq.kl:24:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 24 |     Timer.period = 2_003;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/atomic_bool_irq.kl:25:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/atomic_bool_irq.kl:35:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 35 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/atomic_bool_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/atomic_bool_irq.kl x86_64-linux
+status 1
+err| tests/hw/atomic_bool_irq.kl:16:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 16 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/atomic_irq.kl klausscpu-linux
+status 1
+err| tests/hw/atomic_irq.kl:16:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 16 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/atomic_irq.kl:26:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     Timer.period = 2_003;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/atomic_irq.kl:27:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/atomic_irq.kl:42:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/atomic_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/atomic_irq.kl x86_64-linux
+status 1
+err| tests/hw/atomic_irq.kl:16:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 16 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/autodrop_irq.kl klausscpu-linux
+status 1
+err| tests/hw/autodrop_irq.kl:20:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 20 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/autodrop_irq.kl:31:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Timer.period = 2_003;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/autodrop_irq.kl:32:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/autodrop_irq.kl:34:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/autodrop_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/autodrop_irq.kl x86_64-linux
+status 1
+err| tests/hw/autodrop_irq.kl:20:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 20 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/cache_range_wrap.kl klausscpu-linux
+status 1
+err| tests/hw/cache_range_wrap.kl:10:5: error: `cpu.dcache_clean_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 10 |     cpu.dcache_clean_range(a, 0 - 0x20);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cache_range_wrap.kl:12:5: error: `cpu.dcache_invalidate_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 12 |     cpu.dcache_invalidate_range(a, 0xffff_ffff_ffff_ffff);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cache_range_wrap.kl:13:5: error: `cpu.icache_invalidate_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 13 |     cpu.icache_invalidate_range(a, 0xffff_ffff_ffff_fff0);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cache_range_wrap.kl:15:5: error: `cpu.dcache_clean_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 15 |     cpu.dcache_clean_range(a, 64);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| 4 errors found
+
+== build tests/hw/cache_range_wrap.kl klausscpu-none
+status 0
+
+== build tests/hw/cache_range_wrap.kl x86_64-linux
+status 0
+
+== build tests/hw/closures_cycles.kl klausscpu-linux
+status 0
+
+== build tests/hw/closures_cycles.kl klausscpu-none
+status 0
+
+== build tests/hw/closures_cycles.kl x86_64-linux
+status 0
+
+== build tests/hw/closures_irq.kl klausscpu-linux
+status 1
+err| tests/hw/closures_irq.kl:28:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 28 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/closures_irq.kl:38:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |     Timer.period = 30_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/closures_irq.kl:39:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 39 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/closures_irq.kl:43:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 43 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/closures_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/closures_irq.kl x86_64-linux
+status 1
+err| tests/hw/closures_irq.kl:28:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 28 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/closures_irq_lib.kl klausscpu-linux
+status 1
+err| tests/hw/closures_irq_lib.kl:11:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 11 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/closures_irq_lib.kl:25:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |     Timer.period = 30_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/closures_irq_lib.kl:26:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/closures_irq_lib.kl:30:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/closures_irq_lib.kl klausscpu-none
+status 0
+
+== build tests/hw/closures_irq_lib.kl x86_64-linux
+status 1
+err| tests/hw/closures_irq_lib.kl:11:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 11 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/consuming_no_warning.kl klausscpu-linux
+status 1
+err| tests/hw/consuming_no_warning.kl:7:13: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 7 |     let x = Uart.rx_data;
+err|   |             ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/consuming_no_warning.kl:8:28: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 8 |     let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+err|   |                            ^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:8:50: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 8 |     let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+err|   |                                                  ^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:9:28: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 |     let b = match x { 0 => Uart.rx_data, 1 => Uart.rx_data, _ => Uart.rx_data };
+err|   |                            ^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:9:47: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 |     let b = match x { 0 => Uart.rx_data, 1 => Uart.rx_data, _ => Uart.rx_data };
+err|   |                                               ^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:9:66: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 |     let b = match x { 0 => Uart.rx_data, 1 => Uart.rx_data, _ => Uart.rx_data };
+err|   |                                                                  ^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:11:11: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 11 |     while Uart.rx_data != 0 && n < 2 { n += 1; }
+err|    |           ^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:12:23: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 12 |     let c = { let t = Uart.rx_data; t } + 1;
+err|    |                       ^^^^^^^^^^^^
+err| 8 errors found
+
+== build tests/hw/consuming_no_warning.kl klausscpu-none
+status 0
+
+== build tests/hw/consuming_no_warning.kl x86_64-linux
+status 0
+
+== build tests/hw/consuming_warning.kl klausscpu-linux
+status 1
+err| tests/hw/consuming_warning.kl:7:17: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                 ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/consuming_warning.kl:7:45: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                                             ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:8:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 8 |     let one = Uart.rx_data;
+err|   |               ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:9:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 |     let two = Uart.rx_data;
+err|   |               ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:10:8: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |        ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:10:52: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |                                                    ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:12:20: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 12 |         0 => print(Uart.rx_data, "\n"),
+err|    |                    ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:13:20: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 13 |         _ => print(Uart.rx_data, "\n"),
+err|    |                    ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:16:33: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                 ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:16:48: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:17:15: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |               ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:17:32: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |                                ^^^^^^^^^^^^
+err| 12 errors found
+
+== build tests/hw/consuming_warning.kl klausscpu-none
+status 0
+err| tests/hw/consuming_warning.kl:7:45: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                                             ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:7:17: note: the first read
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                 ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |                                                    ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:10:8: note: the first read
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |        ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:16:48: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:16:33: note: the first read
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                 ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:17:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:17:15: note: the first read
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |               ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+
+== build tests/hw/consuming_warning.kl x86_64-linux
+status 0
+err| tests/hw/consuming_warning.kl:7:45: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                                             ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:7:17: note: the first read
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                 ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |                                                    ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:10:8: note: the first read
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |        ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:16:48: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:16:33: note: the first read
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                 ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:17:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:17:15: note: the first read
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |               ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+
+== build tests/hw/cpu_baremetal.kl klausscpu-linux
+status 1
+err| tests/hw/cpu_baremetal.kl:14:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 14 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/cpu_baremetal.kl:20:9: error: `cpu.mtsr(Sr.SCRATCH0)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 20 |         cpu.mtsr(cpu.Sr.SCRATCH0, 0xfeed);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:22:23: error: `cpu.mfsr(Sr.SCRATCH0)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 22 |     print("scratch ", cpu.mfsr(cpu.Sr.SCRATCH0) == 0xfeed, "\n");
+err|    |                       ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:25:5: error: `cpu.delay` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 25 |     cpu.delay(3);
+err|    |     ^^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:29:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     Timer.period = 20_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/cpu_baremetal.kl:30:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/cpu_baremetal.kl:31:5: error: `cpu.wait` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 31 |     cpu.wait();
+err|    |     ^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:32:5: error: `cpu.wait` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 32 |     cpu.wait();
+err|    |     ^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:33:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/cpu_baremetal.kl:40:5: error: `cpu.dcache_clean_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 40 |     cpu.dcache_clean_range(at, 64);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:46:5: error: `cpu.dcache_invalidate_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 46 |     cpu.dcache_invalidate_range(at, 64);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:47:5: error: `cpu.dcache_flush` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 47 |     cpu.dcache_flush();
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:48:5: error: `cpu.dcache_invalidate` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 48 |     cpu.dcache_invalidate();
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:49:5: error: `cpu.icache_invalidate_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 49 |     cpu.icache_invalidate_range(at, 64);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_baremetal.kl:50:5: error: `cpu.icache_invalidate` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 50 |     cpu.icache_invalidate();
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| 15 errors found
+
+== build tests/hw/cpu_baremetal.kl klausscpu-none
+status 0
+
+== build tests/hw/cpu_baremetal.kl x86_64-linux
+status 1
+err| tests/hw/cpu_baremetal.kl:14:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 14 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/cpu_mock.kl klausscpu-linux
+status 1
+err| tests/hw/cpu_mock.kl:15:9: error: `cpu.mtsr(Sr.SCRATCH1)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 15 |         cpu.mtsr(cpu.Sr.SCRATCH1, 0x1234);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:16:9: error: `cpu.mtsr(Sr.TP)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 16 |         cpu.mtsr(cpu.Sr.TP, 7);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:18:13: error: `cpu.mfsr(Sr.SCRATCH1)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 18 |     let a = cpu.mfsr(cpu.Sr.SCRATCH1);
+err|    |             ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:21:5: error: `cpu.dcache_clean_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 21 |     cpu.dcache_clean_range(0x1008, 40);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:22:5: error: `cpu.dcache_clean_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 22 |     cpu.dcache_clean_range(0x2000, 2049 * 32);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:23:5: error: `cpu.icache_invalidate_range` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 23 |     cpu.icache_invalidate_range(0x3000, 64);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:25:5: error: `cpu.delay` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 25 |     cpu.delay(2);
+err|    |     ^^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:28:5: error: `Timer.vec0` (0xF00F0010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     Timer.vec0 = 0x100;
+err|    |     ^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/cpu_mock.kl:29:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     Timer.mask = 1;
+err|    |     ^^^^^^^^^^
+err| tests/hw/cpu_mock.kl:30:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     Timer.period = 50_000;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/cpu_mock.kl:31:14: error: `Timer.pending` (0xF00F0008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     let p0 = Timer.pending.timer;
+err|    |              ^^^^^^^^^^^^^^^^^^^
+err| tests/hw/cpu_mock.kl:32:5: error: `cpu.wait` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 32 |     cpu.wait();
+err|    |     ^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_mock.kl:33:13: error: `Timer.pending` (0xF00F0008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     let p = Timer.pending.timer;
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err| 13 errors found
+
+== build tests/hw/cpu_mock.kl klausscpu-none
+status 0
+
+== build tests/hw/cpu_mock.kl x86_64-linux
+status 0
+
+== build tests/hw/cpu_tlb.kl klausscpu-linux
+status 1
+err| tests/hw/cpu_tlb.kl:13:9: error: `cpu.mtsr(Sr.TLB_HI)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 13 |         cpu.mtsr(cpu.Sr.TLB_HI, hi);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:14:9: error: `cpu.mtsr(Sr.TLB_LO)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 14 |         cpu.mtsr(cpu.Sr.TLB_LO, lo);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:15:9: error: `cpu.mtsr(Sr.TLB_INDEX)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 15 |         cpu.mtsr(cpu.Sr.TLB_INDEX, index);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:16:9: error: `cpu.tlbwi` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 16 |         cpu.tlbwi();
+err|    |         ^^^^^^^^^
+err|   = note: the TLB instructions are privileged: under Linux the TLB is the kernel's
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:22:9: error: `cpu.mtsr(Sr.TLB_INDEX)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 22 |         cpu.mtsr(cpu.Sr.TLB_INDEX, 0);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:23:9: error: `cpu.mtsr(Sr.TLB_HI)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 23 |         cpu.mtsr(cpu.Sr.TLB_HI, hi);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:24:9: error: `cpu.tlbp` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 24 |         cpu.tlbp();
+err|    |         ^^^^^^^^
+err|   = note: the TLB instructions are privileged: under Linux the TLB is the kernel's
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:26:5: error: `cpu.mfsr(Sr.TLB_INDEX)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 26 |     cpu.mfsr(cpu.Sr.TLB_INDEX)
+err|    |     ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:31:9: error: `cpu.mtsr(Sr.TLB_INDEX)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 31 |         cpu.mtsr(cpu.Sr.TLB_INDEX, index);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:32:9: error: `cpu.mtsr(Sr.TLB_HI)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 32 |         cpu.mtsr(cpu.Sr.TLB_HI, 0);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:33:9: error: `cpu.mtsr(Sr.TLB_LO)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 33 |         cpu.mtsr(cpu.Sr.TLB_LO, 0);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:34:9: error: `cpu.tlbr` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 34 |         cpu.tlbr();
+err|    |         ^^^^^^^^
+err|   = note: the TLB instructions are privileged: under Linux the TLB is the kernel's
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:36:6: error: `cpu.mfsr(Sr.TLB_HI)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 36 |     (cpu.mfsr(cpu.Sr.TLB_HI), cpu.mfsr(cpu.Sr.TLB_LO))
+err|    |      ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:36:31: error: `cpu.mfsr(Sr.TLB_LO)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 36 |     (cpu.mfsr(cpu.Sr.TLB_HI), cpu.mfsr(cpu.Sr.TLB_LO))
+err|    |                               ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:41:9: error: `cpu.tlbinv` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 41 |         cpu.tlbinv();
+err|    |         ^^^^^^^^^^
+err|   = note: the TLB instructions are privileged: under Linux the TLB is the kernel's
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:56:9: error: `cpu.tlbinv` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 56 |         cpu.tlbinv();
+err|    |         ^^^^^^^^^^
+err|   = note: the TLB instructions are privileged: under Linux the TLB is the kernel's
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:65:9: error: `cpu.mtsr(Sr.TLB_HI)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 65 |         cpu.mtsr(cpu.Sr.TLB_HI, 0xffff_ffff);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:66:9: error: `cpu.mtsr(Sr.TLB_LO)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 66 |         cpu.mtsr(cpu.Sr.TLB_LO, 0xffff_ffff);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:67:9: error: `cpu.mtsr(Sr.TLB_INDEX)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 67 |         cpu.mtsr(cpu.Sr.TLB_INDEX, 0xffff_ffff);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:68:9: error: `cpu.mtsr(Sr.ASID)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 68 |         cpu.mtsr(cpu.Sr.ASID, 0x1ff);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:69:9: error: `cpu.mtsr(Sr.TLBVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 69 |         cpu.mtsr(cpu.Sr.TLBVEC, 0x8000_0503);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:71:21: error: `cpu.mfsr(Sr.TLB_HI)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 71 |     print("bits: ", cpu.mfsr(cpu.Sr.TLB_HI) == 0xffff_01ff, " ", cpu.mfsr(cpu.Sr.TLB_LO) == 0x07ff_000f, " ", cpu.mfsr(cpu.Sr.TLB_INDEX) == 0x8000_001f, " ");
+err|    |                     ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:71:66: error: `cpu.mfsr(Sr.TLB_LO)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 71 |     print("bits: ", cpu.mfsr(cpu.Sr.TLB_HI) == 0xffff_01ff, " ", cpu.mfsr(cpu.Sr.TLB_LO) == 0x07ff_000f, " ", cpu.mfsr(cpu.Sr.TLB_INDEX) == 0x8000_001f, " ");
+err|    |                                                                  ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:71:111: error: `cpu.mfsr(Sr.TLB_INDEX)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 71 |     print("bits: ", cpu.mfsr(cpu.Sr.TLB_HI) == 0xffff_01ff, " ", cpu.mfsr(cpu.Sr.TLB_LO) == 0x07ff_000f, " ", cpu.mfsr(cpu.Sr.TLB_INDEX) == 0x8000_001f, " ");
+err|    |                                                                                                               ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:72:11: error: `cpu.mfsr(Sr.ASID)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 72 |     print(cpu.mfsr(cpu.Sr.ASID) == 0xff, " ", cpu.mfsr(cpu.Sr.TLBVEC) == 0x8000_0500, "\n");
+err|    |           ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:72:47: error: `cpu.mfsr(Sr.TLBVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 72 |     print(cpu.mfsr(cpu.Sr.ASID) == 0xff, " ", cpu.mfsr(cpu.Sr.TLBVEC) == 0x8000_0500, "\n");
+err|    |                                               ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:74:9: error: `cpu.mtsr(Sr.ASID)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 74 |         cpu.mtsr(cpu.Sr.ASID, 0);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/cpu_tlb.kl:75:9: error: `cpu.mtsr(Sr.TLBVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 75 |         cpu.mtsr(cpu.Sr.TLBVEC, 0);
+err|    |         ^^^^^^^^
+err|   = note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| 28 errors found
+
+== build tests/hw/cpu_tlb.kl klausscpu-none
+status 0
+
+== build tests/hw/cpu_tlb.kl x86_64-linux
+status 0
+
+== build tests/hw/dyn_cycles.kl klausscpu-linux
+status 0
+
+== build tests/hw/dyn_cycles.kl klausscpu-none
+status 0
+
+== build tests/hw/dyn_cycles.kl x86_64-linux
+status 0
+
+== build tests/hw/dyn_irq.kl klausscpu-linux
+status 1
+err| tests/hw/dyn_irq.kl:46:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 46 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/dyn_irq.kl:57:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 57 |     Timer.period = 30_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/dyn_irq.kl:58:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 58 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/dyn_irq.kl:62:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 62 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/dyn_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/dyn_irq.kl x86_64-linux
+status 1
+err| tests/hw/dyn_irq.kl:46:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 46 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/dyn_switches.kl klausscpu-linux
+status 0
+
+== build tests/hw/dyn_switches.kl klausscpu-none
+status 0
+
+== build tests/hw/dyn_switches.kl x86_64-linux
+status 0
+
+== build tests/hw/fields.kl klausscpu-linux
+status 1
+err| tests/hw/fields.kl:12:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 12 |     Dev.ctl = 0xAB01;
+err|    |     ^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/fields.kl:13:11: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 13 |     print(Dev.ctl.on, " ", Dev.ctl.speed, " ", Dev.ctl.level, "\n");
+err|    |           ^^^^^^^^^^
+err| tests/hw/fields.kl:13:28: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 13 |     print(Dev.ctl.on, " ", Dev.ctl.speed, " ", Dev.ctl.level, "\n");
+err|    |                            ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:13:48: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 13 |     print(Dev.ctl.on, " ", Dev.ctl.speed, " ", Dev.ctl.level, "\n");
+err|    |                                                ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:14:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 |     Dev.ctl.speed = Speed.Turbo;             // read 0xab01, write 0xab0d
+err|    |     ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:15:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 15 |     Dev.ctl.on = false;                      // read, write 0xab0c
+err|    |     ^^^^^^^^^^
+err| tests/hw/fields.kl:16:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 16 |     Dev.ctl.on = 1;                          // 0 and 1 also fit a bool field
+err|    |     ^^^^^^^^^^
+err| tests/hw/fields.kl:17:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 17 |     Dev.ctl.level = 0x5A;                    // read, write 0x5a0d
+err|    |     ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:19:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |     Dev.ctl.level = lv;                      // 8 bits: all of them
+err|    |     ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:20:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 20 |     Dev.ctl.level -= 0x10;                   // read, compute, write
+err|    |     ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:21:5: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 21 |     Dev.ctl.on ^= true;
+err|    |     ^^^^^^^^^^
+err| tests/hw/fields.kl:22:11: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 |     print(Dev.ctl, " ", Dev.ctl.speed as u8, "\n");
+err|    |           ^^^^^^^
+err| tests/hw/fields.kl:22:25: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 |     print(Dev.ctl, " ", Dev.ctl.speed as u8, "\n");
+err|    |                         ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:23:8: error: `Dev.ctl` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 23 |     if Dev.ctl.speed == Speed.Turbo { print("turbo\n"); }
+err|    |        ^^^^^^^^^^^^^
+err| tests/hw/fields.kl:24:11: error: `Dev.stat` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 24 |     print(Dev.stat.lo, " ", Dev.stat.top, " ", Dev.stat.mid, "\n");
+err|    |           ^^^^^^^^^^^
+err| tests/hw/fields.kl:24:29: error: `Dev.stat` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 24 |     print(Dev.stat.lo, " ", Dev.stat.top, " ", Dev.stat.mid, "\n");
+err|    |                             ^^^^^^^^^^^^
+err| tests/hw/fields.kl:24:48: error: `Dev.stat` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 24 |     print(Dev.stat.lo, " ", Dev.stat.top, " ", Dev.stat.mid, "\n");
+err|    |                                                ^^^^^^^^^^^^
+err| tests/hw/fields.kl:25:5: error: `Rgb2.led` (0xF0020008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |     Rgb2.led.g = 7;                          // a u12 register's field
+err|    |     ^^^^^^^^^^
+err| tests/hw/fields.kl:26:11: error: `Rgb2.led` (0xF0020008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     print(Rgb2.led, "\n");
+err|    |           ^^^^^^^^
+err| 19 errors found
+
+== build tests/hw/fields.kl klausscpu-none
+status 0
+
+== build tests/hw/fields.kl x86_64-linux
+status 0
+
+== build tests/hw/fixed_cycles.kl klausscpu-linux
+status 0
+
+== build tests/hw/fixed_cycles.kl klausscpu-none
+status 0
+
+== build tests/hw/fixed_cycles.kl x86_64-linux
+status 0
+
+== build tests/hw/generics_irq.kl klausscpu-linux
+status 1
+err| tests/hw/generics_irq.kl:19:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 19 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/generics_irq.kl:26:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     Timer.period = 2_003;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/generics_irq.kl:27:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/generics_irq.kl:29:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/generics_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/generics_irq.kl x86_64-linux
+status 1
+err| tests/hw/generics_irq.kl:19:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 19 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/gtraits_irq.kl klausscpu-linux
+status 1
+err| tests/hw/gtraits_irq.kl:17:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 17 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/gtraits_irq.kl:31:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     Timer.period = 30_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/gtraits_irq.kl:32:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/gtraits_irq.kl:36:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 36 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/gtraits_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/gtraits_irq.kl x86_64-linux
+status 1
+err| tests/hw/gtraits_irq.kl:17:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 17 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/irq_ack.kl klausscpu-linux
+status 1
+err| tests/hw/irq_ack.kl:16:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 16 | interrupt Ctl.beat {
+err|    | ^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/irq_ack.kl:21:5: warning: `critical` has no effect here
+err| 21 |     critical {
+err|    |     ^
+err|   = note: the interrupt handler `Ctl.beat` already runs with interrupts off (under Linux, with the timer signal blocked)
+err| tests/hw/irq_ack.kl:28:5: error: `Ctl.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     Ctl.period = 50_000;
+err|    |     ^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/irq_ack.kl:29:5: error: `Ctl.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     Ctl.mask = 1;
+err|    |     ^^^^^^^^
+err| tests/hw/irq_ack.kl:32:5: error: `Ctl.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     Ctl.mask = 0;
+err|    |     ^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/irq_ack.kl klausscpu-none
+status 0
+err| tests/hw/irq_ack.kl:21:5: warning: `critical` has no effect here
+err| 21 |     critical {
+err|    |     ^
+err|   = note: the interrupt handler `Ctl.beat` already runs with interrupts off (under Linux, with the timer signal blocked)
+
+== build tests/hw/irq_ack.kl x86_64-linux
+status 1
+err| tests/hw/irq_ack.kl:16:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 16 | interrupt Ctl.beat {
+err|    | ^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/irq_ack.kl:21:5: warning: `critical` has no effect here
+err| 21 |     critical {
+err|    |     ^
+err|   = note: the interrupt handler `Ctl.beat` already runs with interrupts off (under Linux, with the timer signal blocked)
+err| 1 error found
+
+== build tests/hw/irq_ack_shadowed.kl klausscpu-linux
+status 1
+err| tests/hw/irq_ack_shadowed.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt D.beat {
+err|    | ^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/irq_ack_shadowed.kl:18:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |     Timer.period = 20_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/irq_ack_shadowed.kl:19:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/irq_ack_shadowed.kl:21:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 21 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/irq_ack_shadowed.kl:22:5: error: `D.leds` (0xF0040000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 |     D.leds.lo = 5;
+err|    |     ^^^^^^^^^
+err| 5 errors found
+
+== build tests/hw/irq_ack_shadowed.kl klausscpu-none
+status 0
+
+== build tests/hw/irq_ack_shadowed.kl x86_64-linux
+status 1
+err| tests/hw/irq_ack_shadowed.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt D.beat {
+err|    | ^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/irq_shadowed.kl klausscpu-linux
+status 1
+err| tests/hw/irq_shadowed.kl:15:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 15 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/irq_shadowed.kl:18:9: error: `D.leds` (0xF0040000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |         D.leds.hi = true;
+err|    |         ^^^^^^^^^
+err| tests/hw/irq_shadowed.kl:23:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 23 |     Timer.period = 997;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/irq_shadowed.kl:26:9: error: `D.leds` (0xF0040000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |         D.leds = 0;
+err|    |         ^^^^^^
+err| tests/hw/irq_shadowed.kl:32:9: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |         Timer.mask.timer = 1;
+err|    |         ^^^^^^^^^^^^^^^^
+err| tests/hw/irq_shadowed.kl:35:13: error: `D.leds` (0xF0040000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 35 |             D.leds.lo = i;
+err|    |             ^^^^^^^^^
+err| tests/hw/irq_shadowed.kl:38:9: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |         Timer.mask.timer = 0;
+err|    |         ^^^^^^^^^^^^^^^^
+err| tests/hw/irq_shadowed.kl:39:13: error: `D.leds` (0xF0040000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 39 |         if !D.leds.hi {
+err|    |             ^^^^^^^^^
+err| tests/hw/irq_shadowed.kl:43:5: error: `D.leds` (0xF0040000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 43 |     D.leds = 0;
+err|    |     ^^^^^^
+err| 9 errors found
+
+== build tests/hw/irq_shadowed.kl klausscpu-none
+status 0
+
+== build tests/hw/irq_shadowed.kl x86_64-linux
+status 1
+err| tests/hw/irq_shadowed.kl:15:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 15 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/irq_shared_array.kl klausscpu-linux
+status 1
+err| tests/hw/irq_shared_array.kl:9:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 9 | interrupt Timer.tick {
+err|   | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/irq_shared_array.kl:16:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 16 |     Timer.period = 30_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/irq_shared_array.kl:17:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 17 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/irq_shared_array.kl:19:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/irq_shared_array.kl klausscpu-none
+status 0
+
+== build tests/hw/irq_shared_array.kl x86_64-linux
+status 1
+err| tests/hw/irq_shared_array.kl:9:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 9 | interrupt Timer.tick {
+err|   | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/irq_shared_copy.kl klausscpu-linux
+status 1
+err| tests/hw/irq_shared_copy.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/irq_shared_copy.kl:32:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     Timer.period = 3001;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/irq_shared_copy.kl:33:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/irq_shared_copy.kl:42:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/irq_shared_copy.kl klausscpu-none
+status 0
+
+== build tests/hw/irq_shared_copy.kl x86_64-linux
+status 1
+err| tests/hw/irq_shared_copy.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/linux_no_driver.kl klausscpu-linux
+status 0
+
+== build tests/hw/linux_no_driver.kl klausscpu-none
+status 2
+err| klc: --mmio is for hosted targets; bare metal accesses registers directly
+err| usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]
+err|        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
+err|        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+err|        klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
+err|        klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
+err|        klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)
+err|        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
+err|        klc lsp                                 (a language server on stdin/stdout)
+err|
+err|   build      compile FILE.kl to an executable (default name: FILE); with
+err|              --lib, to a static library for a C program (default name:
+err|              libFILE.a, and the C header FILE.h of its `export fn`s beside
+err|              it): no `main`, the runtime set up when the C program starts
+err|   run        build for the machine klc runs on (x86_64-linux on the PC,
+err|              klausscpu-linux on the board) and run the program, with the
+err|              ARGS after `--` as its arguments; exits with its status
+err|   test       build FILE.kl's tests (each `test fn` in it and its modules)
+err|              and run each in a process of its own, or an emulator run of its
+err|              own for klausscpu-none (klausscc --emulate); prints `ok` or
+err|              `FAIL` per test and a summary; exits with 0 only if all pass.
+err|              The target is this machine's (the default) or klausscpu-none.
+err|              --filter TEXT runs the tests whose name contains TEXT (with
+err|              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
+err|              `--` are each test's arguments
+err|   test --doc build and run the Kl examples in the doc comments of FILE.kl
+err|              and its modules (--lib: of klc's libraries and built-ins),
+err|              each a program of its own for this machine; prints `ok` or
+err|              `FAIL` per example and a summary
+err|   doc        write reference pages (HTML) from the doc comments of FILE.kl
+err|              and the modules it uses (--lib: klc's libraries), to DIR
+err|              (default kldoc); --private includes items that aren't pub
+err|   fmt        format Kl files in place (a directory: its .kl files) in Kl's
+err|              one style; --check lists the files that would change and
+err|              --diff shows how, both changing nothing (exit status 1 if
+err|              anything would change); --stdin formats standard input to
+err|              standard output. `klc fmt --help` says more
+err|   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
+err|              lib/board.overrides
+err|   lsp        serve the Language Server Protocol on stdin and stdout, for
+err|              editors: diagnostics, hover, go to definition, references,
+err|              completion, the outline and formatting (editors/vscode uses it)
+err|   FILE.c     C files to compile (with the target's clang and C library) and
+err|              link with the program: its `extern fn`s can call them, and they
+err|              can call its `export fn`s
+err|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
+err|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
+err|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
+err|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+err|              klc on the board builds for klausscpu-linux with the board's
+err|              clang, and for klausscpu-none with a bare-metal kit
+err|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
+err|   --mmio     how a hosted program reaches device registers: linux (the
+err|              klausscpu-mmio driver; the default for klausscpu-linux) or
+err|              mock (an in-memory register file with a log; the default for
+err|              x86_64-linux)
+err|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
+err|              (C files and libraries are then not used)
+err|   -g         debug information (DWARF) for lldb or gdb; the default
+err|              optimisation level becomes -O0
+err|   -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
+err|   --leak-check  count heap allocations and frees; report what is left at exit
+err|   --checked  a checked build: panic on use after free, double free, freeing
+err|              what isn't a heap block's start, views of a [dyn] array or
+err|              String that grew and moved, and pointers into returned stack
+err|              frames (slower, and freed memory is never reused; implies
+err|              --leak-check)
+err|
+
+== build tests/hw/linux_no_driver.kl x86_64-linux
+status 0
+
+== build tests/hw/mock_devices.kl klausscpu-linux
+status 1
+err| tests/hw/mock_devices.kl:23:18: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 23 |     let empty0 = Uart.status.rx_empty;
+err|    |                  ^^^^^^^^^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/mock_devices.kl:25:14: error: `Raw.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |     let p0 = Raw.period;
+err|    |              ^^^^^^^^^^
+err| tests/hw/mock_devices.kl:26:17: error: `Timer.pending` (0xF00F0008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     let pend0 = Timer.pending.timer;
+err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:28:5: error: `Raw.pending` (0xF00F0008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 28 |     Raw.pending = 1;
+err|    |     ^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:29:17: error: `Raw.pending` (0xF00F0008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 29 |     let pend1 = Raw.pending;
+err|    |                 ^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:30:5: error: `Raw.count` (0xF00F0038) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     Raw.count = 0x10_0000;
+err|    |     ^^^^^^^^^
+err| tests/hw/mock_devices.kl:31:14: error: `Raw.count` (0xF00F0038) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 31 |     let c1 = Raw.count;
+err|    |              ^^^^^^^^^
+err| tests/hw/mock_devices.kl:39:5: error: `Raw.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 39 |     Raw.period = 0x1_0000_0000 + 5_000_000;
+err|    |     ^^^^^^^^^^
+err| tests/hw/mock_devices.kl:41:14: error: `Raw.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 41 |     let p1 = Raw.period;
+err|    |              ^^^^^^^^^^
+err| tests/hw/mock_devices.kl:45:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 45 |     Uart.tx_data = 65;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:46:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 46 |     Uart.tx_data = 66;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:47:17: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 47 |     wait until !Uart.status.tx_busy;
+err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:48:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 48 |     Uart.tx_data = 67;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:49:17: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 49 |     wait until !Uart.status.tx_busy;
+err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:50:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 50 |     Uart.tx_data = 10;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:53:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 53 |     Uart.tx_data = 68;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:55:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 55 |     Uart.tx_data = 69;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:56:17: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 56 |     wait until !Uart.status.tx_busy;
+err|    |                 ^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:57:14: error: `Raw.tx` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 57 |     let tx = Raw.tx;
+err|    |              ^^^^^^
+err| tests/hw/mock_devices.kl:61:5: error: `cpu.delay` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 61 |     cpu.delay((1 << 32) + 1);
+err|    |     ^^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| tests/hw/mock_devices.kl:67:12: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 67 |     while !Uart.status.rx_full && polls < 100_000 {
+err|    |            ^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:74:17: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 74 |         let s = Uart.status;
+err|    |                 ^^^^^^^^^^^
+err| tests/hw/mock_devices.kl:81:16: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 81 |         sum += Uart.rx_data as u64;
+err|    |                ^^^^^^^^^^^^
+err| 23 errors found
+
+== build tests/hw/mock_devices.kl klausscpu-none
+status 0
+
+== build tests/hw/mock_devices.kl x86_64-linux
+status 0
+
+== build tests/hw/mock_old_rx.kl klausscpu-linux
+status 1
+err| tests/hw/mock_old_rx.kl:9:13: error: `uart.getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 9 |     let a = uart.getc();
+err|   |             ^^^^^^^^^
+err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
+err| 48 |     wait until !Uart.status.rx_empty;
+err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| 1 error found
+
+== build tests/hw/mock_old_rx.kl klausscpu-none
+status 0
+
+== build tests/hw/mock_old_rx.kl x86_64-linux
+status 0
+
+== build tests/hw/mock_uart_timing.kl klausscpu-linux
+status 1
+err| tests/hw/mock_uart_timing.kl:13:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 13 |     Uart.tx_data = 65;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/mock_uart_timing.kl:15:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 15 |     Uart.tx_data = 66;
+err|    |     ^^^^^^^^^^^^
+err| tests/hw/mock_uart_timing.kl:17:12: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 17 |     while !Uart.status.rx_empty {
+err|    |            ^^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_uart_timing.kl:18:17: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |         let _ = Uart.rx_data;
+err|    |                 ^^^^^^^^^^^^
+err| tests/hw/mock_uart_timing.kl:25:13: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |         if !Uart.status.rx_empty {
+err|    |             ^^^^^^^^^^^^^^^^^^^^
+err| tests/hw/mock_uart_timing.kl:26:21: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |             let _ = Uart.rx_data;
+err|    |                     ^^^^^^^^^^^^
+err| 6 errors found
+
+== build tests/hw/mock_uart_timing.kl klausscpu-none
+status 0
+
+== build tests/hw/mock_uart_timing.kl x86_64-linux
+status 0
+
+== build tests/hw/mock_uart_two.kl klausscpu-linux
+status 1
+err| tests/hw/mock_uart_two.kl:7:13: error: `uart.getc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 7 |     let a = uart.getc();
+err|   |             ^^^^^^^^^
+err| lib/uart.kl:48:17: note: module `uart` uses `Uart.status` here
+err| 48 |     wait until !Uart.status.rx_empty;
+err|    |                 ^^^^^^^^^^^^^^^^^^^^
+err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| 1 error found
+
+== build tests/hw/mock_uart_two.kl klausscpu-none
+status 0
+
+== build tests/hw/mock_uart_two.kl x86_64-linux
+status 0
+
+== build tests/hw/mock_wait_forever.kl klausscpu-linux
+status 1
+err| tests/hw/mock_wait_forever.kl:9:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 |     Timer.period = 1000;
+err|   |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/mock_wait_forever.kl:10:5: error: `cpu.wait` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 10 |     cpu.wait();
+err|    |     ^^^^^^^^
+err|   = note: WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| 2 errors found
+
+== build tests/hw/mock_wait_forever.kl klausscpu-none
+status 0
+
+== build tests/hw/mock_wait_forever.kl x86_64-linux
+status 0
+
+== build tests/hw/order.kl klausscpu-linux
+status 0
+
+== build tests/hw/order.kl klausscpu-none
+status 0
+
+== build tests/hw/order.kl x86_64-linux
+status 0
+
+== build tests/hw/random_hardware.kl klausscpu-linux
+status 1
+err| tests/hw/random_hardware.kl:11:13: error: `random.hardware` is for bare metal only: it uses `Trng.ctrl` (0xF00C0000), which Linux doesn't allow a program
+err| 11 |     let x = random.hardware();
+err|    |             ^^^^^^^^^^^^^^^
+err| lib/random.kl:92:9: note: module `random` uses `Trng.ctrl` here
+err| 92 |     if !Trng.ctrl.enable {
+err|    |         ^^^^^^^^^^^^^^^^
+err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| tests/hw/random_hardware.kl:13:13: error: `random.from_hardware` is for bare metal only: it uses `Trng.ctrl` (0xF00C0000), which Linux doesn't allow a program
+err| 13 |     var r = random.from_hardware();
+err|    |             ^^^^^^^^^^^^^^^^^^^^
+err| lib/random.kl:92:9: note: module `random` uses `Trng.ctrl` here
+err| 92 |     if !Trng.ctrl.enable {
+err|    |         ^^^^^^^^^^^^^^^^
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| 2 errors found
+
+== build tests/hw/random_hardware.kl klausscpu-none
+status 0
+
+== build tests/hw/random_hardware.kl x86_64-linux
+status 0
+
+== build tests/hw/readback.kl klausscpu-linux
+status 0
+
+== build tests/hw/readback.kl klausscpu-none
+status 0
+
+== build tests/hw/readback.kl x86_64-linux
+status 0
+
+== build tests/hw/shadowed.kl klausscpu-linux
+status 1
+err| tests/hw/shadowed.kl:9:23: error: `Ctl.cfg` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 9 | fn set_phase(p: u8) { Ctl.cfg.phase = p; }
+err|   |                       ^^^^^^^^^^^^^
+err|   = note: no register of this program's devices is marked `linux`
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/shadowed.kl:12:5: error: `Ctl.cfg` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 12 |     Ctl.cfg.hs = true;                       // copy 0 -> 0x1
+err|    |     ^^^^^^^^^^
+err| tests/hw/shadowed.kl:14:5: error: `Ctl.cfg` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 14 |     Ctl.cfg.tap = 31;                        // 0x1f91
+err|    |     ^^^^^^^^^^^
+err| tests/hw/shadowed.kl:15:5: error: `Ctl.cfg` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 15 |     Ctl.cfg = 0x20;                          // whole: the copy is 0x20
+err|    |     ^^^^^^^
+err| tests/hw/shadowed.kl:16:5: error: `Ctl.cfg` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 16 |     Ctl.cfg.hs = 1;                          // 0x21
+err|    |     ^^^^^^^^^^
+err| tests/hw/shadowed.kl:17:5: error: `Ctl.cfg` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 17 |     Ctl.cfg |= 0x100;                        // op= on the copy: 0x121
+err|    |     ^^^^^^^
+err| tests/hw/shadowed.kl:18:5: error: `Ctl.mode` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |     Ctl.mode = 0x80;
+err|    |     ^^^^^^^^
+err| tests/hw/shadowed.kl:19:5: error: `Ctl.mode` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |     Ctl.mode.a = true;                       // from the copy, not a read
+err|    |     ^^^^^^^^^^
+err| tests/hw/shadowed.kl:20:11: error: `Ctl.mode` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 20 |     print(Ctl.mode, "\n");                   // a read of the register
+err|    |           ^^^^^^^^
+err| tests/hw/shadowed.kl:21:5: error: `Ctl.mode` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 21 |     Ctl.mode.b = Ctl.mode.a;                 // the value is read first
+err|    |     ^^^^^^^^^^
+err| tests/hw/shadowed.kl:21:18: error: `Ctl.mode` (0xF0090008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 21 |     Ctl.mode.b = Ctl.mode.a;                 // the value is read first
+err|    |                  ^^^^^^^^^^
+err| 11 errors found
+
+== build tests/hw/shadowed.kl klausscpu-none
+status 0
+
+== build tests/hw/shadowed.kl x86_64-linux
+status 0
+
+== build tests/hw/switch_watch.kl klausscpu-linux
+status 0
+
+== build tests/hw/switch_watch.kl klausscpu-none
+status 0
+
+== build tests/hw/switch_watch.kl x86_64-linux
+status 0
+
+== build tests/hw/traits_irq.kl klausscpu-linux
+status 1
+err| tests/hw/traits_irq.kl:31:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 31 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/traits_irq.kl:42:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |     Timer.period = 2_003;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/traits_irq.kl:43:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 43 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/traits_irq.kl:45:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 45 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/traits_irq.kl klausscpu-none
+status 0
+
+== build tests/hw/traits_irq.kl x86_64-linux
+status 1
+err| tests/hw/traits_irq.kl:31:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 31 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/viewadapters_every.kl klausscpu-linux
+status 1
+err| tests/hw/viewadapters_every.kl:22:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 22 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| tests/hw/viewadapters_every.kl:33:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 33 |     Timer.period = 30_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/viewadapters_every.kl:34:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 34 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/hw/viewadapters_every.kl:38:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 38 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/hw/viewadapters_every.kl klausscpu-none
+status 0
+
+== build tests/hw/viewadapters_every.kl x86_64-linux
+status 1
+err| tests/hw/viewadapters_every.kl:22:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 22 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build tests/hw/wait_change.kl klausscpu-linux
+status 1
+err| tests/hw/wait_change.kl:36:30: error: `Dev.st` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 36 |         let st = wait change Dev.st.mode within 50 ms else { break };
+err|    |                              ^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/wait_change.kl:42:25: error: `Dev.st` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 42 |     let r = wait change Dev.st.ready from false;
+err|    |                         ^^^^^^^^^^^^
+err| 2 errors found
+
+== build tests/hw/wait_change.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_board.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_board.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_board.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_critical_warning.kl klausscpu-linux
+status 1
+err| tests/hw/wait_change_critical_warning.kl:13:36: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| 13 |     let v = critical { wait change Board.leds from 0 };
+err|    |                                    ^^^^^^^^^^
+err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
+err|   = note: poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for
+err| 1 error found
+
+== build tests/hw/wait_change_critical_warning.kl klausscpu-none
+status 0
+err| tests/hw/wait_change_critical_warning.kl:13:24: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+err| 13 |     let v = critical { wait change Board.leds from 0 };
+err|    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
+err|   = note: add `within T ms else { ... }`, or wait outside
+
+== build tests/hw/wait_change_critical_warning.kl x86_64-linux
+status 0
+err| tests/hw/wait_change_critical_warning.kl:13:24: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+err| 13 |     let v = critical { wait change Board.leds from 0 };
+err|    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
+err|   = note: add `within T ms else { ... }`, or wait outside
+
+== build tests/hw/wait_change_eintr.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_eintr.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_eintr.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_eperm.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_eperm.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_eperm.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_every.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_every.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_every.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_mock_errors.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_mock_errors.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_mock_errors.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_poll.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_poll.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_poll.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_precedence.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_precedence.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_precedence.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_change_timing.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_change_timing.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_change_timing.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_option.kl klausscpu-linux
+status 1
+err| tests/hw/wait_option.kl:30:37: error: `Dev.st` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 30 |     while let Some(m) = wait change Dev.st.mode within 50 ms {
+err|    |                                     ^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/wait_option.kl:36:32: error: `Dev.st` (0xF0090000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 36 |     let Some(r) = (wait change Dev.st.ready from false within 1 s) else {
+err|    |                                ^^^^^^^^^^^^
+err| 2 errors found
+
+== build tests/hw/wait_option.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_option.kl x86_64-linux
+status 0
+
+== build tests/hw/wait_trigger.kl klausscpu-linux
+status 0
+
+== build tests/hw/wait_trigger.kl klausscpu-none
+status 0
+
+== build tests/hw/wait_trigger.kl x86_64-linux
+status 0
+
+== build tests/hw/whole_registers.kl klausscpu-linux
+status 0
+
+== build tests/hw/whole_registers.kl klausscpu-none
+status 0
+
+== build tests/hw/whole_registers.kl x86_64-linux
+status 0

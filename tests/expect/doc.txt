@@ -1,0 +1,389 @@
+# Expected results (doc): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== doc
+status 2
+err| klc doc: no input file (or --lib)
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --fragment
+status 2
+err| klc doc: --fragment needs a file name (`-`: standard output)
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --frob
+status 2
+err| klc doc: unknown option `--frob`
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --help
+status 0
+out| usage: klc doc FILE.kl [-o DIR] [--private]
+out|        klc doc --lib [-o DIR] [--private]
+out|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+out|
+out|   Writes reference pages from doc comments: an index, a page per module
+out|   (FILE.kl's and each module it uses, klc's libraries included), the
+out|   built-ins, and each module's source. `///` comments document the item
+out|   below them, `//!` comments at the top of a file its module; both are
+out|   Markdown.
+out|
+out|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+out|   -o DIR        the directory for the pages (default: kldoc); klc doc
+out|                 writes its files there and leaves others alone
+out|   --private     include items that aren't `pub`
+out|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+out|                 embedding in a page (the guide's appendix), not a site
+out|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+out|
+out|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+out|   doc comments' Kl examples.
+
+== doc --lib
+status 0
+out| klc doc: wrote out (21 modules, 374 items, 44 files); open out/index.html
+tree| out dir 755
+tree| out/ascii.html file 644 n1 558ade0696e032c3
+tree| out/ascii.kl.html file 644 n1 b808e1df2dab57ab
+tree| out/atomic.html file 644 n1 e4915fdbfa622c82
+tree| out/atomic.kl.html file 644 n1 87ef9ad7077e9141
+tree| out/board.html file 644 n1 a923914934183cab
+tree| out/board.kl.html file 644 n1 d5af27963254640e
+tree| out/builtins.html file 644 n1 ccb8fb66c1345600
+tree| out/c.html file 644 n1 4d2f3cfe66ab9173
+tree| out/c.kl.html file 644 n1 6064005dd386c81e
+tree| out/child.html file 644 n1 9a121d08c8afca7f
+tree| out/child.kl.html file 644 n1 a121462c24f2a3c9
+tree| out/cmp.html file 644 n1 f7f142f4e36ec75c
+tree| out/cmp.kl.html file 644 n1 febe2a01af960b9e
+tree| out/collections.html file 644 n1 72b6c058a2551f78
+tree| out/collections.kl.html file 644 n1 c67476a5804ed9a5
+tree| out/cpu.html file 644 n1 cfcc2982459614be
+tree| out/cpu.kl.html file 644 n1 67c996057da21beb
+tree| out/display.html file 644 n1 64628ff81bf6f66b
+tree| out/display.kl.html file 644 n1 69114544453e9546
+tree| out/fixed.html file 644 n1 a8a47b93147a931d
+tree| out/fixed.kl.html file 644 n1 8eb431dbf1153cce
+tree| out/fmt.html file 644 n1 bfaab2545654ace1
+tree| out/fmt.kl.html file 644 n1 b3c119e65761f5f0
+tree| out/fs.html file 644 n1 287405f410a5f694
+tree| out/fs.kl.html file 644 n1 a1a4a4ed453a8efd
+tree| out/hash.html file 644 n1 67adeb0fe5f6cbda
+tree| out/hash.kl.html file 644 n1 713db4ca8f81861c
+tree| out/index.html file 644 n1 2abd587e131f309d
+tree| out/iter.html file 644 n1 ebcc883a33cf8f54
+tree| out/iter.kl.html file 644 n1 5549aa56f2fdf20c
+tree| out/num.html file 644 n1 a2d8d28fb498e5e7
+tree| out/num.kl.html file 644 n1 1c91dacea6b1cd0b
+tree| out/ops.html file 644 n1 bbd05dbea3a2f272
+tree| out/ops.kl.html file 644 n1 ec7183f91562dc1d
+tree| out/os.html file 644 n1 8cad76699ddda92c
+tree| out/os.kl.html file 644 n1 3f5d76cdbba23a58
+tree| out/process.html file 644 n1 2dea9578fb636a97
+tree| out/process.kl.html file 644 n1 465251246b907daa
+tree| out/random.html file 644 n1 eb79197ae821907b
+tree| out/random.kl.html file 644 n1 78493357b433fdd2
+tree| out/text.html file 644 n1 03fa86547ca4171c
+tree| out/text.kl.html file 644 n1 be71916982c6ff99
+tree| out/uart.html file 644 n1 fa6fc0b6a83f830e
+tree| out/uart.kl.html file 644 n1 73321d2b6ce96461
+
+== doc --lib --fragment
+status 0
+out# 836659 bytes sha256 285bacc507cc5147
+
+== doc --lib --fragment f.html -o o
+status 2
+err| klc doc: --fragment writes one file: give no -o with it
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --lib --private
+status 0
+out| klc doc: wrote out (21 modules, 496 items, 44 files); open out/index.html
+tree| out dir 755
+tree| out/ascii.html file 644 n1 1fdc77a4dfa5ff14
+tree| out/ascii.kl.html file 644 n1 d6b287b56fe68da6
+tree| out/atomic.html file 644 n1 651a495ea9acaf10
+tree| out/atomic.kl.html file 644 n1 b6990b67edaed990
+tree| out/board.html file 644 n1 4bc19d771abe77e6
+tree| out/board.kl.html file 644 n1 b1983e2471f36862
+tree| out/builtins.html file 644 n1 4bbc9940690e3694
+tree| out/c.html file 644 n1 4ebb2aeb0578b45d
+tree| out/c.kl.html file 644 n1 35291a5ad2df4d6c
+tree| out/child.html file 644 n1 464208f8b8442f6a
+tree| out/child.kl.html file 644 n1 99605603f71a4d54
+tree| out/cmp.html file 644 n1 35d9fd4ac157d4be
+tree| out/cmp.kl.html file 644 n1 78683eb7b353ca6b
+tree| out/collections.html file 644 n1 1d03c5b856a9905c
+tree| out/collections.kl.html file 644 n1 ab7013fd0e347dbb
+tree| out/cpu.html file 644 n1 88618daec4e1c75d
+tree| out/cpu.kl.html file 644 n1 329fce76eb8f24be
+tree| out/display.html file 644 n1 248ef8e47928a67d
+tree| out/display.kl.html file 644 n1 1f67150bbb79de64
+tree| out/fixed.html file 644 n1 c5cadc634cfd7875
+tree| out/fixed.kl.html file 644 n1 9f7efde46d2f6e36
+tree| out/fmt.html file 644 n1 3a45a02ab010b83d
+tree| out/fmt.kl.html file 644 n1 09d5c36df5549a70
+tree| out/fs.html file 644 n1 150b650617f5394a
+tree| out/fs.kl.html file 644 n1 065caf33e4803326
+tree| out/hash.html file 644 n1 34397bcca725315a
+tree| out/hash.kl.html file 644 n1 cd298b8d7d4d92eb
+tree| out/index.html file 644 n1 80d6cd99a37fd51d
+tree| out/iter.html file 644 n1 e4e923585986a5dc
+tree| out/iter.kl.html file 644 n1 0121acfff19a9d7b
+tree| out/num.html file 644 n1 a6d17f85f999cd6d
+tree| out/num.kl.html file 644 n1 554af9f15cd37a37
+tree| out/ops.html file 644 n1 9c49af5cc3b63b28
+tree| out/ops.kl.html file 644 n1 71942201b1b72271
+tree| out/os.html file 644 n1 1ed4e8907fdd2e66
+tree| out/os.kl.html file 644 n1 eebe9aff4192aec9
+tree| out/process.html file 644 n1 69a7705e4b442b21
+tree| out/process.kl.html file 644 n1 9d258ba9d4a1e37e
+tree| out/random.html file 644 n1 8f08b03099f15c6f
+tree| out/random.kl.html file 644 n1 f27483ff35ad93a4
+tree| out/text.html file 644 n1 b05bcf9d2a0bac4d
+tree| out/text.kl.html file 644 n1 d232937846b2ec38
+tree| out/uart.html file 644 n1 a3e4a6e81348e45c
+tree| out/uart.kl.html file 644 n1 93e18911687ad1f5
+
+== doc --lib --source-url u
+status 2
+err| klc doc: --source-url goes with --fragment (a site has source pages of its own)
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --lib -o
+status 2
+err| klc doc: -o needs a directory
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --lib -o /dev/null/x
+status 1
+err| klc doc: can't create /dev/null/x: Not a directory (os error 20)
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --lib -o help/y
+status 1
+err| klc doc: can't create help/y: Not a directory (os error 20)
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc --lib with a collections.kl here
+status 0
+out# 763416 bytes sha256 dbc2efd8df9cfb0f
+tree| collections.kl file 644 n1 4bf5a51c679193a7
+
+== doc --lib x.kl
+status 2
+err| klc doc: --lib documents klc's libraries: give no file with it
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc a.kl b.kl
+status 2
+err| klc doc: more than one Kl file (a program's modules are found through `use`)
+err| usage: klc doc FILE.kl [-o DIR] [--private]
+err|        klc doc --lib [-o DIR] [--private]
+err|        klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+err|
+err|   Writes reference pages from doc comments: an index, a page per module
+err|   (FILE.kl's and each module it uses, klc's libraries included), the
+err|   built-ins, and each module's source. `///` comments document the item
+err|   below them, `//!` comments at the top of a file its module; both are
+err|   Markdown.
+err|
+err|   --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+err|   -o DIR        the directory for the pages (default: kldoc); klc doc
+err|                 writes its files there and leaves others alone
+err|   --private     include items that aren't `pub`
+err|   --fragment F  write one HTML fragment to F (`-`: standard output) for
+err|                 embedding in a page (the guide's appendix), not a site
+err|   --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+err|
+err|   `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+err|   doc comments' Kl examples.
+err|
+tree| help file 644 n1 da69f286f03c0d21
+
+== doc long sum 16000
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 3f3764c8bcfc0dae
+tree| out/index.html file 644 n1 5e2fe099613a95df
+tree| out/long.html file 644 n1 f5398ab733d2ffa5
+tree| out/long.kl.html file 644 n1 ab1dc52031fb72af
+tree| prog/long.kl file 644 n1 420b974f65bba94c
+
+== doc long sum 16000 --fragment
+status 0
+out# 251741 bytes sha256 91cb21788fa62b1b
+tree| prog dir 755
+tree| prog/long.kl file 644 n1 420b974f65bba94c
+
+== doc long sum 8000
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 3f3764c8bcfc0dae
+tree| out/index.html file 644 n1 5e2fe099613a95df
+tree| out/long.html file 644 n1 f5398ab733d2ffa5
+tree| out/long.kl.html file 644 n1 45d41c8385476c5f
+tree| prog/long.kl file 644 n1 6a951433deb005ad
+
+== doc long sum 8000 --fragment
+status 0
+out# 251741 bytes sha256 91cb21788fa62b1b
+tree| prog dir 755
+tree| prog/long.kl file 644 n1 6a951433deb005ad
+
+== doc missing.kl
+status 1
+err| klc: can't read missing.kl: no such file
+tree| help file 644 n1 da69f286f03c0d21

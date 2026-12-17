@@ -1,0 +1,2394 @@
+# Expected results (cli): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== cli (none)
+status 2
+err| klc: no command given
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli --help
+status 0
+out| usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]
+out|        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
+out|        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+out|        klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
+out|        klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
+out|        klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)
+out|        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
+out|        klc lsp                                 (a language server on stdin/stdout)
+out|
+out|   build      compile FILE.kl to an executable (default name: FILE); with
+out|              --lib, to a static library for a C program (default name:
+out|              libFILE.a, and the C header FILE.h of its `export fn`s beside
+out|              it): no `main`, the runtime set up when the C program starts
+out|   run        build for the machine klc runs on (x86_64-linux on the PC,
+out|              klausscpu-linux on the board) and run the program, with the
+out|              ARGS after `--` as its arguments; exits with its status
+out|   test       build FILE.kl's tests (each `test fn` in it and its modules)
+out|              and run each in a process of its own, or an emulator run of its
+out|              own for klausscpu-none (klausscc --emulate); prints `ok` or
+out|              `FAIL` per test and a summary; exits with 0 only if all pass.
+out|              The target is this machine's (the default) or klausscpu-none.
+out|              --filter TEXT runs the tests whose name contains TEXT (with
+out|              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
+out|              `--` are each test's arguments
+out|   test --doc build and run the Kl examples in the doc comments of FILE.kl
+out|              and its modules (--lib: of klc's libraries and built-ins),
+out|              each a program of its own for this machine; prints `ok` or
+out|              `FAIL` per example and a summary
+out|   doc        write reference pages (HTML) from the doc comments of FILE.kl
+out|              and the modules it uses (--lib: klc's libraries), to DIR
+out|              (default kldoc); --private includes items that aren't pub
+out|   fmt        format Kl files in place (a directory: its .kl files) in Kl's
+out|              one style; --check lists the files that would change and
+out|              --diff shows how, both changing nothing (exit status 1 if
+out|              anything would change); --stdin formats standard input to
+out|              standard output. `klc fmt --help` says more
+out|   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
+out|              lib/board.overrides
+out|   lsp        serve the Language Server Protocol on stdin and stdout, for
+out|              editors: diagnostics, hover, go to definition, references,
+out|              completion, the outline and formatting (editors/vscode uses it)
+out|   FILE.c     C files to compile (with the target's clang and C library) and
+out|              link with the program: its `extern fn`s can call them, and they
+out|              can call its `export fn`s
+out|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
+out|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
+out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
+out|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+out|              klc on the board builds for klausscpu-linux with the board's
+out|              clang, and for klausscpu-none with a bare-metal kit
+out|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
+out|   --mmio     how a hosted program reaches device registers: linux (the
+out|              klausscpu-mmio driver; the default for klausscpu-linux) or
+out|              mock (an in-memory register file with a log; the default for
+out|              x86_64-linux)
+out|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
+out|              (C files and libraries are then not used)
+out|   -g         debug information (DWARF) for lldb or gdb; the default
+out|              optimisation level becomes -O0
+out|   -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
+out|   --leak-check  count heap allocations and frees; report what is left at exit
+out|   --checked  a checked build: panic on use after free, double free, freeing
+out|              what isn't a heap block's start, views of a [dyn] array or
+out|              String that grew and moved, and pointers into returned stack
+out|              frames (slower, and freed memory is never reused; implies
+out|              --leak-check)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli -h
+status 0
+out| usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]
+out|        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
+out|        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+out|        klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
+out|        klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
+out|        klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)
+out|        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
+out|        klc lsp                                 (a language server on stdin/stdout)
+out|
+out|   build      compile FILE.kl to an executable (default name: FILE); with
+out|              --lib, to a static library for a C program (default name:
+out|              libFILE.a, and the C header FILE.h of its `export fn`s beside
+out|              it): no `main`, the runtime set up when the C program starts
+out|   run        build for the machine klc runs on (x86_64-linux on the PC,
+out|              klausscpu-linux on the board) and run the program, with the
+out|              ARGS after `--` as its arguments; exits with its status
+out|   test       build FILE.kl's tests (each `test fn` in it and its modules)
+out|              and run each in a process of its own, or an emulator run of its
+out|              own for klausscpu-none (klausscc --emulate); prints `ok` or
+out|              `FAIL` per test and a summary; exits with 0 only if all pass.
+out|              The target is this machine's (the default) or klausscpu-none.
+out|              --filter TEXT runs the tests whose name contains TEXT (with
+out|              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
+out|              `--` are each test's arguments
+out|   test --doc build and run the Kl examples in the doc comments of FILE.kl
+out|              and its modules (--lib: of klc's libraries and built-ins),
+out|              each a program of its own for this machine; prints `ok` or
+out|              `FAIL` per example and a summary
+out|   doc        write reference pages (HTML) from the doc comments of FILE.kl
+out|              and the modules it uses (--lib: klc's libraries), to DIR
+out|              (default kldoc); --private includes items that aren't pub
+out|   fmt        format Kl files in place (a directory: its .kl files) in Kl's
+out|              one style; --check lists the files that would change and
+out|              --diff shows how, both changing nothing (exit status 1 if
+out|              anything would change); --stdin formats standard input to
+out|              standard output. `klc fmt --help` says more
+out|   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
+out|              lib/board.overrides
+out|   lsp        serve the Language Server Protocol on stdin and stdout, for
+out|              editors: diagnostics, hover, go to definition, references,
+out|              completion, the outline and formatting (editors/vscode uses it)
+out|   FILE.c     C files to compile (with the target's clang and C library) and
+out|              link with the program: its `extern fn`s can call them, and they
+out|              can call its `export fn`s
+out|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
+out|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
+out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
+out|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+out|              klc on the board builds for klausscpu-linux with the board's
+out|              clang, and for klausscpu-none with a bare-metal kit
+out|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
+out|   --mmio     how a hosted program reaches device registers: linux (the
+out|              klausscpu-mmio driver; the default for klausscpu-linux) or
+out|              mock (an in-memory register file with a log; the default for
+out|              x86_64-linux)
+out|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
+out|              (C files and libraries are then not used)
+out|   -g         debug information (DWARF) for lldb or gdb; the default
+out|              optimisation level becomes -O0
+out|   -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
+out|   --leak-check  count heap allocations and frees; report what is left at exit
+out|   --checked  a checked build: panic on use after free, double free, freeing
+out|              what isn't a heap block's start, views of a [dyn] array or
+out|              String that grew and moved, and pointers into returned stack
+out|              frames (slower, and freed memory is never reused; implies
+out|              --leak-check)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLAUSSCPU_LLVM_BIN=/nonexistent build hello.kl
+status 1
+err| {repo}/../klausscpu-runtime/linux/rustc/klausscpu-clang: 25: exec: /nonexistent/clang: not found
+err| klc: {repo}/../klausscpu-runtime/linux/rustc/klausscpu-clang failed (exit status: 127)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLAUSSCPU_LLVM_BIN=/nonexistent build hello.kl --target klausscpu-linux
+status 1
+err| {repo}/../klausscpu-runtime/linux/rustc/klausscpu-clang: 25: exec: /nonexistent/clang: not found
+err| klc: {repo}/../klausscpu-runtime/linux/rustc/klausscpu-clang failed (exit status: 127)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLAUSSCPU_LLVM_BIN=/nonexistent build hello.kl --target klausscpu-none
+status 1
+err| klc: /nonexistent/clang is missing (bare metal needs klausscpu-llvm's build/bin, or KLAUSSCPU_LLVM_BIN, and a klausscpu-runtime checkout with picolibc-install, or KLC_KLAUSSCPU_RUNTIME)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLAUSSCPU_LLVM_BIN=/nonexistent run hello.kl
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLAUSSCPU_LLVM_BIN=/nonexistent test tests.kl
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=/nonexistent/clang build hello.kl
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=/nonexistent/clang build hello.kl --target klausscpu-linux
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=/nonexistent/clang build hello.kl --target klausscpu-none
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=/nonexistent/clang run hello.kl
+status 1
+err| klc: can't run /nonexistent/clang: No such file or directory (os error 2)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=/nonexistent/clang test tests.kl
+status 1
+err| klc: can't run /nonexistent/clang: No such file or directory (os error 2)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=false build hello.kl
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=false build hello.kl --target klausscpu-linux
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=false build hello.kl --target klausscpu-none
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=false run hello.kl
+status 1
+err| klc: false failed (exit status: 1)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_CLANG=false test tests.kl
+status 1
+err| klc: false failed (exit status: 1)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST= build hello.kl
+status 2
+err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST= build hello.kl --target klausscpu-linux
+status 2
+err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST= build hello.kl --target klausscpu-none
+status 2
+err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST= run hello.kl
+status 2
+err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST= test tests.kl
+status 2
+err| klc: KLC_HOST is ``; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=arm build hello.kl
+status 2
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=arm build hello.kl --target klausscpu-linux
+status 2
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=arm build hello.kl --target klausscpu-none
+status 2
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=arm run hello.kl
+status 2
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=arm test tests.kl
+status 2
+err| klc: KLC_HOST is `arm`; it can be x86_64-linux or klausscpu-linux
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=klausscpu-linux build hello.kl
+status 0
+err| warning: overriding the module target triple with x86_64-pc-linux-gnu [-Woverride-module]
+err| 1 warning generated.
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=klausscpu-linux build hello.kl --target klausscpu-linux
+status 0
+err| warning: overriding the module target triple with x86_64-pc-linux-gnu [-Woverride-module]
+err| 1 warning generated.
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=klausscpu-linux build hello.kl --target klausscpu-none
+status 1
+err| klc: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board
+err|   copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h, exc.h,
+err|   src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c, picolibc-install and lib/libclang_rt.builtins.a) and set KLC_KLAUSSCPU_RUNTIME to its directory
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=klausscpu-linux run hello.kl
+status 0
+out| hello
+err| warning: overriding the module target triple with x86_64-pc-linux-gnu [-Woverride-module]
+err| 1 warning generated.
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=klausscpu-linux test tests.kl
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+err| warning: overriding the module target triple with x86_64-pc-linux-gnu [-Woverride-module]
+err| 1 warning generated.
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=x86_64-linux build hello.kl
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=x86_64-linux build hello.kl --target klausscpu-linux
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=x86_64-linux build hello.kl --target klausscpu-none
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=x86_64-linux run hello.kl
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_HOST=x86_64-linux test tests.kl
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_KLAUSSCPU_RUNTIME=/nonexistent build hello.kl
+status 1
+err| klc: can't run /nonexistent/linux/rustc/klausscpu-clang: No such file or directory (os error 2)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_KLAUSSCPU_RUNTIME=/nonexistent build hello.kl --target klausscpu-linux
+status 1
+err| klc: can't run /nonexistent/linux/rustc/klausscpu-clang: No such file or directory (os error 2)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_KLAUSSCPU_RUNTIME=/nonexistent build hello.kl --target klausscpu-none
+status 1
+err| klc: /nonexistent/picolibc-install/lib/libc.a is missing (bare metal needs klausscpu-llvm's build/bin, or KLAUSSCPU_LLVM_BIN, and a klausscpu-runtime checkout with picolibc-install, or KLC_KLAUSSCPU_RUNTIME)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_KLAUSSCPU_RUNTIME=/nonexistent run hello.kl
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli KLC_KLAUSSCPU_RUNTIME=/nonexistent test tests.kl
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --
+status 2
+err| klc: unknown option `--`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --checked
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --checked -g
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --emit-ll
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --emit-ll --lib
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --frob
+status 2
+err| klc: unknown option `--frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --leak-check
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --lib
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --lib --target klausscpu-none
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --mmio
+status 2
+err| klc: --mmio needs linux or mock
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --mmio linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --mmio mock
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --mmio none
+status 2
+err| klc: unknown --mmio `none` (linux or mock)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --target
+status 2
+err| klc: --target needs a target name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --target 
+status 2
+err| klc: unknown target ``
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --target arm64-linux
+status 2
+err| klc: unknown target `arm64-linux`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --target klausscpu-linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --target klausscpu-none
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build --target x86_64-linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -O0
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -O3
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -O9
+status 2
+err| klc: unknown option `-O9`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -g
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -l
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -l -x
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -l m
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -lm
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -o
+status 2
+err| klc: -o needs a file name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -o -
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build -o out
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --
+status 2
+err| klc: unknown option `--`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --checked
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --emit-ll
+status 0
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| hello.ll file 644 n1 013aced5ac617b2c
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --frob
+status 2
+err| klc: unknown option `--frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --leak-check
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --lib
+status 1
+err| hello.kl:1:4: error: a library for C (`klc build --lib`) has no `main`: the C program that links it has its own
+err| 1 | fn main() {
+err|   |    ^^^^
+err|   = note: C calls the library's `export fn`s; Kl's runtime is set up when the C program starts
+err|   = help: rename it, and export what C should call (`export fn`), or build the file as a program (without `--lib`)
+err| 1 error found
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --mmio
+status 2
+err| klc: --mmio needs linux or mock
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --mmio linux
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --mmio mock
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --mmio none
+status 2
+err| klc: unknown --mmio `none` (linux or mock)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --target
+status 2
+err| klc: --target needs a target name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --target 
+status 2
+err| klc: unknown target ``
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --target arm64-linux
+status 2
+err| klc: unknown target `arm64-linux`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --target klausscpu-linux
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --target klausscpu-none
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl --target x86_64-linux
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -O0
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -O3
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -O9
+status 2
+err| klc: unknown option `-O9`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -g
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -l
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -l -x
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -l m
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -lm
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -o
+status 2
+err| klc: -o needs a file name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -o -
+status 0
+out# 85428 bytes sha256 fc6fe497ccbc3814
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl -o out
+status 0
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| out file 755 n1 binary
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl other.kl
+status 2
+err| klc: more than one Kl file (a program's modules are found through `use`; C files end in `.c`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build hello.kl x.c
+status 0
+tree| hello file 755 n1 binary
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build other.kl
+status 0
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other file 755 n1 binary
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli build x.c
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli frob
+status 2
+err| klc: unknown command `frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli help
+status 0
+out| usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]
+out|        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
+out|        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+out|        klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
+out|        klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
+out|        klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)
+out|        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
+out|        klc lsp                                 (a language server on stdin/stdout)
+out|
+out|   build      compile FILE.kl to an executable (default name: FILE); with
+out|              --lib, to a static library for a C program (default name:
+out|              libFILE.a, and the C header FILE.h of its `export fn`s beside
+out|              it): no `main`, the runtime set up when the C program starts
+out|   run        build for the machine klc runs on (x86_64-linux on the PC,
+out|              klausscpu-linux on the board) and run the program, with the
+out|              ARGS after `--` as its arguments; exits with its status
+out|   test       build FILE.kl's tests (each `test fn` in it and its modules)
+out|              and run each in a process of its own, or an emulator run of its
+out|              own for klausscpu-none (klausscc --emulate); prints `ok` or
+out|              `FAIL` per test and a summary; exits with 0 only if all pass.
+out|              The target is this machine's (the default) or klausscpu-none.
+out|              --filter TEXT runs the tests whose name contains TEXT (with
+out|              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
+out|              `--` are each test's arguments
+out|   test --doc build and run the Kl examples in the doc comments of FILE.kl
+out|              and its modules (--lib: of klc's libraries and built-ins),
+out|              each a program of its own for this machine; prints `ok` or
+out|              `FAIL` per example and a summary
+out|   doc        write reference pages (HTML) from the doc comments of FILE.kl
+out|              and the modules it uses (--lib: klc's libraries), to DIR
+out|              (default kldoc); --private includes items that aren't pub
+out|   fmt        format Kl files in place (a directory: its .kl files) in Kl's
+out|              one style; --check lists the files that would change and
+out|              --diff shows how, both changing nothing (exit status 1 if
+out|              anything would change); --stdin formats standard input to
+out|              standard output. `klc fmt --help` says more
+out|   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
+out|              lib/board.overrides
+out|   lsp        serve the Language Server Protocol on stdin and stdout, for
+out|              editors: diagnostics, hover, go to definition, references,
+out|              completion, the outline and formatting (editors/vscode uses it)
+out|   FILE.c     C files to compile (with the target's clang and C library) and
+out|              link with the program: its `extern fn`s can call them, and they
+out|              can call its `export fn`s
+out|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
+out|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
+out|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
+out|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+out|              klc on the board builds for klausscpu-linux with the board's
+out|              clang, and for klausscpu-none with a bare-metal kit
+out|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
+out|   --mmio     how a hosted program reaches device registers: linux (the
+out|              klausscpu-mmio driver; the default for klausscpu-linux) or
+out|              mock (an in-memory register file with a log; the default for
+out|              x86_64-linux)
+out|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
+out|              (C files and libraries are then not used)
+out|   -g         debug information (DWARF) for lldb or gdb; the default
+out|              optimisation level becomes -O0
+out|   -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
+out|   --leak-check  count heap allocations and frees; report what is left at exit
+out|   --checked  a checked build: panic on use after free, double free, freeing
+out|              what isn't a heap block's start, views of a [dyn] array or
+out|              String that grew and moved, and pointers into returned stack
+out|              frames (slower, and freed memory is never reused; implies
+out|              --leak-check)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --checked
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --checked -g
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --emit-ll
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --emit-ll --lib
+status 2
+err| klc: `run` runs a program; a library for C (--lib) has no `main` to run: build it with `klc build --lib` and link it into a C program
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --filter
+status 2
+err| klc: unknown option `--filter`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --filter add
+status 2
+err| klc: unknown option `--filter`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --frob
+status 2
+err| klc: unknown option `--frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --leak-check
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --lib
+status 2
+err| klc: `run` runs a program; a library for C (--lib) has no `main` to run: build it with `klc build --lib` and link it into a C program
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --lib --target klausscpu-none
+status 2
+err| klc: `run` runs a program; a library for C (--lib) has no `main` to run: build it with `klc build --lib` and link it into a C program
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --mmio
+status 2
+err| klc: --mmio needs linux or mock
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --mmio linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --mmio mock
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --mmio none
+status 2
+err| klc: unknown --mmio `none` (linux or mock)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --target
+status 2
+err| klc: --target needs a target name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --target 
+status 2
+err| klc: unknown target ``
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --target arm64-linux
+status 2
+err| klc: unknown target `arm64-linux`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --target klausscpu-linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --target klausscpu-none
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run --target x86_64-linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -O1
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -g
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -l
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -l -x
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -l m
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -o
+status 2
+err| klc: -o needs a file name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -o -
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run -o out
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --checked
+status 0
+out| hello
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --emit-ll
+status 2
+err| klc: `run` builds for x86_64-linux (this machine) only and takes no -o, --target or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --filter
+status 2
+err| klc: unknown option `--filter`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --filter add
+status 2
+err| klc: unknown option `--filter`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --frob
+status 2
+err| klc: unknown option `--frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --leak-check
+status 0
+out| hello
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --lib
+status 2
+err| klc: `run` runs a program; a library for C (--lib) has no `main` to run: build it with `klc build --lib` and link it into a C program
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --mmio
+status 2
+err| klc: --mmio needs linux or mock
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --mmio linux
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --mmio mock
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --mmio none
+status 2
+err| klc: unknown --mmio `none` (linux or mock)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --target
+status 2
+err| klc: --target needs a target name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --target 
+status 2
+err| klc: unknown target ``
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --target arm64-linux
+status 2
+err| klc: unknown target `arm64-linux`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --target klausscpu-linux
+status 2
+err| klc: `run` builds for x86_64-linux (this machine) only and takes no -o, --target or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --target klausscpu-none
+status 2
+err| klc: `run` builds for x86_64-linux (this machine) only and takes no -o, --target or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl --target x86_64-linux
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -O1
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -g
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -l
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -l -x
+status 2
+err| klc: -l needs a library name (`-l m` links libm)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -l m
+status 0
+out| hello
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -o
+status 2
+err| klc: -o needs a file name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -o -
+status 2
+err| klc: `run` builds for x86_64-linux (this machine) only and takes no -o, --target or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli run hello.kl -o out
+status 2
+err| klc: `run` builds for x86_64-linux (this machine) only and takes no -o, --target or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --checked
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --checked -g
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --emit-ll
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --emit-ll --lib
+status 2
+err| klc: --lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --exact
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --exact --filter add
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --filter
+status 2
+err| klc: --filter needs the text a test's name contains
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --filter add
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --frob
+status 2
+err| klc: unknown option `--frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --leak-check
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --lib
+status 2
+err| klc: --lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --lib --target klausscpu-none
+status 2
+err| klc: --lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --mmio
+status 2
+err| klc: --mmio needs linux or mock
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --mmio linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --mmio mock
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --mmio none
+status 2
+err| klc: unknown --mmio `none` (linux or mock)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --target
+status 2
+err| klc: --target needs a target name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --target 
+status 2
+err| klc: unknown target ``
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --target arm64-linux
+status 2
+err| klc: unknown target `arm64-linux`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --target klausscpu-linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --target klausscpu-none
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --target x86_64-linux
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --timeout
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --timeout -1
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --timeout 0
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --timeout 1.5
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --timeout inf
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test --timeout x
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test -O2
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test -g
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test -o
+status 2
+err| klc: -o needs a file name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test -o -
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test -o out
+status 2
+err| klc: no input file
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --checked
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --emit-ll
+status 2
+err| klc: `test` takes no -o or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --exact
+status 2
+err| klc: --exact goes with --filter NAME: it runs the test named NAME
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --filter
+status 2
+err| klc: --filter needs the text a test's name contains
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --filter add
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --frob
+status 2
+err| klc: unknown option `--frob`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --leak-check
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --lib
+status 2
+err| klc: --lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --mmio
+status 2
+err| klc: --mmio needs linux or mock
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --mmio linux
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --mmio mock
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --mmio none
+status 2
+err| klc: unknown --mmio `none` (linux or mock)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --target
+status 2
+err| klc: --target needs a target name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --target 
+status 2
+err| klc: unknown target ``
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --target arm64-linux
+status 2
+err| klc: unknown target `arm64-linux`
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --target klausscpu-linux
+status 2
+err| klc: `test` runs the tests, so it builds for this machine (x86_64-linux) or for bare metal on the emulator (klausscpu-none); for klausscpu-linux, run `klc test` there
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --target klausscpu-none
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --target x86_64-linux
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --timeout
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --timeout -1
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --timeout 0
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --timeout 1.5
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --timeout inf
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl --timeout x
+status 2
+err| klc: --timeout needs a number of seconds (`--timeout 30`)
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl -O2
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl -g
+status 0
+out| ok    adds
+out| 1 passed, 0 failed
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl -o
+status 2
+err| klc: -o needs a file name
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl -o -
+status 2
+err| klc: `test` takes no -o or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli test tests.kl -o out
+status 2
+err| klc: `test` takes no -o or --emit-ll
+err| {usage}
+err|
+tree| hello.kl file 644 n1 e2cc27ad65036302
+tree| other.kl file 644 n1 e2cc27ad65036302
+tree| tests.kl file 644 n1 19f9be2a057a7b3f
+tree| x.c file 644 n1 1a4799e20d310b20

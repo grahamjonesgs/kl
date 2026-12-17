@@ -1,0 +1,3526 @@
+# Expected results (run-run): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== run tests/run/address_expr.kl
+exit 0
+
+== run tests/run/alloc_len_panic.kl
+exit 101
+err| panic at tests/run/alloc_len_panic.kl:8:15: out of memory
+
+== run tests/run/array_sum.kl
+exit 0
+
+== run tests/run/arrays.kl
+exit 0
+
+== run tests/run/as_enum.kl
+exit 0
+
+== run tests/run/as_enum_panic.kl
+exit 101
+err| panic at tests/run/as_enum_panic.kl:8:13: 256 is no variant of Color (`as Color`)
+
+== run tests/run/as_enum_range.kl
+exit 101
+err| panic at tests/run/as_enum_range.kl:17:11: -1 is no variant of F (`as F`)
+
+== run tests/run/assert_eq_fail.kl
+exit 101
+err| panic at tests/run/assert_eq_fail.kl:6:5: assertion failed: left == right
+err|   left: Some("a \"b\"")
+err|  right: None
+
+== run tests/run/assert_eq_never.kl
+exit 101
+err| panic at tests/run/assert_eq_never.kl:5:5: give_up ran
+
+== run tests/run/assert_eq_order.kl
+exit 101
+err| panic at tests/run/assert_eq_order.kl:21:5: assertion failed: left == right
+err|   left: 1
+err|  right: 11
+
+== run tests/run/assert_eq_str.kl
+exit 101
+err| panic at tests/run/assert_eq_str.kl:5:5: assertion failed: left == right
+err|   left: "a b"
+err|  right: "a  b"
+
+== run tests/run/assert_fail.kl
+exit 101
+err| panic at tests/run/assert_fail.kl:6:5: assertion failed: x > 3 && x < 4
+
+== run tests/run/assert_fail_msg.kl
+exit 101
+err| panic at tests/run/assert_fail_msg.kl:5:5: n is 7, not even
+
+== run tests/run/assert_ne_fail.kl
+exit 101
+err| panic at tests/run/assert_ne_fail.kl:5:5: assertion failed: left != right
+err|   left: Point { x: 1, y: 2 }
+err|  right: Point { x: 1, y: 2 }
+
+== run tests/run/assert_pass.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/assert_text.kl
+exit 101
+err| panic at tests/run/assert_text.kl:9:5: assertion failed: s == "a  b" || x == 0
+
+== run tests/run/assign_order.kl
+exit 0
+
+== run tests/run/assoc_bound_default_self.kl
+exit 0
+
+== run tests/run/at_guard_views.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/at_patterns.kl
+exit 0
+err| leak check: 0 allocations outstanding (5 allocated, 5 freed)
+
+== run tests/run/atomic_bool.kl
+exit 0
+
+== run tests/run/atomic_every.kl
+exit 0
+
+== run tests/run/atomic_minmax.kl
+exit 0
+
+== run tests/run/atomic_orderings.kl
+exit 0
+
+== run tests/run/atomic_own_module/main.kl
+exit 0
+
+== run tests/run/autodrop_assign.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/autodrop_basic.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/autodrop_block_values.kl
+exit 0
+err| leak check: 0 allocations outstanding (40 allocated, 40 freed)
+
+== run tests/run/autodrop_block_values_os.kl
+exit 0
+err| dddd
+err| eeee
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/autodrop_cost.kl
+exit 0
+err| leak check: 0 allocations outstanding (100900 allocated, 100900 freed)
+
+== run tests/run/autodrop_escape_defer.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/autodrop_forget.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/autodrop_generic.kl
+exit 0
+err| leak check: 0 allocations outstanding (12 allocated, 12 freed)
+
+== run tests/run/autodrop_generic_block_values.kl
+exit 0
+err| leak check: 0 allocations outstanding (11 allocated, 11 freed)
+
+== run tests/run/autodrop_handlers.kl
+exit 0
+err| leak check: 0 allocations outstanding (N allocated, N freed)
+
+== run tests/run/autodrop_hoist_live.kl
+exit 0
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+
+== run tests/run/autodrop_iflet.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/autodrop_in_flight.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/autodrop_lent_branches.kl
+exit 0
+err| leak check: 0 allocations outstanding (22 allocated, 22 freed)
+
+== run tests/run/autodrop_list_long.kl
+exit 0
+err| leak check: 0 allocations outstanding (3000000 allocated, 3000000 freed)
+
+== run tests/run/autodrop_list_order.kl
+exit 0
+err| leak check: 0 allocations outstanding (106026 allocated, 106026 freed)
+
+== run tests/run/autodrop_live_flags.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/autodrop_moves.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/autodrop_raw_store.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/autodrop_raw_temp.kl
+exit 0
+err| leak check: 0 allocations outstanding (5 allocated, 5 freed)
+
+== run tests/run/autodrop_raw_view.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/autodrop_review.kl
+exit 0
+err| leak check: 0 allocations outstanding (11 allocated, 11 freed)
+
+== run tests/run/autodrop_temps.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/autodrop_zero.kl
+exit 0
+err| klc checked: a live `Indent` is all zero (dropping `a`) at tests/run/autodrop_zero.kl:72:1, so its `drop` doesn't run
+err| klc checked: a live `Wrap<i64>` is all zero (dropping `n`) at tests/run/autodrop_zero.kl:72:1, so its `drop` doesn't run
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+
+== run tests/run/base_first_bl1.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/base_first_bl2.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/base_first_bl3.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/base_first_mt2.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/base_first_sl1.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/base_first_sl2.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/block_value_ap1.kl
+exit 0
+
+== run tests/run/block_value_fb2.kl
+exit 0
+
+== run tests/run/block_value_fb3.kl
+exit 0
+
+== run tests/run/block_value_fb4.kl
+exit 0
+
+== run tests/run/bools.kl
+exit 0
+
+== run tests/run/bytes_str.kl
+exit 0
+
+== run tests/run/bytes_str_loans.kl
+exit 0
+
+== run tests/run/c_library/main.kl
+exit 0
+
+== run tests/run/c_library_cpp/main.kl
+exit 0
+
+== run tests/run/c_library_header/main.kl
+exit 0
+
+== run tests/run/c_library_panic/main.kl
+exit 101
+err| panic at tests/run/c_library_panic/main.kl:7:9: division by zero, from C
+
+== run tests/run/callback_table.kl
+exit 0
+
+== run tests/run/chain_fuse.kl
+exit 0
+
+== run tests/run/checked_dead_frame.kl
+exit 101
+err| panic at tests/run/checked_dead_frame.kl:11:20: use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+
+== run tests/run/checked_double_free.kl
+exit 101
+err| panic at tests/run/checked_double_free.kl:8:14: double free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/checked_each_shrink.kl
+exit 101
+err| panic at tests/run/checked_each_shrink.kl:10:18: index out of bounds: the len is 1 but the index is 1
+err| leak check: 1 allocations outstanding (2 allocated, 1 freed)
+
+== run tests/run/checked_every.kl
+exit 0
+err| leak check: 0 allocations outstanding (N allocated, N freed)
+
+== run tests/run/checked_free_middle.kl
+exit 101
+err| panic at tests/run/checked_free_middle.kl:6:14: free of a pointer into the middle of an allocation
+err| leak check: 1 allocations outstanding (1 allocated, 0 freed)
+
+== run tests/run/checked_free_stack.kl
+exit 101
+err| panic at tests/run/checked_free_stack.kl:4:14: free of memory that was not allocated
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+
+== run tests/run/checked_print_freed.kl
+exit 101
+err| panic at tests/run/checked_print_freed.kl:13:11: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/checked_print_nested_str.kl
+exit 101
+err| panic at tests/run/checked_print_nested_str.kl:9:20: use after free
+err| leak check: 1 allocations outstanding (2 allocated, 1 freed)
+
+== run tests/run/checked_print_seq.kl
+exit 101
+err| panic at tests/run/checked_print_seq.kl:10:11: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/checked_print_top_string.kl
+exit 101
+err| panic at tests/run/checked_print_top_string.kl:12:11: use after free
+err| leak check: 1 allocations outstanding (2 allocated, 1 freed)
+
+== run tests/run/checked_stale_slice.kl
+exit 101
+err| panic at tests/run/checked_stale_slice.kl:6:14: use after free: the [dyn] array grew and moved its elements
+err| leak check: 1 allocations outstanding (1 allocated, 0 freed)
+
+== run tests/run/checked_stale_str.kl
+exit 101
+err| panic at tests/run/checked_stale_str.kl:11:11: use after free: the String grew and moved its bytes
+err| leak check: 1 allocations outstanding (1 allocated, 0 freed)
+
+== run tests/run/checked_use_after_free.kl
+exit 101
+err| panic at tests/run/checked_use_after_free.kl:11:20: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/closures_atomic.kl
+exit 0
+
+== run tests/run/closures_basic.kl
+exit 0
+
+== run tests/run/closures_body_views.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/closures_call_once_drop.kl
+exit 0
+err| leak check: 0 allocations outstanding (5 allocated, 5 freed)
+
+== run tests/run/closures_call_owner.kl
+exit 0
+err| leak check: 0 allocations outstanding (12 allocated, 12 freed)
+
+== run tests/run/closures_call_state.kl
+exit 0
+
+== run tests/run/closures_capture.kl
+exit 0
+
+== run tests/run/closures_capture_apart.kl
+exit 0
+
+== run tests/run/closures_capture_pair.kl
+exit 0
+
+== run tests/run/closures_capture_workarounds.kl
+exit 0
+
+== run tests/run/closures_drop.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/closures_every.kl
+exit 0
+
+== run tests/run/closures_fn.kl
+exit 0
+
+== run tests/run/closures_forward.kl
+exit 0
+
+== run tests/run/closures_forward_capture.kl
+exit 0
+
+== run tests/run/closures_generic.kl
+exit 0
+
+== run tests/run/closures_generic_body.kl
+exit 0
+
+== run tests/run/closures_infer.kl
+exit 0
+
+== run tests/run/closures_iter.kl
+exit 0
+
+== run tests/run/closures_iter_fuse.kl
+exit 0
+
+== run tests/run/closures_kinds.kl
+exit 0
+
+== run tests/run/closures_kinds_reads.kl
+exit 0
+
+== run tests/run/closures_lib_rewrites.kl
+exit 0
+
+== run tests/run/closures_many.kl
+exit 0
+
+== run tests/run/closures_modules/main.kl
+exit 0
+
+== run tests/run/closures_move_through.kl
+exit 0
+
+== run tests/run/closures_names/main.kl
+exit 0
+
+== run tests/run/closures_nested_template.kl
+exit 0
+
+== run tests/run/closures_option.kl
+exit 0
+
+== run tests/run/closures_option_infer.kl
+exit 0
+
+== run tests/run/closures_option_unit.kl
+exit 0
+
+== run tests/run/closures_result.kl
+exit 0
+
+== run tests/run/closures_shadow.kl
+exit 0
+
+== run tests/run/closures_shadow_bool.kl
+exit 0
+
+== run tests/run/closures_shadow_lib.kl
+exit 0
+
+== run tests/run/closures_shadow_methods.kl
+exit 0
+
+== run tests/run/closures_shadow_move.kl
+exit 0
+
+== run tests/run/closures_sort.kl
+exit 0
+
+== run tests/run/closures_views.kl
+exit 0
+
+== run tests/run/collect_basic.kl
+exit 0
+err| leak check: 0 allocations outstanding (27 allocated, 27 freed)
+
+== run tests/run/collect_option_result.kl
+exit 0
+err| leak check: 0 allocations outstanding (21 allocated, 21 freed)
+
+== run tests/run/collect_views.kl
+exit 0
+err| leak check: 0 allocations outstanding (13 allocated, 13 freed)
+
+== run tests/run/command_dispatch.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/compound_assign.kl
+exit 0
+
+== run tests/run/const_chain.kl
+exit 0
+
+== run tests/run/const_lengths.kl
+exit 0
+
+== run tests/run/const_views.kl
+exit 0
+
+== run tests/run/consuming_shapes.kl
+exit 0
+
+== run tests/run/contextual_words.kl
+exit 0
+
+== run tests/run/control_flow.kl
+exit 0
+
+== run tests/run/cpu_atomic_names/main.kl
+exit 0
+
+== run tests/run/cpu_syscall.kl
+exit 0
+
+== run tests/run/cpu_syscall_extern.kl
+exit 0
+
+== run tests/run/cpu_user.kl
+exit 0
+
+== run tests/run/defer.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/display_patterns.kl
+exit 0
+
+== run tests/run/div_zero_panic.kl
+exit 101
+err| panic at tests/run/div_zero_panic.kl:2:33: attempt to divide by zero
+
+== run tests/run/diverging.kl
+exit 0
+
+== run tests/run/dyn_align8.kl
+exit 0
+
+== run tests/run/dyn_arrays.kl
+exit 0
+err| leak check: 0 allocations outstanding (12 allocated, 12 freed)
+
+== run tests/run/dyn_basic.kl
+exit 0
+err| leak check: 0 allocations outstanding (11 allocated, 11 freed)
+
+== run tests/run/dyn_callonly.kl
+exit 0
+
+== run tests/run/dyn_closures.kl
+exit 0
+err| leak check: 0 allocations outstanding (16 allocated, 16 freed)
+
+== run tests/run/dyn_coerce.kl
+exit 0
+
+== run tests/run/dyn_drop.kl
+exit 0
+err| leak check: 0 allocations outstanding (16 allocated, 16 freed)
+
+== run tests/run/dyn_every.kl
+exit 0
+
+== run tests/run/dyn_generic.kl
+exit 0
+
+== run tests/run/dyn_handler.kl
+exit 0
+
+== run tests/run/dyn_index_panic.kl
+exit 101
+err| panic at tests/run/dyn_index_panic.kl:7:11: index out of bounds: the len is 3 but the index is 3
+
+== run tests/run/dyn_iter.kl
+exit 0
+err| leak check: 0 allocations outstanding (8 allocated, 8 freed)
+
+== run tests/run/dyn_many.kl
+exit 0
+
+== run tests/run/dyn_many_enum.kl
+exit 0
+
+== run tests/run/dyn_methods.kl
+exit 0
+err| leak check: 0 allocations outstanding (20 allocated, 20 freed)
+
+== run tests/run/dyn_modules/main.kl
+exit 0
+
+== run tests/run/dyn_obj_methods.kl
+exit 0
+
+== run tests/run/dyn_panic_insert.kl
+exit 101
+err| panic at tests/run/dyn_panic_insert.kl:15:7: insertion index (is 5) should be <= len (is 2)
+
+== run tests/run/dyn_panic_negative.kl
+exit 101
+err| panic at tests/run/dyn_panic_negative.kl:15:13: removal index (is -1) should be < len (is 2)
+
+== run tests/run/dyn_panic_remove.kl
+exit 101
+err| panic at tests/run/dyn_panic_remove.kl:15:13: removal index (is 2) should be < len (is 2)
+
+== run tests/run/dyn_panic_swap_remove.kl
+exit 101
+err| panic at tests/run/dyn_panic_swap_remove.kl:15:13: swap_remove index (is 2) should be < len (is 2)
+
+== run tests/run/dyn_print.kl
+exit 0
+
+== run tests/run/dyn_print_nested.kl
+exit 0
+err| leak check: 0 allocations outstanding (10 allocated, 10 freed)
+
+== run tests/run/dyn_reserve.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/dyn_shadow.kl
+exit 0
+
+== run tests/run/dyn_shadow_where.kl
+exit 0
+
+== run tests/run/dyn_sort.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/dyn_state.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/dyn_str.kl
+exit 0
+
+== run tests/run/dyn_str_insert_fail.kl
+exit 0
+
+== run tests/run/dyn_two_phase.kl
+exit 0
+
+== run tests/run/e_names.kl
+exit 0
+
+== run tests/run/e_names_hide.kl
+exit 0
+
+== run tests/run/enum_tag_panic.kl
+exit 101
+err| panic at tests/run/enum_tag_panic.kl:11:13: enum `Level` has no variant with the value 0
+
+== run tests/run/enums.kl
+exit 0
+
+== run tests/run/equality.kl
+exit 0
+
+== run tests/run/equality_shared.kl
+exit 0
+
+== run tests/run/every_critical.kl
+exit 0
+
+== run tests/run/every_fast_tick.kl
+exit 0
+
+== run tests/run/every_panic.kl
+exit 101
+err| panic at tests/run/every_panic.kl:12:17: index out of bounds: the len is 3 but the index is 3
+
+== run tests/run/every_panic_leak.kl
+exit 101
+err| panic at tests/run/every_panic_leak.kl:8:9: stop
+err| leak check: 1 allocations outstanding (1 allocated, 0 freed)
+
+== run tests/run/every_print.kl
+exit 0
+
+== run tests/run/every_seconds.kl
+exit 0
+
+== run tests/run/every_several.kl
+exit 0
+
+== run tests/run/exit_code.kl
+exit 42
+
+== run tests/run/expect_message_first.kl
+exit 101
+err| panic at tests/run/expect_message_first.kl:10:13: the count: "bad"
+
+== run tests/run/expr_tree.kl
+exit 0
+err| leak check: 0 allocations outstanding (11 allocated, 11 freed)
+
+== run tests/run/extern_never.kl
+exit 4
+
+== run tests/run/extern_never_returns/main.kl
+exit 132
+err| before
+err| C returned
+
+== run tests/run/ffi_abi/main.kl
+exit 0
+
+== run tests/run/ffi_abi_fit/main.kl
+exit 0
+
+== run tests/run/ffi_atomic/main.kl
+exit 0
+
+== run tests/run/ffi_checked/main.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/ffi_checked_frame/main.kl
+exit 101
+err| panic at tests/run/ffi_checked_frame/main.kl:10:15: use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+
+== run tests/run/ffi_checked_free_c/main.kl
+exit 101
+err| panic at tests/run/ffi_checked_free_c/main.kl:9:9: free of memory that was not allocated
+err| leak check: 0 allocations outstanding (0 allocated, 0 freed)
+
+== run tests/run/ffi_checked_freed/main.kl
+exit 101
+err| panic at tests/run/ffi_checked_freed/main.kl:13:15: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/ffi_ext/main.kl
+exit 0
+
+== run tests/run/ffi_float/main.kl
+exit 0
+
+== run tests/run/ffi_globals/main.kl
+exit 0
+
+== run tests/run/ffi_layout/main.kl
+exit 0
+
+== run tests/run/ffi_memory/main.kl
+exit 0
+
+== run tests/run/ffi_packed_n/main.kl
+exit 0
+
+== run tests/run/ffi_repr/main.kl
+exit 0
+
+== run tests/run/ffi_same_c/main.kl
+exit 0
+
+== run tests/run/ffi_unions/main.kl
+exit 0
+
+== run tests/run/ffi_varargs/main.kl
+exit 0
+
+== run tests/run/ffi_varargs_exprs/main.kl
+exit 0
+
+== run tests/run/ffi_wait_c_global/main.kl
+exit 0
+
+== run tests/run/fibonacci.kl
+exit 0
+
+== run tests/run/fixed_basic.kl
+exit 0
+
+== run tests/run/fixed_print_ties.kl
+exit 0
+
+== run tests/run/fixes_review_formatter_pass.kl
+exit 0
+
+== run tests/run/fixes_review_trait_fns.kl
+exit 0
+
+== run tests/run/float_basics.kl
+exit 0
+
+== run tests/run/float_clamp_nan.kl
+exit 101
+err| panic at tests/run/float_clamp_nan.kl:8:11: clamp: min > max, or either was NaN
+
+== run tests/run/float_consts.kl
+exit 0
+
+== run tests/run/float_display.kl
+exit 0
+
+== run tests/run/float_edges.kl
+exit 0
+
+== run tests/run/float_eq_self.kl
+exit 0
+
+== run tests/run/float_every.kl
+exit 0
+
+== run tests/run/float_exact.kl
+exit 0
+
+== run tests/run/float_extern_libm.kl
+exit 0
+
+== run tests/run/float_fixed_places.kl
+exit 101
+err| panic at lib/fmt.kl:210:9: fmt.print_fixed: more than 65535 places
+
+== run tests/run/float_fold.kl
+exit 0
+
+== run tests/run/float_methods.kl
+exit 0
+
+== run tests/run/float_sci.kl
+exit 0
+
+== run tests/run/float_sci_places.kl
+exit 101
+err| panic at lib/fmt.kl:281:9: fmt.print_sci_fixed: more than 65535 places
+
+== run tests/run/float_text.kl
+exit 0
+
+== run tests/run/float_text_many.kl
+exit 0
+
+== run tests/run/fmt_numbers.kl
+exit 0
+
+== run tests/run/fn_values.kl
+exit 0
+
+== run tests/run/for_loops.kl
+exit 0
+
+== run tests/run/format_early_return.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/generics_basic.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/generics_bind.kl
+exit 0
+err| leak check: 0 allocations outstanding (18 allocated, 18 freed)
+
+== run tests/run/generics_bounds.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/generics_drop.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/generics_enums.kl
+exit 0
+err| leak check: 0 allocations outstanding (13 allocated, 13 freed)
+
+== run tests/run/generics_every.kl
+exit 0
+
+== run tests/run/generics_globals.kl
+exit 0
+
+== run tests/run/generics_layout.kl
+exit 0
+
+== run tests/run/generics_many.kl
+exit 0
+
+== run tests/run/generics_modules/main.kl
+exit 101
+err| panic at tests/run/generics_modules/coll.kl:25:13: index 5 of a stack of 2
+
+== run tests/run/generics_nested.kl
+exit 0
+
+== run tests/run/generics_option.kl
+exit 101
+err| panic at tests/run/generics_option.kl:29:7: called `unwrap` on an `Err` value: Broken
+
+== run tests/run/generics_owners.kl
+exit 0
+err| leak check: 0 allocations outstanding (11 allocated, 11 freed)
+
+== run tests/run/generics_structs.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/generics_views.kl
+exit 0
+
+== run tests/run/globals.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/growth.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/gtraits_adapter_chain.kl
+exit 0
+
+== run tests/run/gtraits_adapter_chain20.kl
+exit 0
+
+== run tests/run/gtraits_adapter_far.kl
+exit 0
+
+== run tests/run/gtraits_basic.kl
+exit 0
+
+== run tests/run/gtraits_builtin_fn_values.kl
+exit 0
+
+== run tests/run/gtraits_compose.kl
+exit 0
+
+== run tests/run/gtraits_compose_deep.kl
+exit 0
+
+== run tests/run/gtraits_compose_iter.kl
+exit 0
+
+== run tests/run/gtraits_compose_provided.kl
+exit 0
+
+== run tests/run/gtraits_convert.kl
+exit 0
+
+== run tests/run/gtraits_convert_pairs.kl
+exit 0
+
+== run tests/run/gtraits_drop_cycle_main.kl
+exit 0
+
+== run tests/run/gtraits_drop_gap.kl
+exit 0
+
+== run tests/run/gtraits_drop_moved.kl
+exit 0
+
+== run tests/run/gtraits_drop_unreached.kl
+exit 0
+
+== run tests/run/gtraits_drop_unreached_cycle.kl
+exit 0
+
+== run tests/run/gtraits_every/main.kl
+exit 0
+
+== run tests/run/gtraits_impl_bound_self_proj.kl
+exit 0
+
+== run tests/run/gtraits_index_append.kl
+exit 0
+
+== run tests/run/gtraits_index_box.kl
+exit 0
+
+== run tests/run/gtraits_index_nested.kl
+exit 0
+
+== run tests/run/gtraits_into_rule.kl
+exit 0
+
+== run tests/run/gtraits_iter.kl
+exit 0
+err| leak check: 0 allocations outstanding (55 allocated, 55 freed)
+
+== run tests/run/gtraits_iter_copy.kl
+exit 0
+
+== run tests/run/gtraits_iter_override.kl
+exit 0
+
+== run tests/run/gtraits_iter_shadow/main.kl
+exit 0
+
+== run tests/run/gtraits_iter_sum.kl
+exit 0
+
+== run tests/run/gtraits_iter_symbols/main.kl
+exit 0
+
+== run tests/run/gtraits_iter_symbols_own/main.kl
+exit 0
+
+== run tests/run/gtraits_iter_types/main.kl
+exit 0
+
+== run tests/run/gtraits_many.kl
+exit 0
+
+== run tests/run/gtraits_many_instances.kl
+exit 0
+
+== run tests/run/gtraits_modules/main.kl
+exit 0
+
+== run tests/run/gtraits_num_types/main.kl
+exit 0
+
+== run tests/run/gtraits_ops.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/gtraits_range_nth.kl
+exit 0
+
+== run tests/run/gtraits_recursion_cycle120.kl
+exit 0
+
+== run tests/run/gtraits_recursion_finite.kl
+exit 0
+
+== run tests/run/gtraits_recursion_mutual.kl
+exit 0
+
+== run tests/run/gtraits_shadow/main.kl
+exit 0
+
+== run tests/run/gtraits_where_assoc.kl
+exit 0
+
+== run tests/run/gtraits_where_assume.kl
+exit 0
+
+== run tests/run/gtraits_where_chain.kl
+exit 0
+
+== run tests/run/gtraits_where_chain_assume.kl
+exit 0
+
+== run tests/run/gtraits_where_deep.kl
+exit 0
+
+== run tests/run/gtraits_where_implied.kl
+exit 0
+
+== run tests/run/gtraits_where_local.kl
+exit 0
+
+== run tests/run/gtraits_where_review3.kl
+exit 0
+
+== run tests/run/handler_struct.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/hash_order_deterministic.kl
+exit 0
+
+== run tests/run/hashmap_basic.kl
+exit 0
+
+== run tests/run/hashmap_string_keys.kl
+exit 0
+err| leak check: 0 allocations outstanding (431 allocated, 431 freed)
+
+== run tests/run/hashset_basic.kl
+exit 0
+
+== run tests/run/heap.kl
+exit 0
+err| leak check: 0 allocations outstanding (8 allocated, 8 freed)
+
+== run tests/run/heap_aligned.kl
+exit 0
+err| leak check: 0 allocations outstanding (12 allocated, 12 freed)
+
+== run tests/run/hello.kl
+exit 0
+
+== run tests/run/if_expr.kl
+exit 0
+
+== run tests/run/implicit_borrows.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/inclusive_ranges.kl
+exit 0
+
+== run tests/run/integers.kl
+exit 0
+
+== run tests/run/kf7_held_class_source.kl
+exit 0
+
+== run tests/run/labeled_blocks.kl
+exit 0
+
+== run tests/run/labels.kl
+exit 0
+
+== run tests/run/labels_critical.kl
+exit 0
+
+== run tests/run/layout.kl
+exit 0
+
+== run tests/run/layout_explicit.kl
+exit 0
+
+== run tests/run/leak_report.kl
+exit 0
+err| leak check: 2 allocations outstanding (3 allocated, 1 freed)
+
+== run tests/run/let_patterns.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/library_methods.kl
+exit 0
+
+== run tests/run/lifetimes_impl.kl
+exit 0
+
+== run tests/run/lifetimes_label_namespace.kl
+exit 0
+
+== run tests/run/lifetimes_longest.kl
+exit 0
+
+== run tests/run/lifetimes_named_result.kl
+exit 0
+
+== run tests/run/lifetimes_outlives.kl
+exit 0
+
+== run tests/run/lifetimes_owners.kl
+exit 0
+
+== run tests/run/lifetimes_projection.kl
+exit 0
+
+== run tests/run/lifetimes_projection_m1.kl
+exit 0
+
+== run tests/run/lifetimes_receiver_e5.kl
+exit 0
+
+== run tests/run/lifetimes_setter.kl
+exit 0
+
+== run tests/run/lifetimes_static.kl
+exit 0
+
+== run tests/run/lifetimes_static_implied.kl
+exit 0
+
+== run tests/run/lifetimes_two_c08_n1_same_lifetime.kl
+exit 0
+
+== run tests/run/lifetimes_two_dup_method.kl
+exit 0
+
+== run tests/run/lifetimes_two_e02_e5_self.kl
+exit 0
+
+== run tests/run/lifetimes_two_e05_ctor_one_candidate.kl
+exit 0
+
+== run tests/run/lifetimes_two_e09_trait_impl.kl
+exit 0
+
+== run tests/run/lifetimes_two_e10_header_permuted.kl
+exit 0
+
+== run tests/run/lifetimes_two_flip_enum.kl
+exit 0
+
+== run tests/run/lifetimes_two_flip_method.kl
+exit 0
+
+== run tests/run/lifetimes_two_k01_field_reassigned.kl
+exit 0
+
+== run tests/run/lifetimes_two_kl_only_callee_locals.kl
+exit 0
+
+== run tests/run/lifetimes_two_kl_only_enum_flip.kl
+exit 0
+
+== run tests/run/lifetimes_two_kl_only_sw.kl
+exit 0
+
+== run tests/run/lifetimes_two_kl_only_swap.kl
+exit 0
+
+== run tests/run/lifetimes_two_s05_cross_store_ro.kl
+exit 0
+
+== run tests/run/lifetimes_two_trait_view.kl
+exit 0
+
+== run tests/run/lifetimes_two_w01_u05_getter.kl
+exit 0
+
+== run tests/run/lifetimes_two_w02_w04_named.kl
+exit 0
+
+== run tests/run/lifetimes_two_w03_method.kl
+exit 0
+
+== run tests/run/lifetimes_two_w04_impl_bare_header.kl
+exit 0
+
+== run tests/run/lifetimes_two_w05_local_read.kl
+exit 0
+
+== run tests/run/lifetimes_two_w06_byvalue_param.kl
+exit 0
+
+== run tests/run/lifetimes_two_w07_ctor_fn.kl
+exit 0
+
+== run tests/run/lifetimes_two_w08_ctor_assoc.kl
+exit 0
+
+== run tests/run/lifetimes_two_w09_enum.kl
+exit 0
+
+== run tests/run/lifetimes_two_w10_q95_writable_out.kl
+exit 0
+
+== run tests/run/lifetimes_two_w11_nested_by_value.kl
+exit 0
+
+== run tests/run/lifetimes_two_w12_static_lt.kl
+exit 0
+
+== run tests/run/lifetimes_two_w13_outlives_bound.kl
+exit 0
+
+== run tests/run/lifetimes_two_w14_swap_lifetimes.kl
+exit 0
+
+== run tests/run/lifetimes_two_w15_c07_q12b.kl
+exit 0
+
+== run tests/run/lifetimes_two_w16_two_words_while_pushing.kl
+exit 0
+
+== run tests/run/lifetimes_two_w17_lt1x_whole_after_merge.kl
+exit 0
+
+== run tests/run/lifetimes_two_w18_m3_peek_in_parser.kl
+exit 0
+
+== run tests/run/lifetimes_two_w19_v01_nested_in_one.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_c01_local_view.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_c11_value_via_view_field.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g01_a6_k7w.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g02_a7_nested.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g03_a8_fnvalue.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g04_a10_chain.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g05_a11_drop.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g06_vb1_storeback.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g07_q1_static_storeback.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g09_c06_control.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g11_take_peeked.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_g12_static_into_held.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_q12b.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_q49.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w03_w06.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w04_peek_loop.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w05_ro_take_cross.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w06_nested_parser.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w07_parser_writable_sibling.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w08_view_enum_field.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w09_swap_fields.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w10_free_fn_param.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w11_storeback_after_xpart.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w13_recursive_xpart.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w14_unrelated_tuple.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_w15_param_copy.kl
+exit 0
+
+== run tests/run/lifetimes_xpart_x01_generic_callee.kl
+exit 0
+
+== run tests/run/link_section.kl
+exit 0
+
+== run tests/run/linked_list.kl
+exit 0
+err| leak check: 0 allocations outstanding (10 allocated, 10 freed)
+
+== run tests/run/loanhole_cursor_ok.kl
+exit 0
+
+== run tests/run/loanhole_two_phase_ok.kl
+exit 0
+
+== run tests/run/loop_value_types.kl
+exit 0
+
+== run tests/run/loop_values.kl
+exit 0
+
+== run tests/run/lt1p_br_p42_slice_param_ok.kl
+exit 0
+
+== run tests/run/lt1p_fv_b11_split_param_x_set.kl
+exit 0
+
+== run tests/run/lt1p_fv_m04_split_param_writable_reseed_read.kl
+exit 0
+
+== run tests/run/lt1p_k01_writable_copy_cross_param.kl
+exit 0
+
+== run tests/run/lt1p_s23_deep_holder_selfloan.kl
+exit 0
+
+== run tests/run/lt1p_w01_setter.kl
+exit 0
+
+== run tests/run/lt1p_w02_lexer_reset.kl
+exit 0
+
+== run tests/run/lt1p_w03_free_fn_setter.kl
+exit 0
+
+== run tests/run/lt1p_w04_setter_chain.kl
+exit 0
+
+== run tests/run/lt1p_w05_c11_via_view_field.kl
+exit 0
+
+== run tests/run/lt1p_w06_u11_across_lifetimes.kl
+exit 0
+
+== run tests/run/lt1p_w07_swap_through_views.kl
+exit 0
+
+== run tests/run/lt1p_w07b_swap_whole_views.kl
+exit 0
+
+== run tests/run/lt1p_w08_c01_local_view.kl
+exit 0
+
+== run tests/run/lt1p_w09_ptr_to_str_local.kl
+exit 0
+
+== run tests/run/lt1p_w10_bump_str_param.kl
+exit 0
+
+== run tests/run/lt1p_w11_vb7_field_ptr.kl
+exit 0
+
+== run tests/run/lt1p_w12_writable_setter.kl
+exit 0
+
+== run tests/run/lt1p_w13_push_through_view.kl
+exit 0
+
+== run tests/run/lt1p_w14_elem_store_through_view.kl
+exit 0
+
+== run tests/run/lt1p_w15_ptr_to_option_field.kl
+exit 0
+
+== run tests/run/lt1p_w17_nested_holder.kl
+exit 0
+
+== run tests/run/lt1p_w19_linked_writing_view.kl
+exit 0
+
+== run tests/run/lt1p_w20_option_local_ptr.kl
+exit 0
+
+== run tests/run/lt1p_w21_tuple_elem_ptr.kl
+exit 0
+
+== run tests/run/lt1p_w22_swap_param_fields_ro.kl
+exit 0
+
+== run tests/run/lt1p_w23_setter_in_loop.kl
+exit 0
+
+== run tests/run/lt1p_w24_recursive_setter.kl
+exit 0
+
+== run tests/run/lt1pc_br_g02_generic_put_ok.kl
+exit 0
+
+== run tests/run/lt1pc_br_l04_ld721_static_param.kl
+exit 0
+
+== run tests/run/lt1pc_br_l05_ld722_plain_field.kl
+exit 0
+
+== run tests/run/lt1pc_br_l06_for_ref_f8prog.kl
+exit 0
+
+== run tests/run/lt1pc_br_l06c_for_ref_dead_f8.kl
+exit 0
+
+== run tests/run/lt1pc_br_l07_ld722_global.kl
+exit 0
+
+== run tests/run/lt1pc_br_l10_for_ref_param_dead_f8.kl
+exit 0
+
+== run tests/run/lt1pc_br_m3_dead_f8_fn.kl
+exit 0
+
+== run tests/run/lt1pc_br_r07_f8_result.kl
+exit 0
+
+== run tests/run/lt1pc_c11_direct_f8elsewhere.kl
+exit 0
+
+== run tests/run/lt1pc_c11_direct_f8prog.kl
+exit 0
+
+== run tests/run/lt1pc_c11_direct_nof8.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_box_str.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_discard.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_elem_f8prog.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_elem_nof8.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_let.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_other_fn.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_read.kl
+exit 0
+
+== run tests/run/lt1pc_c11_dyn_to_f8fn.kl
+exit 0
+
+== run tests/run/lt1pc_c11_fnvalue_f8prog.kl
+exit 0
+
+== run tests/run/lt1pc_c11_fnvalue_nof8.kl
+exit 0
+
+== run tests/run/lt1pc_c11_method_value_f8prog.kl
+exit 0
+
+== run tests/run/lt1pc_c11_method_value_nof8.kl
+exit 0
+
+== run tests/run/lt1pc_c11_typeparam_value_f8prog.kl
+exit 0
+
+== run tests/run/lt1pc_c11_typeparam_value_nof8.kl
+exit 0
+
+== run tests/run/lt1pc_c7_b1_reborrow_ok.kl
+exit 0
+
+== run tests/run/lt1pc_c7_b1_reborrow_storage_ok.kl
+exit 0
+
+== run tests/run/lt1pc_c7_b2_swap_locals_ok.kl
+exit 0
+
+== run tests/run/lt1pc_c7_m3_for_ref_static_then_push.kl
+exit 0
+
+== run tests/run/lt1pc_c8_written_storage_ok.kl
+exit 0
+
+== run tests/run/lt2_c02_iter_mut_through_map.kl
+exit 0
+
+== run tests/run/lt2_c03_collect_strs.kl
+exit 0
+
+== run tests/run/lt2_c06_box_dyn_lt.kl
+exit 0
+
+== run tests/run/lt2_c07_static_bound_literal.kl
+exit 0
+
+== run tests/run/lt2_c08_swap_views.kl
+exit 0
+
+== run tests/run/lt2_c10_feed_bound_channel.kl
+exit 0
+
+== run tests/run/lt2_c14_user_sum.kl
+exit 0
+
+== run tests/run/lt2_c16_collect_static_strs.kl
+exit 0
+
+== run tests/run/lt2_f_v08_copied_prog_impl.kl
+exit 101
+err| panic at tests/run/lt2_f_v08_copied_prog_impl.kl:17:11: index out of bounds: the len is 0 but the index is 0
+
+== run tests/run/lt2_g01_id_int.kl
+exit 0
+
+== run tests/run/lt2_g03_closure_held_map.kl
+exit 0
+
+== run tests/run/lt2_g04_own_iter_method.kl
+exit 0
+
+== run tests/run/lt2_g05_own_trait_iter_on_dyn.kl
+exit 0
+
+== run tests/run/lt2_g06_own_copied.kl
+exit 0
+
+== run tests/run/lt2_g09_any_ref_closure.kl
+exit 0
+
+== run tests/run/lt2_w01_iter_map_sum.kl
+exit 0
+
+== run tests/run/lt2_w02_iter_sum_refs.kl
+exit 0
+
+== run tests/run/lt2_w03_for_iter.kl
+exit 0
+
+== run tests/run/lt2_w04_copied_filter_count.kl
+exit 0
+
+== run tests/run/lt2_w05_filter_view_items.kl
+exit 0
+
+== run tests/run/lt2_w06_enumerate.kl
+exit 0
+
+== run tests/run/lt2_w07_zip_dot.kl
+exit 0
+
+== run tests/run/lt2_w08_collect_views.kl
+exit 0
+
+== run tests/run/lt2_w09_bytes_count.kl
+exit 0
+
+== run tests/run/lt2_w10_largest_str.kl
+exit 0
+
+== run tests/run/lt2_w11_id_str.kl
+exit 0
+
+== run tests/run/lt2_w12_count_generic.kl
+exit 0
+
+== run tests/run/lt2_w13_view_struct_arg.kl
+exit 0
+
+== run tests/run/lt2_w14_owner_of_views_id.kl
+exit 0
+
+== run tests/run/lt2_w15_two_items_coexist.kl
+exit 0
+
+== run tests/run/lt2_w16_rev_take_skip_chain.kl
+exit 0
+
+== run tests/run/lt2_w17_position_any_fold.kl
+exit 0
+
+== run tests/run/lt2_w18_generic_pair.kl
+exit 0
+
+== run tests/run/lt2_w19_iter_mut_concrete.kl
+exit 0
+
+== run tests/run/lt2_w20_copied_static_strs.kl
+exit 0
+
+== run tests/run/lt2_w21_dyn_view_in_template.kl
+exit 0
+
+== run tests/run/lt2_w22_words_count.kl
+exit 0
+
+== run tests/run/lt2_w23_sum_own_iter.kl
+exit 0
+
+== run tests/run/lt2_w24_iter_view_structs.kl
+exit 0
+
+== run tests/run/lt2_w25_copied_max.kl
+exit 0
+
+== run tests/run/lt2_w26_template_iter_capture.kl
+exit 0
+
+== run tests/run/lt2_w27_ne_ord_max_viewstruct.kl
+exit 0
+
+== run tests/run/lt2_w28_r3_closure_capture.kl
+exit 0
+
+== run tests/run/lt2u_a07_first_item_cost.kl
+exit 0
+
+== run tests/run/lt2u_b1_ok02_toplevel_alive.kl
+exit 0
+
+== run tests/run/lt2u_b1_ok05_tuple_i64.kl
+exit 0
+
+== run tests/run/lt2u_f8a08_template_with_f8_position.kl
+exit 0
+
+== run tests/run/lt2u_f8a19_generic_impl_f8_method_alive.kl
+exit 0
+
+== run tests/run/lt2u_fr1_recursive_kept.kl
+exit 0
+
+== run tests/run/lt2u_fr3_g01_option300_i64.kl
+exit 0
+
+== run tests/run/lt2u_fr3_g08_option300_struct.kl
+exit 0
+
+== run tests/run/lt2u_fr3_g10_option300_string.kl
+exit 0
+
+== run tests/run/lt2u_r1_w07_nested_literal.kl
+exit 0
+
+== run tests/run/lt2u_r1_w07c_nested_enum.kl
+exit 0
+
+== run tests/run/lt2u_v02_flat_set_child.kl
+exit 0
+
+== run tests/run/lt2u_w01_written_pair.kl
+exit 0
+
+== run tests/run/lt2u_w02_concrete_sig_instance.kl
+exit 0
+
+== run tests/run/lt2u_w04_generic_enum.kl
+exit 0
+
+== run tests/run/lt2u_w05_two_params_apart.kl
+exit 0
+
+== run tests/run/lt2u_w06_bound_linked_classes.kl
+exit 0
+
+== run tests/run/lt2u_w08_put_view_struct.kl
+exit 0
+
+== run tests/run/lt2u_w10_fn_value.kl
+exit 0
+
+== run tests/run/lt2u_w11_wrap_drop_alive.kl
+exit 0
+
+== run tests/run/lt2u_w12_owner_of_ptrs.kl
+exit 0
+
+== run tests/run/lt2u_w13_temp_into_dyn_vec.kl
+exit 0
+
+== run tests/run/lt2u_w14_written_iter_str.kl
+exit 0
+
+== run tests/run/lt2u_w15_program_impl_via_bound.kl
+exit 0
+
+== run tests/run/lt2u_w16_recursion.kl
+exit 0
+
+== run tests/run/lt2u_w17_autoref_receiver.kl
+exit 0
+
+== run tests/run/lt2w_a01_map_count.kl
+exit 0
+
+== run tests/run/lt2w_a02_enumerate_for.kl
+exit 0
+
+== run tests/run/lt2w_a03_for_each_capture.kl
+exit 0
+
+== run tests/run/lt2w_a04_filter_for.kl
+exit 0
+
+== run tests/run/lt2w_a05_skip_take.kl
+exit 0
+
+== run tests/run/lt2w_a06_zip_iter.kl
+exit 0
+
+== run tests/run/lt2w_a07_chain_two.kl
+exit 0
+
+== run tests/run/lt2w_a08_last_write.kl
+exit 0
+
+== run tests/run/lt2w_a09_max_by_key.kl
+exit 0
+
+== run tests/run/lt2w_a10_position_writes.kl
+exit 0
+
+== run tests/run/lt2w_a11_find_write.kl
+exit 0
+
+== run tests/run/lt2w_a12_step_by.kl
+exit 0
+
+== run tests/run/lt2w_a13_any_all.kl
+exit 0
+
+== run tests/run/lt2w_a14_fold.kl
+exit 0
+
+== run tests/run/lt2w_a15_count.kl
+exit 0
+
+== run tests/run/lt2w_a16_nth.kl
+exit 0
+
+== run tests/run/lt2w_a17_slice_param.kl
+exit 0
+
+== run tests/run/lt2w_a18_nested_push.kl
+exit 0
+
+== run tests/run/lt2w_a19_strings_assign.kl
+exit 0
+
+== run tests/run/lt2w_a20_peekable_for.kl
+exit 0
+
+== run tests/run/lt2w_a21_while_adapters.kl
+exit 0
+
+== run tests/run/lt2w_a22_scan.kl
+exit 0
+
+== run tests/run/lt2w_a24_viewstruct_for.kl
+exit 0
+
+== run tests/run/lt2w_a25_viewstruct_enum_static.kl
+exit 0
+
+== run tests/run/lt2w_a26_array_map.kl
+exit 0
+
+== run tests/run/lt2w_a27_zip_two_mut.kl
+exit 0
+
+== run tests/run/lt2w_a28_template_itermut.kl
+exit 0
+
+== run tests/run/lt2w_a29_collect_sum_unzip_values.kl
+exit 0
+
+== run tests/run/lt2w_a30_min_by_max_by_m04.kl
+exit 0
+
+== run tests/run/lt2w_c18_zip_read_other.kl
+exit 0
+
+== run tests/run/lt2w_fr1_c09_zip_write_while_w_view.kl
+exit 0
+
+== run tests/run/lt2w_fr1_c10_zip_write_while_w_view_in.kl
+exit 0
+
+== run tests/run/lt2w_fr1_c12_w2_write_item_t_view_live.kl
+exit 0
+
+== run tests/run/lt2w_fr1_c13_w2_concrete_for_t_view_live.kl
+exit 0
+
+== run tests/run/lt2w_fr1_g01_generic_collect_T.kl
+exit 0
+
+== run tests/run/lt2w_fr1_g02_generic_partition_T.kl
+exit 0
+
+== run tests/run/lt2w_fr1_g03_generic_collect_simple.kl
+exit 0
+
+== run tests/run/lt2w_fr1_g04_generic_box_T.kl
+exit 0
+
+== run tests/run/lt2w_fr1_itermut_T_values.kl
+exit 0
+
+== run tests/run/lt2w_g01_for_iter_mut.kl
+exit 0
+
+== run tests/run/lt2w_g02_while_next.kl
+exit 0
+
+== run tests/run/lt2w_g03_iter_map_sum.kl
+exit 0
+
+== run tests/run/lt2w_g04_slice_param_loop.kl
+exit 0
+
+== run tests/run/lt2w_g05_vs_writable_held.kl
+exit 0
+
+== run tests/run/lt2w_g06_closure_held_map.kl
+exit 0
+
+== run tests/run/lt2w_gov_chain_collect_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_collect_map.kl
+exit 0
+
+== run tests/run/lt2w_gov_collect_opt.kl
+exit 0
+
+== run tests/run/lt2w_gov_enumerate_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_filter_count_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_fold_vec_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_max_by_key_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_partition_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_skip_take_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_unzip_T.kl
+exit 0
+
+== run tests/run/lt2w_gov_zip_T.kl
+exit 0
+
+== run tests/run/lt2w_r9h_writable_reads.kl
+exit 0
+
+== run tests/run/lt2w_template_itermut_dyn_for.kl
+exit 0
+
+== run tests/run/lt2x_a01_body_fnmut_inferred.kl
+exit 0
+
+== run tests/run/lt2x_a02_body_fnmut_underscore.kl
+exit 0
+
+== run tests/run/lt2x_a03_sig_result_plus_a.kl
+exit 0
+
+== run tests/run/lt2x_a04_body_let_view_struct.kl
+exit 0
+
+== run tests/run/lt2x_a05_param_plus_a.kl
+exit 0
+
+== run tests/run/lt2x_a06_lend_const_dyn.kl
+exit 0
+
+== run tests/run/lt2x_a07_move_to_local.kl
+exit 0
+
+== run tests/run/lt2x_a08_reassign_var.kl
+exit 0
+
+== run tests/run/lt2x_a09_dyn_str_push.kl
+exit 0
+
+== run tests/run/lt2x_a10_array_str_literal.kl
+exit 0
+
+== run tests/run/lt2x_a11_collect_words.kl
+exit 0
+
+== run tests/run/lt2x_a12_collect_static_strs.kl
+exit 0
+
+== run tests/run/lt2x_a13_for_by_value.kl
+exit 0
+
+== run tests/run/lt2x_a14_for_array.kl
+exit 0
+
+== run tests/run/lt2x_a15_insert_truncate_clear.kl
+exit 0
+
+== run tests/run/lt2x_a17_dyn_call_view_result.kl
+exit 0
+
+== run tests/run/lt2x_a18_inherent_method_plus_a.kl
+exit 0
+
+== run tests/run/lt2x_a19_value_test_static.kl
+exit 0
+
+== run tests/run/lt2x_a20_two_params_one_lifetime.kl
+exit 0
+
+== run tests/run/lt2x_a21_drop_in_scope.kl
+exit 0
+
+== run tests/run/lt2x_a22_elem_assign.kl
+exit 0
+
+== run tests/run/lt2x_a23_fnmut_to_param.kl
+exit 0
+
+== run tests/run/lt2x_a24_lend_mut_dyn.kl
+exit 0
+
+== run tests/run/lt2x_a25_cast_in_body.kl
+exit 0
+
+== run tests/run/lt2x_a26_return_param_box.kl
+exit 0
+
+== run tests/run/lt2x_a27_array_copy.kl
+exit 0
+
+== run tests/run/lt2x_a28_str_read_out_and_kept.kl
+exit 0
+
+== run tests/run/lt2x_fr1_b02_fnonce_plus_a.kl
+exit 0
+
+== run tests/run/lt2x_fr1_b04_byvalue_slot_static_viewstruct.kl
+exit 0
+
+== run tests/run/lt2x_fr1_c01_static_params_in_active.kl
+exit 0
+
+== run tests/run/lt2x_fr1_c06_static_param_beside_plus_a.kl
+exit 0
+
+== run tests/run/lt2x_fr1_c07_static_ws_param_active.kl
+exit 0
+
+== run tests/run/lt2x_fr1_e01_field_ws_read.kl
+exit 0
+
+== run tests/run/lt2x_fr1_e02_global_arr_read.kl
+exit 0
+
+== run tests/run/lt2x_fr1_e03_ptr_ws_read.kl
+exit 0
+
+== run tests/run/lt2x_fr1_e07_field_ws_once.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/lt2x_fr1_z08_boxed_fnonce_moved_call.kl
+exit 0
+
+== run tests/run/lt2x_g01_underscore_param_global.kl
+exit 0
+
+== run tests/run/lt2x_g02_underscore_result.kl
+exit 0
+
+== run tests/run/lt2x_g03_static_dyn_str_from_static_local.kl
+exit 0
+
+== run tests/run/lt2x_g04_static_box_global.kl
+exit 0
+
+== run tests/run/lt2x_g05_static_array_global.kl
+exit 0
+
+== run tests/run/lt2x_g06_static_plus_static.kl
+exit 0
+
+== run tests/run/lt2x_g07_dyn_str_param_static.kl
+exit 0
+
+== run tests/run/lt2x_g08_closure_box_move.kl
+exit 0
+
+== run tests/run/lt2x_gv01_body_underscore_static_global.kl
+exit 0
+
+== run tests/run/lt2x_gv02_closure_static_store.kl
+exit 0
+
+== run tests/run/lt2x_gv03_shadow_global_name.kl
+exit 0
+
+== run tests/run/lt2x_gv04_elem_ptr_static.kl
+exit 0
+
+== run tests/run/lt2x_r04_kl_only_reassign.kl
+exit 0
+
+== run tests/run/lt2x_r05_break_value.kl
+exit 0
+
+== run tests/run/lt2x_r06_box_then_coerce.kl
+exit 0
+
+== run tests/run/lt3b_fresh_lifetime_one.kl
+exit 0
+
+== run tests/run/lt3b_fresh_lifetime_two.kl
+exit 0
+
+== run tests/run/lt3b_g02_into_iter_strs.kl
+exit 0
+
+== run tests/run/lt3b_m2_adapter_help.kl
+exit 0
+
+== run tests/run/lt3b_swap_bytes_parts.kl
+exit 0
+
+== run tests/run/lt3b_swap_iter_parts.kl
+exit 0
+
+== run tests/run/lt3b_two_lts_iter_mut_part.kl
+exit 0
+
+== run tests/run/lt3b_two_lts_struct_parts.kl
+exit 0
+
+== run tests/run/lts_append_via_copy_none.kl
+exit 0
+
+== run tests/run/lts_arr2_pass_none.kl
+exit 0
+
+== run tests/run/lts_boxdyn_local_none.kl
+exit 0
+
+== run tests/run/lts_byval_writable_apart_none.kl
+exit 0
+
+== run tests/run/lts_dyn_in_vec_none.kl
+exit 0
+
+== run tests/run/lts_dyn_param_none.kl
+exit 0
+
+== run tests/run/lts_dyn_ptrs_none.kl
+exit 0
+
+== run tests/run/lts_dyn_view_result_none.kl
+exit 0
+
+== run tests/run/lts_field_of_marked_none.kl
+exit 0
+
+== run tests/run/lts_fix_i13_ro_views_push.kl
+exit 0
+
+== run tests/run/lts_fix_l01_ret_tuple_elem.kl
+exit 0
+
+== run tests/run/lts_fix_l02_ret_opt_elem.kl
+exit 0
+
+== run tests/run/lts_fix_l04_ret_ptr_elem.kl
+exit 0
+
+== run tests/run/lts_fix_s03d_arr_slice_call.kl
+exit 0
+
+== run tests/run/lts_for_ref_none.kl
+exit 0
+
+== run tests/run/lts_fu5_slice_binding_read.kl
+exit 0
+
+== run tests/run/lts_fu7_closure_capture_read.kl
+exit 0
+
+== run tests/run/lts_fu7_closure_in_loop.kl
+exit 0
+
+== run tests/run/lts_fu9_pass_addr.kl
+exit 0
+
+== run tests/run/lts_fu_for_held_enum.kl
+exit 0
+
+== run tests/run/lts_fu_for_held_local.kl
+exit 0
+
+== run tests/run/lts_fu_for_held_owners.kl
+exit 0
+
+== run tests/run/lts_fu_for_held_param.kl
+exit 0
+
+== run tests/run/lts_fu_kl_only_copy.kl
+exit 0
+
+== run tests/run/lts_fu_ro_match.kl
+exit 0
+
+== run tests/run/lts_fu_ro_match_vb1.kl
+exit 0
+
+== run tests/run/lts_insert_elem_none.kl
+exit 0
+
+== run tests/run/lts_nested_owner_none.kl
+exit 0
+
+== run tests/run/lts_option_ret_none.kl
+exit 0
+
+== run tests/run/lts_pass_ref_held_none.kl
+exit 0
+
+== run tests/run/lts_push_static_param_none.kl
+exit 0
+
+== run tests/run/lts_r4_dy3_dyn_map_noescape.kl
+exit 0
+
+== run tests/run/lts_r4_sp1_swap_two_parts.kl
+exit 0
+
+== run tests/run/lts_r4_sw5_swap_whole_stale2.kl
+exit 0
+
+== run tests/run/lts_r5_gr1_raw_dynstr_main.kl
+exit 0
+
+== run tests/run/lts_r5_ns1ok_swap_nested_sound.kl
+exit 0
+
+== run tests/run/lts_r5_twoleaves_swap.kl
+exit 0
+
+== run tests/run/lts_r6_og3b_noswap_storeback.kl
+exit 0
+
+== run tests/run/lts_r6_sf1b_noswap.kl
+exit 0
+
+== run tests/run/lts_r8_g1_twophase_tuplepart.kl
+exit 0
+
+== run tests/run/lts_r8_g2_twophase_vsfield.kl
+exit 0
+
+== run tests/run/lts_r8_g3_storeback_inexact.kl
+exit 0
+
+== run tests/run/lts_r8_w4_swap_via_view_storeback.kl
+exit 0
+
+== run tests/run/lts_recursive_list.kl
+exit 0
+
+== run tests/run/lts_ret_box_none.kl
+exit 0
+
+== run tests/run/lts_ret_dyn_none.kl
+exit 0
+
+== run tests/run/lts_rev_v1_byval_plain_owner.kl
+exit 0
+
+== run tests/run/lts_slice_pass_none.kl
+exit 0
+
+== run tests/run/lts_swap_locals_none.kl
+exit 0
+
+== run tests/run/lts_take_owner_none.kl
+exit 0
+
+== run tests/run/lts_template_id_none.kl
+exit 0
+
+== run tests/run/lts_w09_dyn_of_view_structs.kl
+exit 0
+
+== run tests/run/lts_w10_box_of_view_struct.kl
+exit 0
+
+== run tests/run/lts_w11_ptr_dyn_view_struct.kl
+exit 0
+
+== run tests/run/lts_w14_option_owning.kl
+exit 0
+
+== run tests/run/lts_w15_tuple_owning.kl
+exit 0
+
+== run tests/run/main_result_enum.kl
+exit 1
+err| error: Bad
+
+== run tests/run/main_result_errno.kl
+exit 1
+err| error: No such file or directory
+
+== run tests/run/main_result_ok.kl
+exit 0
+
+== run tests/run/main_result_str.kl
+exit 1
+err| error: too many widgets
+
+== run tests/run/main_result_string.kl
+exit 1
+err| error: no part called `gadget` (6 letters)
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/main_result_struct.kl
+exit 1
+err| error: Problem { code: 3, why: "too big" }
+
+== run tests/run/match_catchall.kl
+exit 0
+err| leak check: 0 allocations outstanding (5 allocated, 5 freed)
+
+== run tests/run/match_review.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/match_wide_alternatives.kl
+exit 0
+
+== run tests/run/match_zeroed_inner.kl
+exit 101
+err| panic at tests/run/match_zeroed_inner.kl:7:5: no arm of the match matches the value (a variant's tag in zeroed memory)
+
+== run tests/run/methods.kl
+exit 0
+
+== run tests/run/methods_borrow_ok.kl
+exit 0
+
+== run tests/run/methods_deref_receiver.kl
+exit 0
+
+== run tests/run/methods_modules/main.kl
+exit 0
+
+== run tests/run/methods_owners.kl
+exit 0
+
+== run tests/run/methods_receiver_forms.kl
+exit 0
+
+== run tests/run/methods_register.kl
+exit 0
+
+== run tests/run/methods_self_read_loan.kl
+exit 0
+
+== run tests/run/methods_value_in_global.kl
+exit 0
+
+== run tests/run/methods_value_only.kl
+exit 0
+
+== run tests/run/modules/main.kl
+exit 0
+
+== run tests/run/modules_checked/main.kl
+exit 101
+err| panic at tests/run/modules_checked/cells.kl:21:14: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/modules_every/main.kl
+exit 0
+
+== run tests/run/moves.kl
+exit 0
+err| leak check: 0 allocations outstanding (22 allocated, 22 freed)
+
+== run tests/run/negative_index_panic.kl
+exit 101
+err| panic at tests/run/negative_index_panic.kl:7:5: index out of bounds: the len is 3 but the index is -1
+
+== run tests/run/nest_match_arm_500.kl
+exit 0
+
+== run tests/run/nest_match_arm_blocks_509.kl
+exit 0
+
+== run tests/run/nest_match_arm_ifs_509.kl
+exit 0
+
+== run tests/run/nest_match_arm_loops_170.kl
+exit 0
+
+== run tests/run/nested_loops.kl
+exit 0
+
+== run tests/run/nested_owners.kl
+exit 0
+err| leak check: 0 allocations outstanding (9 allocated, 9 freed)
+
+== run tests/run/nested_patterns.kl
+exit 0
+
+== run tests/run/null_deref_panic.kl
+exit 101
+err| panic at tests/run/null_deref_panic.kl:8:11: null pointer dereference
+
+== run tests/run/null_fn_panic.kl
+exit 101
+err| panic at tests/run/null_fn_panic.kl:8:11: call of a null function value
+
+== run tests/run/one_input.kl
+exit 0
+
+== run tests/run/oob_panic.kl
+exit 101
+err| panic at tests/run/oob_panic.kl:3:5: index out of bounds: the len is 3 but the index is 3
+
+== run tests/run/oom_panic.kl
+exit 101
+err| panic at tests/run/oom_panic.kl:6:16: out of memory
+
+== run tests/run/op_values.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/option.kl
+exit 0
+
+== run tests/run/option_expect.kl
+exit 101
+err| panic at tests/run/option_expect.kl:7:13: b must be set by now
+
+== run tests/run/option_modules/main.kl
+exit 0
+
+== run tests/run/option_owners.kl
+exit 0
+err| leak check: 0 allocations outstanding (11 allocated, 11 freed)
+
+== run tests/run/option_review.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/option_unwrap_none.kl
+exit 101
+err| panic at tests/run/option_unwrap_none.kl:13:27: called `unwrap` on `None`
+
+== run tests/run/option_views.kl
+exit 0
+
+== run tests/run/os_args.kl
+exit 0
+
+== run tests/run/os_command_bad_fields.kl
+exit 0
+err| leak check: 0 allocations outstanding (14 allocated, 14 freed)
+
+== run tests/run/os_command_output.kl
+exit 0
+
+== run tests/run/os_command_status.kl
+exit 0
+
+== run tests/run/os_eprint.kl
+exit 0
+err| err 1: 42 -7 255 true High
+err| err 2
+err| err loop 0
+err| err loop 1
+err| err loop 2
+err| a String and a str
+
+== run tests/run/os_exit.kl
+exit 3
+err| on stderr before exit
+
+== run tests/run/os_exit_range.kl
+exit 101
+err| panic at lib/os.kl:162:9: os.exit: an exit status is 0 to 255, not 256
+
+== run tests/run/os_file_empty.kl
+exit 0
+err| leak check: 0 allocations outstanding (10 allocated, 10 freed)
+err| leak check: 1 file still open
+
+== run tests/run/os_files.kl
+exit 0
+
+== run tests/run/os_leak_file.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+err| leak check: 1 file still open
+
+== run tests/run/os_path_nul.kl
+exit 0
+
+== run tests/run/os_permission.kl
+exit 0
+
+== run tests/run/os_pipe.kl
+exit 0
+
+== run tests/run/os_prompt.kl
+exit 0
+
+== run tests/run/os_spawn_export_own/main.kl
+exit 0
+
+== run tests/run/os_spawn_extern_own/main.kl
+exit 0
+
+== run tests/run/os_spawn_in_string/main.kl
+exit 0
+
+== run tests/run/os_stdin.kl
+exit 0
+
+== run tests/run/os_stdin_big.kl
+exit 0
+
+== run tests/run/os_stdin_empty.kl
+exit 0
+
+== run tests/run/os_stdin_end.kl
+exit 0
+
+== run tests/run/os_tempfile.kl
+exit 0
+err| leak check: 0 allocations outstanding (38 allocated, 38 freed)
+
+== run tests/run/os_tempfile_relative_tmpdir.kl
+exit 0
+
+== run tests/run/os_time.kl
+exit 0
+
+== run tests/run/ownfix_cost_local_dyn.kl
+exit 0
+
+== run tests/run/ownfix_cost_local_lit.kl
+exit 0
+
+== run tests/run/ownfix_ok_iter_items.kl
+exit 0
+
+== run tests/run/ownfix_ok_local_use.kl
+exit 0
+
+== run tests/run/ownfix_ok_static_text.kl
+exit 0
+
+== run tests/run/ownfix_ok_with_instance.kl
+exit 0
+
+== run tests/run/packed_agg.kl
+exit 0
+
+== run tests/run/packed_n.kl
+exit 0
+
+== run tests/run/panic_builtin.kl
+exit 101
+err| panic at tests/run/panic_builtin.kl:5:9: x is too big
+
+== run tests/run/partition_unzip.kl
+exit 0
+err| leak check: 0 allocations outstanding (23 allocated, 23 freed)
+
+== run tests/run/pointers.kl
+exit 0
+
+== run tests/run/print_eprint.kl
+exit 0
+err| err Point { x: 3, y: 4 } [Some(1), None]
+
+== run tests/run/print_format.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/print_handler.kl
+exit 0
+
+== run tests/run/print_os_error.kl
+exit 101
+err| panic at tests/run/print_os_error.kl:15:38: opening the config: No such file or directory
+
+== run tests/run/print_raw_keys/main.kl
+exit 0
+
+== run tests/run/print_values.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/r9h_reads_ok.kl
+exit 0
+
+== run tests/run/random_no_trng.kl
+exit 101
+err| panic at lib/random.kl:90:9: random.hardware: this CPU has no TRNG (CPU_FEATURES bit 20 is 0)
+
+== run tests/run/random_rng.kl
+exit 0
+
+== run tests/run/range_len_panic.kl
+exit 101
+err| panic at tests/run/range_len_panic.kl:11:13: the length of -9223372036854775808..=9223372036854775807 doesn't fit in a u64 (`len()`)
+
+== run tests/run/range_overlap.kl
+exit 0
+
+== run tests/run/range_patterns.kl
+exit 0
+
+== run tests/run/range_values.kl
+exit 0
+
+== run tests/run/ranges_step.kl
+exit 0
+
+== run tests/run/raw_slice_bounds.kl
+exit 101
+err| panic at tests/run/raw_slice_bounds.kl:10:17: slice index starts at 2 but ends at 0
+
+== run tests/run/raw_slice_null.kl
+exit 101
+err| panic at tests/run/raw_slice_null.kl:8:17: null pointer dereference
+
+== run tests/run/reborrow.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/recursion.kl
+exit 0
+
+== run tests/run/rest_patterns.kl
+exit 0
+
+== run tests/run/result.kl
+exit 0
+
+== run tests/run/result_unwrap_err.kl
+exit 101
+err| panic at tests/run/result_unwrap_err.kl:7:32: called `unwrap` on an `Err` value: Bad
+
+== run tests/run/result_unwrap_ok.kl
+exit 101
+err| panic at tests/run/result_unwrap_ok.kl:9:20: called `unwrap_err` on an `Ok` value: 1
+
+== run tests/run/rev_adapters.kl
+exit 0
+err| leak check: 0 allocations outstanding (32 allocated, 32 freed)
+
+== run tests/run/rev_ranges.kl
+exit 0
+
+== run tests/run/rev_user.kl
+exit 0
+
+== run tests/run/review2_fp_guard.kl
+exit 0
+
+== run tests/run/review2_fp_guard2.kl
+exit 0
+
+== run tests/run/review2_tm4b.kl
+exit 0
+
+== run tests/run/review3_guard_loop.kl
+exit 0
+
+== run tests/run/review3_jn1.kl
+exit 0
+
+== run tests/run/review5_fp2.kl
+exit 0
+
+== run tests/run/review5_g1.kl
+exit 0
+
+== run tests/run/review5_g2.kl
+exit 0
+
+== run tests/run/review5_g3.kl
+exit 0
+
+== run tests/run/review5_nested_null.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/scopes.kl
+exit 0
+
+== run tests/run/sh2d3_try_into_generic.kl
+exit 0
+
+== run tests/run/sh5f1_f8_return.kl
+exit 0
+
+== run tests/run/sh5f1_r9_str_holders.kl
+exit 0
+
+== run tests/run/sh5f2_flow_case_param_labels.kl
+exit 0
+
+== run tests/run/sh5f2_flow_case_self_flow.kl
+exit 0
+
+== run tests/run/sh5g_static_placeholder.kl
+exit 0
+
+== run tests/run/sh5g_static_placeholder_beside.kl
+exit 0
+
+== run tests/run/sieve.kl
+exit 0
+
+== run tests/run/slice_inclusive_max_panic.kl
+exit 101
+err| panic at tests/run/slice_inclusive_max_panic.kl:6:11: inclusive range end index 9223372036854775807 out of range for slice of length 3
+
+== run tests/run/slice_inclusive_panic.kl
+exit 101
+err| panic at tests/run/slice_inclusive_panic.kl:7:11: inclusive range end index 3 out of range for slice of length 3
+
+== run tests/run/slice_inclusive_start_panic.kl
+exit 101
+err| panic at tests/run/slice_inclusive_start_panic.kl:7:11: slice index starts at 4 but the inclusive range ends at 2
+
+== run tests/run/slice_panic.kl
+exit 101
+err| panic at tests/run/slice_panic.kl:6:13: range end index 5 out of range for slice of length 4
+
+== run tests/run/slices.kl
+exit 0
+
+== run tests/run/sort.kl
+exit 0
+
+== run tests/run/state_machine.kl
+exit 0
+
+== run tests/run/step_by_zero.kl
+exit 101
+err| panic at tests/run/step_by_zero.kl:8:21: step_by needs a step above 0, not 0
+
+== run tests/run/string_builder.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/string_order.kl
+exit 0
+
+== run tests/run/strings.kl
+exit 0
+
+== run tests/run/strmap_wordcount.kl
+exit 0
+err| leak check: 0 allocations outstanding (23 allocated, 23 freed)
+
+== run tests/run/structs.kl
+exit 0
+
+== run tests/run/tagged_unions.kl
+exit 0
+err| leak check: 0 allocations outstanding (18 allocated, 18 freed)
+
+== run tests/run/text_helpers.kl
+exit 0
+
+== run tests/run/traits_bare_fn_value.kl
+exit 0
+
+== run tests/run/traits_basic.kl
+exit 0
+
+== run tests/run/traits_derive.kl
+exit 0
+
+== run tests/run/traits_drop.kl
+exit 0
+err| leak check: 0 allocations outstanding (23 allocated, 23 freed)
+
+== run tests/run/traits_drop_padding.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/traits_every.kl
+exit 0
+
+== run tests/run/traits_many.kl
+exit 0
+
+== run tests/run/traits_modules/main.kl
+exit 0
+
+== run tests/run/traits_names/main.kl
+exit 0
+
+== run tests/run/traits_panic.kl
+exit 101
+err| panic at tests/run/traits_panic.kl:15:5: assertion failed: left == right
+err|   left: $150
+err|  right: $151
+
+== run tests/run/traits_panic_fmt.kl
+exit 101
+err| panic at tests/run/traits_panic_fmt.kl:20:5: assertion failed: left == right
+err|   left: Bad(1)
+err|  right: Bad(
+err| panic at tests/run/traits_panic_fmt.kl:11:13: fmt failed
+
+== run tests/run/traits_prelude.kl
+exit 0
+
+== run tests/run/traits_review_a_clone_drop.kl
+exit 0
+
+== run tests/run/traits_review_a_handler_drop.kl
+exit 0
+
+== run tests/run/traits_review_a_nested_drop.kl
+exit 0
+
+== run tests/run/traits_review_a_zero_padding.kl
+exit 0
+
+== run tests/run/traits_review_b_append.kl
+exit 0
+
+== run tests/run/traits_review_b_calls.kl
+exit 0
+
+== run tests/run/traits_review_b_checked_panic.kl
+exit 101
+err| panic at tests/run/traits_review_b_checked_panic.kl:15:5: assertion failed: left == right
+err|   left: panic at tests/run/traits_review_b_checked_panic.kl:15:15: use after free
+err| leak check: 1 allocations outstanding (2 allocated, 1 freed)
+
+== run tests/run/traits_review_b_checked_unwrap.kl
+exit 101
+err| panic at tests/run/traits_review_b_checked_unwrap.kl:10:15: called `unwrap` on an `Err` value: panic at tests/run/traits_review_b_checked_unwrap.kl:10:15: use after free
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/traits_review_b_clone_copy.kl
+exit 0
+
+== run tests/run/traits_review_b_cmp.kl
+exit 0
+
+== run tests/run/traits_review_b_formatter.kl
+exit 0
+
+== run tests/run/traits_review_b_names.kl
+exit 101
+err| panic at tests/run/traits_review_b_names.kl:13:5: enum `cmp.Ordering` has no variant with the value 7
+
+== run tests/run/traits_review_b_print_view.kl
+exit 0
+
+== run tests/run/traits_shadow/main.kl
+exit 0
+
+== run tests/run/traits_shadow_device.kl
+exit 0
+
+== run tests/run/traits_tour.kl
+exit 0
+
+== run tests/run/traits_views.kl
+exit 0
+
+== run tests/run/traits_wd15.kl
+exit 0
+
+== run tests/run/tree.kl
+exit 0
+err| leak check: 0 allocations outstanding (39 allocated, 39 freed)
+
+== run tests/run/tuple_owners.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/tuplehole_caps_ok.kl
+exit 0
+
+== run tests/run/tuplehole_loops_ok.kl
+exit 0
+
+== run tests/run/tuplehole_ok.kl
+exit 0
+
+== run tests/run/tuplehole_parts_ok.kl
+exit 0
+
+== run tests/run/tuplehole_verify2_ok.kl
+exit 0
+
+== run tests/run/tuplehole_verify3_ok.kl
+exit 0
+
+== run tests/run/tuples.kl
+exit 0
+
+== run tests/run/uart_poll.kl
+exit 0
+
+== run tests/run/uart_shell.kl
+exit 0
+
+== run tests/run/unions_bitfields.kl
+exit 0
+
+== run tests/run/unit.kl
+exit 101
+err| panic at tests/run/unit.kl:39:5: negative
+
+== run tests/run/unsafe_fn/main.kl
+exit 0
+
+== run tests/run/unsafe_list.kl
+exit 0
+err| leak check: 0 allocations outstanding (5 allocated, 5 freed)
+
+== run tests/run/unwrap_err_ok_value.kl
+exit 101
+err| panic at tests/run/unwrap_err_ok_value.kl:5:17: called `unwrap_err` on an `Ok` value: "fine"
+
+== run tests/run/unwrap_err_value.kl
+exit 101
+err| panic at tests/run/unwrap_err_value.kl:14:24: parsing the config: Bad { line: 3, why: "no digits" }
+
+== run tests/run/unwrap_through_view.kl
+exit 0
+
+== run tests/run/vareview_core_b34c.kl
+exit 0
+
+== run tests/run/vareview_core_b34d.kl
+exit 0
+
+== run tests/run/vareview_core_blk1.kl
+exit 0
+
+== run tests/run/vareview_core_blk2.kl
+exit 0
+
+== run tests/run/vareview_core_blk3.kl
+exit 0
+
+== run tests/run/vareview_core_blk4.kl
+exit 0
+
+== run tests/run/vareview_core_cc2.kl
+exit 0
+
+== run tests/run/vareview_core_df1.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_df3.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_df4.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_df5.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_df6.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_df7.kl
+exit 0
+
+== run tests/run/vareview_core_en1.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_en10.kl
+exit 0
+
+== run tests/run/vareview_core_en11.kl
+exit 0
+
+== run tests/run/vareview_core_en12.kl
+exit 0
+
+== run tests/run/vareview_core_en13.kl
+exit 0
+
+== run tests/run/vareview_core_en14.kl
+exit 0
+
+== run tests/run/vareview_core_en15.kl
+exit 0
+
+== run tests/run/vareview_core_en16.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_en2.kl
+exit 0
+
+== run tests/run/vareview_core_en3.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_en4.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_en5.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_en6.kl
+exit 0
+
+== run tests/run/vareview_core_en7.kl
+exit 0
+
+== run tests/run/vareview_core_en9.kl
+exit 0
+
+== run tests/run/vareview_core_ex1.kl
+exit 0
+err| leak check: 0 allocations outstanding (10 allocated, 10 freed)
+
+== run tests/run/vareview_core_fa1.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/vareview_core_fa2.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_fa2m.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_fa3.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_fa4.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_fa5.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_fa6.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_fr1.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_gov4.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_lh1.kl
+exit 0
+
+== run tests/run/vareview_core_own1.kl
+exit 0
+err| leak check: 0 allocations outstanding (8 allocated, 8 freed)
+
+== run tests/run/vareview_core_own2.kl
+exit 0
+err| leak check: 0 allocations outstanding (8 allocated, 8 freed)
+
+== run tests/run/vareview_core_own3.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/run/vareview_core_pan1.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_pan2.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_pan3.kl
+exit 0
+
+== run tests/run/vareview_core_pan4.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_pan5.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_pan6.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_pan7.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_pm1.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/vareview_core_rcv.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_core_tmp1.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/vareview_core_tmp1_1.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_tmp1_2.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_tmp1_3.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_core_va32d.kl
+exit 0
+
+== run tests/run/vareview_core_va34b.kl
+exit 0
+
+== run tests/run/vareview_core_va34c.kl
+exit 0
+
+== run tests/run/vareview_esc_d03.kl
+exit 0
+
+== run tests/run/vareview_esc_e07.kl
+exit 0
+
+== run tests/run/vareview_esc_e12.kl
+exit 0
+
+== run tests/run/vareview_esc_e14.kl
+exit 0
+
+== run tests/run/vareview_esc_e15.kl
+exit 0
+
+== run tests/run/vareview_esc_e20.kl
+exit 0
+
+== run tests/run/vareview_esc_k06.kl
+exit 0
+
+== run tests/run/vareview_esc_m05.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_esc_m08.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_esc_m09.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_esc_m10.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_esc_t02.kl
+exit 0
+
+== run tests/run/vareview_esc_t03.kl
+exit 0
+
+== run tests/run/vareview_esc_t06.kl
+exit 0
+
+== run tests/run/vareview_esc_t07.kl
+exit 0
+
+== run tests/run/vareview_esc_t08.kl
+exit 0
+
+== run tests/run/vareview_esc_t09.kl
+exit 0
+
+== run tests/run/vareview_esc_t10.kl
+exit 0
+
+== run tests/run/vareview_esc_t11.kl
+exit 0
+
+== run tests/run/vareview_tools_a1_fnbounds.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/vareview_tools_a2_both.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/vareview_tools_a3_userstructs.kl
+exit 0
+err| leak check: 0 allocations outstanding (6 allocated, 6 freed)
+
+== run tests/run/vareview_tools_a4_opimpls.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/vareview_tools_a5_nest.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/vareview_tools_a5_nest_alone.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/vareview_tools_a6_nest_plus.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/vareview_tools_d1.kl
+exit 0
+
+== run tests/run/vareview_tools_g6.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_tools_h1.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vareview_tools_va34.kl
+exit 0
+
+== run tests/run/vareview_tools_va34b.kl
+exit 0
+
+== run tests/run/vaverify_u1a.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vaverify_u1b.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vaverify_u2a.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vaverify_u2b.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vaverify_u2g.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/vaverify_u3a.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vaverify_u3c.kl
+exit 0
+err| leak check: 0 allocations outstanding (1 allocated, 1 freed)
+
+== run tests/run/vaverify_u4.kl
+exit 0
+err| leak check: 0 allocations outstanding (3 allocated, 3 freed)
+
+== run tests/run/vaverify_w3.kl
+exit 0
+
+== run tests/run/vbh_call_ok.kl
+exit 0
+
+== run tests/run/vbh_f8_bump_ok.kl
+exit 0
+
+== run tests/run/vbh_f8_put_long_ok.kl
+exit 0
+
+== run tests/run/vbh_f8_q_twice_ok.kl
+exit 0
+
+== run tests/run/vbh_f8_read_text_then_bump_ok.kl
+exit 0
+
+== run tests/run/vbh_f8_static_ok.kl
+exit 0
+
+== run tests/run/vbh_hoist_block_call_ok.kl
+exit 0
+
+== run tests/run/vbh_lend_const.kl
+exit 0
+
+== run tests/run/vbh_lend_twice.kl
+exit 0
+
+== run tests/run/vbh_let_ok.kl
+exit 0
+
+== run tests/run/vbh_return_lend.kl
+exit 0
+
+== run tests/run/vbh_store_then_read.kl
+exit 0
+
+== run tests/run/vbh_temp_call_ro_ok.kl
+exit 0
+
+== run tests/run/vbh_u_template_lend_plain.kl
+exit 0
+
+== run tests/run/viewadapters_basic.kl
+exit 0
+
+== run tests/run/viewadapters_bytype.kl
+exit 0
+
+== run tests/run/viewadapters_derive.kl
+exit 0
+
+== run tests/run/viewadapters_for.kl
+exit 0
+
+== run tests/run/viewadapters_impls.kl
+exit 0
+
+== run tests/run/viewadapters_jb_rows.kl
+exit 0
+
+== run tests/run/viewadapters_jkind.kl
+exit 0
+
+== run tests/run/viewadapters_library.kl
+exit 0
+
+== run tests/run/viewadapters_modules/main.kl
+exit 0
+
+== run tests/run/viewadapters_nested.kl
+exit 0
+
+== run tests/run/viewadapters_op_template.kl
+exit 0
+
+== run tests/run/viewadapters_owning.kl
+exit 0
+err| leak check: 0 allocations outstanding (10 allocated, 10 freed)
+
+== run tests/run/viewadapters_results.kl
+exit 0
+
+== run tests/run/viewadapters_state.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)
+
+== run tests/run/viewadapters_user.kl
+exit 0
+
+== run tests/run/viewadapters_writes.kl
+exit 0
+
+== run tests/run/views.kl
+exit 0
+err| leak check: 0 allocations outstanding (4 allocated, 4 freed)
+
+== run tests/run/viewstructs_caller_write_q96.kl
+exit 0
+
+== run tests/run/viewstructs_closures_q17.kl
+exit 0
+
+== run tests/run/viewstructs_drop_q22b.kl
+exit 0
+
+== run tests/run/viewstructs_dyn_q19.kl
+exit 0
+
+== run tests/run/viewstructs_enums.kl
+exit 0
+
+== run tests/run/viewstructs_fields_q09.kl
+exit 0
+
+== run tests/run/viewstructs_fields_q10.kl
+exit 0
+
+== run tests/run/viewstructs_fields_q16.kl
+exit 0
+
+== run tests/run/viewstructs_fields_q21.kl
+exit 0
+
+== run tests/run/viewstructs_fields_q25.kl
+exit 0
+
+== run tests/run/viewstructs_fix_array_field_marked.kl
+exit 0
+
+== run tests/run/viewstructs_fix_byvalue_item.kl
+exit 0
+
+== run tests/run/viewstructs_fix_drop_moved.kl
+exit 0
+
+== run tests/run/viewstructs_fix_generic_impl_method.kl
+exit 0
+
+== run tests/run/viewstructs_fix_print_owning.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_cross_parts.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_part_ok.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_sw6.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_sw7.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_two_parts.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_whole_exact.kl
+exit 0
+
+== run tests/run/viewstructs_fix_swap_whole_stale2.kl
+exit 0
+
+== run tests/run/viewstructs_fix_token_items.kl
+exit 0
+
+== run tests/run/viewstructs_for_ref_forms.kl
+exit 0
+
+== run tests/run/viewstructs_for_ref_q42.kl
+exit 0
+
+== run tests/run/viewstructs_for_ref_q73.kl
+exit 0
+
+== run tests/run/viewstructs_for_ref_r02.kl
+exit 0
+
+== run tests/run/viewstructs_items.kl
+exit 0
+
+== run tests/run/viewstructs_join_q78.kl
+exit 0
+
+== run tests/run/viewstructs_join_q90.kl
+exit 0
+
+== run tests/run/viewstructs_join_q92.kl
+exit 0
+
+== run tests/run/viewstructs_lexer_q01.kl
+exit 0
+
+== run tests/run/viewstructs_lexer_q02.kl
+exit 0
+
+== run tests/run/viewstructs_mark_q48.kl
+exit 0
+
+== run tests/run/viewstructs_mixed_iter.kl
+exit 0
+
+== run tests/run/viewstructs_mixed_q15.kl
+exit 0
+
+== run tests/run/viewstructs_nested_q41.kl
+exit 0
+
+== run tests/run/viewstructs_owning_byvalue.kl
+exit 0
+
+== run tests/run/viewstructs_owning_q14.kl
+exit 0
+
+== run tests/run/viewstructs_parser_q83.kl
+exit 0
+
+== run tests/run/viewstructs_parser_q84.kl
+exit 0
+
+== run tests/run/viewstructs_parser_q85.kl
+exit 0
+
+== run tests/run/viewstructs_parser_q86.kl
+exit 0
+
+== run tests/run/viewstructs_parser_q87.kl
+exit 0
+
+== run tests/run/viewstructs_ref_field.kl
+exit 0
+
+== run tests/run/viewstructs_results.kl
+exit 0
+
+== run tests/run/viewstructs_sh5c_literal_class.kl
+exit 0
+
+== run tests/run/viewstructs_skip_pair.kl
+exit 0
+
+== run tests/run/viewstructs_static_inside_q47.kl
+exit 0
+
+== run tests/run/viewstructs_static_q08.kl
+exit 0
+
+== run tests/run/viewstructs_storage_q07.kl
+exit 0
+
+== run tests/run/viewstructs_storage_q18.kl
+exit 0
+
+== run tests/run/viewstructs_storage_q20.kl
+exit 0
+
+== run tests/run/viewstructs_take_field.kl
+exit 0
+
+== run tests/run/viewstructs_u1_lexer_q72.kl
+exit 0
+
+== run tests/run/viewstructs_u3_calc_q88.kl
+exit 0
+
+== run tests/run/viewstructs_u4b_ini_q98.kl
+exit 0
+
+== run tests/run/viewstructs_writes_q05.kl
+exit 0
+
+== run tests/run/viewstructs_writes_q30.kl
+exit 0
+
+== run tests/run/viewstructs_writes_q40.kl
+exit 0
+
+== run tests/run/viewstructs_writes_whole.kl
+exit 0
+
+== run tests/run/wait_until_views.kl
+exit 0
+
+== run tests/run/word_count.kl
+exit 0
+err| leak check: 0 allocations outstanding (2 allocated, 2 freed)

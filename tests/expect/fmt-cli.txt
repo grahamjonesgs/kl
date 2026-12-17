@@ -1,0 +1,2938 @@
+# Expected results (fmt-cli): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== fmt fmt_cli 00 --stdin
+status 0
+out| fn main() {
+out|     let x = 1;
+out|     print(x);
+out| }
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 00 --stdin (merged)
+status 0
+out| fn main() {
+out|     let x = 1;
+out|     print(x);
+out| }
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 01 --stdin
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:11: error: unclosed `{`
+err| 1 | fn main() {
+err|   |           ^
+err| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 01 --stdin (merged)
+status 1
+out| klc fmt: <stdin> has syntax errors; it is left as it is
+out| <stdin>:1:11: error: unclosed `{`
+out| 1 | fn main() {
+out|   |           ^
+out| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 02 --stdin
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 02 --stdin (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 03 --stdin
+status 1
+err| klc fmt: standard input isn't UTF-8 text
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 03 --stdin (merged)
+status 1
+out| klc fmt: standard input isn't UTF-8 text
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 04 --stdin
+status 0
+out| fn main() {
+out|     let x = 1;
+out|     print(x);
+out| }
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 04 --stdin (merged)
+status 0
+out| fn main() {
+out|     let x = 1;
+out|     print(x);
+out| }
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 05 --stdin
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 1 | fn main() {\x0d}
+err|   |            ^
+err| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 05 --stdin (merged)
+status 1
+out| klc fmt: <stdin> has syntax errors; it is left as it is
+out| <stdin>:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+out| 1 | fn main() {\x0d}
+out|   |            ^
+out| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 06 --check .
+status 1
+out| ./-dash.kl
+out| ./a.kl
+out| ./crlf.kl
+out| ./files/after.kl
+out| ./files/h1.kl
+out| ./files/h2.kl
+out| ./files/locked/l.kl
+out| ./files/real.kl
+out| ./files/ro.kl
+out| ./outside/x.kl
+out| ./sub/b.kl
+out| ./sub/deeper/c.kl
+err| klc fmt: ./bad.kl has syntax errors; it is left as it is
+err| ./bad.kl:2:11: error: expected an expression, found `;`
+err| 2 |   let x = ;
+err|   |           ^
+err| 1 error found
+err| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
+err| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 1 | fn main() {\x0d    let x = 1;
+err|   |            ^
+err| 1 error found
+err| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
+err| ./nbsp.kl:1:12: error: unexpected character ` `
+err| 1 | fn main() { let x = 1; }
+err|   |            ^
+err| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 06 --check . (merged)
+status 1
+out| ./-dash.kl
+out| ./a.kl
+out| klc fmt: ./bad.kl has syntax errors; it is left as it is
+out| ./bad.kl:2:11: error: expected an expression, found `;`
+out| 2 |   let x = ;
+out|   |           ^
+out| 1 error found
+out| ./crlf.kl
+out| ./files/after.kl
+out| ./files/h1.kl
+out| ./files/h2.kl
+out| ./files/locked/l.kl
+out| ./files/real.kl
+out| ./files/ro.kl
+out| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
+out| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+out| 1 | fn main() {\x0d    let x = 1;
+out|   |            ^
+out| 1 error found
+out| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
+out| ./nbsp.kl:1:12: error: unexpected character ` `
+out| 1 | fn main() { let x = 1; }
+out|   |            ^
+out| 1 error found
+out| ./outside/x.kl
+out| ./sub/b.kl
+out| ./sub/deeper/c.kl
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 07 --check tidy.kl
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 07 --check tidy.kl (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 08 --diff a.kl tidy.kl
+status 1
+out| --- a.kl
+out| +++ a.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()
+out| -{
+out| -let x=1;
+out| +fn main() {
+out| +    let x = 1;
+out|      print(x);
+out|  }
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 08 --diff a.kl tidy.kl (merged)
+status 1
+out| --- a.kl
+out| +++ a.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()
+out| -{
+out| -let x=1;
+out| +fn main() {
+out| +    let x = 1;
+out|      print(x);
+out|  }
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 09 --diff crlf.kl
+status 1
+out| --- crlf.kl
+out| +++ crlf.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()\x0d
+out| -{\x0d
+out| -let x=1;\x0d
+out| -    print(x);\x0d
+out| -}\x0d
+out| +fn main() {
+out| +    let x = 1;
+out| +    print(x);
+out| +}
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 09 --diff crlf.kl (merged)
+status 1
+out| --- crlf.kl
+out| +++ crlf.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()\x0d
+out| -{\x0d
+out| -let x=1;\x0d
+out| -    print(x);\x0d
+out| -}\x0d
+out| +fn main() {
+out| +    let x = 1;
+out| +    print(x);
+out| +}
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 10 --check --diff a.kl
+status 2
+err| klc fmt: --check and --diff don't go together
+err| usage: klc fmt [--check | --diff] [--] PATH...
+err|        klc fmt --stdin
+err|
+err|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+err|   and blank lines, the author's line breaks and comments kept. PATH is a
+err|   file, or a directory: its .kl files, recursively (not hidden directories
+err|   or cache directories such as Cargo's target/).
+err|   (no option)  rewrite each file that changes, in place
+err|   --check      change nothing; list the files that would change, and exit
+err|                with 1 if any would
+err|   --diff       change nothing; show what would change as a unified diff,
+err|                and exit with 1 if anything would
+err|   --stdin      format standard input to standard output
+err|   A file is rewritten through a temporary file renamed over it (through a
+err|   symbolic link: its target; a file with other hard links is rewritten in
+err|   place instead, which isn't atomic). A file with syntax errors, a
+err|   read-only file, a missing path and anything that isn't a regular file
+err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 10 --check --diff a.kl (merged)
+status 2
+out| klc fmt: --check and --diff don't go together
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 11 .
+status 1
+err| klc fmt: ./bad.kl has syntax errors; it is left as it is
+err| ./bad.kl:2:11: error: expected an expression, found `;`
+err| 2 |   let x = ;
+err|   |           ^
+err| 1 error found
+err| klc fmt: can't write ./files/locked/l.kl: Permission denied (os error 13)
+err| klc fmt: can't write ./files/ro.kl: it is read-only
+err| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
+err| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 1 | fn main() {\x0d    let x = 1;
+err|   |            ^
+err| 1 error found
+err| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
+err| ./nbsp.kl:1:12: error: unexpected character ` `
+err| 1 | fn main() { let x = 1; }
+err|   |            ^
+err| 1 error found
+tree| -dash.kl file 644 n1 e238a7423d172526
+tree| .hidden dir 755
+tree| a.kl file 640 n1 e238a7423d172526
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 e238a7423d172526
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 e238a7423d172526
+tree| files/h1.kl file 644 n2 e238a7423d172526
+tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 e238a7423d172526
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 e238a7423d172526
+tree| sub/b.kl file 644 n1 e238a7423d172526
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 e238a7423d172526
+
+== fmt fmt_cli 11 . (merged)
+status 1
+out| klc fmt: ./bad.kl has syntax errors; it is left as it is
+out| ./bad.kl:2:11: error: expected an expression, found `;`
+out| 2 |   let x = ;
+out|   |           ^
+out| 1 error found
+out| klc fmt: can't write ./files/locked/l.kl: Permission denied (os error 13)
+out| klc fmt: can't write ./files/ro.kl: it is read-only
+out| klc fmt: ./lonecr.kl has syntax errors; it is left as it is
+out| ./lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+out| 1 | fn main() {\x0d    let x = 1;
+out|   |            ^
+out| 1 error found
+out| klc fmt: ./nbsp.kl has syntax errors; it is left as it is
+out| ./nbsp.kl:1:12: error: unexpected character ` `
+out| 1 | fn main() { let x = 1; }
+out|   |            ^
+out| 1 error found
+tree| -dash.kl file 644 n1 e238a7423d172526
+tree| .hidden dir 755
+tree| a.kl file 640 n1 e238a7423d172526
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 e238a7423d172526
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 e238a7423d172526
+tree| files/h1.kl file 644 n2 e238a7423d172526
+tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 e238a7423d172526
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 e238a7423d172526
+tree| sub/b.kl file 644 n1 e238a7423d172526
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 e238a7423d172526
+
+== fmt fmt_cli 12 sub/notes.txt
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 e238a7423d172526
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 12 sub/notes.txt (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 e238a7423d172526
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 13 
+status 2
+err| klc fmt: no files given (or --stdin)
+err| usage: klc fmt [--check | --diff] [--] PATH...
+err|        klc fmt --stdin
+err|
+err|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+err|   and blank lines, the author's line breaks and comments kept. PATH is a
+err|   file, or a directory: its .kl files, recursively (not hidden directories
+err|   or cache directories such as Cargo's target/).
+err|   (no option)  rewrite each file that changes, in place
+err|   --check      change nothing; list the files that would change, and exit
+err|                with 1 if any would
+err|   --diff       change nothing; show what would change as a unified diff,
+err|                and exit with 1 if anything would
+err|   --stdin      format standard input to standard output
+err|   A file is rewritten through a temporary file renamed over it (through a
+err|   symbolic link: its target; a file with other hard links is rewritten in
+err|   place instead, which isn't atomic). A file with syntax errors, a
+err|   read-only file, a missing path and anything that isn't a regular file
+err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 13  (merged)
+status 2
+out| klc fmt: no files given (or --stdin)
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 14 --frob a.kl
+status 2
+err| klc fmt: unknown option `--frob`
+err| usage: klc fmt [--check | --diff] [--] PATH...
+err|        klc fmt --stdin
+err|
+err|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+err|   and blank lines, the author's line breaks and comments kept. PATH is a
+err|   file, or a directory: its .kl files, recursively (not hidden directories
+err|   or cache directories such as Cargo's target/).
+err|   (no option)  rewrite each file that changes, in place
+err|   --check      change nothing; list the files that would change, and exit
+err|                with 1 if any would
+err|   --diff       change nothing; show what would change as a unified diff,
+err|                and exit with 1 if anything would
+err|   --stdin      format standard input to standard output
+err|   A file is rewritten through a temporary file renamed over it (through a
+err|   symbolic link: its target; a file with other hard links is rewritten in
+err|   place instead, which isn't atomic). A file with syntax errors, a
+err|   read-only file, a missing path and anything that isn't a regular file
+err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 14 --frob a.kl (merged)
+status 2
+out| klc fmt: unknown option `--frob`
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 15 --stdin a.kl
+status 2
+err| klc fmt: --stdin takes no files, --check or --diff
+err| usage: klc fmt [--check | --diff] [--] PATH...
+err|        klc fmt --stdin
+err|
+err|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+err|   and blank lines, the author's line breaks and comments kept. PATH is a
+err|   file, or a directory: its .kl files, recursively (not hidden directories
+err|   or cache directories such as Cargo's target/).
+err|   (no option)  rewrite each file that changes, in place
+err|   --check      change nothing; list the files that would change, and exit
+err|                with 1 if any would
+err|   --diff       change nothing; show what would change as a unified diff,
+err|                and exit with 1 if anything would
+err|   --stdin      format standard input to standard output
+err|   A file is rewritten through a temporary file renamed over it (through a
+err|   symbolic link: its target; a file with other hard links is rewritten in
+err|   place instead, which isn't atomic). A file with syntax errors, a
+err|   read-only file, a missing path and anything that isn't a regular file
+err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 15 --stdin a.kl (merged)
+status 2
+out| klc fmt: --stdin takes no files, --check or --diff
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 16 missing.kl
+status 1
+err| klc fmt: missing.kl: No such file or directory (os error 2)
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 16 missing.kl (merged)
+status 1
+out| klc fmt: missing.kl: No such file or directory (os error 2)
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 17 files/link.kl
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 e238a7423d172526
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 17 files/link.kl (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 e238a7423d172526
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 18 files/h1.kl
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 e238a7423d172526
+tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 18 files/h1.kl (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 e238a7423d172526
+tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 19 files/ro.kl
+status 1
+err| klc fmt: can't write files/ro.kl: it is read-only
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 19 files/ro.kl (merged)
+status 1
+out| klc fmt: can't write files/ro.kl: it is read-only
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 20 files/missing.kl files/after.kl
+status 1
+err| klc fmt: files/missing.kl: No such file or directory (os error 2)
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 20 files/missing.kl files/after.kl (merged)
+status 1
+out| klc fmt: files/missing.kl: No such file or directory (os error 2)
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 e238a7423d172526
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 21 /dev/zero
+status 1
+err| klc fmt: /dev/zero: not a regular file or a directory
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 21 /dev/zero (merged)
+status 1
+out| klc fmt: /dev/zero: not a regular file or a directory
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 22 -- -dash.kl
+status 0
+tree| -dash.kl file 644 n1 e238a7423d172526
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 22 -- -dash.kl (merged)
+status 0
+tree| -dash.kl file 644 n1 e238a7423d172526
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 23 -dash.kl
+status 2
+err| klc fmt: unknown option `-dash.kl`
+err| usage: klc fmt [--check | --diff] [--] PATH...
+err|        klc fmt --stdin
+err|
+err|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+err|   and blank lines, the author's line breaks and comments kept. PATH is a
+err|   file, or a directory: its .kl files, recursively (not hidden directories
+err|   or cache directories such as Cargo's target/).
+err|   (no option)  rewrite each file that changes, in place
+err|   --check      change nothing; list the files that would change, and exit
+err|                with 1 if any would
+err|   --diff       change nothing; show what would change as a unified diff,
+err|                and exit with 1 if anything would
+err|   --stdin      format standard input to standard output
+err|   A file is rewritten through a temporary file renamed over it (through a
+err|   symbolic link: its target; a file with other hard links is rewritten in
+err|   place instead, which isn't atomic). A file with syntax errors, a
+err|   read-only file, a missing path and anything that isn't a regular file
+err|   or directory are reported and left alone, and klc fmt exits with 1.
+err|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 23 -dash.kl (merged)
+status 2
+out| klc fmt: unknown option `-dash.kl`
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+out|
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 24 files/locked/l.kl
+status 1
+err| klc fmt: can't write files/locked/l.kl: Permission denied (os error 13)
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 24 files/locked/l.kl (merged)
+status 1
+out| klc fmt: can't write files/locked/l.kl: Permission denied (os error 13)
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 25 files
+status 1
+err| klc fmt: can't write files/locked/l.kl: Permission denied (os error 13)
+err| klc fmt: can't write files/ro.kl: it is read-only
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 e238a7423d172526
+tree| files/h1.kl file 644 n2 e238a7423d172526
+tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 e238a7423d172526
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 25 files (merged)
+status 1
+out| klc fmt: can't write files/locked/l.kl: Permission denied (os error 13)
+out| klc fmt: can't write files/ro.kl: it is read-only
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 e238a7423d172526
+tree| files/h1.kl file 644 n2 e238a7423d172526
+tree| files/h2.kl file 644 n2 e238a7423d172526
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 e238a7423d172526
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 26 lonecr.kl
+status 1
+err| klc fmt: lonecr.kl has syntax errors; it is left as it is
+err| lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 1 | fn main() {\x0d    let x = 1;
+err|   |            ^
+err| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 26 lonecr.kl (merged)
+status 1
+out| klc fmt: lonecr.kl has syntax errors; it is left as it is
+out| lonecr.kl:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+out| 1 | fn main() {\x0d    let x = 1;
+out|   |            ^
+out| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 27 nbsp.kl
+status 1
+err| klc fmt: nbsp.kl has syntax errors; it is left as it is
+err| nbsp.kl:1:12: error: unexpected character ` `
+err| 1 | fn main() { let x = 1; }
+err|   |            ^
+err| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 27 nbsp.kl (merged)
+status 1
+out| klc fmt: nbsp.kl has syntax errors; it is left as it is
+out| nbsp.kl:1:12: error: unexpected character ` `
+out| 1 | fn main() { let x = 1; }
+out|   |            ^
+out| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 28 bad.kl
+status 1
+err| klc fmt: bad.kl has syntax errors; it is left as it is
+err| bad.kl:2:11: error: expected an expression, found `;`
+err| 2 |   let x = ;
+err|   |           ^
+err| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 28 bad.kl (merged)
+status 1
+out| klc fmt: bad.kl has syntax errors; it is left as it is
+out| bad.kl:2:11: error: expected an expression, found `;`
+out| 2 |   let x = ;
+out|   |           ^
+out| 1 error found
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 29 --help
+status 0
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 29 --help (merged)
+status 0
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 30 -h
+status 0
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 30 -h (merged)
+status 0
+out| usage: klc fmt [--check | --diff] [--] PATH...
+out|        klc fmt --stdin
+out|
+out|   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
+out|   and blank lines, the author's line breaks and comments kept. PATH is a
+out|   file, or a directory: its .kl files, recursively (not hidden directories
+out|   or cache directories such as Cargo's target/).
+out|   (no option)  rewrite each file that changes, in place
+out|   --check      change nothing; list the files that would change, and exit
+out|                with 1 if any would
+out|   --diff       change nothing; show what would change as a unified diff,
+out|                and exit with 1 if anything would
+out|   --stdin      format standard input to standard output
+out|   A file is rewritten through a temporary file renamed over it (through a
+out|   symbolic link: its target; a file with other hard links is rewritten in
+out|   place instead, which isn't atomic). A file with syntax errors, a
+out|   read-only file, a missing path and anything that isn't a regular file
+out|   or directory are reported and left alone, and klc fmt exits with 1.
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 31 sub/linkdir
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 e238a7423d172526
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 31 sub/linkdir (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 e238a7423d172526
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 32 sub/linked.kl
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 e238a7423d172526
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 32 sub/linked.kl (merged)
+status 0
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 e238a7423d172526
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 33 --check sub
+status 1
+out| sub/b.kl
+out| sub/deeper/c.kl
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt fmt_cli 33 --check sub (merged)
+status 1
+out| sub/b.kl
+out| sub/deeper/c.kl
+tree| -dash.kl file 644 n1 9dcbfadc3df1ba68
+tree| .hidden dir 755
+tree| a.kl file 640 n1 9dcbfadc3df1ba68
+tree| bad.kl file 644 n1 5c6bb535f04e2817
+tree| cache dir 755
+tree| crlf.kl file 644 n1 48aaf295f3e48471
+tree| files dir 755
+tree| lonecr.kl file 644 n1 4c4d35641b802c88
+tree| nbsp.kl file 644 n1 1d53f336c395d517
+tree| outside dir 755
+tree| sub dir 755
+tree| tidy.kl file 644 n1 e238a7423d172526
+tree| .hidden/d.kl file 644 n1 9dcbfadc3df1ba68
+tree| cache/CACHEDIR.TAG file 644 n1 a6cadd53399872fa
+tree| cache/e.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/after.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/h1.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/h2.kl file 644 n2 9dcbfadc3df1ba68
+tree| files/link.kl link real.kl
+tree| files/locked dir 555
+tree| files/real.kl file 644 n1 9dcbfadc3df1ba68
+tree| files/ro.kl file 444 n1 9dcbfadc3df1ba68
+tree| files/locked/l.kl file 644 n1 9dcbfadc3df1ba68
+tree| outside/x.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/b.kl file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper dir 755
+tree| sub/linkdir link {dir}/outside
+tree| sub/linked.kl link {dir}/outside/x.kl
+tree| sub/notes.txt file 644 n1 9dcbfadc3df1ba68
+tree| sub/deeper/c.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt mixed 00 --check d
+status 1
+out| d/a.kl
+out| d/c.kl
+out| d/�n.kl
+err| klc fmt: d/b.kl has syntax errors; it is left as it is
+err| d/b.kl:1:17: error: expected a variable name, found `=`
+err| 1 | fn main() { let = ; }
+err|   |                 ^
+err| 1 error found
+err| klc fmt: d/�x�bad.kl has syntax errors; it is left as it is
+err| d/�x�bad.kl:1:17: error: expected a variable name, found `=`
+err| 1 | fn main() { let = ; }
+err|   |                 ^
+err| 1 error found
+tree| d dir 755
+tree| d/a.kl file 644 n1 9dcbfadc3df1ba68
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 b94db7397dc673dd
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt mixed 00 --check d (merged)
+status 1
+out| d/a.kl
+out| klc fmt: d/b.kl has syntax errors; it is left as it is
+out| d/b.kl:1:17: error: expected a variable name, found `=`
+out| 1 | fn main() { let = ; }
+out|   |                 ^
+out| 1 error found
+out| d/c.kl
+out| klc fmt: d/�x�bad.kl has syntax errors; it is left as it is
+out| d/�x�bad.kl:1:17: error: expected a variable name, found `=`
+out| 1 | fn main() { let = ; }
+out|   |                 ^
+out| 1 error found
+out| d/�n.kl
+tree| d dir 755
+tree| d/a.kl file 644 n1 9dcbfadc3df1ba68
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 b94db7397dc673dd
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt mixed 01 --diff d
+status 1
+out| --- d/a.kl
+out| +++ d/a.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()
+out| -{
+out| -let x=1;
+out| +fn main() {
+out| +    let x = 1;
+out|      print(x);
+out|  }
+out| --- d/c.kl
+out| +++ d/c.kl (formatted)
+out| @@ -1 +1 @@
+out| -fn f(){let y=2;}
+out| +fn f() { let y = 2; }
+out| --- d/�n.kl
+out| +++ d/�n.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()
+out| -{
+out| -let x=1;
+out| +fn main() {
+out| +    let x = 1;
+out|      print(x);
+out|  }
+err| klc fmt: d/b.kl has syntax errors; it is left as it is
+err| d/b.kl:1:17: error: expected a variable name, found `=`
+err| 1 | fn main() { let = ; }
+err|   |                 ^
+err| 1 error found
+err| klc fmt: d/�x�bad.kl has syntax errors; it is left as it is
+err| d/�x�bad.kl:1:17: error: expected a variable name, found `=`
+err| 1 | fn main() { let = ; }
+err|   |                 ^
+err| 1 error found
+tree| d dir 755
+tree| d/a.kl file 644 n1 9dcbfadc3df1ba68
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 b94db7397dc673dd
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt mixed 01 --diff d (merged)
+status 1
+out| --- d/a.kl
+out| +++ d/a.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()
+out| -{
+out| -let x=1;
+out| +fn main() {
+out| +    let x = 1;
+out|      print(x);
+out|  }
+out| klc fmt: d/b.kl has syntax errors; it is left as it is
+out| d/b.kl:1:17: error: expected a variable name, found `=`
+out| 1 | fn main() { let = ; }
+out|   |                 ^
+out| 1 error found
+out| --- d/c.kl
+out| +++ d/c.kl (formatted)
+out| @@ -1 +1 @@
+out| -fn f(){let y=2;}
+out| +fn f() { let y = 2; }
+out| klc fmt: d/�x�bad.kl has syntax errors; it is left as it is
+out| d/�x�bad.kl:1:17: error: expected a variable name, found `=`
+out| 1 | fn main() { let = ; }
+out|   |                 ^
+out| 1 error found
+out| --- d/�n.kl
+out| +++ d/�n.kl (formatted)
+out| @@ -1,5 +1,4 @@
+out| -fn main()
+out| -{
+out| -let x=1;
+out| +fn main() {
+out| +    let x = 1;
+out|      print(x);
+out|  }
+tree| d dir 755
+tree| d/a.kl file 644 n1 9dcbfadc3df1ba68
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 b94db7397dc673dd
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt mixed 02 d
+status 1
+err| klc fmt: d/b.kl has syntax errors; it is left as it is
+err| d/b.kl:1:17: error: expected a variable name, found `=`
+err| 1 | fn main() { let = ; }
+err|   |                 ^
+err| 1 error found
+err| klc fmt: d/�x�bad.kl has syntax errors; it is left as it is
+err| d/�x�bad.kl:1:17: error: expected a variable name, found `=`
+err| 1 | fn main() { let = ; }
+err|   |                 ^
+err| 1 error found
+tree| d dir 755
+tree| d/a.kl file 644 n1 e238a7423d172526
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 9c8040d365882c2c
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 e238a7423d172526
+
+== fmt mixed 02 d (merged)
+status 1
+out| klc fmt: d/b.kl has syntax errors; it is left as it is
+out| d/b.kl:1:17: error: expected a variable name, found `=`
+out| 1 | fn main() { let = ; }
+out|   |                 ^
+out| 1 error found
+out| klc fmt: d/�x�bad.kl has syntax errors; it is left as it is
+out| d/�x�bad.kl:1:17: error: expected a variable name, found `=`
+out| 1 | fn main() { let = ; }
+out|   |                 ^
+out| 1 error found
+tree| d dir 755
+tree| d/a.kl file 644 n1 e238a7423d172526
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 9c8040d365882c2c
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 e238a7423d172526
+
+== fmt mixed 03 --check d/a.kl missing.kl d/c.kl
+status 1
+out| d/a.kl
+out| d/c.kl
+err| klc fmt: missing.kl: No such file or directory (os error 2)
+tree| d dir 755
+tree| d/a.kl file 644 n1 9dcbfadc3df1ba68
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 b94db7397dc673dd
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
+
+== fmt mixed 03 --check d/a.kl missing.kl d/c.kl (merged)
+status 1
+out| klc fmt: missing.kl: No such file or directory (os error 2)
+out| d/a.kl
+out| d/c.kl
+tree| d dir 755
+tree| d/a.kl file 644 n1 9dcbfadc3df1ba68
+tree| d/b.kl file 644 n1 486e2b1bc9ba933a
+tree| d/c.kl file 644 n1 b94db7397dc673dd
+tree| d/e.kl file 644 n1 e238a7423d172526
+tree| d/\xc3x\xe2\x82bad.kl file 644 n1 486e2b1bc9ba933a
+tree| d/\xffn.kl file 644 n1 9dcbfadc3df1ba68
