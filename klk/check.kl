@@ -1621,7 +1621,14 @@ impl Ck {
                     RootKind.Loop => format("`", name, "` is a loop variable, which can't be changed; copy it into a `var`"),
                     RootKind.Pattern => format("`", name, "` is bound by a pattern, which can't be changed; copy it into a `var`"),
                 };
-                self.diags.push(Diag.error(span, msg).note(Some(ro.decl), note));
+                var d = Diag.error(span, msg).note(Some(ro.decl), note);
+                // A local `let`: the quick fix makes it a `var`.
+                if let RootKind.Let = ro.root {
+                    if let Some(at) = self.g.word_before(ro.decl.lo, "let") {
+                        d = d.fix(format("declare `", name, "` with `var`"), diag.edit1(at, format("var")), "fix/check.rs:report_read_only#1");
+                    }
+                }
+                self.diags.push(d);
             }
             RoKind.Str => self.error(span, format("cannot ", what, " an element of a `str` (strings are read-only)")),
             RoKind.Temp => {
@@ -2950,7 +2957,7 @@ impl Ck {
                 }
                 var lit: String = [];
                 v.sdec(&lit);
-                self.diags.push(if bad { d } else { d.help(format("write `", lit, ".0`")) });
+                self.diags.push(if bad { d } else { d.help(format("write `", lit, ".0`")).fix(format("write `", lit, ".0`"), diag.edit1(span, format(lit, ".0")), "fix/check.rs:expr_inner#1") });
                 return self.err(span);
             }
             let t = match expected {
@@ -3038,16 +3045,7 @@ impl Ck {
 impl Ck {
     /// `text_before`: the text of `pos`'s file before it (quick fixes).
     pub fn text_before(self, pos: u32) -> str {
-        if self.g.src.files.len == 0 {
-            return "";
-        }
-        let k = self.g.src.file_at(pos);
-        let f = &self.g.src.files[k];
-        let p = pos as i64 - f.base;
-        if p < 0 || p > f.text.len {
-            return "";
-        }
-        f.text[..p]
+        self.g.text_before(pos)
     }
 
     /// `text_of` as Rust's `str::get`: None too when an end splits a
@@ -3222,8 +3220,25 @@ impl Ck {
             self.diags.push(Diag.error(span, format("`Self` names the type of an `impl` block, and this isn't in one")).help(format("write the type's name")));
         } else if types.Builtin.from_name(ns).is_some() {
             let vs = if ns == "Option" { "`Some(x)` and `None`" } else { "`Ok(x)` and `Err(e)`" };
-            // (klc's quick fix, leaving out `Option.`, isn't in the dumps.)
-            self.diags.push(Diag.error(span, format("`", ns, "` is a type, not a value")).help(format("its variants are written bare: ", vs)));
+            var d = Diag.error(span, format("`", ns, "` is a type, not a value")).help(format("its variants are written bare: ", vs));
+            // `Option.Some(x)`: the quick fix leaves out `Option.`.
+            let after = self.text_after(span.hi);
+            let dot = after.len - markdown.trim_start(after).len;
+            if dot < after.len && after[dot] == '.' {
+                let rest = markdown.trim_start(after[dot + 1..]);
+                let skip = after.len - rest.len;
+                var j = 0;
+                while j < rest.len && ((rest[j] >= 'a' && rest[j] <= 'z') || (rest[j] >= 'A' && rest[j] <= 'Z') || (rest[j] >= '0' && rest[j] <= '9') || rest[j] == '_') {
+                    j += 1;
+                }
+                let variant = rest[..j];
+                if let Some(b) = names.builtin_variant(variant) {
+                    if b.name() == ns {
+                        d = d.fix(format("write `", variant, "` without `", ns, ".`"), diag.edit1(Span { lo: span.lo, hi: span.hi + skip as u32 }, format("")), "fix/check.rs:expr_inner#2");
+                    }
+                }
+            }
+            self.diags.push(d);
         } else if let Some(d) = self.g.module_note(ns, span, "name") {
             self.diags.push(d);
         } else if !self.g.is_broken(k) {
@@ -3675,7 +3690,8 @@ impl Ck {
         if self.f.unsafe_used == used && depth == 0 {
             self.diags.push(
                 Diag.new_warning(span, format("this `unsafe` block does nothing that needs it"))
-                .note(None, format("`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it")),
+                .note(None, format("`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it"))
+                .fix(format("remove `unsafe`"), diag.edit1(Span { lo: span.lo, hi: self.g.tree.blocks[b].span.lo }, format("")), "fix/check.rs:expr_inner#3"),
             );
         }
         if depth > 0 && used > self.f.unsafe_used {
@@ -4959,9 +4975,11 @@ impl Ck {
             d = d.note(None, self.impl_bound_text(i, q, qb, t));
         }
         // A struct or enum of the program's: it may derive an order.
-        if cmp && self.g.tys.user_impl_of(t, types.PARTIAL_ORD).is_none() && self.derivable_at(t) {
-            let ts = self.show(t);
-            d = d.help(format("to order ", ts, ", derive it: `#[derive(PartialOrd)]`"));
+        if cmp && self.g.tys.user_impl_of(t, types.PARTIAL_ORD).is_none() {
+            if let Some(fix) = self.derive_fix(t, "PartialOrd") {
+                let ts = self.show(t);
+                d = d.help(format("to order ", ts, ", derive it: `#[derive(PartialOrd)]`")).fix(format("add `#[derive(PartialOrd)]` to `", ts, "`"), fix, "fix/check.rs:binary#1");
+            }
         }
         if !self.g.tys.is_int(t) && cmp {
             d = d.note(None, format(ORDER_NOTE));
@@ -5672,7 +5690,7 @@ pub struct DynOutlined {
     /// `box_new`'s operand with the closure hint taken (and a `box dyn
     /// Fn..`'s given).
     box_value: fn(*Ck, i64, i64) -> i64,
-    free_dyn: fn(*Ck, i64, Span) -> bool,
+    free_dyn: fn(*Ck, i64, Span, Span) -> bool,
     /// `expr_into`, with LT2x's position (`outer_pos`).
     expr_into: fn(*Ck, i64, i64, Dest) -> i64,
     clone_dyn: fn(*Ck, i64, Span) -> bool,
@@ -9333,8 +9351,30 @@ impl Ck {
         } else {
             Diag.error(span, format(what, " can't hold ", types.a_code(shown[..]), ": it is or holds a view")).note(None, format("a `box` is an owner, and a view lives only in parameters, locals and temporaries"))
         };
-        // (Its `move` quick fix, `move_fix_of`: klk has no fixes.)
+        if let Some(at) = self.move_fix_of(t) {
+            d = d.fix(format("make the closure `move`"), diag.edit1(Span { lo: at, hi: at }, format("move ")), "fix/check/dyn_.rs:box_holds_view#1");
+        }
         self.diags.push(d);
+    }
+
+    /// dyn_.rs `move_fix_of`: where `move` goes to make the closure of
+    /// type `t` a value closure (not one that writes a `var` it views).
+    fn move_fix_of(self, t: i64) -> Option<u32> {
+        let Type.Struct(id) = self.g.tys.ty(t) else { return None };
+        if id < 0 || id >= self.g.tys.structs.len {
+            return None;
+        }
+        let Some(c) = self.g.tys.structs[id].closure else { return None };
+        let cd = &self.g.tys.closures[c];
+        if cd.move_ {
+            return None;
+        }
+        for x in cd.captures.iter() {
+            if x.of_var && x.writes {
+                return None;
+            }
+        }
+        Some(cd.span.lo)
     }
 
     fn holds_closure(var self, t: i64) -> bool {
@@ -9822,7 +9862,7 @@ impl Ck {
 
     /// `dyn_free`: `free(b)` of a trait object (plan §36.7.3, YD16):
     /// refused (true, reported).
-    fn dyn_free(var self, x: i64, span: Span) -> bool {
+    fn dyn_free(var self, x: i64, span: Span, call: Span) -> bool {
         let t = self.ty_of(x);
         let Type.DynPtr(_, v) = self.g.tys.ty(t) else { return false };
         let shown = self.show(t);
@@ -9835,7 +9875,8 @@ impl Ck {
             None => format("b"),
         };
         self.diags.push(Diag.error(span, format("`free` of a `", shown, "` could leak what it owns: use `drop(", text, ")`"))
-            .note(None, format("`free` is shallow, and what the value behind a trait object owns can't be seen here; `drop` runs its drop through the vtable, then frees the block")));
+            .note(None, format("`free` is shallow, and what the value behind a trait object owns can't be seen here; `drop` runs its drop through the vtable, then frees the block"))
+            .fix(format("write `drop(", text, ")`"), diag.edit1(Span { lo: call.lo, hi: call.lo + 4 }, format("drop")), "fix/check/dyn_.rs:dyn_free#1"));
         true
     }
 
@@ -9873,7 +9914,7 @@ impl Ck {
             Type.Ptr(_, _) | Type.Slice(_, _) => d,
             _ => {
                 if wv == View.Own && !self.g.tys.is_flexible(found) {
-                    return d.help(format("box it: `box ...`"));
+                    return d.help(format("box it: `box ...`")).fix(format("box it"), diag.edit1(Span { lo: span.lo, hi: span.lo }, format("box ")), "fix/check/dyn_.rs:dyn_mismatch#1");
                 }
                 d
             }
@@ -11572,9 +11613,13 @@ impl Ck {
             } else {
                 format("loop over views of the elements: `for x in &", text, "`")
             };
-            self.diags.push(Diag.error(sspan, format("`for` can't give the elements by value here: they hold views (`", t, "`)"))
+            var d = Diag.error(sspan, format("`for` can't give the elements by value here: they hold views (`", t, "`)"))
                 .note(None, format("klc follows the views an owner holds only where the owner is; a copy taken out by a loop would carry them where it can't"))
-                .help(help));
+                .help(help);
+            if !is_slice {
+                d = d.fix(format("loop over `&`"), diag.edit1(Span { lo: sspan.lo, hi: sspan.lo }, format("&")), "fix/check.rs:for_loop#1");
+            }
+            self.diags.push(d);
             return self.err(span);
         }
         if self.g.tys.owns(elem) {
@@ -12204,7 +12249,7 @@ impl Ck {
     }
 
     /// `shareable`: what a `shared` variable can be.
-    fn shareable(self, t: i64) -> bool {
+    pub fn shareable(self, t: i64) -> bool {
         match self.g.tys.ty(t) {
             Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) => true,
             Type.Array(e, _) => self.shareable(e),
@@ -12593,8 +12638,10 @@ impl Ck {
         var d = Diag.error(name.span, format(shown, " has no associated function `", n, "`"))
             .note(None, format(shown, "'s associated items are the constants `", shown, ".MIN` and `", shown, ".MAX`"));
         if t == types.F64 && is_const {
-            // (klc's fix, "remove the `()`", isn't in the dumps.)
             d = Diag.error(name.span, format("`f64.", n, "` is a constant, not a function: write it without `(...)`"));
+            if args.len == 0 {
+                d = d.fix(format("remove the `()`"), diag.edit1(Span.new(name.span.hi as i64, span.hi as i64), format("")), "fix/check/float.rs:number_call#1");
+            }
         } else if t == types.F64 && hir.FloatOp.method(n).is_some() {
             d = Diag.error(name.span, format("`", n, "` is a method of f64: call it on a value, `x.", n, "(...)`"));
         } else if t == types.F64 {
@@ -13507,10 +13554,23 @@ impl Ck {
             _ => false,
         };
         if owner && self.g.tys.traits.lang.iterator.is_some() && self.movable_owner(s) {
-            d = d.help(format("or consume the array, which gives the elements by value: `.into_iter()`"));
+            // (Parentheses around what a postfix call wouldn't take whole:
+            // an `if`, a block.)
+            let ss = self.ast_span(seq);
+            let bare = match self.ast_kind(seq) {
+                ast.ExprKind.Name(_) | ast.ExprKind.Field(_, _) | ast.ExprKind.Call(_, _) | ast.ExprKind.TypeArgs(_, _) => true,
+                _ => false,
+            };
+            let edits = if bare {
+                diag.edit1(Span { lo: ss.hi, hi: ss.hi }, format(".into_iter()"))
+            } else {
+                diag.edit2(Span { lo: ss.lo, hi: ss.lo }, format("("), Span { lo: ss.hi, hi: ss.hi }, format(").into_iter()"))
+            };
+            d = d.help(format("or consume the array, which gives the elements by value: `.into_iter()`")).fix(format("add `.into_iter()`"), edits, "fix/check.rs:for_loop#2");
         }
         if let Some((q, qb)) = bq {
-            d = d.note(None, format("`", self.g.tys.params[q].name, "` isn't `Copy`, so it may own memory")).help(self.bound_fix_help(q, qb));
+            let help = self.bound_fix_help(q, qb);
+            d = d.note(None, format("`", self.g.tys.params[q].name, "` isn't `Copy`, so it may own memory")).help(help.clone()).fix(help, self.bound_fix_edits(q, qb), "fix/check.rs:for_loop#3");
         }
         self.diags.push(d);
     }
@@ -15856,7 +15916,7 @@ impl Ck {
         let x = self.expr(a, None);
         let t = self.ty_of(x);
         let df = self.dy.free_dyn;
-        if df(self, x, aspan) {
+        if df(self, x, aspan, span) {
             return self.err(span);
         }
         if self.g.tys.is_raw(t) && !self.raw_needs_unsafe(aspan, "free a raw pointer") {
@@ -17147,8 +17207,17 @@ impl Ck {
                     types.Builtin.Option => "`Some(x)` and `None`",
                     types.Builtin.Result => "`Ok(x)` and `Err(e)`",
                 };
-                let d = Diag.error(pspan, format("`", ens, "` is a built-in type, and its variants are written bare"))
+                var d = Diag.error(pspan, format("`", ens, "` is a built-in type, and its variants are written bare"))
                     .help(format("write ", vs, ", without `", ens, ".`"));
+                let vn = self.text(variant.name);
+                let same = match names.builtin_variant(vn) {
+                    Some(types.Builtin.Option) => ens == "Option",
+                    Some(types.Builtin.Result) => ens == "Result",
+                    None => false,
+                };
+                if same {
+                    d = d.fix(format("write `", vn, "` without `", ens, ".`"), diag.edit1(Span { lo: enum_name.span.lo, hi: variant.span.lo }, format("")), "fix/check.rs:sub_pattern#1");
+                }
                 self.diags.push(d);
             } else if !self.g.is_broken(k) {
                 var ks: [dyn]i64 = [];
@@ -19326,6 +19395,7 @@ impl Ck {
         let d = if k == types.BuiltinStruct.RangeInclusive && se && !call {
             Diag.error(field.span, format("a `RangeInclusive`'s `", n, "` is read by its method: `.", n, "()`"))
                 .note(None, format("`", tname, "` has no public fields (as in Rust)"))
+                .fix(format("call `.", n, "()`"), diag.edit1(Span { lo: field.span.hi, hi: field.span.hi }, format("()")), "fix/check/range_values.rs:range_field#1")
         } else if str_in(methods[..], n) && !call {
             Diag.error(field.span, format("`", n, "` is a method of `", tname, "`, so it must be called: `.", n, "()`")).note(None, format("the built-in methods of a range aren't function values"))
         } else if call {
@@ -19393,7 +19463,11 @@ impl Ck {
             return self.err(span);
         }
         if k == types.BuiltinStruct.Range && (m == "start" || m == "end") {
-            self.diags.push(Diag.error(name.span, format("`", m, "` is a field of `", tname, "`, not a method: `r.", m, "`")).note(None, format("a `RangeInclusive`'s ends are read by methods, a `Range`'s are its fields (as in Rust)")));
+            var d = Diag.error(name.span, format("`", m, "` is a field of `", tname, "`, not a method: `r.", m, "`")).note(None, format("a `RangeInclusive`'s ends are read by methods, a `Range`'s are its fields (as in Rust)"));
+            if args.len == 0 {
+                d = d.fix(format("remove the `()`"), diag.edit1(Span { lo: name.span.hi, hi: span.hi }, format("")), "fix/check/range_values.rs:range_method#1");
+            }
+            self.diags.push(d);
             self.exprs_none(args);
             return self.err(span);
         }
@@ -21293,7 +21367,7 @@ impl Ck {
             types.Why.Bound(q, qb) => {
                 let help = self.bound_fix_help(q, qb);
                 let qn = self.g.tys.params[q].name.clone();
-                d.note(None, format("`", qn, "` isn't `", self.g.trait_name(qb), "`")).help(help)
+                d.note(None, format("`", qn, "` isn't `", self.g.trait_name(qb), "`")).help(help.clone()).fix(help, self.bound_fix_edits(q, qb), "fix/check/traits.rs:bare_generic_self_ok#1")
             }
             _ => {
                 let text = self.why_text(w, st, t);
@@ -21647,7 +21721,7 @@ impl Ck {
                     if !t_param {
                         d = d.note(None, format("`", self.g.tys.params[q].name, "` isn't `", self.g.trait_name(qb), "`"));
                     }
-                    d = d.help(help);
+                    d = d.help(help.clone()).fix(help, self.bound_fix_edits(q, qb), "fix/check/generic.rs:arg_bounds#1");
                 }
                 None => {
                     let text = self.why_text(w, t, *b);
@@ -22570,8 +22644,10 @@ impl Ck {
             d = d.note(None, format("the prelude's `", tname, "` has it, but this module's own `", tname, "` hides the prelude's here, so its methods aren't found"))
                 .help(format("rename this module's `", tname, "`, or call `", mn, "` from a module that doesn't hide it"));
         } else if self.g.tys.traits.defs[t].public && tm != 0 && tm != here {
+            let base = self.g.mods.list[here].base as u32;
             d = d.note(None, format("the trait `", tname, "` has it, and a trait's methods are found only where the trait is seen"))
-                .help(format("add `use ", modn, ";`"));
+                .help(format("add `use ", modn, ";`"))
+                .fix(format("add `use ", modn, ";`"), diag.edit1(Span { lo: base, hi: base }, format("use ", modn, ";\n")), "fix/check/traits.rs:trait_method_call#1");
         } else {
             d = d.note(Some(self.g.tys.traits.defs[t].span), format("the trait `", tname, "` has it, but it is private to its module"));
         }
@@ -22600,7 +22676,8 @@ impl Ck {
             var d = Diag.error(name.span, format("`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns"))
                 .note(None, format("calling the cleanup alone would leave the value usable, and the next `drop` would run it again"));
             if let Some(x) = self.text_of(bspan) {
-                d = d.help(format("write `drop(", x, ")`"));
+                let fx = format("drop(", x, ")");
+                d = d.help(format("write `", fx, "`")).fix(format("write `", fx, "`"), diag.edit1(Span { lo: bspan.lo, hi: span.hi }, fx.clone()), "fix/check/traits.rs:trait_call_on#1");
             }
             self.diags.push(d);
             self.exprs_none(args);
@@ -24014,7 +24091,10 @@ impl Ck {
                     _ => false,
                 };
                 if !proj {
-                    d = d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)"));
+                    let decl = self.g.tys.params[p].decl;
+                    let e = if self.g.tys.params[p].written.len == 0 { format(": ", bound) } else { format(" + ", bound) };
+                    let fix = self.with_use_ops(Span { lo: decl.hi, hi: decl.hi }, e, span);
+                    d = d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check/user_ops.rs:op_error#1");
                 } else {
                     d = d.help(format("add `where ", pn, ": ", bound, "` (with `use ops;`)"));
                 }
@@ -24033,6 +24113,19 @@ impl Ck {
             _ => {}
         }
         self.diags.push(d);
+    }
+
+    /// user_ops.rs `with_use_ops`: a fix's edit, after `use ops;` at the
+    /// top of `pos`'s module when it doesn't use `ops`.
+    fn with_use_ops(self, at: Span, e: String, pos: Span) -> [dyn]diag.Edit {
+        let m = self.g.mods.at(pos.lo as i64);
+        var out: [dyn]diag.Edit = [];
+        if self.g.mods.used(m, "ops").is_none() {
+            let base = self.g.mods.list[m].base as u32;
+            out.push(diag.Edit { span: Span { lo: base, hi: base }, text: format("use ops;\n") });
+        }
+        out.push(diag.Edit { span: at, text: e });
+        out
     }
 
     /// `op_help`: the help naming the `ops` trait for an operator main's
@@ -24059,7 +24152,10 @@ impl Ck {
                 }
                 let bound = format("ops.", tn, "<Output = ", shown, ">");
                 let pn = self.g.tys.params[p].name.clone();
-                d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)"))
+                let decl = self.g.tys.params[p].decl;
+                let e = if self.g.tys.params[p].written.len == 0 { format(": ", bound) } else { format(" + ", bound) };
+                let fix = self.with_use_ops(Span { lo: decl.hi, hi: decl.hi }, e, decl);
+                d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check/user_ops.rs:op_help#1")
             }
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
                 if self.g.tys.is_tuple(t) || self.g.tys.range_of(t).is_some() || self.builtin_receiver(t).is_some() {
@@ -24746,7 +24842,27 @@ impl Ck {
             let base = before_lt(shown[..]);
             d = d.help(format("implement `", assign, "` for `", base, "` (`impl<...> ", assign, " for ", base, "<...>`, for every instance, with the bounds its method needs), or write `p = p ", sym, " v`"));
         } else if copy && out_self {
+            let m = ["add", "sub", "mul", "div", "rem", "bitand", "bitor", "bitxor", "shl", "shr"][k];
+            let generics = if same { format("") } else { format("<", rhs_shown, ">") };
+            let text = format("impl ops.", tn, "Assign", generics, " for ", shown, " {\n    fn ", m, "_assign(var self, rhs: ", if same { shown.clone() } else { rhs_shown.clone() }, ") {\n        *self = *self ", sym, " rhs;\n    }\n}");
+            // After the type's `impl ops.Add` (of that `Rhs`).
+            var at: Option<Span> = None;
+            let ot = self.op_trait(op, false);
+            for i in 0..self.g.tys.traits.impls.len {
+                if ot != Some(self.g.tys.traits.impls[i].trait_) || self.g.tys.traits.impls[i].ty != pt {
+                    continue;
+                }
+                let ta = self.g.tys.elems(self.g.tys.traits.impls[i].trait_args);
+                if ta.len == 0 || ta[0] == rhs_ty {
+                    let ih = self.g.tys.traits.impls[i].span.hi;
+                    at = Some(Span { lo: ih, hi: ih });
+                    break;
+                }
+            }
             d = d.help(format("implement it: `impl ", assign, " for ", shown, "`"));
+            if let Some(a) = at {
+                d = d.fix(format("implement `", assign, "` for `", shown, "`"), diag.edit1(a, format("\n\n", text)), "fix/check/user_ops.rs:compound_without_assign#1");
+            }
         } else {
             d = d.help(format("implement `", assign, "` for `", shown, "`, or write `p = p ", sym, " v`"));
         }
@@ -24894,6 +25010,7 @@ impl Ck {
         var p = -1;
         var needed: String = [];
         var help: String = [];
+        var fix: [dyn]diag.Edit = [];
         match w {
             types.Why.Bound(q, b) => {
                 p = q;
@@ -24908,6 +25025,7 @@ impl Ck {
                 } else {
                     needed = self.g.trait_name(b);
                     help = self.bound_fix_help(q, b);
+                    fix = self.bound_fix_edits(q, b);
                 }
             }
             types.Why.BoundInst(q, bi) => {
@@ -24919,6 +25037,7 @@ impl Ck {
                     _ => false,
                 };
                 help = if proj { format("add `where ", self.g.tys.params[q].name, ": ", needed, "`") } else { format("add the bound: `", self.g.tys.params[q].name, ": ", needed, "`") };
+                fix = self.bound_fix_inst_edits(q, bi);
             }
             types.Why.Closure(c) => {
                 let verb = if starts_with(what, "`==`") || starts_with(what, "`!=`") || starts_with(what, "`assert") { "compared" } else { "printed" };
@@ -24941,7 +25060,7 @@ impl Ck {
         if let Some(note) = self.own_where_note(pt) {
             d = d.note(None, note);
         }
-        self.diags.push(d.help(help));
+        self.diags.push(d.help(help.clone()).fix(help, fix, "fix/check/generic.rs:require#1"));
     }
 }
 
@@ -25076,7 +25195,8 @@ impl Ck {
                 let ts = self.show(itt);
                 self.diags.push(
                     Diag.error(a0s, format("`extend` takes an iterator, and this is ", types.a_code(ts[..])))
-                    .help(format("give its elements with `", text, ".into_iter()`, or clones of a slice's with `extend_from_slice`")),
+                    .help(format("give its elements with `", text, ".into_iter()`, or clones of a slice's with `extend_from_slice`"))
+                    .fix(format("add `.into_iter()`"), diag.edit1(Span { lo: a0s.hi, hi: a0s.hi }, format(".into_iter()")), "fix/check/dyn_methods.rs:dyn_method#1"),
                 );
                 return self.err(span);
             }
@@ -25939,12 +26059,18 @@ impl Ck {
             let shown = self.show(st);
             var whose: [dyn]String = [];
             var forms: [dyn]String = [];
+            var ns: [dyn]String = [];
             for c in cands.iter() {
                 let n = self.g.inst_text(*c, st);
                 whose.push(format("`", n, "`'s"));
                 forms.push(format("`<", shown, " as ", n, ">.", fname, "`"));
+                ns.push(n);
             }
-            self.diags.push(Diag.error(field.span, format("`", shown, ".", fname, "` could be ", names.join(whose[..], " or "), ": say which")).help(format("write ", names.join(forms[..], " or "))));
+            var d = Diag.error(field.span, format("`", shown, ".", fname, "` could be ", names.join(whose[..], " or "), ": say which")).help(format("write ", names.join(forms[..], " or ")));
+            for n in ns.iter() {
+                d = d.fix(format("write `<", shown, " as ", n, ">.", fname, "`"), diag.edit1(span, format("<", shown, " as ", n, ">.", fname)), "fix/check/traits.rs:assoc_const#1");
+            }
+            self.diags.push(d);
             return Some(self.err(span));
         }
         Some(self.assoc_const_of(st, cands[0], ks[0], span))
@@ -26012,6 +26138,27 @@ impl Ck {
 
     /// `bound_fix_inst`'s help: add the bound `bi` (an instance) to
     /// parameter `p`.
+    /// generic.rs `bound_fix_inst`'s edits: the bound after `p`'s
+    /// declaration (none for a projection's, a `where`).
+    fn bound_fix_inst_edits(var self, p: i64, bi: i64) -> [dyn]diag.Edit {
+        if let types.ParamOf.Projection(_) = self.g.tys.params[p].of {
+            return [];
+        }
+        let pt = self.g.tys.mk(Type.Param(p));
+        let text = self.g.inst_text(bi, pt);
+        let pd = &self.g.tys.params[p];
+        let e = if pd.written.len == 0 { format(": ", text) } else { format(" + ", text) };
+        diag.edit1(Span { lo: pd.decl.hi, hi: pd.decl.hi }, e)
+    }
+
+    /// generic.rs `bound_fix`'s edit: the bound after `p`'s declaration.
+    fn bound_fix_edits(self, p: i64, b: i64) -> [dyn]diag.Edit {
+        let bn = self.g.trait_name(b);
+        let pd = &self.g.tys.params[p];
+        let e = if pd.written.len == 0 { format(": ", bn) } else { format(" + ", bn) };
+        diag.edit1(Span { lo: pd.decl.hi, hi: pd.decl.hi }, e)
+    }
+
     fn bound_fix_inst_help(var self, p: i64, bi: i64) -> String {
         let pt = self.g.tys.mk(Type.Param(p));
         let text = self.g.inst_text(bi, pt);
@@ -26143,7 +26290,9 @@ impl Ck {
                 };
                 if !proj_owner {
                     let text = self.g.inst_text(inst, t);
-                    d = d.help(format("add `", text, "` to `", self.g.tys.params[owner].name, "`'s bound"));
+                    let fh = self.bound_fix_inst_help(owner, inst);
+                    let fe = self.bound_fix_inst_edits(owner, inst);
+                    d = d.help(format("add `", text, "` to `", self.g.tys.params[owner].name, "`'s bound")).fix(fh, fe, "fix/check/generic.rs:arg_bounds_in#1");
                 }
             }
             let bat = self.bound_at(p, self.g.tys.inst_trait(i));
@@ -26215,11 +26364,12 @@ impl Ck {
         d = match w {
             types.Why.Bound(q, qb) => {
                 let h = self.bound_fix_help(q, qb);
-                d.help(h)
+                d.help(h.clone()).fix(h, self.bound_fix_edits(q, qb), "fix/check/generic.rs:arg_bounds_in#2")
             }
             types.Why.BoundInst(q, bi) => {
                 let h = self.bound_fix_inst_help(q, bi);
-                d.help(h)
+                let fe = self.bound_fix_inst_edits(q, bi);
+                d.help(h.clone()).fix(h, fe, "fix/check/generic.rs:arg_bounds_in#3")
             }
             types.Why.Binding(_, _, _) => d,
             _ => {
@@ -26274,10 +26424,9 @@ impl Ck {
         format("its `", head, "` needs `", arg, ": ", self.g.trait_name(qb), "`")
     }
 
-    /// `derive_fix(t, ..).is_some()`: is `t` a struct or enum the program
-    /// declared, not generic nor a tuple struct, that a derive can be
-    /// added to?
-    fn derivable_at(self, t: i64) -> bool {
+    /// `derive_fix`: when `t` is a struct or enum the program declared,
+    /// not generic nor a tuple struct, the edit adding `#[derive(name)]`.
+    fn derive_fix(self, t: i64, name: str) -> Option<[dyn]diag.Edit> {
         let (sp, declared) = match self.g.tys.ty(t) {
             Type.Struct(id) => {
                 let tm = match self.g.tys.structs[id].inst {
@@ -26285,7 +26434,7 @@ impl Ck {
                     None => id,
                 };
                 if tm >= self.g.struct_spans.len {
-                    return false;
+                    return None;
                 }
                 (self.g.struct_spans[tm], self.g.tys.structs[tm].tuple || self.g.tys.structs[tm].generic.is_some())
             }
@@ -26295,7 +26444,7 @@ impl Ck {
                     None => id,
                 };
                 if tm >= self.g.enum_spans.len {
-                    return false;
+                    return None;
                 }
                 (self.g.enum_spans[tm], self.g.tys.enums[tm].generic.is_some())
             },
@@ -26305,14 +26454,21 @@ impl Ck {
                     None => id,
                 };
                 if tm >= self.g.enum_spans.len {
-                    return false;
+                    return None;
                 }
                 (self.g.enum_spans[tm], self.g.tys.enums[tm].generic.is_some())
             },
-            _ => return false,
+            _ => return None,
         };
         let m = self.g.mods.at(sp.lo as i64);
-        !declared && !(m < self.g.mods.list.len && self.g.mods.list[m].builtin)
+        if declared || (m < self.g.mods.list.len && self.g.mods.list[m].builtin) {
+            return None;
+        }
+        let before = self.text_before(sp.lo);
+        let nl = names.rfind(before, "\n");
+        let n = if nl < 0 { before.len } else { before.len - nl - 1 };
+        let at = sp.lo - n as u32;
+        Some(diag.edit1(Span { lo: at, hi: at }, format("#[derive(", name, ")]\n")))
     }
 }
 
@@ -26646,6 +26802,7 @@ impl Ck {
                 let rr = if by_value { format(r) } else { format("&", r) };
                 let text = if inner.len == 0 { format(tn[k], ".", mn, "(", rr, ")") } else { format(tn[k], ".", mn, "(", rr, ", ", inner, ")") };
                 forms.push(format("`", text, "`"));
+                d = d.fix(format("write `", text, "`"), diag.edit1(Span { lo: recv.unwrap().lo, hi: span.hi }, text.clone()), "fix/check/traits.rs:ambiguous#1");
             }
         } else if recv_text.is_none() && args_text.is_some() && (args_text.unwrap().len == 0 || parens) {
             let a = args_text.unwrap();
@@ -26664,7 +26821,9 @@ impl Ck {
                 }
             }
             for n in tn.iter() {
-                forms.push(format("`<", ty_text, " as ", n, ">.", mn, a, "`"));
+                let text = format("<", ty_text, " as ", n, ">.", mn, a);
+                forms.push(format("`", text, "`"));
+                d = d.fix(format("write `", text, "`"), diag.edit1(span, text.clone()), "fix/check/traits.rs:ambiguous#2");
             }
         } else {
             for n in tn.iter() {
