@@ -1,0 +1,826 @@
+//! ide.rs: what the language server learns from the checker (SH6e): which
+//! definition each name refers to, the type of each expression, where each
+//! local variable is visible, and the hover's extra lines.
+//!
+//! The checker reports as it goes into an `Index` that `Names.rec` holds
+//! (klc's thread-local recorder). Recording is on only where the front end
+//! is asked to record (`CheckOptions.record`: `klk dump-ide`, `klk check
+//! --record`, the language server); every hook is written `if
+//! g.rec.on { ide.REPORT(&g.rec, ...) }`, so an ordinary compilation pays
+//! one test per hook. A report may compute, but it may change only the
+//! index (the rule of SH6's design §3.1, which the on/off form checks).
+//!
+//! Each record keeps where klc made it: klc's `#[track_caller]` gives a
+//! report its caller's line; Kl has no such thing, so each hook passes the
+//! site map's key as a literal (`"ide.use_/check.rs:call#1"`: KIND,
+//! klc's FILE:FUNCTION and the Kth such site in the function; see
+//! klk/tools/sh6-sites.txt), which `klk dump-ide` prints where klc prints
+//! its FILE:LINE.
+
+use diag.{Span};
+use diag;
+use types.{Tys, Type, View, IntTy};
+use types;
+use ast.{FnAbi, Recv};
+use device.{DeviceDef, RegDef};
+use hir.{FnRegions};
+use hir;
+
+/// What a name refers to (ide.rs `Def`).
+pub enum Def {
+    /// A local variable or parameter, by where it is declared.
+    Local(Span),
+    Global(i64),
+    Func(i64),
+    Struct(i64),
+    /// A struct's field: the struct and the field's index.
+    Field(i64, i64),
+    Enum(i64),
+    /// An enum's variant: the enum and the variant's index.
+    Variant(i64, i64),
+    Device(i64),
+    Reg(i64),
+    /// A register's field: the register and the field's index.
+    RegField(i64, i64),
+    /// A built-in: `print`, `alloc`, ..., `.len`, `.cap`, `.trigger()`.
+    Builtin(String),
+    Param(i64),
+    Trait(i64),
+    /// An associated type of a trait: the trait and its index.
+    AssocType(i64, i64),
+    AssocConst(i64, i64),
+}
+
+/// Is `a` the same definition as `b` (Rust's derived `PartialEq`)?
+pub fn def_eq(a: *const Def, b: *const Def) -> bool {
+    match *a {
+        Def.Local(x) => match *b {
+            Def.Local(y) => x.lo == y.lo && x.hi == y.hi,
+            _ => false,
+        },
+        Def.Global(x) => match *b {
+            Def.Global(y) => x == y,
+            _ => false,
+        },
+        Def.Func(x) => match *b {
+            Def.Func(y) => x == y,
+            _ => false,
+        },
+        Def.Struct(x) => match *b {
+            Def.Struct(y) => x == y,
+            _ => false,
+        },
+        Def.Field(x, i) => match *b {
+            Def.Field(y, j) => x == y && i == j,
+            _ => false,
+        },
+        Def.Enum(x) => match *b {
+            Def.Enum(y) => x == y,
+            _ => false,
+        },
+        Def.Variant(x, i) => match *b {
+            Def.Variant(y, j) => x == y && i == j,
+            _ => false,
+        },
+        Def.Device(x) => match *b {
+            Def.Device(y) => x == y,
+            _ => false,
+        },
+        Def.Reg(x) => match *b {
+            Def.Reg(y) => x == y,
+            _ => false,
+        },
+        Def.RegField(x, i) => match *b {
+            Def.RegField(y, j) => x == y && i == j,
+            _ => false,
+        },
+        Def.Builtin(x) => match *b {
+            Def.Builtin(y) => x == y,
+            _ => false,
+        },
+        Def.Param(x) => match *b {
+            Def.Param(y) => x == y,
+            _ => false,
+        },
+        Def.Trait(x) => match *b {
+            Def.Trait(y) => x == y,
+            _ => false,
+        },
+        Def.AssocType(x, i) => match *b {
+            Def.AssocType(y, j) => x == y && i == j,
+            _ => false,
+        },
+        Def.AssocConst(x, i) => match *b {
+            Def.AssocConst(y, j) => x == y && i == j,
+            _ => false,
+        },
+    }
+}
+
+/// `{:?}` of a `Def`.
+pub fn def_debug(o: *String, d: *const Def) {
+    match *d {
+        Def.Local(s) => append(o, "Local(Span { lo: ", s.lo, ", hi: ", s.hi, " })"),
+        Def.Global(x) => append(o, "Global(", x, ")"),
+        Def.Func(x) => append(o, "Func(", x, ")"),
+        Def.Struct(x) => append(o, "Struct(", x, ")"),
+        Def.Field(x, i) => append(o, "Field(", x, ", ", i, ")"),
+        Def.Enum(x) => append(o, "Enum(", x, ")"),
+        Def.Variant(x, i) => append(o, "Variant(", x, ", ", i, ")"),
+        Def.Device(x) => append(o, "Device(", x, ")"),
+        Def.Reg(x) => append(o, "Reg(", x, ")"),
+        Def.RegField(x, i) => append(o, "RegField(", x, ", ", i, ")"),
+        Def.Builtin(x) => {
+            append(o, "Builtin(");
+            str_debug(o, x[..]);
+            append(o, ")");
+        }
+        Def.Param(x) => append(o, "Param(", x, ")"),
+        Def.Trait(x) => append(o, "Trait(TraitId(", x, "))"),
+        Def.AssocType(x, i) => append(o, "AssocType(TraitId(", x, "), ", i, ")"),
+        Def.AssocConst(x, i) => append(o, "AssocConst(TraitId(", x, "), ", i, ")"),
+    }
+}
+
+/// A name used (or declared) at `span`, and what it refers to.
+pub struct Use {
+    span: Span,
+    def: Def,
+}
+
+/// An expression checked, and its type.
+pub struct ExprRec {
+    span: Span,
+    ty: i64,
+}
+
+/// A local variable as declared.
+pub struct Local {
+    name: String,
+    ty: i64,
+    /// Its name where it is declared.
+    decl: Span,
+    /// `let`, `var`, `param`, `for` or `match`.
+    kind: String,
+    /// Where the name can be used.
+    scope: Span,
+}
+
+/// A type parameter and the type an instantiation gives it.
+pub struct ParamTy {
+    p: i64,
+    t: i64,
+}
+
+/// The type arguments each use of a generic item gives.
+pub struct InstRec {
+    span: Span,
+    targs: [dyn]ParamTy,
+}
+
+/// What answers an operation for one of its values: the `impl` and its
+/// function (None for a derive).
+pub struct Answer {
+    imp: i64,
+    func: Option<i64>,
+}
+
+pub struct OpRec {
+    span: Span,
+    answers: [dyn]Answer,
+}
+
+/// A line for the hover at a span (`drops`, `notes`, `held`).
+pub struct TextRec {
+    span: Span,
+    text: String,
+}
+
+/// An associated item's use: the `impl` giving it (if known), its type.
+pub struct AssocRec {
+    span: Span,
+    imp: Option<i64>,
+    ty: i64,
+}
+
+/// A call-only or result-only verdict (milestone J).
+pub struct Verdict {
+    f: i64,
+    p: i64,
+    call: bool,
+    why: Option<String>,
+}
+
+/// V-a's verdict on a type parameter.
+pub struct ViewVerdict {
+    p: i64,
+    why: Option<String>,
+}
+
+/// A call that sets or edits records (ide.rs's `Sites::calls`): the
+/// report, what it was given, the lengths of `uses` and `locals` then, and
+/// its site.
+pub struct Call {
+    what: String,
+    args: String,
+    uses: i64,
+    locals: i64,
+    site: String,
+}
+
+/// A method's signature (names.rs's `MethodSig`), for hovers.
+pub struct SigMethod {
+    /// klk's owner code (names.kl `owner_is_enum`, `owner_id`).
+    owner: i64,
+    name: String,
+    recv: Option<Recv>,
+    public: bool,
+}
+
+/// `TraitFn`: `Decl(trait, method)` or `Impl(impl, method)`.
+pub struct SigTraitFn {
+    decl: bool,
+    a: i64,
+    b: i64,
+}
+
+/// `(Type, TraitInst)`.
+pub struct TyInstRec {
+    ty: i64,
+    inst: i64,
+}
+
+/// A function's signature, for hovers (ide.rs `Sig`).
+pub struct Sig {
+    name: String,
+    param_names: [dyn]String,
+    params: [dyn]i64,
+    ret: i64,
+    span: Span,
+    abi: FnAbi,
+    unsafe_: bool,
+    method: Option<SigMethod>,
+    test: bool,
+    variadic: bool,
+    generics: [dyn]i64,
+    impl_generics: i64,
+    trait_fn: Option<SigTraitFn>,
+    recv: Option<Recv>,
+    wheres: [dyn]TyInstRec,
+    local_bounds: [dyn]TyInstRec,
+    regions: Option<FnRegions>,
+}
+
+/// A top-level variable, for hovers.
+pub struct GlobalInfo {
+    name: String,
+    ty: Option<i64>,
+    mutable: bool,
+    shared: bool,
+    span: Span,
+    /// Its attributes as written (`#[align(64)]`).
+    attrs: [dyn]String,
+    extern_: bool,
+}
+
+/// What the checker reported (ide.rs `Index`), each record beside its site.
+pub struct Index {
+    /// Recording (klc: the recorder is set).
+    on: bool,
+    uses: [dyn]Use,
+    s_uses: [dyn]String,
+    exprs: [dyn]ExprRec,
+    s_exprs: [dyn]String,
+    locals: [dyn]Local,
+    s_locals: [dyn]String,
+    insts: [dyn]InstRec,
+    s_insts: [dyn]String,
+    ops: [dyn]OpRec,
+    s_ops: [dyn]String,
+    drops: [dyn]TextRec,
+    s_drops: [dyn]String,
+    notes: [dyn]TextRec,
+    s_notes: [dyn]String,
+    assoc: [dyn]AssocRec,
+    s_assoc: [dyn]String,
+    held: [dyn]TextRec,
+    s_held: [dyn]String,
+    calls: [dyn]Call,
+    verdicts: [dyn]Verdict,
+    /// klc's map from the parameter: by parameter when printed.
+    view_verdicts: [dyn]ViewVerdict,
+    /// The top level, as the checker saw it (`top_level`): the type
+    /// tables then (0 or 1), and again once every body is checked
+    /// (`enums`: the instances and tuples the bodies made).
+    tys_top: [dyn]Tys,
+    tys_end: [dyn]Tys,
+    struct_spans: [dyn]Span,
+    enum_spans: [dyn]Span,
+    devices: [dyn]DeviceDef,
+    device_spans: [dyn]Span,
+    regs: [dyn]RegDef,
+    funcs: [dyn]Sig,
+    globals: [dyn]GlobalInfo,
+}
+
+impl Index {
+    /// An index, recording if `on`.
+    pub fn new(on: bool) -> Index {
+        Index {
+            on: on,
+            uses: [],
+            s_uses: [],
+            exprs: [],
+            s_exprs: [],
+            locals: [],
+            s_locals: [],
+            insts: [],
+            s_insts: [],
+            ops: [],
+            s_ops: [],
+            drops: [],
+            s_drops: [],
+            notes: [],
+            s_notes: [],
+            assoc: [],
+            s_assoc: [],
+            held: [],
+            s_held: [],
+            calls: [],
+            verdicts: [],
+            view_verdicts: [],
+            tys_top: [],
+            tys_end: [],
+            struct_spans: [],
+            enum_spans: [],
+            devices: [],
+            device_spans: [],
+            regs: [],
+            funcs: [],
+            globals: [],
+        }
+    }
+
+    /// A call that sets or edits records (`Sites::calls`).
+    pub fn call(var self, what: str, args: String, site: str) {
+        let u = self.uses.len;
+        let l = self.locals.len;
+        self.calls.push(Call { what: format(what), args: args, uses: u, locals: l, site: format(site) });
+    }
+}
+
+/// A name at `span` refers to `d` (`ide::use_`).
+pub fn use_(ix: *Index, span: Span, d: Def, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.uses.push(Use { span: span, def: d });
+    ix.s_uses.push(format(site));
+}
+
+/// The expression at `span` has type `ty`.
+pub fn expr(ix: *Index, span: Span, ty: i64, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.exprs.push(ExprRec { span: span, ty: ty });
+    ix.s_exprs.push(format(site));
+}
+
+/// A local is declared; visible in `scope`.
+pub fn local(ix: *Index, name: str, ty: i64, decl: Span, mutable: bool, scope: Span, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.locals.push(Local { name: format(name), ty: ty, decl: decl, kind: format(if mutable { "var" } else { "let" }), scope: scope });
+    ix.uses.push(Use { span: decl, def: Def.Local(decl) });
+    ix.s_locals.push(format(site));
+    ix.s_uses.push(format(site));
+}
+
+/// A line more for the hover of the name at `span`.
+pub fn note(ix: *Index, span: Span, text: String, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.notes.push(TextRec { span: span, text: text });
+    ix.s_notes.push(format(site));
+}
+
+/// Where the local declared at `decl` is dropped.
+pub fn dropped(ix: *Index, decl: Span, text: String, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.drops.push(TextRec { span: decl, text: text });
+    ix.s_drops.push(format(site));
+}
+
+/// The operation at `span` runs these implementations (nothing when none).
+pub fn op(ix: *Index, span: Span, answers: [dyn]Answer, site: str) {
+    if !ix.on || answers.len == 0 {
+        return;
+    }
+    ix.ops.push(OpRec { span: span, answers: answers });
+    ix.s_ops.push(format(site));
+}
+
+/// The generic item named at `span` gets the type arguments `targs` for
+/// its parameters `gens` (as Rust's `zip`: the shorter's length).
+pub fn inst(ix: *Index, span: Span, gens: []const i64, targs: []const i64, site: str) {
+    if !ix.on {
+        return;
+    }
+    var v: [dyn]ParamTy = [];
+    var k = 0;
+    while k < gens.len && k < targs.len {
+        v.push(ParamTy { p: gens[k], t: targs[k] });
+        k += 1;
+    }
+    ix.insts.push(InstRec { span: span, targs: v });
+    ix.s_insts.push(format(site));
+}
+
+/// An associated item's use at `span`: its definition, the `impl` giving
+/// it there (if known) and its type there.
+pub fn assoc(ix: *Index, span: Span, d: Def, imp: Option<i64>, ty: i64, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.uses.push(Use { span: span, def: d });
+    ix.assoc.push(AssocRec { span: span, imp: imp, ty: ty });
+    ix.s_uses.push(format(site));
+    ix.s_assoc.push(format(site));
+}
+
+/// Forget the last use of `d` recorded at `span`.
+pub fn unuse(ix: *Index, span: Span, d: Def, site: str) {
+    if !ix.on {
+        return;
+    }
+    var a: String = [];
+    append(&a, span.lo, " ", span.hi, " ");
+    def_debug(&a, &d);
+    ix.call("unuse", a, site);
+    var i = ix.uses.len - 1;
+    while i >= 0 {
+        if ix.uses[i].span.lo == span.lo && ix.uses[i].span.hi == span.hi && def_eq(&ix.uses[i].def, &d) {
+            ix.uses.remove(i);
+            ix.s_uses.remove(i);
+            return;
+        }
+        i -= 1;
+    }
+}
+
+/// The name at `span` refers to `d` after all: the last use recorded there
+/// changes (or one is recorded).
+pub fn reuse(ix: *Index, span: Span, d: Def, site: str) {
+    if !ix.on {
+        return;
+    }
+    var a: String = [];
+    append(&a, span.lo, " ", span.hi, " ");
+    def_debug(&a, &d);
+    ix.call("reuse", a, site);
+    var i = ix.uses.len - 1;
+    while i >= 0 {
+        if ix.uses[i].span.lo == span.lo && ix.uses[i].span.hi == span.hi {
+            ix.uses[i].def = d;
+            ix.s_uses[i] = format(site);
+            return;
+        }
+        i -= 1;
+    }
+    ix.uses.push(Use { span: span, def: d });
+    ix.s_uses.push(format(site));
+}
+
+/// The local declared at `decl` has the type `ty` after all.
+pub fn retype(ix: *Index, t: *const Tys, decl: Span, ty: i64, site: str) {
+    if !ix.on {
+        return;
+    }
+    var a: String = [];
+    append(&a, decl.lo, " ", decl.hi, " ");
+    type_debug(&a, t, ty);
+    ix.call("retype", a, site);
+    var i = ix.locals.len - 1;
+    while i >= 0 {
+        if ix.locals[i].decl.lo == decl.lo && ix.locals[i].decl.hi == decl.hi {
+            ix.locals[i].ty = ty;
+            return;
+        }
+        i -= 1;
+    }
+}
+
+/// How many locals have been declared (for `rescope`; 0 when not
+/// recording, as klc's).
+pub fn mark(ix: *const Index) -> i64 {
+    if !ix.on {
+        return 0;
+    }
+    ix.locals.len
+}
+
+/// The locals declared since `mark` are visible in `scope`, and are of
+/// this kind.
+pub fn rescope(ix: *Index, mark: i64, scope: Span, kind: str, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.call("rescope", format(mark, " ", scope.lo, " ", scope.hi, " ", kind), site);
+    for i in mark..ix.locals.len {
+        ix.locals[i].scope = scope;
+        ix.locals[i].kind = format(kind);
+    }
+}
+
+/// The locals declared since `mark` are of this kind.
+pub fn rekind(ix: *Index, mark: i64, kind: str, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.call("rekind", format(mark, " ", kind), site);
+    for i in mark..ix.locals.len {
+        ix.locals[i].kind = format(kind);
+    }
+}
+
+/// Forget the locals declared since `mark`.
+pub fn forget(ix: *Index, mark: i64, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.call("forget", format(mark), site);
+    ix.locals.truncate(mark);
+    ix.s_locals.truncate(mark);
+}
+
+/// A line for the hover of the function at `span` (`held_results`).
+pub fn held(ix: *Index, span: Span, text: String, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.held.push(TextRec { span: span, text: text });
+    ix.s_held.push(format(site));
+}
+
+/// The last use of function `fid` recorded inside `within` (a call's
+/// name), if any.
+pub fn func_use_in(ix: *const Index, within: Span, fid: i64) -> Option<Span> {
+    if !ix.on {
+        return None;
+    }
+    var i = ix.uses.len - 1;
+    while i >= 0 {
+        let u = &ix.uses[i];
+        match u.def {
+            Def.Func(f) => {
+                if f == fid && within.lo <= u.span.lo && u.span.hi <= within.hi {
+                    return Some(u.span);
+                }
+            }
+            _ => {}
+        }
+        i -= 1;
+    }
+    None
+}
+
+/// T1's and T4's line (milestone LT1+, plan §38.35, LD525): a function
+/// with a store effect.
+pub let STORE_EFFECT: str = "it stores views into what its writable parameters point to (a store effect): each direct caller keeps, in what it lends, the views of every argument whose lifetime outlives what is stored into, as Rust's signature says; it is called only directly, never as a function value";
+
+// ---- Rust's `{:?}`, for the calls' arguments and klk dump-ide ----------------
+
+/// `{:?}` of a `str`: quoted, as Rust escapes it (`escape_debug`).
+pub fn str_debug(o: *String, s: str) {
+    append(o, "\"");
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if c == '"' {
+            append(o, "\\\"");
+        } else if c == '\\' {
+            append(o, "\\\\");
+        } else if c == '\n' {
+            append(o, "\\n");
+        } else if c == '\r' {
+            append(o, "\\r");
+        } else if c == '\t' {
+            append(o, "\\t");
+        } else if c == 0 {
+            append(o, "\\0");
+        } else if c < 0x20 || c == 0x7f {
+            append(o, "\\u{", hex(c as i64), "}");
+        } else {
+            let b: [1]u8 = [c];
+            append(o, b[..] as str);
+        }
+        i += 1;
+    }
+    append(o, "\"");
+}
+
+fn hex(x: i64) -> String {
+    let digits = "0123456789abcdef";
+    if x == 0 {
+        return format("0");
+    }
+    var v = x;
+    var rev: String = [];
+    while v > 0 {
+        let b: [1]u8 = [digits[v % 16]];
+        append(&rev, b[..] as str);
+        v = v / 16;
+    }
+    var out: String = [];
+    var i = rev.len - 1;
+    while i >= 0 {
+        let b: [1]u8 = [rev[i]];
+        append(&out, b[..] as str);
+        i -= 1;
+    }
+    out
+}
+
+/// `{:?}` of an `IntTy`.
+pub fn int_debug(i: IntTy) -> str {
+    match i {
+        IntTy.I8 => "I8",
+        IntTy.I16 => "I16",
+        IntTy.I32 => "I32",
+        IntTy.I64 => "I64",
+        IntTy.U8 => "U8",
+        IntTy.U16 => "U16",
+        IntTy.U32 => "U32",
+        IntTy.U64 => "U64",
+    }
+}
+
+/// `{:?}` of a `View`.
+pub fn view_debug(v: View) -> str {
+    match v {
+        View.Mut => "Mut",
+        View.Const => "Const",
+        View.Own => "Own",
+        View.Raw => "Raw",
+    }
+}
+
+/// `{:?}` of a `Type` (types.rs).
+pub fn type_debug(o: *String, t: *const Tys, x: i64) {
+    match t.ty(x) {
+        Type.Int(i) => append(o, "Int(", int_debug(i), ")"),
+        Type.F64 => append(o, "F64"),
+        Type.Bool => append(o, "Bool"),
+        Type.Str => append(o, "Str"),
+        Type.String => append(o, "String"),
+        Type.Unit => append(o, "Unit"),
+        Type.Never => append(o, "Never"),
+        Type.Error => append(o, "Error"),
+        Type.Formatter => append(o, "Formatter"),
+        Type.Param(p) => append(o, "Param(", p, ")"),
+        Type.Array(e, n) => {
+            append(o, "Array(");
+            type_debug(o, t, e);
+            append(o, ", ", n, ")");
+        }
+        Type.Slice(e, v) => {
+            append(o, "Slice(");
+            type_debug(o, t, e);
+            append(o, ", ", view_debug(v), ")");
+        }
+        Type.Ptr(e, v) => {
+            append(o, "Ptr(");
+            type_debug(o, t, e);
+            append(o, ", ", view_debug(v), ")");
+        }
+        Type.Dyn(e) => {
+            append(o, "Dyn(");
+            type_debug(o, t, e);
+            append(o, ")");
+        }
+        Type.Fn(ps, r) => {
+            append(o, "Fn(");
+            types_list_debug(o, t, ps);
+            append(o, ", ");
+            type_debug(o, t, r);
+            append(o, ")");
+        }
+        Type.Struct(id) => append(o, "Struct(", id, ")"),
+        Type.Enum(id) => append(o, "Enum(", id, ")"),
+        Type.Tagged(id) => append(o, "Tagged(", id, ")"),
+        Type.DynPtr(dt, v) => {
+            append(o, "DynPtr(");
+            dyn_debug(o, t, dt);
+            append(o, ", ", view_debug(v), ")");
+        }
+        Type.Erased(dt) => {
+            append(o, "Erased(");
+            dyn_debug(o, t, dt);
+            append(o, ")");
+        }
+    }
+}
+
+/// `{:?}` of a `Vec<Type>`: `[A, B]`.
+pub fn types_debug(o: *String, t: *const Tys, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        type_debug(o, t, xs[i]);
+    }
+    append(o, "]");
+}
+
+/// `{:?}` of a list of types (a `Tys` list).
+pub fn types_list_debug(o: *String, t: *const Tys, l: i64) {
+    let xs = t.elems(l);
+    types_debug(o, t, xs[..]);
+}
+
+/// `{:?}` of a `TraitInst`.
+pub fn inst_debug(o: *String, t: *const Tys, i: i64) {
+    append(o, "TraitInst { trait_: TraitId(", t.inst_trait(i), "), args: ");
+    types_list_debug(o, t, t.inst_args(i));
+    append(o, ", bindings: [");
+    let bs = t.elems(t.inst_bindings(i));
+    for k in 0..bs.len {
+        if k > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", t.nodes[bs[k]].a, ", ");
+        type_debug(o, t, t.nodes[bs[k]].b);
+        append(o, ")");
+    }
+    append(o, "] }");
+}
+
+/// `{:?}` of a `Vec<TraitInst>`.
+pub fn insts_debug(o: *String, t: *const Tys, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        inst_debug(o, t, xs[i]);
+    }
+    append(o, "]");
+}
+
+/// `{:?}` of a `DynTrait`.
+pub fn dyn_debug(o: *String, t: *const Tys, dt: i64) {
+    append(o, "DynTrait { inst: ");
+    inst_debug(o, t, t.nodes[dt].a);
+    append(o, ", supers: ");
+    let ss = t.elems(t.nodes[dt].b);
+    insts_debug(o, t, ss[..]);
+    append(o, " }");
+}
+
+/// J's verdicts (`ide::verdicts`): every judged parameter, by function,
+/// parameter, then result-only before call-only.
+pub fn verdicts(ix: *Index, v: *const hir.Verdicts, site: str) {
+    if !ix.on {
+        return;
+    }
+    var out: [dyn]Verdict = [];
+    for k in v.call_only.keys() {
+        out.push(Verdict { f: k.a, p: k.b, call: true, why: reason_text(v.call_only.get(&k).unwrap()) });
+    }
+    for k in v.result_only.keys() {
+        out.push(Verdict { f: k.a, p: k.b, call: false, why: reason_text(v.result_only.get(&k).unwrap()) });
+    }
+    out.sort_by_key(|x| (x.f * 4194304 + x.p) * 2 + if x.call { 1 } else { 0 });
+    ix.verdicts = out;
+    ix.call("verdicts", format(""), site);
+}
+
+fn reason_text(r: *const Option<hir.Reason>) -> Option<String> {
+    match *r {
+        Some(x) => Some(x.what.clone()),
+        None => None,
+    }
+}
+
+/// V-a's verdicts (`ide::view_verdicts`): each with the line of its
+/// reason's span.
+pub fn view_verdicts(ix: *Index, v: *const hir.ViewVerdicts, src: *const diag.Source, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.call("view_verdicts", format(""), site);
+    ix.view_verdicts = [];
+    for p in v.admits.keys() {
+        let why = match *v.admits.get(&p).unwrap() {
+            Some(r) => Some(format(r.what, " (line ", src.locate(r.span.lo).line, ")")),
+            None => None,
+        };
+        ix.view_verdicts.push(ViewVerdict { p: p, why: why });
+    }
+}

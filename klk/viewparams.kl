@@ -2183,3 +2183,35 @@ pub fn rule_instance_why(p: *hir.Program, v0: i64, a0: i64) -> Option<String> {
         None => None,
     }
 }
+
+/// viewparams.rs `closures_written` (SH6e): does the program write a
+/// closure or an `Fn` bound (JD53's gate for the tools' verdict lines)?
+/// (The library's own aren't counted.)
+pub fn closures_written(g: *const Names) -> bool {
+    for s in g.tys.structs.iter() {
+        if let Some(k) = s.closure {
+            if !g.mods.list[g.mods.at(g.tys.closures[k].span.lo as i64)].builtin {
+                return true;
+            }
+        }
+    }
+    for p in g.tys.params.iter() {
+        if g.mods.list[g.mods.at(p.span.lo as i64)].builtin {
+            continue;
+        }
+        for i in p.insts.iter() {
+            if g.tys.traits.lang.fn_kind(g.tys.inst_trait(*i)).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// viewparams.rs `verdicts` (SH6e): the verdicts for every parameter, for
+/// the language server.
+pub fn verdicts_of(g: *Names, h: *const Hir, fs: []const check.Done, jv: *const Verdicts) -> ViewVerdicts {
+    var m = new_model(g, fs, jv);
+    run(g, h, fs, &m);
+    take(&m.v)
+}

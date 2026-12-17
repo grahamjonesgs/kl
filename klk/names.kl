@@ -6,6 +6,7 @@
 use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from, suggest};
 use diag;
+use ide;
 use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List, GenericParam};
 use ast;
 use symtab.{Syms};
@@ -37,6 +38,9 @@ pub struct CheckOptions {
     /// klc's `check::force_view_verdicts`: V-a's verdicts worked out for the program whatever its
     /// obligations (`klc doc`'s "View parameters"; SH6d).
     force_views: bool,
+    /// The language server's recorder on (ide.kl, SH6e): `Names.rec`
+    /// records (`klk dump-ide`, `klk check --record`).
+    record: bool,
 }
 
 pub let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];
@@ -310,6 +314,9 @@ pub struct Names {
     /// `dyn_pending`: the dyn types written before the traits' headers
     /// were known, whose object-safety check waits (`dyn_later`).
     dyn_pending: [dyn]DynPend,
+    /// What the language server learns from the checker (ide.kl, SH6e):
+    /// recording only when `opts.record`.
+    rec: ide.Index,
 }
 
 /// A dyn type and where it was written (`dyn_pending`'s).
@@ -542,6 +549,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         pending_mixed: [],
         expansion_edges: [],
         dyn_pending: [],
+        rec: ide.Index.new(opts.record),
     }
 }
 

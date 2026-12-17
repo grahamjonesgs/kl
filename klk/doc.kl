@@ -1981,7 +1981,7 @@ impl Knowledge {
         var l = l0;
         var diags = Diags.new();
         let klrt = runtime_text(libdir()[..]);
-        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false }, klrt[..], Some(check.len_hook), &diags);
+        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false, record: false }, klrt[..], Some(check.len_hook), &diags);
         for i in 0..diags.list.len {
             if !diags.list[i].warning {
                 k.errs.push(diags.list[i].span.lo as i64);
@@ -2084,7 +2084,7 @@ impl Knowledge {
         var l = l0;
         var diags = Diags.new();
         let klrt = runtime_text(libdir()[..]);
-        let c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: views_shown }, klrt[..], Some(check.len_hook), &diags);
+        let c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: views_shown, record: false }, klrt[..], Some(check.len_hook), &diags);
         var ck = check.check(c, take(&diags), take(&l.src));
         if ck.diags.has_errors() {
             return;

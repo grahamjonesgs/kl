@@ -31,6 +31,9 @@ use ownstage;
 use mono;
 use instcheck;
 use dump;
+use dumpide;
+use ide;
+use jlib;
 use ast;
 use modules;
 use merge;
@@ -168,6 +171,12 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     out.recs_a = records_a(&ck.g);
     for d in ck.funcs.iter() {
         if d.func.is_none() {
+            // (A pending function: no verdicts; the index still has the
+            // tables.)
+            if ck.g.rec.on {
+                ide.verdicts(&ck.g.rec, &out.vd, "ide.verdicts/check.rs:check#1");
+                check.ide_enums(&ck.g, "ide.enums/check.rs:check#1");
+            }
             return out;
         }
     }
@@ -180,6 +189,20 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     marks[3] = ck.diags.list.len;
     callonly.check_obligations(&ck.g, &ck.hir, ck.funcs[..], &out.vd, co.rescued[..], co.j_why[..], &ck.diags);
     marks[4] = ck.diags.list.len;
+    // The language server's hover (milestone V-a, plan §32.12, VA25): in a
+    // program with a closure or an `Fn` bound, as JD53's lines (SH6e).
+    if ck.g.rec.on && viewparams.closures_written(&ck.g) {
+        var ix = take(&ck.g.rec);
+        if co.vv.is_some() {
+            let v = take(&co.vv).unwrap();
+            ide.view_verdicts(&ix, &v, &ck.src, "ide.view_verdicts/check.rs:check#1");
+            co.vv = Some(v);
+        } else {
+            let v = viewparams.verdicts_of(&ck.g, &ck.hir, ck.funcs[..], &out.vd);
+            ide.view_verdicts(&ix, &v, &ck.src, "ide.view_verdicts/check.rs:check#1");
+        }
+        ck.g.rec = ix;
+    }
     out.vv = take(&co.vv);
     // The mixed rule on the concrete code's types (milestone V-a, VA29),
     // in every program (the built tools review's MAJOR 1).
@@ -194,6 +217,10 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
         }
     }
     marks[5] = ck.diags.list.len;
+    if ck.g.rec.on {
+        ide.verdicts(&ck.g.rec, &out.vd, "ide.verdicts/check.rs:check#1");
+        check.ide_enums(&ck.g, "ide.enums/check.rs:check#1");
+    }
     out
 }
 
@@ -861,6 +888,13 @@ fn runtime_text(libdir: str) -> String {
 /// check's keys, SH5a0); what pends goes to `why`; `rt`: the runtime's
 /// text, read once (the SH5f1 built review's NIT 4).
 fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
+    front_rec(path, given, target, m, lib, pinned, test, c_lib, false, false, why, marks, pp, parts, rt)
+}
+
+/// `front`, recording what the language server learns (`record`, ide.kl)
+/// and with a file without `fn main` checked as a module (`module_ok`,
+/// klc's library mode: lsp.rs's `analyze`, `klk dump-ide --module`).
+fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, module_ok: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
     let text = match given {
         Some(t) => t,
         None => match paths.read_to_string(path) {
@@ -896,7 +930,10 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     phase("merge");
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib, force_views: false };
+    // (klc's library mode: a module checked without a program, which has
+    // no `fn main` to miss; driver.rs `front_end_opts`.)
+    let library = module_ok && !has_main(&g.m, &sy);
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -994,6 +1031,8 @@ pub fn check_cmd(args: []const str) {
     var test = false;
     var keys = false;
     var fixes = false;
+    var record = false;
+    var module_ok = false;
     var i = 2;
     while i < args.len {
         let a = args[i];
@@ -1009,6 +1048,14 @@ pub fn check_cmd(args: []const str) {
             // (Hidden, SH6e: the diagnostics as `klc dump-hir --fixes`
             // lists them, and their fixes, on stdout; sh6.py's fixes form.)
             fixes = true;
+        } else if a == "--record" {
+            // (Hidden, SH6e: the language server's recorder on, what it
+            // records dropped; sh6.py's on/off form.)
+            record = true;
+        } else if a == "--module" {
+            // (Hidden, SH6e: a file without `fn main` checked as a module,
+            // klc's library mode.)
+            module_ok = true;
         } else if a == "--help" || a == "-h" {
             // (SH5a0's built review, NIT 1.)
             print(CHECK_USAGE);
@@ -1059,6 +1106,90 @@ pub fn check_cmd(args: []const str) {
         os.eprint(CHECK_USAGE);
         os.exit(2)
     };
+    let mode = CheckMode { keys: keys, fixes: fixes, record: record, module_ok: module_ok, ide: false };
+    check_file(path, target, mmio, lib, pinned, test, c_lib, mode);
+}
+
+/// The usage of `klk dump-ide` (hidden, SH6e).
+pub let IDE_USAGE: str = "usage: klc dump-ide [--target TARGET] [--module] [--off] FILE\n";
+
+/// `klk dump-ide [--target T] [--module] [--off] FILE` (hidden, SH6e):
+/// klc's dump-ide (src/dump_hir/ide.rs), the oracle of the recorder and
+/// the fixes: the front end as the language server's analysis runs it
+/// (every library of J's loaded, `--module` a file without `fn main` as a
+/// module), the index recorded (not with `--off`), then the diagnostics
+/// and their fixes.
+pub fn ide_cmd(args: []const str) {
+    var target = "x86_64-linux";
+    var module_ok = false;
+    var off = false;
+    var file: Option<str> = None;
+    var i = 2;
+    while i < args.len {
+        let a = args[i];
+        if a == "--target" {
+            i += 1;
+            if i >= args.len || (args[i] != "x86_64-linux" && args[i] != "klausscpu-linux" && args[i] != "klausscpu-none") {
+                os.eprint(IDE_USAGE);
+                os.exit(2);
+            }
+            target = args[i];
+        } else if a == "--module" {
+            module_ok = true;
+        } else if a == "--off" {
+            off = true;
+        } else if a.len > 0 && a[0] == '-' {
+            os.eprint(format("klc dump-ide: unknown option `", a, "`\n", IDE_USAGE));
+            os.exit(2);
+        } else {
+            if file.is_some() {
+                os.eprint(IDE_USAGE);
+                os.exit(2);
+            }
+            file = Some(a);
+        }
+        i += 1;
+    }
+    let Some(path) = file else {
+        os.eprint(IDE_USAGE);
+        os.exit(2)
+    };
+    // (klc's `jlib::with_all`, as lsp.rs's `analyze`.)
+    jlib.ALL = true;
+    let mode = CheckMode { keys: false, fixes: false, record: !off, module_ok: module_ok, ide: true };
+    check_file(path, target, None, os.getenv("KLK_LIB"), os.getenv("KLK_PINNED").is_some(), false, false, mode);
+}
+
+/// Does the merged program have a `fn main` (its root file's)?
+fn has_main(m: *const ast.Module, sy: *const Syms) -> bool {
+    for it in m.items.iter() {
+        match *it {
+            ast.Item.Fn(f) => {
+                if sy.text(f.name.name) == "main" {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// What `check_file` is asked for: `--diag-keys`, `--fixes`, `--record`
+/// (the recorder on, the index dropped: sh6.py's on/off form), `--module`
+/// (a file without `fn main` as a module), and `klk dump-ide`'s dump.
+pub struct CheckMode {
+    keys: bool,
+    fixes: bool,
+    record: bool,
+    module_ok: bool,
+    ide: bool,
+}
+
+/// `klk check` of `path` (or `klk dump-ide`: `mode.ide`).
+fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, mode: CheckMode) {
+    let keys = mode.keys;
+    let fixes = mode.fixes;
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
@@ -1068,7 +1199,12 @@ pub fn check_cmd(args: []const str) {
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
-    var ck = front(path, None, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &rt);
+    var ck = front_rec(path, None, target, m, lib, pinned, test, c_lib, mode.record, mode.module_ok, &why, &marks, &pp, &ckd, &rt);
+    // (What was recorded: the passes after the checker add to it.)
+    var rec = take(&ck.g.rec);
+    // (klk dump-ide: the type tables at the end, for the index's types and
+    // klc's shared projection index.)
+    var fin: [dyn]types.Tys = [];
     // What the checker left pending (as the bridge counts it).
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
@@ -1114,6 +1250,9 @@ pub fn check_cmd(args: []const str) {
     var ds = take(&ck.diags);
     let csrc = take(&ck.src);
     let front_refused = ds.has_errors();
+    if mode.ide && rec.on && front_refused {
+        fin.push(ck.g.tys.clone());
+    }
     // (The handlers' places and names, for the rules after mono, as `klk
     // build` takes them.)
     var hinfo: [dyn]contexts.HInfo = [];
@@ -1230,6 +1369,9 @@ pub fn check_cmd(args: []const str) {
             seed.given = true;
             seed.flowing = cd.flowing.clone();
             var r = mono.run_handled(q, test, seed, true, hinfo[..]);
+            if mode.ide && rec.on {
+                fin.push(r.prog.tys.clone());
+            }
             mono_at = ds.list.len;
             for d in r.diags.list.iter() {
                 ds.push(d.clone());
@@ -1248,6 +1390,9 @@ pub fn check_cmd(args: []const str) {
                 pw.add("check_instances", ck_pend[..]);
             }
         } else {
+            if mode.ide && rec.on {
+                fin.push(q.tys.clone());
+            }
             drop(q);
         }
     }
@@ -1310,6 +1455,31 @@ pub fn check_cmd(args: []const str) {
         let judged = !refused && !why.any() && mono_at >= 0 && !pw.any();
         append(&out, "verdict ", if refused { "refuse" } else if judged { "accept" } else { "not-judged" }, "\n");
         print(out);
+    }
+    if mode.ide {
+        // `klk dump-ide` (SH6e): as klc's src/dump_hir/ide.rs prints it.
+        var o: String = [];
+        append(&o, "file ", path, "\ntarget ", target, " module ", mode.module_ok, " record ", if mode.record { "on" } else { "off" }, "\n");
+        if rec.on {
+            dumpide.index_lines(&o, &rec, &fin[0]);
+        }
+        dump.diagnostics(&o, &ds, &csrc);
+        // (klk keeps no diagnostic sites: sh6.py's ide form writes klc's
+        // `-` too, SH6e's decision.)
+        append(&o, "sites\n");
+        for k in 0..ds.list.len {
+            append(&o, "site ", k, " -\n");
+        }
+        dump.fixes(&o, &ds);
+        var nerr = 0;
+        for d in ds.list.iter() {
+            if !d.warning {
+                nerr += 1;
+            }
+        }
+        append(&o, "end diagnostics ", ds.list.len, " errors ", nerr, " checked ", nerr == 0, "\n");
+        spill.say(o);
+        os.exit(0);
     }
     if fixes {
         var o: String = [];

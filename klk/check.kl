@@ -35,6 +35,8 @@ use cabi;
 use process;
 use merge;
 use expand;
+use ide;
+use ide.{Def};
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -816,6 +818,9 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     // (From here the checker works lengths out itself: `give_lens`.)
     ck.g.len_hook = None;
     ck.check_globals();
+    if ck.g.rec.on {
+        top_level(&ck, "ide.top_level/check.rs:check#1");
+    }
     // (The item-level passes, each its own item in hook A's list.)
     ck.enter(format("pass private_in_public"));
     ck.private_in_public();
@@ -837,6 +842,116 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.closure_bodies();
     move_notes(&ck);
     ck
+}
+
+/// `ide::top_level` (SH6e): the top level, once the checker has the
+/// top-level variables' types (the tables as now, each function's
+/// signature, each top-level variable).
+fn top_level(ck: *Ck, site: str) {
+    var ix = take(&ck.g.rec);
+    ix.call("top_level", format(""), site);
+    ix.tys_top = [];
+    ix.tys_top.push(ck.g.tys.clone());
+    ix.tys_end = [];
+    ix.struct_spans = ck.g.struct_spans.clone();
+    ix.enum_spans = ck.g.enum_spans.clone();
+    ix.devices = ck.g.devices.clone();
+    ix.device_spans = ck.g.device_spans.clone();
+    ix.regs = ck.g.regs.clone();
+    ix.funcs = [];
+    for k in 0..ck.g.funcs.len {
+        let shown = fn_shown(&ck.g, k);
+        let f = &ck.g.funcs[k];
+        let method = match f.method {
+            Some(m) => Some(ide.SigMethod { owner: m.owner, name: m.name.clone(), recv: m.recv, public: m.public }),
+            None => None,
+        };
+        let tf = match f.trait_fn {
+            Some(names.TraitFn.Decl(a, b)) => Some(ide.SigTraitFn { decl: true, a: a, b: b }),
+            Some(names.TraitFn.Impl(a, b)) => Some(ide.SigTraitFn { decl: false, a: a, b: b }),
+            None => None,
+        };
+        var wh: [dyn]ide.TyInstRec = [];
+        for w in f.wheres.iter() {
+            wh.push(ide.TyInstRec { ty: w.ty, inst: w.inst });
+        }
+        var lb: [dyn]ide.TyInstRec = [];
+        for w in f.local_bounds.iter() {
+            lb.push(ide.TyInstRec { ty: w.ty, inst: w.inst });
+        }
+        let regions = match f.regions {
+            Some(r) => Some(ck.regions[r].clone()),
+            None => None,
+        };
+        ix.funcs.push(ide.Sig {
+            name: shown,
+            param_names: f.param_names.clone(),
+            params: f.params.clone(),
+            ret: f.ret,
+            span: f.span,
+            abi: f.abi,
+            unsafe_: f.unsafe_,
+            method: method,
+            test: f.test,
+            variadic: f.variadic,
+            generics: f.generics.clone(),
+            impl_generics: f.impl_generics,
+            trait_fn: tf,
+            recv: f.recv,
+            wheres: wh,
+            local_bounds: lb,
+            regions: regions,
+        });
+    }
+    ix.globals = [];
+    for x in ck.g.globals.iter() {
+        var shown: [dyn]String = [];
+        if x.decl >= 0 && x.decl < ck.g.m.items.len {
+            if let Item.Global(d) = ck.g.m.items[x.decl] {
+                for k in 0..d.attrs.len {
+                    let a = ck.g.tree.attrs[ck.g.tree.ids[d.attrs.start + k]];
+                    shown.push(attrs.shown(&ck.g.tree, &ck.g.sy, &a));
+                }
+            }
+        }
+        ix.globals.push(ide.GlobalInfo { name: x.name.clone(), ty: x.ty, mutable: x.mutable, shared: x.shared, span: x.span, attrs: shown, extern_: x.extern_ });
+    }
+    ck.g.rec = ix;
+}
+
+/// `ide::enums` (SH6e): the tables again once every body is checked (the
+/// instances of `Option` and `Result` and the tuple types the bodies
+/// made).
+pub fn ide_enums(g: *Names, site: str) {
+    var ix = take(&g.rec);
+    ix.call("enums", format(""), site);
+    ix.tys_end = [];
+    ix.tys_end.push(g.tys.clone());
+    g.rec = ix;
+}
+
+/// `ide::fn_shown`: the name users see for a function (a trait `impl`'s
+/// method is `Square.area`, a trait's `Shape.area`; the prelude's bare).
+pub fn fn_shown(g: *Names, f: i64) -> String {
+    if let Some(names.TraitFn.Impl(i, mi)) = g.funcs[f].trait_fn {
+        if i >= 0 && i < g.tys.traits.impls.len && g.tys.traits.impls[i].trait_ >= 0 {
+            let tr = g.tys.traits.impls[i].trait_;
+            let m = if mi >= 0 && mi < g.tys.traits.defs[tr].methods.len { g.tys.traits.defs[tr].methods[mi].name.clone() } else { format("?") };
+            return format(g.tys.show(g.tys.traits.impls[i].ty), ".", m);
+        }
+        let key = &g.funcs[f].key;
+        var j = -1;
+        var q = 0;
+        while q + 1 < key.len {
+            if key[q] == ':' && key[q + 1] == ':' {
+                j = q;
+            }
+            q += 1;
+        }
+        return if j >= 0 { format(key[j + 2..]) } else { key.clone() };
+    }
+    let s = hir.shown(g.funcs[f].key[..]);
+    diag.shown_key(s[..])
 }
 
 /// driver.rs `move_notes` (milestone J, plan §30.3): in a statement where
