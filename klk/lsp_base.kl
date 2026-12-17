@@ -26,6 +26,7 @@ use json.{Json, Obj};
 use merge;
 use types;
 use types.{Tys};
+use lsp_log;
 
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
 extern fn getpid() -> i32;
@@ -801,8 +802,15 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
 /// An analysis that isn't a document's (klc's `analyze` called outside `with_analysis`): a probe
 /// of completion or signature help, rename's fresh analysis of the document, the programs a
 /// module's item is renamed in, and an edited program checked again (rename, quick fixes).
+///
+/// Each is told to the supervisor (`lsp_log.probe_start`, SH6g): a real checker crash in one kills
+/// the worker where klc catches it, and the supervisor gives the request again with that probe
+/// klc's failed analysis.
 pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
-    analyze(uri, text, target, open, context, program, false)
+    let failed = lsp_log.probe_start();
+    let a = analyze(uri, text, target, open, context, program, failed);
+    lsp_log.probe_end();
+    a
 }
 
 fn empty_module() -> ast.Module {
@@ -1075,7 +1083,7 @@ pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
 /// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
 /// goes into the message as `= note: ...`; a problem of a module that isn't open is shown at the
 /// `use` that brings it in.
-fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
+pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
     var msg = d.msg.clone();
     var related: [dyn]Json = [];
     for nt in d.notes.iter() {

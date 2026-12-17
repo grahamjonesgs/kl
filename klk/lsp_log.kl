@@ -25,6 +25,11 @@
 //!   `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before its `S`),
 //!   `published:N` after the Nth notification a publish writes (both judged against klc's
 //!   transcript without a fault); each counted across workers.
+//! - Probes (SH6g): `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes
+//!   that isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe
+//!   is the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
+//!   its number in the request; `q` its end), and the supervisor gives the request again with
+//!   that probe failed (`{"op":"probes","fail":[N...]}`): klc's answer with its caught panic.
 use os;
 use c;
 use fs;
@@ -34,6 +39,7 @@ use dump;
 use paths;
 use json;
 use json.{Json};
+use child;
 
 extern fn getpid() -> i32;
 extern fn kill(pid: i32, sig: i32) -> i32;
@@ -299,6 +305,65 @@ pub let F_RESTORE: i64 = 4;
 /// without a fault is what klk's supervisor must give (no second answer, no notification twice).
 pub let F_ANSWERED: i64 = 5;
 pub let F_PUBLISHED: i64 = 6;
+/// klc's `probe:N` (SH6g): the Nth probe (counted across workers).
+pub let F_PROBE: i64 = 7;
+
+/// The probes (SH6g): the worker's fd 3 (-1 alone), the probes of the request being handled so
+/// far, those the supervisor said fail in it, whether one failed (klc's caught panic: the
+/// request's event is logged `! panic`), the probes counted since the server started (`probe:N`)
+/// and the counts `probe:` names.
+pub struct Probes {
+    ctl: i64,
+    n: i64,
+    fail: [dyn]i64,
+    panicked: bool,
+    count: i64,
+    specs: [dyn]i64,
+}
+
+pub var PROBES: Probes = Probes { ctl: -1, n: 0, fail: [], panicked: false, count: 0, specs: [] };
+
+/// A probe starts: told (`Q N`); whether it is the failed analysis (the supervisor said so, or
+/// `probe:N` names it and the worker is alone; under the supervisor the worker dies here).
+pub fn probe_start() -> bool {
+    let n = PROBES.n;
+    PROBES.n += 1;
+    if PROBES.ctl >= 0 {
+        let line = format("Q ", n, "\n");
+        let _ = child.write_all(PROBES.ctl, line[..]);
+    }
+    PROBES.count += 1;
+    var failed = false;
+    for i in 0..PROBES.fail.len {
+        if PROBES.fail[i] == n {
+            failed = true;
+        }
+    }
+    var hit = false;
+    for i in 0..PROBES.specs.len {
+        if PROBES.specs[i] == PROBES.count {
+            hit = true;
+        }
+    }
+    if !failed && hit {
+        report(format("KLK_LSP_FAULT: probe ", PROBES.count)[..]);
+        if PROBES.ctl >= 0 {
+            die();
+        }
+        failed = true;
+    }
+    if failed {
+        PROBES.panicked = true;
+    }
+    failed
+}
+
+/// A probe ended (`q`).
+pub fn probe_end() {
+    if PROBES.ctl >= 0 {
+        let _ = child.write_all(PROBES.ctl, "q\n");
+    }
+}
 
 /// One fault: its kind, method (requests and writes) and count.
 pub struct Spec {
@@ -356,6 +421,12 @@ impl Faults {
             if kind == "analysis" {
                 if let Some(n) = parse_usize(rest) {
                     f.specs.push(Spec { kind: F_ANALYSIS, method: [], n: n });
+                }
+                continue;
+            }
+            if kind == "probe" {
+                if let Some(n) = parse_usize(rest) {
+                    f.specs.push(Spec { kind: F_PROBE, method: [], n: n });
                 }
                 continue;
             }

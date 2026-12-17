@@ -26,8 +26,9 @@
 //! JSON-quoted, as every free text on these lines), `a` it ended; `R "URI"` an analysis a restore
 //! makes again starts (`a` its end); `S {"d":[...],"c":[...],"f":[...]}` after each message,
 //! each publish and a restore, the open documents that are dirty, those whose analysis is made,
-//! and those whose analysis is the failed one; `P` and `p` a publish starts and ends; `X` the
-//! worker exits (at `exit`, or the end of its input). And in its output (fd 1), not relayed,
+//! and those whose analysis is the failed one; `Q N` and `q` a probe (an analysis that isn't a
+//! document's, SH6g: the request's Nth) starts and ends; `P` and `p` a publish starts and ends;
+//! `X` the worker exits (at `exit`, or the end of its input). And in its output (fd 1), not relayed,
 //! `Klk-Mark: 1` frames whose body is `M` (a message's handling starts) or `P` (a publish
 //! starts): what follows a mark in the output is the message's answer or the publish's
 //! notifications, in the order written, which the control lines can't say.
@@ -47,6 +48,10 @@
 //!   poisoned, and the request it was made for (if any) is given again: the new worker's analysis
 //!   of that document is klc's failed one ("klc's checker failed on this file"). The poisoned
 //!   documents are a list: the dead worker's failed analyses (`S`'s `f`) stay failed.
+//! - Dying in a probe (`probe:N`, or a crash of the checker in an analysis a request makes that
+//!   isn't a document's): the request is given again with that probe failed (a `probes` control
+//!   before it): klc's answer, its panic caught in that analysis. Each death fails one more probe
+//!   of the request, so they can't loop.
 //! - Dying in a publish: the batch's end is given again, without the documents whose
 //!   notifications were relayed already (no notification twice).
 //! - Then a new worker (`--worker --again`) is given the log (`replay`: it sends nothing and
@@ -160,6 +165,11 @@ struct Super {
     since: [dyn]String,
     open_a: Option<String>,
     open_r: Option<String>,
+    /// The probes (SH6g): the one under way (`Q N`, its number in the request), the probes the
+    /// request under way told, and those that fail in it when it is given again (a death in each).
+    open_q: Option<i64>,
+    req_probes: i64,
+    probe_fail: [dyn]i64,
     /// A restart's batch is waiting for the new worker's `B`; the restore isn't over until its
     /// `S`; the restart's poisoned documents (kept, and added to, if the new worker dies in the
     /// restore).
@@ -170,6 +180,7 @@ struct Super {
     analyses: i64,
     restores: i64,
     pubs: i64,
+    probes: i64,
     requests: [dyn]Count,
     // The log of state-changing messages, and the documents it leaves open.
     log: [dyn]Msg,
@@ -220,12 +231,16 @@ pub fn run(args: []const str) -> i64 {
         since: [],
         open_a: None,
         open_r: None,
+        open_q: None,
+        req_probes: 0,
+        probe_fail: [],
         restart: false,
         restoring: false,
         poison: [],
         analyses: 0,
         restores: 0,
         pubs: 0,
+        probes: 0,
         requests: [],
         log: [],
         hard: [],
@@ -645,6 +660,8 @@ impl Super {
         if tag == 'B' {
             self.ready = true;
         } else if tag == 'M' {
+            self.req_probes = 0;
+            self.open_q = None;
             self.started += 1;
             let k = self.started - 1;
             if k < self.batch.len && self.batch[k].request {
@@ -659,6 +676,15 @@ impl Super {
         } else if tag == 'R' {
             self.restores += 1;
             self.open_r = Some(quoted_at(line));
+        } else if tag == 'Q' {
+            self.probes += 1;
+            self.req_probes += 1;
+            self.open_q = match lsp_log.parse_usize(if line.len > 2 { line[2..] } else { "" }) {
+                Some(n) => Some(n),
+                None => Some(0),
+            };
+        } else if tag == 'q' {
+            self.open_q = None;
         } else if tag == 'a' {
             self.open_a = None;
             self.open_r = None;
@@ -692,6 +718,9 @@ impl Super {
                 self.done = 0;
                 return;
             }
+            // (A message is done: its probes' failures were its own.)
+            self.open_q = None;
+            self.probe_fail = [];
             self.done += 1;
             let k = self.done - 1;
             if k < self.batch.len {
@@ -819,11 +848,24 @@ impl Super {
                 let k = self.started - 1;
                 let m = self.batch[k].clone_msg();
                 var from = k + 1;
+                let probe = take(&self.open_q);
                 if m.request {
                     if dying.is_some() {
-                        // An analysis death: the request is given again (counted once).
+                        // An analysis death: the request is given again (counted once, its
+                        // probes too).
                         from = k;
                         self.count(m.method[..], -1);
+                        self.probes -= self.req_probes;
+                    } else if let Some(n) = probe {
+                        // A probe's death (SH6g): the request is given again with that probe klc's
+                        // failed analysis (counted once, its probes too).
+                        if !has_n(self.probe_fail[..], n) {
+                            self.probe_fail.push(n);
+                            absorbed = true;
+                        }
+                        from = k;
+                        self.count(m.method[..], -1);
+                        self.probes -= self.req_probes;
                     } else if self.w.mark == 'M' && self.w.answered {
                         // It died after its answer was relayed whole: the request is done.
                         self.keep(m.clone_msg());
@@ -881,6 +923,8 @@ impl Super {
         self.since = [];
         self.open_a = None;
         self.open_r = None;
+        self.open_q = None;
+        self.req_probes = 0;
         self.cached = cached;
         self.poison = poison;
         if !self.spawn(true) {
@@ -908,9 +952,19 @@ impl Super {
         o.add("analyses", json.n(self.analyses));
         o.add("restores", json.n(self.restores));
         o.add("pubs", json.n(self.pubs));
+        o.add("probes", json.n(self.probes));
         o.add("requests", Json.Arr(reqs));
         let r = o.done().text();
         self.to_worker("Klk-Control", r[..]);
+        if self.probe_fail.len > 0 {
+            // The probes that fail in the request given again (its first message).
+            var fl: [dyn]Json = [];
+            for n in self.probe_fail.iter() {
+                fl.push(json.n(*n));
+            }
+            let pc = Obj.new().put("op", json.s("probes")).put("fail", Json.Arr(fl)).done().text();
+            self.to_worker("Klk-Control", pc[..]);
+        }
         for k in 0..self.batch.len {
             let b = self.batch[k].body.clone();
             self.to_worker("Content-Length", b[..]);
@@ -923,6 +977,15 @@ impl Msg {
     fn clone_msg(self) -> Msg {
         Msg { body: self.body.clone(), request: self.request, method: self.method.clone(), id: self.id.clone(), uri: self.uri.clone() }
     }
+}
+
+fn has_n(xs: []const i64, x: i64) -> bool {
+    for y in xs.iter() {
+        if *y == x {
+            return true;
+        }
+    }
+    false
 }
 
 fn has(xs: []const String, x: str) -> bool {

@@ -61,7 +61,15 @@ pub fn failed_text(method: str) -> String {
 impl Server {
     pub fn new(ctl: i64) -> Server {
         pipeline.LSP_FRONT_HOOK = Some(lsp_symbols.outline);
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: Faults.from_env(), ctl: ctl, replaying: false, restoring: false, poisoned: [] }
+        let faults = Faults.from_env();
+        lsp_log.PROBES.ctl = ctl;
+        lsp_log.PROBES.specs = [];
+        for s in faults.specs.iter() {
+            if s.kind == lsp_log.F_PROBE {
+                lsp_log.PROBES.specs.push(s.n);
+            }
+        }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying

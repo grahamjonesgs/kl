@@ -33,6 +33,13 @@
 //!     a document does (the document gets "klc's checker failed" each time
 //!     it is analysed); klk's worker dies in each such analysis, while a
 //!     restarted worker restores too, unless the supervisor poisoned it.
+//!   - `probe:N` (SH6g): a panic in the Nth probe (counted from the
+//!     server's start: an analysis that isn't a document's, made by a
+//!     request: completion's and signature help's probes, rename's fresh
+//!     analysis, the programs it scans and the edited program, a quick
+//!     fix's check), inside the analysis' `catch_unwind`, so the probe is
+//!     klc's failed analysis; klk's worker dies in it, and its supervisor
+//!     gives the request again with that probe failed.
 //!   With the log, a klc panic's transcript is what klk's supervisor must
 //!   answer. klk's `KLK_LSP_FAULT` takes the same SPECs (SH6's design
 //!   §3.2): `analysis:N` kills the worker in its Nth document analysis,
@@ -274,18 +281,20 @@ pub fn replay(path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// A fault's kind: `analysis:`, `request:`, `write:`.
+/// A fault's kind: `analysis:`, `request:`, `write:`, `crash:`, `probe:`.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Analysis,
     Request,
     Write,
     Crash,
+    Probe,
 }
 
 struct Faults {
     specs: Vec<(Kind, String, usize)>,
     analyses: usize,
+    probes: usize,
     requests: Vec<(String, usize)>,
 }
 
@@ -300,6 +309,10 @@ fn faults<R>(f: impl FnOnce(&mut Faults) -> R) -> Option<R> {
                 let kind = match kind {
                     "analysis" => {
                         specs.extend(rest.parse().ok().map(|n| (Kind::Analysis, String::new(), n)));
+                        continue;
+                    }
+                    "probe" => {
+                        specs.extend(rest.parse().ok().map(|n| (Kind::Probe, String::new(), n)));
                         continue;
                     }
                     "request" => Kind::Request,
@@ -318,7 +331,7 @@ fn faults<R>(f: impl FnOnce(&mut Faults) -> R) -> Option<R> {
                     _ => specs.push((kind, rest.to_string(), 1)),
                 }
             }
-            *x = Some(Faults { specs, analyses: 0, requests: Vec::new() });
+            *x = Some(Faults { specs, analyses: 0, probes: 0, requests: Vec::new() });
         }
         x.as_mut().map(f)
     })
@@ -329,10 +342,20 @@ pub fn document(on: bool) {
     DOCUMENT.with(|d| d.set(on));
 }
 
-/// An analysis starts: panic if it is the document analysis
+/// An analysis starts: panic if it is the document analysis or the probe
 /// `KLC_LSP_FAULT` names.
 pub fn analysis() {
     if !DOCUMENT.with(|d| d.get()) {
+        // A probe (`probe:N`, SH6g).
+        let hit = faults(|f| {
+            f.probes += 1;
+            let n = f.probes;
+            f.specs.iter().any(|(k, _, m)| *k == Kind::Probe && *m == n).then_some(n)
+        })
+        .flatten();
+        if let Some(n) = hit {
+            panic!("KLC_LSP_FAULT: probe {n}");
+        }
         return;
     }
     let hit = faults(|f| {
