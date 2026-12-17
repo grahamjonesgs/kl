@@ -812,7 +812,7 @@ def trust_gone(klk):
         ok = True
         for f in forms:
             r = subprocess.run([klk, f[0], '--trust'] + lib + [prog] + f[1:], cwd=d, capture_output=True, timeout=300, preexec_fn=limit)
-            line = f'klk {f[0]}: --trust is gone (SH5h-3): klk checks ownership, borrowing and lifetimes as klc does; drop the flag\n'
+            line = f'klc {f[0]}: --trust is gone (SH5h-3): klc checks ownership, borrowing and lifetimes always; drop the flag\n'
             if r.returncode != 2 or r.stderr.decode(errors='replace') != line or r.stdout or sorted(os.listdir(d)) != ['p.kl']:
                 print(f'trust: `klk {f[0]} --trust {" ".join(f[1:])}`: exit {r.returncode}, {r.stderr[-200:]!r}')
                 ok = False

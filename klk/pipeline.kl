@@ -876,7 +876,7 @@ fn raw_dump(p: Program, src: *const Source, at: str, target: str, mmio: str, n_d
 /// doesn't take), in every form, so that a caller still passing it learns
 /// so rather than believing it waives a check.
 pub fn trust_gone(cmd: str) -> String {
-    format(cmd, ": --trust is gone (SH5h-3): klk checks ownership, borrowing and lifetimes as klc does; drop the flag\n")
+    format(cmd, ": --trust is gone (SH5h-3): klc checks ownership, borrowing and lifetimes always; drop the flag\n")
 }
 
 /// The front end and the checker, as `klk dump-hir` (with `pinned`, the
