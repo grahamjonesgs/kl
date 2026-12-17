@@ -309,10 +309,25 @@ pub fn canonical(p: str) -> Option<String> {
     }
 }
 
-/// Is `a` the file `b`?
+/// Is `a` the file `b`? (As klc's: Rust's `Path` equality compares components, so `/d/./f`,
+/// `/d//f` and `/d/f` are one path even where none is on disk; KF11.)
 pub fn same_file(a: str, b: str) -> bool {
     if a == b {
         return true;
+    }
+    let ca = components(a);
+    let cb = components(b);
+    if ca.len == cb.len {
+        var all = true;
+        for i in 0..ca.len {
+            if ca[i] != cb[i] {
+                all = false;
+                break;
+            }
+        }
+        if all {
+            return true;
+        }
     }
     match (canonical(a), canonical(b)) {
         (Some(x), Some(y)) => x == y,

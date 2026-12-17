@@ -829,8 +829,13 @@ impl Server {
         }
     }
 
+    /// The open documents, in order of their URIs (KF11: `docs` is a
+    /// HashMap, and this order picks the first failure `programs_using`
+    /// reports and the text read for a file open under two URIs).
     fn open_docs(&self) -> Vec<OpenDoc> {
-        self.docs.iter().map(|(u, d)| OpenDoc { path: PathBuf::from(uri_to_path(u)), uri: u.clone(), text: Rc::clone(&d.text) }).collect()
+        let mut open: Vec<OpenDoc> = self.docs.iter().map(|(u, d)| OpenDoc { path: PathBuf::from(uri_to_path(u)), uri: u.clone(), text: Rc::clone(&d.text) }).collect();
+        open.sort_by(|x, y| x.uri.cmp(&y.uri));
+        open
     }
 
     /// Analyse a document if its text changed; run `f` on the analysis.

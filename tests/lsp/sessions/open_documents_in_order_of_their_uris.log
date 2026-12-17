@@ -1,0 +1,25 @@
+klc-lsp-log 1
+> 186
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11/util.kl","languageId":"kl","version":1,"text":"pub fn helper() -> i64 {\n    41\n}\n"}}}
+> 172
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11-3/x3.kl","languageId":"kl","version":1,"text":"// uses util\nfn f( {\n"}}}
+> 172
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11-1/x1.kl","languageId":"kl","version":1,"text":"// uses util\nfn f( {\n"}}}
+> 172
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11-5/x5.kl","languageId":"kl","version":1,"text":"// uses util\nfn f( {\n"}}}
+> 172
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11-0/x0.kl","languageId":"kl","version":1,"text":"// uses util\nfn f( {\n"}}}
+> 172
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11-4/x4.kl","languageId":"kl","version":1,"text":"// uses util\nfn f( {\n"}}}
+> 172
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11-2/x2.kl","languageId":"kl","version":1,"text":"// uses util\nfn f( {\n"}}}
+> 170
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-kf11/util.kl"},"position":{"line":0,"character":7},"newName":"assist"}}
+> 226
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11/main.kl","languageId":"kl","version":1,"text":"use util;\n\nfn main() {\n    let x: i64 = util.helper();\n    print(x);\n}\n"}}}
+> 191
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-kf11/./util.kl","languageId":"kl","version":1,"text":"pub fn helper() -> bool {\n    true\n}\n"}}}
+p
+> 112
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///kl-kf11/./util.kl"}}}
+p
