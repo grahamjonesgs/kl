@@ -2500,21 +2500,10 @@ def rename_prop(a, rep, k, p, tmp):
 # check; SELF_HOSTING_PLAN §61.5): (program, name). The property checks
 # the rest of their renames.
 RENAME_REFS_KNOWN = {
-    # references misses a struct named in a view type with lifetime
-    # arguments (`*Two<'a, 'b>`); rename renames it.
-    ('tests/run/lt1p_w06_u11_across_lifetimes.kl', 'Two'),
-    ('tests/run/lifetimes_two_kl_only_callee_locals.kl', 'Two'),
-    ('tests/run/lifetimes_two_w07_ctor_fn.kl', 'Two'),
-    ('tests/run/lifetimes_two_w11_nested_by_value.kl', 'In'),
-    ('tests/run/lifetimes_two_w19_v01_nested_in_one.kl', 'Two'),
-    ('tests/run/lt1p_w13_push_through_view.kl', 'L'),
-    ('tests/run/lt3b_fresh_lifetime_one.kl', 'L'),
-    ('tests/run/vbh_temp_call_ro_ok.kl', 'W'),
-    # references misses a use through a module of the program's own
-    # (`atomic.fence`, `atomic.Ordering`, `m.drop`).
-    ('tests/run/atomic_own_module/main.kl', 'Ordering'),
-    ('tests/run/atomic_own_module/main.kl', 'fence'),
-    ('tests/run/modules_checked/main.kl', 'drop'),
+    # (Empty since KF10, SELF_HOSTING_PLAN §69: klc's references now gives the
+    # name's own token where a use is written with more, a struct named in a
+    # view type with lifetime arguments (`*Two<'a, 'b>`) or a use through a
+    # module of the program's own (`atomic.fence`), as rename edits it.)
 }
 
 

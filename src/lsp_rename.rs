@@ -605,7 +605,23 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
             spans.extend(m.imports.values().filter(|(key, _)| *key == k).map(|(_, sp)| *sp));
         }
     }
-    let mut out: Vec<Span> = spans.into_iter().filter_map(|sp| idents_in(a, sp).into_iter().rev().find(|(_, t)| t == name).map(|(s, _)| s)).collect();
+    let mut out: Vec<Span> = spans.into_iter().filter_map(|sp| name_token(a, sp, name)).collect();
+    out.sort_by_key(|s| (s.lo, s.hi));
+    out.dedup();
+    out
+}
+
+/// The token `name` in the span `sp` (its last), if it has one.
+fn name_token(a: &Analysis, sp: Span, name: &str) -> Option<Span> {
+    idents_in(a, sp).into_iter().rev().find(|(_, t)| t == name).map(|(s, _)| s)
+}
+
+/// References' spans (KF10): each narrowed to the token of `def`'s name in
+/// it, as `occurrences` does for rename (a span without it, `Self` or an
+/// operator, kept whole); sorted, without repeats.
+pub(super) fn name_tokens(a: &Analysis, def: &Def, spans: Vec<Span>) -> Vec<Span> {
+    let name = def_name(a, def);
+    let mut out: Vec<Span> = spans.into_iter().map(|sp| name.as_deref().and_then(|n| name_token(a, sp, n)).unwrap_or(sp)).collect();
     out.sort_by_key(|s| (s.lo, s.hi));
     out.dedup();
     out

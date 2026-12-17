@@ -1738,6 +1738,50 @@ fn gtraits_review_rename() {
     assert_eq!(r.arr().len(), GT_PROG.matches("MIN").count(), "{r}");
 }
 
+/// KF10 (SELF_HOSTING_PLAN §69): references gives the name's own token
+/// where a use is written with more (a struct named in a view type with
+/// lifetime arguments, `*Two<'a, 'b>`; a use through a module of the
+/// program's own, `atomic.fence`, `m.drop`), so its ranges are exactly
+/// rename's edits (sh6.py's RENAME_REFS_KNOWN, now empty).
+#[test]
+fn kf10_references_are_rename_edits() {
+    let range_key = |u: &str, r: &Json| {
+        let p = |q: &Json| (q.get("line").num().unwrap_or(-1.0) as i64, q.get("character").num().unwrap_or(-1.0) as i64);
+        (u.to_string(), p(r.get("start")), p(r.get("end")))
+    };
+    for (file, name) in [
+        ("tests/run/lt1p_w06_u11_across_lifetimes.kl", "Two"),
+        ("tests/run/lifetimes_two_w11_nested_by_value.kl", "In"),
+        ("tests/run/vbh_temp_call_ro_ok.kl", "W"),
+        ("tests/run/atomic_own_module/main.kl", "Ordering"),
+        ("tests/run/atomic_own_module/main.kl", "fence"),
+        ("tests/run/modules_checked/main.kl", "drop"),
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let uri = path_to_uri(&canonical(&path).unwrap().to_string_lossy());
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(&uri, &text);
+        // The name's first whole-word appearance.
+        let b = text.as_bytes();
+        let w = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let off = text.match_indices(name).map(|(i, _)| i).find(|&i| (i == 0 || !w(b[i - 1])) && b.get(i + name.len()).is_none_or(|&c| !w(c))).unwrap();
+        let mut refs_params = at(&uri, lc(&text, off));
+        if let Json::Obj(v) = &mut refs_params {
+            v.push(("context".into(), obj(vec![("includeDeclaration", Json::Bool(true))])));
+        }
+        let refs = h.request("textDocument/references", refs_params).unwrap();
+        let mut rs: Vec<_> = refs.arr().iter().map(|x| range_key(x.get("uri").str().unwrap_or(""), x.get("range"))).collect();
+        let ren = h.request("textDocument/rename", rename_params(&uri, lc(&text, off), &format!("{name}q"))).unwrap();
+        let Json::Obj(changes) = ren.get("changes") else { panic!("{file} {name}: {ren}") };
+        let mut es: Vec<_> = changes.iter().flat_map(|(u, l)| l.arr().iter().map(|e| range_key(u, e.get("range"))).collect::<Vec<_>>()).collect();
+        rs.sort();
+        es.sort();
+        assert!(es.len() > 1, "{file} {name}: {ren}");
+        assert_eq!(rs, es, "{file} {name}");
+    }
+}
+
 /// Signature help with `Self` and the trait's arguments substituted (plan
 /// §28.10), and bounds with their bindings (T7).
 #[test]
