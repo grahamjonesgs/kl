@@ -9878,3 +9878,43 @@ the branch's sources (9ff6f70b, tree clean). "main's klc" is 2ae63bb's.
 The forms first found the three klk bugs fixed after (the 1e19 limit, an example's file, doc's
 program name); fmt, cli and doctest were 0 differ with them fixed before the doc fix, and all four
 ran again after it.
+
+### 69.7 Review and merge (one agent, §60.2's lighter checking)
+
+The review (~/.cache/kl-kf10-review/review.md) found no BLOCKER or MAJOR. z50: `method_own` is
+read only by `settle`'s help, so no verdict can move; 18 probes (generic calls in trait methods'
+arguments and the reverse, three deep, closures, a generic function as a value, `fold(two(),
+..)`, struct literals, `sort_by_key`) changed only wrong help lists, and the branch's klc and
+klk print them byte-identically. KF11: 34 `--timeout` texts at the bounds (`-0`, NaN, `inf`,
+2^64 − 2048, the decimal that rounds to it, the one that ties to 2^64, 2^64, the largest double,
+`1e-400`, ...) identical in both, `test` and `test --doc`. Each new test fails with its fix
+reverted (`kf12_arguments_not_utf8` by inspection). Three MINORs, fixed (31e1923):
+
+- **Standard error that can't be written.** klc's `eprintln!` panicked (exit 101) on a full or
+  closed stderr; klk kept its status, or died of SIGPIPE in the compiler on a closed pipe. Now
+  main.rs shadows `eprintln!`/`eprint!` crate-wide (the error ignored), and klk/main.kl ignores
+  SIGPIPE from the start (klrt.c's spawns give children the default back, so `run`'s program
+  still dies of it, as under klc). tests/kf10.rs `kf10_review_stderr_failures`; sh6.py `run`'s
+  `err-full`/`err-closed` sinks, 18 cli cases.
+- **Paths in build.kl's messages** (a missing C file, `--lib`'s `can't replace`/`can't write`
+  and the foreign header) shown with U+FFFD, as klc's `display()`.
+- **`--emit-ll -o OUT` that can't be written** (older than KF10): klk said `klk build: can't
+  write OUT: Is a directory`, klc `klc: can't write OUT: Is a directory (os error 21)`; now
+  klc's (lower.kl `write_err`). The cli form has `-o .` and `-o no\xff/x.ll`.
+
+Merge of main 97d2a59 (SH6e): one conflict, this file (§67 and §69 both kept). sh6-sites.txt
+regenerated: klc's column unchanged, four klk pipeline.kl lines moved by one (d0a6928).
+
+Gates on the merged tree (klc 034279a9, klk and klc-tools by build-tools.sh, sources 36486075):
+
+| gate | result |
+|---|---|
+| `cargo test --release` | 411 unit, tests/kf10.rs 4, the suite 16,138: 0 failed |
+| sh6.py fmt / cli / doctest / doc `--kind klk` | 4,154 / 283 / 36 / 4,971 jobs, 0 differ, 0 harness failures |
+| sh6.py ide / fixes `--kind klk --every 1 --probes 1` | 43,713 / 83,995 jobs (2,851 fixes), 0 differ: z50 is gone |
+| sh6.py onoff, same | 43,713 jobs, 0 differ |
+| sh6.py sites `--count --kind klk --probes 1` | klc: 286 in the map, 284 reached, 2 unreached (both allowed), 0 unmapped; fix kinds 44, all offered by a session (5,060 code actions in 6,775 sessions, generated for this checkout); klk: 291 places of 276 keys, 285 reached, the 6 unreached allowed; exit 0 |
+| sh6.py props `--parts rename`, klc against klc | 3,452 jobs, 0 differ, 0 harness failures |
+| ide / fixes `--probes 10`, nochange `--probes 10`, main's klc against the merged one | 10,368 / 17,551 / 80,536 jobs, 1 differ each: tests/fail/kf10_z50_give_them.kl's help (the fix) |
+| stages.py build `--every 16` | 327 programs x targets: IR identical 224, differ 0, B parts differ 0, WRONG 0, UNSOUND 0; refused by both 102 |
+| fixedpoint.sh `--quick --dumps` | holds; s2 peaks 119,724 / 118,264 KiB (ceiling 120,832); dumps B, C, D identical |
