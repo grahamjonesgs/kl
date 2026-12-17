@@ -1,0 +1,25 @@
+//! The language server's navigation (klc's lsp.rs `definition`, `implementation`, `references`,
+//! lsp_traits.rs; SH6f2 ports them). Until then: nothing found (klc's answers where it finds
+//! nothing: `null`, `[]`, `null`).
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+
+/// `textDocument/definition` (None: not ported, answered -32601).
+pub fn definition(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (a, uri, off, target);
+    Some(Json.Null)
+}
+
+/// `textDocument/implementation`.
+pub fn implementation(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (a, uri, off, target);
+    Some(json.empty_arr())
+}
+
+/// `textDocument/references`.
+pub fn references(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (a, uri, off, target);
+    Some(Json.Null)
+}

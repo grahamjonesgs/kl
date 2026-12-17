@@ -1,0 +1,478 @@
+//! The language server's state and its core (klc's src/lsp.rs `Server`, ported in SH6f1): the
+//! open documents and their analyses, the notifications that change them, the diagnostics
+//! published after each batch, and the answers' framing.
+//!
+//! The server runs in a worker process under the supervisor (super.kl), or alone for a replay
+//! (`klc lsp --replay FILE`, lsp.kl). As a worker it tells the supervisor what it is doing on its
+//! control descriptor (`ctl`, fd 3; super.kl's header gives the protocol), and a fault
+//! (`KLK_LSP_FAULT`, lsp_log.kl) kills it as a crash would; alone it answers a fault as klc does
+//! (klc's `catch_unwind`).
+use os;
+use child;
+use diag;
+use diag.{Span};
+use dump;
+use json;
+use json.{Json, Obj};
+use lsp_log;
+use lsp_log.{Log, Faults};
+use lsp_base;
+use lsp_base.{Analysis, Lines, OpenRef, Shown};
+
+/// An open document.
+pub struct Doc {
+    uri: String,
+    text: String,
+    version: Option<f64>,
+    analysis: Option<Analysis>,
+    /// Changed since its diagnostics were published.
+    dirty: bool,
+}
+
+pub struct Server {
+    /// `KLC_LSP_LOG`'s session log.
+    log: Option<Log>,
+    /// The open documents, in the order they were opened.
+    docs: [dyn]Doc,
+    target: String,
+    shutdown: bool,
+    /// The client takes a WorkspaceEdit's `documentChanges` (rename answers so).
+    doc_changes: bool,
+    faults: Faults,
+    /// The supervisor's control descriptor (-1: not under a supervisor).
+    ctl: i64,
+    /// A restarted worker given the session again (super.kl): nothing is sent, counted or told.
+    replaying: bool,
+    /// The documents whose next analysis is the failed one (the supervisor's poisoned
+    /// analyses: the worker died in them).
+    poisoned: [dyn]String,
+}
+
+/// The message of a request klc caught a panic in (lsp.rs).
+pub fn failed_text(method: str) -> String {
+    format("klc lsp failed on `", method, "` (an internal error); please report it")
+}
+
+impl Server {
+    pub fn new(ctl: i64) -> Server {
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: Faults.from_env(), ctl: ctl, replaying: false, poisoned: [] }
+    }
+
+    /// Tells the supervisor `line` (a worker's control line; nothing alone or while replaying).
+    pub fn tell(self, line: str) {
+        if self.ctl < 0 || self.replaying {
+            return;
+        }
+        let _ = child.write_all(self.ctl, line);
+    }
+
+    pub fn find(self, uri: str) -> i64 {
+        for i in 0..self.docs.len {
+            if self.docs[i].uri[..] == uri {
+                return i;
+            }
+        }
+        -1
+    }
+
+    /// The URIs of the open documents, sorted.
+    pub fn uris(self) -> [dyn]String {
+        var out: [dyn]String = [];
+        for d in self.docs.iter() {
+            out.push(d.uri.clone());
+        }
+        out.sort();
+        out
+    }
+
+    /// Every document's diagnostics published again (the tests' re-ask; logged).
+    pub fn mark_dirty(var self) {
+        let t = self.target.clone();
+        if let Some(l) = self.log {
+            l.event("d", t[..]);
+        }
+        for i in 0..self.docs.len {
+            self.docs[i].dirty = true;
+        }
+    }
+
+    /// The input ended without `exit` (logged).
+    pub fn eof(var self) {
+        let t = self.target.clone();
+        if let Some(l) = self.log {
+            l.event("eof", t[..]);
+            l.exit(1);
+        }
+    }
+
+    /// Sends a message, framed. A `write:` fault's answer: alone, replaced by the request
+    /// death's (klc); under the supervisor, the worker dies after the header and half the body.
+    pub fn send(var self, msg: Json) {
+        if self.replaying {
+            return;
+        }
+        var m = msg;
+        if m.null_at(["method"][..]) && !m.null_at(["id"][..]) {
+            if let Some(method) = take(&self.faults.writing) {
+                if self.ctl >= 0 {
+                    let body = m.text();
+                    var b = format("Content-Length: ", body.len, "\r\n\r\n");
+                    append(&b, body[..body.len / 2]);
+                    let _ = child.write_all(1, b[..]);
+                    lsp_log.die();
+                }
+                self.panicked();
+                let e = Obj.new().put("code", json.n(-32803)).put("message", Json.Str(failed_text(method[..]))).done();
+                m = Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.clone_at(["id"][..])).put("error", e).done();
+            }
+        }
+        let body = m.text();
+        if let Some(l) = self.log {
+            l.sent(body[..]);
+        }
+        var b = format("Content-Length: ", body.len, "\r\n\r\n");
+        append(&b, body);
+        let _ = child.write_all(1, b[..]);
+    }
+
+    pub fn reply(var self, id: Json, result: Json) {
+        self.send(Obj.new().put("jsonrpc", json.s("2.0")).put("id", id).put("result", result).done());
+    }
+
+    pub fn error(var self, id: Json, code: i64, msg: str) {
+        let e = Obj.new().put("code", json.n(code)).put("message", json.s(msg)).done();
+        self.send(Obj.new().put("jsonrpc", json.s("2.0")).put("id", id).put("error", e).done());
+    }
+
+    pub fn notify(var self, method: str, params: Json) {
+        self.send(Obj.new().put("jsonrpc", json.s("2.0")).put("method", json.s(method)).put("params", params).done());
+    }
+
+    /// An analysis failed (klc caught a panic): the log says so after the event.
+    pub fn panicked(var self) {
+        if let Some(l) = self.log {
+            l.panicked = true;
+        }
+    }
+
+    pub fn set_target(var self, t: Option<str>) {
+        let Some(name) = t else { return };
+        if !lsp_log.is_target(name) || name == self.target[..] {
+            return;
+        }
+        self.target = format(name);
+        for i in 0..self.docs.len {
+            self.docs[i].analysis = None;
+            self.docs[i].dirty = true;
+        }
+    }
+
+    /// A notification (klc's `notification`).
+    pub fn notification(var self, method: str, p: *const Json) {
+        let uri = format(p.str_at(["textDocument", "uri"][..]).unwrap_or(""));
+        if method == "textDocument/didOpen" {
+            let text = format(p.str_at(["textDocument", "text"][..]).unwrap_or(""));
+            let version = p.num_at(["textDocument", "version"][..]);
+            let k = self.find(uri[..]);
+            if k >= 0 {
+                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true };
+            } else {
+                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true });
+            }
+            self.invalidate();
+        } else if method == "textDocument/didChange" {
+            let k = self.find(uri[..]);
+            if k < 0 {
+                return;
+            }
+            if let Some(cs) = p.get("contentChanges") {
+                if let Some(list) = cs.arr() {
+                    for ch in list.iter() {
+                        let new = ch.str_at(["text"][..]).unwrap_or("");
+                        if ch.null_at(["range"][..]) {
+                            self.docs[k].text = format(new);
+                        } else {
+                            let lines = Lines.new(self.docs[k].text[..]);
+                            let lo = lines.offset(self.docs[k].text[..], line_of(ch, "start", "line"), line_of(ch, "start", "character"));
+                            var hi = lines.offset(self.docs[k].text[..], line_of(ch, "end", "line"), line_of(ch, "end", "character"));
+                            if hi < lo {
+                                hi = lo;
+                            }
+                            var t = format(self.docs[k].text[..lo]);
+                            append(&t, new, self.docs[k].text[hi..]);
+                            self.docs[k].text = t;
+                        }
+                    }
+                }
+            }
+            self.docs[k].version = p.num_at(["textDocument", "version"][..]);
+            self.invalidate();
+        } else if method == "textDocument/didSave" {
+            let k = self.find(uri[..]);
+            if k >= 0 {
+                self.docs[k].dirty = true;
+            }
+        } else if method == "textDocument/didClose" {
+            let k = self.find(uri[..]);
+            if k >= 0 {
+                self.docs.remove(k);
+                self.notify("textDocument/publishDiagnostics", Obj.new().put("uri", Json.Str(uri)).put("diagnostics", json.empty_arr()).done());
+                self.invalidate();
+            }
+        } else if method == "workspace/didChangeConfiguration" {
+            let t = if p.null_at(["settings", "kl"][..]) { p.str_at(["settings", "target"][..]) } else { p.str_at(["settings", "kl", "target"][..]) };
+            // (A target that isn't a string is no target: klc's `t.str()`.)
+            self.set_target(t);
+        }
+    }
+
+    /// A document changed, was opened or closed: it may be a module of the others, so every
+    /// analysis is redone, and every document's diagnostics published again.
+    pub fn invalidate(var self) {
+        for i in 0..self.docs.len {
+            self.docs[i].analysis = None;
+            self.docs[i].dirty = true;
+        }
+    }
+
+    /// Analyses document `uri` if its text changed: its index in `docs`, or -1 if it isn't open
+    /// (klc's `with_analysis`). A document without `fn main` that an open program uses as a
+    /// module is checked with that program's other modules.
+    pub fn analysed(var self, uri: str) -> i64 {
+        var k = self.find(uri);
+        if k < 0 {
+            return -1;
+        }
+        if self.docs[k].analysis.is_none() {
+            let (context, program) = self.program_of(uri);
+            // (program_of may have analysed others, never opened or closed one.)
+            k = self.find(uri);
+            var open: [dyn]OpenRef = [];
+            var texts: [dyn]String = [];
+            for d in self.docs.iter() {
+                open.push(OpenRef { path: lsp_base.uri_to_path(d.uri[..]), uri: d.uri.clone() });
+                texts.push(d.text.clone());
+            }
+            var failed = false;
+            if !self.replaying {
+                self.tell(format("A ", uri, "\n")[..]);
+                if self.faults.analysis() {
+                    if self.ctl >= 0 {
+                        lsp_log.die();
+                    }
+                    failed = true;
+                }
+            }
+            for i in 0..self.poisoned.len {
+                if self.poisoned[i][..] == uri {
+                    self.poisoned.remove(i);
+                    failed = true;
+                    break;
+                }
+            }
+            if failed {
+                self.panicked();
+            }
+            let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, texts, context[..], program, failed);
+            self.docs[k].analysis = Some(a);
+            self.tell("a\n");
+        }
+        k
+    }
+
+    /// The analysis of document `k` (made by `analysed`).
+    pub fn analysis_of(self, k: i64) -> *const Analysis {
+        match self.docs[k].analysis {
+            Some(a) => a,
+            None => panic("lsp_server: a document's analysis read before it was made"),
+        }
+    }
+
+    /// The open program (a document with `fn main`) that uses the document `uri` as a module, if
+    /// it has no `fn main` itself: the program's other modules' names, and its URI.
+    pub fn program_of(var self, uri: str) -> ([dyn]String, Option<String>) {
+        let k = self.find(uri);
+        if k < 0 || lsp_base.has_main(self.docs[k].text[..]) {
+            return ([], None);
+        }
+        let me = lsp_base.uri_to_path(uri);
+        var candidates: [dyn]String = [];
+        for d in self.docs.iter() {
+            if d.uri[..] != uri && lsp_base.has_main(d.text[..]) {
+                candidates.push(d.uri.clone());
+            }
+        }
+        candidates.sort();
+        for p in candidates.iter() {
+            // A program's analysis never looks for a program (it has `fn main`), so this
+            // doesn't recurse.
+            let j = self.analysed(p[..]);
+            if j < 0 {
+                continue;
+            }
+            let a = self.analysis_of(j);
+            var mine = -1;
+            for i in 1..a.mods.len {
+                if let Some(d) = a.mods[i].disk.clone() {
+                    if lsp_base.same_file(d[..], me[..]) {
+                        mine = i;
+                        break;
+                    }
+                }
+            }
+            if mine < 0 {
+                continue;
+            }
+            var context: [dyn]String = [];
+            for i in 1..a.mods.len {
+                if i != mine {
+                    context.push(a.mods[i].name.clone());
+                }
+            }
+            return (context, Some(p.clone()));
+        }
+        ([], None)
+    }
+
+    /// Publishes the diagnostics of every document that changed (a batch's end; logged).
+    pub fn publish_dirty(var self) {
+        let t = self.target.clone();
+        if let Some(l) = self.log {
+            l.event("p", t[..]);
+        }
+        self.publish();
+        if let Some(l) = self.log {
+            l.after();
+        }
+    }
+
+    /// Each changed document's own problems, and those its modules' open documents show for it
+    /// (klc's `publish`).
+    fn publish(var self) {
+        var dirty: [dyn]String = [];
+        for d in self.docs.iter() {
+            if d.dirty {
+                dirty.push(d.uri.clone());
+            }
+        }
+        dirty.sort();
+        if dirty.len == 0 {
+            return;
+        }
+        let uris = self.uris();
+        // (the document shown on, the one analysed, where, the diagnostic)
+        var found: [dyn]Found = [];
+        for u in uris.iter() {
+            let k = self.analysed(u[..]);
+            if k < 0 {
+                continue;
+            }
+            let list = lsp_base.diagnostics(self.analysis_of(k));
+            for x in list.iter() {
+                found.push(Found { on: x.on.clone(), from: u.clone(), at: x.key.clone(), d: x.d.clone() });
+            }
+        }
+        var programs: [dyn]Option<String> = [];
+        for d in self.docs.iter() {
+            programs.push(match d.analysis {
+                Some(a) => a.program.clone(),
+                None => None,
+            });
+        }
+        let libdir = lsp_base.library_dir();
+        for uri in dirty.iter() {
+            let k = self.find(uri[..]);
+            let program = programs[k].clone();
+            // (Stable: the document's own analysis first.)
+            found.sort_by_key(|f| f.from != *uri);
+            var seen: [dyn]String = [];
+            var out: [dyn]Json = [];
+            for f in found.iter() {
+                if f.on != *uri || (program.is_some() && f.from == *uri) {
+                    continue;
+                }
+                var dup = false;
+                for s in seen.iter() {
+                    if *s == f.at {
+                        dup = true;
+                        break;
+                    }
+                }
+                if !dup {
+                    seen.push(f.at.clone());
+                    out.push(f.d.clone());
+                }
+            }
+            // klc's own copy of a library: checked as part of every program, not as one of its
+            // own, so no diagnostics.
+            if lsp_base.path_starts_with(lsp_base.uri_to_path(uri[..])[..], libdir[..]) {
+                out = [];
+            }
+            let version = self.docs[k].version;
+            self.docs[k].dirty = false;
+            var params = Obj.new().put("uri", Json.Str(uri.clone())).put("diagnostics", Json.Arr(out));
+            if let Some(v) = version {
+                params.add("version", Json.Num(v));
+            }
+            self.notify("textDocument/publishDiagnostics", params.done());
+        }
+    }
+
+    /// The control line of the documents' state (super.kl): each open document's URI, whether
+    /// it is dirty and whether its analysis is made.
+    pub fn state_line(self) -> String {
+        var d: [dyn]Json = [];
+        var c: [dyn]Json = [];
+        for x in self.docs.iter() {
+            if x.dirty {
+                d.push(Json.Str(x.uri.clone()));
+            }
+            if x.analysis.is_some() {
+                c.push(Json.Str(x.uri.clone()));
+            }
+        }
+        let j = Obj.new().put("d", Json.Arr(d)).put("c", Json.Arr(c)).done();
+        format("S ", j.text(), "\n")
+    }
+}
+
+/// A diagnostic found by an analysis, for `publish`.
+struct Found {
+    on: String,
+    from: String,
+    at: String,
+    d: Json,
+}
+
+/// A position's number in a change's range: `range.WHERE.FIELD` as klc reads it
+/// (`num().unwrap_or(0.0) as usize`).
+fn line_of(ch: *const Json, at: str, field: str) -> i64 {
+    match ch.get("range") {
+        Some(r) => match r.get(at) {
+            Some(q) => match q.get(field) {
+                Some(v) => to_usize(v.num()),
+                None => 0,
+            },
+            None => 0,
+        },
+        None => 0,
+    }
+}
+
+/// A number as Rust's `num().unwrap_or(0.0) as usize` makes it (missing, negative or NaN: 0).
+pub fn to_usize(x: Option<f64>) -> i64 {
+    match x {
+        Some(v) => if v > 0.0 { v as i64 } else { 0 },
+        None => 0,
+    }
+}
+
+/// The URI of a request's document (`textDocument.uri`, else "").
+pub fn uri_of(p: *const Json) -> String {
+    format(p.str_at(["textDocument", "uri"][..]).unwrap_or(""))
+}
+
+/// A request's position (`position.line`, `position.character`, each 0 when missing).
+pub fn pos_of(p: *const Json) -> (i64, i64) {
+    (to_usize(p.num_at(["position", "line"][..])), to_usize(p.num_at(["position", "character"][..])))
+}

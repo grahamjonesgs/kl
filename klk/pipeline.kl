@@ -896,7 +896,7 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     phase("merge");
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib, force_views: false };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: LSP_MODULE_OK && !lsp_has_main(&g.m, &sy), test: test, c_library: c_lib, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -2457,4 +2457,137 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
         return None;
     }
     Some(flowing)
+}
+
+// ---- the language server's analysis (SH6f1) ----------------------------------------------
+
+/// The language server's analysis is running (`analyze_text`): a file
+/// without `fn main` is checked as a module (klc's library mode, driver.rs
+/// `front_end`'s `module_ok`). (SH6f1, before SH6e's `front_rec` takes a
+/// `module_ok` parameter: at their merge this global goes.)
+var LSP_MODULE_OK: bool = false;
+
+/// Does the merged program have a `fn main` (its root file's)?
+fn lsp_has_main(m: *const ast.Module, sy: *const Syms) -> bool {
+    for it in m.items.iter() {
+        match *it {
+            ast.Item.Fn(f) => {
+                if sy.text(f.name.name) == "main" {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// What the language server's analysis of a document found (klc's
+/// `driver::Front` less the tree and the program): the sources (the
+/// document first), every diagnostic in klc's order, and the modules.
+pub struct Analyzed {
+    src: Source,
+    diags: Diags,
+    /// The modules (`Modules.list`: the document is module 0).
+    mods: [dyn]modules.ModInfo,
+}
+
+/// The language server's analysis of `text` (the document at `path`), as
+/// klc's lsp.rs `analyze` runs `driver::front_end` (module_ok): every check
+/// `klk check` runs to hook D (`check_cmd` without its outputs), a file
+/// without `fn main` checked as a module. The modules are read from the
+/// open documents first (modules.kl `READ_HOOK`, which the server sets).
+pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> Analyzed {
+    let m = if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
+    var why = Why.new();
+    var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var pp: [dyn]String = [];
+    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
+    var rt: String = [];
+    LSP_MODULE_OK = true;
+    var ck = front(path, Some(text), target, m, lib, false, false, false, &why, &marks, &pp, &ckd, &rt);
+    LSP_MODULE_OK = false;
+    for k in 0..ck.gpend.len {
+        if ck.gpend[k].len > 0 {
+            why.add("check", format("global-", ck.gpend[k])[..]);
+        }
+    }
+    for k in 0..ck.assoc_pend.len {
+        if ck.assoc_pend[k].len > 0 {
+            why.add("check", format("assoc-", ck.assoc_pend[k])[..]);
+        }
+    }
+    var whole = format("");
+    if why.any() || ck.pend_at.len > 0 || ckd.skipped {
+        whole = format("front");
+    }
+    var ds = take(&ck.diags);
+    let csrc = take(&ck.src);
+    let mods = ck.g.mods.list.clone();
+    let front_refused = ds.has_errors();
+    var hinfo: [dyn]contexts.HInfo = [];
+    for ho in ck.handlers_out.iter() {
+        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
+    }
+    let texts_lib = lib_texts(&csrc, &ck.g);
+    var cd = ownstage.Checked.new();
+    if !front_refused {
+        let b = bridge(ck, &why);
+        var p = b.prog;
+        p.verdicts = ckd.vd;
+        p.view_verdicts = ckd.vv;
+        for f in csrc.files.iter() {
+            p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+        }
+        for x in texts_lib.iter() {
+            p.texts_lib.push(*x);
+        }
+        if whole.len == 0 {
+            if p.admitted.closures.len() > 0 {
+                r9walk.r9_walk(&p, &ds);
+            }
+            if p.f8 {
+                f8walk.walk(&p, &ds);
+            }
+        }
+        let quiet0 = graph.GQUIET;
+        graph.GQUIET = true;
+        var nreg = 0;
+        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        for d in cd.own.iter() {
+            ds.push(d.clone());
+        }
+        for d in cd.borrow.iter() {
+            ds.push(d.clone());
+        }
+        for d in cd.gates.iter() {
+            ds.push(d.clone());
+        }
+        for d in cd.items.iter() {
+            ds.push(d.clone());
+        }
+        ownstage.hidden_names(&ds.list);
+        let dw = take(&drops.PEND_WHY);
+        var mono_pend = false;
+        if whole.len > 0 || cd.own_pend.len > 0 || cd.pends.len > 0 || cd.borrow_pend.len > 0 || cd.gates_pend.len > 0 || cd.items_pend.len > 0 || dw.len > 0 {
+            mono_pend = true;
+        }
+        if !mono_pend && !ds.has_errors() {
+            mono.BUILD_CAP = 0;
+            var seed = instcheck.Seed.none();
+            seed.xp = take(&cd.xpart);
+            seed.given = true;
+            seed.flowing = cd.flowing.clone();
+            var r = mono.run_handled(q, false, seed, true, hinfo[..]);
+            for d in r.diags.list.iter() {
+                ds.push(d.clone());
+            }
+        } else {
+            drop(q);
+        }
+        graph.GQUIET = quiet0;
+    } else {
+        drop(ck);
+    }
+    Analyzed { src: csrc, diags: ds, mods: mods }
 }

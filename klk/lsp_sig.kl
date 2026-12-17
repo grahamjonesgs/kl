@@ -1,0 +1,12 @@
+//! The language server's signature help (klc's lsp_sig.rs; SH6g ports it). Until then: none
+//! (`null`, klc's answer outside a call).
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+
+/// `textDocument/signatureHelp` (None: not ported, answered -32601).
+pub fn signature_help(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (a, uri, off, target);
+    Some(Json.Null)
+}

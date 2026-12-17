@@ -1,0 +1,881 @@
+//! `klc lsp`'s supervisor (SH6's design sections 0.2 and 3.2, built in SH6f1): klc's server
+//! catches a panic in its checker or in a request (`catch_unwind`) and goes on; klk has no
+//! unwinding, so its server runs in a worker process (`klc-tools lsp --worker`, lsp.kl) and this
+//! process stands between the client and it: it relays, keeps the session's state-changing
+//! messages, and when the worker dies starts another, gives it the session again and answers as
+//! klc would have.
+//!
+//! **The client's side.** stdin is read on fd 0 directly and framed as klc's reader frames it
+//! (`Content-Length` headers, a blank line, the body: klc's `read_message`, with its tolerance:
+//! other headers ignored, a header line that isn't UTF-8 ending the input, a body that isn't JSON
+//! skipped). What the worker sends is relayed to stdout whole message by message; a message the
+//! worker didn't finish (it died while writing it) is dropped whole. Writes both ways don't
+//! block (buffers, `poll`), and SIGPIPE is ignored: a client that stops reading doesn't stop the
+//! server, as with klc.
+//!
+//! **Batches.** klc's reader thread queues the messages and its main thread takes all that are
+//! waiting, handles them and publishes the diagnostics (a batch). Here the worker says when it is
+//! ready (`B`), and is sent every message received since, then a `batch` control (or, when the
+//! client's input has ended, its input is closed instead: klc handles the messages before the end
+//! and exits without publishing).
+//!
+//! **The protocol.** To the worker: a client's message as `Content-Length: N`, a control as
+//! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`). From the
+//! worker, on fd 3, a line for each step: `B` ready for a batch; `M` a message's handling starts;
+//! `A URI` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`), `a` it
+//! ended; `S {"d":[...],"c":[...]}` after each message and each publish, the open documents that
+//! are dirty and those whose analysis is made; `P` and `p` a publish starts and ends; `X` the
+//! worker exits (at `exit`, or the end of its input).
+//!
+//! **The log** (design 0.2): the state-changing messages handled (`initialize`, `shutdown`,
+//! `didOpen`, `didChange`, `didClose`, `didChangeConfiguration`, and other notifications), in
+//! order, compacted without parsing an edit: a `didOpen` drops the document's earlier entries, a
+//! `didClose` drops them all, a `didChange` with a whole text drops the document's earlier
+//! changes. The worker alone interprets edits.
+//!
+//! **A worker's death** (not after `X`): the batch it was handling says what it was doing.
+//! - Dying in a request with no analysis under way (`request:`, `write:`, or a bug of the
+//!   request's own): the request is answered with klc's error (-32803, "klc lsp failed on
+//!   `METHOD` (an internal error); please report it").
+//! - Dying in an analysis (`analysis:N`, or a crash of the checker): that document's analysis is
+//!   poisoned, and the request it was made for (if any) is given again: the new worker's analysis
+//!   of that document is klc's failed one ("klc's checker failed on this file").
+//! - Then a new worker is given the log (`replay`: it sends nothing and counts nothing), and a
+//!   `restore`: the dirty flags and made analyses of the last `S` (plus the analyses since; the
+//!   poisoned one is the failed analysis), and the fault counts; then the rest of the batch.
+//! More than 5 deaths in 60 seconds end the server, with a message on stderr.
+use os;
+use fs;
+use child;
+use child.{PollFd};
+use process;
+use diag;
+use unicode;
+use paths;
+use json;
+use json.{Json, Obj};
+use lsp_log;
+use lsp_server;
+
+extern fn getpid() -> i32;
+
+/// A client's message: its body as received, and what the supervisor needs of it.
+struct Msg {
+    body: String,
+    /// A request (an id and a method): it is answered.
+    request: bool,
+    method: String,
+    id: Json,
+    /// The document it names (`textDocument.uri`).
+    uri: String,
+}
+
+/// A request method's count of the faults (`KLK_LSP_FAULT`'s `request:`).
+struct Count {
+    method: String,
+    n: i64,
+}
+
+/// The running worker.
+struct Worker {
+    pid: i64,
+    stdin: i64,
+    stdout: i64,
+    ctl: i64,
+    /// Bytes for its stdin not written yet.
+    inbuf: String,
+    inat: i64,
+    /// Its stdin is to be closed once `inbuf` is written.
+    close_in: bool,
+    /// Its output not yet a whole message, and its control lines not yet whole.
+    outbuf: String,
+    ctlbuf: String,
+    out_eof: bool,
+    ctl_eof: bool,
+    /// It said `X`: its end is the server's.
+    exiting: bool,
+}
+
+struct Super {
+    exe: String,
+    // The client.
+    cin: String,
+    cin_at: i64,
+    cin_eof: bool,
+    /// Complete messages not yet given to the worker.
+    pending: [dyn]Msg,
+    out: String,
+    out_at: i64,
+    out_dead: bool,
+    // The worker and its batch.
+    w: Worker,
+    ready: bool,
+    batch: [dyn]Msg,
+    /// The batch ended with the end of the client's input (not a `batch` control).
+    batch_eof: bool,
+    started: i64,
+    done: i64,
+    in_pub: bool,
+    /// The last `S`, the analyses begun since, the one not ended.
+    dirty: [dyn]String,
+    cached: [dyn]String,
+    since: [dyn]String,
+    open_a: Option<String>,
+    /// A restart's batch is waiting for the new worker's `B`; the restore isn't over until its
+    /// `S`; the restart's poisoned document (kept if the new worker dies in the restore).
+    restart: bool,
+    restoring: bool,
+    restart_poison: Option<String>,
+    // The faults' counts, across workers.
+    analyses: i64,
+    requests: [dyn]Count,
+    // The log of state-changing messages, and the documents it leaves open.
+    log: [dyn]Msg,
+    deaths: [dyn]u64,
+}
+
+fn new_worker() -> Worker {
+    Worker { pid: -1, stdin: -1, stdout: -1, ctl: -1, inbuf: [], inat: 0, close_in: false, outbuf: [], ctlbuf: [], out_eof: true, ctl_eof: true, exiting: false }
+}
+
+/// `klc-tools lsp` (klc's `klc lsp`): the supervisor's run; its exit status is the worker's.
+pub fn run(args: []const str) -> i64 {
+    let _ = args;
+    let exe = match fs.exe_path() {
+        Ok(p) => p,
+        Err(e) => {
+            os.eprint(format("klc lsp: can't find klc-tools: ", fs.io_text(e), "\n")[..]);
+            return 2;
+        }
+    };
+    var s = Super {
+        exe: exe,
+        cin: [],
+        cin_at: 0,
+        cin_eof: false,
+        pending: [],
+        out: [],
+        out_at: 0,
+        out_dead: false,
+        w: new_worker(),
+        ready: false,
+        batch: [],
+        batch_eof: false,
+        started: 0,
+        done: 0,
+        in_pub: false,
+        dirty: [],
+        cached: [],
+        since: [],
+        open_a: None,
+        restart: false,
+        restoring: false,
+        restart_poison: None,
+        analyses: 0,
+        requests: [],
+        log: [],
+        deaths: [],
+    };
+    let _ = child.set_nonblocking(1, true);
+    if !s.spawn() {
+        return 2;
+    }
+    s.serve()
+}
+
+impl Super {
+    /// Starts a worker: false if it can't be.
+    fn spawn(var self) -> bool {
+        let me = format(unsafe { getpid() });
+        let r = child.Command.new(self.exe[..]).arg("lsp").arg("--worker").stdin(child.Stdio.Piped).stdout(child.Stdio.Piped).pipe_from(3).env("KLC_TOOLS_PARENT", me[..]).spawn();
+        match r {
+            Ok(ch) => {
+                self.w = new_worker();
+                self.w.pid = ch.pid;
+                self.w.stdin = ch.stdin;
+                self.w.stdout = ch.stdout;
+                self.w.ctl = ch.extra[0];
+                self.w.out_eof = false;
+                self.w.ctl_eof = false;
+                let _ = child.set_nonblocking(self.w.stdin, true);
+                self.ready = false;
+                true
+            }
+            Err(e) => {
+                os.eprint(format("klc lsp: can't start its worker: ", fs.io_text(e), "\n")[..]);
+                false
+            }
+        }
+    }
+
+    /// The loop: until the worker's end is the server's.
+    fn serve(var self) -> i64 {
+        loop {
+            self.dispatch();
+            if self.w.out_eof && self.w.ctl_eof {
+                // The worker has gone: its status.
+                let st = child.wait(self.w.pid);
+                child.close_fd(self.w.stdout);
+                child.close_fd(self.w.ctl);
+                if self.w.stdin >= 0 {
+                    child.close_fd(self.w.stdin);
+                    self.w.stdin = -1;
+                }
+                if self.w.exiting {
+                    self.flush_out();
+                    return match st {
+                        Ok(x) => match x.code() {
+                            Some(code) => code,
+                            None => 128 + x.signal().unwrap_or(9),
+                        },
+                        Err(_) => 1,
+                    };
+                }
+                if !self.recover() {
+                    self.flush_out();
+                    return 1;
+                }
+                continue;
+            }
+            var fds: [dyn]PollFd = [];
+            fds.push(PollFd { fd: if self.cin_eof { -1 } else { 0 }, events: child.POLLIN, revents: 0 });
+            fds.push(PollFd { fd: if self.w.out_eof { -1 } else { self.w.stdout as i32 }, events: child.POLLIN, revents: 0 });
+            fds.push(PollFd { fd: if self.w.ctl_eof { -1 } else { self.w.ctl as i32 }, events: child.POLLIN, revents: 0 });
+            let want_out = !self.out_dead && self.out_at < self.out.len;
+            fds.push(PollFd { fd: if want_out { 1 } else { -1 }, events: child.POLLOUT, revents: 0 });
+            let want_in = self.w.stdin >= 0 && self.w.inat < self.w.inbuf.len;
+            fds.push(PollFd { fd: if want_in { self.w.stdin as i32 } else { -1 }, events: child.POLLOUT, revents: 0 });
+            let _ = child.poll(fds[..], -1);
+            if fds[0].revents != 0 {
+                self.read_client();
+            }
+            if fds[1].revents != 0 {
+                self.read_worker_out();
+            }
+            if fds[2].revents != 0 {
+                self.read_worker_ctl();
+            }
+            if fds[3].revents != 0 {
+                self.write_out();
+            }
+            if fds[4].revents != 0 {
+                self.write_worker();
+            }
+        }
+    }
+
+    /// Gives the worker a batch when it is ready and there is one (or the input's end).
+    fn dispatch(var self) {
+        if !self.ready || self.w.stdin < 0 {
+            return;
+        }
+        if self.restart {
+            self.restart = false;
+            self.ready = false;
+            self.restore_batch();
+            return;
+        }
+        if self.pending.len == 0 && !self.cin_eof {
+            return;
+        }
+        self.ready = false;
+        self.batch = take(&self.pending);
+        self.started = 0;
+        self.done = 0;
+        self.in_pub = false;
+        self.batch_eof = self.cin_eof;
+        for k in 0..self.batch.len {
+            let b = self.batch[k].body.clone();
+            self.to_worker("Content-Length", b[..]);
+        }
+        self.end_batch();
+    }
+
+    /// The batch's end: a `batch` control, or the worker's input closed (the client's ended).
+    fn end_batch(var self) {
+        if self.batch_eof {
+            self.w.close_in = true;
+            self.write_worker();
+        } else {
+            self.to_worker("Klk-Control", "{\"op\":\"batch\"}");
+        }
+    }
+
+    fn to_worker(var self, header: str, body: str) {
+        append(&self.w.inbuf, header, ": ", body.len, "\r\n\r\n", body);
+        self.write_worker();
+    }
+
+    fn write_worker(var self) {
+        if self.w.stdin < 0 {
+            return;
+        }
+        while self.w.inat < self.w.inbuf.len {
+            let end = if self.w.inbuf.len - self.w.inat > 65536 { self.w.inat + 65536 } else { self.w.inbuf.len };
+            match child.write_fd(self.w.stdin, self.w.inbuf[self.w.inat..end]) {
+                Ok(n) => self.w.inat += n,
+                Err(e) => {
+                    if e.code() == 11 {
+                        break;
+                    }
+                    // (The worker has gone: its death is seen on its output.)
+                    self.w.inbuf = [];
+                    self.w.inat = 0;
+                    break;
+                }
+            }
+        }
+        if self.w.inat == self.w.inbuf.len {
+            self.w.inbuf = [];
+            self.w.inat = 0;
+            if self.w.close_in {
+                child.close_fd(self.w.stdin);
+                self.w.stdin = -1;
+            }
+        } else if self.w.inat > 1048576 {
+            self.w.inbuf = format(self.w.inbuf[self.w.inat..]);
+            self.w.inat = 0;
+        }
+    }
+
+    // ---- the client ------------------------------------------------------------------------
+
+    fn read_client(var self) {
+        var chunk: [65536]u8 = [0; 65536];
+        match child.read_fd(0, chunk[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    self.cin_eof = true;
+                } else {
+                    append(&self.cin, chunk[..n]);
+                }
+            }
+            Err(e) => {
+                if e.code() != 11 {
+                    self.cin_eof = true;
+                }
+            }
+        }
+        self.frame_client();
+        if self.cin_eof {
+            self.cin = [];
+            self.cin_at = 0;
+        }
+    }
+
+    /// Takes the whole messages read so far (klc's `read_message`, each time from a header's
+    /// start: what isn't whole waits for more).
+    fn frame_client(var self) {
+        loop {
+            var i = self.cin_at;
+            var len: Option<i64> = None;
+            var body_at = -1;
+            loop {
+                var j = i;
+                while j < self.cin.len && self.cin[j] != '\n' {
+                    j += 1;
+                }
+                if j >= self.cin.len {
+                    break;
+                }
+                let line = self.cin[i..j + 1];
+                i = j + 1;
+                // (read_line: a line that isn't UTF-8 is an error, the input's end.)
+                if !is_utf8(line) {
+                    self.cin_eof = true;
+                    return;
+                }
+                let t = unicode.trim_end(line);
+                if t.len == 0 {
+                    if len.is_some() {
+                        body_at = i;
+                        break;
+                    }
+                    continue;
+                }
+                var colon = 0;
+                while colon < t.len && t[colon] != ':' {
+                    colon += 1;
+                }
+                if colon < t.len && ascii_eq_ignore_case(unicode.trim(t[..colon]), "content-length") {
+                    len = lsp_log.parse_usize(unicode.trim(t[colon + 1..]));
+                }
+            }
+            if body_at < 0 {
+                // (Not a whole header block yet; with the input's end, none.)
+                return;
+            }
+            let n = len.unwrap_or(0);
+            if self.cin.len - body_at < n {
+                return;
+            }
+            let body = format(self.cin[body_at..body_at + n]);
+            self.cin_at = body_at + n;
+            if self.cin_at > 1048576 {
+                self.cin = format(self.cin[self.cin_at..]);
+                self.cin_at = 0;
+            }
+            if let Some(m) = message_of(body) {
+                self.pending.push(m);
+            }
+        }
+    }
+
+    fn write_out(var self) {
+        while !self.out_dead && self.out_at < self.out.len {
+            let end = if self.out.len - self.out_at > 65536 { self.out_at + 65536 } else { self.out.len };
+            match child.write_fd(1, self.out[self.out_at..end]) {
+                Ok(n) => self.out_at += n,
+                Err(e) => {
+                    if e.code() == 11 {
+                        return;
+                    }
+                    // (The client stopped reading, EPIPE: what it would be sent is dropped, as
+                    // klc's writes ignore the error.)
+                    self.out_dead = true;
+                }
+            }
+        }
+        if self.out_dead || self.out_at == self.out.len {
+            self.out = [];
+            self.out_at = 0;
+        } else if self.out_at > 1048576 {
+            self.out = format(self.out[self.out_at..]);
+            self.out_at = 0;
+        }
+    }
+
+    /// Writes all that is left for the client (at the end).
+    fn flush_out(var self) {
+        while !self.out_dead && self.out_at < self.out.len {
+            self.write_out();
+            if !self.out_dead && self.out_at < self.out.len {
+                var fds: [1]PollFd = [PollFd { fd: 1, events: child.POLLOUT, revents: 0 }];
+                let _ = child.poll(fds[..], -1);
+            }
+        }
+    }
+
+    /// Sends the client a message of the supervisor's own.
+    fn say(var self, m: Json) {
+        let body = m.text();
+        append(&self.out, "Content-Length: ", body.len, "\r\n\r\n", body);
+        self.write_out();
+    }
+
+    // ---- the worker's output and control lines -----------------------------------------------
+
+    fn read_worker_out(var self) {
+        var chunk: [65536]u8 = [0; 65536];
+        match child.read_fd(self.w.stdout, chunk[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    self.w.out_eof = true;
+                    return;
+                }
+                append(&self.w.outbuf, chunk[..n]);
+            }
+            Err(e) => {
+                if e.code() != 11 {
+                    self.w.out_eof = true;
+                }
+                return;
+            }
+        }
+        // Each whole message to the client.
+        var at = 0;
+        loop {
+            let h = diag.find_from(self.w.outbuf[..], "\r\n\r\n", at);
+            if h < 0 {
+                break;
+            }
+            let head = self.w.outbuf[at..h];
+            var colon = 0;
+            while colon < head.len && head[colon] != ':' {
+                colon += 1;
+            }
+            let n = if colon + 2 <= head.len { lsp_log.parse_usize(head[colon + 2..]).unwrap_or(0) } else { 0 };
+            if self.w.outbuf.len - (h + 4) < n {
+                break;
+            }
+            append(&self.out, self.w.outbuf[at..h + 4 + n]);
+            at = h + 4 + n;
+        }
+        if at > 0 {
+            self.w.outbuf = format(self.w.outbuf[at..]);
+        }
+        self.write_out();
+    }
+
+    fn read_worker_ctl(var self) {
+        var chunk: [65536]u8 = [0; 65536];
+        match child.read_fd(self.w.ctl, chunk[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    self.w.ctl_eof = true;
+                    return;
+                }
+                append(&self.w.ctlbuf, chunk[..n]);
+            }
+            Err(e) => {
+                if e.code() != 11 {
+                    self.w.ctl_eof = true;
+                }
+                return;
+            }
+        }
+        var at = 0;
+        loop {
+            var j = at;
+            while j < self.w.ctlbuf.len && self.w.ctlbuf[j] != '\n' {
+                j += 1;
+            }
+            if j >= self.w.ctlbuf.len {
+                break;
+            }
+            let line = format(self.w.ctlbuf[at..j]);
+            at = j + 1;
+            self.control(line[..]);
+        }
+        if at > 0 {
+            self.w.ctlbuf = format(self.w.ctlbuf[at..]);
+        }
+        self.dispatch();
+    }
+
+    /// One control line of the worker's.
+    fn control(var self, line: str) {
+        if line.len == 0 {
+            return;
+        }
+        let tag = line[0];
+        if tag == 'B' {
+            self.ready = true;
+        } else if tag == 'M' {
+            self.started += 1;
+            let k = self.started - 1;
+            if k < self.batch.len && self.batch[k].request {
+                let m = self.batch[k].method.clone();
+                self.count(m[..], 1);
+            }
+        } else if tag == 'A' {
+            let uri = format(if line.len > 2 { line[2..] } else { "" });
+            self.analyses += 1;
+            self.since.push(uri.clone());
+            self.open_a = Some(uri);
+        } else if tag == 'a' {
+            self.open_a = None;
+        } else if tag == 'P' {
+            self.in_pub = true;
+        } else if tag == 'p' {
+        } else if tag == 'X' {
+            self.w.exiting = true;
+        } else if tag == 'S' {
+            let st = match json.parse(if line.len > 2 { line[2..] } else { "" }) {
+                Ok(j) => j,
+                Err(_) => Json.Null,
+            };
+            self.dirty = uris_at(&st, "d");
+            self.cached = uris_at(&st, "c");
+            self.since = [];
+            self.open_a = None;
+            if self.restoring {
+                // (The restore's own state: the new worker is the old one again.)
+                self.restoring = false;
+                self.restart_poison = None;
+                return;
+            }
+            if self.in_pub {
+                // The batch is over.
+                self.in_pub = false;
+                self.batch = [];
+                self.started = 0;
+                self.done = 0;
+                return;
+            }
+            self.done += 1;
+            let k = self.done - 1;
+            if k < self.batch.len {
+                let m = self.batch[k].clone_msg();
+                self.keep(m);
+            }
+        }
+    }
+
+    fn count(var self, method: str, d: i64) {
+        for i in 0..self.requests.len {
+            if self.requests[i].method[..] == method {
+                self.requests[i].n += d;
+                return;
+            }
+        }
+        self.requests.push(Count { method: format(method), n: d });
+    }
+
+    // ---- the log ---------------------------------------------------------------------------
+
+    /// A message the worker has handled: into the log if it changes the session's state,
+    /// compacted.
+    fn keep(var self, m: Msg) {
+        let method = m.method.clone();
+        if m.request {
+            if method[..] == "initialize" || method[..] == "shutdown" {
+                self.log.push(m);
+            }
+            return;
+        }
+        if !m.id.is_null() || method.len == 0 {
+            return;
+        }
+        if method[..] == "textDocument/didSave" || method[..] == "exit" || method[..] == "$/cancelRequest" || method[..] == "$/setTrace" || method[..] == "initialized" {
+            return;
+        }
+        if method[..] == "textDocument/didOpen" {
+            self.drop_entries(m.uri[..], false);
+            self.log.push(m);
+            return;
+        }
+        if method[..] == "textDocument/didClose" {
+            if self.is_open(m.uri[..]) {
+                self.drop_entries(m.uri[..], false);
+            }
+            return;
+        }
+        if method[..] == "textDocument/didChange" {
+            if !self.is_open(m.uri[..]) {
+                return;
+            }
+            if whole_change(m.body[..]) {
+                self.drop_entries(m.uri[..], true);
+            }
+            self.log.push(m);
+            return;
+        }
+        self.log.push(m);
+    }
+
+    /// Is `uri` open, as the log leaves it?
+    fn is_open(self, uri: str) -> bool {
+        for m in self.log.iter() {
+            if m.method[..] == "textDocument/didOpen" && m.uri[..] == uri {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Drops the log's entries for document `uri` (only its changes, with `changes`).
+    fn drop_entries(var self, uri: str, changes: bool) {
+        var kept: [dyn]Msg = [];
+        let old = take(&self.log);
+        for m in old.iter() {
+            let doc = m.method[..] == "textDocument/didOpen" || m.method[..] == "textDocument/didChange";
+            let drop_it = m.uri[..] == uri && doc && (!changes || m.method[..] == "textDocument/didChange");
+            if !drop_it {
+                kept.push(m.clone_msg());
+            }
+        }
+        self.log = kept;
+    }
+
+    // ---- a worker's death ---------------------------------------------------------------------
+
+    /// The worker died: answer what klc would have, start another and give it the session.
+    /// False if the server must end (too many deaths, or no worker could be started).
+    fn recover(var self) -> bool {
+        let now = os.now_ms();
+        var recent: [dyn]u64 = [];
+        for t in self.deaths.iter() {
+            if now - *t < 60000 {
+                recent.push(*t);
+            }
+        }
+        recent.push(now);
+        self.deaths = recent;
+        if self.deaths.len > 5 {
+            os.eprint("klc lsp: its worker died more than 5 times in a minute (an internal error); please report it\n");
+            return false;
+        }
+        // What the dead worker was doing.
+        var poison = take(&self.open_a);
+        if self.restoring {
+            // (It died in the restore: the same restore again.)
+            poison = take(&self.restart_poison);
+        }
+        var cached = self.cached.clone();
+        for u in self.since.iter() {
+            if !has(cached[..], u[..]) {
+                cached.push(u.clone());
+            }
+        }
+        if let Some(p) = poison.clone() {
+            if !has(cached[..], p[..]) {
+                cached.push(p);
+            }
+        }
+        var resend: [dyn]Msg = [];
+        if self.restoring {
+            for m in self.batch.iter() {
+                resend.push(m.clone_msg());
+            }
+        } else if self.started > self.done && !self.in_pub {
+            let k = self.started - 1;
+            let m = self.batch[k].clone_msg();
+            var from = k + 1;
+            if m.request {
+                if poison.is_some() {
+                    // An analysis death: the request is given again (counted once).
+                    from = k;
+                    self.count(m.method[..], -1);
+                } else {
+                    // A request death: klc's answer.
+                    let e = Obj.new().put("code", json.n(-32803)).put("message", Json.Str(lsp_server.failed_text(m.method[..]))).done();
+                    self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.id.clone()).put("error", e).done());
+                }
+            }
+            for i in from..self.batch.len {
+                resend.push(self.batch[i].clone_msg());
+            }
+        } else if !self.in_pub {
+            for i in self.done..self.batch.len {
+                resend.push(self.batch[i].clone_msg());
+            }
+        }
+        self.batch = resend;
+        self.started = 0;
+        self.done = 0;
+        self.in_pub = false;
+        self.since = [];
+        self.open_a = None;
+        self.cached = cached;
+        self.restart_poison = poison;
+        if !self.spawn() {
+            return false;
+        }
+        self.restart = true;
+        self.restoring = true;
+        true
+    }
+
+    /// A new worker's first batch: the log (replayed), the restore, the rest of the dead
+    /// worker's batch and its end.
+    fn restore_batch(var self) {
+        self.to_worker("Klk-Control", "{\"op\":\"replay\"}");
+        for i in 0..self.log.len {
+            let b = self.log[i].body.clone();
+            self.to_worker("Content-Length", b[..]);
+        }
+        var reqs: [dyn]Json = [];
+        for x in self.requests.iter() {
+            reqs.push(Obj.new().put("m", Json.Str(x.method.clone())).put("n", json.n(x.n)).done());
+        }
+        var o = Obj.new().put("op", json.s("restore")).put("d", strs(self.dirty[..])).put("c", strs(self.cached[..]));
+        o.add("poison", match self.restart_poison.clone() {
+            Some(p) => Json.Str(p),
+            None => Json.Null,
+        });
+        o.add("analyses", json.n(self.analyses));
+        o.add("requests", Json.Arr(reqs));
+        let r = o.done().text();
+        self.to_worker("Klk-Control", r[..]);
+        for k in 0..self.batch.len {
+            let b = self.batch[k].body.clone();
+            self.to_worker("Content-Length", b[..]);
+        }
+        self.end_batch();
+    }
+}
+
+impl Msg {
+    fn clone_msg(self) -> Msg {
+        Msg { body: self.body.clone(), request: self.request, method: self.method.clone(), id: self.id.clone(), uri: self.uri.clone() }
+    }
+}
+
+fn has(xs: []const String, x: str) -> bool {
+    for y in xs.iter() {
+        if y[..] == x {
+            return true;
+        }
+    }
+    false
+}
+
+fn strs(xs: []const String) -> Json {
+    var out: [dyn]Json = [];
+    for x in xs.iter() {
+        out.push(Json.Str(x.clone()));
+    }
+    Json.Arr(out)
+}
+
+fn uris_at(st: *const Json, key: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    if let Some(j) = st.get(key) {
+        if let Some(list) = j.arr() {
+            for x in list.iter() {
+                out.push(format(x.str().unwrap_or("")));
+            }
+        }
+    }
+    out
+}
+
+/// A client's message, if klc's reader would give it to the server (its body UTF-8 and JSON).
+fn message_of(body: String) -> Option<Msg> {
+    if !is_utf8(body[..]) {
+        return None;
+    }
+    let m = match json.parse(body[..]) {
+        Ok(j) => j,
+        Err(_) => return None,
+    };
+    let method = format(m.str_at(["method"][..]).unwrap_or(""));
+    let id = m.clone_at(["id"][..]);
+    let request = !id.is_null() && method.len > 0;
+    let uri = format(m.str_at(["params", "textDocument", "uri"][..]).unwrap_or(""));
+    Some(Msg { body: body, request: request, method: method, id: id, uri: uri })
+}
+
+/// Does a didChange's body have a change without a range (the whole text)?
+fn whole_change(body: str) -> bool {
+    let m = match json.parse(body) {
+        Ok(j) => j,
+        Err(_) => return false,
+    };
+    if let Some(cs) = m.at(["params", "contentChanges"][..]) {
+        if let Some(list) = cs.arr() {
+            for ch in list.iter() {
+                if ch.null_at(["range"][..]) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Is `b` UTF-8?
+fn is_utf8(b: str) -> bool {
+    paths.valid_up_to(b) == b.len
+}
+
+fn ascii_eq_ignore_case(a: str, b: str) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        var x = a[i];
+        var y = b[i];
+        if x >= 'A' && x <= 'Z' {
+            x += 32;
+        }
+        if y >= 'A' && y <= 'Z' {
+            y += 32;
+        }
+        if x != y {
+            return false;
+        }
+    }
+    true
+}

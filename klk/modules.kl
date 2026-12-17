@@ -92,6 +92,11 @@ pub struct Env {
     no_disk: bool,
 }
 
+/// The language server's reader of a module's file (SH6f1; klc's `Files.read`, lsp.rs
+/// `analyze`): the text of the open document that is that file, if one is. None outside the
+/// server.
+pub var READ_HOOK: Option<fn(str) -> Option<String>> = None;
+
 struct Loader {
     env: Env,
     src: Source,
@@ -157,10 +162,16 @@ impl Env {
         }
     }
 
-    /// The module file `p`, as `paths.read_module` reads it (missing under `no_disk`).
+    /// The module file `p`, as `paths.read_module` reads it (missing under `no_disk`); the
+    /// language server's open document of that file first (`READ_HOOK`).
     fn read_disk(self, p: str) -> Read {
         if self.no_disk {
             return Read.Missing;
+        }
+        if let Some(h) = READ_HOOK {
+            if let Some(t) = h(p) {
+                return Read.Text(t);
+            }
         }
         paths.read_module(p)
     }

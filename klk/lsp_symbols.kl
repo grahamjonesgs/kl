@@ -1,0 +1,25 @@
+//! The language server's symbols (klc's lsp.rs `symbols`, `workspace_items` and the rest; SH6f2
+//! ports them). Until then: no symbols (`[]`, klc's answer for a document without items).
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+
+/// `textDocument/documentSymbol`: the outline of the document's items.
+pub fn document_symbols(a: *const Analysis) -> Json {
+    let _ = a;
+    json.empty_arr()
+}
+
+/// A workspace symbol: a key of where it is declared (one per key is shown), and the
+/// SymbolInformation.
+pub struct WsItem {
+    key: String,
+    sym: Json,
+}
+
+/// `workspace/symbol`'s items of analysis `a` whose name contains `query` (lower case).
+pub fn workspace_items(a: *const Analysis, query: str) -> [dyn]WsItem {
+    let _ = (a, query);
+    []
+}
