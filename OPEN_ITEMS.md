@@ -4185,6 +4185,8 @@ verdict is the same, only the text of a note changed.
 
 - **SH6c merged (2026-12-17; SELF_HOSTING_PLAN §65).** klk's `-g` (debuginfo.kl; `!dbg` attached when a function's text is finished), `--checked`, `klk run`, `KLC_HOST`, klc's command line and usage verbatim, and genboard.kl in klc-tools (~3,050 Kl lines). buildg 11,456 / cli 237 / test 1,148 jobs 0 differ, stages build (no flag, --checked, -g) 0 differ; also SH6b's and SH6d's forms 0 differ on the merged tree. Opus review: 1 major (`test --checked` didn't turn on the leak check), fixed, with a gate case that catches it. `test --doc --checked` now works (SH6d's pending item). Left out of buildg: `--checked` at klausscpu-none and with `--lib` (compared once by the review, 0 differ).
 
+- **SH6a's library tests on the board (2026-12-17, Graham's OK):** tests/libtests/fs_tests.kl and child_tests.kl turned into programs (mk_board_prog.py) and run natively under the board's Linux: fs 11 of 11 pass; child 17 of 18 pass, 1 skipped (`environment_as_getenv_sees_it` needs `printenv`, which the board's busybox lacks). Two test-only changes were needed for the board, not library bugs: `want` compares only the "(os error N)" part (musl words strerror differently: "No child process" vs glibc's "No child processes"), and `poll_waits_for_events` sleeps 1 s (busybox `sleep` takes whole seconds). Follow-up (small): make the two library tests portable to musl/busybox.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
