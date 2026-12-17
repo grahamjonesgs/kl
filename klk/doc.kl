@@ -1635,11 +1635,11 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
     var sy = Syms.new();
     var tree = Ast.new();
     let ld = libdir();
-    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: opts.lib };
+    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: opts.lib, context: [] };
     if let Err(why) = modules.check_lib(&env) {
         return Err(why);
     }
-    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk };
+    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone() };
     jlib.ALL = true;
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);

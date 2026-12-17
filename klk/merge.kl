@@ -290,7 +290,7 @@ struct Merger {
 /// regions).
 pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
     var g = Merger {
-        env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk },
+        env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone() },
         sy: take(table),
         tree: take(tree),
         diags: take(diags),

@@ -924,7 +924,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false };
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
     if pinned {
         if let Err(why) = modules.check_pin(&env, klrt[..]) {
             os.eprint(format(why, "\n"));
@@ -936,7 +936,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
         os.exit(2);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
