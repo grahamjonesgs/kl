@@ -188,7 +188,8 @@ def own_records(ls):
 def text_lines(b, a):
     t = b.decode(errors='replace').replace(a.work, '{work}').replace(REPO, '{repo}')
     if a.kind == 'klk':
-        t = t.replace('klk', 'klc')
+        # (NIT 7: only the program-name prefix, not `klk` quoted from a program.)
+        t = re.sub(r'^klk:', 'klc:', t, flags=re.M)
     ls = t.split('\n')
     if ls and ls[-1] == '':
         ls.pop()

@@ -66,15 +66,18 @@ fn tools_main() {
     // to klc-tools, which runs it with selfcheck.kl's checks. After `--` it is a program's.)
     var a: [dyn]str = [];
     var ours = true;
+    var value = false;
     for x in os.args() {
         if x == "--" {
             ours = false;
         }
-        if ours && x == "--self-check" {
+        if ours && !value && x == "--self-check" {
             selfcheck.install();
         } else {
             a.push(x);
         }
+        // (NIT 5: the value of `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is not an option.)
+        value = ours && !value && (x == "--filter" || x == "--timeout" || x == "-o" || x == "--target" || x == "--mmio" || x == "-l");
     }
     var rest: [dyn]str = [];
     for i in 2..a.len {

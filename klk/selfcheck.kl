@@ -128,17 +128,21 @@ fn recorded(p: *Program) {
         for e in exprs_of(p, f) {
             let ExprKind.Call(g, ts, _, cid) = p.hir.exprs[e].kind else { continue };
             let targs = p.tys.elems(ts);
-            if targs.len == 0 || p.admitted.call(cid) || p.admitted.exempt.contains(&cid) {
+            if targs.len == 0 {
                 continue;
             }
+            let done = p.admitted.call(cid) || p.admitted.exempt.contains(&cid);
             let Some(ident) = instcheck.identity(p, g) else { continue };
             let Some(listed) = check.lt2_params(ident[..]) else { continue };
-            ran("assert_recorded");
             let tps = p.funcs[g].tparams.clone();
             var k = 0;
             while k < tps.len && k < targs.len {
                 if p.tys.is_pva(targs[k]) && check.param_listed(listed.clone(), p.tys.params[tps[k]].name[..]) {
-                    fail(p, f, p.hir.exprs[e].span, format("a call of `", hir.shown(p.funcs[g].name[..]), "` with a plain view type argument wasn't recorded (plan §38.29.14)")[..]);
+                    // (A plain view for a parameter the set admits: the case, recorded or not.)
+                    ran("assert_recorded");
+                    if !done {
+                        fail(p, f, p.hir.exprs[e].span, format("a call of `", hir.shown(p.funcs[g].name[..]), "` with a plain view type argument wasn't recorded (plan §38.29.14)")[..]);
+                    }
                 }
                 k += 1;
             }
@@ -177,8 +181,8 @@ fn unmarked_ro(p: *Program, x: i64) -> bool {
 
 /// `assert_own_recorded`'s test of a type formed at `span`.
 fn own_formed(p: *Program, f: i64, t: i64, span: Span) {
-    ran("assert_own_recorded.formed");
     if let Some(x) = p.tys.holds_unmarked_instance(t) {
+        ran("assert_own_recorded.formed");
         if unmarked_ro(p, x) {
             fail(p, f, span, format("`", p.tys.type_name(x, types.Form.Shown), "` holds a plain view and isn't marked a view struct (plan §38.37, G4, LD639)")[..]);
         }
@@ -289,12 +293,14 @@ fn own_recorded(p: *Program) {
             if ok || targs.len == 0 || lib_template(p, g) {
                 continue;
             }
-            ran("assert_own_recorded.calls");
             var param = false;
             var ro = false;
             for a in targs.iter() {
                 param = param || p.tys.has_param(*a);
                 ro = ro || p.tys.ro_pva(*a);
+            }
+            if ro {
+                ran("assert_own_recorded.calls");
             }
             if !param && ro {
                 fail(p, f, p.hir.exprs[e].span, format("a call or value of `", p.msg_name(g), "` with a plain view type argument has no record (plan §38.37, G1)")[..]);
@@ -357,10 +363,12 @@ fn routed(p: *Program, ids: []const i64) {
                 _ => continue,
             }
             let Some(fi) = p.funcs[g].inst else { continue };
-            ran("assert_routed");
             var pva = false;
             for a in p.tys.elems(fi.args) {
                 pva = pva || p.tys.is_pva(a);
+            }
+            if pva {
+                ran("assert_routed");
             }
             if pva && !(p.own_instances.contains(&g) || p.admitted.call(c) || lib_template(p, fi.tm)) {
                 fail(p, id, p.hir.exprs[e].span, format("a call of `", p.msg_name(g), "` is routed by none of G8's arms (plan §38.37, LD649)")[..]);
@@ -687,17 +695,32 @@ fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
     holders.SC_OWNING = Some(owning_iter_next);
     let rec = graph.REC;
     graph.REC = false;
-    if all.len > 0 {
-        ran("mono.recheck");
-    }
     var inner = instcheck.Inner.new();
     m.p = instcheck.own_borrow(take(&m.p), all[..], first, &m.xseed, &inner);
     graph.REC = rec;
     holders.SC_OWNING = None;
+    // (klc's recheck always runs own.rs and borrow.rs over `all`; a run that pended or left items
+    // checked less than that, which a self-check must not let pass unseen: MINOR 2.)
+    if all.len > 0 && (inner.pend.len > 0 || inner.items.len > 0) {
+        let at = if all.len > 0 { all[0] } else { -1 };
+        fail(&m.p, at, m.p.funcs[at].span, format("the recheck of the instances pended (", inner.pend, ", ", inner.items.len, " items): it checked less than klc's")[..]);
+    }
     for d in inner.diags.iter() {
         if !d.warning {
-            fail(&m.p, -1, d.span, format("an instance, or a function calling one, fails a check its generic code passed: ", d.msg)[..]);
+            // (NIT 4: the function of `all` holding the diagnostic's span, as mono.kl's chain finds it.)
+            var at = -1;
+            for i in all.iter() {
+                let f = &m.p.funcs[*i];
+                let hi = if f.end.hi > f.span.hi { f.end.hi } else { f.span.hi };
+                if at < 0 && f.span.lo <= d.span.lo && d.span.hi <= hi {
+                    at = *i;
+                }
+            }
+            fail(&m.p, at, d.span, format("an instance, or a function calling one, fails a check its generic code passed: ", d.msg)[..]);
         }
+    }
+    if all.len > 0 {
+        ran("mono.recheck");
     }
     for id in first..n {
         shapes(&m.p, id);
@@ -730,9 +753,6 @@ fn recheck_drops(m: *mono.Mono) {
                 roots.push(mono.Dropped { ty: m.p.hir.exprs[x].ty, span: m.p.hir.exprs[e].span });
             }
         }
-        if roots.len > 0 {
-            ran("recheck_drops");
-        }
         for r in roots.iter() {
             if m.p.tys.has_param(r.ty) {
                 continue;
@@ -750,6 +770,9 @@ fn recheck_drops(m: *mono.Mono) {
                 }
                 seen.push(t);
                 let key = ImplFnKey { tr: types.DROP, m: mi, ty: t };
+                if m.p.tys.has_drop(t) {
+                    ran("recheck_drops");
+                }
                 if m.p.tys.has_drop(t) && !m.p.impl_fns.contains_key(&key) {
                     let w = format("this `drop` reaches `", m.p.tys.type_name(t, types.Form.Shown), "`, whose `Drop`'s `drop` isn't recorded");
                     fail(&m.p, f, r.span, w[..]);
@@ -912,7 +935,6 @@ fn loans_check(l: *const Loans, b: *Bd, st: *const LState, what: i64, a: []const
                 if !l.loans[n].write || has(had[..], n) {
                     continue;
                 }
-                ran("f2_step3");
                 let np = l.loans[n].path;
                 var an: [dyn]i64 = [];
                 l.ancestors(n, &an);
@@ -921,6 +943,7 @@ fn loans_check(l: *const Loans, b: *Bd, st: *const LState, what: i64, a: []const
                     if !l.loans[o].write || o == n || has(an[..], o) {
                         continue;
                     }
+                    ran("f2_step3");
                     var ao: [dyn]i64 = [];
                     l.ancestors(o, &ao);
                     let op = l.loans[o].path;
@@ -933,9 +956,9 @@ fn loans_check(l: *const Loans, b: *Bd, st: *const LState, what: i64, a: []const
     } else if what == 3 {
         // LD155: a cross-part store's destination is a held path of tuple-like view types below
         // the view struct, every position of which is at its one lifetime.
-        ran("ld155");
         var t = a[0];
         for k in c {
+            ran("ld155");
             var next = -1;
             if let Type.Struct(sid) = b.p.tys.ty(t) {
                 if b.p.tys.tuple_like(t) && b.p.tys.view_like(t) && k >= 0 && k < b.p.tys.structs[sid].fields.len {

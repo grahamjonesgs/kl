@@ -1582,11 +1582,12 @@ def routes_refuse(a, tmp):
 # same), by path: klc's latent bugs that the port finds faithfully, owned in
 # SELF_HOSTING_PLAN §75.5. A known program must still fail with the message given (else it is
 # reported, so that a fixed one leaves the list).
-SELFCHECK_KNOWN = {
-    'tests/fail/sh5a1_r9_index_holder.kl': ("a holder's use that X7 doesn't see",
-                                            "klc's debug build: `klc bug: a holder's use that X7 doesn't see` at 8:66 and 8:85, the `[2]str` `(**x)` "
-                                            "of a closure's `*const *const [2]str` parameter read by `ws.push((**x)[0])` (§75.5)"),
-}
+SELFCHECK_KNOWN = {}
+
+# The traced checks (selfcheck.kl's `ran` names): the gate lists each with its count, 0 included.
+SELFCHECK_TRACED = ['assert_recorded', 'assert_own_recorded.formed', 'assert_own_recorded.calls', 'elision_agrees',
+                    'assert_routed', 'lower.unit', 'mono.shapes', 'mono.recheck', 'recheck_drops', 'holder_coverage',
+                    'event_order', 'check_families', 'f2_step3', 'ld155']
 
 
 def selfcheck(a):
@@ -1656,7 +1657,7 @@ def selfcheck(a):
                 bad.append((jobs[k], what, why))
     for (p, o), what, why in sorted(bad, key=lambda x: x[0][0]):
         print(f'{what.upper()}: {os.path.relpath(p, REPO)} {" ".join(o)}: {why}')
-    print('selfcheck: the checks that met their case (jobs): ' + ', '.join(f'{w} {n}' for w, n in sorted(ran.items())))
+    print('selfcheck: the checks that met their case (jobs): ' + ', '.join(f'{w} {ran.get(w, 0)}' for w in sorted(set(SELFCHECK_TRACED) | set(ran))))
     print(f'selfcheck: {len(jobs)} jobs, ' + ', '.join(f'{n} {w}' for w, n in sorted(counts.items())) + f' ({time.time() - t0:.0f} s)')
     return 1 if bad else 0
 

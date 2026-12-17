@@ -4144,6 +4144,10 @@ impl Bd {
     fn r9_read(var self, e: i64, q: i64, is_view: bool) -> i64 {
         var x = e;
         loop {
+            // (KF12: the nodes walked through are covered, X7's audit: klc's `seen_holders`.)
+            if let Some(h) = SC_GRAPH {
+                h(self, 1, x);
+            }
             match self.kind(x) {
                 ExprKind.Index(b, i) => {
                     self.expr(i, false);
