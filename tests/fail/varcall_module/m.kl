@@ -1,0 +1,3 @@
+pub var f: i32 = 0;
+pub var g: i32 = 0;
+pub var h = 0;

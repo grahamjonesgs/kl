@@ -15012,16 +15012,9 @@ impl Ck {
         if let Some(gp) = self.g.global_ids.get(&k) {
             // A function value in a variable: an indirect call.
             let gid = *gp;
-            if self.f.in_global && self.g.globals[gid].mutable && !self.g.globals[gid].extern_ {
-                // A `var` in a constant's value: refused by its name
-                // (`expr`'s), whatever its type.
-                let x = self.global_ref(gid, cspan);
-                if self.g.rec.on {
-                    self.record_expr(callee, x);
-                }
-                self.exprs_none(args);
-                return self.err(span);
-            }
+            // (A `var` in a constant's value is refused by `expr`'s
+            // `global_ref` below, as c's is: only when its type doesn't
+            // refuse the call first, §73.)
             if gid < self.gpend.len && self.gpend[gid].len > 0 {
                 let why = self.gpend[gid].clone();
                 return self.pend_args(why[..], args, span);
