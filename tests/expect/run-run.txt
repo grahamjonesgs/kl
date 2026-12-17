@@ -2055,6 +2055,9 @@ exit 0
 == run tests/run/lt2x_r06_box_then_coerce.kl
 exit 0
 
+== run tests/run/lt2x_r9_str_push_closure.kl
+exit 0
+
 == run tests/run/lt3b_fresh_lifetime_one.kl
 exit 0
 

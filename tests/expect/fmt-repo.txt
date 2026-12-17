@@ -1413,9 +1413,16 @@ same
 same
 
 == fmt klk/lsp_base.kl
+status 0
+out# 41948 bytes sha256 fddeffeab19f8c76
+
+== fmt klk/lsp_common.kl
 same
 
 == fmt klk/lsp_complete.kl
+same
+
+== fmt klk/lsp_complete_traits.kl
 same
 
 == fmt klk/lsp_fix.kl
@@ -1424,10 +1431,19 @@ same
 == fmt klk/lsp_hover.kl
 same
 
+== fmt klk/lsp_iter.kl
+same
+
+== fmt klk/lsp_lifetimes.kl
+same
+
 == fmt klk/lsp_log.kl
 same
 
 == fmt klk/lsp_nav.kl
+same
+
+== fmt klk/lsp_qfix.kl
 same
 
 == fmt klk/lsp_rename.kl
@@ -1443,6 +1459,9 @@ same
 same
 
 == fmt klk/lsp_tokens.kl
+same
+
+== fmt klk/lsp_traits.kl
 same
 
 == fmt klk/lt2x.kl
@@ -1499,6 +1518,9 @@ same
 == fmt klk/regions.kl
 same
 
+== fmt klk/selfcheck.kl
+same
+
 == fmt klk/spill.kl
 same
 
@@ -1515,6 +1537,21 @@ same
 same
 
 == fmt klk/tools.kl
+same
+
+== fmt klk/tools/compl-progs/d3a/main.kl
+same
+
+== fmt klk/tools/compl-progs/d3b/main.kl
+same
+
+== fmt klk/tools/compl-progs/d3b/shapes.kl
+same
+
+== fmt klk/tools/compl-progs/d3c/main.kl
+same
+
+== fmt klk/tools/compl-progs/d3d/main.kl
 same
 
 == fmt klk/tools/docb_head.kl
@@ -3197,6 +3234,9 @@ same
 same
 
 == fmt tests/fail/irq_x86.kl
+same
+
+== fmt tests/fail/kf10_z50_give_them.kl
 same
 
 == fmt tests/fail/kf7_held_class_source.kl
@@ -6907,6 +6947,18 @@ same
 == fmt tests/fail/value_errors.kl
 same
 
+== fmt tests/fail/varcall_array_len.kl
+same
+
+== fmt tests/fail/varcall_global_var.kl
+same
+
+== fmt tests/fail/varcall_module/m.kl
+same
+
+== fmt tests/fail/varcall_module/main.kl
+same
+
 == fmt tests/fail/vareview_core_b34a.kl
 same
 
@@ -10110,6 +10162,9 @@ same
 same
 
 == fmt tests/run/lt2x_r06_box_then_coerce.kl
+same
+
+== fmt tests/run/lt2x_r9_str_push_closure.kl
 same
 
 == fmt tests/run/lt3b_fresh_lifetime_one.kl

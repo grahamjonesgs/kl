@@ -1839,6 +1839,9 @@ c76855245589d969 klausscpu-linux tests/run/lt2x_r04_kl_only_reassign.kl
 c3db82f32a1a4925 x86_64-linux tests/run/lt2x_r06_box_then_coerce.kl
 7014e9faaef51ad3 klausscpu-linux tests/run/lt2x_r06_box_then_coerce.kl
 0e604b2ddae6a531 klausscpu-none tests/run/lt2x_r06_box_then_coerce.kl
+9aafcf9922545221 x86_64-linux tests/run/lt2x_r9_str_push_closure.kl
+c36445409104ca5f klausscpu-linux tests/run/lt2x_r9_str_push_closure.kl
+7ba44facdfe61945 klausscpu-none tests/run/lt2x_r9_str_push_closure.kl
 b9c14032c89f8622 x86_64-linux tests/run/lt3b_fresh_lifetime_one.kl
 c826b825eb792430 klausscpu-linux tests/run/lt3b_fresh_lifetime_one.kl
 b432ce3fb5526220 klausscpu-none tests/run/lt3b_fresh_lifetime_one.kl

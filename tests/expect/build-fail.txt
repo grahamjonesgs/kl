@@ -7391,6 +7391,40 @@ err| 5 |     let x: u8 = 300;
 err|   |                 ^^^
 err| 2 errors found
 
+== build tests/fail/kf10_z50_give_them.kl
+status 1
+err| tests/fail/kf10_z50_give_them.kl:11:28: error: can't infer `B` for the method `Iterator.map`: nothing here says which type it stands for
+err| 11 |     let r: [dyn][dyn]i64 = (0..3).map(|x| (0..x).rev().collect()).collect();
+err|    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE, TYPE>` after the name (the method `Iterator.map` takes `<B, F>`), or give the result a type (`let x: ... = ...`)
+err| tests/fail/kf10_z50_give_them.kl:11:43: error: can't tell what `collect` builds here: nothing says which collection
+err| 11 |     let r: [dyn][dyn]i64 = (0..3).map(|x| (0..x).rev().collect()).collect();
+err|    |                                           ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one
+err|   = help: give the result a type (`let v: [dyn]i64 = ...`) or write `.collect.<[dyn]i64>()`
+err| tests/fail/kf10_z50_give_them.kl:15:13: error: can't infer `B` for the method `Iterator.map`: nothing here says which type it stands for
+err| 15 |     let c = (0..3).map(|x| gb()).count();
+err|    |             ^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE, TYPE>` after the name (the method `Iterator.map` takes `<B, F>`), or give the result a type (`let x: ... = ...`)
+err| tests/fail/kf10_z50_give_them.kl:15:28: error: can't infer `B` for `gb`: nothing here says which type it stands for
+err| 15 |     let c = (0..3).map(|x| gb()).count();
+err|    |                            ^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE>` after the name (`gb` takes `<B>`), or give the result a type (`let x: ... = ...`)
+err| tests/fail/kf10_z50_give_them.kl:19:13: error: can't infer `B` for the method `Iterator.map`: nothing here says which type it stands for
+err| 19 |     let c = (0..3).map(|x| pick(x)).count();
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE, TYPE>` after the name (the method `Iterator.map` takes `<B, F>`), or give the result a type (`let x: ... = ...`)
+err| tests/fail/kf10_z50_give_them.kl:19:28: error: can't infer `B` for `pick`: nothing here says which type it stands for
+err| 19 |     let c = (0..3).map(|x| pick(x)).count();
+err|    |                            ^^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE, TYPE>` after the name (`pick` takes `<A, B>`), or give the result a type (`let x: ... = ...`)
+err| 6 errors found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use
@@ -26506,6 +26540,90 @@ err| tests/fail/value_errors.kl:10:20: error: an empty array literal is a fixed 
 err| 10 |     let s: []i64 = [];
 err|    |                    ^^
 err| 3 errors found
+
+== build tests/fail/varcall_array_len.kl
+status 1
+err| tests/fail/varcall_array_len.kl:4:9: error: `f` is a variable of type i32, not a function
+err| 4 | var a: [f()]i32 = [];
+err|   |         ^
+err| 1 error found
+
+== build tests/fail/varcall_global_var.kl
+status 1
+err| tests/fail/varcall_global_var.kl:10:14: error: `f` is a variable of type i32, not a function
+err| 10 | var a: i32 = f();
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:12:14: error: `f` is a variable of type i32, not a function
+err| 12 | var b: i32 = f();
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:13:14: error: `f` is a variable of type i32, not a function
+err| 13 | let c: i32 = f();
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:14:14: error: `f` is a variable of type i32, not a function
+err| 14 | var d: i32 = f(e, 1);
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:14:16: error: `e` is a `var`, so its value isn't known when the program is compiled
+err| 14 | var d: i32 = f(e, 1);
+err|    |                ^
+err| tests/fail/varcall_global_var.kl:15:5: note: only `let` constants are compile-time values; make `e` a `let`, or set this in `main`
+err| 15 | var e: i32 = 1;
+err|    |     ^
+err| tests/fail/varcall_global_var.kl:17:14: error: `t` is a variable of type bool, not a function
+err| 17 | let u: i32 = t();
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:18:18: error: `f` is a variable of type i32, not a function
+err| 18 | var v: [3]i32 = [f(), 1, w(2)];
+err|    |                  ^
+err| tests/fail/varcall_global_var.kl:18:26: error: `w` is a variable of type u8, not a function
+err| 18 | var v: [3]i32 = [f(), 1, w(2)];
+err|    |                          ^
+err| tests/fail/varcall_global_var.kl:20:19: error: `y` is a variable of type P, not a function
+err| 20 | var x: P = P { x: y() };
+err|    |                   ^
+err| tests/fail/varcall_global_var.kl:25:14: error: `g` is a `var`, so its value isn't known when the program is compiled
+err| 25 | var i: i32 = g(e);
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:24:5: note: only `let` constants are compile-time values; make `g` a `let`, or set this in `main`
+err| 24 | var g: fn(i32) -> i32 = h;
+err|    |     ^
+err| tests/fail/varcall_global_var.kl:25:16: error: `e` is a `var`, so its value isn't known when the program is compiled
+err| 25 | var i: i32 = g(e);
+err|    |                ^
+err| tests/fail/varcall_global_var.kl:15:5: note: only `let` constants are compile-time values; make `e` a `let`, or set this in `main`
+err| 15 | var e: i32 = 1;
+err|    |     ^
+err| tests/fail/varcall_global_var.kl:26:14: error: `k` is a `var`, so its value isn't known when the program is compiled
+err| 26 | var j: i32 = k();
+err|    |              ^
+err| tests/fail/varcall_global_var.kl:27:5: note: only `let` constants are compile-time values; make `k` a `let`, or set this in `main`
+err| 27 | var k = 0;
+err|    |     ^
+err| tests/fail/varcall_global_var.kl:30:5: error: `f` is a variable of type i32, not a function
+err| 30 |     f();
+err|    |     ^
+err| 13 errors found
+
+== build tests/fail/varcall_module/main.kl
+status 1
+err| tests/fail/varcall_module/main.kl:7:14: error: `m.f` is a variable of type i32, not a function
+err| 7 | var a: i32 = m.f();
+err|   |              ^^^
+err| tests/fail/varcall_module/main.kl:8:14: error: `g` is a variable of type i32, not a function
+err| 8 | var b: i32 = g();
+err|   |              ^
+err| tests/fail/varcall_module/main.kl:9:14: error: `m.h` is a `var`, so its value isn't known when the program is compiled
+err| 9 | var c: i32 = h();
+err|   |              ^
+err| tests/fail/varcall_module/m.kl:3:9: note: only `let` constants are compile-time values; make `m.h` a `let`, or set this in `main`
+err| 3 | pub var h = 0;
+err|   |         ^
+err| tests/fail/varcall_module/main.kl:12:5: error: `m.f` is a variable of type i32, not a function
+err| 12 |     m.f();
+err|    |     ^^^
+err| tests/fail/varcall_module/main.kl:13:5: error: `g` is a variable of type i32, not a function
+err| 13 |     g();
+err|    |     ^
+err| 5 errors found
 
 == build tests/fail/vareview_core_b34a.kl
 status 1

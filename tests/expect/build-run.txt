@@ -11345,6 +11345,23 @@ ir aeca461ad0fa190c
 status 0
 ir 3cafb18db6b8e9ba
 
+== build tests/run/lt2x_r9_str_push_closure.kl klausscpu-linux
+status 0
+
+== build tests/run/lt2x_r9_str_push_closure.kl klausscpu-none
+status 0
+
+== build tests/run/lt2x_r9_str_push_closure.kl x86_64-linux
+status 0
+
+== build tests/run/lt2x_r9_str_push_closure.kl x86_64-linux --checked
+status 0
+ir 77d8c0af0b103f8d
+
+== build tests/run/lt2x_r9_str_push_closure.kl x86_64-linux -g
+status 0
+ir b763b365163f7fa4
+
 == build tests/run/lt3b_fresh_lifetime_one.kl klausscpu-linux
 status 0
 

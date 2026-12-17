@@ -1625,6 +1625,12 @@ tree| frag.html file 644 n1 efee3a22d311ba17
 tree| prog dir 755
 tree| prog/irq_x86.kl file 644 n1 71e42d48ad23c780
 
+== doc tests/fail/kf10_z50_give_them.kl --fragment
+status 0
+tree| frag.html file 644 n1 22dbc5c563c73cd8
+tree| prog dir 755
+tree| prog/kf10_z50_give_them.kl file 644 n1 1d183af2e5ee5fb7
+
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0
 tree| frag.html file 644 n1 52926f26740b698c
@@ -8671,6 +8677,25 @@ status 0
 tree| frag.html file 644 n1 21735ff230df69d5
 tree| prog dir 755
 tree| prog/value_errors.kl file 644 n1 7ac202f2d8651536
+
+== doc tests/fail/varcall_array_len.kl --fragment
+status 0
+tree| frag.html file 644 n1 20efeb4c6e8a418d
+tree| prog dir 755
+tree| prog/varcall_array_len.kl file 644 n1 c2dbd048ad627a63
+
+== doc tests/fail/varcall_global_var.kl --fragment
+status 0
+tree| frag.html file 644 n1 fe5805e2b2a84465
+tree| prog dir 755
+tree| prog/varcall_global_var.kl file 644 n1 9a8b43783e060ad7
+
+== doc tests/fail/varcall_module/main.kl --fragment
+status 0
+tree| frag.html file 644 n1 7026cd158d8a3e3f
+tree| prog dir 755
+tree| prog/m.kl file 644 n1 60ef06dbf7f521a7
+tree| prog/main.kl file 644 n1 05cd1baa7cf19039
 
 == doc tests/fail/vareview_core_b34a.kl --fragment
 status 0

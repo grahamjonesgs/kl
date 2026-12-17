@@ -19577,6 +19577,34 @@ tree| out/lt2x_r06_box_then_coerce.html file 644 n1 aab2b0faf7dd8033
 tree| out/lt2x_r06_box_then_coerce.kl.html file 644 n1 2d939f7f9392088b
 tree| prog/lt2x_r06_box_then_coerce.kl file 644 n1 2a1a250731cbaf53
 
+== doc tests/run/lt2x_r9_str_push_closure.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 2fd66f813c7accb3
+tree| out/index.html file 644 n1 b8de034176be2065
+tree| out/lt2x_r9_str_push_closure.html file 644 n1 7749f5ebc4aa2a40
+tree| out/lt2x_r9_str_push_closure.kl.html file 644 n1 e1c01fe9b68d60bb
+tree| prog/lt2x_r9_str_push_closure.kl file 644 n1 830f33c90abb8045
+
+== doc tests/run/lt2x_r9_str_push_closure.kl --fragment
+status 0
+tree| frag.html file 644 n1 3027bbd57cbeb9c9
+tree| prog dir 755
+tree| prog/lt2x_r9_str_push_closure.kl file 644 n1 830f33c90abb8045
+
+== doc tests/run/lt2x_r9_str_push_closure.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 600b0ef3badf26aa
+tree| out/index.html file 644 n1 e4ab2e86eab7e444
+tree| out/lt2x_r9_str_push_closure.html file 644 n1 0ed8dad345199a59
+tree| out/lt2x_r9_str_push_closure.kl.html file 644 n1 b6d1bfb0ab047afd
+tree| prog/lt2x_r9_str_push_closure.kl file 644 n1 830f33c90abb8045
+
 == doc tests/run/lt3b_fresh_lifetime_one.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
