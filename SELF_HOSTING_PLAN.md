@@ -9122,7 +9122,16 @@ server of f may sit nearer 2.1, so ~25,000–28,000 is the fairer range.
 1. **A child, not `exec`:** klk's `klc fmt` spawns `klc-tools` with inherited streams and exits
    with its status. The library has no `exec`, and adding one would be a library change to land in
    both compilers; for every compared output the two are the same. The cost: one more process
-   while a tool runs (the server's supervisor in SH6f sits under it).
+   while a tool runs (the server's supervisor in SH6f sits under it), and two that must act as
+   one (the review's m7; §66.4): **klc-tools dies with klk** (klk sets `KLC_TOOLS_PARENT` to its
+   pid; klc-tools, on its main thread before anything else, removes the variable, sets
+   `PR_SET_PDEATHSIG` to SIGKILL through `prctl`, and ends at once if its parent is no longer
+   that pid; run directly it is tied to nothing), and **a child killed by a signal kills klk by
+   the same signal** (its default action restored, then `raise`; exit 128 + N only if klk
+   survives that), so a caller sees klc's death and core flag, not an exit status. Chosen over
+   forwarding SIGTERM/SIGINT/SIGHUP from klk: a parent-death signal covers SIGKILL too and needs
+   no handler in Kl; no klrt.c helper was needed (`prctl` is declared `extern` in tools.kl).
+   SIGSTOP on klk alone still leaves the child running (klc would stop); not handled.
 2. **No version check yet** (design §3.1: both programs `use version;`, klc-tools refusing a
    mismatch): it needs the generated digest module, which belongs with SH6h's libtext.kl and
    exe-relative layout. Until then klc-tools is found beside the executable, unchecked.
@@ -9131,12 +9140,106 @@ server of f may sit nearer 2.1, so ~25,000–28,000 is the fairer range.
 4. **`parse` keeps no roles:** the role vector is made only by `parse_with_roles`, so the compiler's
    memory and IR for programs are unchanged (klc fills it always; only `qualified` reads it, and
    the parse is the same either way).
-5. **`std::fs::metadata` is canonicalize + lstat:** `fs` has no `stat` that follows links (glibc's
-   and musl's `struct stat` differ, so it would be a klrt.c addition); the canonical path has no
-   links left, and the errors are the same errno for the cases the forms make.
+5. **`std::fs::metadata` is lstat, then canonicalize + lstat for a link:** `fs` has no `stat`
+   that follows links (glibc's and musl's `struct stat` differ, so it would be a klrt.c
+   addition); the canonical path has no links left, and the errors are the same errno. (Before the
+   review's m2 it canonicalized every path, which fails past PATH_MAX where `stat` works; now only
+   a link at the end of such a path is refused where klc's `stat` would follow it.)
 6. **unicode.kl's final sigma** reads Cased and Case_Ignorable off `str::to_lowercase` itself (Rust
    exposes neither); a char that is both acts as case-ignorable in both places the rule looks, so
    the two derived tables reproduce Rust exactly (checked on every scalar value).
 7. **sh6.py `props --parts`:** the fmt property alone until doc, the server and rename exist.
 8. **tools.kl's shape follows SH6d's** (981304a: the same `main`, `rest`, `USAGE` and "not built
    yet"): whichever of sh6b and sh6d merges second adds the other's `use`s and branches.
+
+### 66.4 The built review's fix-up (~/.cache/kl-sh6b-review/review.md: 1 MAJOR, 8 MINOR, 4 NIT)
+
+Commits d68a5e0, 5a25586, 37c6b97, d6c58dc, 68925e4 (and this section).
+
+- **M1 (fixed): `--check`/`--diff` wrote stdout once at the end**, so with stdout and stderr
+  merged (a terminal, `2>&1`, CI) a syntax error's message came before names klc prints first.
+  klfmt.kl `run` now writes each name and each diff as it is made, as klc's line-buffered
+  `println!`/`print!` do. sh6.py's fmt form runs every fmt_cli scenario and every tree also with
+  stderr in stdout's file (`run(merged=True)`), and a new `mixed` tree (files needing
+  formatting around one with syntax errors, two non-UTF-8 names) judges the order; the old
+  klc-tools fails it, the new one passes.
+- **m1 (fixed, one difference recorded):** klc-tools' `startup` opens a closed fd 0, 1 or 2 on
+  /dev/null, as Rust's runtime does: `<&-`, `>&-`, `2>&-` now match klc (8 scenarios). A failing
+  stdout (EPIPE, ENOSPC) in `--check`, `--diff` or `--help` stops klc-tools at the same point klc
+  stops, with exit 1 and nothing on stderr (klc's `--stdin` behaviour); klc panics there ("failed
+  printing to stdout", exit 101). **KF candidate:** klc's fmt should report a failing stdout and
+  exit 1 instead of panicking; the panic (thread id and all) isn't copied.
+- **m2 (fixed):** `metadata` lstats first and canonicalizes only a symbolic link (decision 5
+  updated): in a directory 4,864 bytes deep, `--check a.kl`, `--check .`, `--diff`, in place and
+  a missing file all match klc (in place both say `can't write a.kl: File name too long`).
+- **m3 (fixed, one difference recorded):** names are shown as Rust's `display()` shows them
+  (`dump.lossy`: each maximal invalid sequence one U+FFFD), in `--check` lines, diff headers,
+  syntax errors and every message; the temporary file's name too (klc's `to_string_lossy`).
+  **KF candidate:** a non-UTF-8 argument makes klc panic in `std::env::args` (exit 101); klc-tools
+  handles it (shown lossily).
+- **m4 (fixed):** `is_tool` skips the value after `--filter`, `--timeout`, `-o`, `--target`,
+  `--mmio` and `-l`, as klc's option loop does: `klc test t.kl --filter --doc` (and the five
+  others) stays klk's ordinary `test`. **For the sh6d merge:** doctest.kl's `wants_doc` (klc-tools
+  run directly) has the same gap; through klk, `is_tool` decides.
+- **m5 (fixed in klc-tools; wider gap recorded):** klc-tools refuses an unknown `KLC_HOST` before
+  any command with klc's message and usage (`KLC_USAGE`, main.rs's text; sh6d's doctest.kl holds
+  the same text: one copy at the merge), the value shown lossily: bogus, empty, klausscpu-none,
+  non-UTF-8 all match. klk's own commands (`build`, `test`, `check`) still read no `KLC_HOST`:
+  that is SH6c's (the cli form), not fmt's.
+- **m6 (fixed):** tools.kl's `main` runs `tools_main` through `stacklimit.run` with
+  `parser.set_height`, in sh6d's shape (595bafb: the same `main`, `tools_thread`,
+  `tools_main`; `startup()` is the one added line in `main`). 500-deep parens and blocks at
+  `ulimit -s` 128, 512, 1024, the 512/513 limit at 256 KB and a 16,384 chain at 1 MB all match
+  klc (klc-tools segfaulted below 1–2 MB before).
+- **m7 (fixed; decision 1 updated):** klc-tools dies with klk (`KLC_TOOLS_PARENT`,
+  `PR_SET_PDEATHSIG` SIGKILL), and a child's signal death is klk's (restore the default, `raise`).
+  Checked: SIGTERM, SIGINT, SIGHUP, SIGQUIT and SIGKILL sent to klk or to its klc-tools give the
+  status klc gives when sent that signal (-N), with no child left behind; klc-tools run directly
+  outlives the shell that started it; a `KLC_TOOLS_PARENT` that isn't the parent ends it. Not
+  copied: a SIGSEGV sent by `kill` leaves klc running (Rust's stack-overflow handler returns);
+  klk dies of it.
+- **m8 (fixed):**
+  1. `klk/tools/build-tools.sh --out DIR` builds klk's `klc` and `klc-tools` from the tree and
+     writes `DIR/BUILD-INFO` (commit, clean or not, klc's digest, the sources' digest:
+     klk/*.kl, lib/*.kl, runtime/klrt.c). sh6.py refuses to judge `--new DIR/klc` when a
+     `klc-tools` beside it has no BUILD-INFO or other sources (`--any-build` to override), and
+     prints the BUILD-INFO it used.
+  2. `klk/tools/unicode_check.sh` (with unicode_check.rs, the review's uni/ check): klk/unicode.kl
+     against Rust on all 1,112,064 scalar values; rerun with unicode_tables.rs. Identical with
+     rustc 1.99.1.
+  3. `format_with(crlf = true)`, `uses_crlf` and `range_hunks` are now reached by klc's own unit
+     tests, ported (klfmt.kl `crlf_output_for_the_language_server`,
+     `range_hunks_take_the_range_lines`; `klc test klk/tools.kl`: 11 passed). Byte-identical
+     forms over a corpus need the server's entry points: **SH6f's** (range formatting, CRLF
+     documents).
+  4. sh6.py `tree()` compares all mode bits (`0o7777`: setuid, setgid, sticky).
+- **n3 (fixed):** `child.write_all` returns EIO on a write that takes nothing (as
+  `os.File.write_all`), instead of looping; libpin.kl regenerated, klc rebuilt.
+- **n1, n2, n4 (not fixed, as asked):** n1 (`not built yet` until SH6d/SH6f merge) goes with
+  those merges; n2 (`run_tools` doesn't give back `stack0` before the spawn: only on the
+  no-thread fallback, and for SH6d's doc tests) is for the sh6d merge, which runs examples under
+  klc-tools; n4 (`fs.read_dir` failing a whole directory on a mid-`readdir` error) is
+  theoretical and a library change.
+
+**Gates (the fix-up's code, sources digest 8f57f2ed; klk's `klc` and `klc-tools` built by
+build-tools.sh with the branch's rebuilt klc, BUILD-INFO checked by sh6.py; own `--tmp`,
+the whole corpus once under the oracle lock):**
+
+| form | jobs | differ | time |
+|---|---|---|---|
+| fmt (now with merged-stream scenarios and trees, and the `mixed` tree) | 4,118 | 0 | 33 s |
+| fmt-mut | 3,000 | 0 | 9 s |
+| roles `--probes 1` | 40,686 | 0 | 342 s |
+| props `--parts fmt` | 3,387 | 0 | 51 s |
+
+- The review's scenarios rerun against the new pair (~/.cache/kl-sh6b-fix/review: scen.py,
+  targeted.py with the paths changed, and extra.py for m1, m2, m4, m5, m6, m7): targeted.py 111
+  cases, 0 differ; scen.py 94 same, 3 differ, each a klc panic recorded above (EPIPE in `--check`
+  and `--diff`, a non-UTF-8 argument); extra.py 0 unexpected (the known: klc's panic on
+  /dev/full three times, klc living on after a kill-sent SIGSEGV twice).
+- `fixedpoint.sh --quick --dumps`: holds (s2 equals klc at both targets; dumps B, C, D
+  identical); peak 114,312 / 113,220 KiB, under the 120,832 ceiling.
+- `klc test klk/tools.kl`: 11 passed. `klk/tools/unicode_check.sh`: identical. `klc fmt --check
+  klk/*.kl lib/*.kl`: clean. `libpin.py --check`: current.
+- `cargo test --release`: unit 408 passed, suite 16,137 passed, 0 failed.
+- main (7ea8795) hasn't moved since the branch: nothing to merge.
