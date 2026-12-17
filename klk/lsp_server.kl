@@ -265,12 +265,7 @@ impl Server {
             let (context, program) = self.program_of(uri);
             // (program_of may have analysed others, never opened or closed one.)
             k = self.find(uri);
-            var open: [dyn]OpenRef = [];
-            var texts: [dyn]String = [];
-            for d in self.docs.iter() {
-                open.push(OpenRef { path: lsp_base.uri_to_path(d.uri[..]), uri: d.uri.clone() });
-                texts.push(d.text.clone());
-            }
+            let open = self.open_docs();
             var failed = false;
             // (The URI JSON-quoted: a client's URI may hold a line end.)
             let quoted = Json.Str(format(uri)).text();
@@ -314,7 +309,7 @@ impl Server {
                 failed = true;
                 self.panicked();
             }
-            let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, texts, context[..], program, failed);
+            let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed);
             self.docs[k].analysis = Some(a);
             self.tell("a\n");
         }
@@ -336,6 +331,15 @@ impl Server {
             Some(a) => a,
             None => panic("lsp_server: a document's analysis read before it was made"),
         }
+    }
+
+    /// The open documents (klc's `open_docs`): each one's path, URI and text.
+    pub fn open_docs(self) -> [dyn]OpenRef {
+        var open: [dyn]OpenRef = [];
+        for d in self.docs.iter() {
+            open.push(OpenRef { path: lsp_base.uri_to_path(d.uri[..]), uri: d.uri.clone(), text: d.text.clone() });
+        }
+        open
     }
 
     /// The open program (a document with `fn main`) that uses the document `uri` as a module, if
