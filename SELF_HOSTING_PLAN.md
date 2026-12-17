@@ -9099,10 +9099,10 @@ line numbers in names.kl. Both x86_64-linux and klausscpu-linux grow by about 17
 
 1. **klk/tools.kl is the minimal `klc-tools`**: `doc` and `test --doc` by name. The exec from `klc`
    (design 3.1) is SH6b's; nothing in main.kl dispatches yet.
-2. **`test --doc` builds examples by exec of `klc build`**, the compiler found as `$KLC_BIN`, else
-   `klc` beside the executable, else PATH; the prelude from `$KLK_LIB`.
-3. **`--lib` reads no disk module** in klc (`read = none`); the Kl front end reads the current
-   directory for a missing module, so a stray `iter.kl` there could interfere. Accepted.
+2. ~~**`test --doc` builds examples by exec of `klc build`**~~ Reversed by the supervisor in the
+   review fix-up (64.6): examples are built in memory through klk's pipeline, as klc does.
+3. ~~**`--lib` reads no disk module** in klc; accepted that klk's does~~ Fixed in 64.6
+   (`modules.Env.no_disk`).
 4. **A second load for each checker question** (about 2x the front end's time for doc); doc is not a
    hot path (§60.2).
 5. `klk/tools/gen_docb.py` generates docb.kl from doc_builtins.rs once; it is checked in with the
@@ -9129,3 +9129,43 @@ other sessions' cargo jobs were running. To be rerun on a quiet machine.
 One bug the first full `doc` run found: three programs (loop_value_types) panicked because `len_hook`'s
 global `PRE` held the first collect's checker data (fixed: `check.clear_pre`, 64.3). The first whole-corpus
 run of `doc` was with the pre-fix-up harness; the gate above is the rerun.
+
+### 64.6 Review fix-up (2026-12-17; review ~/.cache/kl-sh6d-review/review.md: 1 BLOCKER, 3 MAJOR, 5 MINOR, 2 NIT)
+
+main (7ea8795, SH6a's fix-up) merged first (0887a0a; SELF_HOSTING_PLAN.md only: every section kept,
+§61.5 where main has it, before §62); klc rebuilt. The fix-up is 595bafb.
+
+| # | status | what changed |
+|---|---|---|
+| 1 BLOCKER, 4 MAJOR | fixed (the supervisor's decision; reverses 64.4.2) | `test --doc` builds each example **in memory** through klk's pipeline, as klc's `build_program` with `text`: `pipeline.build_text` gives the example's text to `compile_link`, which is `run_cmd`'s build after the options (front end, checks, own and borrow, mono, lowering, the same clang invocation as `klk build`), now shared by `klk build`, `klk test` and klc-tools; its messages go to a `Sink` (stderr as they come for klk, kept for a doc test: klc's `Err` text; warnings of an example that builds go to stderr, as klc's). The example's path is `HOME/doctest_K.kl` (its `use` finds the file's modules) but nothing is read or written there; the executable, clang's files and the spill file are in the private temporary directory. The libraries are the doc side's (`$KLK_LIB`, else `lib`; `KLK_PINNED` as klk's). `$KLC_BIN` and the exec are gone. A pend (exit 3) is `FAIL NAME (not judged: a part klk can't build yet pends)` with klk's pend lines, and the run exits 3 when every failure is a pend. `--checked`: klk's checked build is SH6c's (branch sh6c), so `test --doc --checked` is refused (`klc-tools test --doc: --checked isn't built yet (klk's checked build is SH6c's)`, exit 2) after klc's usage checks; **to do when SH6c merges**: pass `checked` to `build_text` and add a `--checked` job to the doctest form. Before each build `check.clear_pre()`; the other module-level `var`s were audited (§64's review, question 2: `GQUIET` is set before it is read in every build, `drops.PENDED` is never read, `mono.MADE` counts only under `--keep-going`'s cap). klc-tools now holds the back end too |
+| 2 MAJOR | fixed | `pipeline.flowing_of` runs what klc's `check` runs after `mixed`, to hook D: `linux_library_uses`, the expansion, `recursive_views`, `contexts`, the bridge, R9's and F8's walks, own.rs's run and the borrow check, and mono with its rules (`run_handled`), and gives `None` on any error or pend; `closure_notes` then stores no note (the ones built before are dropped), as klc's `let Some(prog) = prog else { return out }`. The reviewer's 1,635 programs (tests/fail, klctest, libtests, checked, lib/*.kl, site and fragment, his docrun.py): 0 differ (were 12) |
+| 3 MAJOR | fixed | klk/tools.kl runs on klc's stack with `parser.set_height` exactly as main.kl (thread, `height_for`; without a thread the soft limit raised and, unlike klk, not given back: the examples inherit it). `doc` and `test --doc` of 8,000- and 16,000-term sums, and an example holding an 8,000-term sum, as klc |
+| 5 MINOR | fixed | the example's file is numbered among the chosen (`ci`) |
+| 6 MINOR | fixed | `modules.Env.no_disk` (klc's `read = none`), set under `--lib` by doc.kl's load: a `use` there finds only the libraries (`read_disk` gives `Missing`) |
+| 7 MINOR | fixed | the run's output through `dump.lossy` (each of stdout and stderr, as `from_utf8_lossy`), the "no output" test by Unicode white space (`markdown.ws_at`), signal names 16 to 31 as Rust's `signal_string`, `lines` keeps a final lone `\r` (also the leak line and the `panic at` search) |
+| 8 MINOR | fixed | `docfs.create_dir_all` as Rust's `DirBuilder::create_dir_all` (the whole path first, the parent only on ENOENT, "failed to create whole tree" without one); `docfs.parent` is Rust's `Path::parent` (used by doctest.kl too: NIT 11's `a//m.kl`) |
+| 9 MINOR | fixed | tests/doc/outcomes: outcomes.kl (pass, compile error, warnings with pass and with failure, panic, exit status, invalid UTF-8, a lone `\r`, Unicode-blank output, SIGXCPU, SIGSYS, SIGABRT, a leak, `no_run`, `ignore`, `fragment`, `rust`, `should_panic`, `kl,should_panic`, `compile_fail`, `norun`, `targets=`, hoisting, a whole program, an example using helper.kl beside it), spins.kl (a time-out), doctest_0.kl (the input named as the first example). The doctest form: each job in its own copy of its directory (jobs run in parallel without sharing a file), both sides at the same path, the tree compared, and each side's tree must be the one made (no file created, changed or deleted); jobs added: `--leak-check`, `--mmio mock`, filters choosing failing examples, `doctest_0.kl` itself and with `--filter two`, stray `doctest_1.kl` and a `doctest_2.kl` symlink beside the input, `--lib` with `collections.kl` and `fs.kl` in the current directory, the deep example. Checked to catch the old exec-based klc-tools (16 of 21 jobs differ). The doc form: `gen_docb.py --check` as a job; tests/fail (each program, fragment); 8,000/16,000-term sums; `--lib` with a broken `collections.kl` here; `-o /dev/null/x` and `-o FILE/y`; cases run in parallel, each in its own directory |
+| 10 NIT | fixed | markdown.kl `split_lines` keeps a final lone `\r` (the reviewer's mdfuzz case 2512 now identical) |
+| 11 NITs | fixed / noted | `--timeout` takes any finite positive number (`t - t == 0.0`); klc itself panics in `Duration::from_secs_f64` past ~1.8e19 s when an example runs, which klk doesn't copy. `flowing_of` restores `GQUIET`. The klk/zz_*.kl scratch files deleted. klk/doc.kl's trailing blank line formatted away. The merge as above |
+
+Not done: nothing of the review is left open but `--checked` (SH6c, above).
+
+**Gates** (merged tree, klc rebuilt after the merge, klc-tools and klk built from 595bafb by it;
+`KLK_LIB=lib`; under ~/.cache/kl-heavy.sh, the forms under the oracle lock with `--tmp
+~/.cache/kl-sh6d-fix/run`):
+
+| gate | result |
+|---|---|
+| `sh6.py md` (whole corpus) | 3,170 jobs, 0 differ, 0 harness failures |
+| `sh6.py doc` (whole corpus, with tests/fail, the long sums and `gen_docb.py --check`; 134 s) | 4,958 jobs, 0 differ, 0 harness failures |
+| `sh6.py doctest` (whole corpus, with tests/doc/outcomes and the tree checks) | 21 jobs, 0 differ, 0 harness failures |
+| the reviewer's reproductions | dt1, dt2 (m, n, w), deep (8,000 and 16,000 terms, doc and `test --doc`), hm (the six hashmap_* and two more), libcwd (`doc --lib`, `test --doc --lib`, also with a broken collections.kl), crlf, mdfuzz 2512, `-o /dev/null/x` and `-o FILE/y`: identical to klc; his docrun.py over doclist1b (1,635 programs, site and fragment): 0 differ (were 12) |
+| `fixedpoint.sh --quick --dumps` | holds (s2 = klc's IR at both targets; dumps B, C, D identical; peak 112.5/113.7 MB, ceiling 118 MiB) |
+| `stages.py build --every 16` | 327 programs x targets, IR byte-identical 223, differ 0, klk refused 0 (WRONG), failed 0 |
+| `cargo test --release` | unit tests 408 passed, 0 failed (`kf9_tests::long_matches_are_quick` passed); suite 16,137 passed, 0 failed |
+
+A stray process seen during the gates, not this step's: `/tmp/klc-2252816-0-900960/doc0`, a doc-test
+example orphaned at 02:03 (before this fix-up began; parent gone, 100% CPU). klc's `run_limited`
+spawns the example before `Duration::from_secs_f64(limit)`, so `klc test --doc --timeout 1e305` panics
+with the example running and never kills it (a klc bug, KF candidate; klk's `run_limited` doesn't
+panic there). Left running for whoever started it.
