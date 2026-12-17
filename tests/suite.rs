@@ -147,6 +147,11 @@ fn klc_path() -> &'static str {
     })
 }
 
+/// Is the klc under test cargo's, the Rust klc (no `$KLC`)?
+fn rust_klc() -> bool {
+    klc_path() == env!("CARGO_BIN_EXE_klc")
+}
+
 impl AsRef<std::ffi::OsStr> for Klc {
     fn as_ref(&self) -> &std::ffi::OsStr {
         klc_path().as_ref()
@@ -2757,8 +2762,14 @@ fn main() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
-        jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
-        jobs.push(("--sh5's classes runs in one order (KF8)".into(), Box::new(sh5_classes_order)));
+        // (The Rust klc's own oracles for klk, in its Debug formats: not a klc's behaviour, so
+        // not asked of another klc ($KLC, SH6h).)
+        if rust_klc() {
+            jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
+            jobs.push(("--sh5's classes runs in one order (KF8)".into(), Box::new(sh5_classes_order)));
+        } else {
+            println!("skip  the Rust klc's oracles (dump-ast --merged, dump-hir, --sh5): KLC is another klc");
+        }
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {
