@@ -3,7 +3,7 @@
 //! and `klc test --doc` run it (main.kl `run_tools`), found beside klk's own executable, with the
 //! arguments as given. SH6b built `fmt` (klfmt.kl) and unicode.kl (Rust's char tables, for the
 //! tools' Unicode sites; its test runs with `klc test klk/tools.kl`); SH6d `doc` (also `doc
-//! --markdown`) and `test --doc` (docmain.kl, doctest.kl).
+//! --markdown`) and `test --doc` (docmain.kl, doctest.kl); SH6c `gen-board` (genboard.kl).
 //!
 //! As Rust's runtime does for klc before `main` (`startup`): a closed descriptor 0, 1 or 2 is
 //! opened on /dev/null, and SIGPIPE is ignored (a write to a closed pipe is the error EPIPE, not a
@@ -15,13 +15,14 @@ use dump;
 use klfmt;
 use unicode;
 use docmain;
+use genboard;
 use doctest;
 use parser;
 use stacklimit;
 use lsp;
 use super;
 
-let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools lsp\n";
+let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
 
 extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
 extern fn open(path: *const u8, flags: i32, ...) -> i32;
@@ -89,6 +90,9 @@ fn tools_main() {
     }
     if a[1] == "test" && doctest.wants_doc(rest[..]) {
         os.exit(doctest.test_doc_main(rest[..]));
+    }
+    if a[1] == "gen-board" {
+        os.exit(genboard.run(rest[..]) as i64);
     }
     os.eprint("klc-tools: not built yet: ", a[1], "\n");
     os.eprint(USAGE);

@@ -71,6 +71,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import tempfile
 import time
 
@@ -227,6 +228,17 @@ def both(a, rep, what, fn, bad=timed_out):
         if n2 != n:
             rep.differ(what, 'the new side twice: ' + first_difference(n, n2), n, n2)
     return r, n
+
+
+def named(a, k, r):
+    """Under `--kind klk`, the new side's result with its diagnostics'
+    program name `klk` read as `klc` (stderr's words `klk`: `klk: `, `klk
+    build: `, `give klk the C files`): klk is named klc at the switch (SH6h,
+    the design's m1), and until then the name is all that may differ. The
+    IR (stdout) is compared as it is. SH6c."""
+    if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple) or len(r) < 3 or not isinstance(r[2], bytes):
+        return r
+    return r[:2] + (re.sub(rb'\bklk\b', b'klc', r[2]),) + r[3:]
 
 
 def first_difference(r, n):
@@ -781,10 +793,12 @@ def form_doctest(a):
     for p in files:
         jobs.append((os.path.relpath(p, REPO), copy(os.path.dirname(p)), ['test', '--doc', os.path.basename(p)]))
     jobs.append(('tests/doc/sample/shapes.kl', copy(sample), ['test', '--doc', 'shapes.kl']))
-    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g']):
+    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g'], ['--checked']):
         jobs.append((f'sample {extra}', copy(sample), ['test', '--doc', 'main.kl'] + extra))
     o = OUTCOMES
-    for extra in ([], ['--leak-check'], ['--mmio', 'mock'], ['--filter', 'no_compile'], ['--filter', 'warns'], ['--filter', 'sigsys', '--exact'], ['--filter', 'nothing']):
+    # (`--checked`: each example a checked build, its leak judged (SH6d's pending item, done at
+    # the sh6c merge).)
+    for extra in ([], ['--leak-check'], ['--checked'], ['--mmio', 'mock'], ['--filter', 'no_compile'], ['--filter', 'warns'], ['--filter', 'sigsys', '--exact'], ['--filter', 'nothing']):
         jobs.append((f'outcomes {extra}', copy(o), ['test', '--doc', 'outcomes.kl'] + extra))
     jobs.append(('outcomes with stray doctest files', copy(o, stray), ['test', '--doc', 'outcomes.kl']))
     jobs.append(('doctest_0.kl itself', copy(o), ['test', '--doc', 'doctest_0.kl']))
@@ -870,6 +884,14 @@ def form_test(a):
         for tg in ([], ['--target', 'klausscpu-none']):
             jobs.append((p, ['test'] + tg + ['--timeout', '3']))
             jobs.append((p, ['test', '--filter', 'a', '--timeout', '3'] + tg))
+            # (--checked implies --leak-check: a leak fails the test (the
+            # SH6c review's MAJOR 1). checked.kl's `leaks` alone: a file
+            # whose only fault is a leak.)
+            jobs.append((p, ['test', '--checked', '--timeout', '3'] + tg))
+            if re.search(r'^test fn leaks\(', open(p).read(), re.M):
+                jobs.append((p, ['test', '--checked', '--filter', 'leaks', '--exact', '--timeout', '3'] + tg))
+                jobs.append((p, ['test', '--leak-check', '--filter', 'leaks', '--exact', '--timeout', '3'] + tg))
+        jobs.append((p, ['test', '--leak-check', '--timeout', '3']))
         jobs.append((p, ['test', '--filter', 'spins', '--exact', '--timeout', '1']))
     runs = [p for p, o in stages.corpus(REPO) if p.startswith(os.path.join(REPO, 'tests/run') + os.sep) and '--target' in o and o[o.index('--target') + 1] == 'x86_64-linux' and '--lib' not in o]
     runs = [p for i, p in enumerate(sorted(set(runs))) if i % a.every == 0 and os.path.relpath(p, REPO) not in NONDET_RUN]
@@ -882,7 +904,9 @@ def form_test(a):
         p, args = j[:2]
         inp = j[2] if len(j) > 2 else None
         rel = os.path.relpath(p, REPO)
-        go = lambda k: mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600)))
+        # (`named`: klk's `run` and `test` say `klk: clang failed` where
+        # klc says `klc: ...`. SH6c's review fix-up.)
+        go = lambda k: named(a, k, mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600))))
         # The leak check's counts are masked only for the programs whose
         # counts vary (their timer or signal handlers allocate as they run:
         # six runs each of the 161 --leak-check programs, 2026-12-16), or
@@ -896,20 +920,39 @@ def form_test(a):
     return rep.done()
 
 
+# Every Nth hosted job of buildg is built with `-g --checked` too (the SH6c
+# review's MINOR 2: the pair has code of its own).
+GC_EVERY = 16
+
+
 def form_buildg(a):
     rep = Report('buildg', a)
     jobs = []
+    hosted = 0
     for p, opts in prog_jobs(a):
+        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
         if '--test' in opts:
+            # (`test` has no --emit-ll: its IR is caught by a stand-in
+            # clang, at this machine's target alone (`test` refuses
+            # klausscpu-linux, and bare metal finds its clang by
+            # directory). The SH6c review's MINOR 2.)
+            if t == 'x86_64-linux':
+                jobs += [(p, opts + ['-g']), (p, opts + ['--checked'])]
             continue
         jobs.append((p, opts + ['-g']))
-        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
         if t in ('x86_64-linux', 'klausscpu-linux') and '--lib' not in opts:
             jobs.append((p, opts + ['--checked']))
+            if hosted % GC_EVERY == 0:
+                jobs.append((p, opts + ['-g', '--checked']))
+            hosted += 1
+    tmp = tmpdir(a, 'testir')
 
     def one(j):
         p, opts = j
-        both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+        if '--test' in opts:
+            both(a, rep, f'{p} test {" ".join(opts)}', lambda k: named(a, k, test_ir(k, p, opts, tmp)))
+            return
+        both(a, rep, f'{p} {" ".join(opts)}', lambda k: named(a, k, run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p))))
     pool(a, jobs, one)
     if shutil.which('lldb'):
         tmp = tmpdir(a, 'lldb')
@@ -917,8 +960,29 @@ def form_buildg(a):
         for e in sorted(os.listdir(dbg)):
             p = os.path.join(dbg, e, 'main.kl') if os.path.isdir(os.path.join(dbg, e)) else os.path.join(dbg, e)
             if p.endswith('.kl') and os.path.exists(p) and e not in LLDB_SKIP:
-                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: lldb(k, p, tmp))
+                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: named(a, k, lldb(k, p, tmp)))
     return rep.done()
+
+
+def test_ir(k, p, opts, tmp):
+    """`k test` of p with opts (less `--test`): (status, the caught IR,
+    stderr). `test` has no --emit-ll, so a stand-in clang (KLC_CLANG) keeps
+    the prog.ll it is given and fails (stages.py's catcher)."""
+    catcher = os.path.join(tmp, 'catch-clang.sh')
+    if not os.path.exists(catcher):
+        c = catcher + f'.{os.getpid()}.{threading.get_ident()}'
+        with open(c, 'w') as f:
+            f.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+        os.chmod(c, 0o755)
+        os.replace(c, catcher)
+    fd, out = tempfile.mkstemp(dir=tmp, suffix='.ll')
+    os.close(fd)
+    try:
+        st, _, err = mask_times(run([k, 'test', os.path.basename(p)] + [o for o in opts if o != '--test'], os.path.dirname(p),
+                                    env=env_of({'KLC_CLANG': catcher, 'KLK_CATCH_LL': out})))
+        return st, open(out, 'rb').read(), err
+    finally:
+        os.unlink(out)
 
 
 # (tests/debug/every: timer handlers run while lldb steps main, so where a
@@ -1009,6 +1073,24 @@ HELLO = 'fn main() {\n    print("hello");\n}\n'
 TESTS = 'fn add(a: i64, b: i64) -> i64 { a + b }\ntest fn adds() { assert(add(1, 2) == 3); }\ntest fn also() { assert(true); }\n'
 
 
+# The options whose value klc's option loop takes (main.kl `is_tool` skips it).
+DOC_VALUE_OPTS = ['--filter', '--timeout', '-o', '--target', '--mmio', '-l']
+
+
+def is_doc_test(args):
+    """Is it `test --doc` (klc-tools'), as main.kl `is_tool` reads it?"""
+    i = 1
+    while i < len(args):
+        if args[i] == '--':
+            return False
+        if args[i] == '--doc':
+            return True
+        if args[i] in DOC_VALUE_OPTS:
+            i += 1
+        i += 1
+    return False
+
+
 def cli_cases():
     """The generated matrix: (name, args, env)."""
     opts = {
@@ -1039,6 +1121,11 @@ def cli_cases():
                 out.append((' '.join(args), args, {}))
     for top in ([], ['help'], ['-h'], ['--help'], ['frob'], ['lsp', '--stdio'], ['dump-ast'], ['dump-hir'], ['dump-ide'], ['dump-ide', '--frob', 'hello.kl'], ['test', '--doc'], ['test', '--doc', '--lib', 'x.kl']):
         out.append((' '.join(top) or '(none)', top, {}))
+    # (`--doc` as an option's value: klc's `test`, not `test --doc`; klk's own test then, as
+    # main.kl `is_tool` reads it. SH6b's open item, at the sh6b merge into sh6c.)
+    for o in DOC_VALUE_OPTS:
+        args = ['test', 'tests.kl', o, '--doc']
+        out.append((' '.join(args), args, {}))
     for k, vals in [('KLC_HOST', ['x86_64-linux', 'klausscpu-linux', 'arm', '']), ('KLC_CLANG', ['/nonexistent/clang', 'false']), ('KLC_KLAUSSCPU_RUNTIME', ['/nonexistent']), ('KLAUSSCPU_LLVM_BIN', ['/nonexistent'])]:
         for v in vals:
             for args in (['build', 'hello.kl'], ['build', 'hello.kl', '--target', 'klausscpu-none'], ['build', 'hello.kl', '--target', 'klausscpu-linux'], ['run', 'hello.kl'], ['test', 'tests.kl']):
@@ -1056,9 +1143,23 @@ def form_cli(a):
         open(os.path.join(root, 'other.kl'), 'w').write(HELLO)
         open(os.path.join(root, 'x.c'), 'w').write('int x(void) { return 1; }\n')
     cases = [c for i, c in enumerate(cli_cases()) if i % a.every == 0]
+    if a.kind == 'klk':
+        # (klk is the compiler (SH6c): its commands build, run and test,
+        # the top level and the environment's cases. fmt, doc, gen-board,
+        # lsp and `test --doc` are klc-tools' (SH6b, SH6d, the cli form for
+        # the tools at SH6h); the hidden dumps are their own forms'.)
+        cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and not (c[1] and c[1][0] == 'test' and is_doc_test(c[1]))]
     for name, args, env in cases:
-        both(a, rep, name, lambda k: mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300)))
+        both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
     return rep.done()
+
+
+def named_all(a, k, r):
+    """`named` for the cli form: klk's name read as klc's wherever it is
+    a word of the output (its usage names it throughout). SH6c."""
+    if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple):
+        return r
+    return tuple(re.sub(rb'\bklk\b', b'klc', x) if isinstance(x, bytes) else x for x in r)
 
 
 # ---- the language server ------------------------------------------------------------------
@@ -2660,6 +2761,10 @@ def main():
     for name in FORMS:
         add_args(sub.add_parser(name), name)
     a = ap.parse_args()
+    # (klk finds lib/ and the runtime through KLK_LIB, `lib` by default; the
+    # forms run in temporary directories. SH6c.)
+    if getattr(a, 'kind', None) == 'klk':
+        os.environ.setdefault('KLK_LIB', os.path.join(REPO, 'lib'))
     sys.exit(run_form(a))
 
 

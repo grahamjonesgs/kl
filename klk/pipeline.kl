@@ -127,10 +127,16 @@ impl Sink {
     }
 }
 
-/// klk's usage, for `klk`, `klk --help` and a usage error (KF9: it
-/// listed only the dumps), in klc's words where the two share a command or
-/// an option (main.rs `USAGE`).
-pub let USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --roles | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n       klk dump-hir --raw ... | klk stage ...   (klc's raw dumps read back; `klk stage` says more)\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build\n  and test, and its hidden dumps, giving what klc gives. fmt, doc and test\n  --doc run klc-tools (beside klk); klc's run, gen-board, lsp, -g and\n  --checked aren't klk's yet.\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused, 3 if a part klk can't check\n             yet pends (`klk check: pending ...`)\n  dump-ast   the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --roles: each token's role, for fmt;\n             --modules, --merged: the modules loaded and merged)\n  dump-hir   names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  write klc's raw dump of the program at hook B, C or D (as\n             `klc dump-hir --raw --at`) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   klc's libraries (default: $KLK_LIB, else lib)\n  --pinned   the libraries must be the ones klk was built with (klk's pin,\n             klk/libpin.kl; also $KLK_PINNED)\n  --keep-going  past a part klk can't build yet (else exit 3, `pending\n             ...`), on to the rest\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n";
+/// klk's usage, for `klk`, `klk --help` and a usage error: klc's (main.rs
+/// `USAGE`, doctest.kl's copy, SH6c), named klk until the switch (SH6h).
+/// fmt, doc, gen-board, lsp and `test --doc` run klc-tools (main.kl
+/// `run_tools`, SH6b). klk's own hidden commands and options are
+/// `KLK_USAGE`'s (`klk --help-klk`).
+pub let USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]\n       klk run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]\n       klk test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]\n       klk fmt [--check | --diff] PATH...      (or klk fmt --stdin)\n       klk doc (FILE.kl | --lib) [-o DIR] [--private]   (`klk doc --help` says more)\n       klk gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)\n       klk lsp                                 (a language server on stdin/stdout)\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  run        build for the machine klk runs on (x86_64-linux on the PC,\n             klausscpu-linux on the board) and run the program, with the\n             ARGS after `--` as its arguments; exits with its status\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  test --doc build and run the Kl examples in the doc comments of FILE.kl\n             and its modules (--lib: of klk's libraries and built-ins),\n             each a program of its own for this machine; prints `ok` or\n             `FAIL` per example and a summary\n  doc        write reference pages (HTML) from the doc comments of FILE.kl\n             and the modules it uses (--lib: klk's libraries), to DIR\n             (default kldoc); --private includes items that aren't pub\n  fmt        format Kl files in place (a directory: its .kl files) in Kl's\n             one style; --check lists the files that would change and\n             --diff shows how, both changing nothing (exit status 1 if\n             anything would change); --stdin formats standard input to\n             standard output. `klk fmt --help` says more\n  gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and\n             lib/board.overrides\n  lsp        serve the Language Server Protocol on stdin and stdout, for\n             editors: diagnostics, hover, go to definition, references,\n             completion, the outline and formatting (editors/vscode uses it)\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board).\n             klk on the board builds for klausscpu-linux with the board's\n             clang, and for klausscpu-none with a bare-metal kit\n             (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  -g         debug information (DWARF) for lldb or gdb; the default\n             optimisation level becomes -O0\n  -O<n>      clang optimisation level (default: -O2, or -O0 with -g)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --checked  a checked build: panic on use after free, double free, freeing\n             what isn't a heap block's start, views of a [dyn] array or\n             String that grew and moved, and pointers into returned stack\n             frames (slower, and freed memory is never reused; implies\n             --leak-check)\n";
+
+/// klk's own commands and options (`klk --help-klk`), hidden from
+/// `USAGE` as klc's dumps are from klc's (KF9 listed them in `USAGE`).
+pub let KLK_USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n       klk dump-hir --raw ... | klk stage ...   (klc's raw dumps read back; `klk stage` says more)\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build\n  and test, and its hidden dumps, giving what klc gives. klc's run, -g\n  and --checked are klk's too (SH6c); fmt, doc, gen-board, lsp and test\n  --doc are klc-tools'.\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused, 3 if a part klk can't check\n             yet pends (`klk check: pending ...`)\n  dump-ast   the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --modules, --merged: the modules loaded\n             and merged)\n  dump-hir   names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  write klc's raw dump of the program at hook B, C or D (as\n             `klc dump-hir --raw --at`) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   klc's libraries (default: $KLK_LIB, else lib)\n  --pinned   the libraries must be the ones klk was built with (klk's pin,\n             klk/libpin.kl; also $KLK_PINNED)\n  --keep-going  past a part klk can't build yet (else exit 3, `pending\n             ...`), on to the rest\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -867,7 +873,7 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
         None => match paths.read_to_string(path) {
             Ok(t) => t,
             Err(why) => {
-                os.eprint(format("error: klk: can't read ", path, ": ", why, "\n"));
+                os.eprint(format("klk: can't read ", path, ": ", why, "\n"));
                 os.exit(1);
             }
         },
@@ -1689,12 +1695,35 @@ pub fn test_cmd(args: []const str, stack0: u64) {
 /// with klk's raised limit, where /proc/sys/kernel/arch can't be read: a
 /// child that only prints a word; the SH4b4/5 built review's NIT 7.)
 fn run_cmd(args: []const str, test: bool, stack0: u64) {
-    let host = build.host();
-    let cmd = if test { "klk test" } else { "klk build" };
-    var target = if test { host[..] } else { "klausscpu-linux" };
-    var target_given = false;
+    run_cmd3(args, test, false, stack0);
+}
+
+/// `klk run FILE.kl [-- ARGS...]` (main.rs `run_program`): built for this
+/// machine into a temporary directory, run with ARGS, its status passed on.
+pub fn run_prog_cmd(args: []const str, stack0: u64) {
+    run_cmd3(args, false, true, stack0);
+}
+
+/// A usage error, in klc's words (main.rs `usage_error`): exit 2.
+fn usage_error(msg: str) -> ! {
+    os.eprint(format("klk: ", msg, "\n", USAGE, "\n"));
+    os.exit(2)
+}
+
+/// Is `t` a target's name (target.rs `Target::from_name`)?
+fn is_target(t: str) -> bool {
+    t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
+}
+
+/// build, run and test: the arguments read as main.rs reads them (its
+/// messages, in its order), then klk's own hidden options (`--libdir`,
+/// `--pinned`, `--keep-going`, `--spill-dir`, `--dump-at`, `--sh5`).
+fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
+    let cmd = if test { "klk test" } else if run { "klk run" } else { "klk build" };
+    var target_opt: Option<str> = None;
     var filter: Option<String> = None;
     var exact = false;
+    var doc_tests = false;
     var timeout: String = format("10");
     var prog_args: [dyn]String = [];
     var mmio: Option<str> = None;
@@ -1708,6 +1737,8 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var lib: Option<str> = os.getenv("KLK_LIB");
     var opt = -1;
     var leak_check = false;
+    var checked_build = false;
+    var debug = false;
     var c_lib = false;
     var pinned = os.getenv("KLK_PINNED").is_some();
     var c_files: [dyn]String = [];
@@ -1715,150 +1746,181 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var i = 2;
     while i < args.len {
         let a = args[i];
-        if test && a == "--" {
+        if (run || test) && a == "--" {
             for k in i + 1..args.len {
                 prog_args.push(format(args[k]));
             }
             break;
+        } else if test && a == "--filter" {
+            i += 1;
+            if i >= args.len {
+                usage_error("--filter needs the text a test's name contains");
+            }
+            filter = Some(format(args[i]));
         } else if test && a == "--exact" {
             exact = true;
         } else if test && a == "--doc" {
-            os.eprint("klk test: --doc isn't built yet (SH3f, after SH4)\n");
-            os.exit(2);
-        } else if test && (a == "--filter" || a == "--timeout") {
+            doc_tests = true;
+        } else if a == "--lib" {
+            c_lib = true;
+        } else if test && a == "--timeout" {
+            i += 1;
+            if i >= args.len || !testrun.seconds(args[i]) {
+                usage_error("--timeout needs a number of seconds (`--timeout 30`)");
+            }
+            timeout = format(args[i]);
+        } else if a == "-o" {
             i += 1;
             if i >= args.len {
-                if a == "--filter" {
-                    os.eprint("klk test: --filter needs the text a test's name contains\n");
-                } else {
-                    os.eprint("klk test: --timeout needs a number of seconds (`--timeout 30`)\n");
-                }
-                os.exit(2);
+                usage_error("-o needs a file name");
             }
-            if a == "--filter" {
-                filter = Some(format(args[i]));
-            } else {
-                if !testrun.seconds(args[i]) {
-                    os.eprint("klk test: --timeout needs a number of seconds (`--timeout 30`)\n");
-                    os.exit(2);
-                }
-                timeout = format(args[i]);
+            out_path = Some(args[i]);
+        } else if a == "--target" {
+            i += 1;
+            if i >= args.len {
+                usage_error("--target needs a target name");
             }
+            if !is_target(args[i]) {
+                usage_error(format("unknown target `", args[i], "`")[..]);
+            }
+            target_opt = Some(args[i]);
+        } else if a == "--mmio" {
+            i += 1;
+            if i >= args.len {
+                usage_error("--mmio needs linux or mock");
+            }
+            if args[i] != "linux" && args[i] != "mock" {
+                usage_error(format("unknown --mmio `", args[i], "` (linux or mock)")[..]);
+            }
+            mmio = Some(args[i]);
+        } else if a == "-l" {
+            i += 1;
+            if i >= args.len || args[i].len == 0 || args[i][0] == '-' {
+                usage_error("-l needs a library name (`-l m` links libm)");
+            }
+            libs.push(format(args[i]));
+        } else if a.len > 2 && a[0..2] == "-l" {
+            libs.push(format(a[2..]));
         } else if a == "--emit-ll" {
             emit_ll = true;
-        } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
-            opt = (a[2] - '0') as i64;
         } else if a == "--leak-check" {
             leak_check = true;
+        } else if a == "--checked" {
+            checked_build = true;
+        } else if a == "-g" {
+            debug = true;
+        } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
+            opt = (a[2] - '0') as i64;
         } else if a == "--pinned" {
             pinned = true;
         } else if a == "--trust" {
             os.eprint(trust_gone(cmd));
             os.exit(2);
-        } else if a == "--lib" {
-            c_lib = true;
-        } else if a == "--checked" || a == "-g" {
-            // (Debug information and the checked lowering: SH3f, after SH4.)
-            os.eprint(format("klk build: ", a, " isn't built yet (SH3f, after SH4)\n"));
-            os.exit(2);
-        } else if a == "-l" {
-            i += 1;
-            if i >= args.len || args[i].len == 0 || args[i][0] == '-' {
-                os.eprint("klk build: -l needs a library name (`-l m` links libm)\n");
-                os.exit(2);
-            }
-            libs.push(format(args[i]));
-        } else if a.len > 2 && a[0..2] == "-l" {
-            libs.push(format(a[2..]));
         } else if a == "--keep-going" {
             keep_going = true;
-        } else if a == "--sh5" && !test {
+        } else if a == "--sh5" && !test && !run {
             // (Hidden, SH5a0: the views form's records, with --dump-at.)
             sh5 = true;
-        } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" || a == "--spill-dir" {
+        } else if a == "--libdir" || a == "--dump-at" || a == "--spill-dir" {
             i += 1;
             if i >= args.len {
-                usage();
+                usage_error(format(a, " needs a value")[..]);
             }
-            if a == "--target" {
-                target = args[i];
-                target_given = true;
-            } else if a == "--mmio" {
-                if args[i] != "linux" && args[i] != "mock" {
-                    os.eprint(format("klk: unknown --mmio `", args[i], "` (linux or mock)\n", USAGE));
-                    os.exit(2);
-                }
-                mmio = Some(args[i]);
-            } else if a == "--libdir" {
+            if a == "--libdir" {
                 lib = Some(args[i]);
-            } else if a == "-o" {
-                out_path = Some(args[i]);
             } else if a == "--spill-dir" {
                 spill_dir = Some(args[i]);
             } else {
                 dump_at = args[i];
             }
         } else if a.len > 0 && a[0] == '-' && a != "-" {
-            os.eprint(format(cmd, ": unknown option `", a, "`\n", USAGE));
-            os.exit(2);
-        } else if a.len > 2 && a[a.len - 2..] == ".c" {
+            usage_error(format("unknown option `", a, "`")[..]);
+        } else if a.len >= 2 && a[a.len - 2..] == ".c" {
             c_files.push(format(a));
         } else {
             if file.is_some() {
-                os.eprint("klk build: more than one Kl file (a program's modules are found through `use`; C files end in `.c`)\n");
-                os.exit(2);
+                usage_error("more than one Kl file (a program's modules are found through `use`; C files end in `.c`)");
             }
             file = Some(a);
         }
         i += 1;
     }
-    if opt < 0 {
-        opt = 2;
+    if c_lib && run {
+        usage_error("`run` runs a program; a library for C (--lib) has no `main` to run: build it with `klc build --lib` and link it into a C program");
     }
-    if test {
-        if target_given && target != host && target != "klausscpu-none" {
-            os.eprint(format("klk test: `test` runs the tests, so it builds for this machine (", host, ") or for bare metal on the emulator (klausscpu-none); for ", target, ", run `klk test` there\n"));
-            os.exit(2);
+    if c_lib && test && !doc_tests {
+        usage_error("--lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries");
+    }
+    let host = build.host();
+    if doc_tests {
+        if c_lib == file.is_some() {
+            usage_error(if c_lib { "`klc test --doc --lib` takes no file" } else { "no input file (or --lib)" });
         }
-        if emit_ll || out_path.is_some() {
-            os.eprint("klk test: `test` takes no -o or --emit-ll\n");
-            os.exit(2);
-        }
-        if c_lib {
-            os.eprint("klk test: `test` takes no --lib\n");
-            os.exit(2);
-        }
-        // (klc's usage errors, in its order: SH3e2's review, MINOR 2.)
-        if target == "klausscpu-none" && prog_args.len > 0 {
-            os.eprint(format("klk: a bare-metal test has no arguments (the `--` ARGS are for Linux)\n", USAGE));
-            os.exit(2);
+        let other = match target_opt {
+            Some(t) => t != host,
+            None => false,
+        };
+        if other || c_files.len > 0 || libs.len > 0 || debug || prog_args.len > 0 || opt >= 0 {
+            usage_error("`klc test --doc` builds each example for this machine; it takes no --target, C files, -l, -g, -O or arguments");
         }
         if exact && filter.is_none() {
-            os.eprint(format("klk: --exact goes with --filter NAME: it runs the test named NAME\n", USAGE));
-            os.exit(2);
+            usage_error("--exact goes with --filter NAME: it runs the example named NAME");
         }
-    }
-    if mmio.is_some() && target == "klausscpu-none" {
-        os.eprint(format(cmd, ": --mmio is for hosted targets; bare metal accesses registers directly\n"));
+        // (klc-tools' `test --doc`: SH6d.)
+        os.eprint("klk test: --doc is klc-tools' (SH6d)\n");
         os.exit(2);
     }
-    if c_lib && target == "klausscpu-none" {
-        os.eprint(format(build.LIB_BAREMETAL, "\n"));
-        os.exit(1);
+    let Some(path) = file else { usage_error("no input file") };
+    if opt < 0 {
+        opt = if debug { 0 } else { 2 };
     }
-    if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
-        usage();
+    var target = "klausscpu-linux";
+    if test {
+        target = target_opt.unwrap_or(host[..]);
+        if target != host && target != "klausscpu-none" {
+            usage_error(format("`test` runs the tests, so it builds for this machine (", host, ") or for bare metal on the emulator (klausscpu-none); for ", target, ", run `klc test` there")[..]);
+        }
+        if emit_ll || out_path.is_some() {
+            usage_error("`test` takes no -o or --emit-ll");
+        }
+        if mmio.is_some() && target == "klausscpu-none" {
+            usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
+        }
+        if prog_args.len > 0 && target == "klausscpu-none" {
+            usage_error("a bare-metal test has no arguments (the `--` ARGS are for Linux)");
+        }
+        if exact && filter.is_none() {
+            usage_error("--exact goes with --filter NAME: it runs the test named NAME");
+        }
+    } else if run {
+        let other = match target_opt {
+            Some(t) => t != host,
+            None => false,
+        };
+        if other || emit_ll || out_path.is_some() {
+            usage_error(format("`run` builds for ", host, " (this machine) only and takes no -o, --target or --emit-ll")[..]);
+        }
+        target = host[..];
+    } else {
+        target = target_opt.unwrap_or("klausscpu-linux");
+        if mmio.is_some() && target == "klausscpu-none" {
+            usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
+        }
     }
     if (dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D") || (sh5 && dump_at == "") {
         usage();
     }
-    let Some(path) = file else { usage() };
+    // (driver.rs `build_program`'s first refusal.)
+    if c_lib && target == "klausscpu-none" {
+        os.eprint(format(build.LIB_BAREMETAL, "\n"));
+        os.exit(1);
+    }
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
     var sink = Sink.new(false);
-    let code = compile_link(path, None, target, m, lib, pinned, test, c_lib, opt, leak_check, emit_ll, keep_going, dump_at, sh5, out_path, spill_dir, c_files, libs, filter, exact, timeout, prog_args, &sink, stack0);
+    let code = compile_link(path, None, target, m, lib, pinned, test, run, c_lib, opt, leak_check, checked_build, debug, emit_ll, keep_going, dump_at, sh5, out_path, spill_dir, c_files, libs, filter, exact, timeout, prog_args, &sink, stack0);
     if code != 0 {
         os.exit(code);
     }
@@ -1878,12 +1940,12 @@ pub struct Built {
 /// there; `out` is the executable and `tmp` the private directory for the spill file. At -O0 for
 /// `target`, with `mmio` ("": the target's default), from the libraries in `libdir` (the ones the
 /// doc side read). The warnings of an example that builds go to stderr, as klc's do.
-pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, leak_check: bool, out: str, tmp: str) -> Built {
+pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, leak_check: bool, checked: bool, out: str, tmp: str) -> Built {
     // (What an earlier program's collect kept: `klc doc`'s loads, the examples before.)
     check.clear_pre();
     let m = if mmio != "" { mmio } else if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
     var sink = Sink.new(true);
-    let code = compile_link(path, Some(text), target, m, Some(libdir), os.getenv("KLK_PINNED").is_some(), false, false, 0, leak_check, false, false, "", false, Some(out), Some(tmp), [], [], None, false, format("10"), [], &sink, 0);
+    let code = compile_link(path, Some(text), target, m, Some(libdir), os.getenv("KLK_PINNED").is_some(), false, false, false, 0, leak_check, checked, false, false, false, "", false, Some(out), Some(tmp), [], [], None, false, format("10"), [], &sink, 0);
     Built { code: code, msg: take(&sink.text) }
 }
 
@@ -1891,7 +1953,7 @@ pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, 
 /// test` and klc-tools' doc tests (`build_text`): the exit status, the messages of a failure said
 /// to `sink`. `text`: the program's text, if not `path`'s file (a doc test's example, whose path
 /// is beside the file documented but never written there).
-fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, opt: i64, leak_check: bool, emit_ll: bool, keep_going: bool, dump_at: str, sh5: bool, out_path: Option<str>, spill_dir: Option<str>, c_files: [dyn]String, libs: [dyn]String, filter: Option<String>, exact: bool, timeout: String, prog_args: [dyn]String, sink: *Sink, stack0: u64) -> i64 {
+fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, run: bool, c_lib: bool, opt: i64, leak_check: bool, checked_build: bool, debug: bool, emit_ll: bool, keep_going: bool, dump_at: str, sh5: bool, out_path: Option<str>, spill_dir: Option<str>, c_files: [dyn]String, libs: [dyn]String, filter: Option<String>, exact: bool, timeout: String, prog_args: [dyn]String, sink: *Sink, stack0: u64) -> i64 {
     var why = Why.new();
     var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
@@ -2168,7 +2230,8 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         let lc = csrc.locate(t.span.lo);
         tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k });
     }
-    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check, bare: target == "klausscpu-none", input: format(path), libdir: libdir.clone() };
+    let run_args = prog_args.clone();
+    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check || checked_build, bare: target == "klausscpu-none", input: format(path), libdir: libdir.clone() };
     if test && tests.len == 0 {
         if why.any() {
             why.say_to(sink);
@@ -2197,7 +2260,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             Some(x) => format(x),
             None => with_ext(path, ".ll"),
         }
-    } else if test {
+    } else if test || run {
         format("-")
     } else {
         match out_path {
@@ -2212,7 +2275,18 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             return 1;
         }
     };
-    var ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, sf);
+    // (`-g`: the debugger finds the source as this directory and the path
+    // given.)
+    var cg = lower.plain();
+    cg.checked = checked_build;
+    if debug {
+        cg.debug = true;
+        cg.dir = match process.canonicalize(".") {
+            Ok(d) => d,
+            Err(_) => format("."),
+        };
+    }
+    var ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, sf, cg);
     phase("lower");
     if lower.PENDED > before {
         // (Only the stand-ins pend in the lowering since SH4b2: SH4b6.)
@@ -2250,7 +2324,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             }
         };
         let exe = format(dir, if topts.bare { "/tests.elf" } else { "/tests" });
-        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
+        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
         let lr = build.link(&bo, &ir, klrt[..], process_, "");
         ir.remove();
         if let Err(e) = lr {
@@ -2263,8 +2337,50 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         let _ = process.remove_dir(dir[..]);
         return code;
     }
+    if run {
+        // main.rs `run_program`: in a private temporary directory, removed
+        // after.
+        let dir = match process.temp_dir("klk-") {
+            Ok(d) => d,
+            Err(e) => {
+                ir.remove();
+                os.eprint(format("klk: can't create a temporary directory: ", paths.os_error(e), "\n"));
+                os.exit(1);
+            }
+        };
+        let exe = format(dir, "/prog");
+        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
+        let lr = build.link(&bo, &ir, klrt[..], process_, "");
+        ir.remove();
+        if let Err(e) = lr {
+            let _ = os.remove(exe[..]);
+            let _ = process.remove_dir(dir[..]);
+            os.eprint(format(e, "\n"));
+            os.exit(1);
+        }
+        var c = process.Command.new(exe[..]);
+        for x in run_args.iter() {
+            c = c.arg(x[..]);
+        }
+        let st = c.status();
+        let _ = os.remove(exe[..]);
+        let _ = process.remove_dir(dir[..]);
+        match st {
+            Ok(s) => match s.code() {
+                Some(c) => os.exit(c % 256),
+                None => {
+                    os.eprint(format("klk: the program was killed (", s, ")\n"));
+                    os.exit(128);
+                }
+            },
+            Err(e) => {
+                os.eprint(format("klk: can't run the program: ", paths.os_error(e), "\n"));
+                os.exit(1);
+            }
+        }
+    }
     // driver.rs's build steps (build.kl).
-    let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
+    let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
     let lr = build.link(&bo, &ir, klrt[..], process_, header[..]);
     ir.remove();
     if let Err(e) = lr {
