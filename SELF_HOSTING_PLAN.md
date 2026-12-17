@@ -10018,3 +10018,86 @@ gone).
 
 On 4ce4f86 (main 2ae63bb merged, before SH6e) the same forms were run too: lsp 6,772, lsp-live
 678, fault 520, batch 297, stress 3, fmt 4,147, cli 237, doc 4,958 jobs, all 0 differ.
+
+## 71. SH6f2: the language server's hover and navigation in Kl (2026-12-17)
+
+SH6f2 is one of the two parallel steps that finish the server (§60.2): `textDocument/hover`,
+`definition`, `implementation`, `references` (KF10's), `workspace/symbol` and
+`semanticTokens/full`. Completion is SH6f3's (beside it, from this step's first commit), and
+rename, prepareRename, signatureHelp and codeAction are SH6g's.
+
+### 71.1 As built
+
+- **klk/lsp_common.kl** (the first commit, f6300ce, which SH6f3 starts from): klc's lsp.rs
+  helpers from `import_spans` on that more than one family uses (`def_at`, `smallest_expr`,
+  `show`, `signature`, `generics_text`, `doc_comment`, `def_span`, `type_functions`,
+  `variant_text`, the device texts, completion's `item`), the shared parts of lsp_traits.rs
+  (`trait_fn`, `impl_words`, `inst_text`, `bounds_text`, `trait_decl`, `method_detail`,
+  `trait_items`, `traits_seen`, `param_bounds`, `enclosing_trait`/`impl`) and of lsp_rename.rs
+  (`idents_in`, `def_name`, KF10's `impl_headers` and `name_tokens`).
+- **klk/lsp_traits.kl**: the rest of lsp_traits.rs that hover and navigation use
+  (`conversion_at`, `assoc_here`/`assoc_target`, `method_role`, `op_at`/`op_targets`/
+  `op_hover`/`op_uses`, `family`, `implementations`, `self_hover`). Completion's parts
+  (`assoc_items`, `missing_methods`, ...) are SH6f3's.
+- **klk/lsp_iter.kl**: lsp_iter.rs (`unwritable`, `builtin_instance`, `held_iterators`,
+  `definition`).
+- **klk/lsp_lifetimes.kl**: lsp_lifetimes.rs but its quick fixes (hover, definition, references
+  of a lifetime or label, semantic tokens, the signature with elided lifetimes named). Its
+  binder and position machinery (`of`, `Lifetimes`, `Binder`, `Pos`, `positions`, `Edit`,
+  `label_of`, `label_uses`) is `pub` for SH6g. Shapes that differ from klc's: `Lifetimes.at`
+  gives an index (-1: none), `of_binder` indices; `positions` takes a type of `a.tree.types`;
+  `Pos.written` is an `ast.Ident` (a symbol id); klc's `(Span, String)` edit is `Edit{span,
+  text}`. The document is lexed again with its own `Syms` (the analysis' isn't written).
+- **klk/lsp_hover.kl** (hover, `describe` and the view, closure, parameter and two-lifetime
+  texts), **lsp_nav.kl** (definition, implementation, references, rename's `import_at`),
+  **lsp_symbols.kl** `workspace_items`; lsp_tokens.kl calls lsp_lifetimes.
+
+### 71.2 Decisions
+
+1. **What the analysis keeps.** klc's methods read the merged module (`a.module`), and klk's
+   checker frees the bodies. The front hook (pipeline.kl `LSP_FRONT_HOOK`, which now also
+   passes the `merge.Modules`) captures, before checking, the merged module, its modules, the
+   names (`Syms`) and the tree without expressions (`lsp_base.capture`), and the labels (klc's
+   rename `labels`, walked there since the bodies go: `Analysis.labels`). The declarations
+   (klc's `decls`) are made after the analysis. `pipeline.analyze_text` returns the end type
+   table whole (`Analyzed.tys`, `Analysis.tys`).
+2. **Index tables.** klc's one `Index` is klk's index plus two snapshots: type parameters and
+   traits from the top one (`lsp_base.top`), structs, enums and closures from the end one
+   (`lsp_base.end`); types are ids of `a.tys`. An `impl` lookup (`impl_for`,
+   `impl_for_inst`) uses `a.tys`, which has the interner the snapshots lack.
+3. **The families take the analysis writable** (`*Analysis`; lsp.kl `analysis_mut`): naming a
+   type (`Tys.show`) can make one. Signature change for SH6f3: lsp_complete's stub takes
+   `*Analysis` too.
+4. **References are KF10's** (`impl_headers`, then `name_tokens` instead of sort and dedup).
+   KF10 (branch kf10) wasn't on main when this step was gated: see 71.3.
+5. **`viewed_struct` without F8 forms** in lsp_lifetimes' `signature`: klc's `Index::defs` has
+   none, so it sets `a.tys.f8 = false` around the call and restores it.
+
+### 71.3 Gates
+
+On 8364101, binaries by build-tools.sh (~/.cache/kl-sh6f2-tmp/bin3), sessions generated for this
+checkout (`sh6.py sessions --sessions ~/.cache/kl-sh6f2-tmp/sessions`: 6,576, plus the
+committed ones), `--mask` of the methods still SH6f3's and SH6g's (completion, rename,
+prepareRename, signatureHelp, codeAction). Hover, definition, implementation, workspace/symbol,
+semanticTokens/full and documentSymbol are compared. Whole forms under the oracle lock.
+
+KF10 wasn't on main (main 6fc3279), so references were judged against klc built from kf10
+(31e1923, ~/Documents/src/kl-kf10's target/release/klc, copied): the `lsprefs` row masks every
+other method, and the other forms mask references. After KF10's merge, references need no mask.
+
+| gate | result |
+|---|---|
+| sh6.py lsp (references masked) | 6,774 jobs, 0 differ, 0 harness failures |
+| sh6.py lsp, references alone against kf10's klc | 6,774 jobs, 0 differ, 0 harness failures |
+| sh6.py lsp-live | 678 jobs, 0 differ |
+| sh6.py fault | 519 jobs, 0 differ (115 klk-only faults) |
+| sh6.py batch | 296 jobs, 0 differ (86 klk-only faults) |
+| sh6.py stress | 3 jobs, 0 differ |
+| sh6.py props --parts lsp, every 4th (no crash at the sessions' positions) | 1,644 jobs, 0 differ |
+| sh6.py ide / onoff, every 10th | 668 / 668 jobs, 0 differ |
+| lsp_lifetimes alone (drive.py at every column, 378 files: tests/lsp, the lifetime, label and view-struct tests of tests/run and tests/fail, 60 guide examples, 7 written for it) | 0 differences over ~13,100 lifetime and label requests, ~6,000 signature hovers, every file's semantic tokens |
+| `fixedpoint.sh --quick --dumps` (on afe4c1c; main.kl unchanged since) | holds; peaks 118,900 / 120,380 KiB (ceiling 120,832, not raised; SH6f1's were 119,724 / 119,924); dumps B, C, D identical |
+| `cargo test --release` (klc's sources unchanged) | unit 408 passed; suite 16,137 passed, 0 failed |
+
+The klausscpu-linux peak rose 456 KiB (pipeline.kl keeps the end type table and the hook
+passes the modules); 452 KiB of headroom is left under the ceiling.
