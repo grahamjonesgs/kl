@@ -10630,6 +10630,9 @@ impl Ck {
             return Some(self.f64_const(field, span));
         };
         let ty = self.g.tys.int(t);
+        if self.g.rec.on && (fname == "MIN" || fname == "MAX") {
+            ide.use_(&self.g.rec, field.span, Def.Builtin(format(if fname == "MIN" { "int.MIN" } else { "int.MAX" })), "ide.use_/check/float.rs:number_const#3");
+        }
         if fname == "MIN" {
             let v = ovf.range_lo(t);
             return Some(self.mk(hir.ExprKind.Int(v.lo), ty, span));
@@ -12726,9 +12729,15 @@ impl Ck {
         let nv = format(self.text(field.name));
         let n = nv[..];
         if let Some(bits) = f64_const_bits(n) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, field.span, Def.Builtin(format("f64.", n)), "ide.use_/check/float.rs:number_const#1");
+            }
             return self.mk(hir.ExprKind.Float(bits), types.F64, span);
         }
         if let Some((it, v)) = f64_int_const(n) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, field.span, Def.Builtin(format("f64.", n)), "ide.use_/check/float.rs:number_const#2");
+            }
             let ty = self.g.tys.int(it);
             return self.mk(hir.ExprKind.Int(v as u64), ty, span);
         }
@@ -12766,6 +12775,9 @@ impl Ck {
         let nv = format(self.text(name.name));
         let n = nv[..];
         if t == types.F64 && n == "from_bits" {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name.span, Def.Builtin(format(hir.FloatOp.FromBits.doc_name())), "ide.use_/check/float.rs:number_call#1");
+            }
             if args.len != 1 {
                 self.diags.push(Diag.error(span, format("`f64.from_bits` takes one argument, the bits (a u64), but ", args.len, " ", was_were(args.len), " given")));
                 self.exprs_none(args);
@@ -12817,6 +12829,9 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(op.doc_name())), "ide.use_/check/float.rs:float_method#1");
+        }
         var params: [dyn]i64 = [];
         let what = match op.args() {
             hir.FloatArgs.None => "no arguments",
@@ -22380,6 +22395,9 @@ impl Ck {
         self.call_edges(id, targs[..], span);
         let gens = copy_i64s(self.g.funcs[id].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name_span, gens[..], targs[..], "ide.inst/check/generic.rs:generic_fn_call#1");
+        }
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -22389,6 +22407,8 @@ impl Ck {
     /// `generic_fn_value`: the generic function `id` as a value, its type
     /// arguments `explicit` or inferred from the function type expected.
     fn generic_fn_value(var self, id: i64, explicit: Option<[dyn]i64>, expected: Option<i64>, span: Span) -> i64 {
+        // (Given its arguments: klc's `generic_fn_value_known`.)
+        let known_site = explicit.is_some();
         let gens = copy_i64s(self.g.funcs[id].generics[..]);
         let ps = self.g.tys.list(self.g.funcs[id].params[..]);
         let fty = self.g.tys.mk(Type.Fn(ps, self.g.funcs[id].ret));
@@ -22419,6 +22439,9 @@ impl Ck {
             return self.err(span);
         }
         self.call_edges(id, targs[..], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, span, gens[..], targs[..], if known_site { "ide.inst/check/generic.rs:generic_fn_value_known#1" } else { "ide.inst/check/generic.rs:generic_fn_value#1" });
+        }
         let ty = self.subst_all(fty, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
         self.mk(hir.ExprKind.FuncRef(id, tl), ty, span)
@@ -23469,6 +23492,9 @@ impl Ck {
                         self.exprs_none(args);
                         return self.err(span);
                     };
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, ispan, Def.Func(id), "ide.use_/check/generic.rs:call_with_type_args#1");
+                    }
                     let sp = self.sig_pend(id);
                     if sp != types.Pend.No {
                         return self.pend_args(pend_step(sp), args, span);
@@ -23581,6 +23607,9 @@ impl Ck {
                     self.pending(pend_step(sp));
                     return self.err(span);
                 }
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, self.ast_span(inner), Def.Func(id), "ide.use_/check/generic.rs:type_args_value#1");
+                }
                 let gens = copy_i64s(self.g.funcs[id].generics[..]);
                 let what = format("`", hir.shown_msg(self.g.funcs[id].key[..]), "`");
                 let Some(ts) = self.type_args(tys, gens[..], what[..], span) else { return self.err(span) };
@@ -23594,6 +23623,9 @@ impl Ck {
                         }
                     }
                     return self.err(span);
+                }
+                if self.g.rec.on {
+                    ide.inst(&self.g.rec, self.ast_span(inner), gens[..], ts[..], "ide.inst/check/generic.rs:type_args_value#1");
                 }
                 return self.generic_fn_value(id, Some(ts), expected, span);
             }
@@ -26353,6 +26385,9 @@ impl Ck {
             return self.err(span);
         }
         self.call_edges(id, targs[..], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, span, gens[..], targs[..], "ide.inst/check/generic.rs:generic_fn_value_known#1");
+        }
         let ty = self.subst_all(fty, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
         self.mk(hir.ExprKind.FuncRef(id, tl), ty, span)
