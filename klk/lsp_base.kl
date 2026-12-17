@@ -365,6 +365,9 @@ pub struct Analysis {
     /// The document's outline (`textDocument/documentSymbol`), made from the merged module while
     /// the analysis had it (lsp_symbols.kl).
     symbols: Json,
+    /// klc's failed analysis ("klc's checker failed"): the supervisor's poisoned documents keep
+    /// it across a worker's restart (super.kl).
+    failed: bool,
 }
 
 /// The outline the front end's hook made (lsp_symbols.kl), for the analysis being made.
@@ -411,7 +414,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr() };
+        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true };
     }
     var ps: [dyn]String = [];
     for o in open.iter() {
@@ -429,7 +432,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         Some(j) => j,
         None => json.empty_arr(),
     };
-    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols }
+    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false }
 }
 
 /// The module whose text holds position `pos` (klc's `Modules::at`).

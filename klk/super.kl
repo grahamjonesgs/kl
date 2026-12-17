@@ -22,10 +22,15 @@
 //! **The protocol.** To the worker: a client's message as `Content-Length: N`, a control as
 //! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`). From the
 //! worker, on fd 3, a line for each step: `B` ready for a batch; `M` a message's handling starts;
-//! `A URI` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`), `a` it
-//! ended; `S {"d":[...],"c":[...]}` after each message and each publish, the open documents that
-//! are dirty and those whose analysis is made; `P` and `p` a publish starts and ends; `X` the
-//! worker exits (at `exit`, or the end of its input).
+//! `A "URI"` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`; the URI
+//! JSON-quoted, as every free text on these lines), `a` it ended; `R "URI"` an analysis a restore
+//! makes again starts (`a` its end); `S {"d":[...],"c":[...],"f":[...]}` after each message,
+//! each publish and a restore, the open documents that are dirty, those whose analysis is made,
+//! and those whose analysis is the failed one; `P` and `p` a publish starts and ends; `X` the
+//! worker exits (at `exit`, or the end of its input). And in its output (fd 1), not relayed,
+//! `Klk-Mark: 1` frames whose body is `M` (a message's handling starts) or `P` (a publish
+//! starts): what follows a mark in the output is the message's answer or the publish's
+//! notifications, in the order written, which the control lines can't say.
 //!
 //! **The log** (design 0.2): the state-changing messages handled (`initialize`, `shutdown`,
 //! `didOpen`, `didChange`, `didClose`, `didChangeConfiguration`, and other notifications), in
@@ -36,14 +41,26 @@
 //! **A worker's death** (not after `X`): the batch it was handling says what it was doing.
 //! - Dying in a request with no analysis under way (`request:`, `write:`, or a bug of the
 //!   request's own): the request is answered with klc's error (-32803, "klc lsp failed on
-//!   `METHOD` (an internal error); please report it").
+//!   `METHOD` (an internal error); please report it"), unless its answer was relayed whole
+//!   already (a death after the answer was written: the request is done).
 //! - Dying in an analysis (`analysis:N`, or a crash of the checker): that document's analysis is
 //!   poisoned, and the request it was made for (if any) is given again: the new worker's analysis
-//!   of that document is klc's failed one ("klc's checker failed on this file").
-//! - Then a new worker is given the log (`replay`: it sends nothing and counts nothing), and a
-//!   `restore`: the dirty flags and made analyses of the last `S` (plus the analyses since; the
-//!   poisoned one is the failed analysis), and the fault counts; then the rest of the batch.
-//! More than 5 deaths in 60 seconds end the server, with a message on stderr.
+//!   of that document is klc's failed one ("klc's checker failed on this file"). The poisoned
+//!   documents are a list: the dead worker's failed analyses (`S`'s `f`) stay failed.
+//! - Dying in a publish: the batch's end is given again, without the documents whose
+//!   notifications were relayed already (no notification twice).
+//! - Then a new worker (`--worker --again`) is given the log (`replay`: it sends nothing and
+//!   counts nothing), and a `restore`: the dirty flags and made analyses of the last `S` (plus
+//!   the analyses since; the poisoned ones are the failed analyses), and the fault counts; then
+//!   the rest of the batch. A death in the restore, in an analysis it makes again (`R`), poisons
+//!   that document too, and the restore is given again.
+//! **The death limit.** A death recovery absorbs (one in an analysis, its document newly
+//! poisoned; in a request; in a restore's analysis of a document not poisoned yet) is served as
+//! klc serves its caught panic, and doesn't count: each such death moves the session on (a
+//! request answered, a document poisoned), so they can't loop. The others (in a notification, a
+//! publish's writing, a replay, between messages, or a restore's analysis of a document already
+//! poisoned) count: more than 5 in 60 seconds end the server, with a message on stderr. The
+//! backstop: more than 1000 deaths of any kind in 60 seconds end it too.
 use os;
 use fs;
 use child;
@@ -58,6 +75,20 @@ use lsp_log;
 use lsp_server;
 
 extern fn getpid() -> i32;
+extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+
+let F_GETFL: i32 = 3;
+let F_SETFL: i32 = 4;
+
+/// The deaths in 60 seconds that end the server: those recovery can't absorb, and (the
+/// backstop) all of them.
+let HARD_LIMIT: i64 = 5;
+let ALL_LIMIT: i64 = 1000;
+
+/// The starts of a worker's answer and of a publish's notification, as lsp_server.kl's `send`
+/// writes them (its keys in this order).
+let ANSWER_START: str = "{\"jsonrpc\":\"2.0\",\"id\":";
+let PUBLISH_START: str = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":";
 
 /// A client's message: its body as received, and what the supervisor needs of it.
 struct Msg {
@@ -94,6 +125,11 @@ struct Worker {
     ctl_eof: bool,
     /// It said `X`: its end is the server's.
     exiting: bool,
+    /// Its output's last mark (`M`, `P`, or 0), and what it relayed since: an answer, the
+    /// documents of publishDiagnostics notifications.
+    mark: u8,
+    answered: bool,
+    published: [dyn]String,
 }
 
 struct Super {
@@ -116,26 +152,40 @@ struct Super {
     started: i64,
     done: i64,
     in_pub: bool,
-    /// The last `S`, the analyses begun since, the one not ended.
+    /// The last `S` (dirty, made, failed), the analyses begun since, the one not ended; the
+    /// restore's analysis not ended.
     dirty: [dyn]String,
     cached: [dyn]String,
+    failed: [dyn]String,
     since: [dyn]String,
     open_a: Option<String>,
+    open_r: Option<String>,
     /// A restart's batch is waiting for the new worker's `B`; the restore isn't over until its
-    /// `S`; the restart's poisoned document (kept if the new worker dies in the restore).
+    /// `S`; the restart's poisoned documents (kept, and added to, if the new worker dies in the
+    /// restore).
     restart: bool,
     restoring: bool,
-    restart_poison: Option<String>,
+    poison: [dyn]String,
     // The faults' counts, across workers.
     analyses: i64,
+    restores: i64,
+    pubs: i64,
     requests: [dyn]Count,
     // The log of state-changing messages, and the documents it leaves open.
     log: [dyn]Msg,
+    /// The times of the deaths that count, and of all.
+    hard: [dyn]u64,
     deaths: [dyn]u64,
+    /// The client's framing so far (frame_client): the next header line's start, where the
+    /// search for its end resumes, the length read, the body's start (-1: in the headers).
+    fr_i: i64,
+    fr_j: i64,
+    fr_len: Option<i64>,
+    fr_body: i64,
 }
 
 fn new_worker() -> Worker {
-    Worker { pid: -1, stdin: -1, stdout: -1, ctl: -1, inbuf: [], inat: 0, close_in: false, outbuf: [], ctlbuf: [], out_eof: true, ctl_eof: true, exiting: false }
+    Worker { pid: -1, stdin: -1, stdout: -1, ctl: -1, inbuf: [], inat: 0, close_in: false, outbuf: [], ctlbuf: [], out_eof: true, ctl_eof: true, exiting: false, mark: 0, answered: false, published: [] }
 }
 
 /// `klc-tools lsp` (klc's `klc lsp`): the supervisor's run; its exit status is the worker's.
@@ -166,28 +216,48 @@ pub fn run(args: []const str) -> i64 {
         in_pub: false,
         dirty: [],
         cached: [],
+        failed: [],
         since: [],
         open_a: None,
+        open_r: None,
         restart: false,
         restoring: false,
-        restart_poison: None,
+        poison: [],
         analyses: 0,
+        restores: 0,
+        pubs: 0,
         requests: [],
         log: [],
+        hard: [],
         deaths: [],
+        fr_i: 0,
+        fr_j: 0,
+        fr_len: None,
+        fr_body: -1,
     };
+    // (fd 1's flags are given back at the end: its open file description may be a terminal's,
+    // shared with the shell.)
+    let flags = unsafe { fcntl(1, F_GETFL) };
     let _ = child.set_nonblocking(1, true);
-    if !s.spawn() {
+    if !s.spawn(false) {
         return 2;
     }
-    s.serve()
+    let code = s.serve();
+    if flags >= 0 {
+        let _ = unsafe { fcntl(1, F_SETFL, flags) };
+    }
+    code
 }
 
 impl Super {
-    /// Starts a worker: false if it can't be.
-    fn spawn(var self) -> bool {
+    /// Starts a worker (`again`: a restarted one): false if it can't be.
+    fn spawn(var self, again: bool) -> bool {
         let me = format(unsafe { getpid() });
-        let r = child.Command.new(self.exe[..]).arg("lsp").arg("--worker").stdin(child.Stdio.Piped).stdout(child.Stdio.Piped).pipe_from(3).env("KLC_TOOLS_PARENT", me[..]).spawn();
+        var cmd = child.Command.new(self.exe[..]).arg("lsp").arg("--worker");
+        if again {
+            cmd = cmd.arg("--again");
+        }
+        let r = cmd.stdin(child.Stdio.Piped).stdout(child.Stdio.Piped).pipe_from(3).env("KLC_TOOLS_PARENT", me[..]).spawn();
         match r {
             Ok(ch) => {
                 self.w = new_worker();
@@ -360,26 +430,36 @@ impl Super {
         if self.cin_eof {
             self.cin = [];
             self.cin_at = 0;
+            self.frame_reset();
         }
     }
 
-    /// Takes the whole messages read so far (klc's `read_message`, each time from a header's
-    /// start: what isn't whole waits for more).
+    /// The framing starts again at `cin_at` (a message taken).
+    fn frame_reset(var self) {
+        self.fr_i = self.cin_at;
+        self.fr_j = self.cin_at;
+        self.fr_len = None;
+        self.fr_body = -1;
+    }
+
+    /// Takes the whole messages read so far (klc's `read_message`: what isn't whole waits for
+    /// more). The header lines read and the search for a line's end go on where they stopped
+    /// (`fr_*`), so a long header line arriving in pieces is scanned once.
     fn frame_client(var self) {
         loop {
-            var i = self.cin_at;
-            var len: Option<i64> = None;
-            var body_at = -1;
-            loop {
-                var j = i;
+            while self.fr_body < 0 {
+                var j = self.fr_j;
                 while j < self.cin.len && self.cin[j] != '\n' {
                     j += 1;
                 }
                 if j >= self.cin.len {
-                    break;
+                    // (Not a whole header block yet; with the input's end, none.)
+                    self.fr_j = j;
+                    return;
                 }
-                let line = self.cin[i..j + 1];
-                i = j + 1;
+                let line = self.cin[self.fr_i..j + 1];
+                self.fr_i = j + 1;
+                self.fr_j = j + 1;
                 // (read_line: a line that isn't UTF-8 is an error, the input's end.)
                 if !is_utf8(line) {
                     self.cin_eof = true;
@@ -387,9 +467,8 @@ impl Super {
                 }
                 let t = unicode.trim_end(line);
                 if t.len == 0 {
-                    if len.is_some() {
-                        body_at = i;
-                        break;
+                    if self.fr_len.is_some() {
+                        self.fr_body = self.fr_i;
                     }
                     continue;
                 }
@@ -398,14 +477,11 @@ impl Super {
                     colon += 1;
                 }
                 if colon < t.len && ascii_eq_ignore_case(unicode.trim(t[..colon]), "content-length") {
-                    len = lsp_log.parse_usize(unicode.trim(t[colon + 1..]));
+                    self.fr_len = lsp_log.parse_usize(unicode.trim(t[colon + 1..]));
                 }
             }
-            if body_at < 0 {
-                // (Not a whole header block yet; with the input's end, none.)
-                return;
-            }
-            let n = len.unwrap_or(0);
+            let body_at = self.fr_body;
+            let n = self.fr_len.unwrap_or(0);
             if self.cin.len - body_at < n {
                 return;
             }
@@ -415,6 +491,7 @@ impl Super {
                 self.cin = format(self.cin[self.cin_at..]);
                 self.cin_at = 0;
             }
+            self.frame_reset();
             if let Some(m) = message_of(body) {
                 self.pending.push(m);
             }
@@ -498,7 +575,23 @@ impl Super {
             if self.w.outbuf.len - (h + 4) < n {
                 break;
             }
-            append(&self.out, self.w.outbuf[at..h + 4 + n]);
+            let body = self.w.outbuf[h + 4..h + 4 + n];
+            if starts(head, "Klk-Mark:") {
+                // (A mark: not the client's.)
+                self.w.mark = if body.len > 0 { body[0] } else { 0 };
+                self.w.answered = false;
+                self.w.published = [];
+            } else {
+                if starts(body, ANSWER_START) {
+                    self.w.answered = true;
+                } else if self.w.mark == 'P' && starts(body, PUBLISH_START) {
+                    if let Some(u) = json_string_at(body, PUBLISH_START.len) {
+                        self.w.published.push(u);
+                    }
+                    self.pubs += 1;
+                }
+                append(&self.out, self.w.outbuf[at..h + 4 + n]);
+            }
             at = h + 4 + n;
         }
         if at > 0 {
@@ -559,12 +652,16 @@ impl Super {
                 self.count(m[..], 1);
             }
         } else if tag == 'A' {
-            let uri = format(if line.len > 2 { line[2..] } else { "" });
+            let uri = quoted_at(line);
             self.analyses += 1;
             self.since.push(uri.clone());
             self.open_a = Some(uri);
+        } else if tag == 'R' {
+            self.restores += 1;
+            self.open_r = Some(quoted_at(line));
         } else if tag == 'a' {
             self.open_a = None;
+            self.open_r = None;
         } else if tag == 'P' {
             self.in_pub = true;
         } else if tag == 'p' {
@@ -577,12 +674,14 @@ impl Super {
             };
             self.dirty = uris_at(&st, "d");
             self.cached = uris_at(&st, "c");
+            self.failed = uris_at(&st, "f");
             self.since = [];
             self.open_a = None;
+            self.open_r = None;
             if self.restoring {
                 // (The restore's own state: the new worker is the old one again.)
                 self.restoring = false;
-                self.restart_poison = None;
+                self.poison = [];
                 return;
             }
             if self.in_pub {
@@ -683,63 +782,97 @@ impl Super {
     /// The worker died: answer what klc would have, start another and give it the session.
     /// False if the server must end (too many deaths, or no worker could be started).
     fn recover(var self) -> bool {
-        let now = os.now_ms();
-        var recent: [dyn]u64 = [];
-        for t in self.deaths.iter() {
-            if now - *t < 60000 {
-                recent.push(*t);
-            }
-        }
-        recent.push(now);
-        self.deaths = recent;
-        if self.deaths.len > 5 {
-            os.eprint("klc lsp: its worker died more than 5 times in a minute (an internal error); please report it\n");
-            return false;
-        }
-        // What the dead worker was doing.
-        var poison = take(&self.open_a);
-        if self.restoring {
-            // (It died in the restore: the same restore again.)
-            poison = take(&self.restart_poison);
-        }
+        // Whether recovery absorbs the death (see the header: it moves the session on).
+        var absorbed = false;
         var cached = self.cached.clone();
-        for u in self.since.iter() {
-            if !has(cached[..], u[..]) {
-                cached.push(u.clone());
-            }
-        }
-        if let Some(p) = poison.clone() {
-            if !has(cached[..], p[..]) {
-                cached.push(p);
-            }
-        }
+        var poison: [dyn]String = [];
         var resend: [dyn]Msg = [];
         if self.restoring {
+            // It died in the restore: the same restore again, with the document whose analysis
+            // it was making again poisoned too.
+            poison = take(&self.poison);
+            if let Some(u) = take(&self.open_r) {
+                if !has(poison[..], u[..]) {
+                    poison.push(u);
+                    absorbed = true;
+                }
+            }
             for m in self.batch.iter() {
                 resend.push(m.clone_msg());
             }
-        } else if self.started > self.done && !self.in_pub {
-            let k = self.started - 1;
-            let m = self.batch[k].clone_msg();
-            var from = k + 1;
-            if m.request {
-                if poison.is_some() {
-                    // An analysis death: the request is given again (counted once).
-                    from = k;
-                    self.count(m.method[..], -1);
-                } else {
-                    // A request death: klc's answer.
-                    let e = Obj.new().put("code", json.n(-32803)).put("message", Json.Str(lsp_server.failed_text(m.method[..]))).done();
-                    self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.id.clone()).put("error", e).done());
+        } else {
+            // The dead worker's failed analyses stay failed, the one it died in is poisoned.
+            poison = self.failed.clone();
+            for u in self.since.iter() {
+                if !has(cached[..], u[..]) {
+                    cached.push(u.clone());
                 }
             }
-            for i in from..self.batch.len {
-                resend.push(self.batch[i].clone_msg());
+            let dying = take(&self.open_a);
+            if let Some(u) = dying.clone() {
+                if !has(poison[..], u[..]) {
+                    poison.push(u);
+                    absorbed = true;
+                }
             }
-        } else if !self.in_pub {
-            for i in self.done..self.batch.len {
-                resend.push(self.batch[i].clone_msg());
+            if self.started > self.done && !self.in_pub {
+                let k = self.started - 1;
+                let m = self.batch[k].clone_msg();
+                var from = k + 1;
+                if m.request {
+                    if dying.is_some() {
+                        // An analysis death: the request is given again (counted once).
+                        from = k;
+                        self.count(m.method[..], -1);
+                    } else if self.w.mark == 'M' && self.w.answered {
+                        // It died after its answer was relayed whole: the request is done.
+                        self.keep(m.clone_msg());
+                        absorbed = true;
+                    } else {
+                        // A request death: klc's answer.
+                        let e = Obj.new().put("code", json.n(-32803)).put("message", Json.Str(lsp_server.failed_text(m.method[..]))).done();
+                        self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.id.clone()).put("error", e).done());
+                        absorbed = true;
+                    }
+                }
+                for i in from..self.batch.len {
+                    resend.push(self.batch[i].clone_msg());
+                }
+            } else if self.in_pub {
+                // The batch's end is given again: the documents whose notifications were relayed
+                // aren't published again.
+                if self.w.mark == 'P' {
+                    var left: [dyn]String = [];
+                    for u in self.dirty.iter() {
+                        if !has(self.w.published[..], u[..]) {
+                            left.push(u.clone());
+                        }
+                    }
+                    self.dirty = left;
+                }
+            } else {
+                for i in self.done..self.batch.len {
+                    resend.push(self.batch[i].clone_msg());
+                }
             }
+        }
+        for p in poison.iter() {
+            if !has(cached[..], p[..]) {
+                cached.push(p.clone());
+            }
+        }
+        // The death limit (the header's).
+        let now = os.now_ms();
+        self.deaths = recent(self.deaths[..], now);
+        self.deaths.push(now);
+        self.hard = recent(self.hard[..], now);
+        if !absorbed {
+            self.hard.push(now);
+        }
+        if (self.hard.len as i64) > HARD_LIMIT || (self.deaths.len as i64) > ALL_LIMIT {
+            let n = if (self.hard.len as i64) > HARD_LIMIT { HARD_LIMIT } else { ALL_LIMIT };
+            os.eprint(format("klc lsp: its worker died more than ", n, " times in a minute (an internal error); please report it\n")[..]);
+            return false;
         }
         self.batch = resend;
         self.started = 0;
@@ -747,9 +880,10 @@ impl Super {
         self.in_pub = false;
         self.since = [];
         self.open_a = None;
+        self.open_r = None;
         self.cached = cached;
-        self.restart_poison = poison;
-        if !self.spawn() {
+        self.poison = poison;
+        if !self.spawn(true) {
             return false;
         }
         self.restart = true;
@@ -770,11 +904,10 @@ impl Super {
             reqs.push(Obj.new().put("m", Json.Str(x.method.clone())).put("n", json.n(x.n)).done());
         }
         var o = Obj.new().put("op", json.s("restore")).put("d", strs(self.dirty[..])).put("c", strs(self.cached[..]));
-        o.add("poison", match self.restart_poison.clone() {
-            Some(p) => Json.Str(p),
-            None => Json.Null,
-        });
+        o.add("poison", strs(self.poison[..]));
         o.add("analyses", json.n(self.analyses));
+        o.add("restores", json.n(self.restores));
+        o.add("pubs", json.n(self.pubs));
         o.add("requests", Json.Arr(reqs));
         let r = o.done().text();
         self.to_worker("Klk-Control", r[..]);
@@ -799,6 +932,54 @@ fn has(xs: []const String, x: str) -> bool {
         }
     }
     false
+}
+
+/// The times of `ts` in the 60 seconds before `now`.
+fn recent(ts: []const u64, now: u64) -> [dyn]u64 {
+    var out: [dyn]u64 = [];
+    for t in ts.iter() {
+        if now - *t < 60000 {
+            out.push(*t);
+        }
+    }
+    out
+}
+
+fn starts(s: str, p: str) -> bool {
+    s.len >= p.len && s[..p.len] == p
+}
+
+/// A control line's JSON-quoted text after its tag (`A "URI"`).
+fn quoted_at(line: str) -> String {
+    let t = if line.len > 2 { line[2..] } else { "" };
+    match json.parse(t) {
+        Ok(j) => format(j.str().unwrap_or("")),
+        Err(_) => format(t),
+    }
+}
+
+/// The JSON string at `at` in `body` (a notification's URI), unquoted.
+fn json_string_at(body: str, at: i64) -> Option<String> {
+    if at >= body.len || body[at] != '"' {
+        return None;
+    }
+    var j = at + 1;
+    while j < body.len && body[j] != '"' {
+        if body[j] == '\\' {
+            j += 1;
+        }
+        j += 1;
+    }
+    if j >= body.len {
+        return None;
+    }
+    match json.parse(body[at..j + 1]) {
+        Ok(v) => match v.str() {
+            Some(x) => Some(format(x)),
+            None => None,
+        },
+        Err(_) => None,
+    }
 }
 
 fn strs(xs: []const String) -> Json {

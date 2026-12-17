@@ -45,6 +45,9 @@ pub struct Server {
     ctl: i64,
     /// A restarted worker given the session again (super.kl): nothing is sent, counted or told.
     replaying: bool,
+    /// The restore's analyses are being made again (super.kl): each is told (`R`), so that a
+    /// death in one poisons that document.
+    restoring: bool,
     /// The documents whose next analysis is the failed one (the supervisor's poisoned
     /// analyses: the worker died in them).
     poisoned: [dyn]String,
@@ -58,15 +61,26 @@ pub fn failed_text(method: str) -> String {
 impl Server {
     pub fn new(ctl: i64) -> Server {
         pipeline.LSP_FRONT_HOOK = Some(lsp_symbols.outline);
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: Faults.from_env(), ctl: ctl, replaying: false, poisoned: [] }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: Faults.from_env(), ctl: ctl, replaying: false, restoring: false, poisoned: [] }
     }
 
-    /// Tells the supervisor `line` (a worker's control line; nothing alone or while replaying).
+    /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying
+    /// but for the restore's analyses).
     pub fn tell(self, line: str) {
-        if self.ctl < 0 || self.replaying {
+        if self.ctl < 0 || (self.replaying && !self.restoring) {
             return;
         }
         let _ = child.write_all(self.ctl, line);
+    }
+
+    /// A mark in the worker's output (super.kl): `M` a message's handling starts, `P` a
+    /// publish. On stdout, so that the supervisor knows what the worker sent after it (an
+    /// answer, the publish's notifications) in the order it was sent; it isn't relayed.
+    pub fn mark(self, what: str) {
+        if self.ctl < 0 || self.replaying {
+            return;
+        }
+        let _ = child.write_all(1, format("Klk-Mark: ", what.len, "\r\n\r\n", what)[..]);
     }
 
     pub fn find(self, uri: str) -> i64 {
@@ -258,8 +272,19 @@ impl Server {
                 texts.push(d.text.clone());
             }
             var failed = false;
-            if !self.replaying {
-                self.tell(format("A ", uri, "\n")[..]);
+            // (The URI JSON-quoted: a client's URI may hold a line end.)
+            let quoted = Json.Str(format(uri)).text();
+            if self.restoring {
+                self.tell(format("R ", quoted, "\n")[..]);
+                // (klk's own `restore:N`, for the supervisor's tests: no klc counterpart.)
+                if self.faults.restore() {
+                    lsp_log.report(format("KLK_LSP_FAULT: restore ", self.faults.restores)[..]);
+                    if self.ctl >= 0 {
+                        lsp_log.die();
+                    }
+                }
+            } else if !self.replaying {
+                self.tell(format("A ", quoted, "\n")[..]);
                 if self.faults.analysis() {
                     lsp_log.report(format("KLK_LSP_FAULT: analysis ", self.faults.analyses)[..]);
                     if self.ctl >= 0 {
@@ -268,14 +293,25 @@ impl Server {
                     failed = true;
                 }
             }
+            var poisoned = false;
             for i in 0..self.poisoned.len {
                 if self.poisoned[i][..] == uri {
                     self.poisoned.remove(i);
-                    failed = true;
+                    poisoned = true;
                     break;
                 }
             }
-            if failed {
+            // `crash:`, a checker that crashes on this text: whenever it is analysed (while a
+            // worker restores too), unless the supervisor poisoned it.
+            if !failed && !poisoned && self.faults.crash(self.docs[k].text[..]) {
+                lsp_log.report("KLK_LSP_FAULT: crash");
+                if self.ctl >= 0 {
+                    lsp_log.die();
+                }
+                failed = true;
+            }
+            if failed || poisoned {
+                failed = true;
                 self.panicked();
             }
             let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, texts, context[..], program, failed);
@@ -420,23 +456,35 @@ impl Server {
                 params.add("version", Json.Num(v));
             }
             self.notify("textDocument/publishDiagnostics", params.done());
+            // klk's own `published:` fault: the worker dies after this notification.
+            if self.ctl >= 0 && !self.replaying && self.faults.published() {
+                lsp_log.report(format("KLK_LSP_FAULT: published ", self.faults.pubs)[..]);
+                lsp_log.die();
+            }
         }
     }
 
     /// The control line of the documents' state (super.kl): each open document's URI, whether
-    /// it is dirty and whether its analysis is made.
+    /// it is dirty, whether its analysis is made, and whether that analysis is the failed one.
     pub fn state_line(self) -> String {
         var d: [dyn]Json = [];
         var c: [dyn]Json = [];
+        var f: [dyn]Json = [];
         for x in self.docs.iter() {
             if x.dirty {
                 d.push(Json.Str(x.uri.clone()));
             }
-            if x.analysis.is_some() {
-                c.push(Json.Str(x.uri.clone()));
+            match x.analysis {
+                Some(a) => {
+                    c.push(Json.Str(x.uri.clone()));
+                    if a.failed {
+                        f.push(Json.Str(x.uri.clone()));
+                    }
+                }
+                None => {}
             }
         }
-        let j = Obj.new().put("d", Json.Arr(d)).put("c", Json.Arr(c)).done();
+        let j = Obj.new().put("d", Json.Arr(d)).put("c", Json.Arr(c)).put("f", Json.Arr(f)).done();
         format("S ", j.text(), "\n")
     }
 }

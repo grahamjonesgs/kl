@@ -6,14 +6,25 @@
 //!   an event in which an analysis failed, `eof` and `exit C`. A directory (an existing one, or a
 //!   name ending in `/`) takes one log per server, `main.PID.K.log`. `KLC_LSP_LOG_MAX` (bytes,
 //!   default 64 MiB) ends a log with `truncated`. Under the supervisor (super.kl) each worker
-//!   writes its own log, and a restarted worker starts the file again: the log is for `--replay`
-//!   runs and a worker's debugging, not a supervised session's record.
+//!   writes its own log: with a directory each its own file, with a FILE a restarted worker
+//!   appends (`APPEND`: no header, a `name restart` line, the replayed session not logged again,
+//!   the size limit counted from the file's size), so the log of the worker that died is kept.
+//!   The appended log is a worker's debugging record, not the session as klc would log it (the
+//!   message the worker died in is logged twice).
 //! - `read`: a log's events, for `klc lsp --replay FILE` (lsp.kl).
 //! - `KLK_LSP_FAULT=SPEC[,SPEC...]`, klc's `KLC_LSP_FAULT` specs (`analysis:N`, `request:METHOD[:N]`,
 //!   `write:METHOD[:N]`), for the worker (`Faults`): `analysis:N` kills the worker in its Nth
 //!   document analysis, `request:` when the request starts, `write:` after it has written part of
 //!   the answer (the header and half the body). The counts go on across the worker's restarts: the
-//!   supervisor gives a new worker the counts so far.
+//!   supervisor gives a new worker the counts so far. And klc's `crash:MARK` (hidden, SH6f1's
+//!   review fix-up): every document analysis of a text that contains MARK dies, as a checker
+//!   that really crashes on a document does (klc: its failed analysis); the worker dies in it
+//!   whenever it is made, while a restarted worker restores too, unless the supervisor poisoned
+//!   the document. klk's own, for the supervisor's tests (klc ignores them; under the supervisor
+//!   only): `restore:N` kills the worker in the Nth analysis made again in a restore,
+//!   `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before its `S`),
+//!   `published:N` after the Nth notification a publish writes (both judged against klc's
+//!   transcript without a fault); each counted across workers.
 use os;
 use c;
 use fs;
@@ -42,6 +53,9 @@ pub struct Log {
 
 /// The logs made so far by this process (a directory's file names count them).
 var SEQ: i64 = 0;
+
+/// A restarted worker's log: a FILE is appended to (super.kl runs it `--worker --again`).
+pub var APPEND: bool = false;
 
 /// A non-negative number as Rust's `parse::<usize>()` reads it (an optional `+`, then digits).
 pub fn parse_usize(s: str) -> Option<i64> {
@@ -98,7 +112,15 @@ impl Log {
             path = paths.join(p, format(name, ".", unsafe { getpid() }, ".", SEQ, ".log")[..]);
             SEQ += 1;
         }
-        let file = match os.create(path[..]) {
+        // (A restarted worker's FILE: appended to, its size so far counted.)
+        var had: i64 = -1;
+        if APPEND && !dir {
+            if let Ok(m) = fs.lstat(path[..]) {
+                had = m.size;
+            }
+        }
+        let opened = if had > 0 { os.append_to(path[..]) } else { os.create(path[..]) };
+        let file = match opened {
             Ok(f) => f,
             Err(_) => return None,
         };
@@ -109,6 +131,11 @@ impl Log {
             }
         }
         var log = Log { file: file, written: 0, max: max, target: format("x86_64-linux"), done: false, panicked: false };
+        if had > 0 {
+            log.written = had;
+            log.raw("name restart\n");
+            return Some(log);
+        }
         log.raw("klc-lsp-log 1\n");
         if dir {
             log.raw(format("name ", name, "\n")[..]);
@@ -261,6 +288,17 @@ pub fn read(text: str) -> Result<[dyn]Event, String> {
 pub let F_ANALYSIS: i64 = 0;
 pub let F_REQUEST: i64 = 1;
 pub let F_WRITE: i64 = 2;
+/// `crash:MARK`: every document analysis of a text containing MARK (`method` holds it).
+pub let F_CRASH: i64 = 3;
+/// klk's own `restore:N`: the Nth analysis a restarted worker makes again in a restore (counted
+/// across workers by the supervisor), for the supervisor's tests; klc has no such analyses.
+pub let F_RESTORE: i64 = 4;
+/// klk's own `answered:METHOD[:N]`: the worker dies after the Nth METHOD request's answer is
+/// written, before it says the request is done; `published:N`: after it has written its Nth
+/// publishDiagnostics of a publish (counted across workers). klc ignores both: its transcript
+/// without a fault is what klk's supervisor must give (no second answer, no notification twice).
+pub let F_ANSWERED: i64 = 5;
+pub let F_PUBLISHED: i64 = 6;
 
 /// One fault: its kind, method (requests and writes) and count.
 pub struct Spec {
@@ -279,15 +317,21 @@ pub struct Count {
 pub struct Faults {
     specs: [dyn]Spec,
     analyses: i64,
+    /// The analyses made again in restores (`restore:N`), and the publishes' notifications
+    /// (`published:N`).
+    restores: i64,
+    pubs: i64,
     requests: [dyn]Count,
     /// A `write:` fault's request is being handled: its method.
     writing: Option<String>,
+    /// An `answered:` fault's request is being handled: its method.
+    answering: Option<String>,
 }
 
 impl Faults {
     /// `KLK_LSP_FAULT`'s specs (lsp_log.rs's parse of `KLC_LSP_FAULT`).
     pub fn from_env() -> Faults {
-        var f = Faults { specs: [], analyses: 0, requests: [], writing: None };
+        var f = Faults { specs: [], analyses: 0, restores: 0, pubs: 0, requests: [], writing: None, answering: None };
         let spec = match os.getenv("KLK_LSP_FAULT") {
             Some(s) => s,
             None => return f,
@@ -315,7 +359,19 @@ impl Faults {
                 }
                 continue;
             }
-            let fk = if kind == "request" { F_REQUEST } else if kind == "write" { F_WRITE } else { -1 };
+            if kind == "restore" || kind == "published" {
+                if let Some(n) = parse_usize(rest) {
+                    f.specs.push(Spec { kind: if kind == "restore" { F_RESTORE } else { F_PUBLISHED }, method: [], n: n });
+                }
+                continue;
+            }
+            if kind == "crash" {
+                if rest.len > 0 {
+                    f.specs.push(Spec { kind: F_CRASH, method: format(rest), n: 0 });
+                }
+                continue;
+            }
+            let fk = if kind == "request" { F_REQUEST } else if kind == "write" { F_WRITE } else if kind == "answered" { F_ANSWERED } else { -1 };
             if fk < 0 {
                 continue;
             }
@@ -340,6 +396,38 @@ impl Faults {
         self.analyses += 1;
         for s in self.specs.iter() {
             if s.kind == F_ANALYSIS && s.n == self.analyses {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// An analysis is made again in a restore: is it the one `restore:N` kills?
+    pub fn restore(var self) -> bool {
+        self.restores += 1;
+        for s in self.specs.iter() {
+            if s.kind == F_RESTORE && s.n == self.restores {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A publish's notification was written: is it the one `published:N` kills after?
+    pub fn published(var self) -> bool {
+        self.pubs += 1;
+        for s in self.specs.iter() {
+            if s.kind == F_PUBLISHED && s.n == self.pubs {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A document analysis of `text` is made: does `crash:` kill it (MARK in the text)?
+    pub fn crash(self, text: str) -> bool {
+        for s in self.specs.iter() {
+            if s.kind == F_CRASH && diag.find_from(text, s.method[..], 0) >= 0 {
                 return true;
             }
         }
@@ -372,13 +460,18 @@ impl Faults {
         let n = self.count_of(method) + 1;
         self.set_count(method, n);
         var kind = -1;
+        var answered = false;
         for s in self.specs.iter() {
-            if s.kind != F_ANALYSIS && s.method[..] == method && s.n == n {
-                kind = s.kind;
-                break;
+            if s.method[..] == method && s.n == n {
+                if s.kind == F_ANSWERED {
+                    answered = true;
+                } else if kind < 0 && (s.kind == F_REQUEST || s.kind == F_WRITE) {
+                    kind = s.kind;
+                }
             }
         }
         self.writing = if kind == F_WRITE { Some(format(method)) } else { None };
+        self.answering = if answered { Some(format(method)) } else { None };
         kind == F_REQUEST
     }
 }

@@ -39,11 +39,21 @@ let VERSION: str = "0.1.0";
 /// Handle one message; Some(code) to exit (klc's `Server::handle`).
 pub fn handle(sv: *Server, m: *const Json) -> Option<i64> {
     let t = sv.target.clone();
-    if let Some(l) = sv.log {
-        l.message(m, t[..]);
+    // (A restarted worker's replay of the session isn't logged again: lsp_log.kl `APPEND`.)
+    if !sv.replaying {
+        if let Some(l) = sv.log {
+            l.message(m, t[..]);
+        }
     }
     let r = handle_message(sv, m);
     sv.faults.writing = None;
+    // klk's own `answered:` fault: the worker dies after the answer is written.
+    if let Some(method) = take(&sv.faults.answering) {
+        if sv.ctl >= 0 && !sv.replaying {
+            lsp_log.report(format("KLK_LSP_FAULT: answered ", method)[..]);
+            lsp_log.die();
+        }
+    }
     if let Some(l) = sv.log {
         l.after();
     }
@@ -329,6 +339,8 @@ pub fn run(args: []const str) -> i64 {
     if args.len >= 2 && args[0] == "--replay" {
         return replay(args[1]);
     }
+    // (`--worker --again`: a restarted worker, whose KLC_LSP_LOG FILE is appended to.)
+    lsp_log.APPEND = args.len >= 2 && args[1] == "--again";
     worker()
 }
 
@@ -437,6 +449,7 @@ pub fn worker() -> i64 {
                 Ok(j) => j,
                 Err(_) => continue,
             };
+            sv.mark("M");
             sv.tell("M\n");
             if let Some(code) = handle(&sv, &m) {
                 sv.tell("X\n");
@@ -444,6 +457,7 @@ pub fn worker() -> i64 {
             }
             sv.tell(sv.state_line()[..]);
         }
+        sv.mark("P");
         sv.tell("P\n");
         sv.publish_dirty();
         sv.tell("p\n");
@@ -453,7 +467,9 @@ pub fn worker() -> i64 {
 
 /// The supervisor's `restore`, after the session's state messages were given again (replaying):
 /// the counts of the faults so far, each document's dirty flag, and the analyses the dead worker
-/// had, made again (not counted, not told); the poisoned document's is the failed one.
+/// had, made again (not counted; each told `R URI`, so that a death in one poisons its
+/// document); the poisoned documents' (`poison`, a list: the dead worker's failed analyses and
+/// the one it died in) are the failed ones.
 fn restore(sv: *Server, c: *const Json) {
     sv.faults.analyses = match c.num_at(["analyses"][..]) {
         Some(x) => x as i64,
@@ -472,9 +488,21 @@ fn restore(sv: *Server, c: *const Json) {
             }
         }
     }
+    sv.faults.restores = match c.num_at(["restores"][..]) {
+        Some(x) => x as i64,
+        None => 0,
+    };
+    sv.faults.pubs = match c.num_at(["pubs"][..]) {
+        Some(x) => x as i64,
+        None => 0,
+    };
     sv.poisoned = [];
-    if let Some(u) = c.str_at(["poison"][..]) {
-        sv.poisoned.push(format(u));
+    if let Some(ps) = c.get("poison") {
+        if let Some(list) = ps.arr() {
+            for x in list.iter() {
+                sv.poisoned.push(format(x.str().unwrap_or("")));
+            }
+        }
     }
     var dirty: [dyn]String = [];
     if let Some(d) = c.get("d") {
@@ -494,6 +522,7 @@ fn restore(sv: *Server, c: *const Json) {
         sv.docs[i].dirty = on;
         sv.docs[i].analysis = None;
     }
+    sv.restoring = true;
     if let Some(cs) = c.get("c") {
         if let Some(list) = cs.arr() {
             for x in list.iter() {
@@ -502,6 +531,7 @@ fn restore(sv: *Server, c: *const Json) {
             }
         }
     }
+    sv.restoring = false;
     sv.poisoned = [];
     sv.replaying = false;
 }
