@@ -362,7 +362,13 @@ pub struct Analysis {
     /// The modules (the document is module 0); empty after a failed analysis.
     mods: [dyn]modules.ModInfo,
     diags: [dyn]Diag,
+    /// The document's outline (`textDocument/documentSymbol`), made from the merged module while
+    /// the analysis had it (lsp_symbols.kl).
+    symbols: Json,
 }
+
+/// The outline the front end's hook made (lsp_symbols.kl), for the analysis being made.
+pub var SYMBOLS: Option<Json> = None;
 
 impl Analysis {
     pub fn text(self) -> str {
@@ -405,7 +411,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds };
+        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr() };
     }
     var ps: [dyn]String = [];
     for o in open.iter() {
@@ -419,7 +425,11 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
     OPEN_PATHS = [];
     OPEN_TEXTS = [];
     let _ = context;
-    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list }
+    let symbols = match take(&SYMBOLS) {
+        Some(j) => j,
+        None => json.empty_arr(),
+    };
+    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols }
 }
 
 /// The module whose text holds position `pos` (klc's `Modules::at`).

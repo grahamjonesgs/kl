@@ -897,6 +897,11 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     phase("merge");
+    if LSP_MODULE_OK {
+        if let Some(h) = LSP_FRONT_HOOK {
+            h(&g.m, &tree, &sy, src.files[0].text[..]);
+        }
+    }
     let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: LSP_MODULE_OK && !lsp_has_main(&g.m, &sy), test: test, c_library: c_lib, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
@@ -2467,6 +2472,10 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
 /// `front_end`'s `module_ok`). (SH6f1, before SH6e's `front_rec` takes a
 /// `module_ok` parameter: at their merge this global goes.)
 var LSP_MODULE_OK: bool = false;
+
+/// The language server's look at the merged module, its tree and names and the document's text,
+/// before the checker (lsp_symbols.kl's outline).
+pub var LSP_FRONT_HOOK: Option<fn(*const ast.Module, *const ast.Ast, *const Syms, str)> = None;
 
 /// Does the merged program have a `fn main` (its root file's)?
 fn lsp_has_main(m: *const ast.Module, sy: *const Syms) -> bool {

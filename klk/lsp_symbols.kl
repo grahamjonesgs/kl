@@ -1,14 +1,42 @@
-//! The language server's symbols (klc's lsp.rs `symbols`, `workspace_items` and the rest; SH6f2
-//! ports them). Until then: no symbols (`[]`, klc's answer for a document without items).
+//! The language server's symbols: the document's outline (klc's lsp.rs `symbols`, ported in
+//! SH6f1 for the stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`:
+//! SH6f2 ports it; until then none, `[]`).
+//!
+//! The outline is made while the analysis has the merged module (pipeline.kl's
+//! `LSP_FRONT_HOOK`, before the checker): `outline` leaves it in `lsp_base.SYMBOLS` for the
+//! analysis, which keeps it (`Analysis.symbols`). A failed analysis has none.
+use diag;
+use diag.{Span};
+use ast;
+use ast.{Ast, Item, Module, Ident, FnDecl, BoundRef};
+use symtab.{Syms};
+use wide.{Wide};
+use parser;
+use hir;
 use json;
-use json.{Json};
+use json.{Json, Obj};
 use lsp_base;
-use lsp_base.{Analysis};
+use lsp_base.{Analysis, Lines};
+
+// The LSP's SymbolKinds.
+let SYM_MODULE: i64 = 2;
+let SYM_CLASS: i64 = 5;
+let SYM_METHOD: i64 = 6;
+let SYM_PROPERTY: i64 = 7;
+let SYM_FIELD: i64 = 8;
+let SYM_ENUM: i64 = 10;
+let SYM_INTERFACE: i64 = 11;
+let SYM_FUNCTION: i64 = 12;
+let SYM_VARIABLE: i64 = 13;
+let SYM_CONSTANT: i64 = 14;
+let SYM_ENUM_MEMBER: i64 = 22;
+let SYM_STRUCT: i64 = 23;
+let SYM_EVENT: i64 = 24;
+let SYM_TYPE_PARAMETER: i64 = 26;
 
 /// `textDocument/documentSymbol`: the outline of the document's items.
 pub fn document_symbols(a: *const Analysis) -> Json {
-    let _ = a;
-    json.empty_arr()
+    a.symbols.clone()
 }
 
 /// A workspace symbol: a key of where it is declared (one per key is shown), and the
@@ -22,4 +50,368 @@ pub struct WsItem {
 pub fn workspace_items(a: *const Analysis, query: str) -> [dyn]WsItem {
     let _ = (a, query);
     []
+}
+
+// ---- the outline -----------------------------------------------------------------------------
+
+/// What the outline is made from.
+struct Ctx<'a> {
+    tree: *const Ast,
+    sy: *const Syms,
+    m: *const Module,
+    text: str,
+    lines: Lines,
+}
+
+impl<'a> Ctx<'a> {
+    fn in_main(self, pos: u32) -> bool {
+        (pos as i64) <= self.text.len
+    }
+
+    fn name(self, id: Ident) -> str {
+        self.sy.text(id.name)
+    }
+
+    fn range(self, sp: Span) -> Json {
+        let hi = if sp.hi > sp.lo { sp.hi } else { sp.lo };
+        let (l0, c0) = self.lines.pos(self.text, sp.lo as i64);
+        let (l1, c1) = self.lines.pos(self.text, hi as i64);
+        Obj.new().put("start", lsp_base.position(l0, c0)).put("end", lsp_base.position(l1, c1)).done()
+    }
+
+    fn symbol(self, name: str, detail: String, kind: i64, full: Span, sel: Span, children: [dyn]Json) -> Json {
+        var o = Obj.new().put("name", json.s(name)).put("kind", json.n(kind)).put("range", self.range(full.to(sel))).put("selectionRange", self.range(sel));
+        if detail.len > 0 {
+            o.add("detail", Json.Str(detail));
+        }
+        if children.len > 0 {
+            o.add("children", Json.Arr(children));
+        }
+        o.done()
+    }
+
+    /// The text of a type as written (klc's `type_text`: the document's bytes at its span).
+    fn type_text(self, t: i64) -> String {
+        let sp = self.tree.types[t].span;
+        let lo = sp.lo as i64;
+        let hi = sp.hi as i64;
+        if lo > hi || hi > self.text.len || !boundary(self.text, lo) || !boundary(self.text, hi) {
+            return [];
+        }
+        format(self.text[lo..hi])
+    }
+
+    fn span_of_block(self, b: i64) -> Span {
+        self.tree.blocks[b].span
+    }
+
+    fn bound(self, b: BoundRef) -> String {
+        parser.bound_text(self.tree, self.sy, b)
+    }
+
+    /// A declared type parameter list, `<T: Copy, E>`; empty for none.
+    fn written_generics(self, gs: ast.List) -> String {
+        if gs.len == 0 {
+            return [];
+        }
+        var out = format("<");
+        for i in 0..gs.len {
+            if i > 0 {
+                append(&out, ", ");
+            }
+            let g = self.tree.generics[self.tree.at(gs, i)];
+            append(&out, self.name(g.name));
+            if g.bounds.len > 0 {
+                append(&out, ": ");
+                for j in 0..g.bounds.len {
+                    if j > 0 {
+                        append(&out, " + ");
+                    }
+                    let b = self.tree.bounds[self.tree.at(g.bounds, j)];
+                    append(&out, diag.shown_key(self.bound(b)[..]));
+                }
+            }
+        }
+        append(&out, ">");
+        out
+    }
+
+    /// A function's detail: `fn<T>(x: i64, ...) -> R`, the receiver as written.
+    fn fn_detail(self, f: *const FnDecl) -> String {
+        var ps: [dyn]String = [];
+        for i in 0..f.params.len {
+            let p = self.tree.params[self.tree.at(f.params, i)];
+            ps.push(format(self.name(p.name), ": ", self.type_text(p.ty)));
+        }
+        if let Some(m) = f.method {
+            if let Some(r) = m.recv {
+                if ps.len > 0 {
+                    ps[0] = format(match r.recv {
+                        ast.Recv.Ref => "self",
+                        ast.Recv.Mut => "var self",
+                        ast.Recv.Value => "self: Self",
+                    });
+                }
+            }
+        }
+        var out = format("fn", self.written_generics(f.generics), "(");
+        for i in 0..ps.len {
+            if i > 0 {
+                append(&out, ", ");
+            }
+            append(&out, ps[i]);
+        }
+        append(&out, ")");
+        if let Some(t) = f.ret {
+            append(&out, " -> ", self.type_text(t));
+        }
+        out
+    }
+
+    /// A trait's or an `impl`'s method: its name, its signature as written, its whole
+    /// declaration its range.
+    fn method_symbol(self, id: Ident) -> Json {
+        for it in self.m.items.iter() {
+            match *it {
+                Item.Fn(f) => {
+                    if f.name.span == id.span {
+                        let body = self.span_of_block(f.body);
+                        let end = if body.hi > f.name.span.hi { body } else { f.name.span };
+                        return self.symbol(self.name(id), self.fn_detail(&f), SYM_METHOD, end, f.name.span, []);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.symbol(self.name(id), [], SYM_METHOD, id.span, id.span, [])
+    }
+
+    fn methods(self, l: ast.List, out: *[dyn]Json) {
+        for i in 0..l.len {
+            let id = self.tree.idents[self.tree.at(l, i)];
+            out.push(self.method_symbol(id));
+        }
+    }
+
+    fn consts(self, l: ast.List, out: *[dyn]Json) {
+        for i in 0..l.len {
+            let c = self.tree.consts[self.tree.at(l, i)];
+            out.push(self.symbol(self.name(c.name), self.type_text(c.ty), SYM_CONSTANT, c.span, c.name.span, []));
+        }
+    }
+
+    fn item(self, it: *const Item, out: *[dyn]Json) {
+        match *it {
+            Item.Fn(f) => {
+                if !self.in_main(f.name.span.lo) {
+                    return;
+                }
+                if let Some(m) = f.method {
+                    // A trait's or an `impl`'s method: under it.
+                    if m.trait_.is_some() {
+                        return;
+                    }
+                }
+                let raw = self.name(f.name);
+                var name: String = [];
+                var k = SYM_FUNCTION;
+                if f.method.is_some() {
+                    name = hir.shown(raw);
+                    k = SYM_METHOD;
+                } else if f.test.is_some() {
+                    name = format("test ", raw);
+                } else {
+                    name = format(raw);
+                }
+                let at = match f.test {
+                    Some(t) => t.to(f.name.span),
+                    None => f.name.span,
+                };
+                out.push(self.symbol(name[..], self.fn_detail(&f), k, self.span_of_block(f.body), at, []));
+            }
+            Item.Struct(sd) => {
+                if !self.in_main(sd.name.span.lo) {
+                    return;
+                }
+                var ch: [dyn]Json = [];
+                var end = sd.name.span;
+                for i in 0..sd.fields.len {
+                    let f = self.tree.fields[self.tree.at(sd.fields, i)];
+                    let ty = self.tree.types[f.ty].span;
+                    end = match f.bits {
+                        Some(b) => b.span,
+                        None => ty,
+                    };
+                    if self.name(f.name) != "_" || f.bits.is_none() {
+                        ch.push(self.symbol(self.name(f.name), self.type_text(f.ty), SYM_FIELD, ty, f.name.span, []));
+                    }
+                }
+                let word = if sd.union.is_some() { "union" } else { "struct" };
+                out.push(self.symbol(self.name(sd.name), format(word, self.written_generics(sd.generics)), SYM_STRUCT, end, sd.name.span, ch));
+            }
+            Item.Enum(ed) => {
+                if !self.in_main(ed.name.span.lo) {
+                    return;
+                }
+                var ch: [dyn]Json = [];
+                var end = ed.name.span;
+                for i in 0..ed.variants.len {
+                    let v = self.tree.variants[self.tree.at(ed.variants, i)];
+                    ch.push(self.symbol(self.name(v.name), [], SYM_ENUM_MEMBER, v.name.span, v.name.span, []));
+                    end = v.name.span;
+                }
+                out.push(self.symbol(self.name(ed.name), format("enum", self.written_generics(ed.generics)), SYM_ENUM, end, ed.name.span, ch));
+            }
+            Item.Device(dd) => {
+                if !self.in_main(dd.name.span.lo) {
+                    return;
+                }
+                var regs: [dyn]Json = [];
+                var end = dd.name.span;
+                for i in 0..dd.regs.len {
+                    let r = self.tree.regs[self.tree.at(dd.regs, i)];
+                    var fs: [dyn]Json = [];
+                    var last = r.offset.span;
+                    for j in 0..r.fields.len {
+                        let f = self.tree.reg_fields[self.tree.at(r.fields, j)];
+                        fs.push(self.symbol(self.name(f.name), [], SYM_FIELD, f.span, f.name.span, []));
+                        last = f.span;
+                    }
+                    let rend = last.to(r.offset.span);
+                    end = end.to(rend);
+                    var modes: String = [];
+                    for j in 0..r.modes.len {
+                        let md = self.tree.reg_modes[self.tree.at(r.modes, j)];
+                        if j > 0 {
+                            append(&modes, ", ");
+                        }
+                        append(&modes, match md.mode {
+                            ast.Mode.R => "R",
+                            ast.Mode.W => "W",
+                            ast.Mode.RW => "RW",
+                        });
+                        if let Some(t) = md.ty {
+                            append(&modes, " ", self.type_text(t));
+                        }
+                    }
+                    regs.push(self.symbol(self.name(r.name), modes, SYM_PROPERTY, rend, r.name.span, fs));
+                }
+                var hex: String = [];
+                upper_hex(&hex, dd.base.v);
+                out.push(self.symbol(self.name(dd.name), format("device at 0x", hex), SYM_MODULE, end, dd.name.span, regs));
+            }
+            Item.Global(g) => {
+                if !self.in_main(g.name.span.lo) {
+                    return;
+                }
+                let k = if g.mutable { SYM_VARIABLE } else { SYM_CONSTANT };
+                let detail = match g.ty {
+                    Some(t) => self.type_text(t),
+                    None => [],
+                };
+                let init = self.tree.exprs.at(g.init).span;
+                out.push(self.symbol(hir.shown(self.name(g.name))[..], detail, k, init, g.name.span, []));
+            }
+            Item.Interrupt(d) => {
+                if !self.in_main(d.span.lo) {
+                    return;
+                }
+                let name = format("interrupt ", self.name(d.device), ".", self.name(d.source));
+                out.push(self.symbol(name[..], [], SYM_EVENT, self.span_of_block(d.body), d.span, []));
+            }
+            Item.Every(e) => {
+                if !self.in_main(e.span.lo) {
+                    return;
+                }
+                var name = format("every ");
+                e.period.v.udec(&name);
+                append(&name, " ", self.name(e.unit));
+                out.push(self.symbol(name[..], [], SYM_EVENT, self.span_of_block(e.body), e.span, []));
+            }
+            Item.Trait(t) => {
+                if !self.in_main(t.name.span.lo) {
+                    return;
+                }
+                // Its associated types and constants first.
+                var ch: [dyn]Json = [];
+                for i in 0..t.assoc.len {
+                    let x = self.tree.assoc_types[self.tree.at(t.assoc, i)];
+                    var detail = format("type");
+                    if x.bounds.len > 0 {
+                        append(&detail, ": ");
+                        for j in 0..x.bounds.len {
+                            if j > 0 {
+                                append(&detail, " + ");
+                            }
+                            let b = self.tree.bounds[self.tree.at(x.bounds, j)];
+                            append(&detail, diag.shown_key(self.bound(b)[..]));
+                        }
+                    }
+                    ch.push(self.symbol(self.name(x.name), detail, SYM_TYPE_PARAMETER, x.span, x.name.span, []));
+                }
+                self.consts(t.consts, &ch);
+                self.methods(t.methods, &ch);
+                var detail = format("trait");
+                for j in 0..t.supers.len {
+                    append(&detail, if j == 0 { ": " } else { " + " });
+                    let b = self.tree.bounds[self.tree.at(t.supers, j)];
+                    append(&detail, self.bound(b));
+                }
+                out.push(self.symbol(self.name(t.name), detail, SYM_INTERFACE, t.span, t.name.span, ch));
+            }
+            Item.Impl(i) => {
+                if !self.in_main(i.span.lo) {
+                    return;
+                }
+                var ch: [dyn]Json = [];
+                for j in 0..i.assoc.len {
+                    let b = self.tree.bindings[self.tree.at(i.assoc, j)];
+                    let ty = self.tree.types[b.ty].span;
+                    ch.push(self.symbol(self.name(b.name), format("type = ", self.type_text(b.ty)), SYM_TYPE_PARAMETER, b.name.span.to(ty), b.name.span, []));
+                }
+                self.consts(i.consts, &ch);
+                self.methods(i.methods, &ch);
+                let name = format("impl ", diag.shown_key(self.bound(i.trait_)[..]), " for ", self.type_text(i.head));
+                out.push(self.symbol(name[..], self.written_generics(i.generics), SYM_CLASS, i.span, i.trait_.span, ch));
+            }
+        }
+    }
+}
+
+/// Is `i` a character's start in `t` (or its end)?
+fn boundary(t: str, i: i64) -> bool {
+    i == 0 || i == t.len || (t[i] & 0xC0) != 0x80
+}
+
+/// `{:X}` of a u128.
+fn upper_hex(out: *String, v: Wide) {
+    let digits = "0123456789ABCDEF";
+    var buf: [dyn]u8 = [];
+    var hi = v.hi;
+    var lo = v.lo;
+    if hi == 0 && lo == 0 {
+        append(out, "0");
+        return;
+    }
+    while hi != 0 || lo != 0 {
+        buf.push(digits[(lo & 15) as i64]);
+        lo = (lo >> 4) | ((hi & 15) << 60);
+        hi = hi >> 4;
+    }
+    var i = buf.len - 1;
+    while i >= 0 {
+        diag.push_byte(out, buf[i]);
+        i -= 1;
+    }
+}
+
+/// pipeline.kl's `LSP_FRONT_HOOK`: the outline of the document (module 0's items of the merged
+/// module), for the analysis being made.
+pub fn outline(m: *const Module, tree: *const Ast, sy: *const Syms, text: str) {
+    let c = Ctx { tree: tree, sy: sy, m: m, text: text, lines: Lines.new(text) };
+    var out: [dyn]Json = [];
+    for it in m.items.iter() {
+        c.item(it, &out);
+    }
+    lsp_base.SYMBOLS = Some(Json.Arr(out));
 }
