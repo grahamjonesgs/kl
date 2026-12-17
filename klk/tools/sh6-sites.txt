@@ -9,7 +9,7 @@ did_you_mean	attrs.rs:global_attrs#1	src/attrs.rs:302	klk/attrs.kl:367
 did_you_mean	attrs.rs:fn_attrs#1	src/attrs.rs:340	klk/attrs.kl:391
 did_you_mean	attrs.rs:derives#1	src/attrs.rs:384	klk/attrs.kl:448
 did_you_mean	attrs.rs:allow_zero#1	src/attrs.rs:433	klk/attrs.kl:508
-ide.note	borrow.rs:build#1	src/borrow.rs:2101	klk/pipeline.kl:1245
+ide.note	borrow.rs:build#1	src/borrow.rs:2101	klk/pipeline.kl:1224
 fix	borrow.rs:check_use#1	src/borrow.rs:7537	klk/moves.kl:917
 fix	borrow.rs:escape_warnings#1	src/borrow.rs:8016	klk/moves.kl:1415
 fix	borrow.rs:drop_warning#1	src/borrow.rs:8065	klk/graph.kl:5277
@@ -19,8 +19,8 @@ ide.view_verdicts	check.rs:check#1	src/check.rs:425	klk/pipeline.kl:204,klk/pipe
 ide.verdicts	check.rs:check#1	src/check.rs:441	klk/pipeline.kl:183,klk/pipeline.kl:227
 ide.enums	check.rs:check#1	src/check.rs:443	klk/pipeline.kl:184,klk/pipeline.kl:228
 ide.note	check.rs:check#1	src/check.rs:555	klk/pipeline.kl:500
-ide.note	check.rs:check#2	src/check.rs:591	klk/pipeline.kl:1300
-ide.held_results	check.rs:check#1	src/check.rs:611	klk/pipeline.kl:1499,klk/pipeline.kl:3052
+ide.note	check.rs:check#2	src/check.rs:591	klk/pipeline.kl:1279
+ide.held_results	check.rs:check#1	src/check.rs:611	klk/pipeline.kl:1478,klk/pipeline.kl:3031
 ide.local	check.rs:declare#1	src/check.rs:2950	klk/check.kl:835
 ide.rescope	check.rs:func#1	src/check.rs:3014	klk/check.kl:671
 ide.use_	check.rs:func#1	src/check.rs:3015	klk/check.kl:672
@@ -199,7 +199,7 @@ fix	check/user_ops.rs:op_error#1	src/check/user_ops.rs:291	klk/check.kl:25438
 fix	check/user_ops.rs:compound_without_assign#1	src/check/user_ops.rs:487	klk/check.kl:26223
 ide.reuse	check/user_ops.rs:find#1	src/check/user_ops.rs:622	klk/check.kl:25981
 fix	check/user_ops.rs:op_help#1	src/check/user_ops.rs:677	klk/check.kl:25499
-ide.dropped	drops.rs:hover_texts#1	src/drops.rs:665	klk/pipeline.kl:1510,klk/pipeline.kl:3063
+ide.dropped	drops.rs:hover_texts#1	src/drops.rs:665	klk/pipeline.kl:1489,klk/pipeline.kl:3042
 lspfix	lsp_fix.rs:offers#1	src/lsp_fix.rs:114	-
 lspfix	lsp_fix.rs:offers#2	src/lsp_fix.rs:128	-
 lspfix	lsp_iter.rs:collect_strings#1	src/lsp_iter.rs:217	-
