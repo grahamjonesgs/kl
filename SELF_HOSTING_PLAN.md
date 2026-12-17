@@ -10179,3 +10179,12 @@ them.
     the probes corpus (~/.cache/kl-sh5-corpus): comparison tooling, outside the repository;
   - sh6.py's seeded mutants (fmt, markdown, gen-board) and properties (rename, idempotence);
   - the suite's timing tests (deep chains, wide tuples, KF9's limits).
+
+### 70.6 Merged with main 6fc3279 (2026-12-17)
+
+Main (SH6f1, §68) was merged into sh6s1; the plan conflict was only the two appended sections, kept
+in number order (§68, then §70). `expect.py --compiler klc` on the merged tree: 19,800 jobs, 14 NEW
+and nothing else: the `fmt-repo` records of the klk files SH6f1 added (json.kl, lsp.kl, lsp_*.kl
+(11 files), super.kl). Explained by main; no DIFF, STALE or OWN. Regenerated with `--update` using
+klc (only tests/expect/fmt-repo.txt changed, +42 lines), commit 3d887f9. Then klc: 19,800 checked,
+0 differ; `--compiler <klk>` (build-tools.sh output of the merged tree): 19,800 checked, 0 differ.
