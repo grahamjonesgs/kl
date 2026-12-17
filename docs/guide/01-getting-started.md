@@ -2,15 +2,26 @@
 
 ## Building klc
 
-`klc` is an ordinary cargo project with no dependencies beyond the standard
-library:
+`klc` is written in Kl. It is built from a seed committed in the repository
+(LLVM bitcode of an earlier klc), so all you need is a clang, xz and python3:
 
 ```sh
 git clone git@github.com:grahamjonesgs/kl.git
 cd kl
-cargo build            # klc is target/debug/klc
-cargo test             # the test suite, which also checks this guide
+bootstrap/build.sh     # klc is build/klc, with its tools build/klc-tools beside it
 ```
+
+`bootstrap/build.sh` takes about five minutes: the seed's compiler builds this
+checkout's compiler, which builds itself, and the two must agree. Keep
+`build/klc` and `build/klc-tools` together, and link to them rather than copy
+them (`ln -s $PWD/build/klc ~/bin/klc`): klc finds its tools and the KlaussCPU
+toolchain through its own path. klc carries its library inside it, so after
+changing `lib/` run `klk/tools/libpin.py` and `bootstrap/build.sh` again.
+
+The test suite, which also checks this guide, is a cargo project for now:
+`KLC=build/klc cargo test --release --test suite` runs it against your klc.
+(`cargo build --release` still builds the earlier klc, written in Rust, as
+`target/release/klc`, until it is retired.)
 
 To build programs you need a clang. On the PC, `klc` uses `clang` from your
 PATH for x86_64 programs. For the board and for bare metal it uses the

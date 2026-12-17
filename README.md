@@ -119,10 +119,10 @@ build/klc test --doc prog.kl                      # run the doc comments' exampl
 build/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
-**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz
-and the host clang, nothing else: it builds the compiler of the committed
-seed (`bootstrap/klc-x86_64-linux.bc.xz`, LLVM bitcode of an earlier klc,
-with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
+**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz,
+python3 and the host clang, no Rust: it builds the compiler of the committed
+seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at both
+targets, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
 which builds itself; the two must give the same IR at both targets (the
 fixed point), and the second is installed as `build/klc`, with the tools
 (`fmt`, `doc`, `lsp`, `gen-board`, `test --doc`: klk/tools.kl) as
@@ -130,17 +130,23 @@ fixed point), and the second is installed as `build/klc`, with the tools
 --doc` run klc-tools from klc's own directory, so keep the two together.
 Both embed the libraries and the runtime (klk/libtext.kl, made by
 klk/tools/libpin.py from lib/ and runtime/klrt.c): after changing either,
-run `klk/tools/libpin.py` and build again. A klc in `<repo>/build/` finds
+run `klk/tools/libpin.py` and build again. Until then build/klc has the
+old library: `KLC=build/klc cargo test` and the VS Code extension's log
+warn when build/BUILD-INFO names other sources than the tree's. A klc in `<repo>/build/` finds
 the checkouts beside the repository by its own path (klausscpu-runtime,
 klausscpu-llvm/build/bin, klausscc, below); one anywhere else uses the
-environment variables and, on the board, the board's defaults. Copy or
-link both files elsewhere if you like (`ln -s $PWD/build/klc ~/bin/klc`
-works: klc finds klc-tools through the link's target).
+environment variables (`KLC_KLAUSSCPU_RUNTIME`, `KLAUSSCPU_LLVM_BIN`) and,
+on the board, the board's defaults. So link klc rather than copy it
+(`ln -s $PWD/build/klc ~/bin/klc` works: klc finds klc-tools and the
+checkouts through the link's target); a copy needs klc-tools beside it and
+those variables.
 
 - `bootstrap/build.sh --verify-seed` checks the seed: rebuilt from its
   source commit by the previous seed's compiler (the first seed: by the Rust
-  klc of that commit), it must be the committed bitcode byte for byte, at
-  both targets; and the seed's own chain rebuilds it. `bootstrap/reseed.sh
+  klc of that commit), it must be the committed module at both targets, as
+  one LLVM's llvm-dis shows the two (so a newer LLVM than the seed's still
+  verifies it; SEED records the exact llvm-as builds, rustc and the
+  klausscpu-llvm commit); and the seed's own chain rebuilds it. `bootstrap/reseed.sh
   --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
   the next re-seeds and may use it).
@@ -3777,7 +3783,9 @@ without the formatters).
 
 `tests/board.sh [DIR]` builds the run tests for the board (at -O2 and -O0)
 into `DIR` (default `target/kl-board`) with a manifest of the expected
-results and a `check.sh` to run there:
+results and a `check.sh` to run there. It and tests/board-baremetal.sh build
+with `KLC` if set, else build/klc when bootstrap/build.sh has made it, else
+the Rust klc (`cargo build`, target/debug/klc):
 
 ```
 tests/board.sh

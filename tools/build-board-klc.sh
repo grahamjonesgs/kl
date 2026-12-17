@@ -41,6 +41,7 @@ KLC=${KLC:-$ROOT/build/klc}
 RT=${KLC_KLAUSSCPU_RUNTIME:-$SRC/klausscpu-runtime}
 
 [ -x "$KLC" ] || { echo "build-board-klc: no klc at $KLC: run bootstrap/build.sh (or set KLC)" >&2; exit 1; }
+KLC=$(realpath "$KLC")  # (it runs from $ROOT: a relative KLC is the caller's)
 mkdir -p "$OUT"
 rm -f "$OUT/klc" "$OUT/klc-tools" "$OUT/klc-baremetal-kit.tar.gz"
 # (From the repository root: the IR's source_filename is the relative path, as the PC's.)
