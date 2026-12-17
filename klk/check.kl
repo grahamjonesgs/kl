@@ -13756,9 +13756,6 @@ impl Ck {
     /// `from_int_call`: `E.from_int(args)` for a C-like enum E: `Some(variant)`
     /// if an integer is one's value, else `None`. (A tagged enum's: refused.)
     fn from_int_call(var self, eid: i64, name: ast.Ident, args: ast.List, span: Span) -> i64 {
-        if self.g.rec.on {
-            ide.use_(&self.g.rec, name.span, Def.Builtin(format("from_int")), "ide.use_/check/convert.rs:from_int_call#1");
-        }
         let ename = self.g.tys.enums[eid].name.clone();
         if self.g.tys.enums[eid].tagged {
             self.diags.push(
@@ -13767,6 +13764,11 @@ impl Ck {
             );
             self.exprs_none(args);
             return self.err(span);
+        }
+        // (After the tagged enum's refusal: klc refuses it before
+        // `from_int_call`.)
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format("from_int")), "ide.use_/check/convert.rs:from_int_call#1");
         }
         if args.len != 1 {
             self.error(span, format("`", ename, ".from_int` takes 1 argument (an integer) but ", args.len, " ", was_were(args.len), " given"));
@@ -22557,11 +22559,14 @@ impl Ck {
         }
         let rt = self.subst_all(ret, gens, targs);
         self.g.tys.lt2u_mark(rt);
+        // (klc returns before its hover line where the call was admitted
+        // already, by the other path: `admitted.own` holds it.)
+        let first = !self.admitted.own.contains(&cid);
         self.admitted.own.insert(cid);
         *done = true;
         // (Its hover line, milestone LT2u T1: the instance, and which
         // parameters its result views; at the callee's name.)
-        if self.g.rec.on {
+        if self.g.rec.on && first {
             self.admit_note(fid, gens, targs, name[..], shown[..], span);
         }
         Some(true)
