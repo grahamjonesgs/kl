@@ -394,6 +394,11 @@ fn limit_ms(limit: str) -> i64 {
         Err(_) => 10.0,
     };
     let ms = t * 1000.0;
+    // (Past ~292 million years, forever: rounding up `ms as i64`'s saturated i64::MAX wrapped
+    // to a 1 ms limit, KF11.)
+    if ms >= 9.0e18 {
+        return 9000000000000000000;
+    }
     var n = ms as i64;
     if (n as f64) < ms {
         n += 1;

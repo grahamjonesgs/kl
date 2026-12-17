@@ -563,18 +563,20 @@ pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, w
         let docs = page_docs(p);
         for od in docs.iter() {
             let bs = markdown.code_blocks(od.doc.text[..]);
+            // (The file as klc names it: its text with U+FFFD, KF12.)
+            let file = shown(p.path[..]);
             for b in bs.iter() {
                 var fence = 0;
                 if b.line >= 1 && b.line - 1 < od.doc.lines.len {
                     fence = od.doc.lines[b.line - 1];
                 }
                 if let Some(w) = b.suspicious() {
-                    warnings.push(format(p.path, ":", fence, ": ", w));
+                    warnings.push(format(file, ":", fence, ": ", w));
                 }
                 if !b.is_kl() || b.has("fragment") || b.has("ignore") {
                     continue;
                 }
-                push_test(&out, format(od.owner, " (", p.path, ":", fence, ")"), example_program(b.text[..], module), b);
+                push_test(&out, format(od.owner, " (", file, ":", fence, ")"), example_program(b.text[..], module), b);
             }
         }
     }
@@ -698,7 +700,10 @@ fn run_limited(prog: str, limit: f64) -> Result<Ran, String> {
     let l = if limit > 0.001 { limit } else { 0.001 };
     let ms = l * 1000.0;
     var lim = ms as i64;
-    if (lim as f64) < ms {
+    // (Past ~292 million years, forever: rounding up the saturated i64::MAX wrapped, KF11.)
+    if ms >= 9.0e18 {
+        lim = 9000000000000000000;
+    } else if (lim as f64) < ms {
         lim += 1;
     }
     if lim < 1 {
