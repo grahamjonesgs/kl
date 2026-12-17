@@ -1152,6 +1152,8 @@ impl Server {
         }
         // A trait brought in by `use m.{Shape}`: that entry too.
         spans.extend(import_spans(a, &def));
+        // A struct's or an enum's `impl` headers, as rename finds them (KF10).
+        spans.extend(rename::impl_headers(a, &def));
         // Not klc's internal modules' (the prelude's, lib/cmp.kl's) uses of
         // what isn't declared there (`panic`, a bound).
         let internal = |sp: &Span| a.module.mods.list.get(a.module.mods.at(sp.lo)).is_some_and(|m| crate::modules::internal(&m.name) && !a.in_main(sp.lo));

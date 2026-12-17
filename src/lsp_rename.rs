@@ -589,10 +589,7 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
         Def::Enum(id) => Some(&ix.enums[*id].name),
         _ => None,
     };
-    if let Some(k) = ty_key {
-        // Every `impl T` header, an empty block's too.
-        spans.extend(a.module.impls.iter().map(|h| &h.ty).filter(|t| mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span));
-    }
+    spans.extend(impl_headers(a, def));
     // `use m.{x}` of a module's item.
     let item_key = match def {
         Def::Func(id) if ix.funcs[*id].method.is_none() && ix.funcs[*id].trait_fn.is_none() => Some(ix.funcs[*id].name.clone()),
@@ -609,6 +606,20 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
     out.sort_by_key(|s| (s.lo, s.hi));
     out.dedup();
     out
+}
+
+/// Every `impl T` header of the struct or enum `def`, an empty block's too
+/// (the index has no use there for a header with lifetime arguments,
+/// `impl<'a> L<'a>`: KF10).
+pub(super) fn impl_headers(a: &Analysis, def: &Def) -> Vec<Span> {
+    let ix = &a.index;
+    let key = match def {
+        Def::Struct(id) => ix.structs.get(*id).map(|x| &x.name),
+        Def::Enum(id) => ix.enums.get(*id).map(|x| &x.name),
+        _ => None,
+    };
+    let Some(k) = key else { return Vec::new() };
+    a.module.impls.iter().map(|h| &h.ty).filter(|t| a.module.mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span).collect()
 }
 
 /// The token `name` in the span `sp` (its last), if it has one.

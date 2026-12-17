@@ -1741,8 +1741,9 @@ fn gtraits_review_rename() {
 /// KF10 (SELF_HOSTING_PLAN §69): references gives the name's own token
 /// where a use is written with more (a struct named in a view type with
 /// lifetime arguments, `*Two<'a, 'b>`; a use through a module of the
-/// program's own, `atomic.fence`, `m.drop`), so its ranges are exactly
-/// rename's edits (sh6.py's RENAME_REFS_KNOWN, now empty).
+/// program's own, `atomic.fence`, `m.drop`) and an `impl` header with
+/// lifetime arguments, so its ranges are exactly rename's edits (sh6.py's
+/// RENAME_REFS_KNOWN, now empty).
 #[test]
 fn kf10_references_are_rename_edits() {
     let range_key = |u: &str, r: &Json| {
@@ -1753,6 +1754,9 @@ fn kf10_references_are_rename_edits() {
         ("tests/run/lt1p_w06_u11_across_lifetimes.kl", "Two"),
         ("tests/run/lifetimes_two_w11_nested_by_value.kl", "In"),
         ("tests/run/vbh_temp_call_ro_ok.kl", "W"),
+        // (`impl<'a> L<'a>`: the header, which the index doesn't record.)
+        ("tests/run/lt3b_fresh_lifetime_one.kl", "L"),
+        ("tests/run/lt1p_w13_push_through_view.kl", "L"),
         ("tests/run/atomic_own_module/main.kl", "Ordering"),
         ("tests/run/atomic_own_module/main.kl", "fence"),
         ("tests/run/modules_checked/main.kl", "drop"),
@@ -1762,10 +1766,11 @@ fn kf10_references_are_rename_edits() {
         let uri = path_to_uri(&canonical(&path).unwrap().to_string_lossy());
         let mut h = Harness::new(Target::X86_64Linux);
         h.open(&uri, &text);
-        // The name's first whole-word appearance.
+        // The name's first whole-word appearance outside a comment.
         let b = text.as_bytes();
         let w = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-        let off = text.match_indices(name).map(|(i, _)| i).find(|&i| (i == 0 || !w(b[i - 1])) && b.get(i + name.len()).is_none_or(|&c| !w(c))).unwrap();
+        let comment = |i: usize| text[text[..i].rfind('\n').map_or(0, |l| l + 1)..i].contains("//");
+        let off = text.match_indices(name).map(|(i, _)| i).find(|&i| (i == 0 || !w(b[i - 1])) && b.get(i + name.len()).is_none_or(|&c| !w(c)) && !comment(i)).unwrap();
         let mut refs_params = at(&uri, lc(&text, off));
         if let Json::Obj(v) = &mut refs_params {
             v.push(("context".into(), obj(vec![("includeDeclaration", Json::Bool(true))])));

@@ -2570,7 +2570,8 @@ RENAME_REFS_KNOWN = {
     # (Empty since KF10, SELF_HOSTING_PLAN §69: klc's references now gives the
     # name's own token where a use is written with more, a struct named in a
     # view type with lifetime arguments (`*Two<'a, 'b>`) or a use through a
-    # module of the program's own (`atomic.fence`), as rename edits it.)
+    # module of the program's own (`atomic.fence`), and an `impl` header with
+    # lifetime arguments (`impl<'a> L<'a>`), as rename edits them.)
 }
 
 
