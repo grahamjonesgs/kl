@@ -37,6 +37,7 @@ use merge;
 use expand;
 use ide;
 use ide.{Def};
+use instreg;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -2931,6 +2932,25 @@ impl Ck {
         out
     }
 
+    /// check.rs's `op_span` (SH6e): the operator's span between `l` and
+    /// `r`, for the editor (only while recording: else `span`).
+    fn ide_op_span(self, op: ast.BinOp, l: i64, r: i64, span: Span) -> Span {
+        if !self.g.rec.on {
+            return span;
+        }
+        let lo0 = self.ast_span(l).hi;
+        let hi0 = self.ast_span(r).lo;
+        let sym = ast.binop_symbol(op);
+        if let Some(gap) = self.text_of(Span { lo: lo0, hi: hi0 }) {
+            let i = diag.find_from(gap, sym, 0);
+            if i >= 0 {
+                let lo = lo0 + i as u32;
+                return Span { lo: lo, hi: lo + sym.len as u32 };
+            }
+        }
+        Span { lo: lo0, hi: hi0 }
+    }
+
     /// check.rs's `enum_name` and `struct_name`'s record (SH6e): the type's
     /// name used, at `type_name_span`.
     fn record_type_name(var self, is_enum: bool, id: i64, e: i64, enum_site: str, struct_site: str) {
@@ -3311,6 +3331,9 @@ impl Ck {
             return self.err(span);
         }
         if names.builtin_variant(ns).is_some() {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, span, Def.Builtin(format(ns)), "ide.use_/check/option.rs:bare_variant#1");
+            }
             return self.bare_variant(ns, false, ast.List { start: 0, len: 0 }, expected, span);
         }
         let k = self.g.key_sym(ns, span);
@@ -5004,11 +5027,11 @@ impl Ck {
                 };
                 let a = self.expr(l, h);
                 // A shift of a type of the program's (user_ops.rs).
-                if let Some(call) = self.trait_binary_first(op, a, r, span) {
+                if let Some(call) = self.trait_binary_first(op, a, r, self.ide_op_span(op, l, r, span), span) {
                     return call;
                 }
                 let b = self.expr(r, None);
-                if let Some(call) = self.trait_binary_second(op, a, b, span) {
+                if let Some(call) = self.trait_binary_second(op, a, b, self.ide_op_span(op, l, r, span), span) {
                     return call;
                 }
                 self.require_int(a, self.ast_span(l), format("the left operand of `", sym, "`")[..]);
@@ -5042,20 +5065,20 @@ impl Ck {
                 a = self.operand_like(l, b, hint);
             }
             if !cmp {
-                if let Some(call) = self.trait_binary_second(op, a, b, span) {
+                if let Some(call) = self.trait_binary_second(op, a, b, self.ide_op_span(op, l, r, span), span) {
                     return call;
                 }
             }
         } else {
             a = self.expr(l, hint);
             if !cmp {
-                if let Some(call) = self.trait_binary_first(op, a, r, span) {
+                if let Some(call) = self.trait_binary_first(op, a, r, self.ide_op_span(op, l, r, span), span) {
                     return call;
                 }
             }
             b = self.operand_like(r, a, hint);
             if !cmp {
-                if let Some(call) = self.trait_binary_second(op, a, b, span) {
+                if let Some(call) = self.trait_binary_second(op, a, b, self.ide_op_span(op, l, r, span), span) {
                     return call;
                 }
             }
@@ -7640,6 +7663,7 @@ impl Ck {
             _ => (1, 0),
         };
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         var vid = 0;
         var body_blk = 0;
         match pt.kind {
@@ -7658,6 +7682,9 @@ impl Ck {
                 vid = v;
                 body_blk = b;
             }
+        }
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, pt.span.to(self.g.tree.blocks[body].span), "for", "ide.rescope/check/iter_for.rs:iterator_loop#1");
         }
         self.f.scopes.pop();
         self.f.loops.pop();
@@ -7772,6 +7799,9 @@ impl Ck {
                 return None;
             }
             let fid = self.lib_fn_key("$iter.Bytes::of")?;
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name.span, Def.Builtin(format("bytes")), "ide.use_/check/iter_for.rs:views_method#2");
+            }
             let recv = self.deref_all(b, bspan);
             let arg = self.fit(recv, types.STR, bspan, Dest { kind: DestKind.Arg, a: format("bytes"), b: format("self"), ty: 0 });
             if self.g.tys.contains_error(self.ty_of(arg)) {
@@ -7801,6 +7831,9 @@ impl Ck {
         };
         let writable = m == "iter_mut";
         let fid = if writable { self.lib_fn_key("$iter.iter_mut_of")? } else { iter_of };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(if writable { "iter_mut" } else { "iter" })), "ide.use_/check/iter_for.rs:views_method#1");
+        }
         let is_pva = self.g.tys.is_pva(elem);
         if writable && ro_slice {
             let shown = self.show(bt);
@@ -7915,6 +7948,9 @@ impl Ck {
             let d = Diag.error(span, format("`into_iter` takes no arguments, but ", args.len, " ", was_were(args.len), " given"));
             return Some(self.seq_fail(d, args, span));
         }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format("into_iter")), "ide.use_/check/iter_for.rs:into_iter_call#1");
+        }
         let al = self.g.tys.list([elem][..]);
         let id = self.g.tys.struct_instance(t, al);
         let zero = self.mk(hir.ExprKind.Int(0), types.I64, span);
@@ -7951,6 +7987,9 @@ impl Ck {
             _ => return None,
         };
         let fid = self.lib_fn_key(format("$slice.", lf)[..])?;
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(m.clone()), "ide.use_/check/sorts.rs:slice_method#1");
+        }
         if self.shared_var(x).is_some() {
             // (`shared_no_view`, SH4b4's, as `dyn_method`'s.)
             let what = format("call `", m, "` on");
@@ -8047,6 +8086,9 @@ impl Ck {
         let Some((targs, rest)) = r else { return Some(self.err(span)) };
         let rt = self.subst_all(ret, gens[..], targs[..]);
         self.call_edges(fid, targs[..], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name.span, gens[..], targs[..], "ide.inst/check/sorts.rs:slice_method#1");
+        }
         var vals: [dyn]i64 = [];
         vals.push(recv);
         for v in rest.iter() {
@@ -8115,6 +8157,9 @@ impl Ck {
         let Type.Ptr(t, View.Const) = self.g.tys.ty(item) else { return None };
         let copied = m == "copied";
         let tmpl = self.lib_struct(if copied { "$iter.Copied" } else { "$iter.Cloned" })?;
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(if copied { "copied" } else { "cloned" })), "ide.use_/check/iter_for.rs:views_method#3");
+        }
         let os = self.g.os_module().is_some();
         let ok = if copied { self.g.tys.copies(t).is_ok() } else { self.g.tys.clonable(t, os).is_ok() };
         if !ok {
@@ -13353,11 +13398,17 @@ impl Ck {
         for i in 0..ops.len {
             let op = self.g.tree.range_ops[self.ids_at(ops, i)];
             match op {
-                ast.RangeOp.Rev(_) => {
+                ast.RangeOp.Rev(at) => {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, at, Def.Builtin(format("rev")), "ide.use_/check/ranges.rs:stepped_range#1");
+                    }
                     steps.push(-1);
                     step_tys.push(types.ERROR);
                 }
                 ast.RangeOp.StepBy(k, at) => {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, Span { lo: at.lo, hi: at.lo + 7 }, Def.Builtin(format("step_by")), "ide.use_/check/ranges.rs:stepped_range#2");
+                    }
                     let kv = self.expr(k, None);
                     self.require_int(kv, self.ast_span(k), "a step");
                     let kt0 = self.ty_of(kv);
@@ -13436,6 +13487,7 @@ impl Ck {
         // The loop.
         let first = self.declare_hidden("first$", types.BOOL, true, span);
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         self.push_loop(label, "for", None);
         let simple = match pt.kind {
             ast.PatKind.Bind(_) => true,
@@ -13456,6 +13508,9 @@ impl Ck {
             let (i2, b2) = self.for_pattern_body(pat, ty, body);
             vid = i2;
             body_blk = b2;
+        }
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, pt.span.to(self.g.tree.blocks[body].span), "for", "ide.rescope/check/ranges.rs:stepped_range#1");
         }
         self.f.loops.pop();
         self.f.scopes.pop();
@@ -14285,6 +14340,9 @@ impl Ck {
         }
         let ns = format(self.text(n));
         if names.builtin_variant(ns[..]).is_some() {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, cspan, Def.Builtin(ns.clone()), "ide.use_/check/option.rs:bare_variant#1");
+            }
             return self.bare_variant(ns[..], true, args, expected, span);
         }
         let k = self.g.key_sym(ns[..], cspan);
@@ -17615,6 +17673,9 @@ impl Ck {
                 vi = i;
             }
         }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, variant.span, Def.Variant(eid, vi), "ide.use_/check/option.rs:builtin_pattern#1");
+        }
         self.variant_pattern(eid, vi, fields, pspan, multi, seen)
     }
 }
@@ -18470,12 +18531,16 @@ impl Ck {
             }
         }
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         let p = self.refutable_pattern(pat, self.ty_of(s), m, bind_view, ro, "if let");
         let want = match early_else {
             Some(e) => if self.g.tys.is_flexible(self.ty_of(e)) { expected } else { Some(self.ty_of(e)) },
             None => expected,
         };
         let t = self.block(then, want);
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, self.g.tree.pats[pat].span.to(self.g.tree.blocks[then].span), "if let", "ide.rescope/check/option.rs:if_let#1");
+        }
         self.f.scopes.pop();
         if let Some(w) = expected {
             if lendable(&self.g.tys, self.hir.blocks[t].ty, w) {
@@ -18537,8 +18602,12 @@ impl Ck {
         let s = self.expr(x, None);
         let (bind_view, m, ro) = self.scrutinee(s, self.ast_span(x));
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         let p = self.refutable_pattern(pat, self.ty_of(s), m, bind_view, ro, "while let");
         let b = self.unit_block(body);
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, self.g.tree.pats[pat].span.to(self.g.tree.blocks[body].span), "while let", "ide.rescope/check/option.rs:while_let#1");
+        }
         self.f.scopes.pop();
         self.f.loops.pop();
         let bty = self.hir.blocks[b].ty;
@@ -18656,6 +18725,7 @@ impl Ck {
             let name = pnames[k];
             self.f.scopes.push(collections.HashMap.new());
             let before = self.diags.list.len;
+            let inner_mark = ide.mark(&self.g.rec);
             self.f.only_name = Some(name.span);
             let p = self.let_pattern(pat, self.ty_of(scrut), m, bind_view, ro, if k == 0 { what } else { "" });
             self.f.only_name = None;
@@ -18666,6 +18736,9 @@ impl Ck {
             }
             let inner = self.lookup(name.name);
             self.f.scopes.pop();
+            if self.g.rec.on {
+                ide.forget(&self.g.rec, inner_mark, "ide.forget/check/option.rs:let_else#1");
+            }
             let ty = match inner {
                 Some(id) => self.f.locals[id].ty,
                 None => types.ERROR,
@@ -18695,7 +18768,12 @@ impl Ck {
             let al = self.hir.list(arms[..]);
             let sc = if k == 0 { scrut } else { self.clone_place(scrut) };
             let mx = self.mk(hir.ExprKind.Match(sc, al), ty, span);
+            let outer_mark = ide.mark(&self.g.rec);
             let id = self.declare(name.name, ty, mutable, name.span);
+            if self.g.rec.on {
+                let kind = if els.is_some() { if mutable { "var-else" } else { "let-else" } } else { if mutable { "var" } else { "let" } };
+                ide.rekind(&self.g.rec, outer_mark, kind, "ide.rekind/check/option.rs:let_else#1");
+            }
             stmts.push(hir.Stmt.Let(id, mx));
         }
         for k in 1..stmts.len {
@@ -19202,6 +19280,13 @@ impl Ck {
                     // `F.from(e)`, made below.
                     let f = self.g.tys.traits.lang.from.unwrap();
                     convert = self.g.tys.traits.defs[f].methods[0].func;
+                    // The editor's `?` names the `from` it calls (the tools
+                    // review's T5).
+                    if self.g.rec.on {
+                        let q = Span { lo: if span.hi > 0 { span.hi - 1 } else { 0 }, hi: span.hi };
+                        let rf = self.resolved_fn_args(f, 0, re, [se][..]);
+                        ide.use_(&self.g.rec, q, Def.Func(rf), "ide.use_/check/option.rs:try_expr#1");
+                    }
                 }
                 if !found {
                     let msg = format("`?` can't return this error: it is ", self.show(se), ", but ", what, " returns ", self.show(ret), ", whose error is ", self.show(re));
@@ -19367,6 +19452,9 @@ impl Ck {
             self.diags.push(Diag.error(name.span, format("`", tname, "` has no method `", m, "`")).note(None, format("its methods are: ", join_strs(all[..], ", "))));
             self.exprs_none(args);
             return self.err(span);
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(m)), "ide.use_/check/option.rs:builtin_method#1");
         }
         let want_args = if m == "expect" || m == "unwrap_or" { 1 } else { 0 };
         if args.len != want_args {
@@ -19585,7 +19673,11 @@ impl Ck {
         if bind.is_some() && ops.len == 0 {
             let v = bind.unwrap();
             self.f.scopes.push(collections.HashMap.new());
+            let mark = ide.mark(&self.g.rec);
             let id = self.declare(v.name, ty, false, v.span);
+            if self.g.rec.on {
+                ide.rescope(&self.g.rec, mark, v.span.to(self.g.tree.blocks[body].span), "for", "ide.rescope/check/range_values.rs:range_value_loop#1");
+            }
             self.f.local_info[id].kind = LocalKind.Loop;
             self.push_loop(label, "for", None);
             let blk = self.unit_block(body);
@@ -19724,6 +19816,10 @@ impl Ck {
             self.diags.push(d);
             self.exprs_none(args);
             return self.err(span);
+        }
+        if self.g.rec.on {
+            let doc = if m == "start" { "RangeInclusive.start" } else if m == "end" { "RangeInclusive.end" } else if m == "contains" { "Range.contains" } else if m == "is_empty" { "Range.is_empty" } else { "Range.len" };
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(doc)), "ide.use_/check/range_values.rs:range_method#1");
         }
         let want = if m == "contains" { 1 } else { 0 };
         if args.len != want {
@@ -21807,7 +21903,75 @@ impl Ck {
         self.g.tys.lt2u_mark(rt);
         self.admitted.own.insert(cid);
         *done = true;
+        // (Its hover line, milestone LT2u T1: the instance, and which
+        // parameters its result views; at the callee's name.)
+        if self.g.rec.on {
+            self.admit_note(fid, gens, targs, name[..], shown[..], span);
+        }
         Some(true)
+    }
+
+    /// plainargs.rs's `admit_own` hover line (SH6e; only while recording).
+    fn admit_note(var self, fid: i64, gens: []const i64, targs: []const i64, name: str, shown: str, span: Span) {
+        var ts = format("");
+        for i in 0..targs.len {
+            if i > 0 {
+                append(&ts, ", ");
+            }
+            append(&ts, self.show(targs[i]));
+        }
+        // (A type mentions a parameter given a plain view when putting `()`
+        // there instead changes it.)
+        var alt: [dyn]i64 = [];
+        for a in targs {
+            alt.push(if self.g.tys.is_pva(a) { types.UNIT } else { a });
+        }
+        let cl = instreg.classes_t(&self.g.tys, gens);
+        let params = copy_i64s(self.g.funcs[fid].params[..]);
+        let ret = self.g.funcs[fid].ret;
+        let ret_full = self.subst_all(ret, gens, targs);
+        var routed: [dyn]i64 = [];
+        for i in 0..targs.len {
+            if !self.g.tys.is_pva(targs[i]) {
+                continue;
+            }
+            var one = copy_i64s(targs);
+            one[i] = types.UNIT;
+            if self.subst_all(ret, gens, one[..]) != ret_full {
+                routed.push(if i < cl.len { cl[i] } else { -1 - i });
+            }
+        }
+        var alt_r: [dyn]i64 = [];
+        for i in 0..targs.len {
+            let c = if i < cl.len { cl[i] } else { -1 - i };
+            alt_r.push(if self.g.tys.is_pva(targs[i]) && i64_in(routed[..], c) { types.UNIT } else { targs[i] });
+        }
+        var views: [dyn]String = [];
+        for k in 0..params.len {
+            if self.subst_all(params[k], gens, targs) != self.subst_all(params[k], gens, alt_r[..]) {
+                let pn = if k < self.g.funcs[fid].param_names.len { self.g.funcs[fid].param_names[k].clone() } else { format("") };
+                views.push(format("`", pn, "`"));
+            }
+        }
+        let res = if ret_full == self.subst_all(ret, gens, alt[..]) {
+            format("its result holds none of them")
+        } else if views.len == 0 {
+            format("its result's views are static")
+        } else {
+            var j = format("");
+            for k in 0..views.len {
+                if k > 0 {
+                    append(&j, " and ");
+                }
+                append(&j, views[k]);
+            }
+            format("its result views what ", j, " view")
+        };
+        let at_name = match ide.func_use_in(&self.g.rec, span, fid) {
+            Some(x) => x,
+            None => Span { lo: span.lo, hi: span.lo + name.len as u32 },
+        };
+        ide.note(&self.g.rec, at_name, format("`", name, "<", ts, ">` is given a plain view (`", shown, "`) and checked as if written for it; ", res, " (plan §38.37, T1)"), "ide.note/check/plainargs.rs:admit_own#1");
     }
 
     /// `check_bounds`: have the type arguments the bounds `fid`'s
@@ -24337,7 +24501,7 @@ impl Ck {
     /// `sym`) with `Self` = `st` and the type arguments `targs` after it,
     /// the values `vals`. None when `st` hasn't the instance (the caller
     /// reports it); an error expression after an error reported here.
-    fn op_call(var self, t: i64, mi: i64, st: i64, targs: []const i64, vals: []const i64, sym: str, span: Span) -> Option<i64> {
+    fn op_call(var self, t: i64, mi: i64, st: i64, targs: []const i64, vals: []const i64, sym: str, op_span: Span, span: Span) -> Option<i64> {
         let fid = self.g.tys.traits.defs[t].methods[mi].func;
         var all: [dyn]i64 = [];
         all.push(st);
@@ -24364,6 +24528,13 @@ impl Ck {
         }
         self.call_edges(fid, all[..], span);
         self.trait_edges(t, Some(mi), st, span);
+        if self.g.rec.on {
+            let np = self.g.tys.traits.defs[t].params.len;
+            if all.len >= 1 + np {
+                let f = self.resolved_fn_args(t, mi, st, all[1..1 + np]);
+                ide.use_(&self.g.rec, op_span, Def.Func(f), "ide.use_/check/user_ops.rs:op_call#1");
+            }
+        }
         let vl = self.hir.list(out[..]);
         let tl = self.g.tys.list(all[..]);
         Some(self.mk(hir.ExprKind.Call(fid, tl, vl, cid), ty, span))
@@ -24418,7 +24589,7 @@ impl Ck {
     /// (checked) is a trait operand with some implementation of the
     /// operator's trait: `r` checked with the candidates' `Rhs` as its hint,
     /// then the call or the error. None: main's path.
-    fn trait_binary_first(var self, op: ast.BinOp, a: i64, r: i64, span: Span) -> Option<i64> {
+    fn trait_binary_first(var self, op: ast.BinOp, a: i64, r: i64, op_span: Span, span: Span) -> Option<i64> {
         let Some(t) = self.op_trait(op, false) else { return None };
         let at = self.ty_of(a);
         if !self.user_type(at) || !self.has_trait(at, t, false) {
@@ -24430,7 +24601,7 @@ impl Ck {
         if self.g.tys.contains_error(at) || self.g.tys.contains_error(bt) {
             return Some(self.err(span));
         }
-        match self.op_call(t, 0, at, [bt][..], [a, b][..], ast.binop_symbol(op), span) {
+        match self.op_call(t, 0, at, [bt][..], [a, b][..], ast.binop_symbol(op), op_span, span) {
             Some(x) => Some(x),
             None => {
                 self.op_error(op, at, Some(bt), span);
@@ -24442,7 +24613,7 @@ impl Ck {
     /// `trait_binary_second`: `a op b` where `a` is one of klc's types and
     /// `b` a trait operand (`impl ops.Mul<Fixed> for i32`): the call if
     /// `a`'s type has the operator for `b`'s. None: main's path.
-    fn trait_binary_second(var self, op: ast.BinOp, a: i64, b: i64, span: Span) -> Option<i64> {
+    fn trait_binary_second(var self, op: ast.BinOp, a: i64, b: i64, op_span: Span, span: Span) -> Option<i64> {
         let Some(t) = self.op_trait(op, false) else { return None };
         let at = self.ty_of(a);
         let bt = self.ty_of(b);
@@ -24455,7 +24626,7 @@ impl Ck {
         if self.g.tys.satisfies_inst(at, inst, os).is_err() {
             return None;
         }
-        match self.op_call(t, 0, at, [bt][..], [a, b][..], ast.binop_symbol(op), span) {
+        match self.op_call(t, 0, at, [bt][..], [a, b][..], ast.binop_symbol(op), op_span, span) {
             Some(x) => Some(x),
             None => Some(self.err(span)),
         }
@@ -24489,7 +24660,7 @@ impl Ck {
             ast.UnOp.Not => ("!", "apply `!` to"),
         };
         let none: [dyn]i64 = [];
-        match self.op_call(t, 0, vt, none[..], [v][..], sym, span) {
+        match self.op_call(t, 0, vt, none[..], [v][..], sym, Span { lo: span.lo, hi: span.lo + 1 }, span) {
             Some(x) => Some(x),
             None => {
                 let vs = self.show(vt);
@@ -24963,7 +25134,7 @@ impl Ck {
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let want = self.subst_all(self.g.funcs[fid].params[0], gens[..], [bt, it][..]);
         let (temp, init, recv) = self.receiver(b, bspan, Recv.Ref, want, "ops.Index.index");
-        let Some(call0) = self.op_call(t, 0, bt, [it][..], [recv, i][..], "[]", span) else { return Some(self.err(span)) };
+        let Some(call0) = self.op_call(t, 0, bt, [it][..], [recv, i][..], "[]", span, span) else { return Some(self.err(span)) };
         self.index_calls.push(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
         var call = call0;
         if temp >= 0 {
@@ -25099,6 +25270,11 @@ impl Ck {
         }
         if new_recv < 0 {
             return self.err(self.span_of(p));
+        }
+        // The editor's `g[i]` names `index_mut` now (the tools review's T4).
+        if self.g.rec.on {
+            let f = self.resolved_fn_args(ixm, 0, st, [it][..]);
+            ide.reuse(&self.g.rec, span, Def.Func(f), "ide.reuse/check/user_ops.rs:find#1");
         }
         args[0] = new_recv;
         let nl = self.hir.list(args[..]);
@@ -25267,7 +25443,20 @@ impl Ck {
         let shown = format("ops.", OP_NAMES[k], "Assign.", self.g.tys.traits.defs[t].methods[0].name);
         let (temp, init, recv) = self.receiver(place, pspan, Recv.Mut, want, shown[..]);
         let s2 = format(sym, "=");
-        let Some(call) = self.op_call(t, 0, pt, [vt][..], [recv, v][..], s2[..], span) else { return Compound { kind: 2, v: self.err(span) } };
+        // The operator's span (`+=`), for the editor (the tools review's
+        // T5).
+        var op_span = span;
+        if self.g.rec.on {
+            let vspan = self.ast_span(value);
+            op_span = Span { lo: pspan.hi, hi: vspan.lo };
+            if let Some(gap) = self.text_of(Span { lo: pspan.hi, hi: vspan.lo }) {
+                let at = diag.find_from(gap, s2[..], 0);
+                if at >= 0 {
+                    op_span = Span { lo: pspan.hi + at as u32, hi: pspan.hi + (at + s2.len) as u32 };
+                }
+            }
+        }
+        let Some(call) = self.op_call(t, 0, pt, [vt][..], [recv, v][..], s2[..], op_span, span) else { return Compound { kind: 2, v: self.err(span) } };
         if temp < 0 {
             return Compound { kind: 2, v: call };
         }
