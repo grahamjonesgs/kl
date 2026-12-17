@@ -24147,6 +24147,12 @@ impl Ck {
         let Some(c) = self.g.sy.find(key[..]) else { return None };
         let Some(kp) = self.g.global_ids.get(&c) else { return None };
         let k = *kp;
+        // The type's name is a use of it (the tools review's T10: renaming
+        // the type renames `V` in `V.ZERO`).
+        if self.g.rec.on {
+            let bs = self.ast_span(base);
+            ide.use_(&self.g.rec, bs, if is_enum { Def.Enum(tid) } else { Def.Struct(tid) }, "ide.use_/check/traits.rs:inherent_const#1");
+        }
         // Another module's private constant.
         let gspan = self.g.globals[k].span;
         let public = match self.g.m.items[self.g.globals[k].decl] {
@@ -24158,7 +24164,21 @@ impl Ck {
             self.diags.push(Diag.error(field.span, format("the constant `", tn, ".", fname, "` is private to its module")).note(Some(gspan), format("it is declared here, without `pub`")));
             return Some(self.err(span));
         }
-        Some(self.global_ref(k, span))
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, field.span, Def.Global(k), "ide.use_/check/traits.rs:inherent_const#2");
+        }
+        let x = self.global_ref(k, span);
+        if self.g.rec.on {
+            // (klc checks the key as a name: `expr`'s records, then the
+            // name's use taken back, the use being the name's, not the
+            // whole `Type.NAME`'s.)
+            ide.expr(&self.g.rec, span, self.ty_of(x), "ide.expr/check.rs:expr#1");
+            if let hir.ExprKind.Global(_) = self.hir.exprs[x].kind {
+                ide.use_(&self.g.rec, span, Def.Global(k), "ide.use_/check.rs:expr#2");
+            }
+            ide.unuse(&self.g.rec, span, Def.Global(k), "ide.unuse/check/traits.rs:inherent_const#1");
+        }
+        Some(x)
     }
 }
 
@@ -26444,16 +26464,28 @@ impl Ck {
             self.diags.push(Diag.error(field.span, format("`", shown, ".", fname, "` could be ", names.join(whose[..], " or "), ": say which")).help(format("write ", names.join(forms[..], " or "))));
             return Some(self.err(span));
         }
-        Some(self.assoc_const_of(st, cands[0], ks[0], span))
+        Some(self.assoc_const_of(st, cands[0], ks[0], field.span, span))
     }
 
     /// `assoc_const_of`: the constant `k` of trait instance `inst` for
     /// `Self` = `st`.
-    fn assoc_const_of(var self, st: i64, inst: i64, k: i64, span: Span) -> i64 {
+    fn assoc_const_of(var self, st: i64, inst: i64, k: i64, name_span: Span, span: Span) -> i64 {
         let tr = self.g.tys.inst_trait(inst);
         let cty = self.g.tys.traits.defs[tr].consts[k].ty;
         let map = self.g.tys.trait_map(inst, st);
         let ty = self.g.tys.subst(cty, map[..]);
+        // For the editor: the `impl`'s constant where the type is known,
+        // else the trait's.
+        if self.g.rec.on {
+            let imp = match self.g.tys.ty(st) {
+                Type.Param(_) => None,
+                _ => match self.g.tys.impl_for_inst(st, inst) {
+                    Some(h) => Some(h.i),
+                    None => None,
+                },
+            };
+            ide.assoc(&self.g.rec, name_span, Def.AssocConst(tr, k), imp, ty, "ide.assoc/check/traits.rs:assoc_const_of#1");
+        }
         var targs: [dyn]i64 = [];
         targs.push(st);
         let al = self.g.tys.elems(self.g.tys.inst_args(inst));
@@ -26939,6 +26971,9 @@ impl Ck {
         let Some(r) = rr else { return None };
         let inst = r.inst;
         let tr = self.g.tys.inst_trait(inst);
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, b.name.span, Def.Trait(tr), "ide.use_/check/traits.rs:qualified_parts#1");
+        }
         let os = self.g.os_module().is_some();
         if let Err(w) = self.g.tys.satisfies_inst(ty, inst, os) {
             let shown = self.show(ty);
@@ -26997,7 +27032,7 @@ impl Ck {
         let nc = self.g.tys.traits.defs[tr].consts.len;
         for k in 0..nc {
             if self.g.tys.traits.defs[tr].consts[k].name[..] == ln[..] {
-                return self.assoc_const_of(ty, inst, k, span);
+                return self.assoc_const_of(ty, inst, k, last.span, span);
             }
         }
         var mi = -1;
@@ -27022,6 +27057,9 @@ impl Ck {
         let al = self.g.tys.elems(self.g.tys.inst_args(inst));
         for i in 0..al.len {
             known[1 + i] = Some(al[i]);
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, last.span, Def.Func(fid), "ide.use_/check/traits.rs:qualified_value#1");
         }
         let v = self.generic_fn_value_known(fid, known, expected, span);
         self.value_trait_edges(v, tr, mi, span);
@@ -27086,12 +27124,19 @@ impl Ck {
             known[1 + i] = Some(al[i]);
         }
         let shown = format("<", self.show(ty), " as ", self.g.inst_text(inst, ty), ">.", ln);
+        if self.g.rec.on {
+            let f = self.resolved_fn(tr, mi, ty);
+            ide.use_(&self.g.rec, last.span, Def.Func(f), "ide.use_/check/traits.rs:qualified_call#1");
+        }
         let what = format("`", shown, "`");
         let Some((targs, vals)) = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let rt = self.subst_all(ret, gens[..], targs[..]);
         self.call_edges(fid, targs[..], span);
         self.trait_edges(tr, Some(mi), targs[0], span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, last.span, gens[..], targs[..], "ide.inst/check/traits.rs:qualified_call#1");
+        }
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
