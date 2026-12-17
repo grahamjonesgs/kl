@@ -1,0 +1,46 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't. Here (SH6e's
+// review, MINOR 3): a near miss of a struct's method and of a tagged enum's, klk's second places of
+// field_access#1 and #2 (check.kl's method branches).
+struct P {
+    x: i64,
+}
+
+impl P {
+    fn get(self) -> i64 {
+        self.x
+    }
+}
+
+enum E {
+    A,
+    B,
+}
+
+impl E {
+    fn code(self) -> i64 {
+        0
+    }
+}
+
+enum T {
+    A(i64),
+    B,
+}
+
+impl T {
+    fn code(self) -> i64 {
+        0
+    }
+}
+
+fn main() {
+    let p = P { x: 1 };
+    print(p.gte());
+    print(p.y);
+    let e = E.A;
+    print(e.cod());
+    let t = T.B;
+    print(t.cod());
+    let f = p.gte;
+}
