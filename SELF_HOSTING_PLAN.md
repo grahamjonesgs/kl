@@ -9191,7 +9191,7 @@ side; SH6f/g build the server on it. The fixes were ported by a sub-step (branch
 In all, klk/*.kl +4,800 / −320 (27 files): about 4,500 net Kl lines against the design's 2,100 (the
 fixes' texts and edits are most of the difference; the design counted 89 sites).
 
-### 67.2 How the index lives (design §3.1, m8)
+### 67.2 How the index lives (design §3.1, m8; where it departs from them, §67.3's item 7)
 
 - `Names.rec: ide.Index` (inline; `on: bool`); `CheckOptions.record`. A hook is
   `if self.g.rec.on { ide.X(&self.g.rec, ..., "KIND/FILE:FUNCTION#K"); }`: with recording off it is
@@ -9205,7 +9205,11 @@ fixes' texts and edits are most of the difference; the design counted 89 sites).
   texts and the held results are computed after `run_checked` from the applied program and the
   classes (`Checked.classes`, moved, not copied).
 - The tables klc snapshots (`Index.structs`, `enums`, traits at the top level and the enums at the
-  end) are taken as copies of `Tys` at the same points and printed from them.
+  end) are taken as copies of `Tys` at the same points and printed from them (since the review
+  fix-up, `Tys.snapshot`: the tables without the interner's map and the memos).
+- Each record's site key (the `s_*` lists beside the records, `Index.calls`) is kept only for
+  `klk dump-ide` (`Index.sites`, from `CheckOptions.record_sites`): the language server records
+  without them (§67.5).
 
 ### 67.3 Decisions (Claude's, for Graham to review)
 
@@ -9221,12 +9225,37 @@ fixes' texts and edits are most of the difference; the design counted 89 sites).
    the harness rewrites klc's to `-` (§61.5's M5 question: diagnostics are compared by text, as
    SH5's verdict form does; their sites are klc's debugging aid).
 3. **onoff** compares `klk check --record --diag-keys` against `klk check --diag-keys`, with
-   `--module` passed through (it had been turned into `--lib`).
+   `--module` passed through (it had been turned into `--lib`). Since the review fix-up it first
+   compares `klk dump-ide` with `klk dump-ide --off` (diagnostics and fixes), as klc's side does: the
+   server's mode, every library region loaded (§67.5).
 4. `instreg`'s `params_in`/`classes` take `Tys` (`params_in_t`, `classes_t`) so the checker's
    plain-argument hover note (plainargs.rs `admit_own`) can use them; `Program`'s callers wrap them.
 5. dump-ide prints an impl of an unresolved trait as `R18446744073709551615`, klc's `usize::MAX`
    (klk's id is -1).
-6. `Files.context` is ported but nothing sets it before the server (klc's dump-ide passes `&[]`).
+6. `Files.context` is ported but nothing sets it before the server (klc's dump-ide passes `&[]`). No
+   form runs it yet: SH6f's lsp form will, through the generated sessions' "the module before its
+   program" and "the program closed while its module stays open" (the review's NIT 1).
+7. **Module state (the review's MINOR 1).** The design (§3.1, m8) keeps the index out of module
+   state; it is (inline in `Names`, then `Ck.g`, then `Bridged.rec`), but the recording path uses
+   module-level variables, which the language server, analysing many times in one process, must
+   reset each time:
+   - `graph.REC` and `graph.NOTES` (new): borrow.rs's `build` notes, kept while the graphs are built
+     with `REC` on, drained into the index by `pipeline.graph_notes`. (klc keeps them in its
+     thread-local recorder; Kl's graphs have no path to the index.)
+   - `jlib.ALL` (relied on): every library region loaded, klc's `jlib::with_all`, which `dump-ide`
+     and the server set.
+   - `check.PRE` (relied on): what `len_hook`'s checker leaves for the next `new_ck`.
+   - `graph.GQUIET` (existing): no builder inputs lines, stderr only.
+
+   `pipeline.ide_begin(all)` starts an analysis with all of them clean (`ALL` = `all`) and returns
+   what was set; `pipeline.ide_end` clears them again (notes not drained are dropped) and restores
+   `ALL` and `GQUIET`. Between the two, an analysis sets `graph.REC = rec.on` before
+   `ownstage.run_checked` (which narrows it to where klc runs the borrow check and restores it) and
+   calls `graph_notes` after `run_checked` and after mono. `check_file` (`klk check`, `klk dump-ide`)
+   runs exactly that; SH6f's analysis must call the same pair. doc.kl now saves and restores `jlib.ALL`
+   around its load instead of setting it false. The other module state the review lists
+   (`drops.PENDED`/`PEND_WHY`, `mono.BUILD_CAP`/`MADE`, `lower.PENDED`, `parser.HEIGHT`) is not
+   SH6e's: SH6f's analysis inherits it from the passes it runs.
 
 ### 67.4 Gates
 
