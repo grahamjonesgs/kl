@@ -10149,7 +10149,7 @@ Gate, on 2bf5583 + this fix-up, klk built by build-tools.sh: against this branch
 references masked: 93 jobs, 0 differ, 0 harness failures. Against kf10's klc (31e1923), nothing
 masked, references included: 93 jobs, 0 differ, 0 harness failures. As a control, this branch's
 klc against kf10's klc, nothing masked: 22 differ (references: the KF10 fix), so the form does
-see a difference. `cargo test --release --bins` (klc's sources unchanged): see the commit.
+see a difference. `cargo test --release --bins` (the unit tests; klc's sources unchanged; `--lib` doesn't exist, klc is a binary crate): 408 passed, 0 failed.
 
 **MINOR 2 (a possible later improvement, not done).** The hook clones the merged module,
 `Modules`, `Syms` and every tree table but the exprs *before* the checker runs, so the front
