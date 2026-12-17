@@ -6169,7 +6169,11 @@ impl Ck {
         let saved_lost = self.f.lost_at;
         let start = self.f.locals.len;
         self.f.closures.push(Frame { count: 0, key: format("probe"), body: -1, infer: Some(Partial.Unknown), outer: [], start: start });
+        // (Recorded for the language server only once: by the second pass.)
+        let rec_on = self.g.rec.on;
+        self.g.rec.on = false;
         let (_, _, body, _) = self.closure_body_in(cl, params, None, start);
+        self.g.rec.on = rec_on;
         let frame = self.f.closures.pop().unwrap();
         var p = match frame.infer {
             Some(x) => x,
@@ -6368,6 +6372,7 @@ impl Ck {
         let saved_bind = take(&self.f.bind_view);
         let saved_pending = take(&self.f.pending_stmts);
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         var ids: [dyn]i64 = [];
         var pre: [dyn]i64 = [];
         for i in 0..cl.params.len {
@@ -6414,6 +6419,10 @@ impl Ck {
             }
         }
         let bspan = self.ast_span(cl.body);
+        // The parameters are seen in the body (the language server).
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, bspan, "param", "ide.rescope/check/closures.rs:closure_body_in#1");
+        }
         var body = 0;
         match ret {
             Some(r) => if r != types.UNIT {
@@ -8268,6 +8277,9 @@ impl Ck {
     fn combinator(var self, b: types.Builtin, eid: i64, recv: i64, lit: bool, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
         let none: [dyn]i64 = [];
         let m = format(self.text(name.name));
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(if b == types.Builtin.Option { "Option." } else { "Result." }, m)), "ide.use_/check/combinators.rs:combinator#1");
+        }
         let rty = self.g.tys.mk(Type.Tagged(eid));
         let tname = self.show(rty);
         let is_opt = b == types.Builtin.Option;
@@ -9125,6 +9137,9 @@ impl Ck {
         if format(self.text(name.name)) != "unzip" || self.g.tys.contains_error(bt) || self.g.tys.is_flexible(bt) || !self.has_trait(bt, it, true) {
             return None;
         }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format("unzip")), "ide.use_/check/collect.rs:unzip_call#1");
+        }
         let n = args.len;
         if n > 0 {
             self.diags.push(Diag.error(span, format("`unzip` takes no arguments, but ", n, " ", was_were(n), " given")));
@@ -9262,6 +9277,9 @@ impl Ck {
         };
         if format(self.text(name.name)) != "fetch_update" || !(self.g.tys.is_int(inner) || inner == types.BOOL) {
             return None;
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format("fetch_update")), "ide.use_/check/combinators.rs:fetch_update#1");
         }
         var stmts: [dyn]i64 = [];
         let t = inner;
@@ -10341,6 +10359,9 @@ impl Ck {
         let tr = self.g.tys.inst_trait(inst);
         let mname = self.g.tys.traits.defs[tr].methods[mi].name.clone();
         let mfunc = self.g.tys.traits.defs[tr].methods[mi].func;
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Func(mfunc), "ide.use_/check/dyn_.rs:dyn_call#1");
+        }
         let disp = self.g.tys.traits.defs[tr].methods[mi].dispatch;
         let tname = self.g.trait_name(tr);
         let et = self.g.tys.node(types.Tg.Erased, dt, 0, 0);
@@ -13055,6 +13076,9 @@ impl Ck {
     /// `from_int_call`: `E.from_int(args)` for a C-like enum E: `Some(variant)`
     /// if an integer is one's value, else `None`. (A tagged enum's: refused.)
     fn from_int_call(var self, eid: i64, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format("from_int")), "ide.use_/check/convert.rs:from_int_call#1");
+        }
         let ename = self.g.tys.enums[eid].name.clone();
         if self.g.tys.enums[eid].tagged {
             self.diags.push(
@@ -15550,6 +15574,9 @@ impl Ck {
     /// `reserve` here; the others call lib/slice.kl's generic helpers (c's).
     fn dyn_method(var self, x: i64, elem: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
         let m = format(self.text(name.name));
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(m.clone()), "ide.use_/check/dyn_methods.rs:dyn_method#1");
+        }
         if self.shared_var(x).is_some() {
             let what = format("call `", m, "` on");
             let nv = self.mo.no_view;
@@ -25523,9 +25550,12 @@ impl Ck {
     }
 
     /// The call of helper `fid` with `targs` and `vals`.
-    fn helper_call(var self, fid: i64, gens: []const i64, targs: []const i64, vals: []const i64, span: Span) -> i64 {
+    fn helper_call(var self, name_span: Span, fid: i64, gens: []const i64, targs: []const i64, vals: []const i64, span: Span) -> i64 {
         let ret = self.subst_all(self.g.funcs[fid].ret, gens, targs);
         self.call_edges(fid, targs, span);
+        if self.g.rec.on {
+            ide.inst(&self.g.rec, name_span, gens, targs, "ide.inst/check/dyn_methods.rs:dyn_method#1");
+        }
         let tl = self.g.tys.list(targs);
         let vl = self.hir.list(vals);
         let cid = self.take_call();
@@ -25544,7 +25574,7 @@ impl Ck {
             if !self.targs_ok_lib(fid, gens[..], [elem][..], span) {
                 return self.err(span);
             }
-            return self.helper_call(fid, gens[..], [elem][..], [recv][..], span);
+            return self.helper_call(name.span, fid, gens[..], [elem][..], [recv][..], span);
         }
         if m == "truncate" || m == "clear" {
             var n = 0;
@@ -25565,7 +25595,7 @@ impl Ck {
             if !tok {
                 return self.err(span);
             }
-            return self.helper_call(fid, gens[..], [elem][..], [recv, n][..], span);
+            return self.helper_call(name.span, fid, gens[..], [elem][..], [recv, n][..], span);
         }
         if m == "extend" {
             let a0 = self.ids_at(args, 0);
@@ -25593,7 +25623,7 @@ impl Ck {
             if !self.targs_ok_lib(fid, gens[..], [elem, itt][..], span) || !self.check_bounds(fid, [elem, itt][..], self.ast_span(a0)) {
                 return self.err(span);
             }
-            return self.helper_call(fid, gens[..], [elem, itt][..], [recv, it][..], span);
+            return self.helper_call(name.span, fid, gens[..], [elem, itt][..], [recv, it][..], span);
         }
         if m == "extend_from_slice" {
             let want = self.g.tys.mk(Type.Slice(elem, View.Const));
@@ -25614,7 +25644,7 @@ impl Ck {
                 );
                 return self.err(span);
             }
-            return self.helper_call(fid, gens[..], [elem][..], [recv, xs][..], span);
+            return self.helper_call(name.span, fid, gens[..], [elem][..], [recv, xs][..], span);
         }
         self.indexed_dyn_method(m, fid, gens[..], name, recv, elem, shown, args, span)
     }
@@ -25697,11 +25727,11 @@ impl Ck {
             let st = self.g.tys.mk(Type.Slice(elem, View.Mut));
             let sl = self.mk(hir.ExprKind.Slice(d3, None, None, false), st, span);
             let i4 = self.mk(hir.ExprKind.Local(il), types.I64, span);
-            tail = self.helper_call(fid, gens, [elem][..], [sl, i4][..], span);
+            tail = self.helper_call(name.span, fid, gens, [elem][..], [sl, i4][..], span);
         } else {
             let p4 = self.mk(hir.ExprKind.Local(pl), pt, span);
             let i5 = self.mk(hir.ExprKind.Local(il), types.I64, span);
-            tail = self.helper_call(fid, gens, [elem][..], [p4, i5][..], span);
+            tail = self.helper_call(name.span, fid, gens, [elem][..], [p4, i5][..], span);
         }
         let ty = self.ty_of(tail);
         let sl2 = self.hir.list(stmts[..]);
