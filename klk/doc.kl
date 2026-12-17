@@ -1635,11 +1635,11 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
     var sy = Syms.new();
     var tree = Ast.new();
     let ld = libdir();
-    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: opts.lib };
     if let Err(why) = modules.check_lib(&env) {
         return Err(why);
     }
-    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j };
+    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk };
     jlib.ALL = true;
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
@@ -2168,8 +2168,9 @@ impl Knowledge {
             all.push(notes);
         }
         // (LT1+, T4: a store effect, which has no syntax: the functions the borrow check found to
-        // flow.)
-        let flowing = pipeline.flowing_of(take(&ck), vd, vv);
+        // flow. klc's `check` gives no program on any error to hook D, and then no note at all:
+        // the notes built above are dropped.)
+        let Some(flowing) = pipeline.flowing_of(take(&ck), vd, vv) else { return };
         for ki in 0..keys.len {
             if text.starts_with(keys[ki].key[..], "trait:") || libs[ki] {
                 continue;
@@ -3067,4 +3068,3 @@ fn is_const(k: Kind) -> bool {
         _ => false,
     }
 }
-

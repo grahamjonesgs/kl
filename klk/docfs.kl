@@ -1,4 +1,4 @@
-//! File-system helpers `klc doc` needs that the library hasn't (SH6d).
+//! File-system helpers `klc doc` and `klc test --doc` need that the library hasn't (SH6d).
 use os;
 use c;
 use process;
@@ -7,27 +7,103 @@ use paths;
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
 extern fn __errno_location() -> *raw i32;
 
-/// `std::fs::create_dir_all`: the directory and its parents; the error as Rust words it.
+/// `std::fs::create_dir_all`: the directory and its parents; the error as Rust words it. As
+/// Rust's, the whole path is made first, and its parent only when that fails with ENOENT (the
+/// review's MINOR 8: `-o /dev/null/x` is "Not a directory", not "File exists").
 pub fn create_dir_all(path: str) -> Result<(), String> {
-    var i = 1;
-    while i <= path.len {
-        if i == path.len || path[i] == '/' {
-            let prefix = path[..i];
-            if prefix.len > 0 && prefix != "/" && !process.is_dir(prefix) {
-                let cs = c.string(prefix);
-                let r = unsafe { mkdir(c.ptr(cs), 0o777) };
-                var e = 0;
-                if r != 0 {
-                    e = unsafe { *__errno_location() } as i64;
-                }
-                free(cs);
-                if r != 0 && !(e == 17 && process.is_dir(prefix)) {
-                    return Err(paths.os_error(os.Error { errno: e }));
-                }
+    match dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            if e < 0 {
+                return Err(format("failed to create whole tree"));
             }
+            Err(paths.os_error(os.Error { errno: e }))
         }
-        i += 1;
     }
-    Ok(())
 }
 
+/// Rust's `DirBuilder::create_dir_all`: the errno of the failure (-1: no parent left to make).
+fn dir_all(path: str) -> Result<(), i64> {
+    if path.len == 0 {
+        return Ok(());
+    }
+    let e = make(path);
+    if e == 0 {
+        return Ok(());
+    }
+    if e != 2 {
+        if process.is_dir(path) {
+            return Ok(());
+        }
+        return Err(e);
+    }
+    match parent(path) {
+        Some(p) => dir_all(p[..])?,
+        None => return Err(-1),
+    }
+    let e2 = make(path);
+    if e2 == 0 || process.is_dir(path) {
+        return Ok(());
+    }
+    Err(e2)
+}
+
+/// mkdir(2) of `path` (mode 0777): 0, or the errno.
+fn make(path: str) -> i64 {
+    let cs = c.string(path);
+    let r = unsafe { mkdir(c.ptr(cs), 0o777) };
+    var e = 0;
+    if r != 0 {
+        e = unsafe { *__errno_location() } as i64;
+    }
+    free(cs);
+    e
+}
+
+/// The length of `p` without what isn't a component at its end (Rust's `Path::components`):
+/// trailing `/`s and `/.`s, a leading `/` kept.
+fn trimmed(p: str) -> i64 {
+    var e = p.len;
+    loop {
+        while e > 1 && p[e - 1] == '/' {
+            e -= 1;
+        }
+        if e >= 2 && p[e - 1] == '.' && p[e - 2] == '/' {
+            e -= 1;
+            continue;
+        }
+        return e;
+    }
+}
+
+/// Rust's `Path::parent`: the path without its last component (`a//m.kl`: `a`; `m.kl`: ``;
+/// `/a`: `/`), None for `` and `/`.
+pub fn parent(p: str) -> Option<String> {
+    let e = trimmed(p);
+    let q = p[..e];
+    if q.len == 0 || q == "/" {
+        return None;
+    }
+    var i = e;
+    while i > 0 && q[i - 1] != '/' {
+        i -= 1;
+    }
+    if i == 0 {
+        return Some(format(""));
+    }
+    let j = trimmed(q[..i]);
+    Some(format(q[..j]))
+}
+
+test fn parent_as_rust() {
+    assert(parent("a//m.kl").unwrap() == "a");
+    assert(parent("m.kl").unwrap() == "");
+    assert(parent("/a").unwrap() == "/");
+    assert(parent("//a").unwrap() == "/");
+    assert(parent("a/b/").unwrap() == "a");
+    assert(parent("a/./b").unwrap() == "a");
+    assert(parent("./b").unwrap() == ".");
+    assert(parent("a/.").unwrap() == "");
+    assert(parent("").is_none());
+    assert(parent("/").is_none());
+}

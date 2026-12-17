@@ -215,12 +215,9 @@ fn split_lines(md: str, out: *[dyn]Ln) {
         }
         i += 1;
     }
+    // (A final `\r` with no `\n` after it stays, as in Rust's `lines`: the review's NIT 10.)
     if start < md.len {
-        var e = md.len;
-        if md[e - 1] == '\r' {
-            e -= 1;
-        }
-        out.push(Ln { lo: start, hi: e });
+        out.push(Ln { lo: start, hi: md.len });
     }
 }
 

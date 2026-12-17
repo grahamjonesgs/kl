@@ -3,13 +3,14 @@
 //! each built as a program of its own and run.
 //!
 //! An example is a fenced code block with no language or `kl` (`markdown.code_blocks`); `fn main`
-//! makes it a whole program, any other is the body of a `fn main` (`example_program`). The
-//! examples' programs are built by `klc build`, as the SH6 design says: each is written as
-//! `HOME/doctest_K.kl` (HOME: the directory of the file given, else a temporary directory), built
-//! with the compiler found by `$KLC_BIN`, else `klc` next to this program, else `klc` on PATH, and
-//! the file is removed. A build's failure is the compiler's stderr. The built example runs as
-//! testrun.rs's `run_limited` runs a test (the `child` library; the lines are testrun.kl's own, copied
-//! here so that klk's compiler program does not change).
+//! makes it a whole program, any other is the body of a `fn main` (`example_program`). As klc's,
+//! each example is built in memory (`pipeline.build_text`, klk's own front end, checks, lowering
+//! and clang, from the libraries the doc side read) as if it were `HOME/doctest_K.kl` (HOME: the
+//! directory of the file given, so that its `use` finds the file's modules, else a temporary
+//! directory), K its place among the examples chosen; nothing is written beside the file (the
+//! review's BLOCKER 1). The executables go in a private temporary directory. A build's failure is
+//! the build's messages. The built example runs as testrun.rs's `run_limited` runs a test (the
+//! `child` library; the lines are testrun.kl's own, copied here).
 use os;
 use diag.{Diags};
 use symtab.{Syms};
@@ -22,6 +23,9 @@ use process;
 use child;
 use fs;
 use text;
+use pipeline;
+use docfs;
+use dump;
 
 // ---- the options (main.rs) -----------------------------------------------------------
 
@@ -196,6 +200,12 @@ pub fn test_doc_main(args: []const str) -> i64 {
     if exact && filter.is_none() {
         return usage_error("--exact goes with --filter NAME: it runs the example named NAME");
     }
+    if checked {
+        // (klc builds each example checked; klk's checked build is SH6c's, on branch sh6c. Until
+        // it is merged, refused rather than built unchecked: the review's MAJOR 4.)
+        os.eprint("klc-tools test --doc: --checked isn't built yet (klk's checked build is SH6c's)\n");
+        return 2;
+    }
     let opts = TestOptions { input: input, lib: lib, filter: filter, exact: exact, timeout: timeout.unwrap_or(10.0), leak_check: leak_check, checked: checked, mmio: mmio };
     test_main(&opts)
 }
@@ -205,7 +215,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
 /// Is `s` a time limit `--timeout` takes (a positive, finite number of seconds)?
 fn seconds(s: str) -> bool {
     match text.parse_float(s) {
-        Ok(t) => t > 0.0 && t < 1.0e300,
+        Ok(t) => t > 0.0 && t - t == 0.0,
         Err(_) => false,
     }
 }
@@ -257,7 +267,8 @@ fn trim_start(s: str) -> str {
     s[a..]
 }
 
-/// Rust's `lines`: split at `\n`, no last empty line, each without a final `\r`.
+/// Rust's `lines`: split at `\n`, no last empty line, each without the `\r` of a `\r\n` (a final
+/// `\r` with no `\n` after it stays: the review's MINOR 7).
 fn lines(s: str) -> [dyn]String {
     var v: [dyn]String = [];
     var a = 0;
@@ -274,13 +285,22 @@ fn lines(s: str) -> [dyn]String {
         i += 1;
     }
     if a < s.len {
-        var e = s.len;
-        if e > a && s[e - 1] == '\r' {
-            e -= 1;
-        }
-        v.push(format(s[a..e]));
+        v.push(format(s[a..]));
     }
     v
+}
+
+/// Is `s` (UTF-8) only Unicode white space, as Rust's `trim().is_empty()`?
+fn blank(s: str) -> bool {
+    var i = 0;
+    while i < s.len {
+        let n = markdown.ws_at(s, i);
+        if n == 0 {
+            return false;
+        }
+        i += n;
+    }
+    true
 }
 
 /// An f64 as Rust's `{}` shows it where it is a number of seconds: `10`, `0.5`.
@@ -723,6 +743,22 @@ fn signal_name(n: i64) -> str {
         13 => " (SIGPIPE)",
         14 => " (SIGALRM)",
         15 => " (SIGTERM)",
+        16 => " (SIGSTKFLT)",
+        17 => " (SIGCHLD)",
+        18 => " (SIGCONT)",
+        19 => " (SIGSTOP)",
+        20 => " (SIGTSTP)",
+        21 => " (SIGTTIN)",
+        22 => " (SIGTTOU)",
+        23 => " (SIGURG)",
+        24 => " (SIGXCPU)",
+        25 => " (SIGXFSZ)",
+        26 => " (SIGVTALRM)",
+        27 => " (SIGPROF)",
+        28 => " (SIGWINCH)",
+        29 => " (SIGIO)",
+        30 => " (SIGPWR)",
+        31 => " (SIGSYS)",
         _ => "",
     }
 }
@@ -741,32 +777,16 @@ struct Result2 {
     note: String,
     why: String,
     output: String,
+    /// klk couldn't build it: a part it can't build yet pends (not judged).
+    pend: bool,
 }
 
 fn ok(note: str) -> Result2 {
-    Result2 { ok: true, note: format(note), why: [], output: [] }
+    Result2 { ok: true, note: format(note), why: [], output: [], pend: false }
 }
 
 fn not_ok(why: String, output: String) -> Result2 {
-    Result2 { ok: false, note: [], why: why, output: output }
-}
-
-/// The compiler: `$KLC_BIN`, else `klc` beside this program, else `klc` on PATH.
-fn compiler() -> String {
-    if let Some(p) = os.getenv("KLC_BIN") {
-        return format(p);
-    }
-    if let Ok(exe) = fs.exe_path() {
-        var i = exe.len;
-        while i > 0 && exe[i - 1] != '/' {
-            i -= 1;
-        }
-        let near = format(exe[0..i], "klc");
-        if process.is_file(near[..]) {
-            return near;
-        }
-    }
-    format("klc")
+    Result2 { ok: false, note: [], why: why, output: output, pend: false }
 }
 
 /// `HOME` joined with a file name (Rust's `Path::join`).
@@ -778,21 +798,6 @@ fn join(home: str, f: str) -> String {
         return format(home, f);
     }
     format(home, "/", f)
-}
-
-/// The directory a path is in (Rust's `Path::parent`, "" for a bare name).
-fn parent(p: str) -> String {
-    var i = p.len;
-    while i > 0 && p[i - 1] != '/' {
-        i -= 1;
-    }
-    if i == 0 {
-        return [];
-    }
-    if i == 1 {
-        return format("/");
-    }
-    format(p[0..i - 1])
 }
 
 /// Rust's `Path::file_stem`.
@@ -812,34 +817,23 @@ fn file_stem(p: str) -> str {
     if j > 1 { name[0..j - 1] } else { name }
 }
 
-/// Builds example `k` (`HOME/doctest_K.kl` into `exe`) and runs it.
-fn one(t: *const DocTest, k: i64, home: str, exe: str, o: *const TestOptions, klc: str) -> Result2 {
+/// Builds example `t` as `HOME/doctest_K.kl` into `exe` (in memory: nothing is written in HOME)
+/// and runs it. `dir`: the private temporary directory; `libdir`: the libraries the doc side read.
+fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o: *const TestOptions) -> Result2 {
     let src = join(home, format("doctest_", k, ".kl")[..]);
-    if let Err(e) = os.write_file(src[..], t.program[..]) {
-        return not_ok(format("does not compile"), format("klc: can't write ", src, ": ", fs.io_text(e)));
-    }
-    var cmd = process.Command.new(klc).arg("build").arg(src[..]).arg("-o").arg(exe).arg("-O0").arg("--target").arg(host()[..]);
-    if o.leak_check {
-        cmd = cmd.arg("--leak-check");
-    }
-    if o.checked {
-        cmd = cmd.arg("--checked");
-    }
+    var mmio: String = [];
     if let Some(m) = o.mmio {
-        cmd = cmd.arg("--mmio").arg(m[..]);
+        mmio = format(m);
     }
-    let res = cmd.output();
-    let _ = os.remove(src[..]);
-    let b = match res {
-        Ok(b) => b,
-        Err(e) => return not_ok(format("does not compile"), format("klk: can't run ", klc, ": ", fs.io_text(e))),
-    };
-    if !b.status.success() {
-        return not_ok(format("does not compile"), b.stderr);
+    let b = pipeline.build_text(src[..], t.program.clone(), host()[..], mmio[..], libdir, o.leak_check, exe, dir);
+    if b.code == 3 {
+        // (klc would have built it; klk can't yet: not a failure of the example's, MAJOR 4.)
+        var r = not_ok(format("not judged: a part klk can't build yet pends"), b.msg);
+        r.pend = true;
+        return r;
     }
-    // (The compiler's warnings.)
-    if b.stderr.len > 0 {
-        os.eprint(b.stderr[..]);
+    if b.code != 0 {
+        return not_ok(format("does not compile"), b.msg);
     }
     if !t.run {
         return ok(" (built, not run)");
@@ -848,8 +842,9 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, o: *const TestOptions, kl
         Ok(r) => r,
         Err(e) => return not_ok(e, []),
     };
-    let out = r.out;
-    let err = r.err;
+    // (Rust's `from_utf8_lossy`, each on its own.)
+    let (out, _) = dump.lossy(r.out[..]);
+    let (err, _) = dump.lossy(r.err[..]);
     let both = format(out, err);
     let Some(status) = r.status else {
         return not_ok(format("timed out after ", fnum(o.timeout), " s"), both);
@@ -894,8 +889,11 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, o: *const TestOptions, kl
 }
 
 /// Runs the examples `tests` as `klc test --doc` does (those the filter picks), printing its lines.
-/// `home`: where each example's file is written; `dir`: a directory for the executables.
-pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, what: str) -> i64 {
+/// `home`: where each example's file would be (never written); `dir`: the private temporary
+/// directory for the executables and the build's files; `libdir`: the libraries the doc side
+/// read. The exit status: 0 all passed, 1 one failed, 3 none failed but klk couldn't build one
+/// (it pends: not judged, as `klk build`'s 3).
+pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
     var chosen: [dyn]i64 = [];
     for i in 0..tests.len {
         var picked = true;
@@ -921,8 +919,8 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
         return 1;
     }
     let here = if host() == "klausscpu-linux" { "linux" } else { "x86" };
-    let klc = compiler();
     var passed = 0;
+    var pended = 0;
     var failed = 0;
     var skipped = 0;
     for ci in 0..chosen.len {
@@ -949,15 +947,19 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
             }
         }
         let exe = format(dir, "/doc", ci);
-        let r = one(t, k, home, exe[..], o, klc[..]);
+        // (The file's name numbers the example among those chosen, as klc's: the review's MINOR 5.)
+        let r = one(t, ci, home, exe[..], dir, libdir, o);
         let _ = os.remove(exe[..]);
         if r.ok {
             passed += 1;
             print("ok    ", t.name, r.note, "\n");
         } else {
             failed += 1;
+            if r.pend {
+                pended += 1;
+            }
             print("FAIL  ", t.name, " (", r.why, ")\n");
-            if trim(r.output[..]).len > 0 {
+            if !blank(r.output[..]) {
                 let ol = lines(r.output[..]);
                 for l in ol.iter() {
                     print("      ", l, "\n");
@@ -982,7 +984,7 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
     } else {
         print(passed, " passed, ", failed, " failed\n");
     }
-    if failed == 0 { 0 } else { 1 }
+    if failed == 0 { 0 } else if failed == pended { 3 } else { 1 }
 }
 
 /// `klc test --doc`: build each example (and run it, unless `no_run`); `ok` or `FAIL` per example
@@ -1042,13 +1044,32 @@ pub fn test_main(o: *const TestOptions) -> i64 {
     }
     var home: String = format(dir);
     if has_input && !own_library {
-        home = parent(inp[..]);
+        home = docfs.parent(inp[..]).unwrap_or(format(""));
     }
     var what: String = format("klc's libraries");
     if has_input {
         what = inp.clone();
     }
-    let status = run_tests(tests, o, home[..], dir[..], what[..]);
+    let status = run_tests(tests, o, home[..], dir[..], libdir[..], what[..]);
     let _ = process.remove_dir(dir[..]);
     status
+}
+
+test fn transcript_helpers_as_rust() {
+    // `lines`: a `\r\n` ends a line; a final lone `\r` stays (the review's MINOR 7).
+    let l = lines("a\r\nb\rc\nprogress\r");
+    assert(l.len == 3);
+    assert(l[0] == "a");
+    assert(l[1] == "b\rc");
+    assert(l[2] == "progress\r");
+    // `blank`: Unicode white space only, as `trim().is_empty()`.
+    assert(blank(" \t\n"));
+    assert(blank("\xc2\xa0\xe3\x80\x80\n"));
+    assert(!blank("\xc2\xa0x"));
+    assert(signal_name(24) == " (SIGXCPU)");
+    assert(signal_name(31) == " (SIGSYS)");
+    assert(signal_name(34) == "");
+    assert(seconds("1e305"));
+    assert(!seconds("inf"));
+    assert(!seconds("0"));
 }
