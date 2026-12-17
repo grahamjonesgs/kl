@@ -1243,7 +1243,7 @@ fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
                         sp = sp.to(a.tree.reg_modes[a.tree.at(r.modes, j)].span);
                     }
                     for j in 0..r.attrs.len {
-                        sp = sp.to(a.tree.attrs[a.tree.at(r.attrs, j)].span);
+                        sp = sp.to(a.tree.idents[a.tree.at(r.attrs, j)].span);
                     }
                     for j in 0..r.fields.len {
                         sp = sp.to(a.tree.reg_fields[a.tree.at(r.fields, j)].span);
