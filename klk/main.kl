@@ -260,6 +260,10 @@ fn run_tools(args: []const str) -> ! {
 /// and the tests run, if klk raised it (0: it didn't).
 fn klk_main(stack0: u64) {
     let args = os.args();
+    // (A write to a closed pipe is a failed write, not the end of klk, as klc's (Rust ignores
+    // SIGPIPE): a closed standard error leaves a command's status as it is. The programs klk
+    // starts get the default back, klrt.c's spawns. The KF10 review.)
+    child.ignore_sigpipe();
     // (main.rs: a KLC_HOST that names no host refuses any command. SH6c.)
     if let Some(h) = os.getenv("KLC_HOST") {
         if h != "x86_64-linux" && h != "klausscpu-linux" {

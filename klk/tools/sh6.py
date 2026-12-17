@@ -155,17 +155,23 @@ def run(cmd, cwd=None, inp=None, env=None, timeout=300, read=OUT_READ, merged=Fa
     log), so the order of the two is judged; stderr is then empty. `sink`
     (KF12): standard output that can't be written, 'full' (/dev/full,
     ENOSPC) or 'closed' (a pipe whose reader has gone, EPIPE; SIGPIPE's
-    default restored, as a shell's pipeline has it); stdout is then empty."""
+    default restored, as a shell's pipeline has it); stdout is then empty.
+    'err-full' and 'err-closed' (the KF10 review): standard error so; stderr
+    is then empty."""
     os.makedirs(OUT_DIR, exist_ok=True)
     with tempfile.TemporaryFile(dir=OUT_DIR) as fo, tempfile.TemporaryFile(dir=OUT_DIR) as fe:
-        out, w = fo, None
-        if sink == 'full':
-            out = w = os.open('/dev/full', os.O_WRONLY)
-        elif sink == 'closed':
+        out, err, w = fo, fo if merged else fe, None
+        if sink in ('full', 'err-full'):
+            w = os.open('/dev/full', os.O_WRONLY)
+        elif sink in ('closed', 'err-closed'):
             r, w = os.pipe()
             os.close(r)
-            out = w
-        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=fo if merged else fe, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
+        if w is not None:
+            if sink.startswith('err-'):
+                err = w
+            else:
+                out = w
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=err, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
         if w is not None:
             os.close(w)
         try:
@@ -1230,10 +1236,19 @@ def kf12_cli_cases():
         ['build', 'h\udcff.kl', '--emit-ll', '-o', '-', '--target', x], ['build', 'h\udcff.kl', '--target', x], ['build', 'hello.kl', '--target', x, '-o', 'o\udcff'],
         ['build', 'nope\udcff.kl'], ['build', '--fr\udcff', 'hello.kl'], ['build', 'hello.kl', '--target', 'arm\udcff'], ['build', 'hello.kl', '--mmio', 'x\udcff'],
         ['build', 'hello.kl', '-l\udcff', '--target', x], ['frob\udcff'], ['test', 'tests.kl', '--filter', '\udcff'], ['test', 'tests.kl', '--timeout', '1\udcff'],
-        ['test', 'tests.kl', '--', '\udcff'], ['run', 'h\udcff.kl', '--', '\udcff'], ['fmt', '--fr\udcff'], ['doc', '--fr\udcff'], ['gen-board', 'm\udcff', 'o\udcff'])]
+        ['test', 'tests.kl', '--', '\udcff'], ['run', 'h\udcff.kl', '--', '\udcff'], ['fmt', '--fr\udcff'], ['doc', '--fr\udcff'], ['gen-board', 'm\udcff', 'o\udcff'],
+        # (The KF10 review: a C file and an IR file named with a byte that isn't UTF-8.)
+        ['build', 'hello.kl', '--target', x, 'c\udcff.c'], ['build', 'hello.kl', '--target', x, '--emit-ll', '-o', 'no\udcff/x.ll'],
+        ['build', 'hello.kl', '--target', x, '--emit-ll', '-o', '.'])]
     for sink in ('full', 'closed'):
         for args in (['--help'], ['help'], ['build', 'hello.kl', '--emit-ll', '-o', '-', '--target', x], ['test', 'tests.kl'], ['test', 'tests.kl', '--filter', 'zzz'],
                      ['run', 'hello.kl'], ['fmt', '--help'], ['doc', '--help']):
+            out.append((args, sink))
+    # Standard error that can't be written (the KF10 review: klc's `eprintln!` panicked, exit 101):
+    # what is said there is lost, the status is the command's usual one.
+    for sink in ('err-full', 'err-closed'):
+        for args in (['frob\udcff'], ['build', 'nope\udcff.kl'], ['build', '--fr\udcff', 'hello.kl'], ['build', 'hello.kl', '--target', x, '--emit-ll', '-o', '.'],
+                     ['test', 'tests.kl', '--timeout', '0'], ['run', 'nope.kl'], ['fmt', '--fr\udcff'], ['doc', '--fr\udcff'], ['gen-board', 'm\udcff', 'o\udcff']):
             out.append((args, sink))
     return out
 

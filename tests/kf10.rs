@@ -118,3 +118,35 @@ fn kf12_arguments_not_utf8() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// The KF10 review: standard error that can't be written (a full disk, a
+/// closed pipe) loses what klc says there, and the command ends with its
+/// usual status (`eprintln!` panicked, exit 101; klk's status is the usual).
+#[test]
+fn kf10_review_stderr_failures() {
+    let d = dir("kf10-err");
+    let cmds: &[(&[&str], i32)] = &[
+        (&["frob"], 2),
+        (&["build", "nope.kl"], 1),
+        (&["build", "--zz", "t.kl"], 2),
+        (&["test", "t.kl", "--timeout", "0"], 2),
+        (&["fmt", "--zz"], 2),
+        (&["doc", "--zz"], 2),
+        (&["doc", "nope.kl"], 1),
+        (&["gen-board", "a", "b"], 1),
+    ];
+    for (cmd, want) in cmds {
+        for sink in ["full", "closed"] {
+            let err = if sink == "full" {
+                Stdio::from(std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap())
+            } else {
+                let (r, w) = std::io::pipe().unwrap();
+                drop(r);
+                Stdio::from(w)
+            };
+            let o = Command::new(KLC).args(*cmd).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(err).output().unwrap();
+            assert_eq!(o.status.code(), Some(*want), "{cmd:?} {sink}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

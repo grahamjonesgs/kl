@@ -3,6 +3,23 @@
 //! Pipeline: lexer -> parser (ast) -> names + check (hir) -> lower (LLVM IR
 //! text) -> clang, linked with the C runtime (runtime/klrt.c).
 
+// Standard error that can't be written (a full disk, a closed pipe): what
+// klc says there is lost and the command ends with its usual status, as
+// klk's (std's `eprintln!` panicked, exit 101: the KF10 review). These
+// shadow std's in every module below.
+macro_rules! eprintln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+macro_rules! eprint {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stderr(), $($t)*);
+    }};
+}
+
 mod ast;
 mod attrs;
 mod borrow;

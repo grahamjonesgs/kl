@@ -37,6 +37,7 @@ use cabi;
 use machine;
 use dynobj;
 use spill;
+use dump;
 use debuginfo;
 
 // ---- constants ------------------------------------------------------------------
@@ -1710,11 +1711,11 @@ impl Ir {
         }
         let f = match os.create(path) {
             Ok(f) => f,
-            Err(e) => return Err(format("can't write ", path, ": ", e.message())),
+            Err(e) => return Err(write_err(path, e)),
         };
         var r: Result<(), String> = Ok(());
         if let Err(e) = f.write(self.head[..]) {
-            r = Err(format("can't write ", path, ": ", e.message()));
+            r = Err(write_err(path, e));
         }
         if r.is_ok() {
             if let Err(e) = self.copy_spill(Some(&f), path, self.globals[..]) {
@@ -1723,13 +1724,13 @@ impl Ir {
         }
         if r.is_ok() {
             if let Err(e) = f.write(self.mid[..]) {
-                r = Err(format("can't write ", path, ": ", e.message()));
+                r = Err(write_err(path, e));
             }
         }
         if r.is_ok() {
             if !self.file.is_open() {
                 if let Err(e) = f.write(self.funcs[..]) {
-                    r = Err(format("can't write ", path, ": ", e.message()));
+                    r = Err(write_err(path, e));
                 }
             } else {
                 if let Err(e) = self.copy_spill(Some(&f), path, self.fruns[..]) {
@@ -1739,12 +1740,12 @@ impl Ir {
         }
         if r.is_ok() {
             if let Err(e) = f.write(self.tail[..]) {
-                r = Err(format("can't write ", path, ": ", e.message()));
+                r = Err(write_err(path, e));
             }
         }
         if let Err(e) = f.close() {
             if r.is_ok() {
-                r = Err(format("can't write ", path, ": ", e.message()));
+                r = Err(write_err(path, e));
             }
         }
         r
@@ -1783,7 +1784,7 @@ impl Ir {
                     None => spill.out(blk[..n]),
                     Some(f) => {
                         if let Err(e) = f.write(blk[..n]) {
-                            bad = format("can't write ", path, ": ", e.message());
+                            bad = write_err(path, e);
                         }
                     }
                 }
@@ -11886,4 +11887,11 @@ fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
         v = w;
     }
     v
+}
+
+/// klc's `can't write PATH: ERROR` for the IR's file (driver.rs: the path as `display()` shows it,
+/// a byte that isn't UTF-8 as U+FFFD, and Rust's `io::Error` text; the KF10 review).
+fn write_err(path: str, e: os.Error) -> String {
+    let (shown, _) = dump.lossy(path);
+    format("can't write ", shown, ": ", e.message(), " (os error ", e.code(), ")")
 }

@@ -2649,7 +2649,8 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         let r = ir.write_to(out_file[..]);
         ir.remove();
         if let Err(e) = r {
-            sink.say(format("klk build: ", e, "\n")[..]);
+            // (klc's `klc: can't write OUT: ...`, the KF10 review.)
+            sink.say(format("klk: ", e, "\n")[..]);
             return 1;
         }
         phase("write");

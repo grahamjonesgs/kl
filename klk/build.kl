@@ -9,6 +9,7 @@ use os;
 use process;
 use paths;
 use lower;
+use dump;
 
 /// klc's `BuildOptions` (the fields `klk build` takes).
 pub struct Opts {
@@ -188,6 +189,12 @@ fn io_text(e: os.Error) -> String {
     format(e.message(), " (os error ", e.code(), ")")
 }
 
+/// A path as klc's `display()` shows it: a byte that isn't UTF-8 is U+FFFD (the KF10 review).
+fn shown(p: str) -> String {
+    let (s, _) = dump.lossy(p);
+    s
+}
+
 /// Run a hosted build's clang; an error names it (driver.rs `run_clang`).
 fn run_clang(cmd: process.Command, clang: str) -> Result<(), String> {
     match cmd.status() {
@@ -269,7 +276,7 @@ pub let LIB_BAREMETAL: str = "klk: a library for C (--lib) is for x86_64-linux a
 pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, header: str) -> Result<(), String> {
     for c in o.c_files.iter() {
         if !process.is_file(c[..]) {
-            return Err(format("klk: can't find the C file ", c));
+            return Err(format("klk: can't find the C file ", shown(c[..])));
         }
     }
     if o.lib {
@@ -375,7 +382,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     if let Err(e) = os.remove(o.output[..]) {
         if let os.ErrorKind.NotFound = e.kind() {
         } else {
-            return Err(format("klk: can't replace ", o.output, ": ", io_text(e)));
+            return Err(format("klk: can't replace ", shown(o.output[..]), ": ", io_text(e)));
         }
     }
     let ar = archiver(o);
@@ -383,7 +390,7 @@ fn library(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool
     let h = header_path(o.output[..]);
     match os.write_file(h[..], header) {
         Ok(()) => Ok(()),
-        Err(e) => Err(format("klk: can't write ", h, ": ", io_text(e))),
+        Err(e) => Err(format("klk: can't write ", shown(h[..]), ": ", io_text(e))),
     }
 }
 
@@ -400,7 +407,7 @@ fn header_replaceable(h: str) -> Result<(), String> {
     if contains(text[0..i], HEADER_MARK) {
         return Ok(());
     }
-    Err(format("klk: ", h, " is there and klk didn't write it, so `klk build --lib` won't replace it with the library's header\n  = help: name the library with -o, and its header follows: `-o libNAME.a` writes NAME.h (or `-o DIR/libNAME.a`), or remove the file"))
+    Err(format("klk: ", shown(h), " is there and klk didn't write it, so `klk build --lib` won't replace it with the library's header\n  = help: name the library with -o, and its header follows: `-o libNAME.a` writes NAME.h (or `-o DIR/libNAME.a`), or remove the file"))
 }
 
 /// The library `out`'s C header: `NAME.h` beside `libNAME.a`.
