@@ -9312,3 +9312,25 @@ Gates (klk built from d447607 by the branch's release klc, KLK_LIB the repositor
 | stages.py build `--every 16` | 225 identical (2 of them test builds), 0 differ; `--flag=--checked` 149 identical (1 test without IR on both sides), 0 differ; `--flag=-g` 225 identical, 0 differ; KF9's limits and usage hold |
 | fixedpoint.sh `--quick --dumps` | holds; peaks 114,504 / 114,908 KiB (ceiling 120,832); dumps B, C, D identical |
 | `cargo test --release` | 408 passed, 0 failed; the suite 16,137 passed, 0 failed |
+
+**Main merged (3f5b1fc, main 6110688: SH6d).** Conflicts in pipeline.kl (`front`: SH6d's in-memory
+text with SH6c's `klk: can't read` message), klk/tools.kl and this file (§64 and §65 both kept).
+- `compile_link` (SH6d's shared build) takes `run`, `checked_build` and `debug`.
+- `pipeline.build_text` takes `checked`, so `klc-tools test --doc --checked` builds each example
+  checked, as klc does (§64.6's pending item). doctest.kl's refusal is gone. sh6.py's doctest form
+  has `--checked` jobs on outcomes.kl and the sample.
+- klk/tools.kl dispatches doc, `test --doc` and gen-board, on klc's stack.
+- genboard.kl fills SH6d's new fields (`modules.Env.no_disk`, `CheckOptions.force_views`, both false).
+- SH6b's USAGE restore (§65.4) is left to its merge.
+
+Gates on the merged tree (klk and klc-tools built from 3f5b1fc by the release klc; no src/ change
+from main; KLK_LIB the repository's lib/):
+
+| gate | result |
+|---|---|
+| sh6.py buildg / cli / test, `--kind klk`, whole corpus | 11,456 / 231 / 1,148 jobs, 0 differ |
+| sh6.py md / doc / doctest (klc-tools), whole corpus | 3,170 / 4,958 / 23 jobs, 0 differ (doctest: 21 + the 2 `--checked`) |
+| sh6.py gen-board (klc-tools) | 209 jobs, 0 differ |
+| stages.py build `--every 16` | 225 identical, 0 differ; `--flag=--checked` 149 identical, 0 differ; KF9's checks hold |
+| fixedpoint.sh `--quick --dumps` | holds; peaks 113,076 / 114,828 KiB; dumps B, C, D identical |
+| `cargo test --release` | 408 passed, 0 failed; the suite 16,137 passed, 0 failed |
