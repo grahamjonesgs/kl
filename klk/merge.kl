@@ -11,7 +11,6 @@
 //! Kl's shape: names are symbols (symtab.kl), so `Modules`' tables are keyed by
 //! the key's symbol, and the imports are a table per module beside `list`
 //! (modules.rs keeps them in `ModInfo`). The tree is rewritten in its arenas.
-//! Left out: the language server's quick fix of `check_ref`'s typo (SH6).
 use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
 use diag.{Diag, Diags, Span};
 use modules.{Env, Loaded, ModInfo};
@@ -648,8 +647,10 @@ impl Merger {
                 }
                 d = d.note(None, format("its `pub` items are: ", list));
             }
+            // The span is the name alone, or `m.x` (milestone L).
             if let Some(s) = diag.suggest(x, pubs[..]) {
-                d = d.help(format("did you mean `", mname, ".", s, "`?"));
+                let t = if (span.hi - span.lo) as i64 == x.len { format(s) } else { format(mname, ".", s) };
+                d = d.help(format("did you mean `", mname, ".", s, "`?")).fix(format("change `", x, "` to `", s, "`"), diag.edit1(span, t), "fix/modules.rs:check_ref#1");
             }
         }
         self.push(d);
