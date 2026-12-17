@@ -1148,7 +1148,7 @@ def form_cli(a):
         # the top level and the environment's cases. fmt, doc, gen-board,
         # lsp and `test --doc` are klc-tools' (SH6b, SH6d, the cli form for
         # the tools at SH6h); the hidden dumps are their own forms'.)
-        cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and not (c[1][0] == 'test' and is_doc_test(c[1]))]
+        cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and not (c[1] and c[1][0] == 'test' and is_doc_test(c[1]))]
     for name, args, env in cases:
         both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
     return rep.done()

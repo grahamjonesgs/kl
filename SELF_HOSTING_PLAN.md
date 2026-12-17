@@ -9548,3 +9548,31 @@ the whole corpus once under the oracle lock):**
 - Left for SH6c's cli form: `klc test t.kl --timeout --doc` (and `-o`, `--mmio`, `-l`,
   `--target` with `--doc` as the value) is now klk's own `test`, as in klc, but klk's `test`
   words its usage errors as klk (`klk test: ...`), not klc.
+
+**Main merged again (c0ba2fc, main b33c7dd: SH6b).** Conflicts in main.kl, pipeline.kl,
+klk/tools.kl and this file (§64, §65 and §66 all kept, in that order).
+- klk's USAGE is klc's again whole: doctest.kl's copy with `klc` read as `klk`. fmt, doc,
+  gen-board and lsp run klc-tools through SH6b's `is_tool`/`run_tools`. sh6.py's
+  `unlisted`/TOOL_USAGE are gone (§65.4's note done).
+- main.kl checks KLC_HOST first (SH6c, for every command, as main.rs), then dispatches to klc-tools.
+- klk/tools.kl has SH6b's startup, KLC_HOST check and fmt, SH6d's doc and `test --doc`, and
+  SH6c's gen-board.
+- SH6b's open item (§66.4's last point), `klc test t.kl OPT --doc` with `--doc` as the value of
+  `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l`, was already klc's under SH6c:
+  `usage_error` gives klc's words. The cli form now has those six cases, and under `--kind klk` it
+  leaves out only a real `test --doc` (`is_doc_test`, `is_tool`'s reading). KLC_HOST with build
+  and test was SH6c's already.
+- The cli form's first run on this merge stopped on its own filter (`c[1][0]` of the no-argument
+  case); fixed, and the form run again.
+- lib/child.kl changed (SH6b's n3), so klc was rebuilt. klk's `klc` and klc-tools were built by
+  build-tools.sh (sources 666afe01, tree clean); every form judged `--new` that `klc`, which runs
+  klc-tools for the tools.
+
+| gate (second merge) | result |
+|---|---|
+| sh6.py buildg / cli / test, `--kind klk` | 11,456 / 237 (231 + the six `OPT --doc` cases) / 1,148 jobs, 0 differ |
+| sh6.py md / doc / doctest | 3,170 / 4,958 / 23 jobs, 0 differ |
+| sh6.py fmt / fmt-mut / roles `--probes 1` / props `--parts fmt` / gen-board | 4,133 / 3,000 / 40,701 / 3,402 / 209 jobs, 0 differ |
+| stages.py build `--every 16` | 225 identical, 0 differ; `--flag=--checked` 149 identical, 0 differ; KF9's checks hold |
+| fixedpoint.sh `--quick --dumps` | holds; peaks 114,472 / 115,660 KiB; dumps B, C, D identical |
+| `cargo test --release` | 408 passed, 0 failed; the suite 16,137 passed, 0 failed |
