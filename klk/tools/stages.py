@@ -152,6 +152,16 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         (sh5.py cache), each diagnostic matched by R1's keys, the pending
         checked against klc's tags, R3's skip tests checked; exit 4 on an
         UNSOUND, 1 on a harness failure.
+    stages.py selfcheck --klk K [--every N] [--probes N] [--guide DIR] [--jobs N] [FILE...]
+        SH6i's gate (SELF_HOSTING_PLAN §75): `klk --self-check` (klc's
+        debug-only checks, run by klc-tools beside K: build K with
+        build-tools.sh) is clean on the corpus (each program at its targets,
+        `build --emit-ll -o -`; a `--test` job `test` with a stand-in clang
+        at x86_64-linux), the guide's programs with --guide and every Nth of
+        SH5's probes with --probes: no `self-check:` line, and the output
+        (status, stdout, stderr) byte-identical to K's without the flag.
+        It counts the jobs in which each check met its case
+        (KLK_SELFCHECK_TRACE). Exit 1 on a failure.
     stages.py sh6-FORM [--klc K] [--new K] [--kind klc|klk] [--every N] [--probes N] [--twice] ...
         SH6's forms (SH6a0; SH6's design §2.2), in sh6.py (`sh6.py --help`):
         roles, fmt, fmt-mut, md, doc, doctest, test, buildg, gen-board, cli,
@@ -1567,6 +1577,73 @@ def routes_refuse(a, tmp):
     return True
 
 
+def selfcheck(a):
+    """SH6i: `klk --self-check` against `klk` on each job (see the usage)."""
+    import sh5
+    tools = os.path.join(os.path.dirname(a.klk), 'klc-tools')
+    if not os.access(tools, os.X_OK):
+        sys.exit(f'stages.py selfcheck: no klc-tools beside {a.klk} (klk/tools/build-tools.sh --out DIR)')
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
+    jobs = jobs[::a.every]
+    if a.probes and not a.files:
+        jobs += [(pp, po) for _, pp, po in sh5.probe_jobs(a.probes)]
+    tmp = os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-selfcheck-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+    catcher = os.path.join(tmp, 'no-clang.sh')
+    with open(catcher, 'w') as c:
+        c.write('#!/bin/sh\nexit 1\n')
+    os.chmod(catcher, 0o755)
+    lib = os.path.join(REPO, 'lib')
+    env = dict(os.environ, KLC_CLANG=catcher, KLK_LIB=lib, KLK_SELFCHECK_TRACE='1')
+    ran = collections.Counter()
+
+    def run(cmd, cwd):
+        try:
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=900, preexec_fn=limit, env=env)
+            return r.returncode, r.stdout, r.stderr
+        except subprocess.TimeoutExpired:
+            return 'timeout', b'', b''
+
+    def one(k):
+        p, o = jobs[k]
+        cwd, base = os.path.dirname(p), os.path.basename(p)
+        if '--test' in o:
+            if '--target' in o and o[o.index('--target') + 1] != 'x86_64-linux':
+                return k, 'skipped', None
+            args = ['test', '--pinned', '--libdir', lib] + [x for x in o if x != '--test'] + [base]
+        else:
+            args = ['build', '--pinned', '--libdir', lib, '--emit-ll', '-o', '-'] + o + [base]
+        plain = run([a.klk] + args, cwd)
+        sc = run([a.klk, '--self-check'] + args, cwd)
+        # (KLK_SELFCHECK_TRACE: each check that met its case says so once, `self-check ran NAME`.)
+        said = re.findall(rb'^self-check ran (\S+)\n', sc[2], re.M)
+        sc = (sc[0], sc[1], re.sub(rb'^self-check ran \S+\n', b'', sc[2], flags=re.M))
+        ran.update(x.decode() for x in said)
+        if b'self-check:' in sc[2]:
+            return k, 'self-check failed', [ln for ln in sc[2].decode(errors='replace').split('\n') if 'self-check:' in ln][:3]
+        if sc[0] == 'timeout' or plain[0] == 'timeout':
+            return k, 'timeout', None
+        if sc != plain:
+            return k, 'differ', [f'status {plain[0]} / {sc[0]}, stdout {len(plain[1])} / {len(sc[1])} bytes', sc[2][-300:].decode(errors='replace')]
+        return k, 'clean', None
+
+    t0 = time.time()
+    counts = collections.Counter()
+    bad = []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for k, what, why in ex.map(one, range(len(jobs))):
+            counts[what] += 1
+            if what not in ('clean', 'skipped'):
+                bad.append((jobs[k], what, why))
+    for (p, o), what, why in sorted(bad, key=lambda x: x[0][0]):
+        print(f'{what.upper()}: {os.path.relpath(p, REPO)} {" ".join(o)}: {why}')
+    print('selfcheck: the checks that met their case (jobs): ' + ', '.join(f'{w} {n}' for w, n in sorted(ran.items())))
+    print(f'selfcheck: {len(jobs)} jobs, ' + ', '.join(f'{n} {w}' for w, n in sorted(counts.items())) + f' ({time.time() - t0:.0f} s)')
+    return 1 if bad else 0
+
+
 def mono(a):
     import sh5
     # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
@@ -2835,6 +2912,13 @@ def main():
     s.add_argument('--identity', action='store_true')
     s.add_argument('--dump', help="klc's D dump of the program (with --err: lower's pending rules)")
     s.add_argument('--err', help="klk's stderr (its pending lines)")
+    s = sub.add_parser('selfcheck', help="SH6i: `klk --self-check` clean and output-identical on the corpus")
+    s.add_argument('--klk', required=True)
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--probes', type=int, default=0, metavar='N', help="also every Nth of SH5's probe corpus")
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('--jobs', type=int, default=12)
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('ownmut', help="SH5m's seeded ownership mutants of tests/run (ownmut.py gate)")
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
@@ -2859,7 +2943,7 @@ def main():
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
     sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing,
-              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail, 'chunks': chunks, 'ownmut': ownmut}[a.cmd](a))
+              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail, 'chunks': chunks, 'ownmut': ownmut, 'selfcheck': selfcheck}[a.cmd](a))
 
 
 if __name__ == '__main__':

@@ -21,8 +21,13 @@ use parser;
 use stacklimit;
 use lsp;
 use super;
+use selfcheck;
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
+
+/// The soft stack limit klc-tools started with, if it raised it (main.kl's `stack0`): given back
+/// before clang and the tests run, by a compiler command under `--self-check`.
+var STACK0: u64 = 0;
 
 extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
 extern fn open(path: *const u8, flags: i32, ...) -> i32;
@@ -44,7 +49,7 @@ fn main() {
     startup();
     if stacklimit.run(tools_thread) == 0 {
         parser.set_height(stacklimit.height_for(stacklimit.main_stack(), parser.MAX_HEIGHT));
-        let _ = stacklimit.raise();
+        STACK0 = stacklimit.raise();
         tools_main();
     }
 }
@@ -57,7 +62,16 @@ export fn tools_thread(size: u64) -> u64 {
 }
 
 fn tools_main() {
-    let a = os.args();
+    // (`--self-check` anywhere, hidden (SH6i): klk's `klc` hands any command with it to klc-tools,
+    // which runs it with selfcheck.kl's checks.)
+    var a: [dyn]str = [];
+    for x in os.args() {
+        if x == "--self-check" {
+            selfcheck.install();
+        } else {
+            a.push(x);
+        }
+    }
     var rest: [dyn]str = [];
     for i in 2..a.len {
         rest.push(a[i]);
@@ -93,6 +107,9 @@ fn tools_main() {
     }
     if a[1] == "gen-board" {
         os.exit(genboard.run(rest[..]) as i64);
+    }
+    if selfcheck.compiler(a[..], STACK0) {
+        return;
     }
     os.eprint("klc-tools: not built yet: ", a[1], "\n");
     os.eprint(USAGE);

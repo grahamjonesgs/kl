@@ -20,6 +20,7 @@
 
 use collections;
 use diag.{Span, Diag};
+use diag;
 use ast.{List};
 use hir.{Program, ExprKind, Pat, BindMode};
 use hir;
@@ -652,6 +653,10 @@ pub fn shapes(p: *Program, ids: []const i64, lt2_reached: *const collections.Has
         p.admitted.calls.insert(*c);
     }
     p.last_call_id = next;
+    // (`--self-check`, SH6i: lt2u.rs's `assert_routed`.)
+    if let Some(h) = hir.SC_AT {
+        h(p, 3, ids);
+    }
     // (A template's place told once, whichever of its instances found it.)
     var told: [dyn]Bad = [];
     for b in errs.iter() {
@@ -984,6 +989,18 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
                 var fr = ownstage.FnRun { ds: [], why: format(""), flows: false };
                 var cross = false;
                 ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
+                // (`--self-check`, LD156: pass 2 finds no cross-part store pass 1 didn't, nor the
+                // seed.)
+                if diag.SELF_CHECK && cross {
+                    let k = ownstage.xp_at(&xp, id);
+                    var ok = (k >= 0 && xp[k].w == -1) || ownstage.xp_at(&seed.xp, id) >= 0;
+                    if let Some(fi) = bd.p.funcs[id].inst {
+                        ok = ok || ownstage.xp_at(&seed.xp, fi.tm) >= 0;
+                    }
+                    if !ok {
+                        diag.sc_fail("LT1x: pass 2 found a cross-part store pass 1 didn't");
+                    }
+                }
                 if fr.flows && moves.s_insert(&flowing, id) {
                     bd.flowing.insert(id);
                 }

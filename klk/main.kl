@@ -175,7 +175,7 @@ export fn klk_thread(size: u64) -> u64 {
 }
 
 /// Is it a command of klc's tools (`klc-tools`, tools.kl; SH6's design section 3.1): `fmt`,
-/// `doc`, `lsp`, `gen-board`, or `test` with `--doc` as an option (before any `--`; the value
+/// `doc`, `lsp`, `gen-board`, any command with `--self-check`, or `test` with `--doc` as an option (before any `--`; the value
 /// after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's option
 /// loop takes it: `klc test t.kl --filter --doc` filters by the text `--doc`)?
 fn is_tool(args: []const str) -> bool {
@@ -185,6 +185,12 @@ fn is_tool(args: []const str) -> bool {
     let c = args[1];
     if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" {
         return true;
+    }
+    // (`--self-check` anywhere, hidden: klc-tools runs the command with klc's debug checks, SH6i.)
+    for a in args {
+        if a == "--self-check" {
+            return true;
+        }
     }
     if c == "test" {
         var i = 2;

@@ -25,6 +25,7 @@
 
 use collections;
 use diag.{Diag, Diags, Span};
+use diag;
 use types.{Type, View};
 use types;
 use hir.{Program, ExprKind, Stmt, IdPair};
@@ -268,7 +269,12 @@ impl<'p> Walk<'p> {
             }
             // (A call through a function value or `dyn` returns no F8 view,
             // LD738, LD739.)
-            ExprKind.DynCall(_, _, _, _) => true,
+            ExprKind.DynCall(g, _, _, _) => {
+                if diag.SELF_CHECK && ret_f8(self.p, g).is_some() {
+                    diag.sc_fail("LD738: a `dyn` call with an F8 result");
+                }
+                true
+            }
             ExprKind.Global(_) | ExprKind.Null | ExprKind.Field(_, _) | ExprKind.Index(_, _) | ExprKind.CallIndirect(_, _) | ExprKind.Loop(_) | ExprKind.Retype(_) => true,
             _ => false,
         }

@@ -1791,6 +1791,12 @@ impl ViewVerdicts {
     }
 }
 
+/// `klc --self-check` (SH6i; selfcheck.kl `at`): a whole-program check of klc's debug build at
+/// point `at` (1 the bridge's, 2 the borrow check's start, 3 LT2u's routed calls in `ids`, 4
+/// lowering's start), installed by klc-tools only: elsewhere None, one load and branch.
+pub var SC_AT: Option<fn(*Program, i64, []const i64)> = None;
+pub let NO_IDS: [0]i64 = [];
+
 pub struct Program {
     tys: Tys,
     hir: Hir,

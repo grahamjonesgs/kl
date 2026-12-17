@@ -1,0 +1,961 @@
+//! `klc --self-check` (SH6i, hidden): the checks klc runs only in a debug build, ported so that they
+//! outlive klc (SELF_HOSTING_PLAN §75). A failed check is a compiler bug: `self-check: WHAT` on
+//! stderr and exit 70 (diag.kl `sc_fail`).
+//!
+//! klk's `klc` hands any command with `--self-check` to `klc-tools` (main.kl `is_tool`), which
+//! calls `install` and runs the compiler's command through the same pipeline.kl functions klk's
+//! `klc` runs (`compiler`). The checks live here, in klc-tools' program only; the compiler's
+//! passes reach them through hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`,
+//! `mono.SC_MONO`) that are None in klk's `klc`, and a few one-line checks in place under
+//! `diag.SELF_CHECK`. klk's `klc` (klk/main.kl, whose self-build the fixed point's peak ratchet
+//! limits) carries only the hooks' calls: off, each is one load and branch.
+use os;
+use text;
+use collections;
+use diag;
+use diag.{Span};
+use hir;
+use hir.{Program, ExprKind, IdPair, Pat, BindMode, ImplFnKey};
+use types;
+use types.{Type};
+use check;
+use instcheck;
+use pipeline;
+use mono;
+use holders;
+use graph;
+use graph.{Bd, Ev};
+use loans;
+use loans.{Loans, LState};
+
+/// With KLK_SELFCHECK_TRACE set, each check says once on stderr (`self-check ran NAME`) that it
+/// had something to check: stages.py selfcheck --trace counts them, so a check that never meets
+/// its case shows (SELF_HOSTING_PLAN §75).
+var TRACE: bool = false;
+var SAID: [dyn]String = [];
+
+fn ran(name: str) {
+    if !TRACE {
+        return;
+    }
+    var s = take(&SAID);
+    for x in s.iter() {
+        if x[..] == name {
+            SAID = s;
+            return;
+        }
+    }
+    s.push(format(name));
+    SAID = s;
+    os.eprint("self-check ran ", name, "\n");
+}
+
+/// Turns the checks on (klc-tools' `--self-check`).
+pub fn install() {
+    diag.SELF_CHECK = true;
+    TRACE = os.getenv("KLK_SELFCHECK_TRACE").is_some();
+    hir.SC_AT = Some(at);
+    mono.SC_MONO = Some(mono_recheck);
+    graph.SC_GRAPH = Some(graph_check);
+    loans.SC_LOANS = Some(loans_check);
+}
+
+/// The compiler's commands under `--self-check` (klk's main.kl dispatch): true if `args[1]` is
+/// one, run.
+pub fn compiler(args: []const str, stack0: u64) -> bool {
+    if !diag.SELF_CHECK || args.len < 2 {
+        return false;
+    }
+    let c = args[1];
+    if c == "build" {
+        pipeline.build_cmd(args, stack0);
+    } else if c == "check" {
+        pipeline.check_cmd(args);
+    } else if c == "test" {
+        pipeline.test_cmd(args, stack0);
+    } else if c == "run" {
+        pipeline.run_prog_cmd(args, stack0);
+    } else if c == "dump-ide" {
+        pipeline.ide_cmd(args);
+    } else {
+        return false;
+    }
+    true
+}
+
+/// A failed check in function `f` at `span`.
+fn fail(p: *Program, f: i64, span: Span, what: str) -> ! {
+    let n = if f >= 0 && f < p.funcs.len { hir.shown(p.funcs[f].name[..]) } else { format("-") };
+    diag.sc_fail(format(what, " (in `", n, "`, bytes ", span.lo, "..", span.hi, ")")[..])
+}
+
+/// The expressions of function `f`'s body, in own.rs's `walk_block` order.
+fn exprs_of(p: *Program, f: i64) -> [dyn]i64 {
+    var order: [dyn]i64 = [];
+    var out: [dyn]i64 = [];
+    if p.funcs[f].bodiless() {
+        return out;
+    }
+    p.hir.pre_block(p.funcs[f].body, &order);
+    for e in order {
+        if e >= 0 {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// `hir.SC_AT`'s checks.
+fn at(p: *Program, at: i64, ids: []const i64) {
+    if at == 1 {
+        recorded(p);
+        own_recorded(p);
+    } else if at == 2 {
+        elision_agrees(p);
+    } else if at == 3 {
+        routed(p, ids);
+    } else if at == 4 {
+        lowered(p);
+    }
+}
+
+// ---- check.rs's: every admission recorded (plainargs.rs, lt2u.rs) ----------------------------
+
+/// plainargs.rs `assert_recorded` (LT2, §38.29.14 NIT 2): a call of a template of LT2's set given
+/// a plain view for a parameter the set admits there was admitted (recorded) or exempt.
+fn recorded(p: *Program) {
+    for f in 0..p.funcs.len {
+        for e in exprs_of(p, f) {
+            let ExprKind.Call(g, ts, _, cid) = p.hir.exprs[e].kind else { continue };
+            let targs = p.tys.elems(ts);
+            if targs.len == 0 || p.admitted.call(cid) || p.admitted.exempt.contains(&cid) {
+                continue;
+            }
+            let Some(ident) = instcheck.identity(p, g) else { continue };
+            let Some(listed) = check.lt2_params(ident[..]) else { continue };
+            ran("assert_recorded");
+            let tps = p.funcs[g].tparams.clone();
+            var k = 0;
+            while k < tps.len && k < targs.len {
+                if p.tys.is_pva(targs[k]) && check.param_listed(listed.clone(), p.tys.params[tps[k]].name[..]) {
+                    fail(p, f, p.hir.exprs[e].span, format("a call of `", hir.shown(p.funcs[g].name[..]), "` with a plain view type argument wasn't recorded (plan §38.29.14)")[..]);
+                }
+                k += 1;
+            }
+        }
+    }
+}
+
+/// lt2u.rs `unmarked_ro`: an instance whose type arguments hold a read-only plain view.
+fn unmarked_ro(p: *Program, x: i64) -> bool {
+    var args = types.NIL;
+    match p.tys.ty(x) {
+        Type.Struct(id) => {
+            if let Some(i) = p.tys.structs[id].inst {
+                args = i.args;
+            }
+        }
+        Type.Tagged(id) => {
+            if let Some(i) = p.tys.enums[id].inst {
+                args = i.args;
+            }
+        }
+        Type.Enum(id) => {
+            if let Some(i) = p.tys.enums[id].inst {
+                args = i.args;
+            }
+        }
+        _ => {}
+    }
+    for a in p.tys.elems(args) {
+        if p.tys.ro_pva(a) {
+            return true;
+        }
+    }
+    false
+}
+
+/// `assert_own_recorded`'s test of a type formed at `span`.
+fn own_formed(p: *Program, f: i64, t: i64, span: Span) {
+    ran("assert_own_recorded.formed");
+    if let Some(x) = p.tys.holds_unmarked_instance(t) {
+        if unmarked_ro(p, x) {
+            fail(p, f, span, format("`", p.tys.type_name(x, types.Form.Shown), "` holds a plain view and isn't marked a view struct (plan §38.37, G4, LD639)")[..]);
+        }
+    }
+}
+
+/// lt2u.rs `lib_template` (mono.kl's): is generic function `g` klc's library's?
+fn lib_template(p: *Program, g: i64) -> bool {
+    let n = p.funcs[g].name.clone();
+    if text.starts_with(n[..], "$") {
+        return true;
+    }
+    if !text.starts_with(n[..], "impl#") {
+        return false;
+    }
+    var key = n[..];
+    if let Some(i) = text.find(key, ".{closure#") {
+        key = key[0..i];
+    }
+    let rest = key[5..];
+    let Some(j) = text.find(rest, "::") else { return false };
+    let num = rest[0..j];
+    if num.len == 0 {
+        return false;
+    }
+    var k: i64 = 0;
+    for c in num {
+        if c < '0' || c > '9' {
+            return false;
+        }
+        k = k * 10 + (c - '0') as i64;
+    }
+    for im in p.tys.traits.impls.iter() {
+        if im.key == k && !im.derived {
+            if !im.library {
+                return false;
+            }
+            return match im.head {
+                types.Head.Struct(_) | types.Head.Enum(_) | types.Head.Dyn | types.Head.String => true,
+                _ => false,
+            };
+        }
+    }
+    false
+}
+
+/// lt2u.rs `assert_own_recorded` (LT2u, the active-record check): what concrete code forms holds
+/// no unmarked instance given a read-only plain view (LD639), and every call or function value of
+/// a program's template with a plain view type argument has its `Own` record (or LT2's, or an
+/// exemption's).
+fn own_recorded(p: *Program) {
+    for f in 0..p.funcs.len {
+        if p.funcs[f].tparams.len > 0 {
+            continue;
+        }
+        for e in exprs_of(p, f) {
+            let (xt, xs) = (p.hir.exprs[e].ty, p.hir.exprs[e].span);
+            var base = -1;
+            match p.hir.exprs[e].kind {
+                ExprKind.Field(b, _) => base = b,
+                ExprKind.Index(b, _) => base = b,
+                ExprKind.Deref(b) => base = b,
+                ExprKind.MoveOut(b) => base = b,
+                ExprKind.StructLit(_, _) | ExprKind.Variant(_, _, _) => own_formed(p, f, xt, xs),
+                ExprKind.Call(_, _, _, c) => {
+                    if p.admitted.own_call(c) {
+                        own_formed(p, f, xt, xs);
+                    }
+                }
+                ExprKind.Match(s, arms) => {
+                    if p.tys.holds_marked(p.hir.exprs[s].ty) {
+                        for a in p.hir.items(arms) {
+                            for q in p.hir.items(p.hir.arms[a].pats) {
+                                for l in p.hir.binds(q) {
+                                    own_formed(p, f, p.funcs[f].locals[l].ty, p.funcs[f].locals[l].span);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if base >= 0 && p.tys.holds_marked(p.hir.exprs[base].ty) {
+                own_formed(p, f, xt, xs);
+            }
+        }
+    }
+    for f in 0..p.funcs.len {
+        for e in exprs_of(p, f) {
+            var g = -1;
+            var ts = types.NIL;
+            var ok = false;
+            match p.hir.exprs[e].kind {
+                ExprKind.Call(g1, ts1, _, c) => {
+                    g = g1;
+                    ts = ts1;
+                    ok = p.admitted.own_call(c) || p.admitted.call(c) || p.admitted.exempt.contains(&c);
+                }
+                ExprKind.FuncRef(g1, ts1) => {
+                    g = g1;
+                    ts = ts1;
+                    let k = IdPair { a: g1, b: ts1 };
+                    ok = p.admitted.own_values.contains(&k);
+                }
+                _ => continue,
+            }
+            let targs = p.tys.elems(ts);
+            if ok || targs.len == 0 || lib_template(p, g) {
+                continue;
+            }
+            ran("assert_own_recorded.calls");
+            var param = false;
+            var ro = false;
+            for a in targs.iter() {
+                param = param || p.tys.has_param(*a);
+                ro = ro || p.tys.ro_pva(*a);
+            }
+            if !param && ro {
+                fail(p, f, p.hir.exprs[e].span, format("a call or value of `", p.msg_name(g), "` with a plain view type argument has no record (plan §38.37, G1)")[..]);
+            }
+        }
+    }
+}
+
+// ---- borrow.rs's `elision_agrees` (LD103) -------------------------------------------------
+
+/// For every signature with no written lifetime, the elided routing `Regions` gives equals
+/// `sources_of`, and E6-pending exactly where `held_classes` judges the function.
+fn elision_agrees(p: *Program) {
+    for i in 0..p.funcs.len {
+        let Some(ri) = p.funcs[i].regions else { continue };
+        if p.regions[ri].by_regions || p.regions[ri].trait_fn || p.funcs[i].inst.is_some() || p.funcs[i].trait_decl.is_some() || p.regions[ri].ret_kind == hir.RET_NOT_VIEW {
+            continue;
+        }
+        ran("elision_agrees");
+        let rs = p.regions[ri].sources();
+        let e6 = p.regions[ri].ret_kind == hir.RET_E6;
+        let srcs = p.sources_of(i);
+        var same = rs.len == srcs.len;
+        for k in 0..rs.len {
+            same = same && rs[k] == srcs[k];
+        }
+        if !same {
+            fail(p, i, p.funcs[i].span, "LD103: the elided routing differs from sources_of");
+        }
+        var held = false;
+        if srcs.len == 1 {
+            let old = p.f8_enter(i);
+            held = p.tys.viewed_struct(p.funcs[i].locals[p.funcs[i].params[srcs[0]]].ty).is_some();
+            p.f8_leave(old);
+        }
+        if e6 != held {
+            fail(p, i, p.funcs[i].span, "LD103: E6-pending differs from held_classes' candidates");
+        }
+    }
+}
+
+// ---- lt2u.rs's `assert_routed` (G8, LD649) ------------------------------------------------
+
+/// Every call inside an admitted instance (`ids`) of an instance given a plain view is routed by
+/// one of G8's arms: a checked instance's regions, LT2's record, or klc's other templates.
+fn routed(p: *Program, ids: []const i64) {
+    for id in ids {
+        for e in exprs_of(p, id) {
+            var g = -1;
+            var c = 0;
+            match p.hir.exprs[e].kind {
+                ExprKind.Call(g1, _, _, c1) => {
+                    g = g1;
+                    c = c1;
+                }
+                ExprKind.DynCall(g1, _, _, c1) => {
+                    g = g1;
+                    c = c1;
+                }
+                _ => continue,
+            }
+            let Some(fi) = p.funcs[g].inst else { continue };
+            ran("assert_routed");
+            var pva = false;
+            for a in p.tys.elems(fi.args) {
+                pva = pva || p.tys.is_pva(a);
+            }
+            if pva && !(p.own_instances.contains(&g) || p.admitted.call(c) || lib_template(p, fi.tm)) {
+                fail(p, id, p.hir.exprs[e].span, format("a call of `", p.msg_name(g), "` is routed by none of G8's arms (plan §38.37, LD649)")[..]);
+            }
+        }
+    }
+}
+
+// ---- lower.rs's ---------------------------------------------------------------------------
+
+/// `()` reaches an instance only as a local, a result or an `Option`/`Result` payload (milestone
+/// J, plan §30.5.9): never a reached function's parameter, nor a laid-out struct's field or the
+/// element of one.
+fn lowered(p: *Program) {
+    for f in 0..p.funcs.len {
+        if f < p.reached.len && p.reached[f] {
+            ran("lower.unit");
+            for l in p.funcs[f].params.iter() {
+                if p.funcs[f].locals[*l].ty == types.UNIT {
+                    fail(p, f, p.funcs[f].span, "a parameter of type () reached lowering");
+                }
+            }
+        }
+    }
+    for id in 0..p.tys.structs.len {
+        let st = p.tys.struct_ty(id);
+        if p.tys.has_param(st) {
+            continue;
+        }
+        for t in p.tys.sfields(id) {
+            var u = t == types.UNIT;
+            match p.tys.ty(t) {
+                Type.Array(_, _) | Type.Dyn(_) | Type.Slice(_, _) | Type.Ptr(_, _) => u = u || p.tys.inner(t).unwrap() == types.UNIT,
+                _ => {}
+            }
+            if u {
+                diag.sc_fail(format("a field or element of type () reached lowering in `", p.tys.structs[id].name, "`")[..]);
+            }
+        }
+    }
+}
+
+// ---- mono.rs's debug recheck (milestone U, D19, D35) and traits.rs's `recheck_drops` --------
+
+/// mono.rs `recheck`'s exemption (V-a's instances, LT2's admitted ones given a plain view, LT2u's
+/// checked ones): instance `id` isn't checked as code written by hand.
+fn va_inst(p: *Program, id: i64, admitted: []const i64) -> bool {
+    let Some(fi) = p.funcs[id].inst else { return false };
+    let targs = p.tys.elems(fi.args);
+    var adm = false;
+    for a in admitted {
+        adm = adm || a == id;
+    }
+    for a in targs.iter() {
+        if adm && p.tys.is_pva(*a) {
+            return true;
+        }
+    }
+    if p.own_instances.contains(&id) {
+        return true;
+    }
+    let tps = p.funcs[fi.tm].tparams.clone();
+    var k = 0;
+    while k < tps.len && k < targs.len {
+        let (q, a) = (tps[k], targs[k]);
+        k += 1;
+        let call_only = match p.tys.params[q].of {
+            types.ParamOf.Func(ff) => p.verdicts.is_call_only(ff, q),
+            _ => false,
+        };
+        if p.tys.holds_view_instance(a) || (p.tys.closure_held(a) && !(call_only && p.tys.is_closure(a))) {
+            return true;
+        }
+    }
+    false
+}
+
+/// own.rs `owning_iter_next` (holders.kl `SC_OWNING`): is function `f` `next` or `next_back` of
+/// klc's owning iterators (LT3b, G)?
+fn owning_iter_next(p: *const Program, f: i64) -> bool {
+    let n = p.funcs[f].name[..];
+    if !(text.ends_with(n, "::next") || text.ends_with(n, "::next_back")) || p.funcs[f].params.len == 0 {
+        return false;
+    }
+    var t = p.funcs[f].locals[p.funcs[f].params[0]].ty;
+    match p.tys.ty(t) {
+        Type.Ptr(x, _) => t = x,
+        _ => {}
+    }
+    match p.tys.template_name(t) {
+        Some(tn) => tn == "$iter.IntoIter" || tn == "$iter.BoxIter",
+        None => false,
+    }
+}
+
+/// mono.rs `laid_out`: no type parameter in `t`, nor in the fields and payloads it holds.
+fn laid_out(p: *Program, t: i64, seen: *[dyn]i64) -> bool {
+    for x in seen.iter() {
+        if *x == t {
+            return true;
+        }
+    }
+    seen.push(t);
+    match p.tys.ty(t) {
+        Type.Param(_) => false,
+        Type.Array(e, _) => laid_out(p, e, seen),
+        Type.Slice(e, _) => laid_out(p, e, seen),
+        Type.Ptr(e, _) => laid_out(p, e, seen),
+        Type.Dyn(e) => laid_out(p, e, seen),
+        Type.Fn(ps, r) => {
+            for x in p.tys.elems(ps) {
+                if !laid_out(p, x, seen) {
+                    return false;
+                }
+            }
+            laid_out(p, r, seen)
+        }
+        Type.Struct(id) => {
+            for x in p.tys.sfields(id) {
+                if !laid_out(p, x, seen) {
+                    return false;
+                }
+            }
+            true
+        }
+        Type.Tagged(id) => {
+            for v in 0..p.tys.enums[id].variants.len {
+                for x in p.tys.vfields(id, v) {
+                    if !laid_out(p, x, seen) {
+                        return false;
+                    }
+                }
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+/// A type an instance holds: concrete and laid out.
+fn concrete(p: *Program, t: i64) -> bool {
+    var seen: [dyn]i64 = [];
+    !p.tys.has_param(t) && laid_out(p, t, &seen)
+}
+
+/// mono.rs `check_modes`: a binding by address goes into a pointer to the value's own type, a
+/// binding by value into the value's type (pattern `q` of function `f` on a value of type `t`).
+fn modes(p: *Program, f: i64, q: i64, t: i64) {
+    match p.hir.pats[q] {
+        Pat.At(_, _, inner) => modes(p, f, inner, t),
+        Pat.Variant(vi, qs) => {
+            if let Type.Tagged(en) = p.tys.ty(t) {
+                let fs = p.tys.vfields(en, vi);
+                let xs = p.hir.items(qs);
+                var k = 0;
+                while k < xs.len && k < fs.len {
+                    mode_part(p, f, xs[k], fs[k]);
+                    k += 1;
+                }
+            }
+        }
+        Pat.Struct(qs) => {
+            if let Type.Struct(sid) = p.tys.ty(t) {
+                let fs = p.tys.sfields(sid);
+                let xs = p.hir.items(qs);
+                var k = 0;
+                while k < xs.len && k < fs.len {
+                    mode_part(p, f, xs[k], fs[k]);
+                    k += 1;
+                }
+            }
+        }
+        Pat.Or(qs) => {
+            for x in p.hir.items(qs) {
+                modes(p, f, x, t);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn mode_part(p: *Program, f: i64, q: i64, ft: i64) {
+    match p.hir.pats[q] {
+        Pat.Bind(id, mode) => mode_ok(p, f, id, mode, ft),
+        Pat.At(id, mode, inner) => {
+            mode_ok(p, f, id, mode, ft);
+            modes(p, f, inner, ft);
+        }
+        _ => modes(p, f, q, ft),
+    }
+}
+
+fn mode_ok(p: *Program, f: i64, id: i64, mode: BindMode, part: i64) {
+    let lt = p.funcs[f].locals[id].ty;
+    let ok = match mode {
+        BindMode.Value => lt == part || p.tys.is_flexible(part) || lt == types.UNIT || lt == types.ERROR,
+        BindMode.Take => lt == part || p.tys.is_flexible(part) || lt == types.UNIT || lt == types.ERROR,
+        BindMode.Address => match p.tys.ty(lt) {
+            Type.Ptr(x, _) => x == part,
+            _ => false,
+        },
+        BindMode.View => p.tys.is_owner(part),
+    };
+    if !ok {
+        fail(p, f, p.funcs[f].locals[id].span, format("the instance fails a check its generic body passed: `", p.funcs[f].locals[id].name, "` is bound against its value's type")[..]);
+    }
+}
+
+/// mono.rs's scalars (`scalar`).
+fn scalar(p: *Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Int(_) | Type.Bool | Type.Ptr(_, _) | Type.Fn(_, _) | Type.Enum(_) | Type.F64 => true,
+        _ => false,
+    }
+}
+
+/// mono.rs `recheck`'s shape checks of instance `id`: no type parameter left, `==`/`<` of
+/// scalars normalized, no layout query or type arguments left, bindings by their modes.
+fn shapes(p: *Program, id: i64) {
+    let bad = "the instance fails a check its generic body passed: ";
+    ran("mono.shapes");
+    for l in 0..p.funcs[id].locals.len {
+        if !concrete(p, p.funcs[id].locals[l].ty) {
+            fail(p, id, p.funcs[id].locals[l].span, format(bad, "the local `", p.funcs[id].locals[l].name, "` still has a type parameter")[..]);
+        }
+    }
+    for e in exprs_of(p, id) {
+        let sp = p.hir.exprs[e].span;
+        if !concrete(p, p.hir.exprs[e].ty) {
+            fail(p, id, sp, format(bad, "an expression's type still has a type parameter")[..]);
+        }
+        var blk = -1;
+        var what = "";
+        match p.hir.exprs[e].kind {
+            ExprKind.If(_, b, _) => blk = b,
+            ExprKind.While(_, b) => blk = b,
+            ExprKind.Loop(b) => blk = b,
+            ExprKind.Block(b) => blk = b,
+            ExprKind.ForRange(_, _, _, _, b) => blk = b,
+            ExprKind.ForEach(_, _, b) => blk = b,
+            ExprKind.ForEachRef(_, _, b, _) => blk = b,
+            ExprKind.Equal(_, a, _) => {
+                let at = p.hir.exprs[a].ty;
+                if scalar(p, at) && p.tys.user_impl_of(at, types.PARTIAL_EQ).is_none() {
+                    what = "an `H::Equal` of scalars";
+                }
+            }
+            ExprKind.Order(_, a, _) => {
+                let at = p.hir.exprs[a].ty;
+                if p.tys.is_int(at) || at == types.F64 {
+                    what = "an `H::Order` of scalars";
+                }
+            }
+            ExprKind.LayoutOf(_, _, _) => what = "an `H::LayoutOf` left",
+            ExprKind.Call(_, ts, _, _) => {
+                if p.tys.elems(ts).len > 0 {
+                    what = "a call with type arguments left";
+                }
+            }
+            ExprKind.FuncRef(_, ts) => {
+                if p.tys.elems(ts).len > 0 {
+                    what = "a call with type arguments left";
+                }
+            }
+            ExprKind.Match(s, arms) => {
+                let st = p.hir.exprs[s].ty;
+                for a in p.hir.items(arms) {
+                    for q in p.hir.items(p.hir.arms[a].pats) {
+                        modes(p, id, q, st);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if blk >= 0 && !concrete(p, p.hir.blocks[blk].ty) {
+            what = "a block's type still has a type parameter";
+        }
+        if what.len > 0 {
+            fail(p, id, sp, format(bad, what)[..]);
+        }
+    }
+}
+
+/// `mono.SC_MONO`: mono.rs's recheck, then `recheck_drops`. Each instance from `first` (and each
+/// function calling one) must pass own.rs and borrow.rs as code written by hand would (but V-a's,
+/// LT2's admitted ones given a plain view, LT2u's checked ones, and the functions calling those),
+/// and each instance's tree must be one lowering can take.
+fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
+    let n = m.p.funcs.len;
+    var va: [dyn]bool = [];
+    for id in first..n {
+        va.push(va_inst(&m.p, id, admitted));
+    }
+    var all: [dyn]i64 = [];
+    for i in 0..first {
+        if m.p.funcs[i].tparams.len > 0 || m.p.funcs[i].bodiless() {
+            continue;
+        }
+        var calls = false;
+        var calls_va = false;
+        for e in exprs_of(&m.p, i) {
+            var g = -1;
+            match m.p.hir.exprs[e].kind {
+                ExprKind.Call(g1, _, _, _) => g = g1,
+                ExprKind.FuncRef(g1, _) => g = g1,
+                _ => {}
+            }
+            if g >= first {
+                calls = true;
+                calls_va = calls_va || va[g - first];
+            }
+        }
+        if calls && !calls_va {
+            all.push(i);
+        }
+    }
+    for id in first..n {
+        if !va[id - first] {
+            all.push(id);
+        }
+    }
+    // (own.rs in its recheck mode; borrow.rs's `check_funcs`, as `check_instances` runs it, its
+    // editor notes off and its graphs quiet.)
+    holders.SC_OWNING = Some(owning_iter_next);
+    let rec = graph.REC;
+    graph.REC = false;
+    if all.len > 0 {
+        ran("mono.recheck");
+    }
+    var inner = instcheck.Inner.new();
+    m.p = instcheck.own_borrow(take(&m.p), all[..], first, &m.xseed, &inner);
+    graph.REC = rec;
+    holders.SC_OWNING = None;
+    for d in inner.diags.iter() {
+        if !d.warning {
+            fail(&m.p, -1, d.span, format("an instance, or a function calling one, fails a check its generic code passed: ", d.msg)[..]);
+        }
+    }
+    for id in first..n {
+        shapes(&m.p, id);
+    }
+    recheck_drops(m);
+}
+
+/// traits.rs `recheck_drops` (the review's M-2): each type with a `Drop` that a `drop` reaches
+/// (its parts, as the helper drops them) has its `drop` recorded in `Program.impl_fns`.
+fn recheck_drops(m: *mono.Mono) {
+    if types.DROP >= m.p.tys.traits.defs.len {
+        return;
+    }
+    var mi = -1;
+    for k in 0..m.p.tys.traits.defs[types.DROP].methods.len {
+        if mi < 0 && m.p.tys.traits.defs[types.DROP].methods[k].name == "drop" {
+            mi = k;
+        }
+    }
+    if mi < 0 {
+        return;
+    }
+    for f in 0..m.p.funcs.len {
+        if m.p.funcs[f].tparams.len > 0 || m.p.funcs[f].bodiless() {
+            continue;
+        }
+        var roots: [dyn]mono.Dropped = m.dropped_types(f);
+        for e in exprs_of(&m.p, f) {
+            if let ExprKind.Drop(x) = m.p.hir.exprs[e].kind {
+                roots.push(mono.Dropped { ty: m.p.hir.exprs[x].ty, span: m.p.hir.exprs[e].span });
+            }
+        }
+        if roots.len > 0 {
+            ran("recheck_drops");
+        }
+        for r in roots.iter() {
+            if m.p.tys.has_param(r.ty) {
+                continue;
+            }
+            var todo: [dyn]i64 = [];
+            todo.push(r.ty);
+            var seen: [dyn]i64 = [];
+            while let Some(t) = todo.pop() {
+                var dup = false;
+                for x in seen.iter() {
+                    dup = dup || *x == t;
+                }
+                if dup {
+                    continue;
+                }
+                seen.push(t);
+                let key = ImplFnKey { tr: types.DROP, m: mi, ty: t };
+                if m.p.tys.has_drop(t) && !m.p.impl_fns.contains_key(&key) {
+                    let w = format("this `drop` reaches `", m.p.tys.type_name(t, types.Form.Shown), "`, whose `Drop`'s `drop` isn't recorded");
+                    fail(&m.p, f, r.span, w[..]);
+                }
+                match m.p.tys.ty(t) {
+                    Type.Struct(id) => {
+                        for x in m.p.tys.sfields(id) {
+                            todo.push(x);
+                        }
+                    }
+                    Type.Tagged(id) => {
+                        for v in 0..m.p.tys.enums[id].variants.len {
+                            for x in m.p.tys.vfields(id, v) {
+                                todo.push(x);
+                            }
+                        }
+                    }
+                    Type.Array(e, _) => todo.push(e),
+                    Type.Dyn(e) => todo.push(e),
+                    Type.Slice(e, v) => {
+                        if v == types.View.Own {
+                            todo.push(e);
+                        }
+                    }
+                    Type.Ptr(e, v) => {
+                        if v == types.View.Own {
+                            todo.push(e);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+// ---- borrow.rs's holder coverage (X7's walks, milestone LT2x) -----------------------------------
+
+/// The holder-typed expressions of the function being built that `expr` reached, or a form covered
+/// (`SEEN[e] == GEN`), and those `place` reached in the statement under way (`PLACED`).
+var SEEN: [dyn]i64 = [];
+var GEN: i64 = 1;
+var PLACED: [dyn]i64 = [];
+
+fn see(e: i64) {
+    var s = take(&SEEN);
+    while s.len <= e {
+        s.push(0);
+    }
+    s[e] = GEN;
+    SEEN = s;
+}
+
+fn seen(e: i64) -> bool {
+    e < SEEN.len && SEEN[e] == GEN
+}
+
+/// `graph.SC_GRAPH`.
+fn graph_check(b: *Bd, what: i64, x: i64) {
+    if what == 1 {
+        see(x);
+    } else if what == 2 {
+        if b.active && b.p.tys.holder_type(b.p.hir.exprs[x].ty) {
+            var ps = take(&PLACED);
+            ps.push(x);
+            PLACED = ps;
+        }
+    } else if what == 3 {
+        PLACED = [];
+    } else if what == 4 {
+        let ps = take(&PLACED);
+        for e in ps.iter() {
+            see(*e);
+        }
+    } else if what == 5 {
+        if b.active {
+            var order: [dyn]i64 = [];
+            b.p.hir.pre_expr(x, &order);
+            for e in order {
+                if e >= 0 && b.p.tys.holder_type(b.p.hir.exprs[e].ty) {
+                    see(e);
+                }
+            }
+        }
+    } else if what == 6 {
+        // Every holder-typed node of an active function was reached by `expr` (which confines it
+        // unless its parent permits) or by `place` (a borrow, the place rule; an element's store or
+        // read); else a form escaped the allow-list.
+        if b.active {
+            for e in exprs_of(&b.p, x) {
+                var temp = false;
+                match b.p.hir.exprs[e].kind {
+                    ExprKind.Temp(_, _) => temp = true,
+                    ExprKind.MoveOut(_) => temp = true,
+                    _ => {}
+                }
+                if !temp && b.p.tys.holder_type(b.p.hir.exprs[e].ty) {
+                    ran("holder_coverage");
+                }
+                if !temp && !seen(e) && b.p.tys.holder_type(b.p.hir.exprs[e].ty) {
+                    fail(&b.p, x, b.p.hir.exprs[e].span, "a holder's use that X7 doesn't see (plan §38.36.6)");
+                }
+            }
+        }
+        GEN += 1;
+        PLACED = [];
+    } else if what == 7 {
+        // loans.rs `Loans::new`: TH's events follow the `Copy` they belong to.
+        for k in 0..b.blocks.len {
+            for i in 0..b.blocks[k].evs.len {
+                var d = -1;
+                match b.blocks[k].evs[i] {
+                    Ev.Part(dst, _, _, _, _) => d = dst,
+                    Ev.Made(dst, _, _) => d = dst,
+                    Ev.ElemAssign(ea) => d = b.eas[ea].tuple,
+                    _ => continue,
+                }
+                ran("event_order");
+                var after = false;
+                if i > 0 {
+                    if let Ev.Copy(dst, _) = b.blocks[k].evs[i - 1] {
+                        after = dst == d;
+                    }
+                }
+                if !after {
+                    fail(&b.p, b.f, b.cur_span, "milestone TH: a Part, Made or ElemAssign not after its Copy");
+                }
+            }
+        }
+    }
+}
+
+// ---- loans.rs's ------------------------------------------------------------------------------
+
+/// `loans.SC_LOANS`.
+fn loans_check(l: *const Loans, b: *Bd, st: *const LState, what: i64, a: []const i64, c: []const i64) {
+    if what == 1 {
+        // `State::check_families` (the fourth verification's BLOCKER 1): each element's entry in
+        // `eloans` comes with its tuple's.
+        for e in st.eloans.iter() {
+            let p = l.hp(e.h);
+            if p.len == 0 {
+                continue;
+            }
+            ran("check_families");
+            let up = if p.len >= 2 && p[p.len - 2] & hir.VARIANT != 0 { p.len - 2 } else { p.len - 1 };
+            let parent = l.hd_get(l.hv(e.h), p[..up]);
+            if parent < 0 || st.el_at(parent) < 0 {
+                fail(&b.p, b.f, b.cur_span, "milestone TH: an element's loans without its tuple's");
+            }
+        }
+    } else if what == 2 {
+        // F2 step 3 (LT1+, LD536): a new writable loan joins no marked holder that already holds a
+        // writable view of an overlapping place (`Ev::Args` kept them apart at the call).
+        for v in a {
+            let had = st.get(v);
+            for n in c {
+                if !l.loans[n].write || has(had[..], n) {
+                    continue;
+                }
+                ran("f2_step3");
+                let np = l.loans[n].path;
+                var an: [dyn]i64 = [];
+                l.ancestors(n, &an);
+                for o in had.iter() {
+                    let o = *o;
+                    if !l.loans[o].write || o == n || has(an[..], o) {
+                        continue;
+                    }
+                    var ao: [dyn]i64 = [];
+                    l.ancestors(o, &ao);
+                    let op = l.loans[o].path;
+                    if !has(ao[..], n) && (loans.overlap(b, np, true, op) || loans.overlap(b, op, true, np)) {
+                        fail(&b.p, b.f, b.cur_span, "LT1+, F2 step 3 (LD536): a flow puts a writable view into a holder that already holds one of an overlapping place");
+                    }
+                }
+            }
+        }
+    } else if what == 3 {
+        // LD155: a cross-part store's destination is a held path of tuple-like view types below
+        // the view struct, every position of which is at its one lifetime.
+        ran("ld155");
+        var t = a[0];
+        for k in c {
+            var next = -1;
+            if let Type.Struct(sid) = b.p.tys.ty(t) {
+                if b.p.tys.tuple_like(t) && b.p.tys.view_like(t) && k >= 0 && k < b.p.tys.structs[sid].fields.len {
+                    next = b.p.tys.structs[sid].fields[k].ty;
+                }
+            }
+            if next < 0 {
+                fail(&b.p, b.f, b.cur_span, "LT1x, LD155: a cross-part store's path leaves the tuple-like view types");
+            }
+            t = next;
+        }
+        if !b.p.tys.view_like(t) {
+            fail(&b.p, b.f, b.cur_span, "LT1x, LD155: a cross-part store's destination isn't view-like");
+        }
+    }
+}
+
+fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
