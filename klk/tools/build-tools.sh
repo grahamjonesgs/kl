@@ -31,9 +31,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$OUT" ] || { echo "build-tools.sh: --out DIR is needed" >&2; exit 2; }
-# The digest sh6.py recomputes (sh6.py `sources_digest`: the same files, the same order).
+# The digest sh6.py, tests/suite.rs and the editor recompute (bootstrap/sources_digest.py).
 sources_digest() {
-    python3 -c 'import sys; sys.path.insert(0, "klk/tools"); import sh6; print(sh6.sources_digest())'
+    python3 bootstrap/sources_digest.py .
 }
 before=$(sources_digest)
 rm -f "$OUT/klc" "$OUT/klc-tools" "$OUT/BUILD-INFO"

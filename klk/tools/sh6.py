@@ -3708,16 +3708,12 @@ def add_parsers(sub):
 
 def sources_digest():
     """The digest of the sources klk and klc-tools are built from: every
-    klk/*.kl, lib/*.kl and runtime/klrt.c, by name and contents (written to
-    BUILD-INFO by klk/tools/build-tools.sh)."""
-    h = hashlib.sha256()
-    names = sorted([os.path.join('klk', f) for f in os.listdir(os.path.join(REPO, 'klk')) if f.endswith('.kl')]
-                   + [os.path.join('lib', f) for f in os.listdir(os.path.join(REPO, 'lib')) if f.endswith('.kl')]) + ['runtime/klrt.c']
-    for n in names:
-        b = open(os.path.join(REPO, n), 'rb').read()
-        h.update(b'%s %d\n' % (n.encode(), len(b)))
-        h.update(b)
-    return h.hexdigest()[:32]
+    klk/*.kl, lib/*.kl and runtime/klrt.c, by name and contents (BUILD-INFO's
+    `sources`, written by bootstrap/build.sh and klk/tools/build-tools.sh):
+    bootstrap/sources_digest.py's."""
+    sys.path.insert(0, os.path.join(REPO, 'bootstrap'))
+    import sources_digest
+    return sources_digest.digest(REPO)
 
 
 def known_build(a):
