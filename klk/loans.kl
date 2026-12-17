@@ -101,30 +101,30 @@ pub struct Loan {
     param: i64,
 }
 
-struct VE {
+pub struct VE {
     v: i64,
     ls: [dyn]i64,
 }
 
-struct HE {
+pub struct HE {
     l: i64,
     vid: i64,
 }
 
-struct IE {
+pub struct IE {
     v: i64,
     id: i64,
 }
 
 /// Milestone TH's facts (`State::apart`): a holder (an id in `Loans.hs`)
 /// and the holders known not to conflict with it (sorted).
-struct AF {
+pub struct AF {
     h: i64,
     ns: [dyn]i64,
 }
 
 /// `State::eloans`' entry: a holder and the loans it holds itself (sorted).
-struct EL {
+pub struct EL {
     h: i64,
     ls: [dyn]i64,
 }
@@ -132,7 +132,7 @@ struct EL {
 /// `State::taint`'s entry: a variable and the element assignments (each
 /// `b * 2^24 + i`, klc's `(u32, u32)` order) after which it may hold two
 /// views of one place.
-struct TE {
+pub struct TE {
     v: i64,
     t: [dyn]i64,
 }
@@ -140,7 +140,7 @@ struct TE {
 /// `State::origin`'s entry (milestone V-b, plan §37.5.2): where variable
 /// `v`'s views lie, all within the part at path `p` of the value `vid`,
 /// exactly at it (`ex`) or somewhere below.
-struct OE {
+pub struct OE {
     v: i64,
     vid: i64,
     p: [dyn]i64,
@@ -153,7 +153,7 @@ struct OE {
 /// `origin` and `vbid` (SH5c). Each list sorted by its key. (A holder `(Var, path)` is interned in `Loans.hs`: the
 /// facts are sets and the families maps, so their order never reaches a
 /// message, R9.)
-struct LState {
+pub struct LState {
     vars: [dyn]VE,
     reserved: [dyn]i64,
     held: [dyn]HE,
@@ -269,7 +269,7 @@ impl LState {
         -1
     }
 
-    fn get(self, v: i64) -> [dyn]i64 {
+    pub fn get(self, v: i64) -> [dyn]i64 {
         let k = self.at(v);
         if k < 0 {
             return [];
@@ -666,7 +666,7 @@ impl LState {
         }
     }
 
-    fn el_at(self, h: i64) -> i64 {
+    pub fn el_at(self, h: i64) -> i64 {
         var lo = 0;
         var hi = self.eloans.len;
         while lo < hi {
@@ -755,6 +755,12 @@ struct Res {
     approx: bool,
     via: i64,
 }
+
+/// `klc --self-check` (SH6i; selfcheck.kl `loans_check`): loans.rs's debug-only checks of the state
+/// `st` (`what`: 1 `check_families` after `parts_step`; 2 F2 step 3, `a` the marked variables and
+/// `c` the loans `F` holds; 3 LD155's destination, `a` the target and `c` the path). None but in
+/// klc-tools.
+pub var SC_LOANS: Option<fn(*const Loans, *Bd, *const LState, i64, []const i64, []const i64)> = None;
 
 pub struct Loans {
     loans: [dyn]Loan,
@@ -1086,6 +1092,10 @@ impl Loans {
             clamped_ro: [],
             seeded: [],
         };
+        // (`--self-check`: TH's events follow the `Copy` they belong to.)
+        if let Some(h) = graph.SC_GRAPH {
+            h(b, 7, -1);
+        }
         // (`with_drops`: a view struct's drop uses its loans only where it
         // drops something.)
         var held_drop = false;
@@ -1187,7 +1197,7 @@ impl Loans {
         id
     }
 
-    fn ancestors(self, l: i64, out: *[dyn]i64) {
+    pub fn ancestors(self, l: i64, out: *[dyn]i64) {
         if s_insert(out, l) {
             let ps = self.loans[l].parents.clone();
             for p in ps.iter() {
@@ -2635,10 +2645,17 @@ impl Loans {
             }
             return xerr(format(through, ", a part takes only its own views; store through the function's parameter, or call a method that does"));
         }
+        // (`--self-check`: LT1x, a parameter's held value holds its H_p only.)
+        if diag.SELF_CHECK && !s_subset(vl[..], h[..]) {
+            diag.sc_fail("LT1x: a parameter's held value holds its H_p only");
+        }
         // (f, its first half) The target is a view struct or enum.
         let Some(target) = b.p.tys.viewed_struct(b.lty(p)) else {
             return XR { ok: false, note: None }
         };
+        if diag.SELF_CHECK && target_ev >= 0 && target_ev != target {
+            diag.sc_fail("LT1x: the store's target is its parameter's");
+        }
         if !b.p.tys.view_struct(target) {
             return xerr(format("through a view of a `", ty, "`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet"));
         }
@@ -2702,6 +2719,10 @@ impl Loans {
                 _ => {}
             }
             return xerr(format("a whole store of a non-literal value through `", holder, "` isn't in Kl yet: assign its fields", eg));
+        }
+        // (`--self-check`: LD155, the destination is a held path of tuple-like view types.)
+        if let Some(hk) = SC_LOANS {
+            hk(self, b, st, 3, [target][..], path);
         }
         XR { ok: true, note: None }
     }
@@ -3760,6 +3781,10 @@ impl Loans {
             }
         }
         self.parts_step(b, st, k, i);
+        // (`--self-check`: each element's loans come with its tuple's.)
+        if let Some(hk) = SC_LOANS {
+            hk(self, b, st, 1, hir.NO_IDS[..], hir.NO_IDS[..]);
+        }
         // (Milestone LT1b-2, SH5d: a narrowed part read, a split result's
         // records.)
         self.split_step(b, st, k, i);
@@ -3890,7 +3915,12 @@ impl Loans {
             // (Milestone LT1+, F2: a store's flow only where F1 made it one.
             // SH5f2: `flow`, below.)
             Ev.Flow(x) => {
-                if !b.flows[x].store || (i > 0 && self.store_is_flow(b, st, b.blocks[k].evs[i - 1])) {
+                let apply = !b.flows[x].store || (i > 0 && self.store_is_flow(b, st, b.blocks[k].evs[i - 1]));
+                // (`--self-check`: `store_is_flow` repeats `held_write`'s decision.)
+                if diag.SELF_CHECK && chk && b.flows[x].store && apply != self.last_flow {
+                    diag.sc_fail("LT1+: store_is_flow and held_write disagree");
+                }
+                if apply {
                     if let Some(e) = self.flow(b, st, x, chk) {
                         errs.push(e);
                     }
@@ -4596,7 +4626,7 @@ fn sets_var(ev: Ev) -> i64 {
 
 /// `overlap`: do an access of path `a` (`deep`: through owners) and a loan
 /// of path `l` touch the same memory?
-fn overlap(b: *const Bd, a: i64, deep: bool, l: i64) -> bool {
+pub fn overlap(b: *const Bd, a: i64, deep: bool, l: i64) -> bool {
     let x = &b.paths.recs[a];
     let y = &b.paths.recs[l];
     if x.rk != y.rk || x.rid != y.rid {
@@ -4991,7 +5021,7 @@ impl Loans {
 
     /// The holder `(v, p)` if it was ever made, else -1 (then no record
     /// names it).
-    fn hd_get(self, v: i64, p: []const i64) -> i64 {
+    pub fn hd_get(self, v: i64, p: []const i64) -> i64 {
         var key = format(R_HOLDER, ":", v);
         for x in p {
             append(&key, ",", x);
@@ -5002,11 +5032,11 @@ impl Loans {
         -1
     }
 
-    fn hv(self, h: i64) -> i64 {
+    pub fn hv(self, h: i64) -> i64 {
         self.hs.recs[h].rid
     }
 
-    fn hp(self, h: i64) -> [dyn]i64 {
+    pub fn hp(self, h: i64) -> [dyn]i64 {
         self.hs.recs[h].proj.clone()
     }
 
@@ -5339,6 +5369,9 @@ impl Loans {
             }
         }
         if missing {
+            if diag.SELF_CHECK && out.len > 0 {
+                diag.sc_fail("milestone TH: an incomplete family of element loans");
+            }
             var none: [dyn]HdT = [];
             return none;
         }
@@ -6705,6 +6738,10 @@ impl Loans {
             if !s_has(b.place_vars[..], *v) {
                 u2.push(*v);
             }
+        }
+        // (`--self-check`: F2 step 3, LD536.)
+        if let Some(hk) = SC_LOANS {
+            hk(self, b, st, 2, marked_vars[..], f_loans[..]);
         }
         if f_loans.len > 0 {
             for v in u2.iter() {

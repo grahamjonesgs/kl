@@ -466,6 +466,14 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         }
     }
     name_dyn_enums(&p);
+    // (`--self-check`, SH6i: check.rs's debug assertions here; klc's debug-only `exempt` is
+    // klk's `exempt_calls`.)
+    if let Some(h) = hir.SC_AT {
+        for x in c.exempt_calls.as_slice() {
+            p.admitted.exempt.insert(x);
+        }
+        h(&p, 1, hir.NO_IDS[..]);
+    }
     // R9's closures (check.rs, after `name_dyn_enums`): by their bodies,
     // now numbered; each one's parameters at R9's indexes. The drops read
     // them (`Admitted.r9`). (SH4-2: `stages.py build --bparts` on
@@ -2637,6 +2645,10 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             Ok(d) => d,
             Err(_) => format("."),
         };
+    }
+    // (`--self-check`, SH6i: lower.rs's debug assertions.)
+    if let Some(h) = hir.SC_AT {
+        h(&r.prog, 4, hir.NO_IDS[..]);
     }
     var ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, sf, cg);
     phase("lower");

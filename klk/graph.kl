@@ -1464,6 +1464,7 @@ impl Bd {
     /// A new view of `place`, of type `ty`.
     fn borrow(var self, place: Place, ty: i64, span: Span, reserved: bool) -> i64 {
         self.place_rule(place, span);
+        self.cover_placed();
         match place {
             Place.Untracked => {
                 if self.active {
@@ -2441,6 +2442,9 @@ impl Bd {
     /// `writes_besides` (milestone TH).
     fn writes_besides(var self, t: i64, path: []const i64) -> bool {
         if path.len == 0 {
+            if diag.SELF_CHECK {
+                diag.sc_fail("writes_besides: a path that isn't an element path of a tuple");
+            }
             return true;
         }
         match self.ty(t) {
@@ -2459,7 +2463,12 @@ impl Bd {
                 }
                 false
             }
-            _ => true,
+            _ => {
+                if diag.SELF_CHECK {
+                    diag.sc_fail("writes_besides: a path that isn't an element path of a tuple");
+                }
+                true
+            }
         }
     }
 
@@ -2997,6 +3006,10 @@ impl Bd {
         self.cur_span = span;
         self.push_frame(FK_TEMP + DA_STMT);
         self.stmt_inner(s);
+        // (`--self-check`: what `place` reached and no form covered stays uncovered.)
+        if let Some(h) = SC_GRAPH {
+            h(self, 3, s);
+        }
         self.cur_span = span;
         self.pop_frame();
         // A local that owns is dropped where its block ends; a method's
@@ -3120,6 +3133,10 @@ impl Bd {
     }
 
     fn assign(var self, q: i64, x: i64) {
+        // (`--self-check`: the target, a W1 or W4 store, is no use of a holder.)
+        if let Some(h) = SC_GRAPH {
+            h(self, 5, q);
+        }
         let qspan = self.espan(q);
         let qt = self.ety(q);
         match self.kind(q) {
@@ -4024,6 +4041,9 @@ impl Bd {
 impl Bd {
     /// The place a place expression names, evaluating what it needs.
     fn place(var self, e: i64) -> Place {
+        if let Some(h) = SC_GRAPH {
+            h(self, 2, e);
+        }
         match self.kind(e) {
             ExprKind.Local(id) => self.lp(id),
             ExprKind.Global(g) => Place.Path(self.paths.root(R_GLOBAL, g)),
@@ -4124,6 +4144,10 @@ impl Bd {
     fn r9_read(var self, e: i64, q: i64, is_view: bool) -> i64 {
         var x = e;
         loop {
+            // (KF12: the nodes walked through are covered, X7's audit: klc's `seen_holders`.)
+            if let Some(h) = SC_GRAPH {
+                h(self, 1, x);
+            }
             match self.kind(x) {
                 ExprKind.Index(b, i) => {
                     self.expr(i, false);
@@ -4473,6 +4497,11 @@ impl Bd {
         self.hold_ok = false;
         let et = self.ety(e);
         let hold = self.holder(et);
+        if hold {
+            if let Some(h) = SC_GRAPH {
+                h(self, 1, e);
+            }
+        }
         var transparent = false;
         match self.kind(e) {
             ExprKind.Block(_) => transparent = true,
@@ -4891,8 +4920,13 @@ impl Bd {
         v
     }
 
-    /// (A debug build's audit of holders, klc's `seen_holders`: nothing here.)
-    fn cover_placed(var self) {}
+    /// The holder-typed nodes `place` reached are covered by the form that reached them (a borrow,
+    /// the place rule; W2's read): a debug build's audit, `--self-check`'s (`SC_GRAPH`).
+    fn cover_placed(var self) {
+        if let Some(h) = SC_GRAPH {
+            h(self, 4, -1);
+        }
+    }
 }
 
 /// `Type::Slice(_, Raw) | Type::Ptr(_, Raw)`.
@@ -9562,6 +9596,10 @@ impl Bd {
             };
             self.emit(Ev.Ret(v, span));
         }
+        // (`--self-check`: X7's coverage walk of an active function.)
+        if let Some(h) = SC_GRAPH {
+            h(self, 6, f);
+        }
         self.frames = [];
         let exit = self.exit;
         self.goto(exit);
@@ -9587,6 +9625,13 @@ impl Bd {
 
 /// No builder inputs lines (`klk build`).
 pub var GQUIET: bool = false;
+
+/// `klc --self-check` (SH6i; selfcheck.kl `graph_check`): borrow.rs's debug-only holder coverage
+/// (X7's walks, milestone LT2x) as the builder goes (`what`: 1 a holder-typed expression `x` that
+/// `expr` reached, 2 one `place` reached, 3 a statement's end, 4 `cover_placed`, 5 an assignment's
+/// target `x`, 6 function `x`'s end) and loans.rs's event order (7, `Loans.new`). None but in
+/// klc-tools.
+pub var SC_GRAPH: Option<fn(*Bd, i64, i64)> = None;
 
 /// The editor's recording is on (SH6e): `Bd.build` keeps borrow.rs's
 /// `build` notes in `NOTES`, which the pipeline gives to the index.
