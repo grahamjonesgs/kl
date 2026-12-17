@@ -10018,3 +10018,56 @@ gone).
 
 On 4ce4f86 (main 2ae63bb merged, before SH6e) the same forms were run too: lsp 6,772, lsp-live
 678, fault 520, batch 297, stress 3, fmt 4,147, cli 237, doc 4,958 jobs, all 0 differ.
+
+## 73. A klk checker fix: a call of a global `var` (2026-12-17)
+
+Found by the SH6f3 review (~/.cache/kl-sh6f3-review/kf-var-call.kl), on main too, in `klc build`
+and `check` as well as the server. Branch `varcall` from main 6fc3279. Built by Opus.
+
+**The difference.** `var a: i32 = f(); var f: i32 = 0;`: klc says "`f` is a variable of type
+i32, not a function"; klk said "`f` is a `var`, so its value isn't known when the program is
+compiled", with its note.
+
+**The cause.** klc's `call` (check.rs, the `A::Name` callee) looks the name up as a local, then
+as a global, and checks the callee's **type** first: a type that can't be called is "a variable
+of type T, not a function"; only a callable type, a function value or a type not known yet (a
+`var` without a type: `None`, so `Type::Error`, flexible) goes on to `expr`, whose `A::Name` arm
+refuses a `var` in a constant's value. klk's `name_call` (klk/check.kl) refused a `var` callee in
+a constant's value by its name before looking at its type (SH2b2-7's "whatever its type"),
+so it gave the `var` diagnostic where klc gives the type's. klc isn't wrong: both are errors, and
+a callee's type refusing the call first is what a body's call does too; so klk copies klc.
+
+**The fix.** The early refusal is gone from `name_call`: a global callee goes through the pending
+check, `callable`, the `Fn`/flexible test and then `expr` (`global_ref`, which refuses the `var`
+and records the callee for the IDE, as the removed branch did by hand), then `call_value`, which
+checks the arguments with no expected type on an error callee as klc's does.
+
+**Variants checked** (klc's `build` against klk's, byte for byte: 27 programs, before and after).
+Differed before, equal now: a typed `var` declared after its use and before it; in a `let`'s
+value; with arguments (each still checked, a `var` among them refused); a `bool`, a struct type;
+inside an array literal and a struct literal; in an array's length; another module's `var` by its
+path (`m.f()`) and by a `use`d name. Equal before and after: a `var` without a type (before and
+after its use: the `var` diagnostic in both), a `var` of a function type (the `var` diagnostic),
+a `let` global (typed or not, before or after: "cannot call a value of type T", through
+`call_value`, both), a call through a field and a method call on a `var` (refused as a `var`
+through the base), a C global (`extern var`), a call with type arguments, and a call in a
+function body (declared before or after: "variable of type T" in both).
+
+**Tests.** tests/fail/varcall_global_var.kl (the review's case and the variants, with the cases
+that stay `var` diagnostics), varcall_array_len.kl, varcall_module/ (main.kl, m.kl).
+
+**Gates** (binaries by build-tools.sh at dcb801c, tree clean):
+
+| gate | result |
+|---|---|
+| the review's kf-var-call.kl and the 27 variants, klc against klk byte for byte | all equal (10 differed before) |
+| `stages.py build --every 16` | 328 programs x targets: IR identical 223, differ 0, WRONG 0, failed 0, UNSOUND 0 |
+| `stages.py verdict --every 8` (`--klc` this checkout's) | diag equal 7,491, pending 0; exit 1 on 7 harness failures, the same with main's klk (6fc3279): 6 text-differs against the cache's klc (main 7dbe4b3: the built-in library list before SH6a's `fs`, `child`, as in §67's gates) and the guide's 21-reference_1534 now refused by both (the ratchet's floor, not this step) |
+| `stages.py own --every 8` | exit 0 (own-diags equal 322,414) |
+| `sh6.py ide` / `fixes`, `--kind klk --every 4` | 1,669 / 2,548 jobs (126 fixes), 0 differ, 0 harness failures |
+| the same at `--every 1` (no probes) | 6,686 / 10,186 jobs (505 fixes), 0 differ, 0 harness failures |
+| `fixedpoint.sh --quick --dumps` | holds; peaks 118,748 / 119,952 KiB (ceiling 120,832, not raised); dumps B, C, D identical |
+| `cargo test --release` | unit 408 passed (the lsp fuzz 3,417 s); suite 16,140 passed, 0 failed (the three varcall tests among them) |
+
+(The sampled `build`, `verdict`, `own`, `ide` and `fixes` runs were made without the oracle lock;
+the unsampled `ide`/`fixes` runs should have taken it and didn't.)
