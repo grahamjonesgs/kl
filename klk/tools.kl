@@ -1,0 +1,50 @@
+//! `klc-tools` (SH6's design section 3.1): klc's tools as a second program that shares klk's front
+//! end. SH6d builds its minimal part: `doc` (also `doc --markdown`) and `test --doc`. SH6b grows it
+//! (fmt, lsp, gen-board) and adds the exec from `klc`; until then it is run by name.
+use os;
+use docmain;
+use doctest;
+use parser;
+use stacklimit;
+
+let USAGE: str = "usage: klc-tools doc ARGS | klc-tools test --doc ARGS\n";
+
+/// On a thread of its own with klc's stack, the parser's height limit following it, as klk's
+/// main.kl (stacklimit.kl, KF9; the review's MAJOR 3: on the 8 MB main thread a long expression
+/// overflowed the stack). Without a thread, on the main thread with its soft limit raised (not
+/// given back: the examples `test --doc` runs then inherit it).
+fn main() {
+    if stacklimit.run(tools_thread) == 0 {
+        parser.set_height(stacklimit.height_for(stacklimit.main_stack(), parser.MAX_HEIGHT));
+        let _ = stacklimit.raise();
+        tools_main();
+    }
+}
+
+/// klc-tools' thread (stacklimit.kl `run`): `size` is its stack's.
+export fn tools_thread(size: u64) -> u64 {
+    parser.set_height(stacklimit.height_for(size, parser.MAX_HEIGHT));
+    tools_main();
+    0
+}
+
+fn tools_main() {
+    let a = os.args();
+    var rest: [dyn]str = [];
+    for i in 2..a.len {
+        rest.push(a[i]);
+    }
+    if a.len < 2 {
+        os.eprint(USAGE);
+        os.exit(2);
+    }
+    if a[1] == "doc" {
+        os.exit(docmain.run(rest[..]));
+    }
+    if a[1] == "test" && doctest.wants_doc(rest[..]) {
+        os.exit(doctest.test_doc_main(rest[..]));
+    }
+    os.eprint("klc-tools: not built yet (SH6b): ", a[1], "\n");
+    os.eprint(USAGE);
+    os.exit(2);
+}

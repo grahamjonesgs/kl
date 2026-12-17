@@ -34,6 +34,9 @@ pub struct CheckOptions {
     library: bool,
     test: bool,
     c_library: bool,
+    /// klc's `check::force_view_verdicts`: V-a's verdicts worked out for the program whatever its
+    /// obligations (`klc doc`'s "View parameters"; SH6d).
+    force_views: bool,
 }
 
 pub let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];

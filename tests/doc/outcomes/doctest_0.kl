@@ -1,0 +1,24 @@
+//! A file with the name klc gives its first example's program: `klc test --doc doctest_0.kl` and a
+//! run beside it must leave it as it is (SH6d's review, BLOCKER 1).
+
+/// Passes.
+///
+/// ```
+/// let x = 1;
+/// assert(x == 1);
+/// ```
+pub fn one() -> i64 {
+    1
+}
+
+/// Does not compile: the message names the example's file (`doctest_1.kl`, or `doctest_0.kl`
+/// when it is the only one chosen).
+///
+/// ```
+/// let y: i64 = "no";
+/// ```
+pub fn two() -> i64 {
+    2
+}
+
+fn main() {}
