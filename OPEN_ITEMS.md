@@ -4187,6 +4187,9 @@ verdict is the same, only the text of a note changed.
 
 - **SH6a's library tests on the board (2026-12-17, Graham's OK):** tests/libtests/fs_tests.kl and child_tests.kl turned into programs (mk_board_prog.py) and run natively under the board's Linux: fs 11 of 11 pass; child 17 of 18 pass, 1 skipped (`environment_as_getenv_sees_it` needs `printenv`, which the board's busybox lacks). Two test-only changes were needed for the board, not library bugs: `want` compares only the "(os error N)" part (musl words strerror differently: "No child process" vs glibc's "No child processes"), and `poll_waits_for_events` sleeps 1 s (busybox `sleep` takes whole seconds). Follow-up (small): make the two library tests portable to musl/busybox.
 
+- **SH6e merged (2026-12-17; SELF_HOSTING_PLAN §67).** klc's IDE recording in klk's checker: ide.kl, dumpide.kl, 151 hook sites (hover, references, definitions, held results, borrow build notes), all 125 quick-fix sites, `Files.context`, a scanner filling klk's column of the site map, and `pipeline.ide_begin`/`ide_end` for repeated analyses in one process (the server must call them). ide 43,712 / fixes 83,993 jobs: 1 differ each (z50, klc's quirk, fixed on kf10); onoff 0; klk reaches 285 of 291 places (6 allowed). Full `stages.py build` 0 differ. Recording costs 42 MB (was 104) when only the server records. Opus review: 0 blocker, 0 major, 6 minors, all fixed.
+- **Memory ceiling nearly reached (SH6e, 2026-12-17):** the fixed point peaks at 118,588 / 119,580 KiB against the 120,832 KiB ceiling (~1.2 MB, ~1,100 lines of klk/main.kl). The board self-compile is a one-off proof (Graham, 12-16), so the plan is to raise the ceiling when a step crosses it rather than spend work on memory; moving dumpide.kl into klc-tools is the alternative.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

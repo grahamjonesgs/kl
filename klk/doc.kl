@@ -1635,15 +1635,17 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
     var sy = Syms.new();
     var tree = Ast.new();
     let ld = libdir();
-    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: opts.lib };
+    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: opts.lib, context: [] };
     if let Err(why) = modules.check_lib(&env) {
         return Err(why);
     }
-    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk };
+    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone() };
+    // (As it was after: an analysis may have set it, SH6e's review MINOR 1.)
+    let all0 = jlib.ALL;
     jlib.ALL = true;
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    jlib.ALL = false;
+    jlib.ALL = all0;
     if diags.has_errors() {
         return Err(diags.render_all(&src));
     }
@@ -1981,7 +1983,7 @@ impl Knowledge {
         var l = l0;
         var diags = Diags.new();
         let klrt = runtime_text(libdir()[..]);
-        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false }, klrt[..], Some(check.len_hook), &diags);
+        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false, record: false, record_sites: false }, klrt[..], Some(check.len_hook), &diags);
         for i in 0..diags.list.len {
             if !diags.list[i].warning {
                 k.errs.push(diags.list[i].span.lo as i64);
@@ -2084,7 +2086,7 @@ impl Knowledge {
         var l = l0;
         var diags = Diags.new();
         let klrt = runtime_text(libdir()[..]);
-        let c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: views_shown }, klrt[..], Some(check.len_hook), &diags);
+        let c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: views_shown, record: false, record_sites: false }, klrt[..], Some(check.len_hook), &diags);
         var ck = check.check(c, take(&diags), take(&l.src));
         if ck.diags.has_errors() {
             return;

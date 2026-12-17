@@ -1,8 +1,12 @@
 # The sites `sh6.py sites --count` may leave unreached (SH6a0 review M4), each with its reason: KIND KEY, two
 # spaces, the reason. Every other site must be reached by the corpus, the probes or tests/lsp/sites; a site listed
 # here and reached fails the count too (drop it from this list).
-did_you_mean attrs.rs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.rs, `on_enum`), so no other attribute reaches derives()
-did_you_mean attrs.rs:fn_attrs#1  klc's library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text)
-fix check/generic.rs:arg_bounds_in#2  no program found yet (a bound fix through Why::Bound); SH6e adds one
-fix names/traits.rs:impl_method_wheres#2  no program found yet (an impl method's failing `where` predicate followed by a comma); SH6e adds one
-fix names/traits.rs:project_named#1  no program found yet (`T.Item` of two traits, written whole, in a type); SH6e adds one
+did_you_mean attrs.rs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.rs, `on_enum`), so no other attribute reaches derives(); klk's place (attrs.kl `derives`) can't run either, so its port is checked by reading only
+did_you_mean attrs.rs:fn_attrs#1  klc's library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text); klk's place (attrs.kl `fn_attrs`) is likewise checked by reading only
+# klk's places `sites --count --kind klk` may leave unreached (SH6e's review, MINOR 3), where another place of the
+# same key is reached (klk splits klc's function): `place KEY klk/F.kl FUNCTION#N` (the key's Nth place in that
+# Kl function), two spaces, the reason. The places of the keys above are allowed with them.
+place ide.use_/check.rs:expr#2 klk/check.kl inherent_const#1  a global named through a type (`T.G` where `G` is a global, `inherent_const`'s Global branch): no program of the corpus or the probes reaches it; the key is klc's by reading (check.rs `expr`, `Def::Global`); its other place (record_expr) is reached
+place ide.use_/check.rs:expr_inner#3 klk/check.kl type_base#1  a trait's associated item through a `Trait.<A>` base: not reached by the corpus or a quick probe; the key is klc's by reading (check.rs `expr_inner`, `Def::Trait`); its other place in type_base is reached
+place ide.verdicts/check.rs:check#1 klk/pipeline.kl checked_parts#1  where a function pends; since SH5 nothing pends (probably dead); its other place (the checked branch) is reached
+place ide.enums/check.rs:check#1 klk/pipeline.kl checked_parts#1  as the verdicts' place above: where a function pends

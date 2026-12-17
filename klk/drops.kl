@@ -12,6 +12,7 @@
 
 use collections;
 use diag.{Span};
+use diag;
 use types.{Type, View};
 use types;
 use ast;
@@ -1197,4 +1198,222 @@ pub fn run(p: Program, regions: *i64) -> Program {
         apply(&bd, fd);
     }
     take(&bd.p)
+}
+
+// ---- the language server's hover (plan §27.10, AD17; SH6e) ----------------
+
+/// One local's hover line (`hover_texts`): where it is declared, and
+/// where it is dropped.
+pub struct HoverText {
+    span: Span,
+    text: String,
+}
+
+/// One exit's kind and position (`hover_texts`).
+struct ExitAt {
+    x: i64,
+    kind: str,
+    lo: i64,
+}
+
+/// One local's line found (`hover_texts`).
+struct Found {
+    local: i64,
+    text: String,
+}
+
+fn hover_line(p: *const Program, pos: i64) -> i64 {
+    let a = p.text_around(pos);
+    if a.file < 0 {
+        return 1;
+    }
+    let t = p.texts[a.file].text[..a.at];
+    var n = 1;
+    for c in t {
+        if c == 10 {
+            n += 1;
+        }
+    }
+    n
+}
+
+fn hover_starts(p: *const Program, pos: i64, s: str) -> bool {
+    let a = p.text_around(pos);
+    if a.file < 0 {
+        return false;
+    }
+    let t = p.texts[a.file].text[a.at..];
+    t.len >= s.len && t[..s.len] == s
+}
+
+fn hover_add(p: *const Program, exits: []const ExitAt, sd: *const hir.ScopeDrop, end: str, at: i64, found: *[dyn]Found) {
+    let pl = &p.hir.drop_plans[sd.plans];
+    var parts: [dyn]String = [];
+    if pl.end != PLAN_NONE {
+        parts.push(format(end, " (line ", hover_line(p, at), ")"));
+    }
+    for ep in pl.exits.iter() {
+        if ep.plan == PLAN_NONE {
+            continue;
+        }
+        for x in exits {
+            if x.x == ep.exit {
+                parts.push(format("at the ", x.kind, " on line ", hover_line(p, x.lo)));
+                break;
+            }
+        }
+    }
+    if parts.len > 0 {
+        var t = format("dropped ");
+        for k in 0..parts.len {
+            if k > 0 {
+                append(&t, " and ");
+            }
+            append(&t, parts[k]);
+        }
+        found.push(Found { local: sd.local, text: t });
+    }
+}
+
+/// drops.rs's `hover_texts`: for each local of function `f` that owns,
+/// where it is dropped ("dropped at the end of its block (line 14) and at
+/// the `return` on line 9"), or "moved on every path: never dropped
+/// automatically"; after `apply`.
+pub fn hover_texts(p: *Program, f: i64, out: *[dyn]HoverText) {
+    if p.funcs[f].locals.len == 0 {
+        return;
+    }
+    let body = p.funcs[f].body;
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(body, &order);
+    // Each exit's kind and position.
+    var exits: [dyn]ExitAt = [];
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        let lo = p.hir.exprs[e].span.lo as i64;
+        match p.hir.exprs[e].kind {
+            ExprKind.Return(_, x) => {
+                let q = if hover_starts(p, lo, "?") { "`?`" } else { "`return`" };
+                exits.push(ExitAt { x: x, kind: q, lo: lo });
+            }
+            ExprKind.Break(_, _, x) => exits.push(ExitAt { x: x, kind: "`break`", lo: lo }),
+            ExprKind.Continue(_, x) => exits.push(ExitAt { x: x, kind: "`continue`", lo: lo }),
+            _ => {}
+        }
+    }
+    // (A later exit of the same id replaces an earlier one, as klc's map.)
+    var ex: [dyn]ExitAt = [];
+    var i = exits.len - 1;
+    while i >= 0 {
+        var dup = false;
+        for y in ex.iter() {
+            if y.x == exits[i].x {
+                dup = true;
+            }
+        }
+        if !dup {
+            ex.push(ExitAt { x: exits[i].x, kind: exits[i].kind, lo: exits[i].lo });
+        }
+        i -= 1;
+    }
+    var found: [dyn]Found = [];
+    let fend = p.funcs[f].end.lo as i64;
+    let pds = p.funcs[f].param_drops.clone();
+    for sd in pds.iter() {
+        hover_add(p, ex[..], sd, "when the function returns", fend, &found);
+    }
+    var blocks: [dyn]i64 = [];
+    blocks.push(body);
+    // Each arm with what the program wrote: a `match`, or an `if let` or
+    // `while let` (made into one).
+    var arms: [dyn]i64 = [];
+    var arm_end: [dyn]str = [];
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.Block(b) => blocks.push(b),
+            ExprKind.Loop(b) => blocks.push(b),
+            ExprKind.While(_, b) => blocks.push(b),
+            ExprKind.ForRange(_, _, _, _, b) => blocks.push(b),
+            ExprKind.ForEach(_, _, b) => blocks.push(b),
+            ExprKind.ForEachRef(_, _, b, _) => blocks.push(b),
+            ExprKind.If(_, b, _) => blocks.push(b),
+            ExprKind.Match(_, al) => {
+                let lo = p.hir.exprs[e].span.lo as i64;
+                let end = if hover_starts(p, lo, "if") {
+                    "at the end of its `if let` block"
+                } else if hover_starts(p, lo, "while") {
+                    "at the end of its `while let` body"
+                } else {
+                    "at the end of its `match` arm"
+                };
+                for a in p.hir.items(al) {
+                    arms.push(a);
+                    arm_end.push(end);
+                }
+            }
+            _ => {}
+        }
+    }
+    for b in blocks.iter() {
+        let b = *b;
+        let at = p.hir.blocks[b].end.lo as i64;
+        let ds = p.hir.blocks[b].drops.clone();
+        for sd in ds.iter() {
+            hover_add(p, ex[..], &sd.drop, "at the end of its block", at, &found);
+        }
+    }
+    for k in 0..arms.len {
+        let a = arms[k];
+        let bhi = p.hir.exprs[p.hir.arms[a].body].span.hi as i64;
+        let at = if bhi > 0 { bhi - 1 } else { 0 };
+        let ds = p.hir.arms[a].drops.clone();
+        for sd in ds.iter() {
+            hover_add(p, ex[..], sd, arm_end[k], at, &found);
+        }
+    }
+    // A name a `let` pattern or a `let ... else` binds is two locals at the
+    // same place: what is dropped of any of them is said.
+    var spans: [dyn]Span = [];
+    var texts: [dyn]Option<String> = [];
+    for id in 0..p.funcs[f].locals.len {
+        let ty = p.funcs[f].locals[id].ty;
+        if diag.find_from(p.funcs[f].locals[id].name[..], "$", 0) >= 0 || !p.tys.owner_value(ty) {
+            continue;
+        }
+        var t: Option<String> = None;
+        for x in found.iter() {
+            if x.local == id {
+                t = Some(x.text.clone());
+                break;
+            }
+        }
+        let sp = p.funcs[f].locals[id].span;
+        var at = -1;
+        for j in 0..spans.len {
+            if spans[j].lo == sp.lo && spans[j].hi == sp.hi {
+                at = j;
+                break;
+            }
+        }
+        if at < 0 {
+            spans.push(sp);
+            texts.push(t);
+        } else if texts[at].is_none() {
+            texts[at] = t;
+        }
+    }
+    for j in 0..spans.len {
+        let t = match take(&texts[j]) {
+            Some(x) => x,
+            None => format("moved on every path: never dropped automatically"),
+        };
+        out.push(HoverText { span: spans[j], text: t });
+    }
 }

@@ -2281,6 +2281,24 @@ impl Program {
         Pair2 { file: -1, at: 0 }
     }
 
+    /// `text_around(pos).0`: the text of `pos`'s file before it.
+    pub fn text_before(self, pos: i64) -> str {
+        let a = self.text_around(pos);
+        if a.file < 0 {
+            return "";
+        }
+        self.texts[a.file].text[..a.at]
+    }
+
+    /// `text_around(pos).1`: the text of `pos`'s file from it.
+    pub fn text_after(self, pos: i64) -> str {
+        let a = self.text_around(pos);
+        if a.file < 0 {
+            return "";
+        }
+        self.texts[a.file].text[a.at..]
+    }
+
     pub fn drop_is_prelude(self, pos: i64) -> bool {
         var i = self.drop_hidden.len;
         while i > 0 {
