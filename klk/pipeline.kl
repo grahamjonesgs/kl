@@ -313,7 +313,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     let nf = g.funcs.len;
     var missing = by.len < nf;
-    var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), pend_ids: [], pend_why: [] };
+    var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), pend_ids: [], pend_why: [], rec: take(&g.rec) };
     for k in 0..by.len {
         match by[k] {
             Some(f) => p.funcs.push(f.clone()),
@@ -486,6 +486,15 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
                 ls.push(fps[off + *j]);
             }
         }
+        // Its hover line (milestone LT3b, H6, LD456).
+        if out.rec.on {
+            for l in ls.iter() {
+                if *l < p.funcs[body].locals.len {
+                    let x = &p.funcs[body].locals[*l];
+                    ide.note(&out.rec, x.span, format("`", x.name, "` is a view of an item that is itself a view (plan §38.29, R9): read it in place here (`*", x.name, "`, a field, an element); it can't be passed on, kept or borrowed from"), "ide.note/check.rs:check#1");
+                }
+            }
+        }
         p.admitted.closures.insert(body, ls);
     }
     p.last_call_id = g.call_ids;
@@ -555,6 +564,8 @@ struct Bridged {
     prog: Program,
     pend_ids: [dyn]i64,
     pend_why: [dyn]String,
+    /// What the language server's recorder has (ide.kl, SH6e).
+    rec: ide.Index,
 }
 
 /// A bodiless stand-in for function `k`, which the checker left pending:
@@ -1175,6 +1186,53 @@ fn has_main(m: *const ast.Module, sy: *const Syms) -> bool {
     false
 }
 
+/// The F8 view's hover lines (check.rs, T2; SH6e): each F8 local's and
+/// parameter's, by span, once.
+fn f8_notes(p: *Program, rec: *ide.Index) {
+    var at: [dyn]i64 = [];
+    var sp: [dyn]diag.Span = [];
+    var ro: [dyn]bool = [];
+    for f in p.f8_locals.keys() {
+        for l in p.f8_locals.get(&f).unwrap().iter() {
+            let x = &p.funcs[f].locals[*l];
+            sp.push(x.span);
+            ro.push(is_const_ptr(&p.tys, x.ty));
+        }
+    }
+    for g in 0..p.funcs.len {
+        for k in 0..p.funcs[g].params.len {
+            if f8walk.param_f8(p, g, k).is_some() {
+                let x = &p.funcs[g].locals[p.funcs[g].params[k]];
+                sp.push(x.span);
+                ro.push(is_const_ptr(&p.tys, x.ty));
+            }
+        }
+    }
+    for i in 0..sp.len {
+        at.push(i);
+    }
+    // (Sorted by (lo, hi, read-only), each once: klc's `sort_unstable`
+    // and `dedup`.)
+    at.sort_by_key(|i| (sp[*i].lo as i64 * 4294967296 + sp[*i].hi as i64) * 2 + if ro[*i] { 1 } else { 0 });
+    var last = -1;
+    for i in at.iter() {
+        let key = (sp[*i].lo as i64 * 4294967296 + sp[*i].hi as i64) * 2 + if ro[*i] { 1 } else { 0 };
+        if key == last {
+            continue;
+        }
+        last = key;
+        let text = if ro[*i] { "a read-only view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is" } else { "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store" };
+        ide.note(rec, sp[*i], format(text), "ide.note/check.rs:check#2");
+    }
+}
+
+fn is_const_ptr(t: *const Tys, x: i64) -> bool {
+    match t.ty(x) {
+        types.Type.Ptr(_, types.View.Const) => true,
+        _ => false,
+    }
+}
+
 /// What `check_file` is asked for: `--diag-keys`, `--fixes`, `--record`
 /// (the recorder on, the index dropped: sh6.py's on/off form), `--module`
 /// (a file without `fn main` as a module), and `klk dump-ide`'s dump.
@@ -1200,8 +1258,9 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
     var ck = front_rec(path, None, target, m, lib, pinned, test, c_lib, mode.record, mode.module_ok, &why, &marks, &pp, &ckd, &rt);
-    // (What was recorded: the passes after the checker add to it.)
-    var rec = take(&ck.g.rec);
+    // (What was recorded, from the bridge on: the passes after the checker
+    // add to it.)
+    var rec = ide.Index.new(false);
     // (klk dump-ide: the type tables at the end, for the index's types and
     // klc's shared projection index.)
     var fin: [dyn]types.Tys = [];
@@ -1250,8 +1309,11 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     var ds = take(&ck.diags);
     let csrc = take(&ck.src);
     let front_refused = ds.has_errors();
-    if mode.ide && rec.on && front_refused {
-        fin.push(ck.g.tys.clone());
+    if front_refused {
+        rec = take(&ck.g.rec);
+        if mode.ide && rec.on {
+            fin.push(ck.g.tys.clone());
+        }
     }
     // (The handlers' places and names, for the rules after mono, as `klk
     // build` takes them.)
@@ -1278,7 +1340,8 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     var mono_pend = format("");
     var pw = Why.new();
     if !front_refused {
-        let b = bridge(ck, &why);
+        var b = bridge(ck, &why);
+        rec = take(&b.rec);
         var p = b.prog;
         p.verdicts = ckd.vd;
         p.view_verdicts = ckd.vv;
@@ -1297,6 +1360,11 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             walks[0] = ds.list.len;
             if p.f8 {
                 f8walk.walk(&p, &ds);
+                // T2: the hover's line on an F8 view (a local or a
+                // parameter).
+                if rec.on {
+                    f8_notes(&p, &rec);
+                }
             }
             walks[1] = ds.list.len;
         }

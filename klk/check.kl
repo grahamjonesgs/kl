@@ -122,6 +122,9 @@ pub struct Fs {
     stmt_errs: i64,
     /// `warn_consuming`'s warnings given (SH4b4).
     warned_at: [dyn]WarnedAt,
+    /// The blocks being checked, innermost last: a local's scope ends with
+    /// its block's (`ide::local`; kept only while recording, SH6e).
+    block_spans: [dyn]Span,
 }
 
 /// closures.rs's `Frame`: a closure whose body is being checked.
@@ -211,6 +214,7 @@ pub fn new_fs(ret: i64) -> Fs {
         in_len: false,
         stmt_errs: 0,
         warned_at: [],
+        block_spans: [],
     }
 }
 
@@ -618,6 +622,7 @@ impl Ck {
             self.pending(pend_step(sp));
         }
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         var params: [dyn]i64 = [];
         self.f.in_extern = match f.abi {
             FnAbi.Extern(_) => true,
@@ -636,6 +641,10 @@ impl Ck {
             self.f.local_info[l].kind = LocalKind.Param;
             self.f.locals[l].param = true;
             params.push(l);
+        }
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, self.g.tree.blocks[f.body].span, "param", "ide.rescope/check.rs:func#1");
+            ide.use_(&self.g.rec, f.name.span, Def.Func(id), "ide.use_/check.rs:func#1");
         }
         let name = format(self.g.sy.text(f.name.name));
         let bodiless = match f.abi {
@@ -784,6 +793,10 @@ impl Ck {
             }
         }
         let id = self.f.locals.len;
+        if self.g.rec.on && !has_dot(text[..]) {
+            let end = if self.f.block_spans.len > 0 { self.f.block_spans[self.f.block_spans.len - 1].hi } else { span.hi };
+            ide.local(&self.g.rec, text[..], ty, span, mutable, Span { lo: span.lo, hi: end }, "ide.local/check.rs:declare#1");
+        }
         self.f.locals.push(Local { name: text, ty: ty, span: span, param: false });
         self.f.local_info.push(LocalInfo { mutable: mutable, span: span, kind: LocalKind.Let, static_str: false });
         let last = self.f.scopes.len - 1;
@@ -917,6 +930,15 @@ fn top_level(ck: *Ck, site: str) {
         ix.globals.push(ide.GlobalInfo { name: x.name.clone(), ty: x.ty, mutable: x.mutable, shared: x.shared, span: x.span, attrs: shown, extern_: x.extern_ });
     }
     ck.g.rec = ix;
+}
+
+fn has_dot(s: str) -> bool {
+    for c in s {
+        if c == '.' {
+            return true;
+        }
+    }
+    false
 }
 
 /// `ide::enums` (SH6e): the tables again once every body is checked (the
@@ -2328,6 +2350,9 @@ impl Ck {
     pub fn block(var self, b: i64, expected: Option<i64>) -> i64 {
         self.f.scopes.push(collections.HashMap.new());
         let bl = self.g.tree.blocks[b];
+        if self.g.rec.on {
+            self.f.block_spans.push(bl.span);
+        }
         var stmts: [dyn]i64 = [];
         var diverges = false;
         for i in 0..bl.stmts.len {
@@ -2358,6 +2383,9 @@ impl Ck {
             }
         }
         self.f.scopes.pop();
+        if self.g.rec.on {
+            self.f.block_spans.pop();
+        }
         let ty = if diverges {
             types.NEVER
         } else {
@@ -2872,13 +2900,46 @@ impl Ck {
             hir.ExprKind.FuncRef(_, _) => true,
             _ => self.g.tys.holds_formatter(self.ty_of(x)),
         };
+        var out = x;
         if maybe {
             let fv = self.o.formatter_value;
             if fv(self, x) {
-                return self.err(self.span_of(x));
+                out = self.err(self.span_of(x));
             }
         }
-        x
+        // For the language server: the type, and what a name refers to.
+        if self.g.rec.on {
+            self.record_expr(e, out);
+        }
+        out
+    }
+
+    /// check.rs's `enum_name` and `struct_name`'s record (SH6e): the type's
+    /// name used, at `type_name_span`.
+    fn record_type_name(var self, is_enum: bool, id: i64, e: i64, enum_site: str, struct_site: str) {
+        let sp = match self.ast_kind(e) {
+            ast.ExprKind.TypeArgs(inner, _) => self.ast_span(inner),
+            _ => self.ast_span(e),
+        };
+        if is_enum {
+            ide.use_(&self.g.rec, sp, Def.Enum(id), enum_site);
+        } else {
+            ide.use_(&self.g.rec, sp, Def.Struct(id), struct_site);
+        }
+    }
+
+    /// check.rs's `expr`'s records for the language server (SH6e).
+    fn record_expr(var self, e: i64, x: i64) {
+        let sp = self.ast_span(e);
+        ide.expr(&self.g.rec, sp, self.ty_of(x), "ide.expr/check.rs:expr#1");
+        if let ast.ExprKind.Name(_) = self.ast_kind(e) {
+            match self.hir.exprs[x].kind {
+                hir.ExprKind.Local(id) => ide.use_(&self.g.rec, sp, Def.Local(self.f.locals[id].span), "ide.use_/check.rs:expr#1"),
+                hir.ExprKind.Global(id) => ide.use_(&self.g.rec, sp, Def.Global(id), "ide.use_/check.rs:expr#2"),
+                hir.ExprKind.FuncRef(id, _) => ide.use_(&self.g.rec, sp, Def.Func(id), "ide.use_/check.rs:expr#3"),
+                _ => {}
+            }
+        }
     }
 
     /// traits.rs's `formatter_value`: `x` a `Formatter`, a value holding a
@@ -3226,9 +3287,19 @@ impl Ck {
             let id = *idp;
             let n2 = format(ns);
             if self.g.funcs[id].test {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, span, Def.Func(id), "ide.use_/check.rs:expr_inner#1");
+                }
                 let at = self.g.funcs[id].span;
                 self.diags.push(test_called(n2[..], span, at));
                 return self.err(span);
+            }
+            let intrinsic0 = match self.g.funcs[id].abi {
+                FnAbi.Intrinsic => true,
+                _ => false,
+            };
+            if self.g.rec.on && (self.g.funcs[id].unsafe_ || intrinsic0 || self.g.funcs[id].is_extern()) {
+                ide.use_(&self.g.rec, span, Def.Func(id), "ide.use_/check.rs:expr_inner#2");
             }
             if self.g.funcs[id].unsafe_ {
                 let at = self.g.funcs[id].span;
@@ -10410,12 +10481,18 @@ impl Ck {
         // `E`, `E.<A>`, `S`, `S.<A>` and a generic `impl`'s `Self`:
         // check.rs's `enum_name` and `struct_name` arms.
         if let Some((is_enum, id)) = self.lookup_type_name(base) {
+            if self.g.rec.on {
+                self.record_type_name(is_enum, id, base, "ide.use_/check.rs:enum_name#1", "ide.use_/check.rs:struct_name#1");
+            }
             return Some(self.type_name_field(is_enum, id, base, field, expected, span));
         }
         let n = match self.ast_kind(base) {
             ast.ExprKind.Name(n) => n,
             ast.ExprKind.TypeArgs(_, _) => {
                 if let Some(t) = self.trait_name_expr(base) {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, self.ast_span(base), Def.Trait(t), "ide.use_/check.rs:expr_inner#3");
+                    }
                     return Some(self.trait_path_value(t, field, expected, span));
                 }
                 return None;
@@ -10432,6 +10509,9 @@ impl Ck {
         // `Trait.m` as a value; `T.ZERO`, `T.m` of a type parameter (or
         // `Self` that is one): a trait's constant, a trait's function.
         if let Some(t) = self.trait_name_expr(base) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, bspan, Def.Trait(t), "ide.use_/check.rs:expr_inner#3");
+            }
             return Some(self.trait_path_value(t, field, expected, span));
         }
         if let Some(r) = self.param_path_value(base, field, expected, span) {
@@ -10682,6 +10762,9 @@ impl Ck {
                 let mk = hir.IdPair { a: o, b: field.name };
                 if let Some(fidp) = self.g.methods.get(&mk) {
                     let fid = *fidp;
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Func(fid), "ide.use_/check.rs:field_access#1");
+                    }
                     let tn = self.g.owner_name(o);
                     let at = self.g.funcs[fid].span;
                     let has_recv = match self.g.funcs[fid].method {
@@ -10750,6 +10833,9 @@ impl Ck {
                     }
                 }
                 if found >= 0 {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Field(id, found), "ide.use_/check.rs:field_access#2");
+                    }
                     var t = self.g.tys.structs[id].fields[found].ty;
                     if self.g.tys.contains_error(t) {
                         // A field of a struct whose declaration is pending
@@ -10797,10 +10883,16 @@ impl Ck {
             }
             Type.Array(_, _) | Type.Slice(_, _) | Type.Str | Type.Dyn(_) | Type.String => {
                 if fname == "len" {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Builtin(format("len")), "ide.use_/check.rs:field_access#3");
+                    }
                     return self.mk(hir.ExprKind.Len(b), types.I64, span);
                 }
                 let growable = self.g.tys.is_growable(bt);
                 if growable && fname == "cap" {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Builtin(format("cap")), "ide.use_/check.rs:field_access#4");
+                    }
                     return self.mk(hir.ExprKind.Cap(b), types.I64, span);
                 }
                 if call {
@@ -10957,12 +11049,18 @@ impl Ck {
             for j in 0..ks.len {
                 pre[ks[j]] = xs[j];
             }
+            if self.g.rec.on {
+                ide.inst(&self.g.rec, name.span, tps[..], targs[..], "ide.inst/check.rs:struct_lit#1");
+            }
             let al = self.g.tys.list(targs[..]);
             id = self.g.tys.struct_instance(id0, al);
             // (G4: marked if it holds a plain view; and G2a on its fields.)
             let it = self.g.tys.struct_ty(id);
             self.g.tys.lt2u_mark(it);
             self.literal_formable(it, span);
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Struct(id0), "ide.use_/check.rs:struct_lit#1");
         }
         let nf = self.g.tys.structs[id].fields.len;
         var seen: [dyn]bool = [];
@@ -10982,6 +11080,9 @@ impl Ck {
                 }
             }
             if found >= 0 {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, fi.name.span, Def.Field(id0, found), "ide.use_/check.rs:struct_lit#2");
+                }
                 if seen[found] {
                     self.error(fi.name.span, format("field `", fname, "` is given twice"));
                 }
@@ -11524,7 +11625,11 @@ impl Ck {
                     Some(n) => n,
                     None => ast.Ident { name: self.g.sy.intern("_"), span: pt.span },
                 };
+                let mark = ide.mark(&self.g.rec);
                 let id = self.declare(vn.name, ty, false, vn.span);
+                if self.g.rec.on {
+                    ide.rescope(&self.g.rec, mark, vn.span.to(self.g.tree.blocks[body].span), "for", "ide.rescope/check.rs:for_loop#1");
+                }
                 self.f.local_info[id].kind = LocalKind.Loop;
                 self.push_loop(label, "for", None);
                 let blk = self.unit_block(body);
@@ -11605,6 +11710,7 @@ impl Ck {
             self.owned_elems(pt, name, s, seq, elem);
         }
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         self.push_loop(label, "for", None);
         var id = 0;
         var blk = 0;
@@ -11620,6 +11726,9 @@ impl Ck {
             id = self.declare(vn.name, elem, false, vn.span);
             self.f.local_info[id].kind = LocalKind.Loop;
             blk = self.unit_block(body);
+        }
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, pt.span.to(self.g.tree.blocks[body].span), "for", "ide.rescope/check.rs:for_loop#3");
         }
         self.f.loops.pop();
         self.f.scopes.pop();
@@ -13376,10 +13485,14 @@ impl Ck {
             }
         };
         self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
         self.push_loop(label, "for", None);
         let id = self.declare(vn.name, xty, false, vn.span);
         self.f.local_info[id].kind = LocalKind.Loop;
         let blk = self.unit_block(body);
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, self.g.tree.pats[pat].span.to(self.g.tree.blocks[body].span), "for", "ide.rescope/check.rs:for_loop#2");
+        }
         self.f.loops.pop();
         self.f.scopes.pop();
         var w = false;
@@ -13846,9 +13959,13 @@ impl Ck {
 
     /// `size_of(T)`, `align_of(T)`, `offset_of(T, f)`.
     fn layout(var self, op: ast.LayoutOp, te: i64, field: Option<ast.Ident>, expected: Option<i64>, span: Span) -> i64 {
+        let on = layout_op_name(op);
+        // The name, for the language server's hover.
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, Span { lo: span.lo, hi: span.lo + on.len as u32 }, Def.Builtin(format(on)), "ide.use_/check.rs:layout#1");
+        }
         let t = self.resolve_type(te);
         let tspan = self.g.tree.types[te].span;
-        let on = layout_op_name(op);
         if self.g.tys.contains_error(t) {
             return self.err(span);
         }
@@ -13916,6 +14033,15 @@ impl Ck {
         }
         if self.g.tys.has_param(t) {
             // (Each instance's own constant: c's generics.)
+            // For the editor: hover and definition on the field, the
+            // template's (an instance's isn't declared).
+            if self.g.rec.on && k >= 0 && !self.g.tys.structs[sid].tuple {
+                let tmpl = match self.g.tys.structs[sid].inst {
+                    Some(x) => x.tm,
+                    None => sid,
+                };
+                ide.use_(&self.g.rec, field.unwrap().span, Def.Field(tmpl, k), "ide.use_/check.rs:layout#2");
+            }
             let ity = self.g.tys.int(it);
             return self.mk(hir.ExprKind.LayoutOf(op, t, k), ity, span);
         }
@@ -13925,6 +14051,9 @@ impl Ck {
             lay.size.udec(&n);
             self.error(tspan, format(self.show(t), " is too large (", n, " bytes; the limit is 1 TiB)"));
             return self.err(span);
+        }
+        if self.g.rec.on && k >= 0 && !self.g.tys.structs[sid].tuple {
+            ide.use_(&self.g.rec, field.unwrap().span, Def.Field(sid, k), "ide.use_/check.rs:layout#3");
         }
         let v = match op {
             ast.LayoutOp.SizeOf => lay.size,
@@ -14148,6 +14277,13 @@ impl Ck {
     fn named_call(var self, name: str, name_span: Span, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
         let key = self.g.key_sym(name, name_span);
         let builtin = str_in(names.BUILTIN_FUNCS[..], name);
+        if self.g.rec.on {
+            if builtin {
+                ide.use_(&self.g.rec, name_span, Def.Builtin(format(name)), "ide.use_/check.rs:named_call#1");
+            } else if let Some(idp) = self.g.func_ids.get(&key) {
+                ide.use_(&self.g.rec, name_span, Def.Func(*idp), "ide.use_/check.rs:named_call#2");
+            }
+        }
         if builtin {
             let m = self.g.mods.at(name_span.lo as i64);
             if m != 0 {
@@ -14170,6 +14306,9 @@ impl Ck {
         }
         let ks = format(self.g.sy.text(key));
         let eprint = ks == "os.eprint" && self.g.os_module().is_some();
+        if eprint && self.g.rec.on {
+            ide.use_(&self.g.rec, name_span, Def.Builtin(format("eprint")), "ide.use_/check.rs:named_call#3");
+        }
         if name == "print" || name == "format" || eprint {
             return self.print_call(name, eprint, args, span);
         }
@@ -14205,6 +14344,9 @@ impl Ck {
             return self.err(span);
         }
         if self.g.funcs[id].generics.len > 0 {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, name_span, Def.Func(id), "ide.use_/check.rs:named_call#4");
+            }
             return self.generic_fn_call(id, None, args, expected, name_span, span);
         }
         let decl = self.g.funcs[id].span;
@@ -14688,6 +14830,9 @@ impl Ck {
         // `Struct.f(...)`, a struct's (`E`, `E.<A>`, a generic `impl`'s
         // `Self`: check.rs `call`'s `enum_name` and `struct_name` arms).
         if let Some((is_enum, id)) = self.lookup_type_name(base) {
+            if self.g.rec.on {
+                self.record_type_name(is_enum, id, base, "ide.use_/check.rs:enum_name#1", "ide.use_/check.rs:struct_name#1");
+            }
             if !is_enum {
                 return self.assoc_call(id * 2, m, args, base, expected, span);
             }
@@ -14875,6 +15020,9 @@ impl Ck {
             None => self.ast_span(callee),
         };
         let f = self.field_access(b, bspan, m, cspan, true);
+        if self.g.rec.on {
+            ide.expr(&self.g.rec, cspan, self.ty_of(f), "ide.expr/check.rs:call#1");
+        }
         self.q_callee = qc;
         self.call_value(f, callee, args, span)
     }
@@ -14885,6 +15033,9 @@ impl Ck {
     /// `method_value`: `T.f` as a function value, `fid` a function of a
     /// type that isn't generic.
     fn method_value(var self, fid: i64, name: ast.Ident, span: Span) -> i64 {
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check.rs:method_value#1");
+        }
         if !self.method_visible(fid, name.span) {
             return self.err(span);
         }
@@ -14917,6 +15068,9 @@ impl Ck {
             Some(fp) => *fp,
             None => return self.assoc_trait_call(o, name, args, base, expected, span),
         };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check.rs:assoc_call#1");
+        }
         if !self.method_visible(fid, name.span) {
             self.exprs_none(args);
             return self.err(span);
@@ -14946,6 +15100,10 @@ impl Ck {
             };
             let Some((targs, gvals)) = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
             self.call_edges(fid, targs[..], span);
+            if self.g.rec.on {
+                let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+                ide.inst(&self.g.rec, name.span, gens[..], targs[..], "ide.inst/check.rs:assoc_call#1");
+            }
             let gens = copy_i64s(self.g.funcs[fid].generics[..]);
             let ty = self.subst_all(ret, gens[..], targs[..]);
             let tl = self.g.tys.list(targs[..]);
@@ -15025,6 +15183,9 @@ impl Ck {
 
     /// `r.m(args)`, `m` (`fid`) a method of a type that isn't generic.
     fn method_call(var self, r: i64, rspan: Span, fid: i64, m: ast.Ident, args: ast.List, own: Option<[dyn]i64>, expected: Option<i64>, span: Span) -> i64 {
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, m.span, Def.Func(fid), "ide.use_/check.rs:method_call#1");
+        }
         let shown = hir.shown_msg(self.g.funcs[fid].key[..]);
         let decl = self.g.funcs[fid].span;
         if !self.method_visible(fid, m.span) {
@@ -15100,6 +15261,9 @@ impl Ck {
             let Some((ta, rest)) = self.generic_args(fid, params[1..], ret0, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
             ret = self.subst_all(ret0, gens[..], ta[..]);
             self.call_edges(fid, ta[..], span);
+            if self.g.rec.on {
+                ide.inst(&self.g.rec, m.span, gens[..], ta[..], "ide.inst/check.rs:method_call#1");
+            }
             targs = ta;
             xs = rest;
         }
@@ -16513,6 +16677,9 @@ impl Ck {
         let n = format(self.text(name.name));
         for i in 0..self.g.tys.enums[eid].variants.len {
             if self.g.tys.enums[eid].variants[i].name == n {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, name.span, Def.Variant(eid, i), "ide.use_/check.rs:find_variant#1");
+                }
                 return Some(i);
             }
         }
@@ -16722,6 +16889,9 @@ impl Ck {
                     _ => None,
                 };
                 if let Some(w) = w {
+                    if self.g.rec.on {
+                        ide.retype(&self.g.rec, &self.g.tys, self.f.local_info[x].span, w, "ide.retype/check.rs:sub_pattern#1");
+                    }
                     self.f.locals[x].ty = w;
                 }
             }
@@ -16849,6 +17019,9 @@ impl Ck {
             self.diags.push(attrs.did_you_mean(d, n[..], cands[..]));
             return None;
         };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, item.span, Def.Builtin(format(if n == "MIN" { "int.MIN" } else { "int.MAX" })), "ide.use_/check.rs:int_const#1");
+        }
         if call {
             self.error(item.span, format("`", bt.name(), ".", n, "` is a constant, not a variant: write it without `(...)`"));
             return None;
@@ -17023,6 +17196,9 @@ impl Ck {
             self.field_patterns_as_error(fields, multi, seen);
             return self.wild_pat();
         };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Struct(id0), "ide.use_/check.rs:struct_pattern#1");
+        }
         self.struct_pend(id0);
         if skip {
             self.field_patterns_as_error(fields, multi, seen);
@@ -17070,6 +17246,10 @@ impl Ck {
                     pos = i;
                     break;
                 }
+            }
+            if pos >= 0 && self.g.rec.on {
+                let site = if self.g.tys.structs[id].bit_width(pos).is_some() { "ide.use_/check.rs:struct_pattern#2" } else { "ide.use_/check.rs:struct_pattern#3" };
+                ide.use_(&self.g.rec, fp.name.span, Def.Field(id, pos), site);
             }
             if pos >= 0 && self.g.tys.structs[id].bit_width(pos).is_some() {
                 named[pos] = true;
@@ -17177,6 +17357,9 @@ impl Ck {
             self.opt_patterns_as_error(fields, multi, seen);
             return self.wild_pat();
         };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, enum_name.span, Def.Enum(eid0), "ide.use_/check.rs:sub_pattern#1");
+        }
         let vi = self.find_variant(eid0, variant);
         if skip {
             self.opt_patterns_as_error(fields, multi, seen);
@@ -17738,11 +17921,16 @@ impl Ck {
             let before = self.diags.list.len;
             self.f.bind_view = bind_view;
             self.f.ro_pat = ro_s;
+            let mark = ide.mark(&self.g.rec);
             var pats: [dyn]i64 = [];
             for i in 0..arm.pats.len {
                 pats.push(self.pattern(self.ids_at(arm.pats, i), sty, m, multi));
             }
             self.f.ro_pat = false;
+            if self.g.rec.on && arm.pats.len > 0 {
+                let p0 = self.g.tree.pats[self.ids_at(arm.pats, 0)].span;
+                ide.rescope(&self.g.rec, mark, p0.to(self.ast_span(arm.body)), "match", "ide.rescope/check.rs:match_expr#1");
+            }
             self.f.bind_view = None;
             if self.diags.list.len > before {
                 pat_errors = true;
@@ -19667,6 +19855,9 @@ impl Ck {
             // (G4; and G2a on its payloads.)
             self.g.tys.lt2u_mark(ity);
             self.literal_formable(ity, span);
+            if self.g.rec.on {
+                ide.inst(&self.g.rec, name.span, tps[..], targs[..], "ide.inst/check.rs:variant#1");
+            }
             var gvals: [dyn]i64 = [];
             for i in 0..xs.len {
                 let want = self.subst_all(fields[i], tps[..], targs[..]);
@@ -23304,11 +23495,17 @@ impl Ck {
             return Some(self.number_call(nt, m, args, span));
         }
         if let Some(t) = self.trait_name_expr(base) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, self.ast_span(base), Def.Trait(t), "ide.use_/check.rs:call#2");
+            }
             return Some(self.trait_path_call(t, m, args, expected, span));
         }
         // `From.<u16>.from(x)`: the trait's arguments written.
         if let ast.ExprKind.TypeArgs(tb, tys) = self.ast_kind(base) {
             if let Some(t) = self.trait_name_expr(tb) {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, self.ast_span(tb), Def.Trait(t), "ide.use_/check.rs:call#3");
+                }
                 var ts: [dyn]i64 = [];
                 var bad = false;
                 for i in 0..tys.len {
@@ -27359,6 +27556,9 @@ impl Ck {
         let nm = format(self.text(name.name));
         for r in self.g.devices[d].regs.iter() {
             if self.g.regs[*r].name == nm {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, name.span, Def.Reg(*r), "ide.use_/check.rs:find_reg#1");
+                }
                 return Some(*r);
             }
         }
@@ -27385,6 +27585,9 @@ impl Ck {
     /// `reg_path` of `base.last`: `Dev.reg` or `Dev.reg.field`.
     fn reg_path(var self, base: i64, last: ast.Ident) -> RegPath {
         if let Some(d) = self.device_name(base) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, self.ast_span(base), Def.Device(d), "ide.use_/check.rs:device_name#1");
+            }
             return match self.find_reg(d, last) {
                 Some(r) => RegPath.Reg(r, -1),
                 None => RegPath.Bad,
@@ -27392,10 +27595,18 @@ impl Ck {
         }
         let ast.ExprKind.Field(dev, reg) = self.ast_kind(base) else { return RegPath.No };
         let Some(d) = self.device_name(dev) else { return RegPath.No };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, self.ast_span(dev), Def.Device(d), "ide.use_/check.rs:device_name#1");
+        }
         let Some(r) = self.find_reg(d, reg) else { return RegPath.Bad };
         let lname = format(self.text(last.name));
         match self.g.regs[r].field(lname[..]) {
-            Some(f) => RegPath.Reg(r, f),
+            Some(f) => {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, last.span, Def.RegField(r, f), "ide.use_/check.rs:reg_path#1");
+                }
+                RegPath.Reg(r, f)
+            }
             None => {
                 let full = self.g.regs[r].full_name.clone();
                 var d = Diag.error(last.span, format("register `", full, "` has no field `", lname, "`"));
@@ -27913,7 +28124,12 @@ impl Ck {
         match self.reg_path_of(base) {
             RegPath.No => -1,
             RegPath.Bad => self.err(span),
-            RegPath.Reg(r, f) => self.trigger(r, f, args, self.ast_span(base), span),
+            RegPath.Reg(r, f) => {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, m.span, Def.Builtin(format("trigger")), "ide.use_/check.rs:call#1");
+                }
+                self.trigger(r, f, args, self.ast_span(base), span)
+            }
         }
     }
 
@@ -28139,6 +28355,9 @@ impl Ck {
     /// the pointer `b` points to; Rust's orderings as the last values.
     fn atomic(var self, b0: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
         let op = hir.AtomicOp.from_name(self.text(name.name)).unwrap();
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(op.name())), "ide.use_/check.rs:atomic#1");
+        }
         var b = b0;
         var t = types.ERROR;
         match self.g.tys.ty(self.ty_of(b)) {
