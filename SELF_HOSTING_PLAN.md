@@ -9483,3 +9483,29 @@ analyses); `completion` and `rename` have no neutral answer and are -32601.
    and the oracle's hir form judge it (68.4).
 
 ### 68.4 Gates
+
+On ce19d1a, binaries by build-tools.sh (~/.cache/kl-sh6f1-tmp/bin3), sessions generated for this
+checkout (`sh6.py sessions`: 6,574, plus the 198 committed), `--mask` of 68.2's second list:
+
+- `sh6.py lsp`: 6,772 jobs, **0 differ**, 0 harness failures (583 s). Unmasked, every 10th: 671
+  of 678 differ, all on the unported methods' answers (expected until f2/f3/g).
+- `sh6.py lsp-live`: 678 jobs, 0 differ. `fault`: 132 jobs (12 sessions x 11 specs), 0 differ.
+  `stress`: 3 jobs, 0 differ (35 s; documentSymbol compared).
+- Framing, malformed and batched input against klc (~/.cache/kl-sh6f1-tmp/frames/frames.py: 33
+  inputs, whole and trickled 7 bytes at a time: lowercase, `+` and padded `Content-Length`,
+  other headers, no or a bad length, bad JSON, a body or a header line that isn't UTF-8, arrays
+  and scalars, odd ids, responses, a truncated last message, EOF without `exit`, edits with
+  surrogate and out-of-range positions, range formatting): 66 runs, 65 identical; the one
+  difference is where klc's reader thread happened to cut a batch (a publish before the next
+  request), a race of klc's that the lockstep forms don't see.
+- json case set (~/.cache/kl-sh6f1-tmp/jsoncases: json.rs compiled with rustc against json.kl
+  built by klc): 1,974 cases (numbers including 900 random doubles and decimal strings,
+  subnormals, overflow, ties; escapes, astral characters, lone and paired surrogates, `\u+041`;
+  nesting at 199/200/201; malformed input): parse-and-print and `parse_float` identical.
+- The supervisor: 6 deaths in a minute end it with its message (status 1); a worker dies with
+  its supervisor (SIGKILL of the supervisor leaves none).
+- `fixedpoint.sh --quick --dumps`: holds (peak 112,740 / 113,240 KiB). `cargo test --release`:
+  unit 408, suite 16,137 passed, 0 failed. `oracle.py --forms hir` on d66e90a (the checker's
+  cache): 9,324 inputs, 1 differs, a mutant of guide_06 whose `can't infer` help lists `<B, F>`
+  where klc lists `<Self, B, F>`: klk before SH6f1's checker change gives the same, so it is
+  main's, not this step's.
