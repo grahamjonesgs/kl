@@ -2114,6 +2114,25 @@ def mapped(a, rep, what, k, r):
     return (r[0], out) + tuple(r[2:])
 
 
+KLK_KEY = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/[\w/]+\.rs:\w+#\d+)"')
+
+
+def klk_sites(root=REPO):
+    """klk's sites (SH6e; plan §61.5's M5): each key literal
+    `"KIND/FILE:FUNCTION#K"` klk's sources pass to a report or a fix, by
+    key: its places (`klk/F.kl:LINE`, in file and line order). klk prints
+    the key itself where klc prints its FILE:LINE."""
+    out = {}
+    d = os.path.join(root, 'klk')
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.kl'):
+            continue
+        for i, ln in enumerate(open(os.path.join(d, f), errors='replace').read().split('\n'), 1):
+            for k in KLK_KEY.findall(ln):
+                out.setdefault(k, []).append(f'klk/{f}:{i}')
+    return out
+
+
 def form_sites(a):
     sites = static_sites()
     keyed = []
@@ -2129,19 +2148,30 @@ def form_sites(a):
                 continue
             parts = ln.rstrip('\n').split('\t')
             old['\t'.join(parts[:2])] = parts[3] if len(parts) > 3 else '-'
+    # klk's column (SH6e): its places of each key, from its sources.
+    ks = klk_sites()
+    keys = {k.replace('\t', '/', 1) for k, _ in keyed}
+    stale = sorted(k for k in ks if k not in keys)
+    for k in stale:
+        print('KLK KEY NOT IN THE MAP', k, ' '.join(ks[k]))
+    if ks:
+        old = {k: ','.join(ks.get(k.replace('\t', '/', 1), ['-'])) for k, _ in keyed}
     if not a.count:
         with open(SITES, 'w') as f:
             f.write("# SH6's site map (SH6a0; SH6's design §2.5): each klc fix site (`.fix(`, `did_you_mean`) and\n"
                     '# record site (an `ide::` report), by KIND, klc FILE:FUNCTION#K (the Kth in the function), klc\n'
-                    '# FILE:LINE now, and klk\'s site (`-` until SH6e/g port it). Made by `sh6.py sites`; the harness\n'
-                    '# fails on a klc site with no line, or a line with no klc site, once klk has sites (SH6e).\n')
+                    '# FILE:LINE now, and klk\'s places of the key (klk/F.kl:LINE, comma-separated: klk passes the key\n'
+                    '# literal and prints it where klc prints FILE:LINE; `-`: none yet, lspfix until SH6f/g). Made by\n'
+                    '# `sh6.py sites` (klk\'s column by scanning klk/*.kl, SH6e); the harness fails on a klc site with\n'
+                    '# no line, a line with no klc site, or a klk key not in the map.\n')
             for key, at in keyed:
                 f.write(f'{key}\t{at}\t{old.get(key, "-")}\n')
         kinds = {}
         for kind, *_ in sites:
             kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
-        print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))})')
-        return 0
+        print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))}); '
+              f'klk has {sum(1 for v in old.values() if v != "-")}')
+        return 1 if stale else 0
     # --count (a gate, review M4): the sites the corpus reached, from
     # dump-ide's records and fixes (the new side's), and the quick fixes the
     # sessions' code actions offered (lspfix sites; the fix kinds).
@@ -2221,7 +2251,8 @@ def form_sites(a):
         print('UNMAPPED', x)
     # (Once klk has sites, SH6e: a reached site klk doesn't map.)
     started = any(v != '-' for v in klk_col.values())
-    no_klk = [k for k in hit if started and klk_col.get(k, '-') == '-']
+    # (lspfix: the language server's own, SH6f/g's.)
+    no_klk = [k for k in hit if started and klk_col.get(k, '-') == '-' and not k.startswith('lspfix')]
     for k in no_klk:
         print('NO KLK SITE', k.replace('\t', ' '))
     no_session = sorted(set(kinds) - session_kinds)
