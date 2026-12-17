@@ -9045,3 +9045,86 @@ The built review (~/.cache/kl-sh6a-review/review.md: one MAJOR, three MINOR, six
   SH6a0 failures (tests/fmt) as §62.4, nothing else. `fixedpoint.sh --quick --dumps`: holds.
   `--emit-ll` of the base's klk/main.kl (85f1c65) by the base klc and by this one: identical at
   both targets (85,944,231 and 85,944,756 bytes). klk/libpin.kl regenerated (current).
+
+## 65. SH6c: the compiler's extras in klk (-g, --checked, run, KLC_HOST, gen-board, klc's command line) (2026-12-17)
+
+SH6's third step (§4's SH6c row of SH6's design, ~/.cache/kl-sh6-tmp/sh6-design.md; m1 "CLI parity").
+Branch `sh6c` from 8a113f9 (main c0d667e plus sh6a), main 7ea8795 merged (SH6a's review fix-up).
+**No language change; klk's own IR without the new flags is unchanged.** About 3,050 Kl lines
+(3,258 added, 205 removed in klk/*.kl; the design said 3,100).
+
+### 65.1 What was ported
+
+- **klk/debuginfo.kl** (new, 681 lines): debuginfo.rs whole. Nodes are numbered in klc's call order;
+  types are keyed by klk's interned type id, files by source index, locations by `line:col:scope`.
+- **lower.kl's `-g`:** a function's subprogram (instances by their shown name, handlers by their
+  linkage), parameters' and locals' `#dbg_declare`, lexical blocks for blocks, arms and `for` loops,
+  locations set per statement and per expression, globals' and vtables' variables, the `every`
+  dispatcher's and C `main`'s and export wrappers' artificial subprograms, and the helpers'
+  `what<T>` subprograms (cmp and drop). klk appends its IR line by line, so `, !dbg !N` isn't written
+  with each line as klc's `emit` does: `line()` records a tag (the line's offset and the location
+  node) while a location is set, and the function's text gets the suffixes when it is finished
+  (`body_text`; `insert_body` shifts the tags past an insertion). The expression's location is set in
+  an outlined function (`expr_dbg`, through `self.o`) so that `expr`'s frame doesn't grow (KF9's
+  stack depth).
+- **lower.kl's `--checked`:** live flags (AD31) and the zero report, `kl_dropping`, `kl_free_at`,
+  `%kl.sp`, `check`/`check_ty`/`check_header` at klc's sites (derefs, elements, `for`, take, swap,
+  append, reserve, atomics, dyn calls, panics, printing), aggregate parameters copied, the helpers'
+  `ptr %loc` parameter and their checks, `#2`, CHECKED_DECLS and CHECK_FN.
+- **`klk run`** (main.rs `run_program`), **`KLC_HOST`** (target.rs `host`; any other value refuses
+  every command, as klc), and **klc's command line for build, run and test**: the arguments read as
+  main.rs reads them, its messages in its order, klc's usage (a usage error ends with the usage and a
+  blank line, `eprintln!`'s). Rust's texts for an io error (`... (os error N)`) and an exit status
+  (`signal: 9 (SIGKILL)`) where klk's build gave the C library's message alone.
+- **klk/genboard.kl** (new, 1,164 lines) and **klk/tools.kl** (new, 12 lines, `klc-tools
+  gen-board ARGS`): gen_board.rs whole. The generated board.kl is checked by klk's front end and
+  checker on a copy of the library with board.kl replaced (klc compiles it through the driver with
+  its library overridden).
+- **Stack and height under `ulimit -v`:** nothing left. KF9 (§63.1, §63.9) put klk on klc's thread
+  with klc's sizes (`stack_wanted`, THREAD_COST) and the parser on klc's `height_for`. Checked again:
+  `1 + 1 + ...` at 1,717/1,718/5,020/5,021 terms under `ulimit -v` 200,000 and 400,000 KB, klk's and
+  klc's outputs and exits are the same (the limits 1,640 and 4,866 levels on this machine); stages.py's
+  `kf9_limits` holds.
+
+### 65.2 Decisions
+
+1. **The usage is klc's** (main.rs `USAGE`, its words, named klk until the switch). klk's own hidden
+   commands and options (check, the dumps, stage, --libdir, --pinned, --keep-going, --spill-dir,
+   --dump-at) move to `klk --help-klk` (KF9 had listed them in `klk --help`); stages.py's KF9 usage
+   check now expects klc's command list.
+2. **klk keeps its name** in its messages until the switch (SH6h, the design's m1 "the four
+   fail-baseline lines naming klk fixed by h"). Under `--kind klk`, sh6.py reads klk's name as klc's:
+   the buildg form at the start of a stderr line (`named`), the cli form wherever it is a word of the
+   output (`named_all`: the usage names it throughout), as stages.py did since KF9.
+3. **The cli form under `--kind klk`** runs the compiler's cases: build, run, test, the top level and
+   the environment's (231 of 280). fmt, doc, gen-board, lsp and `test --doc` are klc-tools' (SH6b,
+   SH6d; the cli form for the tools is SH6h's).
+4. **`test --doc`**: klk reads its usage errors as klc does, then says it is klc-tools' (SH6d's exec).
+5. **sh6.py sets KLK_LIB** (the repository's lib/) under `--kind klk` when it isn't set: the forms
+   run klk in temporary directories, where its default `lib` isn't.
+6. **stages.py build --flag -g|--checked** (new): each job with the flag too (`--checked` at the
+   hosted targets, not --lib, as the buildg form).
+7. gen-board is in klc-tools (design §3.1), so klk/tools.kl is created here with gen-board alone. sh6d
+   creates it too: the merge unions the two dispatchers (`genboard.run`, not `main`: klc refuses a `fn
+   main` in a module).
+
+### 65.3 Gates
+
+All with klk built by this branch's release klc from the final source (6bf2a70's klk/*.kl), KLK_LIB
+the repository's lib/.
+
+| gate | result |
+|---|---|
+| sh6.py buildg, full (`-g` at three targets, `--checked` at two, lldb on tests/debug) | 11,095 jobs, 0 differ (the first full run: 1, tests/fail/lib_baremetal.kl's message naming klk mid-line; `named` now reads every word `klk` of stderr) |
+| sh6.py cli, full under `--kind klk` | 231 jobs, 0 differ |
+| sh6.py gen-board, full | 209 jobs, 0 differ |
+| stages.py build `--every 16` | 223 identical, 0 differ; `--flag=--checked` 148 identical, `--flag=-g` 223 identical, 0 differ; KF9's limits and usage checks hold |
+| `--emit-ll` of klk/main.kl by the base klk (8a113f9) and by this one | identical at x86_64-linux (87,805,932 bytes) and klausscpu-linux (87,806,585) |
+| fixedpoint.sh `--quick --dumps` | holds; peaks 114,808 / 114,216 KiB (ceiling 120,832); dumps B, C, D identical |
+| `cargo test --release` | 408 passed, 0 failed (the suite among them) |
+
+### 65.4 Pending for the supervisor
+
+- The board: nothing of SH6c's runs there yet (the brief: no board run). A board klk built from this
+  branch, and `klk run`/`-g`/`--checked` on the board, are left.
+- The merge with sh6d: klk/tools.kl (both create it) and pipeline.kl's `test --doc` line.

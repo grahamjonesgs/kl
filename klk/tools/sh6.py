@@ -229,12 +229,13 @@ def both(a, rep, what, fn, bad=timed_out):
 
 def named(a, k, r):
     """Under `--kind klk`, the new side's result with its diagnostics'
-    program name `klk` read as `klc` (a stderr line's `klk: `, `klk build: `
-    ...): klk is named klc at the switch (SH6h, the design's m1), and until
-    then the name is all that may differ. SH6c."""
+    program name `klk` read as `klc` (stderr's words `klk`: `klk: `, `klk
+    build: `, `give klk the C files`): klk is named klc at the switch (SH6h,
+    the design's m1), and until then the name is all that may differ. The
+    IR (stdout) is compared as it is. SH6c."""
     if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple) or len(r) < 3 or not isinstance(r[2], bytes):
         return r
-    return r[:2] + (re.sub(rb'(?m)^klk([: ])', rb'klc\1', r[2]),) + r[3:]
+    return r[:2] + (re.sub(rb'\bklk\b', b'klc', r[2]),) + r[3:]
 
 
 def first_difference(r, n):
