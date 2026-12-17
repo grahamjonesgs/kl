@@ -1391,6 +1391,9 @@ same
 == fmt klk/jlib.kl
 same
 
+== fmt klk/json.kl
+same
+
 == fmt klk/klfmt.kl
 same
 
@@ -1404,6 +1407,42 @@ same
 same
 
 == fmt klk/lower.kl
+same
+
+== fmt klk/lsp.kl
+same
+
+== fmt klk/lsp_base.kl
+same
+
+== fmt klk/lsp_complete.kl
+same
+
+== fmt klk/lsp_fix.kl
+same
+
+== fmt klk/lsp_hover.kl
+same
+
+== fmt klk/lsp_log.kl
+same
+
+== fmt klk/lsp_nav.kl
+same
+
+== fmt klk/lsp_rename.kl
+same
+
+== fmt klk/lsp_server.kl
+same
+
+== fmt klk/lsp_sig.kl
+same
+
+== fmt klk/lsp_symbols.kl
+same
+
+== fmt klk/lsp_tokens.kl
 same
 
 == fmt klk/lt2x.kl
@@ -1464,6 +1503,9 @@ same
 same
 
 == fmt klk/stacklimit.kl
+same
+
+== fmt klk/super.kl
 same
 
 == fmt klk/symtab.kl
