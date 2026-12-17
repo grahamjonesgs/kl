@@ -5267,16 +5267,24 @@ impl Bd {
         }
     }
 
-    /// klc's `drop_warning` (its quick fixes aren't dumped).
-    fn drop_warning(var self, d: Diag, p: i64) -> Diag {
+    /// klc's `drop_warning`: its notes, the bound's fix and (`free_at`,
+    /// where the warning's `free` is written) the `drop` fix.
+    fn drop_warning(var self, d: Diag, p: i64, free_at: Option<u32>) -> Diag {
         let n = format(self.p.tys.params[p].name);
         let span = self.p.tys.params[p].span;
-        var d = d.note(Some(span), format("`", n, "` isn't `Copy`, so for ", types.a_code(n), " that owns memory (a String, a `[dyn]` array) this leaks"))
+        let decl = self.p.tys.params[p].decl;
+        let e = if self.p.tys.params[p].written.len == 0 { format(": Copy") } else { format(" + Copy") };
+        var d = d.fix(format("add the bound `", n, ": Copy`"), diag.edit1(Span { lo: decl.hi, hi: decl.hi }, e), "fix/borrow.rs:drop_warning#1");
+        d = d.note(Some(span), format("`", n, "` isn't `Copy`, so for ", types.a_code(n), " that owns memory (a String, a `[dyn]` array) this leaks"))
             .help(format("return or store it, give it back to the caller, or require `", n, ": Copy`"));
         if !self.p.drop_is_prelude(d.span.lo as i64) {
             return d;
         }
-        d.help(format("`drop(x)` frees a value and everything it owns"))
+        d = d.help(format("`drop(x)` frees a value and everything it owns"));
+        if let Some(lo) = free_at {
+            d = d.fix(format("use `drop`, which frees the box and what it holds"), diag.edit1(Span { lo: lo, hi: lo + 4 }, format("drop")), "fix/borrow.rs:drop_warning#2");
+        }
+        d
     }
 }
 
@@ -5655,7 +5663,9 @@ fn ek_free(b: *Bd, e: i64, fl: i64) -> i64 {
             let q = b.dropped_param(t);
             if q >= 0 {
                 let shown = b.show(t);
-                let w = b.drop_warning(Diag.new_warning(b.espan(e), format("`free` frees the box, not the `", shown, "` in it")), q);
+                let es = b.espan(e);
+                let free_at = if text.starts_with(b.p.text_after(es.lo as i64), "free") { Some(es.lo) } else { None };
+                let w = b.drop_warning(Diag.new_warning(es, format("`free` frees the box, not the `", shown, "` in it")), q, free_at);
                 let key = match b.place_key(x) {
                     Some(k) => b.sid(format("*", k)),
                     None => -1,
@@ -9399,6 +9409,12 @@ impl Bd {
             self.r9 = self.p.admitted.r9(f);
         }
         self.inputs_line(f, gate);
+        // Milestone LT2x (LD569): the hover of each holder local of an
+        // active function says what it may hold and where it may go (the
+        // editor's, SH6e: only while recording).
+        if self.active && REC {
+            self.holder_notes(f);
+        }
         let entry = self.new_block();
         self.exit = self.new_block();
         self.cur = entry;
@@ -9571,6 +9587,65 @@ impl Bd {
 
 /// No builder inputs lines (`klk build`).
 pub var GQUIET: bool = false;
+
+/// The editor's recording is on (SH6e): `Bd.build` keeps borrow.rs's
+/// `build` notes in `NOTES`, which the pipeline gives to the index.
+pub var REC: bool = false;
+pub var NOTES: [dyn]HoverNote = [];
+
+/// One `NOTES` line.
+pub struct HoverNote {
+    span: Span,
+    text: String,
+}
+
+impl Bd {
+    /// borrow.rs's `build` notes (LT2x, LD569), into `NOTES`.
+    fn holder_notes(var self, f: i64) {
+        let nl = self.p.funcs[f].locals.len;
+        for id in 0..nl {
+            let ty = self.p.funcs[f].locals[id].ty;
+            if !self.p.tys.holder_type(ty) {
+                continue;
+            }
+            var k = -1;
+            for j in 0..self.p.funcs[f].params.len {
+                if k < 0 && self.p.funcs[f].params[j] == id {
+                    k = j;
+                }
+            }
+            let name = self.p.funcs[f].locals[id].name.clone();
+            var line = format("");
+            if self.p.tys.str_holder(ty) {
+                if !contains(self.hinfo.dynamic[..], id) {
+                    continue;
+                }
+                line = format("`", name, "` holds strs that aren't static (they view other text): it stays in this function, where it is read, pushed to and looped over (plan §38.36)");
+            } else {
+                var lt: Option<String> = None;
+                if k >= 0 {
+                    if let Some(r) = self.p.regions_of(f) {
+                        if k < r.obj.len {
+                            if let Some(x) = r.obj[k] {
+                                lt = Some(r.show(x));
+                            }
+                        }
+                    }
+                }
+                match lt {
+                    Some(l) => line = format("`", name, "` may hold views that live for `", l, "` (its written bound): it is called, lent as a `*dyn`, moved, or passed on where a signature writes `+ ", l, "` (plan §38.36)"),
+                    None => {
+                        if k >= 0 {
+                            continue;
+                        }
+                        line = format("`", name, "` may hold views (its bound is inferred in this body: `+ '_`): it stays in this function, its calls and `+ 'a` parameters (plan §38.36)");
+                    }
+                }
+            }
+            NOTES.push(HoverNote { span: self.p.funcs[f].locals[id].span, text: line });
+        }
+    }
+}
 
 /// What `call_args_of` hands `call_shared_rest`.
 struct CallArgs {

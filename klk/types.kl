@@ -896,6 +896,52 @@ impl Tys {
         t
     }
 
+    /// A copy of the tables for printing (the editor's snapshots, `klk
+    /// dump-ide`'s final tables; SH6e's review, MINOR 6): the interner's map
+    /// and the layout and view-target memos are left out, so the copy can
+    /// name types but not make them.
+    pub fn snapshot(self) -> Tys {
+        Tys {
+            nodes: self.nodes.clone(),
+            index: collections.HashMap.new(),
+            structs: self.structs.clone(),
+            enums: self.enums.clone(),
+            params: self.params.clone(),
+            closures: self.closures.clone(),
+            traits: self.traits.clone(),
+            f8: self.f8,
+            tuples: self.tuples.clone(),
+            s_insts: self.s_insts.clone(),
+            s_reserved: self.s_reserved.clone(),
+            s_deferring: self.s_deferring,
+            s_deferred: self.s_deferred.clone(),
+            s_lt2u: self.s_lt2u.clone(),
+            e_generic: self.e_generic.clone(),
+            e_insts: self.e_insts.clone(),
+            e_reserved: self.e_reserved.clone(),
+            e_deferring: self.e_deferring,
+            e_deferred: self.e_deferred.clone(),
+            e_lt2u: self.e_lt2u.clone(),
+            j_ctx: self.j_ctx,
+            j_only: self.j_only.clone(),
+            promoted: self.promoted.clone(),
+            n_promoted: self.n_promoted,
+            lay_depth: 0,
+            lay_memo: collections.HashMap.new(),
+            lay_owns: collections.HashMap.new(),
+            owns_busy_s: [],
+            owns_busy_e: [],
+            vt_stack: [],
+            vt_open: 0,
+            vt_memo: collections.HashMap.new(),
+            vw_stack: [],
+            pend: self.pend,
+            proj_ix: self.proj_ix.clone(),
+            proj_seen: self.proj_seen,
+            rule_hits: None,
+        }
+    }
+
     /// Note that a query needed a later step (the first one is kept).
     pub fn pending(var self, p: Pend) {
         if self.pend == Pend.No {

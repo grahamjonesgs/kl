@@ -1,8 +1,7 @@
 //! attrs.rs: attributes (milestone H's `#[repr]`, Q's `link_section` and
-//! `align`, W's `derive`, X's `allow`). Fixes (the language server's quick
-//! fixes) aren't kept: `klc dump-hir` doesn't print them.
+//! `align`, W's `derive`, X's `allow`).
 
-use diag.{Diag, Diags, Span, suggest, starts_with};
+use diag.{Diag, Diags, Span, starts_with};
 use ast.{Ast, Attr, AttrArg, Ident, List};
 use symtab.{Syms};
 use wide.{Wide};
@@ -24,14 +23,6 @@ fn name_of(syms: *const Syms, a: *const Attr) -> str {
     syms.text(a.name.name)
 }
 
-/// `Diag::did_you_mean`'s help.
-pub fn did_you_mean(d: Diag, name: str, candidates: []const String) -> Diag {
-    match suggest(name, candidates) {
-        Some(s) => d.help(format("did you mean `", s, "`?")),
-        None => d,
-    }
-}
-
 /// The name a `known` entry suggests: `#[repr(C)]` is `repr`.
 fn known_word(k: str) -> String {
     var i = 0;
@@ -45,7 +36,8 @@ fn known_word(k: str) -> String {
     format(k[i..j])
 }
 
-fn unknown(syms: *const Syms, a: *const Attr, on: str, known: []const str, diags: *Diags) {
+/// (`site`: klc's caller, its `#[track_caller]`.)
+fn unknown(syms: *const Syms, a: *const Attr, on: str, known: []const str, diags: *Diags, site: str) {
     let n = name_of(syms, a);
     var list: String = [];
     var words: [dyn]String = [];
@@ -57,7 +49,7 @@ fn unknown(syms: *const Syms, a: *const Attr, on: str, known: []const str, diags
         words.push(known_word(known[i]));
     }
     let d = Diag.error(a.name.span, format("unknown attribute `", n, "` on ", on)).note(None, format(on, " takes ", list));
-    diags.push(did_you_mean(d, n, words[..]));
+    diags.push(d.did_you_mean(n, a.name.span, words[..], site));
 }
 
 fn not_unsafe(syms: *const Syms, a: *const Attr, diags: *Diags) {
@@ -202,7 +194,7 @@ pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Dia
         }
         not_unsafe(syms, &a, diags);
         if n != "repr" {
-            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(all_zero_drop)]"][..], diags);
+            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(all_zero_drop)]"][..], diags, "did_you_mean/attrs.rs:struct_repr#1");
             continue;
         }
         if let Some(prev) = seen_repr {
@@ -372,7 +364,7 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
             diags.push(Diag.error(a.span, format("`#[repr(...)]` goes on a struct, not on a variable")).help(format("to align a variable, write `#[align(N)]`")));
         } else {
             not_unsafe(syms, &a, diags);
-            unknown(syms, &a, "a top-level variable", ["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"][..], diags);
+            unknown(syms, &a, "a top-level variable", ["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"][..], diags, "did_you_mean/attrs.rs:global_attrs#1");
         }
     }
     g
@@ -396,7 +388,7 @@ pub fn fn_attrs(tree: *const Ast, syms: *const Syms, attrs: List, library: bool,
         } else if n == "repr" || n == "link_section" || n == "align" {
             diags.push(Diag.error(a.span, format("`#[", n, "]` doesn't go on a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[link_section]` and `#[align]` on a top-level variable")));
         } else if library {
-            unknown(syms, &a, "a function", ["#[intrinsic]"][..], diags);
+            unknown(syms, &a, "a function", ["#[intrinsic]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
         } else {
             diags.push(Diag.error(a.name.span, format("unknown attribute `", n, "` on a function")).note(None, format("Kl's functions take no attributes")));
         }
@@ -453,7 +445,7 @@ pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags:
         if n != "derive" {
             if on == "an enum" && n != "allow" {
                 not_unsafe(syms, &a, diags);
-                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(all_zero_drop)]"][..], diags);
+                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(all_zero_drop)]"][..], diags, "did_you_mean/attrs.rs:derives#1");
             }
             continue;
         }
@@ -513,7 +505,7 @@ pub fn allow_zero(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diag
                     } else {
                         let d = Diag.error(w.span, format("unknown lint `", wn, "`")).note(None, format("klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be \"not live\")"));
                         let cands: [1]String = [format("all_zero_drop")];
-                        diags.push(did_you_mean(d, wn, cands[..]));
+                        diags.push(d.did_you_mean(wn, w.span, cands[..], "did_you_mean/attrs.rs:allow_zero#1"));
                     }
                 }
                 AttrArg.Int(_, sp) => diags.push(Diag.error(sp, format("`#[allow(...)]` takes the name of a lint: `#[allow(all_zero_drop)]`"))),

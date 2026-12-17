@@ -5,6 +5,7 @@
 
 use collections;
 use types.{Type, View, Sub};
+use types;
 use hir.{Program, ExprKind, IdPair, FnRegions, TOut, STATIC, RET_NOT_VIEW, RET_LABELS, RET_E6};
 use hir;
 
@@ -41,46 +42,51 @@ fn pos(xs: []const i64, x: i64) -> i64 {
 /// `params_in_of`: the type parameters `t` mentions (a projection's
 /// owner's too), lt2u.rs's walk (not types.rs's `params_in`).
 fn params_in(p: *Program, t: i64, out: *[dyn]i64) {
-    match p.tys.ty(t) {
+    params_in_t(&p.tys, t, out);
+}
+
+/// (On the types alone: the checker's IDE note, SH6e.)
+pub fn params_in_t(tys: *types.Tys, t: i64, out: *[dyn]i64) {
+    match tys.ty(t) {
         Type.Param(q) => {
             if !has(out[..], q) {
                 out.push(q);
             }
-            if let Some(pr) = p.tys.params[q].proj {
-                params_in(p, pr.owner, out);
+            if let Some(pr) = tys.params[q].proj {
+                params_in_t(tys, pr.owner, out);
             }
         }
         Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => {
-            let e = p.tys.inner(t).unwrap();
-            params_in(p, e, out);
+            let e = tys.inner(t).unwrap();
+            params_in_t(tys, e, out);
         }
         Type.Fn(ps, r) => {
-            for x in p.tys.elems(ps) {
-                params_in(p, x, out);
+            for x in tys.elems(ps) {
+                params_in_t(tys, x, out);
             }
-            params_in(p, r, out);
+            params_in_t(tys, r, out);
         }
         Type.DynPtr(_, _) | Type.Erased(_) => {
-            let dt = p.tys.dyn_of(t).unwrap();
-            for x in p.tys.dyn_types(dt) {
-                params_in(p, x, out);
+            let dt = tys.dyn_of(t).unwrap();
+            for x in tys.dyn_types(dt) {
+                params_in_t(tys, x, out);
             }
         }
         Type.Struct(id) => {
-            if id < p.tys.structs.len {
-                if p.tys.structs[id].tuple {
-                    let fs = p.tys.sfields(id);
+            if id < tys.structs.len {
+                if tys.structs[id].tuple {
+                    let fs = tys.sfields(id);
                     for f in fs.iter() {
-                        params_in(p, *f, out);
+                        params_in_t(tys, *f, out);
                     }
-                } else if let Some(i) = p.tys.structs[id].inst {
-                    for a in p.tys.elems(i.args) {
-                        params_in(p, a, out);
+                } else if let Some(i) = tys.structs[id].inst {
+                    for a in tys.elems(i.args) {
+                        params_in_t(tys, a, out);
                     }
-                } else if let Some(g) = p.tys.structs[id].generic {
-                    params_in(p, g.t, out);
+                } else if let Some(g) = tys.structs[id].generic {
+                    params_in_t(tys, g.t, out);
                 } else {
-                    let ps = p.tys.structs[id].params.clone();
+                    let ps = tys.structs[id].params.clone();
                     for q in ps {
                         if !has(out[..], q) {
                             out.push(q);
@@ -90,19 +96,19 @@ fn params_in(p: *Program, t: i64, out: *[dyn]i64) {
             }
         }
         Type.Enum(_) | Type.Tagged(_) => {
-            let id = p.tys.enum_id(t).unwrap();
-            if id < p.tys.enums.len {
-                if let Some(g) = p.tys.enums[id].generic {
-                    for a in p.tys.elems(g.args) {
-                        params_in(p, a, out);
+            let id = tys.enum_id(t).unwrap();
+            if id < tys.enums.len {
+                if let Some(g) = tys.enums[id].generic {
+                    for a in tys.elems(g.args) {
+                        params_in_t(tys, a, out);
                     }
                 }
-                if let Some(i) = p.tys.enums[id].inst {
-                    for a in p.tys.elems(i.args) {
-                        params_in(p, a, out);
+                if let Some(i) = tys.enums[id].inst {
+                    for a in tys.elems(i.args) {
+                        params_in_t(tys, a, out);
                     }
                 }
-                let ps = p.tys.enums[id].params.clone();
+                let ps = tys.enums[id].params.clone();
                 for q in ps {
                     if !has(out[..], q) {
                         out.push(q);
@@ -126,6 +132,10 @@ fn find(par: *[dyn]i64, i: i64) -> i64 {
 /// `classes_of`: each type parameter's class (by index in `tps`):
 /// parameters linked by a bound share one, a projection is its owner's.
 fn classes(p: *Program, tps: []const i64) -> [dyn]i64 {
+    classes_t(&p.tys, tps)
+}
+
+pub fn classes_t(tys: *types.Tys, tps: []const i64) -> [dyn]i64 {
     let n = tps.len;
     var par: [dyn]i64 = [];
     for i in 0..n {
@@ -134,20 +144,20 @@ fn classes(p: *Program, tps: []const i64) -> [dyn]i64 {
     for i in 0..n {
         let q = tps[i];
         var ms: [dyn]i64 = [];
-        let insts = p.tys.params[q].insts.clone();
+        let insts = tys.params[q].insts.clone();
         for inst in insts {
-            for t in p.tys.elems(p.tys.inst_args(inst)) {
-                params_in(p, t, &ms);
+            for t in tys.elems(tys.inst_args(inst)) {
+                params_in_t(tys, t, &ms);
             }
-            for b in p.tys.elems(p.tys.inst_bindings(inst)) {
-                let t = p.tys.nodes[b].b;
-                params_in(p, t, &ms);
+            for b in tys.elems(tys.inst_bindings(inst)) {
+                let t = tys.nodes[b].b;
+                params_in_t(tys, t, &ms);
             }
         }
-        if let Some(pr) = p.tys.params[q].proj {
-            params_in(p, pr.owner, &ms);
-            for t in p.tys.elems(p.tys.inst_args(pr.inst)) {
-                params_in(p, t, &ms);
+        if let Some(pr) = tys.params[q].proj {
+            params_in_t(tys, pr.owner, &ms);
+            for t in tys.elems(tys.inst_args(pr.inst)) {
+                params_in_t(tys, t, &ms);
             }
         }
         for m in ms.iter() {

@@ -49,7 +49,13 @@ nothing differs, 1 on a difference or a harness failure.
                     name), fmt idempotent and keeps the tokens, no crash at
                     every position or on broken text, doc on every program
   sh6.py sites      writes klk/tools/sh6-sites.txt (the static map); with
-                    --count, the sites the corpus reached (dump-ide, --fixes)
+                    --count, the sites klc (the reference) reached over the
+                    corpus (dump-ide, --fixes): klk's reach is shown there only
+                    where the ide and fixes forms find its output equal; with
+                    --count --kind klk also klk's own reach, by place (each key
+                    literal tagged with its klk/F.kl:LINE in a build of this
+                    tree's klk by --klc; unreached places fail unless allowed
+                    in sh6-unreached.txt)
   sh6.py sessions   the session generator: logs into --out (default
                     ~/.cache/kl-sh6-corpus/sessions)
   sh6.py import     the in-crate tests' data (a `cargo test` run with
@@ -367,7 +373,14 @@ def form_fixes(a):
         p, opts = job
         cwd = os.path.dirname(p)
         what = f'{p} {" ".join(opts)}'
-        r, _ = both(a, rep, what, lambda k: mapped(a, rep, what, k, run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX)))
+        def side(k):
+            # (klk, SH6e: `check --fixes`, the full check's diagnostics and
+            # fixes; klc's dump-hir cut to those sections.)
+            if klk_side(a, k):
+                return mapped(a, rep, what, k, run([k, 'check', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX))
+            r = mapped(a, rep, what, k, run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX))
+            return (r[0], fix_sections(r[1])) + tuple(r[2:]) if a.kind == 'klk' else r
+        r, _ = both(a, rep, what, side)
         sec = r[1].split(b'\nfixes\n', 1)[-1] if r[1] else b''
         rep.count('fixes', sec.count(b'\nfix ') + sec.startswith(b'fix '))
     pool(a, prog_jobs(a), one)
@@ -418,19 +431,23 @@ def form_onoff(a):
         p, opts = job
         cwd, base = os.path.dirname(p), os.path.basename(p)
         rep.n += 1
-        if a.kind == 'klk':
-            k_opts = [o for o in opts if o != '--module'] + (['--lib'] if '--module' in opts else [])
-            on = run([a.new, 'check', '--record', '--diag-keys'] + k_opts + [base], cwd)
-            off = run([a.new, 'check', '--diag-keys'] + k_opts + [base], cwd)
-        else:
-            # (The index runs to 27 MB on klk's modules: read whole, for the
-            # diagnostics after it.)
-            on = run([a.new, 'dump-ide'] + opts + [base], cwd, read=OUT_MAX)
-            off = run([a.new, 'dump-ide', '--off'] + opts + [base], cwd)
-            on = (on[0], diag_section(on[1]), on[2])
-            off = (off[0], diag_section(off[1]), off[2])
+        # (The server's mode, either side: `dump-ide` against `dump-ide --off`,
+        # every library region loaded (`jlib.ALL`). The index runs to 27 MB on
+        # klk's modules: read whole, for the diagnostics after it.)
+        on = run([a.new, 'dump-ide'] + opts + [base], cwd, read=OUT_MAX)
+        off = run([a.new, 'dump-ide', '--off'] + opts + [base], cwd)
+        on = (on[0], diag_section(on[1]), on[2])
+        off = (off[0], diag_section(off[1]), off[2])
         if on != off:
             rep.differ(f'{p} {" ".join(opts)}', first_difference(on, off), on, off)
+        if a.kind == 'klk':
+            # (And klk's `check --record`, the recorder without the sites
+            # kept, against `check`: the keys line and every pass's
+            # diagnostics.)
+            on = run([a.new, 'check', '--record', '--diag-keys'] + opts + [base], cwd)
+            off = run([a.new, 'check', '--diag-keys'] + opts + [base], cwd)
+            if on != off:
+                rep.differ(f'{p} {" ".join(opts)} check --record', first_difference(on, off), on, off)
     pool(a, ide_jobs(a), one)
     return rep.done()
 
@@ -2149,8 +2166,9 @@ def static_sites(root=REPO):
         if len(at) != 1:
             raise SystemExit(f'sh6.py: LSPFIX {rel} {lit!r} is on {len(at)} lines (update LSPFIX)')
         out.append(('lspfix', rel, at[0], fn_at(fn_starts(os.path.join(root, rel)), at[0])))
-    # A `#[track_caller]` helper's sites are its callers' (in its file),
-    # through helpers that call helpers.
+    # A `#[track_caller]` helper's sites are its callers' (in its file, and
+    # for a checker's method in check.rs, in check/: SH6e, generic.rs's
+    # `extern_needs_unsafe`), through helpers that call helpers.
     for _ in range(8):
         moved = False
         for rel in sorted({x[1] for x in out}):
@@ -2166,12 +2184,20 @@ def static_sites(root=REPO):
                 continue
             moved = True
             out = [x for x in out if not (x[1] == rel and x[3] in helpers)]
+            callers = [rel]
+            if rel == 'src/check.rs':
+                sub = os.path.join(root, 'src', 'check')
+                callers += ['src/check/' + f for f in sorted(os.listdir(sub)) if f.endswith('.rs') and not f.endswith('_tests.rs')]
             for h, kinds in sorted(helpers.items()):
-                for i, ln in enumerate(lines, 1):
-                    if ln.strip().startswith('//') or re.search(r'\bfn\s+%s\b' % h, ln):
-                        continue
-                    for _m in re.finditer(r'(?<![A-Za-z0-9_])%s\(' % h, ln):
-                        out += [(k, rel, i, fn_at(starts, i)) for k in kinds]
+                for crel in callers:
+                    cp = os.path.join(root, crel)
+                    clines = lines if crel == rel else open(cp, errors='replace').read().split('\n')
+                    cstarts = starts if crel == rel else fn_starts(cp)
+                    for i, ln in enumerate(clines, 1):
+                        if ln.strip().startswith('//') or re.search(r'\bfn\s+%s\b' % h, ln):
+                            continue
+                        for _m in re.finditer(r'(?<![A-Za-z0-9_])%s\(' % h, ln):
+                            out += [(k, crel, i, fn_at(cstarts, i)) for k in kinds]
         if not moved:
             break
     return sorted(out, key=lambda x: (x[1], x[2], x[0]))
@@ -2216,11 +2242,27 @@ def fn_of_site(at):
 
 def map_sites(out, kind):
     """A dump's sites as keys (review M5): each record's `@FILE:LINE` and
-    each fix's `fix I J FILE:LINE` through the site map (klc's line column,
-    or klk's column for `--kind klk`), each diagnostic's `site N FILE:LINE`
-    as FILE:FUNCTION. (output, the sites with no key): a site with no key
-    is written `?FILE:LINE`."""
-    m = site_maps()[kind]
+    each fix's `fix I J FILE:LINE` through the site map (klc's line column),
+    each diagnostic's `site N FILE:LINE` as FILE:FUNCTION. (output, the
+    sites with no key): a site with no key is written `?FILE:LINE`.
+    klk (`--kind klk`, SH6e) can't name its own lines (Kl has no `line!`),
+    so each klk site passes the map's key as a literal and klk prints the
+    key itself (`@ide.use_/check.rs:call#1`, `fix I J fix/...`): those are
+    checked against the map's keys (`?KEY` if unknown); klk keeps no
+    diagnostic sites (`site N -`), so klc's are written `-` too."""
+    if kind == 'klk':
+        keys = set(site_maps()['klc'].values())
+        missing = set()
+
+        def known(k):
+            if k.decode() not in keys:
+                missing.add(k.decode())
+                return b'?' + k
+            return k
+        out = re.sub(rb'@((?:ide\.[a-z_]+)/\S+#\d+)', lambda mo: b'@' + known(mo.group(1)), out)
+        out = re.sub(rb'^(fix \d+ \d+ )((?:fix|did_you_mean)/\S+#\d+)', lambda mo: mo.group(1) + known(mo.group(2)), out, flags=re.M)
+        return out, sorted(missing)
+    m = site_maps()['klc']
     missing = set()
 
     def key(at):
@@ -2231,18 +2273,217 @@ def map_sites(out, kind):
         return k.encode()
     out = re.sub(rb'@((?:src|klk|lib)/[^\s:]+:\d+)', lambda mo: b'@' + key(mo.group(1)), out)
     out = re.sub(rb'^(fix \d+ \d+ )(\S+:\d+)', lambda mo: mo.group(1) + key(mo.group(2)), out, flags=re.M)
-    if kind == 'klc':
-        out = re.sub(rb'^(site \d+ )(src/\S+:\d+)$', lambda mo: mo.group(1) + fn_of_site(mo.group(2).decode()).encode(), out, flags=re.M)
+    out = re.sub(rb'^(site \d+ )(src/\S+:\d+)$', lambda mo: mo.group(1) + fn_of_site(mo.group(2).decode()).encode(), out, flags=re.M)
     return out, sorted(missing)
+
+
+def klk_side(a, k):
+    """Is `k` the judged side and klk (`--kind klk`)?"""
+    return a.kind == 'klk' and k == a.new and k != a.klc
+
+
+def no_diag_sites(out):
+    """`site N WHERE` as `site N -` (klk keeps no diagnostic sites)."""
+    return re.sub(rb'^(site \d+ )\S+$', rb'\1-', out, flags=re.M)
+
+
+def fix_sections(out):
+    """`dump-hir --fixes`' `file` line, diagnostics and fixes, which `klk
+    check --fixes` prints (`--kind klk`: the rest is klc's own)."""
+    if not out.startswith(b'file '):
+        return out
+    head = out[:out.index(b'\n') + 1]
+    i = out.find(b'\ndiagnostics\n')
+    j = out.find(b'\nphases ', i + 1)
+    f = out.find(b'\nfixes\n', j + 1)
+    if i < 0 or j < 0 or f < 0:
+        return out
+    return head + out[i + 1:j + 1] + out[f + 1:]
 
 
 def mapped(a, rep, what, k, r):
     """run()'s result with its sites mapped; a reference site with no key
     is a harness failure (the map is stale: `sh6.py sites`)."""
-    out, missing = map_sites(r[1], 'klk' if (a.kind == 'klk' and k == a.new and k != a.klc) else 'klc')
+    out, missing = map_sites(r[1], 'klk' if klk_side(a, k) else 'klc')
+    if a.kind == 'klk':
+        out = no_diag_sites(out)
     if missing and k == a.klc:
         rep.failed(what, f'sites not in the map: {" ".join(missing[:5])}')
     return (r[0], out) + tuple(r[2:])
+
+
+KLK_KEY = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/[\w/]+\.rs:\w+#\d+)"')
+
+# The language server's own fixes (lsp_fix.rs, lsp_iter.rs, lsp_lifetimes.rs), which SH6g ports: exempt
+# from NO KLK SITE by name, and only while klk has no `lspfix/` key at all (SH6e's review, MINOR 3: once
+# SH6g has ported one, every one must have its place).
+LSPFIX_EXEMPT = {
+    'lspfix\tlsp_fix.rs:offers#1', 'lspfix\tlsp_fix.rs:offers#2',
+    'lspfix\tlsp_iter.rs:collect_strings#1', 'lspfix\tlsp_iter.rs:deref_twice#1',
+    'lspfix\tlsp_iter.rs:holder_param#1', 'lspfix\tlsp_iter.rs:holder_result#1',
+    'lspfix\tlsp_lifetimes.rs:name_it_fixes#1', 'lspfix\tlsp_lifetimes.rs:name_it_fixes#2',
+    'lspfix\tlsp_lifetimes.rs:name_it_fixes#3', 'lspfix\tlsp_lifetimes.rs:setter_fixes#1',
+}
+
+
+def kl_code(ln):
+    """A line of Kl without its `//` comment (a `//` in a string or after a
+    character literal's quote is code)."""
+    i, q = 0, False
+    while i < len(ln):
+        c = ln[i]
+        if q:
+            if c == '\\':
+                i += 1
+            elif c == '"':
+                q = False
+        elif c == '"':
+            q = True
+        elif c == "'" and ln[i + 1:i + 2] == '\\':
+            j = ln.find("'", i + 3)
+            i = j if j > 0 else i
+        elif c == "'" and ln[i + 2:i + 3] == "'":
+            i += 2
+        elif ln.startswith('//', i):
+            return ln[:i]
+        i += 1
+    return ln
+
+
+def klk_places(root=REPO):
+    """Each key literal klk's sources pass to a report or a fix, outside
+    comments: (key, klk/F.kl, LINE), in file and line order."""
+    out = []
+    d = os.path.join(root, 'klk')
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.kl'):
+            continue
+        for i, ln in enumerate(open(os.path.join(d, f), errors='replace').read().split('\n'), 1):
+            for k in KLK_KEY.findall(kl_code(ln)):
+                if (k, f'klk/{f}', i) not in out[-2:]:
+                    out.append((k, f'klk/{f}', i))
+    return out
+
+
+def klk_sites(root=REPO):
+    """klk's sites (SH6e; plan §61.5's M5): each key literal
+    `"KIND/FILE:FUNCTION#K"` klk's sources pass to a report or a fix, by
+    key: its places (`klk/F.kl:LINE`, in file and line order). klk prints
+    the key itself where klc prints its FILE:LINE."""
+    out = {}
+    for k, f, i in klk_places(root):
+        out.setdefault(k, []).append(f'{f}:{i}')
+    return out
+
+
+def kl_fn_at(path, line, memo={}):
+    """The Kl function `line` of `path` is in (the last `fn NAME` at or
+    before it, by indentation-blind scan)."""
+    if path not in memo:
+        memo[path] = [(i, m.group(1)) for i, ln in enumerate(open(path, errors='replace').read().split('\n'), 1)
+                      for m in [re.match(r'\s*(?:pub\s+)?fn\s+(\w+)', ln)] if m]
+    name = '-'
+    for i, n in memo[path]:
+        if i > line:
+            break
+        name = n
+    return name
+
+
+def klk_reach(a, allowed_keys):
+    """`sites --count --kind klk` (SH6e's review, MINOR 3): klk's own reach, by place. This tree's
+    klk/*.kl copied with each key literal as `KEY~F.kl:LINE` (outside comments), built by --klc, and
+    run over the corpus as the forms run klk: dump-ide on the ide jobs, check --fixes on the programs,
+    dump-ast --fixes on every file. A place counts as reached when its record or fix was printed.
+    Returns the number of places unreached and not allowed (or allowed but reached)."""
+    tmp = tmpdir(a, 'sites-klk')
+    src = os.path.join(tmp, 'tree')
+    fresh(src)
+    os.makedirs(os.path.join(src, 'klk'))
+    for d in ('lib', 'runtime'):
+        os.symlink(os.path.join(REPO, d), os.path.join(src, d))
+    places = klk_places()
+    by_file = {}
+    for k, f, i in places:
+        by_file.setdefault(f, set()).add(i)
+    for f in sorted(os.listdir(os.path.join(REPO, 'klk'))):
+        p = os.path.join(REPO, 'klk', f)
+        if not os.path.isfile(p):
+            continue
+        rel = f'klk/{f}'
+        lines = open(p, errors='replace').read().split('\n')
+        for i in by_file.get(rel, ()):
+            code = kl_code(lines[i - 1])
+            lines[i - 1] = KLK_KEY.sub(lambda m: f'"{m.group(1)}~{f}:{i}"', code) + lines[i - 1][len(code):]
+        open(os.path.join(src, 'klk', f), 'w').write('\n'.join(lines))
+    k = os.path.join(tmp, 'klk-places')
+    r = run([a.klc, 'build', '--target', 'x86_64-linux', 'klk/main.kl', '-o', k], src, timeout=1800)
+    if r[0] != 0:
+        print('KLK PLACES BUILD FAILED', r[0], r[2][-2000:].decode('utf-8', 'replace'))
+        return 1
+    pl = re.compile(rb'(?:ide\.\w+|fix|did_you_mean|lspfix)/[\w/]+\.rs:\w+#\d+~(\w+\.kl:\d+)')
+    hit = {}
+
+    def go(cmd_of, jobs):
+        def one(job):
+            p, opts = job
+            r = run([k] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+            return set(pl.findall(r[1]))
+        for xs in pool(a, jobs, one):
+            for x in xs:
+                hit['klk/' + x.decode()] = hit.get('klk/' + x.decode(), 0) + 1
+    go(lambda o: ['dump-ide'] + o, ide_jobs(a))
+    go(lambda o: ['check', '--fixes'] + o, prog_jobs(a))
+    go(lambda o: ['dump-ast', '--fixes'], [(p, []) for p in kl_files(a)])
+    # (The places allowed unreached: every place of a key klc may leave
+    # unreached, and sh6-unreached.txt's `place KEY klk/F.kl FUNCTION#N`, the
+    # key's Nth place in the function.)
+    allowed_places = {}
+    if os.path.exists(UNREACHED):
+        for ln in open(UNREACHED):
+            if ln.startswith('place '):
+                what, _, why = ln.rstrip('\n').partition('  ')
+                allowed_places[tuple(what.split()[1:4])] = why.strip()
+    bad = 0
+    seen = set()
+    n_hit = 0
+    by_key = {}
+    for key, f, i in places:
+        by_key.setdefault(key, []).append(f'{f}:{i}')
+    nth = {}
+    for key, f, i in places:
+        at = f'{f}:{i}'
+        fn = kl_fn_at(os.path.join(REPO, f), i)
+        nth[(key, f, fn)] = nth.get((key, f, fn), 0) + 1
+        fn = f'{fn}#{nth[(key, f, fn)]}'
+        name = (key, f, fn)
+        seen.add(name)
+        klc_key = key.replace('/', '\t', 1)
+        if at in hit:
+            n_hit += 1
+            if name in allowed_places:
+                print('PLACE ALLOWED BUT REACHED', key, at, fn, '(drop it from sh6-unreached.txt)')
+                bad += 1
+            continue
+        others = [x for x in by_key[key] if x != at and x in hit]
+        if klc_key in allowed_keys:
+            print('klk place unreached (its key allowed)', key, at, fn)
+        elif name in allowed_places:
+            print('klk place unreached (allowed)', key, at, fn, f'({allowed_places[name]})')
+        elif key.startswith('lspfix/'):
+            print('klk place unreached (lspfix)', key, at, fn)
+            bad += 1
+        else:
+            print('KLK PLACE UNREACHED', key, at, fn, 'other places of the key reached: ' + (' '.join(others) or 'none'))
+            bad += 1
+    for name in sorted(set(allowed_places) - seen):
+        print('ALLOWED PLACE NOT IN KLK', ' '.join(name), '(drop it from sh6-unreached.txt)')
+        bad += 1
+    split = sum(1 for v in by_key.values() if len(v) > 1)
+    print(f'klk: {len(places)} places of {len(by_key)} keys ({split} keys with several places), '
+          f'{n_hit} reached, {len(places) - n_hit} unreached; {bad} not allowed')
+    open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{x}\t{v}\n' for x, v in sorted(hit.items())))
+    return bad
 
 
 def form_sites(a):
@@ -2260,19 +2501,30 @@ def form_sites(a):
                 continue
             parts = ln.rstrip('\n').split('\t')
             old['\t'.join(parts[:2])] = parts[3] if len(parts) > 3 else '-'
+    # klk's column (SH6e): its places of each key, from its sources.
+    ks = klk_sites()
+    keys = {k.replace('\t', '/', 1) for k, _ in keyed}
+    stale = sorted(k for k in ks if k not in keys)
+    for k in stale:
+        print('KLK KEY NOT IN THE MAP', k, ' '.join(ks[k]))
+    if ks:
+        old = {k: ','.join(ks.get(k.replace('\t', '/', 1), ['-'])) for k, _ in keyed}
     if not a.count:
         with open(SITES, 'w') as f:
             f.write("# SH6's site map (SH6a0; SH6's design §2.5): each klc fix site (`.fix(`, `did_you_mean`) and\n"
                     '# record site (an `ide::` report), by KIND, klc FILE:FUNCTION#K (the Kth in the function), klc\n'
-                    '# FILE:LINE now, and klk\'s site (`-` until SH6e/g port it). Made by `sh6.py sites`; the harness\n'
-                    '# fails on a klc site with no line, or a line with no klc site, once klk has sites (SH6e).\n')
+                    '# FILE:LINE now, and klk\'s places of the key (klk/F.kl:LINE, comma-separated: klk passes the key\n'
+                    '# literal and prints it where klc prints FILE:LINE; `-`: none yet, lspfix until SH6f/g). Made by\n'
+                    '# `sh6.py sites` (klk\'s column by scanning klk/*.kl, SH6e); the harness fails on a klc site with\n'
+                    '# no line, a line with no klc site, or a klk key not in the map.\n')
             for key, at in keyed:
                 f.write(f'{key}\t{at}\t{old.get(key, "-")}\n')
         kinds = {}
         for kind, *_ in sites:
             kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
-        print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))})')
-        return 0
+        print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))}); '
+              f'klk has {sum(1 for v in old.values() if v != "-")}')
+        return 1 if stale else 0
     # --count (a gate, review M4): the sites the corpus reached, from
     # dump-ide's records and fixes (the new side's), and the quick fixes the
     # sessions' code actions offered (lspfix sites; the fix kinds).
@@ -2291,7 +2543,7 @@ def form_sites(a):
 
     def one(job):
         p, opts = job
-        r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+        r = run([a.klc, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
         fixes = r[1].split(b'\nfixes\n', 1)[1] if b'\nfixes\n' in r[1] else b''
         return (set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M)),
                 # (A fix without edits, a help only, is no code action.)
@@ -2314,7 +2566,7 @@ def form_sites(a):
         for tg, b in read_log(open(lf, 'rb').read()):
             if tg == '>' and b'"textDocument/codeAction"' in b:
                 ids.add(json.dumps(json.loads(b).get('id')))
-        r = replay(a.new, lf, tmp)
+        r = replay(a.klc, lf, tmp)
         out = []
         for m in r[1].split(b'\n'):
             if not m.startswith(b'{"jsonrpc":"2.0","id":'):
@@ -2336,7 +2588,7 @@ def form_sites(a):
     allowed = {}
     if os.path.exists(UNREACHED):
         for ln in open(UNREACHED):
-            if ln.strip() and not ln.startswith('#'):
+            if ln.strip() and not ln.startswith('#') and not ln.startswith('place '):
                 k, _, why = ln.rstrip('\n').partition('  ')
                 allowed[k.replace(' ', '\t', 1)] = why.strip()
     session_kinds = {norm(x) for x in lsp_titles}
@@ -2352,17 +2604,24 @@ def form_sites(a):
         print('UNMAPPED', x)
     # (Once klk has sites, SH6e: a reached site klk doesn't map.)
     started = any(v != '-' for v in klk_col.values())
-    no_klk = [k for k in hit if started and klk_col.get(k, '-') == '-']
+    # (lspfix: the language server's own, SH6g's: the ten named in
+    # LSPFIX_EXEMPT, while klk has no lspfix key.)
+    lsp_started = any(k.startswith('lspfix') and v != '-' for k, v in klk_col.items())
+    no_klk = [k for k in hit if started and klk_col.get(k, '-') == '-' and (lsp_started or k not in LSPFIX_EXEMPT)]
     for k in no_klk:
         print('NO KLK SITE', k.replace('\t', ' '))
     no_session = sorted(set(kinds) - session_kinds)
     for x in no_session:
         print('FIX KIND IN NO SESSION', x)
-    print(f'sites: {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached ({len(miss) - (bad - len(set(allowed) - set(miss)))} allowed), '
+    # (The reach is klc's, the reference's: klk's at the same sites is
+    # shown only where the ide and fixes forms find its output equal; with
+    # --kind klk, klk's own reach by place follows.)
+    print(f'sites (klc, the reference, reached them): {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached ({len(miss) - (bad - len(set(allowed) - set(miss)))} allowed), '
           f'{len(unknown)} reached but not in the map; fix kinds {len(kinds)}, {len(kinds) - len(no_session)} offered by a session; '
           f'{sum(lsp_titles.values())} code actions in {len(files)} sessions')
     open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{k}\t{v}\n' for k, v in sorted(reached.items())))
-    return 1 if bad or unknown or no_klk or no_session else 0
+    klk_bad = klk_reach(a, set(allowed)) if a.kind == 'klk' else 0
+    return 1 if bad or unknown or no_klk or no_session or klk_bad else 0
 
 
 # ---- props ---------------------------------------------------------------------------------------

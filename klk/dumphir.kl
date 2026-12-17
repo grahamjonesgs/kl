@@ -279,7 +279,7 @@ fn span_debug(o: *String, s: Span) {
     append(o, "Span { lo: ", s.lo, ", hi: ", s.hi, " }");
 }
 
-fn abi_debug(o: *String, a: FnAbi) {
+pub fn abi_debug(o: *String, a: FnAbi) {
     match a {
         FnAbi.Kl => append(o, "Kl"),
         FnAbi.Extern(s) => {
@@ -296,7 +296,7 @@ fn abi_debug(o: *String, a: FnAbi) {
     }
 }
 
-fn recv_debug(o: *String, r: Option<Recv>) {
+pub fn recv_debug(o: *String, r: Option<Recv>) {
     match r {
         Some(Recv.Ref) => append(o, "Some(Ref)"),
         Some(Recv.Mut) => append(o, "Some(Mut)"),
@@ -425,7 +425,7 @@ fn type_debug(t: *const Tys, o: *String, x: i64) {
     }
 }
 
-fn device_debug(o: *String, d: *const DeviceDef) {
+pub fn device_debug(o: *String, d: *const DeviceDef) {
     append(o, "DeviceDef { name: ");
     dump.dstr(o, d.name[..]);
     append(o, ", regs: ");

@@ -4,7 +4,9 @@
 //! files of one compilation, which share one position space. Rendering turns
 //! the span into `file:line:col`, the source line and a caret under the problem.
 //!
-//! Left out (klc's language server, SH6): `Diag.fixes` (never rendered).
+//! `Diag.fixes` (SH6e): the language server's quick fixes, never rendered;
+//! each fix names its site, klc's (`KIND/FILE:FUNCTION#K`, the key of
+//! klk/tools/sh6-sites.txt), as klc's `#[track_caller]` gives it its line.
 
 /// A half-open byte range `lo..hi` in the position space of all files.
 pub struct Span {
@@ -152,6 +154,22 @@ pub struct Note {
     msg: String,
 }
 
+/// One edit of a fix: replace `span` (in the position space of all files)
+/// by `text`; an empty span inserts.
+pub struct Edit {
+    span: Span,
+    text: String,
+}
+
+/// A mechanical fix of a diagnostic (the language server's quick fix).
+pub struct Fix {
+    title: String,
+    edits: [dyn]Edit,
+    /// Where klc makes it: the site map's key (`fix/FILE:FUNCTION#K` or
+    /// `did_you_mean/...`), which `--fixes` prints. Never shown to users.
+    site: String,
+}
+
 /// An error or a warning. Warnings are shown but don't stop compilation.
 pub struct Diag {
     span: Span,
@@ -160,16 +178,33 @@ pub struct Diag {
     notes: [dyn]Note,
     /// Suggestions (`= help: ...`), after the notes.
     helps: [dyn]String,
+    /// The quick fixes (not rendered).
+    fixes: [dyn]Fix,
+}
+
+/// One edit: `[(span, text)]`.
+pub fn edit1(span: Span, text: String) -> [dyn]Edit {
+    var v: [dyn]Edit = [];
+    v.push(Edit { span: span, text: text });
+    v
+}
+
+/// Two edits, in order: `[(s1, t1), (s2, t2)]`.
+pub fn edit2(s1: Span, t1: String, s2: Span, t2: String) -> [dyn]Edit {
+    var v: [dyn]Edit = [];
+    v.push(Edit { span: s1, text: t1 });
+    v.push(Edit { span: s2, text: t2 });
+    v
 }
 
 impl Diag {
     pub fn error(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: false, msg: msg, notes: [], helps: [] }
+        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [] }
     }
 
     /// (klc's `Diag::warning`: a field and a method can't share a name, §1h item 9.)
     pub fn new_warning(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: true, msg: msg, notes: [], helps: [] }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [] }
     }
 
     pub fn note(self: Self, span: Option<Span>, msg: String) -> Diag {
@@ -183,6 +218,24 @@ impl Diag {
         var d = self;
         d.helps.push(msg);
         d
+    }
+
+    /// A quick fix for the language server (not rendered), made at klc's
+    /// `site` (the site map's key).
+    pub fn fix(self: Self, title: String, edits: [dyn]Edit, site: str) -> Diag {
+        var d = self;
+        d.fixes.push(Fix { title: title, edits: edits, site: format(site) });
+        d
+    }
+
+    /// `= help: did you mean `x`?` and its fix (change `name`, written at
+    /// `at`, to it), when one of `candidates` is close to `name`. `site`:
+    /// klc's caller (`did_you_mean/FILE:FUNCTION#K`).
+    pub fn did_you_mean(self: Self, name: str, at: Span, candidates: []const String, site: str) -> Diag {
+        match suggest(name, candidates) {
+            Some(s) => self.help(format("did you mean `", s, "`?")).fix(format("change `", name, "` to `", s, "`"), edit1(at, s), site),
+            None => self,
+        }
     }
 
     /// Renders as `file:line:col: error: msg`, the source line and a caret.
@@ -313,6 +366,12 @@ pub fn shown_diag(d: Diag) -> Diag {
         for i in 0..d.helps.len {
             d.helps[i] = fix_shown(take(&d.helps[i]));
         }
+        for i in 0..d.fixes.len {
+            d.fixes[i].title = fix_shown(take(&d.fixes[i].title));
+            for j in 0..d.fixes[i].edits.len {
+                d.fixes[i].edits[j].text = fix_shown(take(&d.fixes[i].edits[j].text));
+            }
+        }
     }
     d
 }
@@ -329,6 +388,16 @@ fn has_dollar(d: *const Diag) -> bool {
     for h in d.helps.iter() {
         if contains(*h, "$") {
             return true;
+        }
+    }
+    for f in d.fixes.iter() {
+        if contains(f.title, "$") {
+            return true;
+        }
+        for e in f.edits.iter() {
+            if contains(e.text, "$") {
+                return true;
+            }
         }
     }
     false

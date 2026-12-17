@@ -9577,6 +9577,176 @@ klk/tools.kl and this file (§64, §65 and §66 all kept, in that order).
 | fixedpoint.sh `--quick --dumps` | holds; peaks 114,472 / 115,660 KiB; dumps B, C, D identical |
 | `cargo test --release` | 408 passed, 0 failed; the suite 16,137 passed, 0 failed |
 
+## 67. SH6e: the checker's IDE hooks and quick fixes in klk (2026-12-17)
+
+SH6's fifth step (design §4's SH6e row; §1.3, §2.1, §2.5, §3.1's `Rec`; §61.5's M5 note). Branch
+`sh6e` from main 6110688. **No language change.** klk records what the language server learns (klc's
+ide.rs `Index`), gives each diagnostic klc's quick fixes, and has `klk dump-ide`, the oracle's other
+side; SH6f/g build the server on it. The fixes were ported by a sub-step (branch `sh6e-fix`, merged).
+
+### 67.1 What was ported
+
+| part | where | Kl lines |
+|---|---|---|
+| ide.rs: `Def`, the records, `Index`, every report (`use_`, `expr`, `local`, `note`, `dropped`, `op`, `inst`, `assoc`, `unuse`, `reuse`, `retype`, `mark`, `rescope`, `rekind`, `forget`, `held`, `func_use_in`, `verdicts`, `view_verdicts`), Rust's `{:?}` of what they hold | klk/ide.kl | 835 |
+| `klc dump-ide` (src/dump_hir/ide.rs): tables, records with their sites, calls, diagnostics, fixes | klk/dumpide.kl, pipeline.kl `ide_cmd`, main.kl | 600 + ~100 |
+| the 151 hook sites (check.rs, check/*.rs, names.rs, names/traits.rs, drops.rs's hover texts, borrow.rs's build notes, check.rs's R9/F8 notes, held results, top level, enums, verdicts) | check.kl, names.kl, traits.kl, drops.kl, graph.kl, ownstage.kl, pipeline.kl | ~1,500 |
+| the 125 fix sites (91 `.fix(`, 33 `did_you_mean`, and one the scanner had missed, generic.rs's `extern_needs_unsafe` caller) with graph.kl's 2, `check_ref`'s, `missing_methods`/`into_fixes`; `Diag.fixes`, `dump-ast --fixes`, `klk check --fixes` | diag.kl, attrs.kl, parser.kl, names.kl, collect.kl, traits.kl, check.kl, callonly.kl, contexts.kl, regions.kl, moves.kl, graph.kl, merge.kl | ~1,400 |
+| library mode (`check --module`, `dump-ide --module`: a file without `fn main` as a module, `CheckOptions.library`), `--record` | pipeline.kl | |
+| `Files.context` (modules to load besides the file's, for their devices) | modules.kl (`Env.context`; empty until the server) | 23 |
+
+In all, klk/*.kl +4,800 / −320 (27 files): about 4,500 net Kl lines against the design's 2,100 (the
+fixes' texts and edits are most of the difference; the design counted 89 sites).
+
+### 67.2 How the index lives (design §3.1, m8; where it departs from them, §67.3's item 7)
+
+- `Names.rec: ide.Index` (inline; `on: bool`); `CheckOptions.record`. A hook is
+  `if self.g.rec.on { ide.X(&self.g.rec, ..., "KIND/FILE:FUNCTION#K"); }`: with recording off it is
+  one load and branch, and nothing it would compute is computed. The scope spans `local` needs
+  (`Fs.block_spans`) are pushed only while recording.
+- `unrecorded` (klc's trial resolutions: a closure's probe, a `where` clause's retry) saves `rec.on`,
+  clears it and restores it; `ide.mark` is 0 when off.
+- After the bridge the index travels in `Bridged.rec`; the borrow check's graphs keep borrow.rs's
+  `build` notes in `graph.NOTES` (with `graph.REC` on only while recording and only where klc runs
+  the borrow check), drained into the index after `run_checked` and after mono; drops.rs's hover
+  texts and the held results are computed after `run_checked` from the applied program and the
+  classes (`Checked.classes`, moved, not copied).
+- The tables klc snapshots (`Index.structs`, `enums`, traits at the top level and the enums at the
+  end) are taken as copies of `Tys` at the same points and printed from them (since the review
+  fix-up, `Tys.snapshot`: the tables without the interner's map and the memos).
+- Each record's site key (the `s_*` lists beside the records, `Index.calls`) is kept only for
+  `klk dump-ide` (`Index.sites`, from `CheckOptions.record_sites`): the language server records
+  without them (§67.5).
+
+### 67.3 Decisions (Claude's, for Graham to review)
+
+1. **klk's site is the key, not a line.** Each report and fix passes its map key
+   (`"ide.use_/check.rs:func#1"`) and klk prints the key where klc prints `FILE:LINE`; the harness
+   maps klc's side through the map's line column. Where one klc site is reached from several klk
+   places (klk splits some of klc's functions), each place passes the same key. The klk column of
+   sh6-sites.txt is now filled by a scanner of klk/*.kl (`sh6.py sites`: every key literal's places,
+   `klk/F.kl:LINE`, comma-separated); a key in klk's sources not in the map fails it. 276 of 286 keys
+   have klk places; the 10 without are the language server's own (`lspfix`, SH6f/g), exempt from
+   `sites --count`'s NO KLK SITE.
+2. **klk keeps no diagnostic sites.** klk's `dump-ide` prints `site N -`, and under `--kind klk`
+   the harness rewrites klc's to `-` (§61.5's M5 question: diagnostics are compared by text, as
+   SH5's verdict form does; their sites are klc's debugging aid).
+3. **onoff** compares `klk check --record --diag-keys` against `klk check --diag-keys`, with
+   `--module` passed through (it had been turned into `--lib`). Since the review fix-up it first
+   compares `klk dump-ide` with `klk dump-ide --off` (diagnostics and fixes), as klc's side does: the
+   server's mode, every library region loaded (§67.5).
+4. `instreg`'s `params_in`/`classes` take `Tys` (`params_in_t`, `classes_t`) so the checker's
+   plain-argument hover note (plainargs.rs `admit_own`) can use them; `Program`'s callers wrap them.
+5. dump-ide prints an impl of an unresolved trait as `R18446744073709551615`, klc's `usize::MAX`
+   (klk's id is -1).
+6. `Files.context` is ported but nothing sets it before the server (klc's dump-ide passes `&[]`). No
+   form runs it yet: SH6f's lsp form will, through the generated sessions' "the module before its
+   program" and "the program closed while its module stays open" (the review's NIT 1).
+7. **Module state (the review's MINOR 1).** The design (§3.1, m8) keeps the index out of module
+   state; it is (inline in `Names`, then `Ck.g`, then `Bridged.rec`), but the recording path uses
+   module-level variables, which the language server, analysing many times in one process, must
+   reset each time:
+   - `graph.REC` and `graph.NOTES` (new): borrow.rs's `build` notes, kept while the graphs are built
+     with `REC` on, drained into the index by `pipeline.graph_notes`. (klc keeps them in its
+     thread-local recorder; Kl's graphs have no path to the index.)
+   - `jlib.ALL` (relied on): every library region loaded, klc's `jlib::with_all`, which `dump-ide`
+     and the server set.
+   - `check.PRE` (relied on): what `len_hook`'s checker leaves for the next `new_ck`.
+   - `graph.GQUIET` (existing): no builder inputs lines, stderr only.
+
+   `pipeline.ide_begin(all)` starts an analysis with all of them clean (`ALL` = `all`) and returns
+   what was set; `pipeline.ide_end` clears them again (notes not drained are dropped) and restores
+   `ALL` and `GQUIET`. Between the two, an analysis sets `graph.REC = rec.on` before
+   `ownstage.run_checked` (which narrows it to where klc runs the borrow check and restores it) and
+   calls `graph_notes` after `run_checked` and after mono. `check_file` (`klk check`, `klk dump-ide`)
+   runs exactly that; SH6f's analysis must call the same pair. doc.kl now saves and restores `jlib.ALL`
+   around its load instead of setting it false. The other module state the review lists
+   (`drops.PENDED`/`PEND_WHY`, `mono.BUILD_CAP`/`MADE`, `lower.PENDED`, `parser.HEIGHT`) is not
+   SH6e's: SH6f's analysis inherits it from the passes it runs.
+
+### 67.4 Gates
+
+All on the branch at 648ea0a (sh6e-fix merged), klc built from the branch (no src/ change), under
+~/.cache/kl-heavy.sh; the whole-corpus forms under the oracle lock, with the sessions generated for this
+checkout (~/.cache/kl-sh6e-tmp/sessions; the shared ones are another checkout's, which `sites --count`
+skips, leaving 134 code actions and 24 "fix kind in no session").
+
+| gate | result |
+|---|---|
+| `sh6.py ide --every 1 --probes 1` | 43,707 jobs, 5 differ, 0 harness failures; four fixed in 648ea0a (from_int's use, admit_own's line once per call), each job rerun the same; `--every 8` on the final klk: 0 differ. The fifth is z50 (below) |
+| `sh6.py fixes --every 1 --probes 1` | 83,987 jobs, 1 differ (z50), 0 harness failures; 2,848 fixes |
+| `sh6.py onoff --every 1 --probes 1` | 43,707 jobs, 0 differ, 0 harness failures |
+| `sh6.py sites --count --probes 1` | 286 sites in the map, 284 reached, 2 unreached (both allowed), 0 reached but not in the map, no NO KLK SITE; fix kinds 44, all 44 offered by a session; 5,145 code actions in 6,773 sessions; exit 0 |
+| SH5's dumps (`stages.py dumps --at B/C/D --every 16`) | pass at each: differ 0, WRONG 0 |
+| `stages.py build --every 16` | 327 programs x targets: IR identical 223, differ 0, WRONG 0, failed 0 |
+| `stages.py verdict --every 16` | 4 harness failures, all text-differ against the cache's klc (13-modules_485, 13-modules_181: the built-in library list without SH6a's `fs`, `child`); the base klk (6110688) prints the same: the cache is older than SH6a, not this step |
+| `fixedpoint.sh --quick --dumps` | holds: s2 = klc's IR at both targets, dumps B, C, D identical; peak 118,156 KiB (x86_64-linux) and 116,484 KiB (klausscpu-linux), ceiling 120,832 |
+| hook cost (§0.1): klk0 (6110688) and the new klk build 7472712's klk/main.kl, recording off, 5 runs each alternately, quiet machine | IR identical; time 2.38 s / 2.39 s median (+0.4%); peak 108,304 / 108,676 KiB median (+0.36 MiB), within ±3% and ±1 MiB |
+| the self-build's growth (reported) | klk building its own tree: 112.9 MB, 2.40 s (base, 6110688) → 117.2 MB, 2.59 s; the code is ~4,500 lines more |
+| `cargo test --release` | unit 408 passed, suite 16,137 passed, 0 failed |
+
+**z50** (`probes/f1ff5bc792254d0b/z50.kl`): klc's "give them" help for `Iterator.map` lists
+`<Self, B, F>`, klk's `<B, F>`. This is SH5's KNOWN entry (sh5-known.txt: klc's quirk, its
+`method_own` is cleared by the nested calls in the closure argument; for a KF stream). sh6.py has no KNOWN
+list, so ide and fixes show it. It is the base klk's text too, and no fix site.
+
+### 67.5 The built review's fix-up (~/.cache/kl-sh6e-review/review.md: 0 BLOCKER, 0 MAJOR, 6 MINOR, 4 NIT)
+
+Commits b92ac83 (klk), 518fc9d (sh6.py), the plan's §67.2/§67.3 items, then the merge of main 2ae63bb
+(SH6b, SH6c, SH6d).
+
+| finding | status |
+|---|---|
+| MINOR 1, module state | fixed: `pipeline.ide_begin(all)`/`ide_end` start and end one analysis (`graph.REC`, `graph.NOTES`, `check.PRE` cleared; `jlib.ALL` set for it, restored with `graph.GQUIET`), `check_file` runs them, `graph_notes` is `pub`; the protocol and every variable are recorded in §67.3's item 7. doc.kl saves and restores `jlib.ALL` |
+| MINOR 2, onoff's mode | fixed: either side compares `dump-ide` with `dump-ide --off` (diagnostics and fixes, every library region loaded); klk's side then compares `check --record --diag-keys` with `check --diag-keys` too |
+| MINOR 3, the site scanner | fixed: `klk_sites` reads code only (`kl_code`: a `//` outside a string or character literal ends the line), so ide.kl's doc comment is no longer a place. `sites --count --kind klk` reports klk's own reach after klc's: this tree's klk/*.kl copied with each key literal as `KEY~F.kl:LINE`, built by `--klc`, run as the forms run klk (dump-ide on the ide jobs, `check --fixes` on the programs, `dump-ast --fixes` on every file); an unreached place fails unless its key is allowed unreached or it is listed in sh6-unreached.txt as `place KEY klk/F.kl FUNCTION#N`, and a listed place that is reached fails too. Four places are listed (expr#2 in `inherent_const`, expr_inner#3's first in `type_base`, `checked_parts`' pending branch for verdicts and enums); tests/lsp/sites/near_methods.kl (the review's hand/fa.kl) reaches field_access#1's and #2's second places. The lspfix exemption names its ten keys (`LSPFIX_EXEMPT`) and ends once klk has any `lspfix/` key |
+| MINOR 4, headroom | noted, no action (as asked): below |
+| MINOR 5, SH5's gates in full | done on the merged tree: `stages.py build` whole, own, views and mono at `--every 4` (table below) |
+| MINOR 6, recording memory | fixed: `Index.sites` (from `CheckOptions.record_sites`, set only by `dump-ide`) keeps the `s_*` site lists and `Index.calls` (whose arguments are no longer formatted when off), so the server records without a heap key per record. `Tys.snapshot` replaces the three whole `Tys` clones: the tables without the interner's map and the layout and view-target memos (printing only). `Fix.site` is kept (few diagnostics; `check --fixes` and the dumps print it) |
+| NIT 1, `Files.context` | left for SH6f, noted in §67.3's item 6 |
+| NIT 2, `escape_warnings` | fixed: returns before walking a body with no escapes |
+| NIT 3, the unreachable keys' places | noted in sh6-unreached.txt |
+| NIT 4, `sites --count`'s wording | fixed: the summary says the count is klc's (the reference's), the usage says how klk's reach is shown |
+
+**Recording memory** (peak RSS, `/usr/bin/time`, klk/main.kl of 256da21 at x86_64-linux, the same
+input before and after; 3 runs of dump-ide, 2 of check):
+
+| command | 256da21 | fix-up (b92ac83) |
+|---|---|---|
+| `klk dump-ide` (sites kept) | 251,492 / 251,724 / 251,624 KiB | 247,348 / 247,464 / 247,364 KiB (output byte-identical, 61 MB) |
+| `klk check --record` (the server's mode: no sites) | 216,808 / 216,632 KiB | 155,204 / 154,824 KiB |
+| `klk check` (off) | 112,980 / 113,016 KiB | 113,048 / 112,928 KiB |
+
+So the recording costs 42 MB on klk/main.kl instead of 104 MB when only the server records; the
+snapshots save about 4 MB of the dump's. On the merged tree's klk/main.kl: dump-ide 249,188 KiB,
+`check --record` 156,892, `check` 115,140.
+
+**Headroom (MINOR 4).** The merged tree's fixed point peaks at 118,588 KiB (x86_64-linux) and
+119,580 KiB (klausscpu-linux) against the 120,832 ceiling: 1.2 MB left, about 1,100 lines of
+klk/main.kl's program at the review's measured 1.15 MB per 1,000 lines. The growth is the input, not
+the hooks (the review's Q6). The next step that adds to klk/main.kl's program (SH6f's analysis entry
+and hook fixes land in the shared checker) will cross it: plan the ratchet's next raise, or move
+`dumpide.kl`, `ide_cmd` and `f8_notes`' printer-only parts out of klk/main.kl's program into
+klc-tools (the review's option 2, about 0.7 MB of input).
+
+**Gates on the merged tree** (e177fef; klk's `klc`/`klc-tools` by build-tools.sh, tree clean; klc rebuilt
+for main's lib/child.kl; the whole-corpus forms under the oracle lock, `--tmp`
+~/.cache/kl-sh6e-fix/run, the sessions generated for this checkout):
+
+| gate | result |
+|---|---|
+| sh6.py ide, `--kind klk --every 1 --probes 1` | 43,712 jobs, 1 differ (z50), 0 harness failures |
+| sh6.py fixes, same | 83,993 jobs, 1 differ (z50), 0 harness failures; 2,851 fixes |
+| sh6.py onoff, same (now dump-ide against `--off`, and `check --record` against `check`) | 43,712 jobs, 0 differ, 0 harness failures |
+| sh6.py sites `--count --kind klk --probes 1` | klc: 286 in the map, 284 reached, 2 unreached (both allowed), 0 unmapped, no NO KLK SITE; fix kinds 44, all offered by a session; 5,145 code actions in 6,773 sessions. klk: 291 places of 276 keys (13 split), 285 reached; the 6 unreached all allowed (the two keys' attrs.kl places, the four listed places); exit 0 |
+| sh6.py fmt / cli / buildg / doc / doctest, `--kind klk`, whole corpus | 4,137 / 237 / 11,460 / 4,958 / 23 jobs, 0 differ, 0 harness failures (buildg's first run, with TMPDIR under ~/.cache, showed 1: the ffi lldb case's link error names its temporary object, which the harness masks only under /tmp/; rerun with the default TMPDIR, 0) |
+| stages.py build, whole (MINOR 5) | 5,231 programs x targets: IR byte-identical 3,561, differ 0, B parts differ 0, WRONG 0, failed 0, UNSOUND 0; refused by both 1,634; KF9's, pin and trust checks pass |
+| stages.py own / views / mono, `--every 4` | own: 10,820 jobs, own-diags equal 632,499, fn-diags 634,962, graphs' classes and xpart equal, no difference; views: sh5-a count equal 10,806, no difference; mono: 1,308 programs x targets, seeds None/1/2, ok 930, differ 0, UNSOUND 0 |
+| fixedpoint.sh `--quick --dumps` | holds: s2 = klc's IR at both targets; dumps B, C, D identical; peaks 118,588 / 119,580 KiB (ceiling 120,832) |
+| cargo test `--release` | unit 407 passed, 1 failed: kf9_tests::long_matches_are_quick took 2.56 s against its 2 s limit while two other suites and a corpus run loaded the machine; rerun alone, it passed (0.89 s for both kf9 tests). Suite 16,137 passed, 0 failed |
+
+z50 is SH5's KNOWN entry (above), fixed separately on branch kf10.
+
 ## 69. KF10: z50's help, references against rename, `--timeout`, stdout and arguments (2026-12-17)
 
 The klc bugs SH5 and SH6 found (Graham's rule: fixed in klc, and in klk wherever klk copied

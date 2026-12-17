@@ -4221,7 +4221,7 @@ pub fn wty(o: *String, t: *const Tys, x: i64) {
     }
 }
 
-fn wtys(o: *String, t: *const Tys, xs: []const i64) {
+pub fn wtys(o: *String, t: *const Tys, xs: []const i64) {
     for i in 0..xs.len {
         if i > 0 {
             append(o, ", ");
@@ -4236,7 +4236,7 @@ fn wtys_list(o: *String, t: *const Tys, l: i64) {
 }
 
 /// `R3<ARGS; K=T, ...>`.
-fn winst(o: *String, t: *const Tys, i: i64) {
+pub fn winst(o: *String, t: *const Tys, i: i64) {
     append(o, "R", t.inst_trait(i), "<");
     wtys_list(o, t, t.inst_args(i));
     append(o, "; ");
@@ -5307,7 +5307,7 @@ fn wkey_head(o: *String, t: *const Tys, hk: i64) {
 
 /// `traits`: the traits, the `impl`s and their tables, the projections
 /// (from the parameters' `proj`, the first `proj_count`) and `lang`.
-fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
+pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     let tr = &t.traits;
     for k in 0..tr.defs.len {
         let d = &tr.defs[k];
@@ -5364,7 +5364,13 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     }
     for k in 0..tr.impls.len {
         let im = &tr.impls[k];
-        append(o, "impl ", k, " R", im.trait_, " for ");
+        // (An impl of a trait that didn't resolve: klc's `TraitId(usize::MAX)`,
+        // the editor's tables, SH6e.)
+        if im.trait_ < 0 {
+            append(o, "impl ", k, " R18446744073709551615 for ");
+        } else {
+            append(o, "impl ", k, " R", im.trait_, " for ");
+        }
         wty(o, t, im.ty);
         append(o, " head ");
         dumphir.head_debug(o, im.head);
@@ -5487,7 +5493,7 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     wlang(o, &tr.lang);
 }
 
-fn wlang(o: *String, lg: *const LangTraits) {
+pub fn wlang(o: *String, lg: *const LangTraits) {
     append(o, "lang LangTraits { binary: [");
     for i in 0..10 {
         if i > 0 {
@@ -5524,7 +5530,7 @@ fn sorted_out(o: *String, xs: *[dyn]String) {
 }
 
 /// `marks` and the interning tables (raw mode).
-fn wmarks(o: *String, t: *const Tys) {
+pub fn wmarks(o: *String, t: *const Tys) {
     let ss = sorted_set(&t.s_lt2u);
     let es = sorted_set(&t.e_lt2u);
     let jl = sorted_set(&t.j_only);

@@ -1100,7 +1100,7 @@ pub fn check_obligations(g: *Names, h: *const Hir, fs: []const check.Done, v: *c
             if let Some(r) = jw {
                 d = d.note(Some(r.span), format("`", m, "` can't hold one here: ", r.what));
             }
-            d = closure_helps(g, h, fs, o.arg, d, false);
+            d = closure_helps(g, h, fs, o.arg, o.stmt_lo, d, false);
             // (In a method: what it needs from `self`, copied first;
             // §30.6.6's table.)
             if captures_self(g, o.arg) {
@@ -1128,7 +1128,7 @@ pub fn check_obligations(g: *Names, h: *const Hir, fs: []const check.Done, v: *c
                 d = d.note(Some(r.span), format("`", who, "` can't hold one here: ", r.what));
             }
         }
-        d = closure_helps(g, h, fs, o.arg, d, false);
+        d = closure_helps(g, h, fs, o.arg, o.stmt_lo, d, false);
         diags.push(d);
     }
 }
@@ -1159,9 +1159,9 @@ fn field_ty(g: *const Names, id: i64, name: str) -> Option<i64> {
 }
 
 /// The helps for a view closure where a value closure is needed (plan
-/// §30.5.5, JD31: `move` only when it writes no `var` it views). (klc's
-/// quick fixes aren't kept: diag.kl.)
-pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, d0: Diag, all_written: bool) -> Diag {
+/// §30.5.5, JD31: `move` only when it writes no `var` it views), with
+/// their quick fixes (`stmt_lo`: where the call's statement starts).
+pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, stmt_lo: Option<u32>, d0: Diag, all_written: bool) -> Diag {
     var d = d0;
     let t = match g.tys.ty(t0) {
         Type.Ptr(x, _) => x,
@@ -1226,7 +1226,8 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
             names_.push(format("`", g.tys.closures[ci].captures[*k].name, "`"));
         }
         if !g.tys.closures[ci].move_ && !view_copies {
-            d = d.help(format("write `move` to copy (or move) ", join(names_[..], ", "), " into the closure"));
+            let clo = g.tys.closures[ci].span.lo;
+            d = d.help(format("write `move` to copy (or move) ", join(names_[..], ", "), " into the closure")).fix(format("write `move`"), diag.edit1(Span { lo: clo, hi: clo }, format("move ")), "fix/check/callonly.rs:closure_helps#1");
         }
         // A `let` copy of each viewed `var` the closure would then copy (a
         // `Copy` one of at most 16 bytes, the capture rule's: the tools
@@ -1256,7 +1257,13 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
             for n in copies.iter() {
                 lets.push(format("let ", n, " = ", n, ";"));
             }
-            d = d.help(format("or copy it into a `let` first: `", join(lets[..], " "), "`"));
+            let text = join(lets[..], " ");
+            d = d.help(format("or copy it into a `let` first: `", text, "`"));
+            if let Some(lo) = stmt_lo {
+                if let Some(ind) = g.line_indent_before(lo) {
+                    d = d.fix(format("copy into a `let` first: `", text, "`"), diag.edit1(Span { lo: lo, hi: lo }, format(text, "\n", ind)), "fix/check/callonly.rs:closure_helps#2");
+                }
+            }
         }
     } else {
         d = d.help(format("pass what the closure needs as a parameter, or use a function that only calls its closure (`for_each`, `fold`) or a `for` loop"));
