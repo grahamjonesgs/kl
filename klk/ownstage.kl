@@ -1386,6 +1386,10 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             run_b = false;
         }
     }
+    // (The editor's `build` notes: only where klc runs the borrow check,
+    // SH6e; the drops' graphs alone keep none.)
+    let rec_was = graph.REC;
+    graph.REC = rec_was && run_b;
     var bd = Bd.new(q);
     // The held results' classes (milestone V-b, `held_classes`, SH5c),
     // before any function is checked: its callers' graphs use them.
@@ -1579,6 +1583,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             drops.apply(&bd, fd);
         }
     }
+    graph.REC = rec_was;
     take(&bd.p)
 }
 

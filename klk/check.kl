@@ -14352,7 +14352,10 @@ impl Ck {
             if self.f.in_global && self.g.globals[gid].mutable && !self.g.globals[gid].extern_ {
                 // A `var` in a constant's value: refused by its name
                 // (`expr`'s), whatever its type.
-                self.global_ref(gid, cspan);
+                let x = self.global_ref(gid, cspan);
+                if self.g.rec.on {
+                    self.record_expr(callee, x);
+                }
                 self.exprs_none(args);
                 return self.err(span);
             }
@@ -15181,9 +15184,7 @@ impl Ck {
     /// `method_value`: `T.f` as a function value, `fid` a function of a
     /// type that isn't generic.
     fn method_value(var self, fid: i64, name: ast.Ident, span: Span) -> i64 {
-        if self.g.rec.on {
-            ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check.rs:method_value#1");
-        }
+        // (Its use recorded by the caller, `type_fn_value`'s.)
         if !self.method_visible(fid, name.span) {
             return self.err(span);
         }
@@ -27612,6 +27613,9 @@ impl Ck {
             }
             self.no_function(o, name);
             return self.err(span);
+        }
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Func(fid), "ide.use_/check.rs:method_value#1");
         }
         if !self.method_visible(fid, name.span) {
             return self.err(span);
