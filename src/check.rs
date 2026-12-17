@@ -1491,7 +1491,9 @@ struct FnChecker<'a> {
     trait_hint: Option<generic::TraitHint>,
     /// While a trait method's call is inferred: how many of its type
     /// parameters its receiver gives (`Self`, the trait's), so that the
-    /// help for `.<...>` names only its own (milestone I-b).
+    /// help for `.<...>` names only its own (milestone I-b). Taken by
+    /// `generic_args` and `infer`, as `admit_next`: a call nested in the
+    /// arguments doesn't see it (KF10; it used to clear it).
     method_own: Option<usize>,
     /// While a trait's method taken as a value is inferred (no `.<...>`
     /// can be written there: the verification's NIT 1).

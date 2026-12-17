@@ -276,6 +276,9 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[fid];
         let gens = sig.generics.clone();
         let decl = sig.span;
+        // (A trait method's own parameters, for `settle`'s help: this call's
+        // only; no call nested in its arguments sees it, KF10.)
+        let own = self.method_own.take();
         if args.len() != params.len() {
             self.args(params, args, what, Some(decl), span, func, None);
             return None;
@@ -284,6 +287,7 @@ impl FnChecker<'_> {
         // is recorded by it, milestone LT2.)
         let cid = self.g.call_id();
         self.admit_next = Some((fid, cid));
+        self.method_own = own;
         let r = self.infer(&gens, params, ret, args, known, expected, what, span);
         self.admit_next = None;
         self.last_call = cid;
@@ -324,6 +328,7 @@ impl FnChecker<'_> {
         // (This call's admission context: no call nested in its arguments
         // sees it; `settle` does, milestone LT2.)
         let admit = self.admit_next.take();
+        let own = self.method_own.take();
         let mut map = known;
         // A generic trait's candidates (milestone I): this call's only.
         let mut hint = self.trait_hint.take();
@@ -558,7 +563,9 @@ impl FnChecker<'_> {
             }
         }
         self.admit_live = admit.map(|(f, c)| (f, c, None));
+        self.method_own = own;
         let targs = self.settle(gens, map, what, span);
+        self.method_own = None;
         self.admit_live = None;
         let targs = targs?;
         Some((targs, xs.into_iter().map(Option::unwrap).collect()))

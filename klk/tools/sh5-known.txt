@@ -1,4 +1,3 @@
 # SH5's KNOWN (SH5 design Revision 1, R1): the verdict form's text-differ and extra diagnostics accepted, one per
 # line: JOB-KEY<TAB>CLASS<TAB>PASS LO HI KIND<TAB>KLK-TEXT<TAB>why (KLK-TEXT: the digest of klk's whole diagnostic, sh5.py `ktext`). Only text-differ and extra may be listed; an entry no longer
-# seen fails a full run. (SH5a0 found three; sh5a0-fix fixed ph2's and hx2's in klk. z50's is klc's.)
-p-f1ff5bc792254d0b	text-differ	check 256 294 error	adc716e7696e	klc's quirk, klk right: klc's `method_own` is cleared by the nested method calls in the closure argument (`.rev()`, `.collect()`), so its "give them" help for `Iterator.map` lists `<Self, B, F>`; klk lists `<B, F>` (OPEN_ITEMS §1h, for a KF stream; probe z50.kl)
+# seen fails a full run. (SH5a0 found three; sh5a0-fix fixed ph2's and hx2's in klk; KF10 fixed z50's in klc, SELF_HOSTING_PLAN §69. None is left.)

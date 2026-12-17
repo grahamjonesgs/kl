@@ -1,0 +1,37 @@
+// KF10 (SELF_HOSTING_PLAN §69), z50: the "give them" help of a trait
+// method's call names the method's own type parameters (`<B, F>` for
+// `Iterator.map`), with a method call nested in its arguments; klc said
+// `<Self, B, F>` there. A plain generic call nested in a trait method's
+// arguments names all of its own (klc said `gb` took `<>`).
+struct Bag { n: i64 }
+impl FromIterator<i64> for Bag { fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag { var n = 0; for x in it { n += x; } Bag { n: n } } }
+fn gb<B: FromIterator<i64>>() -> B { (0..3).collect() }
+fn pick<A, B>(a: A) -> A { a }
+fn nested_method() {
+    let r: [dyn][dyn]i64 = (0..3).map(|x| (0..x).rev().collect()).collect();
+    print(r);
+}
+fn nested_generic() {
+    let c = (0..3).map(|x| gb()).count();
+    print(c);
+}
+fn nested_two() {
+    let c = (0..3).map(|x| pick(x)).count();
+    print(c);
+}
+fn main() {
+    nested_method();
+    nested_generic();
+    nested_two();
+}
+
+// error: kf10_z50_give_them.kl:11:28: error: can't infer `B` for the method `Iterator.map`: nothing here says which type it stands for
+// error: give them: `.<TYPE, TYPE>` after the name (the method `Iterator.map` takes `<B, F>`)
+// error: kf10_z50_give_them.kl:11:43: error: can't tell what `collect` builds here: nothing says which collection
+// error: kf10_z50_give_them.kl:15:28: error: can't infer `B` for `gb`: nothing here says which type it stands for
+// error: give them: `.<TYPE>` after the name (`gb` takes `<B>`)
+// error: kf10_z50_give_them.kl:19:28: error: can't infer `B` for `pick`: nothing here says which type it stands for
+// error: give them: `.<TYPE, TYPE>` after the name (`pick` takes `<A, B>`)
+// error: 6 errors found
+// no-error: <Self
+// no-error: takes `<>`

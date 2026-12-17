@@ -68,6 +68,8 @@ mod lt1x_tests;
 #[cfg(test)]
 mod kf9_tests;
 #[cfg(test)]
+mod kf10_tests;
+#[cfg(test)]
 mod lt1p_tests;
 #[cfg(test)]
 mod lt1b2_tests;
