@@ -1287,6 +1287,10 @@ pub fn overwrites(b: *Bd, out: *[dyn]Diag) {
 /// drop of a local a raw pointer was made from, with the fixes `forget`
 /// and `drop` where the drop is sure.
 pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
+    // (Nothing to warn of: the body isn't walked; SH6e's review, NIT 2.)
+    if fd.escapes.len == 0 {
+        return;
+    }
     var done: [dyn]IdLo = [];
     // The locals a deferred statement uses, the blocks by their closing
     // brace and the exits' values by where they start (the last of each

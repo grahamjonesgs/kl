@@ -891,7 +891,7 @@ fn top_level(ck: *Ck, site: str) {
     var ix = take(&ck.g.rec);
     ix.call("top_level", format(""), site);
     ix.tys_top = [];
-    ix.tys_top.push(ck.g.tys.clone());
+    ix.tys_top.push(ck.g.tys.snapshot());
     ix.tys_end = [];
     ix.struct_spans = ck.g.struct_spans.clone();
     ix.enum_spans = ck.g.enum_spans.clone();
@@ -992,7 +992,7 @@ pub fn ide_enums(g: *Names, site: str) {
     var ix = take(&g.rec);
     ix.call("enums", format(""), site);
     ix.tys_end = [];
-    ix.tys_end.push(g.tys.clone());
+    ix.tys_end.push(g.tys.snapshot());
     g.rec = ix;
 }
 

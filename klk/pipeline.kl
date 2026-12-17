@@ -899,13 +899,13 @@ fn runtime_text(libdir: str) -> String {
 /// check's keys, SH5a0); what pends goes to `why`; `rt`: the runtime's
 /// text, read once (the SH5f1 built review's NIT 4).
 fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
-    front_rec(path, given, target, m, lib, pinned, test, c_lib, false, false, why, marks, pp, parts, rt)
+    front_rec(path, given, target, m, lib, pinned, test, c_lib, false, false, false, why, marks, pp, parts, rt)
 }
 
-/// `front`, recording what the language server learns (`record`, ide.kl)
-/// and with a file without `fn main` checked as a module (`module_ok`,
+/// `front`, recording what the language server learns (`record`, ide.kl;
+/// `sites`: each record's site kept, for `klk dump-ide`) and with a file without `fn main` checked as a module (`module_ok`,
 /// klc's library mode: lsp.rs's `analyze`, `klk dump-ide --module`).
-fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, module_ok: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
+fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, sites: bool, module_ok: bool, why: *Why, marks: *[10]i64, pp: *[dyn]String, parts: *CheckedParts, rt: *String) -> check.Ck {
     let text = match given {
         Some(t) => t,
         None => match paths.read_to_string(path) {
@@ -944,7 +944,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     // (klc's library mode: a module checked without a program, which has
     // no `fn main` to miss; driver.rs `front_end_opts`.)
     let library = module_ok && !has_main(&g.m, &sy);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record, record_sites: record && sites };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -1178,15 +1178,54 @@ pub fn ide_cmd(args: []const str) {
         spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
         os.exit(1);
     }
-    // (klc's `jlib::with_all`, as lsp.rs's `analyze`.)
-    jlib.ALL = true;
+    // (klc's `jlib::with_all`, as lsp.rs's `analyze`: `check_file`'s
+    // `ide_begin`.)
     let mode = CheckMode { keys: false, fixes: false, record: !off, module_ok: module_ok, ide: true };
     check_file(path, target, None, os.getenv("KLK_LIB"), os.getenv("KLK_PINNED").is_some(), false, false, mode);
 }
 
+/// The module state an analysis that records uses (SH6e's review, MINOR 1;
+/// plan §67.3), as it was before `ide_begin`, for `ide_end`.
+pub struct IdeRun {
+    all0: bool,
+    quiet0: bool,
+}
+
+/// Starts one analysis (`check_file`; the language server's, which runs
+/// many in one process): the module state the recording path uses starts
+/// clean, and `jlib.ALL` (klc's `jlib::with_all`, every library region
+/// loaded) is `all` until `ide_end`. That state is:
+/// - `graph.REC` and `graph.NOTES`: borrow.rs's `build` notes, kept while
+///   the borrow check's graphs are built. Between `ide_begin` and
+///   `ide_end` the analysis sets `graph.REC = rec.on` before
+///   `ownstage.run_checked` (which narrows and restores it) and calls
+///   `graph_notes` after `run_checked` and after mono;
+/// - `jlib.ALL`;
+/// - `check.PRE`: what `len_hook`'s checker leaves for the next `new_ck`;
+/// - `graph.GQUIET`: no builder inputs lines (stderr only).
+pub fn ide_begin(all: bool) -> IdeRun {
+    let r = IdeRun { all0: jlib.ALL, quiet0: graph.GQUIET };
+    jlib.ALL = all;
+    graph.REC = false;
+    graph.NOTES = [];
+    check.clear_pre();
+    r
+}
+
+/// Ends the analysis `ide_begin` started: the recording's module state
+/// cleared (notes not drained are dropped), `jlib.ALL` and `graph.GQUIET`
+/// as they were.
+pub fn ide_end(r: IdeRun) {
+    graph.REC = false;
+    graph.NOTES = [];
+    check.clear_pre();
+    jlib.ALL = r.all0;
+    graph.GQUIET = r.quiet0;
+}
+
 /// borrow.rs's `build` notes the graphs kept (`graph.NOTES`, SH6e), into
-/// the index in order.
-fn graph_notes(rec: *ide.Index) {
+/// the index in order (between `ide_begin` and `ide_end`).
+pub fn graph_notes(rec: *ide.Index) {
     let ns = take(&graph.NOTES);
     for n in ns.iter() {
         ide.note(rec, n.span, n.text.clone(), "ide.note/borrow.rs:build#1");
@@ -1279,10 +1318,13 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
-    var ck = front_rec(path, None, target, m, lib, pinned, test, c_lib, mode.record, mode.module_ok, &why, &marks, &pp, &ckd, &rt);
+    // (One analysis's module state: `ide_begin`, `ide_end`; `dump-ide` loads
+    // every library region.)
+    let run = ide_begin(mode.ide);
+    var ck = front_rec(path, None, target, m, lib, pinned, test, c_lib, mode.record, mode.ide, mode.module_ok, &why, &marks, &pp, &ckd, &rt);
     // (What was recorded, from the bridge on: the passes after the checker
     // add to it.)
-    var rec = ide.Index.new(false);
+    var rec = ide.Index.new(false, false);
     // (klk dump-ide: the type tables at the end, for the index's types and
     // klc's shared projection index.)
     var fin: [dyn]types.Tys = [];
@@ -1334,7 +1376,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     if front_refused {
         rec = take(&ck.g.rec);
         if mode.ide && rec.on {
-            fin.push(ck.g.tys.clone());
+            fin.push(ck.g.tys.snapshot());
         }
     }
     // (The handlers' places and names, for the rules after mono, as `klk
@@ -1487,7 +1529,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             var r = mono.run_handled(q, test, seed, true, hinfo[..]);
             graph_notes(&rec);
             if mode.ide && rec.on {
-                fin.push(r.prog.tys.clone());
+                fin.push(r.prog.tys.snapshot());
             }
             mono_at = ds.list.len;
             for d in r.diags.list.iter() {
@@ -1508,12 +1550,12 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             }
         } else {
             if mode.ide && rec.on {
-                fin.push(q.tys.clone());
+                fin.push(q.tys.snapshot());
             }
             drop(q);
         }
     }
-    graph.REC = false;
+    ide_end(run);
     let refused = ds.has_errors();
     if keys {
         if whole.len > 0 {

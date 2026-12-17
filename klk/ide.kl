@@ -287,6 +287,10 @@ pub struct GlobalInfo {
 pub struct Index {
     /// Recording (klc: the recorder is set).
     on: bool,
+    /// Each record's site key kept beside it (the `s_*` lists, `calls`):
+    /// only `klk dump-ide` prints them, for the gates; the language server
+    /// records without them (SH6e's review, MINOR 6).
+    sites: bool,
     uses: [dyn]Use,
     s_uses: [dyn]String,
     exprs: [dyn]ExprRec,
@@ -324,10 +328,11 @@ pub struct Index {
 }
 
 impl Index {
-    /// An index, recording if `on`.
-    pub fn new(on: bool) -> Index {
+    /// An index, recording if `on`, keeping each record's site if `sites`.
+    pub fn new(on: bool, sites: bool) -> Index {
         Index {
             on: on,
+            sites: on && sites,
             uses: [],
             s_uses: [],
             exprs: [],
@@ -363,6 +368,9 @@ impl Index {
 
     /// A call that sets or edits records (`Sites::calls`).
     pub fn call(var self, what: str, args: String, site: str) {
+        if !self.sites {
+            return;
+        }
         let u = self.uses.len;
         let l = self.locals.len;
         self.calls.push(Call { what: format(what), args: args, uses: u, locals: l, site: format(site) });
@@ -375,7 +383,9 @@ pub fn use_(ix: *Index, span: Span, d: Def, site: str) {
         return;
     }
     ix.uses.push(Use { span: span, def: d });
-    ix.s_uses.push(format(site));
+    if ix.sites {
+        ix.s_uses.push(format(site));
+    }
 }
 
 /// The expression at `span` has type `ty`.
@@ -384,7 +394,9 @@ pub fn expr(ix: *Index, span: Span, ty: i64, site: str) {
         return;
     }
     ix.exprs.push(ExprRec { span: span, ty: ty });
-    ix.s_exprs.push(format(site));
+    if ix.sites {
+        ix.s_exprs.push(format(site));
+    }
 }
 
 /// A local is declared; visible in `scope`.
@@ -394,8 +406,12 @@ pub fn local(ix: *Index, name: str, ty: i64, decl: Span, mutable: bool, scope: S
     }
     ix.locals.push(Local { name: format(name), ty: ty, decl: decl, kind: format(if mutable { "var" } else { "let" }), scope: scope });
     ix.uses.push(Use { span: decl, def: Def.Local(decl) });
-    ix.s_locals.push(format(site));
-    ix.s_uses.push(format(site));
+    if ix.sites {
+        ix.s_locals.push(format(site));
+    }
+    if ix.sites {
+        ix.s_uses.push(format(site));
+    }
 }
 
 /// A line more for the hover of the name at `span`.
@@ -404,7 +420,9 @@ pub fn note(ix: *Index, span: Span, text: String, site: str) {
         return;
     }
     ix.notes.push(TextRec { span: span, text: text });
-    ix.s_notes.push(format(site));
+    if ix.sites {
+        ix.s_notes.push(format(site));
+    }
 }
 
 /// Where the local declared at `decl` is dropped.
@@ -413,7 +431,9 @@ pub fn dropped(ix: *Index, decl: Span, text: String, site: str) {
         return;
     }
     ix.drops.push(TextRec { span: decl, text: text });
-    ix.s_drops.push(format(site));
+    if ix.sites {
+        ix.s_drops.push(format(site));
+    }
 }
 
 /// The operation at `span` runs these implementations (nothing when none).
@@ -422,7 +442,9 @@ pub fn op(ix: *Index, span: Span, answers: [dyn]Answer, site: str) {
         return;
     }
     ix.ops.push(OpRec { span: span, answers: answers });
-    ix.s_ops.push(format(site));
+    if ix.sites {
+        ix.s_ops.push(format(site));
+    }
 }
 
 /// The generic item named at `span` gets the type arguments `targs` for
@@ -438,7 +460,9 @@ pub fn inst(ix: *Index, span: Span, gens: []const i64, targs: []const i64, site:
         k += 1;
     }
     ix.insts.push(InstRec { span: span, targs: v });
-    ix.s_insts.push(format(site));
+    if ix.sites {
+        ix.s_insts.push(format(site));
+    }
 }
 
 /// An associated item's use at `span`: its definition, the `impl` giving
@@ -449,8 +473,12 @@ pub fn assoc(ix: *Index, span: Span, d: Def, imp: Option<i64>, ty: i64, site: st
     }
     ix.uses.push(Use { span: span, def: d });
     ix.assoc.push(AssocRec { span: span, imp: imp, ty: ty });
-    ix.s_uses.push(format(site));
-    ix.s_assoc.push(format(site));
+    if ix.sites {
+        ix.s_uses.push(format(site));
+    }
+    if ix.sites {
+        ix.s_assoc.push(format(site));
+    }
 }
 
 /// Forget the last use of `d` recorded at `span`.
@@ -458,15 +486,19 @@ pub fn unuse(ix: *Index, span: Span, d: Def, site: str) {
     if !ix.on {
         return;
     }
-    var a: String = [];
-    append(&a, span.lo, " ", span.hi, " ");
-    def_debug(&a, &d);
-    ix.call("unuse", a, site);
+    if ix.sites {
+        var a: String = [];
+        append(&a, span.lo, " ", span.hi, " ");
+        def_debug(&a, &d);
+        ix.call("unuse", a, site);
+    }
     var i = ix.uses.len - 1;
     while i >= 0 {
         if ix.uses[i].span.lo == span.lo && ix.uses[i].span.hi == span.hi && def_eq(&ix.uses[i].def, &d) {
             ix.uses.remove(i);
-            ix.s_uses.remove(i);
+            if ix.sites {
+                ix.s_uses.remove(i);
+            }
             return;
         }
         i -= 1;
@@ -479,21 +511,27 @@ pub fn reuse(ix: *Index, span: Span, d: Def, site: str) {
     if !ix.on {
         return;
     }
-    var a: String = [];
-    append(&a, span.lo, " ", span.hi, " ");
-    def_debug(&a, &d);
-    ix.call("reuse", a, site);
+    if ix.sites {
+        var a: String = [];
+        append(&a, span.lo, " ", span.hi, " ");
+        def_debug(&a, &d);
+        ix.call("reuse", a, site);
+    }
     var i = ix.uses.len - 1;
     while i >= 0 {
         if ix.uses[i].span.lo == span.lo && ix.uses[i].span.hi == span.hi {
             ix.uses[i].def = d;
-            ix.s_uses[i] = format(site);
+            if ix.sites {
+                ix.s_uses[i] = format(site);
+            }
             return;
         }
         i -= 1;
     }
     ix.uses.push(Use { span: span, def: d });
-    ix.s_uses.push(format(site));
+    if ix.sites {
+        ix.s_uses.push(format(site));
+    }
 }
 
 /// The local declared at `decl` has the type `ty` after all.
@@ -501,10 +539,12 @@ pub fn retype(ix: *Index, t: *const Tys, decl: Span, ty: i64, site: str) {
     if !ix.on {
         return;
     }
-    var a: String = [];
-    append(&a, decl.lo, " ", decl.hi, " ");
-    type_debug(&a, t, ty);
-    ix.call("retype", a, site);
+    if ix.sites {
+        var a: String = [];
+        append(&a, decl.lo, " ", decl.hi, " ");
+        type_debug(&a, t, ty);
+        ix.call("retype", a, site);
+    }
     var i = ix.locals.len - 1;
     while i >= 0 {
         if ix.locals[i].decl.lo == decl.lo && ix.locals[i].decl.hi == decl.hi {
@@ -530,7 +570,9 @@ pub fn rescope(ix: *Index, mark: i64, scope: Span, kind: str, site: str) {
     if !ix.on {
         return;
     }
-    ix.call("rescope", format(mark, " ", scope.lo, " ", scope.hi, " ", kind), site);
+    if ix.sites {
+        ix.call("rescope", format(mark, " ", scope.lo, " ", scope.hi, " ", kind), site);
+    }
     for i in mark..ix.locals.len {
         ix.locals[i].scope = scope;
         ix.locals[i].kind = format(kind);
@@ -542,7 +584,9 @@ pub fn rekind(ix: *Index, mark: i64, kind: str, site: str) {
     if !ix.on {
         return;
     }
-    ix.call("rekind", format(mark, " ", kind), site);
+    if ix.sites {
+        ix.call("rekind", format(mark, " ", kind), site);
+    }
     for i in mark..ix.locals.len {
         ix.locals[i].kind = format(kind);
     }
@@ -553,9 +597,11 @@ pub fn forget(ix: *Index, mark: i64, site: str) {
     if !ix.on {
         return;
     }
-    ix.call("forget", format(mark), site);
+    if ix.sites {
+        ix.call("forget", format(mark), site);
+        ix.s_locals.truncate(mark);
+    }
     ix.locals.truncate(mark);
-    ix.s_locals.truncate(mark);
 }
 
 /// A line for the hover of the function at `span` (`held_results`).
@@ -564,7 +610,9 @@ pub fn held(ix: *Index, span: Span, text: String, site: str) {
         return;
     }
     ix.held.push(TextRec { span: span, text: text });
-    ix.s_held.push(format(site));
+    if ix.sites {
+        ix.s_held.push(format(site));
+    }
 }
 
 /// The last use of function `fid` recorded inside `within` (a call's

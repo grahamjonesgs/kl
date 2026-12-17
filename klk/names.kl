@@ -42,6 +42,9 @@ pub struct CheckOptions {
     /// The language server's recorder on (ide.kl, SH6e): `Names.rec`
     /// records (`klk dump-ide`, `klk check --record`).
     record: bool,
+    /// Each record's site key kept for the dump (`klk dump-ide`; the
+    /// language server records without them: `ide.Index.sites`).
+    record_sites: bool,
 }
 
 pub let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];
@@ -556,7 +559,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         pending_mixed: [],
         expansion_edges: [],
         dyn_pending: [],
-        rec: ide.Index.new(opts.record),
+        rec: ide.Index.new(opts.record, opts.record_sites),
     }
 }
 
