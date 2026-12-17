@@ -9797,7 +9797,8 @@ from main b33c7dd. Built by Opus.
   given again. The new worker gets the log silently (`replay`), then `restore` (the last `S`
   and the analyses since, the fault counts), then the rest of the batch. More than 5 deaths in
   60 s end the server with a message on stderr. The worker has `KLC_TOOLS_PARENT` (it dies with
-  the supervisor).
+  the supervisor). (The review fix-up, 68.5, changed the death handling: a list of poisoned
+  documents, a restore's deaths, the output's marks and which deaths count.)
 - **The method families** each in a module of its own, for SH6f2/f3/g to fill without touching
   the core: lsp_hover.kl, lsp_nav.kl (definition, implementation, references), lsp_complete.kl,
   lsp_symbols.kl (the outline is ported; workspace items aren't), lsp_tokens.kl (the legend is
@@ -9873,8 +9874,10 @@ checkout (`sh6.py sessions`: 6,574, plus the 198 committed), `--mask` of 68.2's 
   request), a race of klc's that the lockstep forms don't see.
 - json case set (~/.cache/kl-sh6f1-tmp/jsoncases: json.rs compiled with rustc against json.kl
   built by klc): 1,974 cases (numbers including 900 random doubles and decimal strings,
-  subnormals, overflow, ties; escapes, astral characters, lone and paired surrogates, `\u+041`;
+  subnormals, overflow, ties; escapes, astral characters, lone surrogates, `\u+041`;
   nesting at 199/200/201; malformed input): parse-and-print and `parse_float` identical.
+  (Paired surrogates appeared only as literal astral characters, never as an escaped pair; the
+  review's NIT 4. The escaped pairs were added in 68.5.)
 - The supervisor: 6 deaths in a minute end it with its message (status 1); a worker dies with
   its supervisor (SIGKILL of the supervisor leaves none).
 - `fixedpoint.sh --quick --dumps`: holds (peak 112,740 / 113,240 KiB). `cargo test --release`:
@@ -9882,3 +9885,136 @@ checkout (`sh6.py sessions`: 6,574, plus the 198 committed), `--mask` of 68.2's 
   cache): 9,324 inputs, 1 differs, a mutant of guide_06 whose `can't infer` help lists `<B, F>`
   where klc lists `<Self, B, F>`: klk before SH6f1's checker change gives the same, so it is
   main's, not this step's.
+
+### 68.5 Review fix-up (2026-12-17; review ~/.cache/kl-sh6f1-review/review.md: 2 MAJOR, 3 MINOR, 5 NIT)
+
+Main was merged first (4335fb5, main 2ae63bb: SH6c, which brings SH6b, c and d). The conflicts
+were in klk/tools.kl (its USAGE now lists both gen-board and lsp) and in this file (main's merge
+note closes §66, then §68 follows). pipeline.kl and main.kl merged without conflicts, and klc's
+sources didn't change. The fix-up commits are 827b3e1 (klc), ff15c3d (klk), 4ce4f86 (sh6.py) and
+this section.
+
+- **MAJOR 1, fixed: several poisoned documents.** The worker's `S` line now also lists, as
+  `"f"`, the open documents whose cached analysis is the failed one (lsp_base.kl
+  `Analysis.failed`). The supervisor keeps that list. At a death it gives the restore all of
+  them as `poison`, which is now a list, plus the document the worker died in. The worker
+  restores each of them as klc's failed analysis. While it restores, the worker tells each
+  analysis it makes again (`R "URI"` ... `a`). If it dies inside one, that document is
+  poisoned too and the restore is given again: at most one more death per open document, never
+  a loop.
+  - A checker that really crashes is now tested. klc's hidden `KLC_LSP_FAULT` and klk's
+    `KLK_LSP_FAULT` have a new spec, `crash:MARK`: every document analysis of a text that
+    contains MARK dies. klc gives that document its failed analysis each time. klk's worker
+    dies in each such analysis, including while it restores, unless the document is already
+    poisoned. With it, a crashing document is served as failed and the server goes on, as in
+    klc. The crash fixture has 9 edits of the crashing document, a crashing module of an open
+    program, the mark taken out and put back, and a close and reopen, run under 8 specs: 16 and
+    32 deaths in a session, all served as klc serves them.
+  - On SH6f1's own binaries (ce19d1a), the new fault form differs on 25 jobs: the review's
+    `two`, `poison2`, `mature` and `batch` reproductions, `nluri` (MINOR 1) and the crash
+    sessions. With the fix it differs on none.
+- **MAJOR 2, fixed: gate coverage** (sh6.py).
+  - **The fault form** now runs, for each of its 12 generated sessions and for the fixtures:
+    - analysis deaths spread over the session's analyses: at its 1/4, 1/2, 3/4 and last
+      analysis, counted by klc's `--replay` of the session as lockstep batches;
+    - two-death specs: two analyses in a row, the first and the last analysis, and an analysis
+      death followed by a late request death;
+    - request and write deaths at the last and the middle request of the session's two most
+      used methods.
+  - **The fixtures** (`lsp_fixtures`) are the review's `mature`, `two`, `poison2`, `nluri` and
+    `batch` sessions with the review's specs, plus the crash sessions.
+  - A fault now counts as fired when klc's stderr has its panic report. Before, it counted when
+    klc's transcript differed from the run without a fault, but a module's own failed analysis
+    can leave the transcript unchanged.
+  - `norm_stderr` now makes each panic report one `<panic>` line. Before, the blank line Rust
+    writes before a report went with the report before it, so three panics in one klc process
+    read differently from three klk workers.
+  - **The batch form, new** (`sh6.py batch`): the same sessions as the fault form, 8 generated
+    and the fixtures. Each session's messages are written in groups of up to 6 messages, each
+    group under PIPE_BUF so that one write gives the server the whole group as one batch (the
+    `batch` fixture keeps its own groups). The live server is judged against klc's `--replay`
+    of the same groups, with a publish after each group. The form runs without a fault and
+    with each session's specs, and compares status, transcript and stderr.
+- **MINOR 1, fixed.** The fd-3 lines carry the URI JSON-quoted (`A "URI"`, `R "URI"`). The
+  only other free text on them was `S`, already JSON. The `nluri` fixture is a URI with a line
+  end.
+- **MINOR 2, fixed: the death limit's rule.** Recovery *absorbs* a death when it can attribute
+  it and move the session on:
+  - an analysis death whose document is newly poisoned;
+  - a request death with no analysis under way (answered -32803), or a death after the
+    request's answer was relayed;
+  - a death in a restore's analysis of a document not yet poisoned.
+
+  An absorbed death is served as klc serves its caught panic, and it doesn't count. These
+  deaths can't loop, because each one answers a request or poisons a new document. Every other
+  death counts: one in a notification, in a publish's writing, in the log's replay, between
+  messages, or in a restore's analysis of a document already poisoned (a death that repeats).
+  More than 5 counted deaths in 60 s end the server, with the message as before. The backstop
+  is more than 1,000 deaths of any kind in 60 s. A crashing document being edited therefore no
+  longer ends the server. The cost is one worker restart for each analysis of it.
+- **MINOR 3, fixed.** The worker writes `Klk-Mark: 1` frames into its output (not relayed):
+  `M` when a message's handling starts and `P` when a publish starts. The supervisor reads the
+  output in order, so it knows what it relayed after the last mark. If the worker died after
+  its request's answer was relayed whole, the request is treated as done (kept in the log if it
+  is `initialize` or `shutdown`) and isn't answered again. If it died in a publish, the
+  documents whose notifications were relayed are dropped from the dirty list before the
+  batch's end is given again, so no notification is sent twice. These windows are tested by
+  klk-only faults, which klc ignores, so their oracle is klc's transcript without a fault:
+  - `answered:METHOD[:N]` dies after the answer is written, before its `S`;
+  - `published:N` dies after a publish's Nth notification;
+  - `restore:N` dies in the Nth analysis a restore makes again.
+
+  The counts carry across workers. The fault and batch forms run `answered:` at the session's
+  later requests and at shutdown, and `published:1` and `published:2`. A klc-tools built
+  without the two guards differs on all 116 of the fault form's klk-only jobs.
+- **NIT 1, skipped:** the mask pairs an answer with its request by id alone. 0 of the 6,772
+  sessions reuse a masked request's id.
+- **NIT 2, fixed:** with `KLC_LSP_LOG=FILE`, a restarted worker (`--worker --again`) appends
+  to the file. It writes no header, writes a `name restart` line, doesn't log the replayed
+  session again, and counts the size limit from the file's size. The message the worker died
+  in is logged twice: the appended log is a debugging record, not klc's.
+- **NIT 3:**
+  - fixed: fd 1's flags are read at the start and given back at the end;
+  - fixed: the client's framing resumes where it stopped (`fr_*`), so a header line of many MB
+    is scanned once;
+  - skipped: the log isn't compacted for clients that send only ranged changes (klc advertises
+    full sync);
+  - skipped: the `canonical` memo is lost at a restart (it only matters for a file renamed
+    mid-session);
+  - skipped: `read_open` takes the first open document in open order, where klc's answer is
+    itself random (two URIs for one file).
+- **NIT 4, fixed:** 68.4's json wording is corrected. 84 escaped-pair cases were added (pairs
+  in either case, in text, keys and arrays; high+high, high+letter, high+`A`, low+high,
+  a lone low, bad and short hex, `\u+`, truncated). Together with the review's 1,684 that makes
+  3,742 cases (~/.cache/kl-sh6f1-fix/jsoncases), and json.rs and json.kl agree on every one.
+- **NIT 5, done at SH6e's merge (68.3 item 1), not left to f2:** `analyze`'s `context` (the
+  open program's other modules) was unused; klc loads those modules, so `Board` is seen through
+  the program's `use board;`. Today's methods can't show the difference (a module of an open
+  program publishes from the program's analysis), so f2's hover and definition are the first to
+  depend on it; since 74f6da7 `front_rec` loads it as klc's `Files.context`.
+
+Then main 97d2a59 (SH6e) was merged (74f6da7): decision 1 of 68.3 done there (the server's
+analysis on SH6e's recording front end, `Files.context` loaded, the interim `LSP_MODULE_OK`
+gone).
+
+**Gates (on 74f6da7, main 2ae63bb and 97d2a59 merged, binaries by build-tools.sh, tree clean;
+`--mask` of 68.2's second list; whole forms under the oracle lock):**
+
+| gate | result |
+|---|---|
+| sh6.py lsp (6,772 sessions) | 6,772 jobs, 0 differ, 0 harness failures (628 s) |
+| sh6.py lsp-live | 678 jobs, 0 differ, 0 harness failures (54 s) |
+| sh6.py fault (12 generated sessions and 6 fixtures; FAULTS, late and two-death specs, the fixtures' and crash specs) | 520 jobs, 0 differ, 0 harness failures; 116 klk-only jobs (58 s) |
+| sh6.py batch (new; 8 generated sessions and 6 fixtures, without a fault and with each session's specs) | 297 jobs, 0 differ, 0 harness failures; 87 klk-only jobs (21 s) |
+| sh6.py stress | 3 jobs, 0 differ (53 s; 36 s before SH6e's merge: the analyses now record) |
+| sh6.py fmt / cli `--kind klk` / doc | 4,151 / 237 / 4,958 jobs, 0 differ, 0 harness failures |
+| sh6.py ide / onoff, every 4th (the checker unchanged by the merge) | 1,668 / 1,668 jobs, 0 differ |
+| the review's drive.py, pointed at these binaries | two.json (4 specs), poison2.json (2), nluri.json, `mature` analysis:10,analysis:11, batch.json with `ORACLE=replay` (4 specs): same. Full sweeps: `mature` (analysis:1–45, request: and write: at documentSymbol and formatting 2–5, request:shutdown and request:initialize, two pairs) 65 / 65 same; batch.json with `ORACLE=replay` (analysis:1–12, request:/write:/hover counts, two pairs) 18 / 18 same |
+| the supervisor's properties (~/.cache/kl-sh6f1-fix/props/limits.py; on 4ce4f86) | `analysis:10` plus 1, 2 or 4 restore deaths: status 0, the transcript is klc's. 5 publish-writing deaths: the server goes on; 6: it ends with its message, status 1. `crash:` with 16 and 32 deaths: status 0, klc's transcript |
+| the old binaries (ce19d1a) under the new fault / batch forms (klc specs) | 25 / 15 jobs differ (MAJOR 1, MINOR 1, crash). A klc-tools without the MINOR 3 guards: all 116 klk-only fault jobs differ |
+| json cases | 3,742, json.rs and json.kl identical |
+| `fixedpoint.sh --quick --dumps` | holds; peaks 119,724 / 119,924 KiB (ceiling 120,832, not raised; 115,748 / 115,252 before SH6e's merge); dumps B, C, D identical |
+| `cargo test --release` | unit 408 passed; suite 16,136 passed, 1 failed: `run/every_several.kl -O2`, the order of two `every` handlers' timer ticks (`ABABABAABA` for `ABAABABAAB`) while the machine ran the gates; 5 reruns of it pass (11 / 11 each). klc's sources are unchanged by SH6e and by the merge; on 4ce4f86 the suite passed whole (16,137) |
+
+On 4ce4f86 (main 2ae63bb merged, before SH6e) the same forms were run too: lsp 6,772, lsp-live
+678, fault 520, batch 297, stress 3, fmt 4,147, cli 237, doc 4,958 jobs, all 0 differ.
