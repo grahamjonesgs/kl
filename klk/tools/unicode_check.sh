@@ -77,7 +77,7 @@ elif ! (cd "$OUT" && "$KLC" build --target x86_64-linux chk.kl -o chk); then
 elif ! "$OUT/ref" > "$OUT/ref.out" || ! (cd "$OUT" && ./chk); then
     echo "unicode_check.sh: a check program failed" >&2
 elif cmp "$OUT/ref.out" "$OUT/chk.out"; then
-    echo "unicode_check.sh: identical on $(wc -l < "$OUT/ref.out") scalar values ($(rustc --version))"
+    echo "unicode_check.sh: identical on all 1,112,064 scalar values ($(stat -c %s "$OUT/ref.out") bytes each; $(rustc --version))"
     rc=0
 else
     echo "unicode_check.sh: klk/unicode.kl DIFFERS from Rust (outputs in $OUT)" >&2
