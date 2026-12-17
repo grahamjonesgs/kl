@@ -19,8 +19,10 @@ use genboard;
 use doctest;
 use parser;
 use stacklimit;
+use lsp;
+use super;
 
-let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS\n";
+let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
 
 extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
 extern fn open(path: *const u8, flags: i32, ...) -> i32;
@@ -77,6 +79,14 @@ fn tools_main() {
     }
     if a[1] == "doc" {
         os.exit(docmain.run(rest[..]));
+    }
+    if a[1] == "lsp" {
+        // (`--replay FILE` and `--worker` are hidden: a session log given again, and the
+        // supervisor's worker; klc's `lsp --replay` without a file runs the server.)
+        if (rest.len >= 2 && rest[0] == "--replay") || (rest.len >= 1 && rest[0] == "--worker") {
+            os.exit(lsp.run(rest[..]));
+        }
+        os.exit(super.run(rest[..]));
     }
     if a[1] == "test" && doctest.wants_doc(rest[..]) {
         os.exit(doctest.test_doc_main(rest[..]));

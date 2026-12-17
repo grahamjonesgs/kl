@@ -407,6 +407,17 @@ pub struct Ck {
     trait_fn_as_value: bool,
     /// `j_temp`: J's `var self` methods take a temporary receiver.
     j_temp: bool,
+    /// `value_names`' items of a module, made once as klc's `item_names` caches them (SH6f1:
+    /// a program with thousands of unknown names was quadratic in the lists' allocations).
+    vn_cache: [dyn]ValueNames,
+}
+
+/// The value names of module `m` an unknown name may mean: its constants (`consts`, in a
+/// global's initialiser) or its values.
+pub struct ValueNames {
+    m: i64,
+    consts: bool,
+    names: [dyn]String,
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
@@ -1116,6 +1127,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         assoc_out: [],
         assoc_pend: [],
         pend_at: [],
+        vn_cache: [],
     };
     var pre = take(&PRE);
     if let Some(p) = pre.pop() {
@@ -3558,8 +3570,9 @@ impl Ck {
             let after = trim_start(self.text_after(span.hi));
             let before_dot = starts_with(after, ".") && !starts_with(after, "..");
             let cands = self.value_names(span, before_dot);
+            let k = self.item_names(span);
             let shown = hir.shown_msg(ns);
-            self.diags.push(Diag.error(span, format("unknown name `", shown, "`")).did_you_mean(ns, span, cands[..], "did_you_mean/check.rs:expr_inner#1"));
+            self.diags.push(Diag.error(span, format("unknown name `", shown, "`")).did_you_mean2(ns, span, cands[..], self.vn_cache[k].names[..], "did_you_mean/check.rs:expr_inner#1"));
         }
         self.err(span)
     }
@@ -3605,6 +3618,20 @@ impl Ck {
             }
         }
         sort_dedup(&kept);
+        kept
+    }
+
+    /// The index in `vn_cache` of the items an unknown name at `at` may mean (`value_names`'
+    /// second list, klc's `item_names(m, "consts" | "values")`), made the first time.
+    fn item_names(var self, at: Span) -> i64 {
+        let m = self.g.mods.at(at.lo as i64);
+        let consts = self.f.in_global;
+        for i in 0..self.vn_cache.len {
+            if self.vn_cache[i].m == m && self.vn_cache[i].consts == consts {
+                return i;
+            }
+        }
+        var kept: [dyn]String = [];
         var keys: [dyn]i64 = [];
         let gk = self.g.global_ids.keys();
         let gv = self.g.global_ids.values();
@@ -3629,7 +3656,8 @@ impl Ck {
                 kept.push(s.clone());
             }
         }
-        kept
+        self.vn_cache.push(ValueNames { m: m, consts: consts, names: kept });
+        self.vn_cache.len - 1
     }
 }
 

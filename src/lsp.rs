@@ -274,6 +274,7 @@ fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc], context: &[S
     let files = crate::modules::Files { library: &driver::library, read: &read, context };
     let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         session::analysis();
+        session::crash(text);
         crate::jlib::with_all(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true))
     }));
     let index = crate::ide::take();

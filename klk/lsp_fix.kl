@@ -1,0 +1,52 @@
+//! The language server's quick fixes (klc's lsp_fix.rs `code_actions`; SH6g ports `actions_in`).
+//! The request's shape is klc's: a kind filter, the document's analysis and its program's. Until
+//! then: no fixes (`[]`, klc's answer where no diagnostic has one).
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+use lsp_server;
+use lsp_server.{Server};
+
+/// `textDocument/codeAction`.
+pub fn code_actions(sv: *Server, p: *const Json) -> Json {
+    let uri = lsp_server.uri_of(p);
+    if let Some(only) = p.get("context") {
+        if let Some(o) = only.get("only") {
+            if let Some(kinds) = o.arr() {
+                if kinds.len > 0 {
+                    var any = false;
+                    for k in kinds.iter() {
+                        if let Some(t) = k.str() {
+                            if t.len <= 8 && "quickfix"[..t.len] == t {
+                                any = true;
+                            }
+                        }
+                    }
+                    if !any {
+                        return json.empty_arr();
+                    }
+                }
+            }
+        }
+    }
+    var out: [dyn]Json = [];
+    let k = sv.analysed(uri[..]);
+    if k < 0 {
+        return Json.Arr(out);
+    }
+    actions_in(sv.analysis_of(k), uri[..], &out);
+    let prog = sv.analysis_of(k).program.clone();
+    if let Some(pu) = prog {
+        let j = sv.analysed(pu[..]);
+        if j >= 0 {
+            actions_in(sv.analysis_of(j), uri[..], &out);
+        }
+    }
+    Json.Arr(out)
+}
+
+/// The code actions of analysis `a`'s diagnostics shown on `uri` (SH6g).
+fn actions_in(a: *const Analysis, uri: str, out: *[dyn]Json) {
+    let _ = (a, uri, out);
+}

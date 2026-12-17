@@ -97,6 +97,11 @@ pub struct Env {
     context: [dyn]String,
 }
 
+/// The language server's reader of a module's file (SH6f1; klc's `Files.read`, lsp.rs
+/// `analyze`): the text of the open document that is that file, if one is. None outside the
+/// server.
+pub var READ_HOOK: Option<fn(str) -> Option<String>> = None;
+
 struct Loader {
     env: Env,
     src: Source,
@@ -162,10 +167,16 @@ impl Env {
         }
     }
 
-    /// The module file `p`, as `paths.read_module` reads it (missing under `no_disk`).
+    /// The module file `p`, as `paths.read_module` reads it (missing under `no_disk`); the
+    /// language server's open document of that file first (`READ_HOOK`).
     fn read_disk(self, p: str) -> Read {
         if self.no_disk {
             return Read.Missing;
+        }
+        if let Some(h) = READ_HOOK {
+            if let Some(t) = h(p) {
+                return Read.Text(t);
+            }
         }
         paths.read_module(p)
     }
@@ -659,7 +670,17 @@ impl Loader {
             return false;
         }
         let Some(d) = self.infos[from].disk else { return false };
-        let Read.Text(mine) = paths.read_module(d[..]) else { return false };
+        // (The language server's open document of that file first, as klc's `files.read`.)
+        var r = Read.Missing;
+        if let Some(h) = READ_HOOK {
+            if let Some(t) = h(d[..]) {
+                r = Read.Text(t);
+            }
+        }
+        if let Read.Missing = r {
+            r = paths.read_module(d[..]);
+        }
+        let Read.Text(mine) = r else { return false };
         match self.env.library(self.infos[from].name[..]) {
             Some(b) => b == mine,
             None => false,

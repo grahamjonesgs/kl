@@ -1,0 +1,537 @@
+//! `klc lsp`: the Language Server Protocol server (klc's src/lsp.rs, ported in SH6f1; SH6's
+//! design section 3.2). `klc-tools lsp` is the supervisor (super.kl), which runs `klc-tools lsp
+//! --worker`, this module's server; `klc-tools lsp --replay FILE` gives the server a session log
+//! (lsp_log.kl) on this process, as klc's replay does.
+//!
+//! The request dispatch (`handle_message`): the methods that need no analysis are here
+//! (`initialize`, `shutdown`, the notifications, formatting); each family of the others is a
+//! module of its own, which SH6f2, f3 and g port: lsp_hover.kl, lsp_nav.kl (definition,
+//! implementation, references), lsp_complete.kl, lsp_symbols.kl (document and workspace
+//! symbols), lsp_tokens.kl (semantic tokens), lsp_sig.kl (signature help), lsp_rename.kl
+//! (prepareRename, rename) and lsp_fix.kl (code actions). A family's function returns None for a
+//! method it doesn't answer yet: answered -32601, as an unknown method is.
+use os;
+use fs;
+use child;
+use diag;
+use dump;
+use klfmt;
+use json;
+use json.{Json, Obj};
+use lsp_log;
+use lsp_base;
+use lsp_base.{Analysis, Lines};
+use lsp_server;
+use lsp_server.{Server};
+use lsp_hover;
+use lsp_nav;
+use lsp_complete;
+use lsp_symbols;
+use lsp_tokens;
+use lsp_sig;
+use lsp_rename;
+use lsp_fix;
+use unicode;
+
+/// The version `initialize` says (klc's `CARGO_PKG_VERSION`).
+let VERSION: str = "0.1.0";
+
+/// Handle one message; Some(code) to exit (klc's `Server::handle`).
+pub fn handle(sv: *Server, m: *const Json) -> Option<i64> {
+    let t = sv.target.clone();
+    // (A restarted worker's replay of the session isn't logged again: lsp_log.kl `APPEND`.)
+    if !sv.replaying {
+        if let Some(l) = sv.log {
+            l.message(m, t[..]);
+        }
+    }
+    let r = handle_message(sv, m);
+    sv.faults.writing = None;
+    // klk's own `answered:` fault: the worker dies after the answer is written.
+    if let Some(method) = take(&sv.faults.answering) {
+        if sv.ctl >= 0 && !sv.replaying {
+            lsp_log.report(format("KLK_LSP_FAULT: answered ", method)[..]);
+            lsp_log.die();
+        }
+    }
+    if let Some(l) = sv.log {
+        l.after();
+    }
+    r
+}
+
+/// A request at a position (klc's `at`): `f` gets the analysis and the offset; `null` if the
+/// document isn't open. None: the family doesn't answer the method yet.
+fn at(sv: *Server, p: *const Json, f: fn(*const Analysis, str, i64, str) -> Option<Json>) -> Option<Json> {
+    let uri = lsp_server.uri_of(p);
+    let (line, col) = lsp_server.pos_of(p);
+    let k = sv.analysed(uri[..]);
+    if k < 0 {
+        return Some(Json.Null);
+    }
+    let a = sv.analysis_of(k);
+    let off = a.lines.offset(a.text(), line, col);
+    let t = sv.target.clone();
+    f(a, uri[..], off, t[..])
+}
+
+fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
+    let method = format(m.str_at(["method"][..]).unwrap_or(""));
+    let id = m.clone_at(["id"][..]);
+    let p = m.clone_at(["params"][..]);
+    if id.is_null() {
+        sv.notification(method[..], &p);
+        if method[..] == "exit" {
+            let code = if sv.shutdown { 0 } else { 1 };
+            if let Some(l) = sv.log {
+                l.exit(code);
+            }
+            return Some(code);
+        }
+        return None;
+    }
+    if method.len == 0 {
+        // A response to a request of ours (none are sent).
+        return None;
+    }
+    // A fault's request death: under the supervisor the worker dies here (the supervisor
+    // answers); alone, answered as klc answers a request that panics.
+    if !sv.replaying && sv.faults.request(method[..]) {
+        lsp_log.report(format("KLK_LSP_FAULT: request ", method)[..]);
+        if sv.ctl >= 0 {
+            lsp_log.die();
+        }
+        sv.panicked();
+        sv.error(id, -32803, lsp_server.failed_text(method[..])[..]);
+        return None;
+    }
+    // The requests that can be refused with a message (klc's milestone L tools).
+    if method[..] == "textDocument/prepareRename" || method[..] == "textDocument/rename" || method[..] == "textDocument/signatureHelp" || method[..] == "textDocument/codeAction" {
+        let r: Option<Result<Json, String>> = if method[..] == "textDocument/prepareRename" {
+            lsp_rename.prepare_rename(sv, &p)
+        } else if method[..] == "textDocument/rename" {
+            lsp_rename.rename(sv, &p)
+        } else if method[..] == "textDocument/signatureHelp" {
+            match at(sv, &p, lsp_sig.signature_help) {
+                Some(j) => Some(Ok(j)),
+                None => None,
+            }
+        } else {
+            Some(Ok(lsp_fix.code_actions(sv, &p)))
+        };
+        match r {
+            Some(Ok(j)) => sv.reply(id, j),
+            // RequestFailed: the client shows the message.
+            Some(Err(msg)) => sv.error(id, -32803, msg[..]),
+            None => unsupported(sv, id, method[..]),
+        }
+        return None;
+    }
+    var result: Option<Json> = None;
+    if method[..] == "initialize" {
+        sv.set_target(p.str_at(["initializationOptions", "target"][..]));
+        sv.doc_changes = match p.at(["capabilities", "workspace", "workspaceEdit", "documentChanges"][..]) {
+            Some(j) => match *j {
+                Json.Bool(b) => b,
+                _ => false,
+            },
+            None => false,
+        };
+        result = Some(capabilities());
+    } else if method[..] == "shutdown" {
+        sv.shutdown = true;
+        result = Some(Json.Null);
+    } else if method[..] == "textDocument/hover" {
+        result = at(sv, &p, lsp_hover.hover);
+    } else if method[..] == "textDocument/definition" {
+        result = at(sv, &p, lsp_nav.definition);
+    } else if method[..] == "textDocument/implementation" {
+        result = at(sv, &p, lsp_nav.implementation);
+    } else if method[..] == "textDocument/references" {
+        result = at(sv, &p, lsp_nav.references);
+    } else if method[..] == "textDocument/completion" {
+        result = at(sv, &p, lsp_complete.completion);
+    } else if method[..] == "textDocument/formatting" {
+        result = Some(formatting(sv, &p, false));
+    } else if method[..] == "textDocument/rangeFormatting" {
+        result = Some(formatting(sv, &p, true));
+    } else if method[..] == "workspace/symbol" {
+        result = Some(workspace_symbols(sv, &p));
+    } else if method[..] == "textDocument/semanticTokens/full" {
+        let uri = lsp_server.uri_of(&p);
+        let k = sv.analysed(uri[..]);
+        result = Some(if k < 0 { Json.Null } else { lsp_tokens.semantic_tokens(sv.analysis_of(k)) });
+    } else if method[..] == "textDocument/documentSymbol" {
+        let uri = lsp_server.uri_of(&p);
+        let k = sv.analysed(uri[..]);
+        result = Some(if k < 0 { json.empty_arr() } else { lsp_symbols.document_symbols(sv.analysis_of(k)) });
+    }
+    match result {
+        Some(r) => sv.reply(id, r),
+        None => unsupported(sv, id, method[..]),
+    }
+    None
+}
+
+fn unsupported(sv: *Server, id: Json, method: str) {
+    sv.error(id, -32601, format("klc lsp doesn't support `", method, "`")[..]);
+}
+
+fn strs(xs: []const str) -> Json {
+    var out: [dyn]Json = [];
+    for x in xs {
+        out.push(json.s(x));
+    }
+    Json.Arr(out)
+}
+
+/// What the server can do (`initialize`'s answer).
+fn capabilities() -> Json {
+    let sync = Obj.new().put("openClose", json.b(true)).put("change", json.n(1)).put("save", Obj.new().put("includeText", json.b(false)).done()).done();
+    let legend = Obj.new().put("tokenTypes", strs(lsp_tokens.TOKEN_TYPES[..])).put("tokenModifiers", strs(lsp_tokens.TOKEN_MODIFIERS[..])).done();
+    let caps = Obj.new()
+        .put("textDocumentSync", sync)
+        .put("hoverProvider", json.b(true))
+        .put("definitionProvider", json.b(true))
+        .put("implementationProvider", json.b(true))
+        .put("referencesProvider", json.b(true))
+        .put("completionProvider", Obj.new().put("triggerCharacters", strs(["."][..])).done())
+        .put("documentSymbolProvider", json.b(true))
+        .put("workspaceSymbolProvider", json.b(true))
+        .put("documentFormattingProvider", json.b(true))
+        .put("documentRangeFormattingProvider", json.b(true))
+        .put("renameProvider", Obj.new().put("prepareProvider", json.b(true)).done())
+        .put("signatureHelpProvider", Obj.new().put("triggerCharacters", strs(["(", ","][..])).put("retriggerCharacters", strs([")"][..])).done())
+        .put("codeActionProvider", Obj.new().put("codeActionKinds", strs(["quickfix"][..])).done())
+        .put("semanticTokensProvider", Obj.new().put("legend", legend).put("full", json.b(true)).done())
+        .done();
+    Obj.new().put("capabilities", caps).put("serverInfo", Obj.new().put("name", json.s("klc")).put("version", json.s(VERSION)).done()).done()
+}
+
+/// `textDocument/formatting` and (`range`) `rangeFormatting`: the edits `klc fmt` makes, one
+/// per changed run of lines; for a range, only the runs that touch its lines, if those alone
+/// keep the document's tokens (else none).
+fn formatting(sv: *Server, p: *const Json, range: bool) -> Json {
+    let uri = lsp_server.uri_of(p);
+    let k = sv.find(uri[..]);
+    if k < 0 {
+        return json.empty_arr();
+    }
+    let text = sv.docs[k].text.clone();
+    // The document's line endings are kept (CR LF or LF).
+    let new = match klfmt.format_with(text[..], lsp_base.uri_to_path(uri[..])[..], klfmt.uses_crlf(text[..])) {
+        Ok(t) => t,
+        Err(klfmt.FmtError.Syntax(_)) => return json.empty_arr(),
+        Err(klfmt.FmtError.Internal(m)) => {
+            let msg = format("klc fmt: the document is left as it is: ", m);
+            sv.notify("window/showMessage", Obj.new().put("type", json.n(2)).put("message", Json.Str(msg)).done());
+            return json.empty_arr();
+        }
+    };
+    let a = klfmt.Lines.of(text[..]);
+    let b = klfmt.Lines.of(new[..]);
+    var hunks: [dyn]klfmt.Hunk = [];
+    if range {
+        let first = lsp_server.to_usize(p.num_at(["range", "start", "line"][..]));
+        let last = lsp_server.to_usize(p.num_at(["range", "end", "line"][..]));
+        let at_line_start = p.num_at(["range", "end", "character"][..]) == Some(0.0);
+        match klfmt.range_hunks(&a, &b, first, last, at_line_start) {
+            Some(h) => hunks = h,
+            None => return json.empty_arr(),
+        }
+    } else {
+        hunks = klfmt.hunks(&a, &b);
+    }
+    let lines = Lines.new(text[..]);
+    var edits: [dyn]Json = [];
+    for h in hunks.iter() {
+        let (l0, c0) = lines.pos(text[..], a.starts[h.ai]);
+        let (l1, c1) = lines.pos(text[..], a.starts[h.ai + h.na]);
+        let r = Obj.new().put("start", lsp_base.position(l0, c0)).put("end", lsp_base.position(l1, c1)).done();
+        edits.push(Obj.new().put("range", r).put("newText", json.s(new[b.starts[h.bj]..b.starts[h.bj + h.nb]])).done());
+    }
+    Json.Arr(edits)
+}
+
+/// `workspace/symbol`: the declarations of every module of the open documents' last analyses
+/// (not klc's libraries) whose name contains the query, in any case; a generic item once.
+fn workspace_symbols(sv: *Server, p: *const Json) -> Json {
+    let query = unicode.to_lowercase(p.str_at(["query"][..]).unwrap_or(""));
+    let uris = sv.uris();
+    var seen: [dyn]String = [];
+    var out: [dyn]Json = [];
+    for u in uris.iter() {
+        let k = sv.analysed(u[..]);
+        if k < 0 {
+            continue;
+        }
+        let found = lsp_symbols.workspace_items(sv.analysis_of(k), query[..]);
+        for it in found.iter() {
+            var dup = false;
+            for s in seen.iter() {
+                if *s == it.key {
+                    dup = true;
+                    break;
+                }
+            }
+            if !dup {
+                seen.push(it.key.clone());
+                out.push(it.sym.clone());
+            }
+        }
+    }
+    Json.Arr(out)
+}
+
+// ---- the server's runs -----------------------------------------------------------------------
+
+/// `klc lsp --replay FILE`: the log's messages, batch ends, `d` and end given to the server on
+/// this process; what it sends goes to stdout; the exit status is the session's.
+pub fn replay(path: str) -> i64 {
+    let data = match os.read_file(path) {
+        Ok(t) => t,
+        Err(e) => {
+            let (shown, _) = dump.lossy(path);
+            os.eprint(format("klc lsp: can't read ", shown, ": ", fs_text(e), "\n")[..]);
+            return 2;
+        }
+    };
+    let events = match lsp_log.read(data[..]) {
+        Ok(e) => e,
+        Err(e) => {
+            let (shown, _) = dump.lossy(path);
+            os.eprint(format("klc lsp: ", shown, ": ", e, "\n")[..]);
+            return 2;
+        }
+    };
+    var sv = Server.new(-1);
+    for e in events.iter() {
+        if e.kind == lsp_log.EV_TARGET {
+            sv.target = e.text.clone();
+        } else if e.kind == lsp_log.EV_MESSAGE {
+            match json.parse(e.text[..]) {
+                Ok(j) => {
+                    if let Some(code) = handle(&sv, &j) {
+                        return code;
+                    }
+                }
+                Err(_) => {}
+            }
+        } else if e.kind == lsp_log.EV_PUBLISH {
+            sv.publish_dirty();
+        } else if e.kind == lsp_log.EV_DIRTY {
+            sv.mark_dirty();
+        } else {
+            sv.eof();
+            return 1;
+        }
+    }
+    0
+}
+
+fn fs_text(e: os.Error) -> String {
+    fs.io_text(e)
+}
+
+/// `klc-tools lsp --replay FILE` or `klc-tools lsp --worker` (both hidden); the supervisor
+/// (super.kl) is `klc-tools lsp`.
+pub fn run(args: []const str) -> i64 {
+    if args.len >= 2 && args[0] == "--replay" {
+        return replay(args[1]);
+    }
+    // (`--worker --again`: a restarted worker, whose KLC_LSP_LOG FILE is appended to.)
+    lsp_log.APPEND = args.len >= 2 && args[1] == "--again";
+    worker()
+}
+
+// ---- the worker -----------------------------------------------------------------------------
+
+/// What the supervisor sends a worker: a client's message (`Content-Length`), or one of its own
+/// (`Klk-Control`), framed; the end of the input.
+struct Frame {
+    control: bool,
+    body: String,
+    eof: bool,
+}
+
+/// The worker's input: fd 0, read whole frames at a time (the supervisor writes only those).
+struct Input {
+    buf: String,
+    at: i64,
+}
+
+impl Input {
+    /// More bytes: false at the end of the input.
+    fn fill(var self) -> bool {
+        if self.at > 0 && self.at == self.buf.len {
+            self.buf = [];
+            self.at = 0;
+        } else if self.at > 1048576 {
+            self.buf = format(self.buf[self.at..]);
+            self.at = 0;
+        }
+        var chunk: [65536]u8 = [0; 65536];
+        match child.read_fd(0, chunk[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    return false;
+                }
+                append(&self.buf, chunk[..n] as str);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn next(var self) -> Frame {
+        loop {
+            // A header block: `NAME: N`, a blank line.
+            let h = diag.find_from(self.buf[..], "\r\n\r\n", self.at);
+            if h >= 0 {
+                let head = self.buf[self.at..h];
+                var colon = 0;
+                while colon < head.len && head[colon] != ':' {
+                    colon += 1;
+                }
+                let n = match lsp_log.parse_usize(head[colon + 2..]) {
+                    Some(v) => v,
+                    None => 0,
+                };
+                if self.buf.len >= h + 4 + n {
+                    let control = head[..colon] == "Klk-Control";
+                    let body = format(self.buf[h + 4..h + 4 + n]);
+                    self.at = h + 4 + n;
+                    return Frame { control: control, body: body, eof: false };
+                }
+            }
+            if !self.fill() {
+                return Frame { control: false, body: [], eof: true };
+            }
+        }
+    }
+}
+
+/// `klc-tools lsp --worker`: the server under the supervisor (super.kl's header gives the
+/// protocol). It takes the client's messages a batch at a time: it says `B` (ready), handles
+/// each message the supervisor sends (`M` before each, the documents' state `S` after), and at
+/// the batch's end (a `batch` control) publishes (`P`, `p`, `S`). Its exit, at `exit` or the end
+/// of its input, is `X`.
+pub fn worker() -> i64 {
+    var sv = Server.new(3);
+    var input = Input { buf: [], at: 0 };
+    loop {
+        sv.tell("B\n");
+        loop {
+            let f = input.next();
+            if f.eof {
+                sv.eof();
+                sv.tell("X\n");
+                return 1;
+            }
+            if f.control {
+                let c = match json.parse(f.body[..]) {
+                    Ok(j) => j,
+                    Err(_) => Json.Null,
+                };
+                let op = format(c.str_at(["op"][..]).unwrap_or(""));
+                if op[..] == "batch" {
+                    break;
+                }
+                if op[..] == "replay" {
+                    sv.replaying = true;
+                } else if op[..] == "restore" {
+                    restore(&sv, &c);
+                    sv.tell(sv.state_line()[..]);
+                }
+                continue;
+            }
+            let m = match json.parse(f.body[..]) {
+                Ok(j) => j,
+                Err(_) => continue,
+            };
+            sv.mark("M");
+            sv.tell("M\n");
+            if let Some(code) = handle(&sv, &m) {
+                sv.tell("X\n");
+                return code;
+            }
+            sv.tell(sv.state_line()[..]);
+        }
+        sv.mark("P");
+        sv.tell("P\n");
+        sv.publish_dirty();
+        sv.tell("p\n");
+        sv.tell(sv.state_line()[..]);
+    }
+}
+
+/// The supervisor's `restore`, after the session's state messages were given again (replaying):
+/// the counts of the faults so far, each document's dirty flag, and the analyses the dead worker
+/// had, made again (not counted; each told `R URI`, so that a death in one poisons its
+/// document); the poisoned documents' (`poison`, a list: the dead worker's failed analyses and
+/// the one it died in) are the failed ones.
+fn restore(sv: *Server, c: *const Json) {
+    sv.faults.analyses = match c.num_at(["analyses"][..]) {
+        Some(x) => x as i64,
+        None => 0,
+    };
+    sv.faults.requests = [];
+    if let Some(rs) = c.get("requests") {
+        if let Some(list) = rs.arr() {
+            for r in list.iter() {
+                let m = r.str_at(["m"][..]).unwrap_or("");
+                let n = match r.num_at(["n"][..]) {
+                    Some(x) => x as i64,
+                    None => 0,
+                };
+                sv.faults.set_count(m, n);
+            }
+        }
+    }
+    sv.faults.restores = match c.num_at(["restores"][..]) {
+        Some(x) => x as i64,
+        None => 0,
+    };
+    sv.faults.pubs = match c.num_at(["pubs"][..]) {
+        Some(x) => x as i64,
+        None => 0,
+    };
+    sv.poisoned = [];
+    if let Some(ps) = c.get("poison") {
+        if let Some(list) = ps.arr() {
+            for x in list.iter() {
+                sv.poisoned.push(format(x.str().unwrap_or("")));
+            }
+        }
+    }
+    var dirty: [dyn]String = [];
+    if let Some(d) = c.get("d") {
+        if let Some(list) = d.arr() {
+            for x in list.iter() {
+                dirty.push(format(x.str().unwrap_or("")));
+            }
+        }
+    }
+    for i in 0..sv.docs.len {
+        var on = false;
+        for x in dirty.iter() {
+            if *x == sv.docs[i].uri {
+                on = true;
+            }
+        }
+        sv.docs[i].dirty = on;
+        sv.docs[i].analysis = None;
+    }
+    sv.restoring = true;
+    if let Some(cs) = c.get("c") {
+        if let Some(list) = cs.arr() {
+            for x in list.iter() {
+                let u = format(x.str().unwrap_or(""));
+                let _ = sv.analysed(u[..]);
+            }
+        }
+    }
+    sv.restoring = false;
+    sv.poisoned = [];
+    sv.replaying = false;
+}

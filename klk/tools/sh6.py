@@ -42,7 +42,13 @@ nothing differs, 1 on a difference or a harness failure.
   sh6.py lsp-live   the sessions 1 in 10 through the real `klc lsp`, in lockstep
   sh6.py fault      lockstep sessions with KLC_LSP_FAULT (KLK_LSP_FAULT on the
                     new side with `--kind klk`): analysis death, request death,
-                    death while writing, two deaths on one input
+                    death while writing, two deaths on one input; each session's
+                    late and two-death specs (spread over its analyses and
+                    requests); the supervisor's fixtures (mature, two, poison2,
+                    nluri, batch, crash: `crash:MARK`, a real checker crash)
+  sh6.py batch      the fault form's sessions in multi-message batches written
+                    at once, live, judged against klc's `--replay` of the same
+                    batches (no fault, and each session's specs)
   sh6.py stress     a 5 MB didOpen while a large publish is under way; the client
                     closing mid-stream: no hang, the same statuses
   sh6.py props      properties, not klc: rename keeps the IR (three kinds of
@@ -1255,17 +1261,71 @@ def split_frames(out, odd=None):
     return msgs, out[i:]
 
 
-PANIC = re.compile(rb"thread '[^'\n]*'(?: \(\d+\))? panicked at [^\n]*\n(?:[^\n]*\n)*?(?=thread '|note: |$)|note: run with `RUST_BACKTRACE=1`[^\n]*\n")
+PANIC = re.compile(rb"\n?thread '[^'\n]*'(?: \(\d+\))? panicked at [^\n]*\n(?:[^\n]*\n)*?(?=\n?thread '|note: |$)|note: run with `RUST_BACKTRACE=1`[^\n]*\n")
 
 
 def norm_stderr(err):
     """A server's stderr, each panic report (its thread, location and
-    message: klc's internals) as `<panic>`; the rest as written."""
+    message: klc's internals, and the blank line Rust's hook writes before
+    it) as `<panic>`; the rest as written. (SH6f1's fix-up: the blank line
+    went with the report before it, so three panics in one klc process
+    read differently from three klk workers' reports.)"""
     return PANIC.sub(lambda m: b'' if m.group(0).startswith(b'note: ') else b'<panic>\n', err)
 
 
 def norm_version(b):
     return re.sub(rb'("serverInfo":\{"name":"klc","version":")[^"]*(")', rb'\1V\2', b)
+
+
+# `--mask M,M`: the methods whose answers aren't compared (SH6f1: the
+# methods the server's later parts port), each answer `<masked METHOD>` on
+# both sides; an answer that is klc's internal error (the fault form's
+# -32803) is compared. Empty: every answer is compared.
+MASK = set()
+
+
+def mask_ids(logf):
+    """The ids (as JSON) of a log's requests of a masked method."""
+    if not MASK:
+        return {}
+    out = {}
+    try:
+        ev = read_log(open(logf, 'rb').read())
+    except (OSError, ValueError):
+        return {}
+    for tag, body in ev:
+        if tag != '>':
+            continue
+        try:
+            m = json.loads(body)
+        except ValueError:
+            continue
+        if isinstance(m, dict) and m.get('method') in MASK and m.get('id') is not None:
+            out[json.dumps(m['id'])] = m['method']
+    return out
+
+
+def masked_tree(t, transcript):
+    """Under `--mask`, a library-copy tree's files that the transcript names
+    (a masked answer's copies are left out); else the tree."""
+    if not MASK:
+        return t
+    keep = [x for x in t.split('\n') if ' file ' in x and x.split(' ')[0].encode() in transcript]
+    return '\n'.join(keep)
+
+
+def masked(m, ids):
+    if not ids:
+        return m
+    try:
+        j = json.loads(m)
+    except ValueError:
+        return m
+    if not isinstance(j, dict) or 'method' in j or json.dumps(j.get('id')) not in ids:
+        return m
+    if isinstance(j.get('error'), dict) and 'an internal error' in str(j['error'].get('message')):
+        return m
+    return b'<masked ' + ids[json.dumps(j['id'])].encode() + b'>'
 
 
 def replay(k, logf, tmp, env=None):
@@ -1274,7 +1334,8 @@ def replay(k, logf, tmp, env=None):
     st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800)
     odd = []
     msgs, rest = split_frames(out, odd)
-    return st, b'\n'.join(norm_version(m) for m in msgs), rest, norm_stderr(err), odd
+    ids = mask_ids(logf)
+    return st, b'\n'.join(masked(norm_version(m), ids) for m in msgs), rest, norm_stderr(err), odd
 
 
 def replay_bad(r):
@@ -1366,7 +1427,8 @@ def form_lsp(a):
 
         def go(k):
             fresh(xdg)
-            return replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg})) + (tree(xdg),)
+            r = replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg}))
+            return r + (masked_tree(tree(xdg), r[1]),)
         r, _ = both(a, rep, os.path.relpath(f, HOME), go, replay_bad)
         shutil.rmtree(xdg, ignore_errors=True)
         if b'<panic>' in r[3]:
@@ -1416,6 +1478,7 @@ class Live:
         self.msgs = 0
         self.odd = []
         self.deadline = time.time() + LIVE_DEADLINE
+        self.ids = {}
         os.set_blocking(self.p.stdin.fileno(), False)
 
     def kill(self):
@@ -1484,7 +1547,7 @@ class Live:
                     return False
                 if b'"id":"%s"' % sid.encode() in m:
                     break
-                out.append(norm_version(m))
+                out.append(masked(norm_version(m), self.ids))
         return True
 
     def finish(self, out, close=True):
@@ -1502,7 +1565,7 @@ class Live:
                 out.append(f'<{m}>'.encode())
                 self.kill()
                 break
-            out.append(norm_version(m))
+            out.append(masked(norm_version(m), self.ids))
         try:
             st = self.p.wait(max(1, min(60, self.deadline - time.time())))
         except subprocess.TimeoutExpired:
@@ -1523,6 +1586,7 @@ def live(k, logf, tmp, env):
     its end, stderr (panics masked) and the odd headers."""
     ev = read_log(open(logf, 'rb').read())
     s = Live(k, tmp, env)
+    s.ids = mask_ids(logf)
     out = []
     ok = True
     for tag, body in ev:
@@ -1563,7 +1627,8 @@ def live_one(k, f, tmp, extra, key):
     e = dict(extra)
     e['XDG_CACHE_HOME'] = xdg
     r = live(k, lf, tmp, env_of(e))
-    r = (r[0], r[1].replace(xdg.encode(), b'$XDG')) + r[2:] + (tree(xdg),)
+    r = (r[0], r[1].replace(xdg.encode(), b'$XDG')) + r[2:]
+    r = r + (masked_tree(tree(xdg), r[1]),)
     shutil.rmtree(xdg, ignore_errors=True)
     return r
 
@@ -1607,23 +1672,444 @@ def form_fault(a):
     tmp = tmpdir(a, 'fault')
     files = [f for f in session_files(a) if '/gen/' in f]
     files = readable(a, rep, [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12])
-    base = dict(zip(files, pool(a, files, lambda f: live_one(a.klc, f, tmp, {}, f + ' base'))))
-    for f in files:
-        why = live_bad(base[f])
+    # (Each session's own late and two-death specs, and the fixtures': the review's MAJOR 2.)
+    sessions = fault_sessions(a, rep, tmp, files, True)
+    gen = set(os.path.relpath(f, HOME) for f in files)
+    src = {os.path.relpath(f, HOME): f for f in files}
+    base = dict(zip([x[0] for x in sessions], pool(a, sessions, lambda x: live_one(a.klc, src.get(x[0], x[2]), tmp, {}, x[0] + ' base'))))
+    for x in sessions:
+        why = live_bad(base[x[0]])
         if why:
-            rep.failed(f'{os.path.relpath(f, HOME)} without a fault', why)
-    jobs = [(f, spec) for f in files for spec in FAULTS]
+            rep.failed(f'{x[0]} without a fault', why)
+    jobs = [(x, spec) for x in sessions for spec in list(dict.fromkeys((FAULTS if x[0] in gen else []) + x[3]))]
 
     def one(j):
-        f, spec = j
-        what = f'{os.path.relpath(f, HOME)} {spec}'
-        r, _ = live_xdg(a, rep, what, f, tmp, {'KLC_LSP_FAULT': spec}, var_new={'KLC_LSP_FAULT': 'KLK_LSP_FAULT'})
-        if r[1] == base[f][1]:
-            rep.failed(what, 'the fault never fired (the transcript is the session\'s without it)')
+        x, spec = j
+        what = f'{x[0]} {spec}'
+        if klk_only(spec):
+            # (klk's own fault: klc's transcript without it is the reference; the new side's
+            # report shows that it fired.)
+            if a.kind != 'klk':
+                return
+            rep.n += 1
+            r = base[x[0]]
+            n = live_one(a.new, src.get(x[0], x[2]), tmp, {'KLK_LSP_FAULT': spec}, what)
+            if b'<panic>' not in n[3]:
+                rep.failed(what, 'klk\'s own fault never fired (no report in its stderr)')
+            n = n[:3] + (n[3].replace(b'<panic>\n', b''),) + n[4:]
+            if r != n:
+                rep.differ(what, first_difference(r, n), r, n)
+            rep.count('klk-only faults')
+            return
+        r, _ = live_xdg(a, rep, what, src.get(x[0], x[2]), tmp, {'KLC_LSP_FAULT': spec}, var_new={'KLC_LSP_FAULT': 'KLK_LSP_FAULT'})
+        # (Fired: klc's panic report. A module's own failed analysis can leave the transcript
+        # as it was: its program's analysis gives its diagnostics.)
+        if b'<panic>' not in r[3]:
+            rep.failed(what, 'the fault never fired (no panic in klc\'s stderr)')
+        if r[1] == base[x[0]][1]:
+            rep.count('faults the transcript doesn\'t show')
         if b'internal error' in r[1]:
             rep.count('transcripts with an internal error')
     pool(a, jobs, one)
     return rep.done()
+
+
+def form_batch(a):
+    """Multi-message batches (the review's MAJOR 2): each session's messages
+    in groups written at once (regroup: one batch each), through the live
+    server, judged against klc's `--replay` of the same groups with a
+    publish after each (deterministic, unlike klc's live reader thread),
+    without a fault and under each of the session's fault specs."""
+    rep = Report('batch', a)
+    tmp = tmpdir(a, 'batch')
+    files = [f for f in session_files(a) if '/gen/' in f]
+    files = readable(a, rep, [f for i, f in enumerate(files) if i % max(1, len(files) // 8) == 3][:8])
+    sessions = fault_sessions(a, rep, tmp, files, False)
+
+    def side(x, spec, reference):
+        name, groups, lf, _ = x
+        xdg = os.path.join(tmp, 'xdg-' + digest((name + spec + str(reference)).encode()))
+        fresh(xdg)
+        e = {'XDG_CACHE_HOME': xdg}
+        if spec:
+            e['KLK_LSP_FAULT' if (not reference and a.kind == 'klk') else 'KLC_LSP_FAULT'] = spec
+        if reference:
+            r = replay_groups(a.klc, lf, groups, tmp, env_of(e))
+        else:
+            r = live_groups(a.new, groups, tmp, env_of(e))
+        shutil.rmtree(xdg, ignore_errors=True)
+        return (r[0], r[1].replace(xdg.encode(), b'$XDG'), r[2])
+    base = dict(zip([x[0] for x in sessions], pool(a, sessions, lambda x: side(x, '', True))))
+    jobs = [(x, spec) for x in sessions for spec in [''] + x[3]]
+
+    def one(j):
+        x, spec = j
+        what = f'{x[0]} [{spec}]'
+        own = bool(spec) and klk_only(spec)
+        if own and a.kind != 'klk':
+            return
+        rep.n += 1
+        r = base[x[0]] if own else side(x, spec, True)
+        if r[0] in (2, 'timeout') or not r[1]:
+            rep.failed(what, f'the replay judged nothing (status {r[0]})')
+        elif spec and not own and b'<panic>' not in r[2]:
+            rep.failed(what, 'the fault never fired (no panic in klc\'s stderr)')
+        n = side(x, spec, False)
+        if own:
+            # (klk's own fault: klc's replay without it is the reference; the report shows that
+            # it fired.)
+            if b'<panic>' not in n[2]:
+                rep.failed(what, 'klk\'s own fault never fired (no report in its stderr)')
+            n = n[:2] + (n[2].replace(b'<panic>\n', b''),)
+            rep.count('klk-only faults')
+        if r != n:
+            rep.differ(what, first_difference(r, n), r, n)
+        if b'internal error' in r[1]:
+            rep.count('transcripts with an internal error')
+    pool(a, jobs, one)
+    return rep.done()
+
+
+# ---- the supervisor's targeted sessions, late and two-death faults, batches (SH6f1's review
+# fix-up: the review's MAJOR 2) ------------------------------------------------------------------
+
+def fx_req(st, method, params):
+    st[0] += 1
+    return {'jsonrpc': '2.0', 'id': st[0], 'method': method, 'params': params}
+
+
+def fx_note(method, params):
+    return {'jsonrpc': '2.0', 'method': method, 'params': params}
+
+
+def fx_rng(l0, c0, l1, c1):
+    return {'start': {'line': l0, 'character': c0}, 'end': {'line': l1, 'character': c1}}
+
+
+def fx_open(uri, text, version=1):
+    return fx_note('textDocument/didOpen', {'textDocument': {'uri': uri, 'languageId': 'kl', 'version': version, 'text': text}})
+
+
+def fx_change(uri, v, *chs):
+    return fx_note('textDocument/didChange', {'textDocument': {'uri': uri, 'version': v}, 'contentChanges': list(chs)})
+
+
+def fx_td(uri):
+    return {'textDocument': {'uri': uri}}
+
+
+# The mark of klc's and klk's `crash:` fault in the crash fixtures' documents.
+CRASH_MARK = 'CRASHME'
+CRASH_MOD = 'CRASHMOD'
+
+
+def lsp_fixtures(tmp):
+    """The supervisor's targeted sessions: name -> its groups of messages (a
+    group: what is written at once, one batch). The SH6f1 review's drive.py
+    sessions (mature, two, poison2, batch, nluri) and the fix-up's crash
+    sessions (a document the checker really crashes on: klc's and klk's
+    `crash:MARK`). Their files are written in TMP/fx/p."""
+    p = os.path.join(tmp, 'fx', 'p')
+    os.makedirs(p, exist_ok=True)
+
+    def u(name):
+        return 'file://' + os.path.join(p, name)
+    m_text = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n\npub let NAME: str = "é\U0001F600x";\n'
+    main_text = 'use m;\n\nfn main() {\n    let a = m.twice(3);\n    print(a);\n    let b = unknown_thing;\n}\n'
+    crlf_text = 'fn helper( x : i64 ) -> i64 {\r\n    let   s = "\U0001F600\U0001F600";\r\n    x+1\r\n}\r\n'
+    open(os.path.join(p, 'm.kl'), 'w').write(m_text)
+    open(os.path.join(p, 'main.kl'), 'w').write(main_text)
+    out = {}
+    st = [0]
+    MAIN, M, C = u('main.kl'), u('m.kl'), u('crlf.kl')
+    R = lambda m, q: fx_req(st, m, q)  # noqa: E731
+    # The review's mature session: many and varied state changes before the later requests.
+    ms = [R('initialize', {'capabilities': {}, 'initializationOptions': {'target': 'x86_64-linux'}}),
+          fx_note('initialized', {}), fx_open(MAIN, main_text), fx_open(M, m_text), fx_open(C, crlf_text),
+          R('textDocument/documentSymbol', fx_td(M)),
+          fx_change(M, 2, {'range': fx_rng(4, 23, 4, 23), 'text': 'A'}),
+          fx_change(M, 3, {'range': fx_rng(4, 25, 4, 25), 'text': '\U0001F680'}),
+          R('textDocument/documentSymbol', fx_td(M)),
+          fx_change(MAIN, 2, {'range': fx_rng(5, 400, 5, 900), 'text': ' // tail'}),
+          fx_change(MAIN, 3, {'range': fx_rng(99, 0, 120, 3), 'text': '\nfn extra() {}\n'}),
+          fx_change(MAIN, 4, {'range': fx_rng(3, 12, 3, 8), 'text': 'q'}),
+          fx_change(MAIN, 5, {'range': fx_rng(0, 0, 0, 0), 'text': ''}),
+          R('textDocument/formatting', fx_td(MAIN)),
+          R('textDocument/hover', {**fx_td(MAIN), 'position': {'line': 3, 'character': 10}}),
+          fx_change(C, 2, {'range': fx_rng(0, 40, 0, 40), 'text': 'Z'}, {'range': fx_rng(1, 13, 1, 15), 'text': ''},
+                    {'range': fx_rng(2, 0, 3, 0), 'text': '    x + 2\r\n'}),
+          R('textDocument/formatting', fx_td(C)),
+          R('textDocument/documentSymbol', fx_td(C)),
+          fx_change(MAIN, 6, {'text': main_text.replace('unknown_thing', 'other_unknown')}),
+          fx_change(MAIN, 7, {'range': fx_rng(5, 12, 5, 25), 'text': 'mistyped_name'}),
+          R('textDocument/documentSymbol', fx_td(MAIN)),
+          fx_note('textDocument/didClose', fx_td(M)),
+          R('textDocument/hover', {**fx_td(MAIN), 'position': {'line': 3, 'character': 14}}),
+          fx_open(M, 'pub fn twice(x: i64) -> i64 {\n    x * 3 + zzz\n}\n', 9),
+          fx_change(M, 10, {'range': fx_rng(1, 12, 1, 15), 'text': 'yyy'}),
+          fx_note('workspace/didChangeConfiguration', {'settings': {'kl': {'target': 'klausscpu-linux'}}}),
+          R('textDocument/documentSymbol', fx_td(M)),
+          fx_note('textDocument/didSave', fx_td(MAIN)),
+          R('textDocument/rangeFormatting', {**fx_td(C), 'range': fx_rng(0, 0, 1, 0)}),
+          fx_change(C, 3, {'range': fx_rng(1, 0, 1, 2), 'text': ''}),
+          fx_note('workspace/didChangeConfiguration', {'settings': {'target': 'x86_64-linux'}}),
+          R('textDocument/documentSymbol', fx_td(MAIN)),
+          R('textDocument/hover', {**fx_td(M), 'position': {'line': 0, 'character': 8}}),
+          R('textDocument/formatting', fx_td(M)),
+          R('shutdown', None), fx_note('exit', None)]
+    out['mature'] = [[m] for m in ms]
+    # Three programs opened one after another (the review's two.json: two deaths in one
+    # publish, the first failed analysis cached).
+    st[0] = 0
+    A, B, Cc = u('a.kl'), u('b.kl'), u('c.kl')
+    ms = [R('initialize', {'capabilities': {}}), fx_open(A, 'fn main() {\n    let x = nope_a;\n}\n'),
+          fx_open(B, 'fn main() {\n    let y = nope_b;\n}\n'), fx_open(Cc, 'fn main() {\n    let z = nope_c;\n}\n'),
+          R('shutdown', None), fx_note('exit', None)]
+    out['two'] = [[m] for m in ms]
+    # poison2.json: an analysis death, then a request death with no analysis under way, then a
+    # didSave republishing the failed analysis.
+    st[0] = 0
+    ms = [R('initialize', {'capabilities': {}}), fx_open(A, 'fn main() {\n    let x = nope_a;\n}\n'),
+          fx_open(B, 'fn main() {\n    let y = nope_b;\n}\n'), R('textDocument/documentSymbol', fx_td(B)),
+          fx_note('textDocument/didSave', fx_td(A)), R('shutdown', None), fx_note('exit', None)]
+    out['poison2'] = [[m] for m in ms]
+    # nluri.json: a URI with a line end (the control lines' quoting).
+    st[0] = 0
+    W = u('w.kl') + '\nX'
+    ms = [R('initialize', {'capabilities': {}}), fx_open(W, 'fn main() {\n    let q = nope;\n}\n'), fx_open(A, 'fn main() {\n}\n'),
+          R('textDocument/documentSymbol', fx_td(A)), R('textDocument/documentSymbol', fx_td(A)), R('shutdown', None), fx_note('exit', None)]
+    out['nluri'] = [[m] for m in ms]
+    # The review's batch.json: six-message batches.
+    st[0] = 0
+    g = [[R('initialize', {'capabilities': {}})],
+         [fx_note('initialized', {}), fx_open(A, 'fn main() {\n    let x =  nope_a;\n}\nfn g() -> i64 { 1 }\n'), fx_open(B, 'fn main() {\n    let y = nope_b;\n}\n')],
+         [fx_change(A, 2, {'range': fx_rng(1, 13, 1, 14), 'text': ''}), R('textDocument/hover', {**fx_td(A), 'position': {'line': 1, 'character': 9}}),
+          fx_change(A, 3, {'range': fx_rng(3, 3, 3, 4), 'text': 'h'}), R('textDocument/documentSymbol', fx_td(A)), R('textDocument/formatting', fx_td(A)),
+          R('textDocument/documentSymbol', fx_td(B))],
+         [fx_change(B, 2, {'text': 'fn main() {\n    let w = other_b;\n}\nfn k() {}\n'}), R('textDocument/documentSymbol', fx_td(B)),
+          R('textDocument/hover', {**fx_td(A), 'position': {'line': 0, 'character': 3}}),
+          fx_note('textDocument/didClose', fx_td(A)), R('textDocument/documentSymbol', fx_td(A)), R('textDocument/documentSymbol', fx_td(B))],
+         [R('shutdown', None)], [fx_note('exit', None)]]
+    out['batch'] = g
+    # A document the checker really crashes on (CRASH_MARK), edited many times (each edit
+    # analyses it again: klc fails each analysis and goes on), with a program and its module
+    # (the module CRASH_MOD's), requests on all of them, the mark taken out and put back, a
+    # close and reopen.
+    st[0] = 0
+    X, P, Q = u('x.kl'), u('prog.kl'), u('q.kl')
+    x_text = '// ' + CRASH_MARK + '\nfn main() {\n    let v = nope_x;\n}\n'
+    q_text = '// ' + CRASH_MOD + '\npub fn three() -> i64 {\n    3 + bad_q\n}\n'
+    p_text = 'use q;\n\nfn main() {\n    print(q.three());\n    let w = nope_p;\n}\n'
+    open(os.path.join(p, 'q.kl'), 'w').write(q_text)
+    g = [[R('initialize', {'capabilities': {}})], [fx_note('initialized', {})],
+         [fx_open(X, x_text)], [fx_open(P, p_text)], [fx_open(Q, q_text)],
+         [R('textDocument/documentSymbol', fx_td(X))]]
+    for i in range(9):
+        g.append([fx_change(X, 2 + i, {'range': fx_rng(2, 12, 2, 12), 'text': 'z'})])
+    g += [[R('textDocument/documentSymbol', fx_td(X)), R('textDocument/formatting', fx_td(X))],
+          [fx_change(P, 2, {'range': fx_rng(4, 12, 4, 16), 'text': 'nada'}), R('textDocument/documentSymbol', fx_td(P))],
+          [R('textDocument/hover', {**fx_td(Q), 'position': {'line': 1, 'character': 8}})],
+          [fx_change(X, 20, {'range': fx_rng(0, 3, 0, 3 + len(CRASH_MARK)), 'text': 'fine'})],
+          [R('textDocument/documentSymbol', fx_td(X))],
+          [fx_change(X, 21, {'range': fx_rng(0, 3, 0, 7), 'text': CRASH_MARK})],
+          [fx_change(Q, 2, {'range': fx_rng(2, 8, 2, 13), 'text': 'worse'}), R('textDocument/documentSymbol', fx_td(Q)), R('textDocument/documentSymbol', fx_td(X))],
+          [fx_note('textDocument/didClose', fx_td(X))], [R('textDocument/documentSymbol', fx_td(P))],
+          [fx_open(X, x_text, 30), R('textDocument/documentSymbol', fx_td(X))],
+          [fx_note('textDocument/didSave', fx_td(Q))],
+          [R('shutdown', None)], [fx_note('exit', None)]]
+    out['crash'] = g
+    return out
+
+
+# Each fixture's own fault specs (besides the late ones every session gets): the review's
+# reproductions, and the crash sessions.
+FIXTURE_FAULTS = {
+    'two': ['analysis:4,analysis:5', 'analysis:2,analysis:3', 'analysis:4,analysis:6', 'analysis:2,analysis:3,analysis:4'],
+    'poison2': ['analysis:2', 'analysis:2,request:textDocument/documentSymbol'],
+    'mature': ['analysis:10,analysis:11', 'request:shutdown', 'request:initialize', 'analysis:3,analysis:30', 'analysis:20,request:textDocument/formatting:3'],
+    'nluri': ['request:textDocument/documentSymbol', 'request:textDocument/documentSymbol:2'],
+    'batch': ['analysis:4,analysis:5', 'analysis:3,request:textDocument/documentSymbol:2'],
+    'crash': ['crash:' + CRASH_MARK, 'crash:' + CRASH_MOD, f'crash:{CRASH_MARK},crash:{CRASH_MOD}', f'crash:{CRASH_MARK},analysis:3',
+              f'crash:{CRASH_MARK},analysis:9', f'crash:{CRASH_MARK},request:textDocument/documentSymbol:2',
+              f'crash:{CRASH_MARK},write:textDocument/documentSymbol:4', f'crash:{CRASH_MOD},request:textDocument/hover'],
+}
+
+
+def groups_log(groups, lockstep):
+    """A log of `groups`' messages for `--replay`: a batch's end after each
+    message (`lockstep`, as the lockstep forms' batches) or each group."""
+    ev = []
+    for g in groups:
+        for m in g:
+            ev.append(('>', m))
+            if lockstep and m.get('method') != 'exit':
+                ev.append(('p',))
+        if not lockstep and not any(m.get('method') == 'exit' for m in g):
+            ev.append(('p',))
+    return log_bytes(ev)
+
+
+def log_groups(logf):
+    """A session log's messages, each a group of its own (the lockstep
+    forms' batches)."""
+    out = []
+    for tag, body in read_log(open(logf, 'rb').read()):
+        if tag == '>':
+            try:
+                out.append([json.loads(body)])
+            except ValueError:
+                return None
+    return out
+
+
+def regroup(groups, most=6, size=4000):
+    """The messages of `groups` in groups of at most `most` messages whose
+    frames are at most `size` bytes (under PIPE_BUF, so one write gives the
+    server the whole group at once), `exit` alone."""
+    out, cur, n = [], [], 0
+    for m in (m for g in groups for m in g):
+        b = len(frame(json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode()))
+        if cur and (len(cur) >= most or n + b > size or m.get('method') == 'exit'):
+            out.append(cur)
+            cur, n = [], 0
+        cur.append(m)
+        n += b
+    if cur:
+        out.append(cur)
+    return out
+
+
+def fires(klc, logf, tmp, spec):
+    """Does the fault `spec` fire in klc's replay of `logf`?"""
+    st, _, err = run([klc, 'lsp', '--replay', logf], tmp, env=env_of({'KLC_LSP_FAULT': spec}, tmp), timeout=600)
+    return b'KLC_LSP_FAULT' in err
+
+
+def analysis_count(klc, logf, tmp):
+    """The number of document analyses in klc's replay of `logf` (the
+    largest N whose `analysis:N` fires)."""
+    hi = 1
+    while hi <= 4096 and fires(klc, logf, tmp, f'analysis:{hi}'):
+        hi *= 2
+    lo = hi // 2
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if fires(klc, logf, tmp, f'analysis:{mid}'):
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def late_specs(count, reqs):
+    """Faults spread over a session (the review's MAJOR 2): analysis deaths
+    over its `count` analyses, two deaths (the first one's failed analysis
+    still cached, or the second late), and request and write deaths at the
+    last and the middle requests of its two most asked methods (`reqs`:
+    method -> count)."""
+    out = [f'analysis:{n}' for n in sorted({x for x in (count // 4, count // 2, (3 * count) // 4, count) if x >= 2})]
+    if count >= 3:
+        h = count // 2
+        out += [f'analysis:{h},analysis:{h + 1}', f'analysis:1,analysis:{count}']
+    top = [m for m, _ in sorted(reqs.items(), key=lambda x: (-x[1], x[0])) if m not in ('initialize', 'shutdown')][:2]
+    for m in top:
+        c = reqs[m]
+        for n in sorted({c, (c + 1) // 2}):
+            if n >= 2:
+                out += [f'request:{m}:{n}', f'write:{m}:{n}']
+        if count >= 2:
+            out.append(f'analysis:{count // 2},request:{m}:{c}')
+    return out
+
+
+# klk's own faults (lsp_log.kl): death points no klc fault reaches, klc's transcript without a
+# fault the reference (klc ignores them).
+KLK_ONLY = re.compile(r'(answered|published|restore):')
+
+
+def klk_only(spec):
+    return all(KLK_ONLY.match(x) for x in spec.split(','))
+
+
+def klk_specs(reqs):
+    """klk's own death points for a session (`reqs`: method -> count): after
+    an answer is written (the last and the middle request of its two most
+    asked methods, and shutdown), after a publish's first and second
+    notification."""
+    out = []
+    top = [m for m, _ in sorted(reqs.items(), key=lambda x: (-x[1], x[0])) if m not in ('initialize', 'shutdown')][:2]
+    for m in top:
+        out += [f'answered:{m}:{n}' for n in sorted({reqs[m], (reqs[m] + 1) // 2})]
+    if 'shutdown' in reqs:
+        out.append('answered:shutdown')
+    return out + ['published:1', 'published:2']
+
+
+def req_counts(groups):
+    out = {}
+    for g in groups:
+        for m in g:
+            if m.get('id') is not None and m.get('method'):
+                out[m['method']] = out.get(m['method'], 0) + 1
+    return out
+
+
+def live_groups(k, groups, tmp, env):
+    """sh6.live, but each group written at once (one batch), then the syncs:
+    the transcript (no `==` lines), the status, stderr (panics masked)."""
+    s = Live(k, tmp, env)
+    s.ids = {json.dumps(m['id']): m['method'] for g in groups for m in g if m.get('id') is not None and m.get('method') in MASK}
+    out = []
+    for g in groups:
+        bodies = [json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode() for m in g]
+        if not write_all(s.p.stdin.fileno(), b''.join(frame(b) for b in bodies), s.deadline):
+            out.append(b'<unsent>')
+            break
+        if any(m.get('method') == 'exit' for m in g):
+            break
+        if not s.sync(out):
+            break
+    st, err, _ = s.finish(out, True)
+    return st, b'\n'.join(out), err
+
+
+def replay_groups(klc, logf, groups, tmp, env):
+    """klc's replay of the groups as batches (a publish after each): the
+    deterministic reference of a live server's batches (klc's own live
+    batching is its reader thread's race)."""
+    st, out, err = run([klc, 'lsp', '--replay', logf], tmp, env=env, timeout=1800)
+    ids = {json.dumps(m['id']): m['method'] for g in groups for m in g if m.get('id') is not None and m.get('method') in MASK}
+    msgs, _ = split_frames(out)
+    return st, b'\n'.join(masked(norm_version(m), ids) for m in msgs), norm_stderr(err)
+
+
+def fault_sessions(a, rep, tmp, gen_files, lockstep):
+    """The sessions of the fault and batch forms: (name, groups, log for
+    klc's replay or None, its fault specs). The generated sessions
+    `gen_files` and the fixtures; each with its late specs."""
+    out = []
+    for f in gen_files:
+        groups = log_groups(instantiate(f, tmp))
+        if groups is None:
+            rep.failed(os.path.relpath(f, HOME), 'the session has a message that isn\'t JSON')
+            continue
+        out.append((os.path.relpath(f, HOME), groups, []))
+    for name, groups in sorted(lsp_fixtures(tmp).items()):
+        out.append((name, groups, FIXTURE_FAULTS.get(name, [])))
+
+    def one(x):
+        name, groups, extra = x
+        if not lockstep:
+            groups = groups if name == 'batch' else regroup(groups)
+        lf = os.path.join(tmp, 'fx-' + digest((name + str(lockstep)).encode()) + '.log')
+        open(lf, 'wb').write(groups_log(groups, lockstep))
+        count = analysis_count(a.klc, lf, tmp)
+        # (A fixture's own analysis deaths past the analyses its batches make are left out: the
+        # batch form's groups make fewer than the lockstep form's.)
+        extra = [x for x in extra if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
+        specs = late_specs(count, req_counts(groups)) + extra + klk_specs(req_counts(groups))
+        return (name, groups, lf, list(dict.fromkeys(specs)))
+    return pool(a, out, one)
 
 
 def big_program(n_fns, seed):
@@ -2873,7 +3359,7 @@ def form_nochange(a):
 
 FORMS = {'roles': form_roles, 'fmt': form_fmt, 'fmt-mut': form_fmt_mut, 'md': form_md, 'doc': form_doc, 'doctest': form_doctest, 'test': form_test,
          'buildg': form_buildg, 'gen-board': form_gen_board, 'cli': form_cli, 'ide': form_ide, 'fixes': form_fixes, 'onoff': form_onoff,
-         'lsp': form_lsp, 'lsp-live': form_lsp_live, 'fault': form_fault, 'stress': form_stress, 'props': form_props, 'sites': form_sites,
+         'lsp': form_lsp, 'lsp-live': form_lsp_live, 'fault': form_fault, 'batch': form_batch, 'stress': form_stress, 'props': form_props, 'sites': form_sites,
          'sessions': form_sessions, 'import': form_import, 'nochange': form_nochange}
 
 
@@ -2889,6 +3375,8 @@ def add_args(s, name):
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--tmp', default=os.path.join(HOME, '.cache/kl-sh6-tmp/run'))
     s.add_argument('--sessions', default=os.path.join(SH6, 'sessions'))
+    if name in ('lsp', 'lsp-live', 'fault', 'batch'):
+        s.add_argument('--mask', default='', metavar='M,M', help="the methods whose answers aren't compared (each `<masked M>`; klc's internal-error answers are)")
     if name == 'sites':
         s.add_argument('--count', action='store_true')
     if name == 'import':
@@ -2949,6 +3437,7 @@ def run_form(a):
         a.old = os.path.abspath(a.old)
     if a.keep:
         a.keep = os.path.abspath(a.keep)
+    MASK.update(m for m in getattr(a, 'mask', '').split(',') if m)
     if a.probes is None and a.cmd not in ('sessions',):
         a.probes = 0
     os.makedirs(a.tmp, exist_ok=True)

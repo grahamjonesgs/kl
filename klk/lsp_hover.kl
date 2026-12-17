@@ -1,0 +1,13 @@
+//! The language server's hover (klc's lsp.rs `Server::hover`, `describe` and the rest; SH6f2 ports
+//! it). Until then: no hover anywhere (`null`, klc's answer where it has nothing to show).
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+
+/// `textDocument/hover` at byte offset `off` of the analysed document `a` (`uri`, `target`):
+/// the answer, or None for a method not ported yet (answered -32601).
+pub fn hover(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (a, uri, off, target);
+    Some(Json.Null)
+}
