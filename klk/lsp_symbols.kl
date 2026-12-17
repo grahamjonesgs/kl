@@ -13,6 +13,7 @@ use symtab.{Syms};
 use wide.{Wide};
 use parser;
 use hir;
+use merge;
 use json;
 use json.{Json, Obj};
 use lsp_base;
@@ -47,7 +48,7 @@ pub struct WsItem {
 }
 
 /// `workspace/symbol`'s items of analysis `a` whose name contains `query` (lower case).
-pub fn workspace_items(a: *const Analysis, query: str) -> [dyn]WsItem {
+pub fn workspace_items(a: *Analysis, query: str) -> [dyn]WsItem {
     let _ = (a, query);
     []
 }
@@ -407,7 +408,8 @@ fn upper_hex(out: *String, v: Wide) {
 
 /// pipeline.kl's `LSP_FRONT_HOOK`: the outline of the document (module 0's items of the merged
 /// module), for the analysis being made.
-pub fn outline(m: *const Module, tree: *const Ast, sy: *const Syms, text: str) {
+pub fn outline(m: *const Module, mm: *const merge.Modules, tree: *const Ast, sy: *const Syms, text: str) {
+    lsp_base.capture(m, mm, tree, sy, text);
     let c = Ctx { tree: tree, sy: sy, m: m, text: text, lines: Lines.new(text) };
     var out: [dyn]Json = [];
     for it in m.items.iter() {

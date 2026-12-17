@@ -1,0 +1,59 @@
+//! Named lifetimes and loop labels in the language server (klc's lsp_lifetimes.rs, milestone
+//! LT3a, plan §38.32; SH6f2): what each `'name` of the document is, hover on a lifetime, go to the
+//! definition and find the references of a lifetime or a label, semantic tokens, and a function's
+//! signature with its elided lifetimes named (the hover's). (Its quick fixes are SH6g's.)
+//!
+//! Until ported: nothing (None, the answers of a position that holds no lifetime or label).
+use diag;
+use diag.{Span};
+use json;
+use json.{Json, Obj};
+use lsp_base;
+use lsp_base.{Analysis};
+use lsp_common;
+
+/// A hover's place and text.
+pub struct LtHover {
+    span: Span,
+    text: String,
+}
+
+/// The hover on a lifetime at `off` (None: not a lifetime).
+pub fn hover(a: *Analysis, off: i64) -> Option<LtHover> {
+    let _ = (a, off);
+    None
+}
+
+/// Go to definition on a lifetime or a label at `off`: Some(answer) when there is one there.
+pub fn definition(a: *Analysis, off: i64) -> Option<Json> {
+    let _ = (a, off);
+    None
+}
+
+/// Find references of a lifetime or a label at `off`.
+pub fn references(a: *Analysis, off: i64) -> Option<Json> {
+    let _ = (a, off);
+    None
+}
+
+/// `textDocument/semanticTokens/full`: each lifetime and label, as LSP's relative five-number
+/// entries.
+pub fn semantic_tokens(a: *Analysis) -> Json {
+    let _ = a;
+    Obj.new().put("data", json.empty_arr()).done()
+}
+
+/// A function's signature with its lifetimes, and the hover's line on them (klc's
+/// `lifetimes::signature`).
+pub struct SigLine {
+    sig: String,
+    line: String,
+}
+
+/// Function `f`'s (an index of the index's functions) signature with the elided lifetimes named
+/// as Kl would write them, and the hover's line; None where klc gives none (the plain
+/// `lsp_common.signature` is shown then).
+pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
+    let _ = (a, f);
+    None
+}

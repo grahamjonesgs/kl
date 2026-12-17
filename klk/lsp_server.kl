@@ -321,6 +321,15 @@ impl Server {
         k
     }
 
+    /// The analysis of document `k` (made by `analysed`), writable (the methods' type table
+    /// makes types as it names them).
+    pub fn analysis_mut(var self, k: i64) -> *Analysis {
+        match self.docs[k].analysis {
+            Some(a) => a,
+            None => panic("lsp_server: a document's analysis read before it was made"),
+        }
+    }
+
     /// The analysis of document `k` (made by `analysed`).
     pub fn analysis_of(self, k: i64) -> *const Analysis {
         match self.docs[k].analysis {

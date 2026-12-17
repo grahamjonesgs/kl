@@ -1,0 +1,532 @@
+//! The language server on trait code (klc's lsp_traits.rs, SH6f2's part: hover and navigation):
+//! what answers a trait method's call and an operation (`==`, `<`, `print`, ...) for hover, go to
+//! definition, go to implementation and references; `x.into()`'s `From`; an associated item's
+//! use; `Self` where the checker records nothing; the family of a trait method. (The parts
+//! completion shares are lsp_common.kl's; completion's own are SH6f3's.)
+use diag;
+use diag.{Span};
+use ide;
+use ide.{Def, Use, OpRec, Answer};
+use types;
+use types.{Tys, Type, Sub};
+use json;
+use json.{Json};
+use lsp_base;
+use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{md_code, show, contains, same, trait_name, TraitFnOf};
+
+/// The type a use at `span` gives the trait `t`'s `Self` (from the type arguments the checker
+/// recorded there), if any (klc's `self_at`).
+fn self_at(a: *const Analysis, span: Span, t: i64) -> Option<i64> {
+    let tt = lsp_base.top(a);
+    if t < 0 || t >= tt.traits.defs.len {
+        return None;
+    }
+    targ_at(a, span, tt.traits.defs[t].self_param)
+}
+
+/// The type the use at `span` gives parameter `p` (the first record there).
+fn targ_at(a: *const Analysis, span: Span, p: i64) -> Option<i64> {
+    for r in a.index.insts.iter() {
+        if same(r.span, span) {
+            for x in r.targs.iter() {
+                if x.p == p {
+                    return Some(x.t);
+                }
+            }
+            return None;
+        }
+    }
+    None
+}
+
+/// A conversion's `from` and its `impl`.
+pub struct Conversion {
+    func: i64,
+    imp: i64,
+}
+
+/// `x.into()` or `x.try_into()` at `span` (milestone I, plan §28.4): the `from` (`try_from`) of
+/// the program's `impl From<S> for T` it runs, and that `impl`; None for a built-in conversion or
+/// anything else (klc's `conversion_at`).
+pub fn conversion_at(a: *Analysis, span: Span, def: *const Def) -> Option<Conversion> {
+    let f = match *def {
+        Def.Func(f) => f,
+        _ => return None,
+    };
+    let Some(tf) = lsp_common.trait_fn(a, f) else { return None };
+    if tf.imp >= 0 {
+        return None;
+    }
+    let t = tf.t;
+    let l = lsp_base.top(a).traits.lang;
+    var target = -1;
+    if l.into == Some(t) {
+        let Some(x) = l.from else { return None };
+        target = x;
+    } else if l.try_into == Some(t) {
+        let Some(x) = l.try_from else { return None };
+        target = x;
+    } else {
+        return None;
+    }
+    if t < 0 || t >= lsp_base.top(a).traits.defs.len {
+        return None;
+    }
+    let self_param = lsp_base.top(a).traits.defs[t].self_param;
+    if lsp_base.top(a).traits.defs[t].params.len == 0 {
+        return None;
+    }
+    let p0 = lsp_base.top(a).traits.defs[t].params[0];
+    var found = false;
+    for r in a.index.insts.iter() {
+        if same(r.span, span) {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return None;
+    }
+    let Some(s) = targ_at(a, span, self_param) else { return None };
+    let Some(to) = targ_at(a, span, p0) else { return None };
+    let sl = a.tys.list([s][..]);
+    let inst = a.tys.inst(target, sl, types.NIL);
+    let Some(hit) = a.tys.impl_for_inst(to, inst) else { return None };
+    let i = hit.i;
+    if i < 0 || i >= lsp_base.top(a).traits.impls.len {
+        return None;
+    }
+    let ms = lsp_base.top(a).traits.impls[i].methods.clone();
+    if ms.len == 0 || ms[0] < 0 {
+        return None;
+    }
+    Some(Conversion { func: ms[0], imp: i })
+}
+
+/// The last associated-item record at `span` (klc's `assoc.iter().rev().find`): its index, or -1.
+fn assoc_rec(a: *const Analysis, span: Span) -> i64 {
+    var k = a.index.assoc.len - 1;
+    while k >= 0 {
+        if same(a.index.assoc[k].span, span) {
+            return k;
+        }
+        k -= 1;
+    }
+    -1
+}
+
+/// What an associated item's use at `span` is there (milestone I): its type and the `impl` that
+/// gives it, in words for the hover; None where nothing was recorded (klc's `assoc_here`).
+pub fn assoc_here(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
+    let k = assoc_rec(a, span);
+    if k < 0 {
+        return None;
+    }
+    let imp = a.index.assoc[k].imp;
+    let ty = a.index.assoc[k].ty;
+    let Some(name) = lsp_common.def_name(a, def) else { return None };
+    var at_impl = false;
+    if let Some(i) = imp {
+        if i >= 0 && i < lsp_base.top(a).traits.impls.len {
+            let isp = lsp_base.top(a).traits.impls[i].span;
+            at_impl = isp.lo <= span.lo && span.hi <= isp.hi;
+        }
+    }
+    var out: [dyn]String = [];
+    let is_type = match *def {
+        Def.AssocType(_, _) => true,
+        _ => false,
+    };
+    let is_const = match *def {
+        Def.AssocConst(_, _) => true,
+        _ => false,
+    };
+    if is_type && !a.tys.contains_error(ty) && !at_impl {
+        // A projection parameter (`T.Item` in generic code) is its own name: nothing more to say.
+        let shown = show(a, ty);
+        let dotted = format(".", name);
+        if shown != name && !text_ends_with(shown[..], dotted[..]) {
+            out.push(md_code(format(name, " = ", shown)[..]));
+        }
+    } else if is_const && !a.tys.contains_error(ty) && !at_impl {
+        out.push(md_code(format(name, ": ", show(a, ty))[..]));
+    }
+    if let Some(i) = imp {
+        if at_impl {
+            out.push(format("given in ", lsp_common.impl_words(a, i)));
+        } else {
+            out.push(format("given here by ", lsp_common.impl_words(a, i)));
+        }
+    }
+    if out.len == 0 {
+        return None;
+    }
+    Some(lsp_common.join(out[..], "\n\n"))
+}
+
+fn text_ends_with(s: str, x: str) -> bool {
+    s.len >= x.len && s[s.len - x.len..] == x
+}
+
+/// Where an associated item's use at `span` is given (milestone I): the `impl`'s `type Item =
+/// ...;` or `let MIN: ... = ...;` where the `impl` is known and writes it (klc's
+/// `assoc_target`).
+pub fn assoc_target(a: *const Analysis, span: Span, def: *const Def) -> Option<Span> {
+    let k = assoc_rec(a, span);
+    if k < 0 {
+        return None;
+    }
+    let Some(i) = a.index.assoc[k].imp else { return None };
+    let tt = lsp_base.top(a);
+    if i < 0 || i >= tt.traits.impls.len {
+        return None;
+    }
+    let isp = tt.traits.impls[i].span;
+    // The `impl`'s own item: a use of the same definition inside it, recorded with that `impl`.
+    for r in a.index.assoc.iter() {
+        if r.imp != Some(i) || !(isp.lo <= r.span.lo && r.span.hi <= isp.hi) {
+            continue;
+        }
+        for u in a.index.uses.iter() {
+            if same(u.span, r.span) && ide.def_eq(&u.def, def) {
+                return Some(r.span);
+            }
+        }
+    }
+    None
+}
+
+/// What answers a use (at `span`) of the trait method's function `f`, in words for its hover
+/// (klc's `method_role`).
+pub fn method_role(a: *Analysis, f: i64, span: Span) -> Option<String> {
+    let Some(tf) = lsp_common.trait_fn(a, f) else { return None };
+    let t = tf.t;
+    let mi = tf.mi;
+    let tname = trait_name(a, t);
+    if t < 0 || t >= lsp_base.top(a).traits.defs.len {
+        return None;
+    }
+    let td = lsp_base.top(a).traits.defs[t].clone();
+    let at_decl = f >= 0 && f < a.index.funcs.len && same(a.index.funcs[f].span, span);
+    if tf.imp >= 0 {
+        let w = lsp_common.impl_words(a, tf.imp);
+        if at_decl {
+            return Some(format("method of trait `", tname, "`, in ", w));
+        }
+        return Some(format("method of trait `", tname, "`, answered here by ", w));
+    }
+    let what = if mi >= 0 && mi < td.methods.len && td.methods[mi].provided { "provided" } else { "required" };
+    let kind = if mi >= 0 && mi < td.methods.len && td.methods[mi].recv { "method" } else { "associated function" };
+    var st = -1;
+    if !at_decl {
+        if let Some(x) = self_at(a, span, t) {
+            st = x;
+        }
+    }
+    if st < 0 {
+        return Some(format(what, " ", kind, " of trait `", tname, "`"));
+    }
+    // `x.into()` in generic code (milestone I): klc's rule, from the `From` bound.
+    let l = lsp_base.top(a).traits.lang;
+    let is_param = match a.tys.ty(st) {
+        Type.Param(_) => true,
+        _ => false,
+    };
+    if (l.into == Some(t) || l.try_into == Some(t)) && is_param && td.params.len > 0 {
+        var to = -1;
+        for r in a.index.insts.iter() {
+            if same(r.span, span) {
+                for x in r.targs.iter() {
+                    if x.p == td.params[0] {
+                        to = x.t;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        if to >= 0 {
+            let into = if l.into == Some(t) { "into" } else { "try_into" };
+            let from = if l.into == Some(t) { "From" } else { "TryFrom" };
+            let s_ = show(a, st);
+            let to_ = show(a, to);
+            let fname = if l.into == Some(t) { "from" } else { "try_from" };
+            return Some(format(kind, " of trait `", tname, "`, klc's rule: `x.", into, "()` is `", to_, ".", fname, "(x)`, which `", to_, ": ", from, "<", s_, ">` gives"));
+        }
+    }
+    var answer: String = [];
+    match a.tys.ty(st) {
+        Type.Param(p) => {
+            let pn = if p >= 0 && p < lsp_base.top(a).params.len { lsp_base.top(a).params[p].name.clone() } else { format("?") };
+            answer = format("answered by the implementation of each type `", pn, "` is made for");
+        }
+        _ => match a.tys.impl_for(t, st) {
+            Some(i) => {
+                let derived = a.tys.traits.impls[i].derived;
+                let ity = a.tys.traits.impls[i].ty;
+                if derived {
+                    answer = format("derived here (`#[derive(", tname, ")]` on `", show(a, st), "`)");
+                } else {
+                    answer = format("answered here by the trait's provided body (`impl ", tname, " for ", show(a, ity), "` doesn't write it)");
+                }
+            }
+            None => {
+                answer = format("built into Kl for `", show(a, st), "`");
+            }
+        },
+    }
+    Some(format(kind, " of trait `", tname, "`, ", answer))
+}
+
+/// The operation (`==`, `<`, `print`, `drop`, ...) at `off`, with what answers it (klc's
+/// `op_at`): its record's index, or -1.
+pub fn op_at(a: *const Analysis, off: i64) -> i64 {
+    var best = -1;
+    var blen = 0;
+    for k in 0..a.index.ops.len {
+        let sp = a.index.ops[k].span;
+        if !a.in_main(sp.lo) || !contains(sp, off) {
+            continue;
+        }
+        let len = sp.hi as i64 - sp.lo as i64;
+        if best < 0 || len < blen {
+            best = k;
+            blen = len;
+        }
+    }
+    best
+}
+
+/// Where an operation's answers are: each `impl`'s function, or a derive's attribute (klc's
+/// `op_targets`).
+pub fn op_targets(a: *const Analysis, answers: []const Answer) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    let tt = lsp_base.top(a);
+    for x in answers.iter() {
+        match x.func {
+            Some(f) => {
+                if f >= 0 && f < a.index.funcs.len {
+                    out.push(a.index.funcs[f].span);
+                }
+            }
+            None => {
+                if x.imp >= 0 && x.imp < tt.traits.impls.len {
+                    out.push(tt.traits.impls[x.imp].span);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn op_char(c: u8) -> bool {
+    lsp_common.is_ident(c) || c == '.'
+}
+
+/// An operation's hover: what runs for each value (klc's `op_hover`).
+pub fn op_hover(a: *Analysis, span: Span, answers: []const Answer) -> String {
+    let op = format(lsp_common.doc_text(a, span));
+    var out: [dyn]String = [];
+    for x in answers.iter() {
+        if x.imp < 0 || x.imp >= lsp_base.top(a).traits.impls.len {
+            continue;
+        }
+        let ity = lsp_base.top(a).traits.impls[x.imp].ty;
+        let ty = show(a, ity);
+        var done = false;
+        if let Some(f) = x.func {
+            if f >= 0 && f < a.index.funcs.len {
+                let full = a.index.funcs[f].name.clone();
+                let short = lsp_common.after_dot(full[..]);
+                let sig = lsp_common.signature(a, f);
+                out.push(format(md_code(sig[..]), "\n\n`", op, "` on `", ty, "` calls `", short, "` of ", lsp_common.impl_words(a, x.imp)));
+                done = true;
+            }
+        }
+        if !done {
+            out.push(format("`", op, "` on `", ty, "`: klc's code, from ", lsp_common.impl_words(a, x.imp)));
+        }
+    }
+    var t = lsp_common.join(out[..], "\n\n---\n\n");
+    // A built-in's own description after it (`print`, `drop`).
+    let doc = lsp_common.builtin_doc(op[..]);
+    var all = true;
+    for k in 0..op.len {
+        if !op_char(op[k]) {
+            all = false;
+        }
+    }
+    if doc.len > 0 && all {
+        t = format(t, "\n\n---\n\n", doc);
+    }
+    t
+}
+
+/// The functions of one trait method: its declaration and each `impl`'s (for `def` one of
+/// them); empty for anything else (klc's `family`).
+pub fn family(a: *const Analysis, def: *const Def) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    let f = match *def {
+        Def.Func(f) => f,
+        _ => return out,
+    };
+    let Some(tf) = lsp_common.trait_fn(a, f) else { return out };
+    let tt = lsp_base.top(a);
+    if tf.t < 0 || tf.t >= tt.traits.defs.len || tf.mi < 0 || tf.mi >= tt.traits.defs[tf.t].methods.len {
+        return out;
+    }
+    out.push(tt.traits.defs[tf.t].methods[tf.mi].func);
+    for im in tt.traits.impls.iter() {
+        if im.trait_ == tf.t && tf.mi < im.methods.len && im.methods[tf.mi] >= 0 {
+            out.push(im.methods[tf.mi]);
+        }
+    }
+    out
+}
+
+/// Go to implementation at `off` (plan §25.13; klc's `implementations`).
+pub fn implementations(a: *Analysis, off: i64) -> [dyn]Span {
+    let k = op_at(a, off);
+    if k >= 0 {
+        let ans = a.index.ops[k].answers.clone();
+        return op_targets(a, ans[..]);
+    }
+    var spans: [dyn]Span = [];
+    let Some(u) = lsp_common.def_at(a, off) else { return spans };
+    let span = u.span;
+    var tr = -1;
+    match u.def {
+        Def.Trait(t) => tr = t,
+        Def.Builtin(n) => {
+            if let Some(t) = lsp_common.prelude_named(n[..]) {
+                tr = t;
+            }
+        }
+        _ => {}
+    }
+    if tr >= 0 {
+        for im in lsp_base.top(a).traits.impls.iter() {
+            if im.trait_ == tr {
+                spans.push(im.trait_span);
+            }
+        }
+    }
+    let f = match u.def {
+        Def.Func(f) => f,
+        _ => -1,
+    };
+    if f >= 0 {
+        if let Some(tf) = lsp_common.trait_fn(a, f) {
+            let t = tf.t;
+            let mi = tf.mi;
+            var decl = -1;
+            if t >= 0 && t < lsp_base.top(a).traits.defs.len && mi >= 0 && mi < lsp_base.top(a).traits.defs[t].methods.len {
+                decl = lsp_base.top(a).traits.defs[t].methods[mi].func;
+            }
+            let at_decl = f < a.index.funcs.len && same(a.index.funcs[f].span, span);
+            if tf.imp >= 0 {
+                // An `impl`'s method: at its declaration, the trait's; at a call, itself.
+                if at_decl {
+                    if decl >= 0 && decl < a.index.funcs.len {
+                        spans.push(a.index.funcs[decl].span);
+                    }
+                } else if f < a.index.funcs.len {
+                    spans.push(a.index.funcs[f].span);
+                }
+            } else {
+                var st = -1;
+                if !at_decl {
+                    if let Some(x) = self_at(a, span, t) {
+                        let is_param = match a.tys.ty(x) {
+                            Type.Param(_) => true,
+                            _ => false,
+                        };
+                        if !is_param {
+                            st = x;
+                        }
+                    }
+                }
+                if st >= 0 {
+                    // A call on a known type that the trait's body or klc answers.
+                    match a.tys.impl_for(t, st) {
+                        Some(i) => {
+                            if a.tys.traits.impls[i].derived {
+                                spans.push(a.tys.traits.impls[i].span);
+                            } else if f < a.index.funcs.len {
+                                spans.push(a.index.funcs[f].span);
+                            }
+                        }
+                        None => {}
+                    }
+                } else {
+                    for im in lsp_base.top(a).traits.impls.iter() {
+                        if im.trait_ != t {
+                            continue;
+                        }
+                        let g = if mi >= 0 && mi < im.methods.len { im.methods[mi] } else { -1 };
+                        if g >= 0 {
+                            if g < a.index.funcs.len {
+                                spans.push(a.index.funcs[g].span);
+                            }
+                        } else if im.derived {
+                            spans.push(im.span);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    lsp_common.sort_dedup(spans)
+}
+
+/// The places an operation runs one of the functions `fns` (klc's `op_uses`).
+pub fn op_uses(a: *const Analysis, fns: []const i64) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    for r in a.index.ops.iter() {
+        var hit = false;
+        for x in r.answers.iter() {
+            if let Some(f) = x.func {
+                for g in fns.iter() {
+                    if *g == f {
+                        hit = true;
+                    }
+                }
+            }
+        }
+        if hit {
+            out.push(r.span);
+        }
+    }
+    out
+}
+
+/// A hover's place and text.
+pub struct Hov {
+    span: Span,
+    text: String,
+}
+
+/// `Self` under the cursor where the checker records nothing (milestone W's review): in a
+/// trait, the type implementing it; in an `impl`, its type (klc's `self_hover`).
+pub fn self_hover(a: *const Analysis, off: i64) -> Option<Hov> {
+    let t = a.text();
+    var lo = if off < t.len { off } else { t.len };
+    var hi = lo;
+    while lo > 0 && lsp_common.is_ident(t[lo - 1]) {
+        lo -= 1;
+    }
+    while hi < t.len && lsp_common.is_ident(t[hi]) {
+        hi += 1;
+    }
+    if t[lo..hi] != "Self" {
+        return None;
+    }
+    let span = Span.new(lo, hi);
+    if let Some(ty) = lsp_common.enclosing_impl(t, lo) {
+        return Some(Hov { span: span, text: format(md_code(format("Self = ", ty)[..]), "\n\nthe type of the `impl` around") });
+    }
+    let Some(tn) = lsp_common.enclosing_trait(t, lo) else { return None };
+    Some(Hov { span: span, text: format(md_code(format("Self: ", tn)[..]), "\n\nthe type implementing trait `", tn, "` (in an `impl`, the type it is for)") })
+}

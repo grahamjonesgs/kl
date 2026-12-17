@@ -1,0 +1,208 @@
+//! LT2's tools in the language server (klc's lsp_iter.rs, SH6f2's part: hover and go to
+//! definition): the borrowing iterators' built-in methods (`iter`, `iter_mut`, `bytes`,
+//! `copied`, `cloned`) with the instance a call makes (H1), what an adapter over one holds (H4),
+//! the types a program can't write yet, go to definition of the five (H7). (The quick fixes are
+//! SH6g's.)
+use diag;
+use diag.{Span};
+use types;
+use types.{Type};
+use lsp_base;
+use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{md_code, show};
+
+/// The borrowing iterators' built-in methods (milestone LT2).
+let BUILTINS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
+
+/// The line of a type a program can't write yet (LD453).
+pub let UNWRITABLE: str = "klc's type: a program can't write it (an adapter of klc's library given a view, plan §38.29)";
+
+/// Can't a program write type `t` yet: an instance of one of klc's lib/*.kl generic structs with a
+/// type argument it refuses, at any depth (klc's `unwritable`)?
+pub fn unwritable(a: *Analysis, t: i64) -> bool {
+    walk(a, t, 0)
+}
+
+fn walk_enum(a: *Analysis, id: i64, depth: i64) -> bool {
+    if id < 0 || id >= lsp_base.end(a).enums.len {
+        return false;
+    }
+    let Some(g) = lsp_base.end(a).enums[id].generic else { return false };
+    let args = a.tys.elems(g.args);
+    for x in args.iter() {
+        if walk(a, *x, depth + 1) {
+            return true;
+        }
+    }
+    false
+}
+
+fn walk(a: *Analysis, t: i64, depth: i64) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    match a.tys.ty(t) {
+        Type.Struct(id) => {
+            let ne = lsp_base.end(a).structs.len;
+            if id < 0 || id >= ne {
+                return false;
+            }
+            let Some(io) = lsp_base.end(a).structs[id].inst else { return false };
+            let tm = io.tm;
+            var lib = false;
+            var views = false;
+            if tm >= 0 && tm < ne {
+                lib = diag.starts_with(lsp_base.end(a).structs[tm].name[..], "$");
+                views = lsp_base.end(a).structs[tm].views;
+            }
+            let args = a.tys.elems(io.args);
+            if lib {
+                for x in args.iter() {
+                    // (One of klc's view structs given a read-only plain view is written as any
+                    // type: milestone LT2u, LD607.)
+                    if a.tys.storable_arg(*x) != 0 && (!views || a.tys.pva_writable(*x) || a.tys.closure_held(*x)) {
+                        return true;
+                    }
+                }
+            }
+            for x in args.iter() {
+                if walk(a, *x, depth + 1) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Tagged(id) => walk_enum(a, id, depth),
+        Type.Enum(id) => walk_enum(a, id, depth),
+        Type.Ptr(e, _) => walk(a, e, depth + 1),
+        Type.Slice(e, _) => walk(a, e, depth + 1),
+        Type.Dyn(e) => walk(a, e, depth + 1),
+        Type.Array(e, _) => walk(a, e, depth + 1),
+        _ => false,
+    }
+}
+
+/// H1 (LD451): a built-in method's call as checked, `xs.iter() -> iter.Iter<i64>`, with its
+/// element; for the hover at the method's name `span` (klc's `builtin_instance`).
+pub fn builtin_instance(a: *Analysis, span: Span, b: str) -> Option<String> {
+    let Some(ty) = builtin_result(a, span, b) else { return None };
+    let recv = if b == "bytes" { "s" } else if b == "copied" || b == "cloned" { "it" } else { "xs" };
+    var out = md_code(format(recv, ".", b, "() -> ", show(a, ty))[..]);
+    // The element: `T` of `Iter<T>`, or of `Copied<I, T>`.
+    var elem: Option<i64> = None;
+    match a.tys.ty(ty) {
+        Type.Struct(id) => {
+            if id >= 0 && id < lsp_base.end(a).structs.len {
+                if let Some(io) = lsp_base.end(a).structs[id].inst {
+                    let args = a.tys.elems(io.args);
+                    if args.len > 0 {
+                        elem = Some(args[args.len - 1]);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(x) = elem {
+        if b != "bytes" {
+            out = format(out, "\n\n`T = ", show(a, x), "`, the element");
+        }
+    }
+    if unwritable(a, ty) {
+        out = format(out, "\n\n", UNWRITABLE);
+    }
+    Some(out)
+}
+
+/// The type a call of built-in method `b` (its name at `span`) makes, as checked: the smallest
+/// expression holding the name and ending after it, one of lib/iter.kl's types (klc's
+/// `builtin_result`).
+pub fn builtin_result(a: *Analysis, span: Span, b: str) -> Option<i64> {
+    var known = false;
+    for x in BUILTINS {
+        if x == b {
+            known = true;
+        }
+    }
+    if !known {
+        return None;
+    }
+    var best = -1;
+    var blen = 0;
+    for k in 0..a.index.exprs.len {
+        let x = a.index.exprs[k];
+        if !(x.span.lo <= span.lo && x.span.hi > span.hi) {
+            continue;
+        }
+        let is_struct = match a.tys.ty(x.ty) {
+            Type.Struct(_) => true,
+            _ => false,
+        };
+        if !is_struct {
+            continue;
+        }
+        let len = x.span.hi as i64 - x.span.lo as i64;
+        if best < 0 || len < blen {
+            best = k;
+            blen = len;
+        }
+    }
+    if best < 0 {
+        return None;
+    }
+    let ty = a.index.exprs[best].ty;
+    match a.tys.template_name(ty) {
+        Some(n) => {
+            if diag.starts_with(n[..], "$iter.") {
+                return Some(ty);
+            }
+            None
+        }
+        None => None,
+    }
+}
+
+/// H4 (LD454): the borrowing iterators a value of type `t` holds, as the hover of a view instance
+/// lists them (klc's `held_iterators`).
+pub fn held_iterators(a: *Analysis, t: i64) -> [dyn]String {
+    let its = a.tys.borrowing_iters(t);
+    var out: [dyn]String = [];
+    for b in its.iter() {
+        out.push(format("`", show(a, *b), "` (klc's borrowing iterator: it holds the loans of the sequence it iterates)"));
+    }
+    out
+}
+
+/// A key as written, `iter.Copied` (`shown_key` with `::` as `.`).
+fn key(n: str) -> String {
+    let s = diag.shown_key(n);
+    diag.replace(s[..], "::", ".")
+}
+
+/// H7 (LD457): go to definition of a built-in method opens the library code that makes it
+/// (klc's `definition`).
+pub fn definition(a: *const Analysis, b: str) -> Option<Span> {
+    if b == "iter" || b == "iter_mut" || b == "bytes" {
+        let want = if b == "iter" { "iter.iter_of" } else if b == "iter_mut" { "iter.iter_mut_of" } else { "iter.Bytes.of" };
+        for f in a.index.funcs.iter() {
+            if key(f.name[..])[..] == want {
+                return Some(f.span);
+            }
+        }
+        return None;
+    }
+    if b == "copied" || b == "cloned" {
+        let want = if b == "copied" { "iter.Copied" } else { "iter.Cloned" };
+        let te = lsp_base.end(a);
+        for i in 0..te.structs.len {
+            if te.structs[i].inst.is_none() && key(te.structs[i].name[..])[..] == want {
+                if i < a.index.struct_spans.len {
+                    return Some(a.index.struct_spans[i]);
+                }
+                return None;
+            }
+        }
+    }
+    None
+}

@@ -952,7 +952,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     // (The language server's outline, from the merged module before the checker: lsp_symbols.kl;
     // set only in the server.)
     if let Some(h) = LSP_FRONT_HOOK {
-        h(&g.m, &tree, &sy, src.files[0].text[..]);
+        h(&g.m, &g.mods, &tree, &sy, src.files[0].text[..]);
     }
     // (klc's library mode: a module checked without a program, which has
     // no `fn main` to miss; driver.rs `front_end_opts`.)
@@ -2929,7 +2929,7 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
 /// The language server's look at the merged module, its tree and names and the document's text,
 /// before the checker (lsp_symbols.kl's outline; set only in the server, so `klk check` and
 /// `dump-ide` never call it).
-pub var LSP_FRONT_HOOK: Option<fn(*const ast.Module, *const ast.Ast, *const Syms, str)> = None;
+pub var LSP_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *const ast.Ast, *const Syms, str)> = None;
 
 /// What the language server's analysis of a document found (klc's
 /// `driver::Front` less the tree and the program, and its `ide::take`): the
@@ -2941,6 +2941,9 @@ pub struct Analyzed {
     /// The modules (`Modules.list`: the document is module 0).
     mods: [dyn]modules.ModInfo,
     index: ide.Index,
+    /// The type table at the end (the checker's, the bridge's or mono's, whole): the index's
+    /// types are its ids (SH6f2's methods name them). Empty if nothing was checked.
+    tys: [dyn]types.Tys,
 }
 
 /// The language server's analysis of `text` (the document at `path`), as
@@ -2960,6 +2963,7 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
+    var fin: [dyn]types.Tys = [];
     let run = ide_begin(true);
     var ck = front_rec(path, Some(text), target, m, lib, false, false, false, true, false, true, context, &why, &marks, &pp, &ckd, &rt);
     var rec = ide.Index.new(false, false);
@@ -3065,12 +3069,15 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
             for d in r.diags.list.iter() {
                 ds.push(d.clone());
             }
+            fin.push(take(&r.prog.tys));
         } else {
+            fin.push(take(&q.tys));
             drop(q);
         }
     } else {
+        fin.push(take(&ck.g.tys));
         drop(ck);
     }
     ide_end(run);
-    Analyzed { src: csrc, diags: ds, mods: mods, index: rec }
+    Analyzed { src: csrc, diags: ds, mods: mods, index: rec, tys: fin }
 }

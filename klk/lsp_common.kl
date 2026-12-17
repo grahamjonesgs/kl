@@ -1,0 +1,1674 @@
+//! The language server's shared helpers (SH6f2; klc's src/lsp.rs from `import_spans` on, the parts
+//! of lsp_traits.rs and lsp_rename.rs that several method families use): what is under the cursor
+//! (`def_at`, `smallest_expr`), types and definitions as the hovers show them (`show`,
+//! `signature`, `doc_comment`, `generics_text`, `bounds_text`, `inst_text`, `trait_decl`), where
+//! a definition is (`def_span`, `import_spans`, `impl_headers`), a type's functions and a trait's
+//! as completion items (`type_functions`, `trait_items`), the traits code sees (`traits_seen`) and
+//! the `impl` or trait around a place in the text (`enclosing_impl`, `enclosing_trait`).
+//!
+//! The index's tables are klc's `Index`'s: the functions, globals and devices as recorded, the
+//! parameters and traits as at `top_level` (`lsp_base.top`), the structs and enums as at `enums`
+//! (`lsp_base.end`); every type is an id of the analysis' end table (`Analysis.tys`), which names
+//! (and makes) them: so the helpers that show a type take the analysis writable.
+use diag;
+use diag.{Span, Diags};
+use ast;
+use symtab.{Syms};
+use lexer;
+use lexer.{Tok};
+use ide;
+use ide.{Def, Sig, Use, ExprRec};
+use types;
+use types.{Tys, Type, View, Sub, Form, IntTy};
+use device;
+use names;
+use hir;
+use merge;
+use docb;
+use text;
+use json;
+use wide;
+use json.{Json, Obj};
+use lsp_base;
+use lsp_base.{Analysis};
+
+// LSP's CompletionItemKind numbers used here.
+pub let CI_METHOD: i64 = 2;
+pub let CI_FUNCTION: i64 = 3;
+
+// ---- small things ----------------------------------------------------------------------------
+
+/// A code block of Kl in markdown.
+pub fn md_code(code: str) -> String {
+    format("```kl\n", code, "\n```")
+}
+
+/// What a built-in is, for completion and signature help: its signature and the first paragraph
+/// of its description (klc doc's table).
+pub fn builtin_doc(name: str) -> String {
+    match docb.lsp(name) {
+        Some(l) => format(l.sig, "\n\n", docb.first_paragraph(l.doc[..])),
+        None => [],
+    }
+}
+
+/// A built-in's hover: its signature as Kl, then its whole description.
+pub fn builtin_hover(name: str) -> String {
+    match docb.lsp(name) {
+        Some(l) => format(md_code(l.sig[..]), "\n\n", l.doc),
+        None => [],
+    }
+}
+
+/// A hover's markdown with an item's doc comment after it.
+pub fn with_doc(md: String, doc: str) -> String {
+    if doc.len == 0 {
+        return md;
+    }
+    format(md, "\n\n", doc)
+}
+
+/// A completion item (klc's `item`).
+pub fn item(label: str, kind: i64, detail: String, doc: str) -> Json {
+    var o = Obj.new().put("label", json.s(label)).put("kind", json.n(kind));
+    if detail.len > 0 {
+        o.add("detail", Json.Str(detail));
+    }
+    if doc.len > 0 {
+        o.add("documentation", json.s(doc));
+    }
+    o.done()
+}
+
+pub fn is_ident(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+fn is_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+pub fn same(x: Span, y: Span) -> bool {
+    x.lo == y.lo && x.hi == y.hi
+}
+
+/// Does `sp` hold offset `off` (its end included)?
+pub fn contains(sp: Span, off: i64) -> bool {
+    (sp.lo as i64) <= off && off <= (sp.hi as i64)
+}
+
+/// `", "`-joined (Rust's `join`).
+pub fn join(xs: []const String, sep: str) -> String {
+    names.join(xs, sep)
+}
+
+/// The text after the last `.` of a name (Rust's `rsplit('.').next()`).
+pub fn after_dot(n: str) -> str {
+    var i = n.len;
+    while i > 0 && n[i - 1] != '.' {
+        i -= 1;
+    }
+    n[i..]
+}
+
+/// The last segment of a key or shown name (`geo.Vec2.len1` is `len1`; klc's lsp_rename.rs
+/// `last_segment`).
+pub fn last_segment(n: str) -> str {
+    var i = n.len;
+    while i > 0 && n[i - 1] != '.' && n[i - 1] != ':' {
+        i -= 1;
+    }
+    n[i..]
+}
+
+/// The module whose text holds `pos` (klc's `a.module.mods.at`).
+pub fn mod_at(a: *const Analysis, pos: i64) -> i64 {
+    if a.mm.list.len == 0 {
+        return 0;
+    }
+    a.mm.at(pos)
+}
+
+/// The text of span `sp` in its own file, "" if it isn't one.
+pub fn span_text(a: *const Analysis, sp: Span) -> String {
+    if a.src.files.len == 0 {
+        return [];
+    }
+    let k = a.src.file_at(sp.lo);
+    let f = &a.src.files[k];
+    let lo = sp.lo as i64 - f.base;
+    let hi = sp.hi as i64 - f.base;
+    if lo < 0 || hi < lo || hi > f.text.len {
+        return [];
+    }
+    format(f.text[lo..hi])
+}
+
+/// The document's text at `sp` (Rust's `a.text().get(lo..hi)`), "" if out of it.
+pub fn doc_text(a: *const Analysis, sp: Span) -> str {
+    let t = a.text();
+    let lo = sp.lo as i64;
+    let hi = sp.hi as i64;
+    if lo > hi || hi > t.len {
+        return "";
+    }
+    t[lo..hi]
+}
+
+// ---- the index's tables ------------------------------------------------------------------------
+
+/// The local declared at `decl` (klc's `Index::local`): its index, or -1.
+pub fn local(a: *const Analysis, decl: Span) -> i64 {
+    for i in 0..a.index.locals.len {
+        if same(a.index.locals[i].decl, decl) {
+            return i;
+        }
+    }
+    -1
+}
+
+/// A trait's name as shown (klc's `Traits::name`).
+pub fn trait_name(a: *const Analysis, t: i64) -> String {
+    lsp_base.top(a).trait_name(t)
+}
+
+/// A prelude trait by its name (klc's `TraitId::prelude_named`).
+pub fn prelude_named(n: str) -> Option<i64> {
+    for t in 0..9 {
+        if types.prelude_name(t) == n {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// The name of a struct or enum that has methods (names.kl's owner code).
+pub fn owner_name(a: *const Analysis, o: i64) -> String {
+    let e = lsp_base.end(a);
+    let id = names.owner_id(o);
+    if names.owner_is_enum(o) {
+        if id >= 0 && id < e.enums.len {
+            return e.enums[id].name.clone();
+        }
+        return [];
+    }
+    if id >= 0 && id < e.structs.len {
+        return e.structs[id].name.clone();
+    }
+    []
+}
+
+/// A type as the hovers show it: klc's internal modules as users write them (`cmp.Ordering`).
+pub fn show(a: *Analysis, t: i64) -> String {
+    let s = a.tys.show(t);
+    diag.shown_key(s[..])
+}
+
+/// A type as klc's `type_name(.., Form::Shown)` writes it (without `shown_key`).
+pub fn type_name(a: *Analysis, t: i64) -> String {
+    a.tys.type_name(t, Form.Shown)
+}
+
+fn is_unit(t: i64) -> bool {
+    t == types.UNIT
+}
+
+// ---- what is under the cursor ------------------------------------------------------------------
+
+/// The name under the cursor and what it refers to (the smallest; klc's `def_at`).
+pub fn def_at(a: *const Analysis, off: i64) -> Option<Use> {
+    var best: Option<Use> = None;
+    var blen = 0;
+    var blo = 0;
+    for k in 0..a.index.uses.len + a.decls.len {
+        let u = if k < a.index.uses.len { &a.index.uses[k] } else { &a.decls[k - a.index.uses.len] };
+        if !a.in_main(u.span.lo) || !contains(u.span, off) {
+            continue;
+        }
+        let len = u.span.hi as i64 - u.span.lo as i64;
+        let lo = u.span.lo as i64;
+        // (min_by_key of (len, Reverse(lo)): the first of the least.)
+        if best.is_none() || len < blen || (len == blen && lo > blo) {
+            best = Some(Use { span: u.span, def: u.def.clone() });
+            blen = len;
+            blo = lo;
+        }
+    }
+    best
+}
+
+/// The smallest expression containing the cursor, and its type (klc's `smallest_expr`).
+pub fn smallest_expr(a: *const Analysis, off: i64) -> Option<ExprRec> {
+    var best: Option<ExprRec> = None;
+    var blen = 0;
+    for x in a.index.exprs.iter() {
+        if !a.in_main(x.span.lo) || !contains(x.span, off) || x.ty == types.ERROR || x.ty == types.UNIT || x.ty == types.NEVER {
+            continue;
+        }
+        let len = x.span.hi as i64 - x.span.lo as i64;
+        if best.is_none() || len < blen {
+            best = Some(*x);
+            blen = len;
+        }
+    }
+    best
+}
+
+/// The context modules an analysis was made with (for a probe of the same document): those of
+/// its program, beside the ones it uses (klc's `probe_context`).
+pub fn probe_context(a: *const Analysis) -> [dyn]String {
+    var out: [dyn]String = [];
+    if a.program.is_none() || a.mm.list.len == 0 {
+        return out;
+    }
+    for k in 1..a.mm.list.len {
+        let n = a.mm.list[k].name[..];
+        var used = false;
+        for u in a.mm.list[0].uses.iter() {
+            if u.name[..] == n {
+                used = true;
+                break;
+            }
+        }
+        if !used {
+            out.push(format(n));
+        }
+    }
+    out
+}
+
+// ---- where definitions are -----------------------------------------------------------------------
+
+/// Where a definition is declared (klc's `def_span`).
+pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
+    let ix = &a.index;
+    let tt = lsp_base.top(a);
+    match *def {
+        Def.Local(sp) => Some(sp),
+        Def.Global(id) => if id >= 0 && id < ix.globals.len { Some(ix.globals[id].span) } else { None },
+        Def.Func(id) => if id >= 0 && id < ix.funcs.len { Some(ix.funcs[id].span) } else { None },
+        Def.Struct(id) => if id >= 0 && id < ix.struct_spans.len { Some(ix.struct_spans[id]) } else { None },
+        Def.Enum(id) => if id >= 0 && id < ix.enum_spans.len { Some(ix.enum_spans[id]) } else { None },
+        Def.Device(id) => if id >= 0 && id < ix.device_spans.len { Some(ix.device_spans[id]) } else { None },
+        Def.Field(_, _) | Def.Variant(_, _) | Def.Reg(_) | Def.RegField(_, _) => {
+            for d in a.decls.iter() {
+                if ide.def_eq(&d.def, def) {
+                    return Some(d.span);
+                }
+            }
+            None
+        }
+        Def.Builtin(_) => None,
+        Def.Param(p) => if p >= 0 && p < tt.params.len { Some(tt.params[p].span) } else { None },
+        Def.Trait(t) => if t >= 0 && t < tt.traits.defs.len { Some(tt.traits.defs[t].span) } else { None },
+        Def.AssocType(t, k) => {
+            if t >= 0 && t < tt.traits.defs.len && k >= 0 && k < tt.traits.defs[t].assoc.len {
+                return Some(tt.traits.defs[t].assoc[k].span);
+            }
+            None
+        }
+        Def.AssocConst(t, k) => {
+            if t >= 0 && t < tt.traits.defs.len && k >= 0 && k < tt.traits.defs[t].consts.len {
+                return Some(tt.traits.defs[t].consts[k].span);
+            }
+            None
+        }
+    }
+}
+
+/// The key of the item `def` names, for its `use m.{x}` entries (klc's `import_spans`' key).
+fn item_key(a: *const Analysis, def: *const Def) -> Option<String> {
+    let ix = &a.index;
+    let tt = lsp_base.top(a);
+    let te = lsp_base.end(a);
+    match *def {
+        Def.Trait(t) => if t >= 0 && t < tt.traits.defs.len { Some(tt.traits.defs[t].name.clone()) } else { None },
+        Def.Func(id) => {
+            if id >= 0 && id < ix.funcs.len && ix.funcs[id].method.is_none() && ix.funcs[id].trait_fn.is_none() {
+                return Some(ix.funcs[id].name.clone());
+            }
+            None
+        }
+        Def.Struct(id) => if id >= 0 && id < te.structs.len { Some(te.structs[id].name.clone()) } else { None },
+        Def.Enum(id) => if id >= 0 && id < te.enums.len { Some(te.enums[id].name.clone()) } else { None },
+        Def.Global(id) => if id >= 0 && id < ix.globals.len { Some(ix.globals[id].name.clone()) } else { None },
+        _ => None,
+    }
+}
+
+/// The `use m.{x}` entries (of every module) that bring in the item `def` (klc's
+/// `import_spans`).
+pub fn import_spans(a: *const Analysis, def: *const Def) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    let Some(k) = item_key(a, def) else { return out };
+    for m in 0..a.mm.imports.len {
+        for n in a.mm.imports[m].keys() {
+            let im = a.mm.imports[m].get(&n).unwrap();
+            if a.sy.text(im.key) == k[..] {
+                out.push(im.span);
+            }
+        }
+    }
+    out
+}
+
+/// Every `impl T` header of the struct or enum `def`, an empty block's too (klc's KF10
+/// lsp_rename.rs `impl_headers`).
+pub fn impl_headers(a: *const Analysis, def: *const Def) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    let te = lsp_base.end(a);
+    let key = match *def {
+        Def.Struct(id) => if id >= 0 && id < te.structs.len { te.structs[id].name.clone() } else { return out },
+        Def.Enum(id) => if id >= 0 && id < te.enums.len { te.enums[id].name.clone() } else { return out },
+        _ => return out,
+    };
+    if a.mm.list.len == 0 {
+        return out;
+    }
+    for h in a.m.impls.iter() {
+        let n = a.sy.text(h.ty.name);
+        if a.mm.key(&a.sy, n, h.ty.span.lo as i64)[..] == key[..] {
+            out.push(h.ty.span);
+        }
+    }
+    out
+}
+
+/// A name token of the text: its span and its name.
+pub struct IdentAt {
+    span: Span,
+    name: String,
+}
+
+/// The identifiers of span `sp` (in its own file), lexed (klc's lsp_rename.rs `idents_in`).
+pub fn idents_in(a: *const Analysis, sp: Span) -> [dyn]IdentAt {
+    var out: [dyn]IdentAt = [];
+    if a.src.files.len == 0 {
+        return out;
+    }
+    let k = a.src.file_at(sp.lo);
+    let f = &a.src.files[k];
+    var lo = sp.lo as i64 - f.base;
+    var hi = sp.hi as i64 - f.base;
+    if lo < 0 {
+        lo = 0;
+    }
+    if hi < 0 {
+        hi = 0;
+    }
+    if hi < lo {
+        hi = lo;
+    }
+    if hi > f.text.len {
+        return out;
+    }
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(f.text[lo..hi], f.base + lo, &d, &sy);
+    for t in toks.iter() {
+        match t.tok {
+            Tok.Ident(n) => out.push(IdentAt { span: t.span, name: format(sy.text(n)) }),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The name a definition is declared with (klc's lsp_rename.rs `def_name`).
+pub fn def_name(a: *const Analysis, def: *const Def) -> Option<String> {
+    let ix = &a.index;
+    let tt = lsp_base.top(a);
+    let te = lsp_base.end(a);
+    match *def {
+        Def.Local(decl) => {
+            let l = local(a, decl);
+            if l < 0 {
+                return None;
+            }
+            Some(ix.locals[l].name.clone())
+        }
+        Def.Global(id) => if id >= 0 && id < ix.globals.len { Some(format(last_segment(ix.globals[id].name[..]))) } else { None },
+        Def.Func(id) => if id >= 0 && id < ix.funcs.len { Some(format(last_segment(ix.funcs[id].name[..]))) } else { None },
+        Def.Struct(id) => if id >= 0 && id < te.structs.len { Some(format(last_segment(te.structs[id].name[..]))) } else { None },
+        Def.Enum(id) => if id >= 0 && id < te.enums.len { Some(format(last_segment(te.enums[id].name[..]))) } else { None },
+        Def.Field(id, i) => {
+            if id >= 0 && id < te.structs.len && i >= 0 && i < te.structs[id].fields.len {
+                return Some(te.structs[id].fields[i].name.clone());
+            }
+            None
+        }
+        Def.Variant(id, i) => {
+            if id >= 0 && id < te.enums.len && i >= 0 && i < te.enums[id].variants.len {
+                return Some(te.enums[id].variants[i].name.clone());
+            }
+            None
+        }
+        Def.Device(id) => if id >= 0 && id < ix.devices.len { Some(ix.devices[id].name.clone()) } else { None },
+        Def.Reg(r) => if r >= 0 && r < ix.regs.len { Some(ix.regs[r].name.clone()) } else { None },
+        Def.RegField(r, i) => {
+            if r >= 0 && r < ix.regs.len && i >= 0 && i < ix.regs[r].fields.len {
+                return Some(ix.regs[r].fields[i].name.clone());
+            }
+            None
+        }
+        Def.Builtin(b) => Some(format(b)),
+        Def.Param(p) => if p >= 0 && p < tt.params.len { Some(tt.params[p].name.clone()) } else { None },
+        Def.Trait(t) => {
+            let n = tt.trait_name(t);
+            Some(format(last_segment(n[..])))
+        }
+        Def.AssocType(t, k) => {
+            if t >= 0 && t < tt.traits.defs.len && k >= 0 && k < tt.traits.defs[t].assoc.len {
+                return Some(tt.traits.defs[t].assoc[k].name.clone());
+            }
+            None
+        }
+        Def.AssocConst(t, k) => {
+            if t >= 0 && t < tt.traits.defs.len && k >= 0 && k < tt.traits.defs[t].consts.len {
+                return Some(tt.traits.defs[t].consts[k].name.clone());
+            }
+            None
+        }
+    }
+}
+
+/// The token `name` in the span `sp` (its last), if it has one (KF10's `name_token`).
+pub fn name_token(a: *const Analysis, sp: Span, name: str) -> Option<Span> {
+    let ids = idents_in(a, sp);
+    var k = ids.len - 1;
+    while k >= 0 {
+        if ids[k].name[..] == name {
+            return Some(ids[k].span);
+        }
+        k -= 1;
+    }
+    None
+}
+
+/// Spans sorted by (lo, hi), without repeats.
+pub fn sort_dedup(spans: [dyn]Span) -> [dyn]Span {
+    var v = spans;
+    v.sort_by_key(|s| (s.lo as i64) * 4294967296 + (s.hi as i64));
+    var out: [dyn]Span = [];
+    for s in v.iter() {
+        if out.len > 0 && same(out[out.len - 1], *s) {
+            continue;
+        }
+        out.push(*s);
+    }
+    out
+}
+
+/// References' spans (KF10's `name_tokens`): each narrowed to the token of `def`'s name in it
+/// (a span without it, `Self` or an operator, kept whole); sorted, without repeats.
+pub fn name_tokens(a: *const Analysis, def: *const Def, spans: [dyn]Span) -> [dyn]Span {
+    var has = false;
+    var n: String = [];
+    if let Some(x) = def_name(a, def) {
+        has = true;
+        n = x;
+    }
+    var out: [dyn]Span = [];
+    for sp in spans.iter() {
+        var x = *sp;
+        if has {
+            if let Some(t) = name_token(a, *sp, n[..]) {
+                x = t;
+            }
+        }
+        out.push(x);
+    }
+    sort_dedup(out)
+}
+
+// ---- describing ------------------------------------------------------------------------------------
+
+/// The `///` comment lines just above the item whose name is at `name`, without the slashes
+/// (klc's `doc_comment`).
+pub fn doc_comment(a: *const Analysis, name: Span) -> String {
+    if a.src.files.len == 0 {
+        return [];
+    }
+    let k = a.src.file_at(name.lo);
+    let f = &a.src.files[k];
+    let t = f.text[..];
+    var rel = name.lo as i64 - f.base;
+    if rel < 0 {
+        rel = 0;
+    }
+    if rel > t.len {
+        rel = t.len;
+    }
+    var line_start = rel;
+    while line_start > 0 && t[line_start - 1] != '\n' {
+        line_start -= 1;
+    }
+    // The lines above, last first (Rust's `lines().rev()`: each without its `\n` or `\r\n`).
+    var lines: [dyn]String = [];
+    var end = line_start;
+    var skipping = true;
+    while end > 0 {
+        // The line ending at `end - 1` (a `\n`).
+        var s = end - 1;
+        while s > 0 && t[s - 1] != '\n' {
+            s -= 1;
+        }
+        var l = t[s..end - 1];
+        if l.len > 0 && l[l.len - 1] == '\r' {
+            l = l[..l.len - 1];
+        }
+        end = s;
+        let ts = text.trim_start(l);
+        // Attributes (milestone H) may stand between the comment and the item.
+        if skipping && text.starts_with(ts, "#[") {
+            continue;
+        }
+        skipping = false;
+        if !text.starts_with(ts, "///") {
+            break;
+        }
+        var d = ts[3..];
+        if d.len > 0 && d[0] == ' ' {
+            d = d[1..];
+        }
+        lines.push(format(d));
+    }
+    var out: [dyn]String = [];
+    var i = lines.len - 1;
+    while i >= 0 {
+        out.push(lines[i].clone());
+        i -= 1;
+    }
+    join(out[..], "\n")
+}
+
+/// An `i128` in decimal.
+pub fn wide_dec(w: wide.Wide) -> String {
+    var s: String = [];
+    w.sdec(&s);
+    s
+}
+
+/// A variant as the hovers write it: `Name(fields) = value`.
+pub fn variant_text(a: *Analysis, v: *const types.VariantDef) -> String {
+    let fs = a.tys.elems(v.fields);
+    if fs.len == 0 {
+        return format(v.name, " = ", wide_dec(v.value));
+    }
+    var ps: [dyn]String = [];
+    for t in fs.iter() {
+        ps.push(show(a, *t));
+    }
+    format(v.name, "(", join(ps[..], ", "), ") = ", wide_dec(v.value))
+}
+
+/// A receiver as declared.
+pub fn recv_written(r: ast.Recv) -> str {
+    match r {
+        ast.Recv.Ref => "self",
+        ast.Recv.Mut => "var self",
+        ast.Recv.Value => "self: Self",
+    }
+}
+
+/// A function's signature as the hovers write it (klc's `signature`).
+pub fn signature(a: *Analysis, f: i64) -> String {
+    let s = a.index.funcs[f].clone();
+    var ps: [dyn]String = [];
+    for i in 0..s.params.len {
+        let n = if i < s.param_names.len { s.param_names[i].clone() } else { format("_") };
+        ps.push(format(n, ": ", show(a, s.params[i])));
+    }
+    // A method's receiver as declared (milestone R; a trait's, W).
+    var r: Option<ast.Recv> = None;
+    var public = "";
+    if let Some(m) = s.method {
+        r = m.recv;
+        if m.public {
+            public = "pub ";
+        }
+    }
+    if r.is_none() {
+        r = s.recv;
+    }
+    if let Some(rv) = r {
+        if ps.len > 0 {
+            ps[0] = format(recv_written(rv));
+        }
+    }
+    if s.variadic {
+        ps.push(format("..."));
+    }
+    let ret = if is_unit(s.ret) { format("") } else { format(" -> ", show(a, s.ret)) };
+    let abi = match s.abi {
+        ast.FnAbi.Extern(_) => "extern ",
+        ast.FnAbi.Export(_) => "export ",
+        _ => "",
+    };
+    let uns = if s.unsafe_ { "unsafe " } else { "" };
+    let test = if s.test { "test " } else { "" };
+    // Milestone U: its own type parameters (a method's `impl`'s show in its types, `Stack<T>`).
+    let ig = if s.impl_generics < s.generics.len { s.impl_generics } else { s.generics.len };
+    let gens = generics_text(a, s.generics[ig..]);
+    format(public, uns, abi, test, "fn ", s.name, gens, "(", join(ps[..], ", "), ")", ret)
+}
+
+/// A type parameter list as declared: `<T: PartialOrd + Copy, U>` (milestone U); empty for none
+/// (klc's `generics_text`).
+pub fn generics_text(a: *Analysis, ps: []const i64) -> String {
+    if ps.len == 0 {
+        return [];
+    }
+    var each: [dyn]String = [];
+    for p in ps.iter() {
+        let np = lsp_base.top(a).params.len;
+        if *p < 0 || *p >= np {
+            continue;
+        }
+        let name = lsp_base.top(a).params[*p].name.clone();
+        if lsp_base.top(a).params[*p].written.len == 0 {
+            each.push(name);
+        } else {
+            each.push(format(name, ": ", bounds_text(a, *p)));
+        }
+    }
+    format("<", join(each[..], ", "), ">")
+}
+
+/// A type parameter's written bounds (milestone I: with their arguments and bindings),
+/// `ops.Add<Output = T> + Copy` (klc's lsp_traits.rs `bounds_text`).
+pub fn bounds_text(a: *Analysis, p: i64) -> String {
+    if p < 0 || p >= lsp_base.top(a).params.len {
+        return [];
+    }
+    let pd = lsp_base.top(a).params[p].clone();
+    var parts: [dyn]String = [];
+    if pd.written_insts.len == pd.written.len {
+        let me = a.tys.mk(Type.Param(p));
+        for i in pd.written_insts.iter() {
+            parts.push(inst_text(a, *i, me));
+        }
+    } else {
+        for b in pd.written.iter() {
+            parts.push(trait_name(a, *b));
+        }
+    }
+    join(parts[..], " + ")
+}
+
+/// A trait instance as written (milestone I; klc's lsp_traits.rs `inst_text`):
+/// `ops.Add<Output = T>`, `Conv<i16>`; trailing arguments equal to their defaults (for `Self` =
+/// `self_ty`) left out, the bindings after.
+pub fn inst_text(a: *Analysis, inst: i64, self_ty: i64) -> String {
+    let tr = a.tys.inst_trait(inst);
+    let args = a.tys.elems(a.tys.inst_args(inst));
+    let binds = a.tys.binds_of(inst);
+    inst_text_of(a, tr, args, binds, self_ty)
+}
+
+/// `inst_text` of a trait, its arguments and its bindings.
+pub fn inst_text_of(a: *Analysis, tr: i64, args: [dyn]i64, binds: [dyn]types.Pair, self_ty: i64) -> String {
+    let name = trait_name(a, tr);
+    if tr < 0 || tr >= lsp_base.top(a).traits.defs.len {
+        return name;
+    }
+    let td = lsp_base.top(a).traits.defs[tr].clone();
+    let lang = lsp_base.top(a).traits.lang;
+    // The `Fn` traits as written (milestone J): `FnMut(i64) -> bool`, the result from the
+    // parameter's `FnOnce` binding.
+    if lang.fn_kind(tr).is_some() && args.len > 0 {
+        if let Some(ps) = a.tys.fn_args(args[0]) {
+            var out: Option<i64> = None;
+            for b in binds.iter() {
+                if b.a == 0 {
+                    out = Some(b.b);
+                    break;
+                }
+            }
+            if out.is_none() {
+                match a.tys.ty(self_ty) {
+                    Type.Param(p) => {
+                        if p >= 0 && p < lsp_base.top(a).params.len {
+                            let pins = lsp_base.top(a).params[p].insts.clone();
+                            let al = a.tys.list(args[..]);
+                            let mine = a.tys.inst(tr, al, types.NIL);
+                            let my_args = a.tys.inst_args(mine);
+                            for j in pins.iter() {
+                                if Some(a.tys.inst_trait(*j)) == lang.fn_once && a.tys.inst_args(*j) == my_args {
+                                    let jb = a.tys.binds_of(*j);
+                                    for b in jb.iter() {
+                                        if b.a == 0 {
+                                            out = Some(b.b);
+                                            break;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            var ret: String = [];
+            if let Some(t) = out {
+                if t != types.UNIT {
+                    ret = format(" -> ", show(a, t));
+                }
+            }
+            var shown: [dyn]String = [];
+            for t in ps.iter() {
+                shown.push(show(a, *t));
+            }
+            return format(name, "(", join(shown[..], ", "), ")", ret);
+        }
+    }
+    var keep = args.len;
+    while keep > 0 {
+        let k = keep - 1;
+        if k >= td.defaults.len {
+            break;
+        }
+        let Some(def) = td.defaults[k] else { break };
+        var map: [dyn]Sub = [];
+        map.push(Sub { p: td.self_param, t: self_ty });
+        var j = 0;
+        while j < td.params.len && j < args.len {
+            map.push(Sub { p: td.params[j], t: args[j] });
+            j += 1;
+        }
+        if a.tys.subst(def, map[..]) != args[k] {
+            break;
+        }
+        keep -= 1;
+    }
+    var parts: [dyn]String = [];
+    for k in 0..keep {
+        parts.push(show(a, args[k]));
+    }
+    for b in binds.iter() {
+        let an = if b.a >= 0 && b.a < td.assoc.len { td.assoc[b.a].name.clone() } else { format("?") };
+        parts.push(format(an, " = ", show(a, b.b)));
+    }
+    if parts.len == 0 {
+        return name;
+    }
+    format(name, "<", join(parts[..], ", "), ">")
+}
+
+/// A trait's function (klc's lsp_traits.rs `trait_fn`): its trait, the method's index, and the
+/// `impl` (an index into the traits' `impls`) for a function an `impl` writes (-1 for the trait's
+/// declaration).
+pub struct TraitFnOf {
+    t: i64,
+    mi: i64,
+    imp: i64,
+}
+
+pub fn trait_fn(a: *const Analysis, f: i64) -> Option<TraitFnOf> {
+    if f < 0 || f >= a.index.funcs.len {
+        return None;
+    }
+    let Some(tf) = a.index.funcs[f].trait_fn else { return None };
+    if tf.decl {
+        return Some(TraitFnOf { t: tf.a, mi: tf.b, imp: -1 });
+    }
+    let tt = lsp_base.top(a);
+    if tf.a < 0 || tf.a >= tt.traits.impls.len {
+        return None;
+    }
+    let tr = tt.traits.impls[tf.a].trait_;
+    if tr < 0 || tf.b < 0 {
+        return None;
+    }
+    Some(TraitFnOf { t: tr, mi: tf.b, imp: tf.a })
+}
+
+/// `impl Shape for Square` (a derive: `#[derive(PartialOrd)]` on `Square`; klc's `impl_words`).
+pub fn impl_words(a: *Analysis, i: i64) -> String {
+    if i < 0 || i >= lsp_base.top(a).traits.impls.len {
+        return format("an `impl`");
+    }
+    let im = lsp_base.top(a).traits.impls[i].clone();
+    let ty = show(a, im.ty);
+    if im.derived {
+        return format("`#[derive(", trait_name(a, im.trait_), ")]` on `", ty, "`");
+    }
+    format("`impl ", impl_trait_text(a, i), " for ", ty, "`")
+}
+
+/// The trait an `impl` implements, with its arguments (klc's `impl_trait_text`): `From<i16>`,
+/// `ops.Mul<i32>`; the trailing ones equal to their defaults left out.
+pub fn impl_trait_text(a: *Analysis, i: i64) -> String {
+    if i < 0 || i >= lsp_base.top(a).traits.impls.len {
+        return [];
+    }
+    let im = lsp_base.top(a).traits.impls[i].clone();
+    let args = a.tys.elems(im.trait_args);
+    inst_text_of(a, im.trait_, args, [], im.ty)
+}
+
+/// An associated type's or constant's declaration as its trait writes it (klc's `assoc_decl`):
+/// `type Item: Copy;`, `let MIN: Self;`, from its source; and its name's span.
+pub struct AssocDecl {
+    decl: String,
+    span: Span,
+}
+
+pub fn assoc_decl(a: *const Analysis, def: *const Def) -> Option<AssocDecl> {
+    let tt = lsp_base.top(a);
+    var kw = "type";
+    let span = match *def {
+        Def.AssocType(t, k) => {
+            if t < 0 || t >= tt.traits.defs.len || k < 0 || k >= tt.traits.defs[t].assoc.len {
+                return None;
+            }
+            tt.traits.defs[t].assoc[k].span
+        }
+        Def.AssocConst(t, k) => {
+            if t < 0 || t >= tt.traits.defs.len || k < 0 || k >= tt.traits.defs[t].consts.len {
+                return None;
+            }
+            kw = "let";
+            tt.traits.defs[t].consts[k].span
+        }
+        _ => return None,
+    };
+    if a.src.files.len == 0 {
+        return None;
+    }
+    let f = &a.src.files[a.src.file_at(span.lo)];
+    let rel = span.lo as i64 - f.base;
+    if rel < 0 || rel > f.text.len {
+        return None;
+    }
+    let t = f.text[..];
+    var line_start = rel;
+    while line_start > 0 && t[line_start - 1] != '\n' {
+        line_start -= 1;
+    }
+    // From its own `type`/`let` (a trait on one line has more before it).
+    var start = line_start;
+    var i = rel - kw.len;
+    while i >= line_start {
+        if t[i..i + kw.len] == kw {
+            start = i;
+            break;
+        }
+        i -= 1;
+    }
+    var end = t.len;
+    var j = rel;
+    while j < t.len {
+        if t[j] == ';' {
+            end = j + 1;
+            break;
+        }
+        j += 1;
+    }
+    // (Its white space made single spaces.)
+    var words: [dyn]String = [];
+    var w = start;
+    while w < end {
+        while w < end && text.is_space(t[w]) {
+            w += 1;
+        }
+        let ws = w;
+        while w < end && !text.is_space(t[w]) {
+            w += 1;
+        }
+        if w > ws {
+            words.push(format(t[ws..w]));
+        }
+    }
+    let decl = join(words[..], " ");
+    Some(AssocDecl { decl: diag.shown_key(decl[..]), span: span })
+}
+
+// ---- trait methods' declarations (klc's names/traits.rs `method_decl_in`, `inst_decl_in`) ----------
+
+/// How module `m` writes the item keyed `key` (klc's `key_in`).
+fn key_in(a: *const Analysis, key: str, m: i64, needs: *[dyn]String) -> String {
+    var dot = key.len;
+    while dot > 0 && key[dot - 1] != '.' {
+        dot -= 1;
+    }
+    if dot == 0 {
+        return format(key);
+    }
+    let modname = key[..dot - 1];
+    let x = key[dot..];
+    if modname == "$prelude" {
+        return format(x);
+    }
+    var j = -1;
+    for k in 0..a.mm.list.len {
+        if a.mm.list[k].name[..] == modname {
+            j = k;
+            break;
+        }
+    }
+    if j < 0 {
+        return format(key);
+    }
+    if j == m {
+        return format(x);
+    }
+    if m < 0 || m >= a.mm.list.len {
+        return format(key);
+    }
+    if m < a.mm.imports.len {
+        for n in a.mm.imports[m].keys() {
+            if a.sy.text(a.mm.imports[m].get(&n).unwrap().key) == key {
+                return format(a.sy.text(n));
+            }
+        }
+    }
+    for u in a.mm.list[m].uses.iter() {
+        if u.dep == Some(j) {
+            return format(u.name, ".", x);
+        }
+    }
+    var u0 = 0;
+    while u0 < modname.len && modname[u0] == '$' {
+        u0 += 1;
+    }
+    let un = modname[u0..];
+    var used = false;
+    for u in a.mm.list[m].uses.iter() {
+        if u.name[..] == un {
+            used = true;
+        }
+    }
+    for n in needs.iter() {
+        if n[..] == un {
+            used = true;
+        }
+    }
+    if !used {
+        needs.push(format(un));
+    }
+    format(un, ".", x)
+}
+
+/// A type's or trait's name as shown with each key as module `m` writes it (klc's `respell`).
+fn respell(a: *const Analysis, s: str, m: i64, needs: *[dyn]String) -> String {
+    var out: String = [];
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if !(is_alpha(c) || c == '_' || c == '$') {
+            diag.push_byte(&out, c);
+            i += 1;
+            continue;
+        }
+        var end = i + 1;
+        while end < s.len {
+            let b = s[end];
+            if is_ident(b) {
+                end += 1;
+            } else if b == '.' && end + 1 < s.len && (is_alpha(s[end + 1]) || s[end + 1] == '_') {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        append(&out, key_in(a, s[i..end], m, needs));
+        i = end;
+    }
+    out
+}
+
+/// A bound on `self_ty` as module `m` writes it (klc's `inst_decl_in`).
+fn inst_decl_in(a: *Analysis, m: i64, inst: i64, self_ty: i64, needs: *[dyn]String) -> String {
+    let tr = a.tys.inst_trait(inst);
+    if tr < 0 || tr >= lsp_base.top(a).traits.defs.len {
+        return format(types.prelude_name(tr));
+    }
+    let td = lsp_base.top(a).traits.defs[tr].clone();
+    let name = respell(a, td.name[..], m, needs);
+    let args = a.tys.elems(a.tys.inst_args(inst));
+    var keep = args.len;
+    while keep > 0 {
+        let k = keep - 1;
+        if k >= td.defaults.len {
+            break;
+        }
+        let Some(def) = td.defaults[k] else { break };
+        var map: [dyn]Sub = [];
+        map.push(Sub { p: td.self_param, t: self_ty });
+        var j = 0;
+        while j < td.params.len && j < args.len {
+            map.push(Sub { p: td.params[j], t: args[j] });
+            j += 1;
+        }
+        if a.tys.subst(def, map[..]) != args[k] {
+            break;
+        }
+        keep -= 1;
+    }
+    var parts: [dyn]String = [];
+    for k in 0..keep {
+        let shown = type_name(a, args[k]);
+        parts.push(respell(a, shown[..], m, needs));
+    }
+    let ib = a.tys.binds_of(inst);
+    for b in ib.iter() {
+        let an = if b.a >= 0 && b.a < td.assoc.len { td.assoc[b.a].name.clone() } else { format("?") };
+        let shown = type_name(a, b.b);
+        parts.push(format(an, " = ", respell(a, shown[..], m, needs)));
+    }
+    if parts.len == 0 {
+        return name;
+    }
+    format(name, "<", join(parts[..], ", "), ">")
+}
+
+/// A trait method's declaration as module `m` writes it, from the index's copy of its signature
+/// `f` (klc's lsp_traits.rs `decl_in`, `names::method_decl_in`): the text, and the modules it
+/// would need.
+pub fn decl_in(a: *Analysis, f: i64, name: str, m: i64, needs: *[dyn]String) -> String {
+    let s = a.index.funcs[f].clone();
+    var ps: [dyn]String = [];
+    for i in 0..s.params.len {
+        if i == 0 && s.recv.is_some() {
+            ps.push(format(recv_written(s.recv.unwrap())));
+            continue;
+        }
+        let n = if i < s.param_names.len { s.param_names[i].clone() } else { format("_") };
+        let shown = type_name(a, s.params[i]);
+        ps.push(format(n, ": ", respell(a, shown[..], m, needs)));
+    }
+    // (Its own: after `Self` and, milestone I, the trait's parameters.)
+    let from = if s.impl_generics > 1 { s.impl_generics } else { 1 };
+    var gens: [dyn]String = [];
+    var gi = from;
+    while gi < s.generics.len {
+        let p = s.generics[gi];
+        gi += 1;
+        if p < 0 || p >= lsp_base.top(a).params.len {
+            continue;
+        }
+        let pd = lsp_base.top(a).params[p].clone();
+        if pd.written.len == 0 {
+            gens.push(pd.name.clone());
+        } else if pd.written_insts.len == pd.written.len {
+            let me = a.tys.mk(Type.Param(p));
+            var bs: [dyn]String = [];
+            for x in pd.written_insts.iter() {
+                bs.push(inst_decl_in(a, m, *x, me, needs));
+            }
+            gens.push(format(pd.name, ": ", join(bs[..], " + ")));
+        } else {
+            var bs: [dyn]String = [];
+            for b in pd.written.iter() {
+                if *b >= 0 && *b < lsp_base.top(a).traits.defs.len {
+                    let tn = lsp_base.top(a).traits.defs[*b].name.clone();
+                    bs.push(respell(a, tn[..], m, needs));
+                } else {
+                    bs.push(format(types.prelude_name(*b)));
+                }
+            }
+            gens.push(format(pd.name, ": ", join(bs[..], " + ")));
+        }
+    }
+    let gs = if gens.len == 0 { format("") } else { format("<", join(gens[..], ", "), ">") };
+    var rs = format("");
+    if !is_unit(s.ret) {
+        let shown = type_name(a, s.ret);
+        rs = format(" -> ", respell(a, shown[..], m, needs));
+    }
+    var out = format("fn ", name, gs, "(", join(ps[..], ", "), ")", rs);
+    // Its `where` (`Iterator.max`'s `where Self.Item: Ord`).
+    var preds: [dyn]String = [];
+    for lb in s.local_bounds.iter() {
+        let t = a.tys.mk(Type.Param(lb.ty));
+        let tn = type_name(a, t);
+        preds.push(format(tn, ": ", inst_decl_in(a, m, lb.inst, t, needs)));
+    }
+    for w in s.wheres.iter() {
+        let tn = type_name(a, w.ty);
+        let p = format(tn, ": ", inst_decl_in(a, m, w.inst, w.ty, needs));
+        var dup = false;
+        for q in preds.iter() {
+            if *q == p {
+                dup = true;
+            }
+        }
+        if !dup {
+            preds.push(p);
+        }
+    }
+    if preds.len > 0 {
+        out = format(out, " where ", join(preds[..], ", "));
+    }
+    diag.shown_key(out[..])
+}
+
+/// A trait's declaration as its module writes it: its supertraits and its methods' signatures (a
+/// provided one with `{ ... }`; klc's lsp_traits.rs `trait_decl`).
+pub fn trait_decl(a: *Analysis, t: i64) -> Option<String> {
+    if t < 0 || t >= lsp_base.top(a).traits.defs.len {
+        return None;
+    }
+    let td = lsp_base.top(a).traits.defs[t].clone();
+    let m = mod_at(a, td.span.lo as i64);
+    let me = a.tys.mk(Type.Param(td.self_param));
+    var supers: [dyn]String = [];
+    if td.super_insts.len == td.supers.len && td.super_insts.len > 0 {
+        for i in td.super_insts.iter() {
+            supers.push(inst_text(a, *i, me));
+        }
+    } else {
+        for s in td.supers.iter() {
+            supers.push(trait_name(a, *s));
+        }
+    }
+    let full = trait_name(a, t);
+    var name = format(after_dot(full[..]));
+    var params: [dyn]String = [];
+    for k in 0..td.params.len {
+        let p = td.params[k];
+        let pn = if p >= 0 && p < lsp_base.top(a).params.len { lsp_base.top(a).params[p].name.clone() } else { format("?") };
+        if k < td.defaults.len {
+            if let Some(dt) = td.defaults[k] {
+                params.push(format(pn, " = ", show(a, dt)));
+                continue;
+            }
+        }
+        params.push(pn);
+    }
+    if params.len > 0 {
+        name = format(name, "<", join(params[..], ", "), ">");
+    }
+    let head = if supers.len == 0 { format("trait ", name) } else { format("trait ", name, ": ", join(supers[..], " + ")) };
+    var items: [dyn]String = [];
+    for k in 0..td.assoc.len {
+        let d = Def.AssocType(t, k);
+        if let Some(x) = assoc_decl(a, &d) {
+            items.push(x.decl);
+        }
+    }
+    for k in 0..td.consts.len {
+        let d = Def.AssocConst(t, k);
+        if let Some(x) = assoc_decl(a, &d) {
+            items.push(x.decl);
+        }
+    }
+    if td.methods.len == 0 && items.len == 0 {
+        return Some(format(head, " {}"));
+    }
+    var lines: [dyn]String = [];
+    lines.push(format(head, " {"));
+    for x in items.iter() {
+        lines.push(format("    ", x));
+    }
+    for mt in td.methods.iter() {
+        if mt.func < 0 || mt.func >= a.index.funcs.len {
+            continue;
+        }
+        var needs: [dyn]String = [];
+        let decl = decl_in(a, mt.func, mt.name[..], m, &needs);
+        lines.push(format("    ", decl, if mt.provided { " { ... }" } else { ";" }));
+    }
+    lines.push(format("}"));
+    Some(join(lines[..], "\n"))
+}
+
+/// A trait method's declaration as its trait's module writes it, with the trait: a completion
+/// item's detail (klc's `method_detail`).
+pub fn method_detail(a: *Analysis, t: i64, mi: i64) -> String {
+    if t < 0 || t >= lsp_base.top(a).traits.defs.len {
+        return [];
+    }
+    let td = lsp_base.top(a).traits.defs[t].clone();
+    if mi < 0 || mi >= td.methods.len || td.methods[mi].func < 0 || td.methods[mi].func >= a.index.funcs.len {
+        return [];
+    }
+    var needs: [dyn]String = [];
+    let decl = decl_in(a, td.methods[mi].func, td.methods[mi].name[..], mod_at(a, td.span.lo as i64), &needs);
+    format(decl, " (trait ", trait_name(a, t), ")")
+}
+
+/// A trait's functions as completion items: its methods and associated functions with their
+/// signatures (klc's `trait_items`).
+pub fn trait_items(a: *Analysis, t: i64) -> [dyn]Json {
+    var out: [dyn]Json = [];
+    if t < 0 || t >= lsp_base.top(a).traits.defs.len {
+        return out;
+    }
+    let td = lsp_base.top(a).traits.defs[t].clone();
+    let m = mod_at(a, td.span.lo as i64);
+    for x in td.methods.iter() {
+        if x.name[..] == "drop" && t == types.DROP {
+            continue;
+        }
+        if x.func < 0 || x.func >= a.index.funcs.len {
+            continue;
+        }
+        var needs: [dyn]String = [];
+        let decl = decl_in(a, x.func, x.name[..], m, &needs);
+        let doc = doc_comment(a, a.index.funcs[x.func].span);
+        out.push(item(x.name[..], if x.recv { CI_METHOD } else { CI_FUNCTION }, format(decl, " (trait ", trait_name(a, t), ")"), doc[..]));
+    }
+    out
+}
+
+/// The functions of the type `o` (names.kl's owner code) that code at `pos` may use (a private
+/// one only in its own module): its methods (`recv`) or its associated functions, as completion
+/// items (klc's `type_functions`).
+pub fn type_functions(a: *Analysis, o: i64, recv: bool, pos: i64) -> [dyn]Json {
+    var keep: [dyn]bool = [];
+    for _ in 0..a.index.funcs.len {
+        keep.push(true);
+    }
+    type_functions_where(a, o, recv, pos, keep[..])
+}
+
+/// `type_functions` of the functions `keep` keeps (by function id; klc's `type_functions_where`).
+pub fn type_functions_where(a: *Analysis, o: i64, recv: bool, pos: i64, keep: []const bool) -> [dyn]Json {
+    let here = mod_at(a, pos);
+    var fs: [dyn]i64 = [];
+    for k in 0..a.index.funcs.len {
+        let f = &a.index.funcs[k];
+        let Some(m) = f.method else { continue };
+        if m.owner == o && m.recv.is_some() == recv && (m.public || mod_at(a, f.span.lo as i64) == here) && k < keep.len && keep[k] {
+            fs.push(k);
+        }
+    }
+    // (Stable, by where each is declared.)
+    fs.sort_by_key(|k| (a.index.funcs[*k].span.lo as i64) * 4294967296 + *k);
+    var out: [dyn]Json = [];
+    for k in fs.iter() {
+        let name = match a.index.funcs[*k].method {
+            Some(m) => m.name.clone(),
+            None => [],
+        };
+        let sig = signature(a, *k);
+        let doc = doc_comment(a, a.index.funcs[*k].span);
+        out.push(item(name[..], CI_FUNCTION, sig, doc[..]));
+    }
+    out
+}
+
+// ---- traits seen, `Self`, the `impl` or trait around ------------------------------------------
+
+/// A trait as code sees it: as written there, and its id.
+pub struct SeenTrait {
+    name: String,
+    t: i64,
+}
+
+/// The traits code at `pos` sees by name: the prelude's (where no name of its own hides them),
+/// its module's and those the `use x.{...}` lists bring in; as written there, with each trait's
+/// id. `qualified`: also the `pub` traits of the modules it uses, as `m.Shape` (klc's
+/// `traits_seen`).
+pub fn traits_seen(a: *const Analysis, pos: i64, qualified: bool) -> [dyn]SeenTrait {
+    var out: [dyn]SeenTrait = [];
+    let tt = lsp_base.top(a);
+    if a.mm.list.len == 0 {
+        return out;
+    }
+    let m = mod_at(a, pos);
+    for k in 0..tt.traits.defs.len {
+        let td = &tt.traits.defs[k];
+        if k < 9 {
+            if !hides_prelude(a, m, types.prelude_name(k)) {
+                out.push(SeenTrait { name: format(types.prelude_name(k)), t: k });
+            }
+            continue;
+        }
+        // Milestone I: the prelude's new traits (`From`, ...) as W's, unless hidden; a library's
+        // (`$ops`) as `ops.Add` where the module uses it.
+        let n = td.name[..];
+        let dot = diag.find_from(n, ".", 0);
+        let lib = if dot >= 0 { n[..dot] } else { "" };
+        let bare = if dot >= 0 { n[dot + 1..] } else { n };
+        if lib == "$prelude" {
+            if !hides_prelude(a, m, bare) {
+                out.push(SeenTrait { name: format(bare), t: k });
+            }
+            continue;
+        }
+        let tm = mod_at(a, td.span.lo as i64);
+        if merge.internal(lib) {
+            if qualified && m < a.mm.list.len {
+                for u in a.mm.list[m].uses.iter() {
+                    if u.dep == Some(tm) {
+                        out.push(SeenTrait { name: format(u.name, ".", bare), t: k });
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if tm == m {
+            out.push(SeenTrait { name: format(after_dot(n)), t: k });
+            continue;
+        }
+        if m < a.mm.list.len {
+            if m < a.mm.imports.len {
+                for key in a.mm.imports[m].keys() {
+                    let im = a.mm.imports[m].get(&key).unwrap();
+                    if a.sy.text(im.key) == n {
+                        out.push(SeenTrait { name: format(a.sy.text(key)), t: k });
+                    }
+                }
+            }
+            if qualified && td.public {
+                for u in a.mm.list[m].uses.iter() {
+                    if u.dep == Some(tm) {
+                        out.push(SeenTrait { name: format(u.name, ".", after_dot(n)), t: k });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Does a name of module `m` hide the prelude's `n` (klc's `Modules::hides_prelude`)?
+pub fn hides_prelude(a: *const Analysis, m: i64, n: str) -> bool {
+    if m < 0 || m >= a.mm.list.len {
+        return false;
+    }
+    let own = if m == 0 { format(n) } else { format(a.mm.list[m].name, ".", n) };
+    if let Some(s) = a.sy.find(own[..]) {
+        if a.mm.keys.contains(&s) {
+            return true;
+        }
+    }
+    if let Some(s) = a.sy.find(n) {
+        if m < a.mm.imports.len && a.mm.imports[m].contains_key(&s) {
+            return true;
+        }
+        if a.mm.devices.contains(&s) {
+            return true;
+        }
+    }
+    for u in a.mm.list[m].uses.iter() {
+        if u.name[..] == n {
+            return true;
+        }
+    }
+    false
+}
+
+/// The bounds of the type parameter named `name` declared before `pos` (the nearest such
+/// declaration: the item being written; klc's `param_bounds`).
+pub fn param_bounds(a: *const Analysis, name: str, pos: i64) -> Option<[dyn]i64> {
+    let tt = lsp_base.top(a);
+    var best = -1;
+    for i in 0..tt.params.len {
+        let p = &tt.params[i];
+        if p.name[..] == name && (p.span.lo as i64) < pos && a.in_main(p.span.lo) {
+            // (max_by_key: the last of the greatest.)
+            if best < 0 || p.span.lo >= tt.params[best].span.lo {
+                best = i;
+            }
+        }
+    }
+    if best < 0 {
+        return None;
+    }
+    Some(tt.params[best].bounds.clone())
+}
+
+/// The trait whose declaration's braces are open at `at` (from the text, which may not parse):
+/// `Self.` inside it (klc's `enclosing_trait`). Its name's range in `t`.
+pub fn enclosing_trait(t: str, at: i64) -> Option<str> {
+    let before = t[..at];
+    var from = before.len;
+    loop {
+        let i = rfind_in(before[..from], "trait ");
+        if i < 0 {
+            return None;
+        }
+        from = i;
+        if i > 0 && is_ident(before[i - 1]) {
+            continue;
+        }
+        let rest = before[i + 6..];
+        var name_len = 0;
+        while name_len < rest.len && is_ident(rest[name_len]) {
+            name_len += 1;
+        }
+        let open = diag.find_from(rest, "{", name_len);
+        if open < 0 {
+            continue;
+        }
+        if name_len == 0 {
+            continue;
+        }
+        var bad = false;
+        for k in name_len..open {
+            if rest[k] == '}' || rest[k] == ';' || rest[k] == '(' {
+                bad = true;
+            }
+        }
+        if bad {
+            continue;
+        }
+        var depth = 0;
+        for k in open..rest.len {
+            if rest[k] == '{' {
+                depth += 1;
+            } else if rest[k] == '}' {
+                depth -= 1;
+            }
+        }
+        if depth > 0 {
+            return Some(rest[..name_len]);
+        }
+        return None;
+    }
+}
+
+/// Where `needle` last starts in `s`, or -1 (Rust's `rfind`).
+pub fn rfind_in(s: str, needle: str) -> i64 {
+    var i = s.len - needle.len;
+    while i >= 0 {
+        if s[i..i + needle.len] == needle {
+            return i;
+        }
+        i -= 1;
+    }
+    -1
+}
+
+fn trim_start_ws(s: str) -> str {
+    var i = 0;
+    while i < s.len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == 11 || s[i] == 12) {
+        i += 1;
+    }
+    s[i..]
+}
+
+/// A name (dots between its parts) at the start of `r`: its length.
+fn dotted_len(r: str) -> i64 {
+    var k = 0;
+    while k < r.len && (is_ident(r[k]) || r[k] == '.') {
+        k += 1;
+    }
+    k
+}
+
+/// `<...>` at the start of `r` (balanced), skipped: its length, 0 if there is none, -1 if it
+/// doesn't close.
+fn skip_args(r: str) -> i64 {
+    if r.len == 0 || r[0] != '<' {
+        return 0;
+    }
+    var depth = 0;
+    for k in 0..r.len {
+        let b = r[k];
+        if b == '<' {
+            depth += 1;
+        } else if b == '>' {
+            depth -= 1;
+            if depth == 0 {
+                return k + 1;
+            }
+        } else if b == '{' || b == '}' || b == ';' {
+            return -1;
+        }
+    }
+    -1
+}
+
+/// The type of the `impl` block around offset `at`, from the text (it may not parse while being
+/// typed): the last `impl NAME {` (or `impl<...> Trait for NAME<...> {`) before `at` whose braces
+/// haven't closed (klc's `enclosing_impl`).
+pub fn enclosing_impl(t: str, at: i64) -> Option<str> {
+    let before = t[..at];
+    var from = before.len;
+    loop {
+        let i = rfind_in(before[..from], "impl");
+        if i < 0 {
+            return None;
+        }
+        from = i;
+        if i > 0 && is_ident(before[i - 1]) {
+            continue;
+        }
+        var rest = before[i + 4..];
+        if rest.len == 0 || !(rest[0] == '<' || rest[0] == ' ' || rest[0] == '\t') {
+            continue;
+        }
+        let g = skip_args(rest);
+        if g < 0 {
+            continue;
+        }
+        rest = trim_start_ws(rest[g..]);
+        var name_len = dotted_len(rest);
+        var ty = rest[..name_len];
+        var after = trim_start_ws(rest[name_len..]);
+        var for_ok = false;
+        if after.len > 3 && after[..3] == "for" && (after[3] == ' ' || after[3] == '\t' || after[3] == '\n') {
+            for_ok = true;
+        }
+        if for_ok {
+            let t2 = trim_start_ws(after[3..]);
+            name_len = dotted_len(t2);
+            ty = t2[..name_len];
+            let g2 = skip_args(t2[name_len..]);
+            if g2 < 0 {
+                continue;
+            }
+            after = trim_start_ws(t2[name_len + g2..]);
+        } else {
+            let g2 = skip_args(after);
+            if g2 >= 0 {
+                after = trim_start_ws(after[g2..]);
+            }
+        }
+        if name_len == 0 || after.len == 0 || after[0] != '{' {
+            continue;
+        }
+        let open = before.len - after.len;
+        var depth = 0;
+        for k in open..before.len {
+            let b = before[k];
+            if b == '{' {
+                depth += 1;
+            } else if b == '}' {
+                depth -= 1;
+                if depth == 0 {
+                    // The block closed before `at`.
+                    return None;
+                }
+            }
+        }
+        if depth > 0 {
+            return Some(ty);
+        }
+        return None;
+    }
+}
+
+// ---- devices ---------------------------------------------------------------------------------------
+
+/// A register's side as the hover says it.
+pub fn side(s: Option<device.Side>) -> String {
+    match s {
+        Some(x) => {
+            if x.width == x.ty.bits() {
+                return format(x.ty.name());
+            }
+            format("u", x.width, " (a ", x.ty.name(), " value, ", x.width, " bits)")
+        }
+        None => format("no value (fields or trigger only)"),
+    }
+}
+
+fn short_side(s: Option<device.Side>) -> String {
+    match s {
+        Some(x) => {
+            if x.width == x.ty.bits() {
+                return format(" ", x.ty.name());
+            }
+            if !x.ty.signed() {
+                return format(" u", x.width);
+            }
+            format(" ", x.ty.name())
+        }
+        None => [],
+    }
+}
+
+fn same_side(x: Option<device.Side>, y: Option<device.Side>) -> bool {
+    match x {
+        Some(p) => match y {
+            Some(q) => p.ty == q.ty && p.width == q.width,
+            None => false,
+        },
+        None => y.is_none(),
+    }
+}
+
+/// The register's modes as declared: `RW u16`, `W u16, R u32`, `R` (klc's `reg_modes`).
+pub fn reg_modes(r: *const device.RegDef) -> String {
+    if r.readable && r.writable {
+        if same_side(r.read, r.write) {
+            return format("RW", short_side(r.read));
+        }
+        return format("W", short_side(r.write), ", R", short_side(r.read));
+    }
+    if r.readable {
+        return format("R", short_side(r.read));
+    }
+    if r.writable {
+        return format("W", short_side(r.write));
+    }
+    []
+}
+
+/// The register's attributes (klc's `reg_attrs`).
+pub fn reg_attrs(r: *const device.RegDef) -> [dyn]String {
+    var v: [dyn]String = [];
+    if r.consuming {
+        v.push(format("consuming"));
+    }
+    if r.trigger {
+        v.push(format("trigger"));
+    }
+    if r.shadowed {
+        v.push(format("shadowed"));
+    }
+    if r.linux {
+        v.push(format("linux"));
+    }
+    if r.waitable {
+        v.push(format("waitable"));
+    }
+    v
+}
+
+/// A register field's bits: `bit 3`, `bits 7..4`.
+pub fn field_bits(f: *const device.FieldDef) -> String {
+    if f.width == 1 {
+        return format("bit ", f.lo);
+    }
+    format("bits ", f.lo + f.width - 1, "..", f.lo)
+}
