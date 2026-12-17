@@ -9366,4 +9366,20 @@ the whole corpus once under the oracle lock):**
 - `klc test klk/tools.kl`: 11 passed. `klk/tools/unicode_check.sh`: identical. `klc fmt --check
   klk/*.kl lib/*.kl`: clean. `libpin.py --check`: current.
 - `cargo test --release`: unit 408 passed, suite 16,137 passed, 0 failed.
-- main (7ea8795) hasn't moved since the branch: nothing to merge.
+- **Merged with main 6110688 (SH6d)** in fadd6fd: SELF_HOSTING_PLAN.md (every section kept,
+  §64 before §66) and klk/tools.kl (both built it in the same `stacklimit` shape: the merge is
+  SH6b's `startup`, KLC_HOST check and `fmt` with SH6d's `doc` and `test --doc`). klc's usage
+  text has one copy, doctest.kl's `USAGE`, now `pub`; doctest.kl's `wants_doc` skips option
+  values as `is_tool` does (m4); klk's usage says `doc` and `test --doc` run klc-tools. No Rust
+  or library change came from main, so klc needed no rebuild; klk and klc-tools were rebuilt by
+  build-tools.sh (sources ea49becf).
+- **After the merge** (own `--tmp`, the oracle lock, `KLK_LIB=lib`): fmt 4,131 / 0 differ,
+  fmt-mut 3,000 / 0, roles `--probes 1` 40,699 / 0, props `--parts fmt` 3,400 / 0, and SH6d's
+  forms with this klc-tools: md 3,170 / 0, doc 4,958 / 0, doctest 21 / 0 (0 harness failures
+  each); scen.py and targeted.py as above (94 same and the same 3 klc panics; 111 / 0);
+  extra.py 0 unexpected; `klc test klk/tools.kl` 33 passed; `fixedpoint.sh --quick --dumps`
+  holds (peak 112,836 / 114,276 KiB); `cargo test --release`: unit 408, suite 16,137 passed, 0
+  failed.
+- Left for SH6c's cli form: `klc test t.kl --timeout --doc` (and `-o`, `--mmio`, `-l`,
+  `--target` with `--doc` as the value) is now klk's own `test`, as in klc, but klk's `test`
+  words its usage errors as klk (`klk test: ...`), not klc.
