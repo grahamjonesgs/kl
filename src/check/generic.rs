@@ -275,10 +275,7 @@ impl FnChecker<'_> {
     pub(super) fn generic_args(&mut self, fid: usize, params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, func: Option<(&str, &[String])>, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
         let sig = &self.g.funcs[fid];
         let gens = sig.generics.clone();
-        let decl = sig.span;
-        // (A trait method's own parameters, for `settle`'s help: this call's
-        // only; no call nested in its arguments sees it, KF10.)
-        let own = self.method_own.take();
+        let (decl, own) = (sig.span, self.method_own.take()); // (`own`: KF10, as `admit_next`)
         if args.len() != params.len() {
             self.args(params, args, what, Some(decl), span, func, None);
             return None;
@@ -286,8 +283,7 @@ impl FnChecker<'_> {
         // (Its id, given now: a plain view argument admitted at this call
         // is recorded by it, milestone LT2.)
         let cid = self.g.call_id();
-        self.admit_next = Some((fid, cid));
-        self.method_own = own;
+        (self.admit_next, self.method_own) = (Some((fid, cid)), own);
         let r = self.infer(&gens, params, ret, args, known, expected, what, span);
         self.admit_next = None;
         self.last_call = cid;
@@ -325,10 +321,9 @@ impl FnChecker<'_> {
     /// far. The arguments checked, not yet fitted. None after an error.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn infer(&mut self, gens: &[ParamId], params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
-        // (This call's admission context: no call nested in its arguments
-        // sees it; `settle` does, milestone LT2.)
-        let admit = self.admit_next.take();
-        let own = self.method_own.take();
+        // (This call's admission context and trait method's own parameters: no call nested in its
+        // arguments sees them; `settle` does, milestone LT2 and KF10.)
+        let (admit, own) = (self.admit_next.take(), self.method_own.take());
         let mut map = known;
         // A generic trait's candidates (milestone I): this call's only.
         let mut hint = self.trait_hint.take();
@@ -562,11 +557,9 @@ impl FnChecker<'_> {
                 }
             }
         }
-        self.admit_live = admit.map(|(f, c)| (f, c, None));
-        self.method_own = own;
+        (self.admit_live, self.method_own) = (admit.map(|(f, c)| (f, c, None)), own);
         let targs = self.settle(gens, map, what, span);
-        self.method_own = None;
-        self.admit_live = None;
+        (self.admit_live, self.method_own) = (None, None);
         let targs = targs?;
         Some((targs, xs.into_iter().map(Option::unwrap).collect()))
     }
