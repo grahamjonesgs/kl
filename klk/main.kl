@@ -179,7 +179,9 @@ fn klk_main(stack0: u64) {
     // (main.rs: a KLC_HOST that names no host refuses any command. SH6c.)
     if let Some(h) = os.getenv("KLC_HOST") {
         if h != "x86_64-linux" && h != "klausscpu-linux" {
-            os.eprint(format("klk: KLC_HOST is `", h, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
+            // (Shown as klc's `to_string_lossy`.)
+            let (hs, _) = dump.lossy(h);
+            os.eprint(format("klk: KLC_HOST is `", hs, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
             os.exit(2);
         }
     }

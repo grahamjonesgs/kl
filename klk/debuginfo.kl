@@ -20,6 +20,7 @@ use collections;
 use os;
 use diag.{Source};
 use diag;
+use dump;
 use types.{Tys, Type, View};
 use types;
 use wide.{Wide};
@@ -111,8 +112,10 @@ fn join(xs: []const String) -> String {
 
 impl Di {
     pub fn new(dir: str) -> Di {
-        // !0 is the compile unit, written by `finish`.
-        Di { nodes: [], next: 1, cu: 0, dir: format(dir), files: collections.HashMap.new(), types: collections.HashMap.new(), locs: collections.StrMap.new(), globals: [] }
+        // !0 is the compile unit, written by `finish`. (The directory as
+        // klc's `display()` shows it: each invalid UTF-8 sequence U+FFFD.)
+        let (d, _) = dump.lossy(dir);
+        Di { nodes: [], next: 1, cu: 0, dir: d, files: collections.HashMap.new(), types: collections.HashMap.new(), locs: collections.StrMap.new(), globals: [] }
     }
 
     fn reserve(var self) -> i64 {
@@ -138,7 +141,8 @@ impl Di {
         }
         var t: String = [];
         append(&t, "!DIFile(filename: ");
-        mstr_to(&t, src.files[k].path[..]);
+        let (fp, _) = dump.lossy(src.files[k].path[..]);
+        mstr_to(&t, fp[..]);
         append(&t, ", directory: ");
         mstr_to(&t, self.dir[..]);
         append(&t, ")");
