@@ -49,6 +49,7 @@ use types.{Type};
 use check;
 use ast;
 use flow;
+use ide;
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -1267,11 +1268,14 @@ pub struct Checked {
     /// SH5f2: the functions not found to flow whose `flows` isn't known
     /// (R2: unreferenced, so nothing reads it), sorted.
     flow_unk: [dyn]i64,
+    /// The held results' classes where the borrow check ran (`ran`;
+    /// moved, not copied): the editor's `held_results` (SH6e).
+    classes: collections.HashMap<i64, ClassRec>,
 }
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), xpart: [], flowing: [], ran: false, flow_unk: [] }
+        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), xpart: [], flowing: [], ran: false, flow_unk: [], classes: collections.HashMap.new() }
     }
 
     pub fn has_errors(self) -> bool {
@@ -1568,6 +1572,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         }
         c.flowing = flowing;
         c.ran = true;
+        c.classes = take(&cls.m);
     }
     if apply && !c.has_errors() {
         for fd in all.iter() {
@@ -2246,4 +2251,61 @@ pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dy
         flow.flowing_gates(&bd.p, fns, &fl, gates);
     }
     why
+}
+
+/// ide.rs's `held_results` (milestone V-b, plan §37.4.3; LT1x; LT1+'s
+/// T1), for the hover, where the borrow check ran: each line at its
+/// function's span (SH6e).
+pub fn held_texts(p: *Program, c: *const Checked, out: *[dyn]HeldText) {
+    let n = c.classes.len();
+    for i in 0..n {
+        let f = c.classes.key_at(i);
+        let r = c.classes.value_at(i);
+        let srcs = p.sources_of(f);
+        if srcs.len == 0 {
+            continue;
+        }
+        let k = srcs[0];
+        var pn = format("it");
+        if k < p.funcs[f].params.len {
+            let l = p.funcs[f].params[k];
+            if l >= 0 && l < p.funcs[f].locals.len {
+                pn = format("`", p.funcs[f].locals[l].name, "`");
+            }
+        }
+        let line = if r.class == HC_COPY {
+            format("its result views what ", pn, " holds (a copy: ", pn, " may advance while it is used)")
+        } else if r.class == HC_CHILD {
+            format("its result views what ", pn, " holds (a view made through it)")
+        } else {
+            format("its result views ", pn, " itself, and what it holds")
+        };
+        out.push(HeldText { span: p.funcs[f].span, text: line });
+    }
+    // (LT1x, plan §38.28: a function that stores across its parameter's
+    // parts, or calls one that does; by function, as klc's map.)
+    var xs: [dyn]i64 = [];
+    for x in c.xpart.iter() {
+        moves.s_insert(&xs, x.f);
+    }
+    for f in xs.iter() {
+        let f = *f;
+        if p.funcs[f].inst.is_none() {
+            let what = xpart_what(p, &c.xpart, f);
+            out.push(HeldText { span: p.funcs[f].span, text: format("it ", what, ": its callers forget what they knew of what they lend it, and it is called only directly from plain functions (not from a closure, a trait's method or an `export fn`, nor as a function value)") });
+        }
+    }
+    // (LT1+, plan §38.35, T1: a function with a store effect.)
+    for f in c.flowing.iter() {
+        let f = *f;
+        if p.funcs[f].inst.is_none() {
+            out.push(HeldText { span: p.funcs[f].span, text: format(ide.STORE_EFFECT) });
+        }
+    }
+}
+
+/// One `held_texts` line.
+pub struct HeldText {
+    span: diag.Span,
+    text: String,
 }

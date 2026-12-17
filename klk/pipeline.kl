@@ -1372,7 +1372,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
         var nreg = 0;
         // (The drops' plans applied where nothing refused, as klc's before
         // hook C: mono copies them into the instances.)
-        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
+        var q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
         }
@@ -1406,6 +1406,28 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
         }
         post[3] = ds.list.len;
         ownstage.hidden_names(&ds.list);
+        // (The editor: where each owning local is dropped, drops.rs's
+        // `hover_texts`, where klc applies the drops: nothing refused.)
+        // (The editor: what a view struct's methods return, milestone V-b,
+        // ide.rs's `held_results`, where the borrow check ran.)
+        if rec.on && cd.ran {
+            var hl: [dyn]ownstage.HeldText = [];
+            ownstage.held_texts(&q, &cd, &hl);
+            for h in hl.iter() {
+                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/check.rs:check#1");
+            }
+        }
+        if rec.on && cd.ran && !ds.has_errors() {
+            var hv: [dyn]drops.HoverText = [];
+            for f in 0..q.funcs.len {
+                if !q.funcs[f].bodiless() {
+                    drops.hover_texts(&q, f, &hv);
+                }
+            }
+            for h in hv.iter() {
+                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/drops.rs:hover_texts#1");
+            }
+        }
         // What pends before hook C (the front end's, run_checked's, the
         // builder's): mono isn't run, its passes pend on the first.
         let dw = take(&drops.PEND_WHY);

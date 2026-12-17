@@ -5364,7 +5364,13 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     }
     for k in 0..tr.impls.len {
         let im = &tr.impls[k];
-        append(o, "impl ", k, " R", im.trait_, " for ");
+        // (An impl of a trait that didn't resolve: klc's `TraitId(usize::MAX)`,
+        // the editor's tables, SH6e.)
+        if im.trait_ < 0 {
+            append(o, "impl ", k, " R18446744073709551615 for ");
+        } else {
+            append(o, "impl ", k, " R", im.trait_, " for ");
+        }
         wty(o, t, im.ty);
         append(o, " head ");
         dumphir.head_debug(o, im.head);

@@ -400,7 +400,7 @@ def form_onoff(a):
         cwd, base = os.path.dirname(p), os.path.basename(p)
         rep.n += 1
         if a.kind == 'klk':
-            k_opts = [o for o in opts if o != '--module'] + (['--lib'] if '--module' in opts else [])
+            k_opts = opts
             on = run([a.new, 'check', '--record', '--diag-keys'] + k_opts + [base], cwd)
             off = run([a.new, 'check', '--diag-keys'] + k_opts + [base], cwd)
         else:
