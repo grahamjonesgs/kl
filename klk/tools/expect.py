@@ -490,14 +490,13 @@ def guide_extract(out_dir):
 
 
 def guide_program(b, results, attrs):
-    fail = fragment = False
+    fragment = False
     targets = 'x86 linux'
     tail = []
     for a in attrs:
         if '=' not in a:
-            if a == 'fail':
-                fail = True
-            elif a == 'fragment':
+            # (`fail` needs nothing here: its `// error:` lines make it one.)
+            if a == 'fragment':
                 fragment = True
             continue
         k, v = a.split('=', 1)
@@ -1004,7 +1003,6 @@ def guide_fences():
 
 def fmt_jobs(ctx):
     jobs = []
-    fmt_dir = os.path.join(REPO, 'tests/fmt')
     for p in repo_kl_files():
         r = rel(p)
         own = r.startswith('tests/fmt/')
