@@ -1561,9 +1561,9 @@ fn io_err(code: i64) -> String {
     fs.io_text(os.Error { errno: code })
 }
 
-/// Writes all of `bytes` to standard output; false on an error. (klc's
-/// `print!` panics there, exit 101: klc's own bug, a KF candidate; klc-tools
-/// stops at the same point and exits with 1, as klc's `--stdin` does.)
+/// Writes all of `bytes` to standard output; false on an error, when the
+/// command stops with exit status 1, saying nothing, as klc's (KF12: klc's
+/// `print!` panicked there, exit 101).
 fn write_out(bytes: []const u8) -> bool {
     if bytes.len == 0 {
         return true;
@@ -1628,7 +1628,7 @@ pub fn run(args: []const str) -> i64 {
             }
             return 0;
         } else if a.len > 0 && a[0] == '-' {
-            return usage_error(format("unknown option `", a, "`")[..]);
+            return usage_error(format("unknown option `", shown(a), "`")[..]);
         } else {
             paths_given.push(format(a));
         }

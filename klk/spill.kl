@@ -15,6 +15,7 @@
 use os;
 use c;
 use process;
+use child;
 
 extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
 extern fn pread(fd: i32, buf: *u8, n: u64, off: i64) -> i64;
@@ -183,11 +184,19 @@ pub fn to_stdout(bytes: []const u8) -> Result<(), os.Error> {
     Ok(())
 }
 
-/// `to_stdout`, or klk stops: exit 1, saying why. For klk's output on
-/// standard output (the IR, the dumps, the test report).
+/// `to_stdout` for a command's output (KF12): true if it was written.
+/// SIGPIPE is ignored first, so a closed pipe is a failed write, not the
+/// end of klk. On a failed write (a closed pipe, a full disk) the command
+/// stops with exit status 1 and says nothing, as klc's.
+pub fn put(bytes: []const u8) -> bool {
+    child.ignore_sigpipe();
+    to_stdout(bytes).is_ok()
+}
+
+/// `put`, or klk stops: exit 1, saying nothing (KF12; it said why). For
+/// klk's output on standard output (the dumps).
 pub fn out(bytes: []const u8) {
-    if let Err(e) = to_stdout(bytes) {
-        os.eprint(format("klk: can't write standard output: ", e.message(), "\n"));
+    if !put(bytes) {
         os.exit(1);
     }
 }

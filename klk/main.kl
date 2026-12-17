@@ -312,11 +312,16 @@ fn klk_main(stack0: u64) {
         os.exit(2);
     }
     if args[1] == "-h" || args[1] == "--help" || args[1] == "help" {
-        print(USAGE);
+        // (A failed write: exit 1, nothing said, as klc's, KF12.)
+        if !spill.put(USAGE) {
+            os.exit(1);
+        }
         return;
     }
     if args[1] != "dump-ast" {
-        os.eprint(format("klk: unknown command `", args[1], "`\n", USAGE, "\n"));
+        // (Shown as klc's `to_string_lossy`, KF12.)
+        let (shown, _) = dump.lossy(args[1]);
+        os.eprint(format("klk: unknown command `", shown, "`\n", USAGE, "\n"));
         os.exit(2);
     }
     var tokens = false;

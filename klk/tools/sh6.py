@@ -142,14 +142,26 @@ def read_out(f, most=OUT_READ):
     return head + f'\n[output of {n} bytes, sha256 {h.hexdigest()[:16]}]\n'.encode()
 
 
-def run(cmd, cwd=None, inp=None, env=None, timeout=300, read=OUT_READ, merged=False):
+def run(cmd, cwd=None, inp=None, env=None, timeout=300, read=OUT_READ, merged=False, sink=None):
     """(status, stdout, stderr); status 'timeout' when it took too long (its
     process group killed). The outputs go through files (OUT_MAX, OUT_READ).
     `merged`: stderr goes into stdout's file (as `2>&1`, a terminal or a CI
-    log), so the order of the two is judged; stderr is then empty."""
+    log), so the order of the two is judged; stderr is then empty. `sink`
+    (KF12): standard output that can't be written, 'full' (/dev/full,
+    ENOSPC) or 'closed' (a pipe whose reader has gone, EPIPE; SIGPIPE's
+    default restored, as a shell's pipeline has it); stdout is then empty."""
     os.makedirs(OUT_DIR, exist_ok=True)
     with tempfile.TemporaryFile(dir=OUT_DIR) as fo, tempfile.TemporaryFile(dir=OUT_DIR) as fe:
-        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=fo, stderr=fo if merged else fe, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
+        out, w = fo, None
+        if sink == 'full':
+            out = w = os.open('/dev/full', os.O_WRONLY)
+        elif sink == 'closed':
+            r, w = os.pipe()
+            os.close(r)
+            out = w
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=out, stderr=fo if merged else fe, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
+        if w is not None:
+            os.close(w)
         try:
             p.communicate(inp if inp is not None else b'', timeout=timeout)
             st = p.returncode
@@ -456,6 +468,12 @@ def form_fmt(a):
             for merged in (False, True):
                 m = ' merged' if merged else ''
                 both(a, rep, f'scenario {name} {i} {args}{m}', lambda k: scenario(k, tmp, build, ['fmt'] + args, inp, merged=merged))
+    # KF12: standard output that can't be written (exit 1, nothing said; klc panicked).
+    for name, build, cmds in fmt_scenarios():
+        if name == 'mixed':
+            for args in (['--check', 'd'], ['--diff', 'd'], ['--help'], ['--stdin']):
+                for sink in ('full', 'closed'):
+                    both(a, rep, f'stdout {sink} {args}', lambda k: scenario(k, tmp, build, ['fmt'] + args, MESSY.encode(), sink=sink))
     for d in ['tests/run', 'tests/fail', 'examples', 'lib', 'klk']:
         for args in (['--check', '.'], ['--diff', '.'], ['.']):
             def build(root, d=d):
@@ -466,10 +484,10 @@ def form_fmt(a):
     return rep.done()
 
 
-def scenario(k, tmp, build, args, inp, env=None, timeout=300, merged=False):
+def scenario(k, tmp, build, args, inp, env=None, timeout=300, merged=False, sink=None):
     """Build a tree at TMP/s, run `k ARGS` in it: (status, stdout, stderr,
     the tree left). Each side runs at the same path, one after the other
-    (paths in messages are the same). `merged`: as `run`'s."""
+    (paths in messages are the same). `merged`, `sink`: as `run`'s."""
     root = os.path.join(tmp, 's')
     if os.path.lexists(root):
         for r, ds, fs in os.walk(root):
@@ -481,7 +499,7 @@ def scenario(k, tmp, build, args, inp, env=None, timeout=300, merged=False):
         shutil.rmtree(root)
     os.makedirs(root)
     build(root)
-    r = run([k] + args, root, inp, env=env, timeout=timeout, merged=merged)
+    r = run([k] + args, root, inp, env=env, timeout=timeout, merged=merged, sink=sink)
     return r + (tree(root),)
 
 
@@ -552,7 +570,9 @@ def fmt_scenarios():
         # Non-UTF-8 names (shown with U+FFFD, as klc's `display()`: review m3).
         open(os.path.join(root.encode(), b'd/\xffn.kl'), 'w').write(MESSY)
         open(os.path.join(root.encode(), b'd/\xc3x\xe2\x82bad.kl'), 'w').write('fn main() { let = ; }\n')
-    mixed = [(['--check', 'd'], None), (['--diff', 'd'], None), (['d'], None), (['--check', 'd/a.kl', 'missing.kl', 'd/c.kl'], None)]
+    # (KF12: arguments that aren't UTF-8, a path given and an option: klc panicked.)
+    mixed = [(['--check', 'd'], None), (['--diff', 'd'], None), (['d'], None), (['--check', 'd/a.kl', 'missing.kl', 'd/c.kl'], None),
+             (['--diff', 'd/\udcffn.kl'], None), (['d/\udcffn.kl'], None), (['--check', 'd/m\udcff.kl'], None), (['--fr\udcff', 'd'], None)]
     # (Each command on a fresh tree: in place changes it.)
     return [('fmt_cli', cli_tree, cmds), ('mixed', mixed_tree, mixed)]
 
@@ -725,15 +745,27 @@ def form_doc(a):
     for p in refused_programs(a):
         base = os.path.basename(p)
         cases.append((f'{os.path.relpath(p, REPO)} fragment', copy_of(p), ['doc', f'prog/{base}', '--fragment', 'frag.html', '--source-url', 'https://example.org/src/']))
+    # KF12: standard output that can't be written (exit 1, nothing said; klc panicked), and
+    # arguments that aren't UTF-8 (the paths read as given, shown with U+FFFD).
+    sample = os.path.join(REPO, 'tests/doc/sample/shapes.kl')
+    for sink in ('full', 'closed'):
+        for args in (['doc', '--help'], ['doc', 'prog/shapes.kl', '--fragment', '-'], ['doc', 'prog/shapes.kl', '-o', 'out']):
+            cases.append((f'stdout {sink} {args}', copy_of(sample), args, sink))
+    def sample_renamed(root):
+        copy_of(sample)(root)
+        shutil.copy(sample, os.path.join(root, 'prog', 'n\udcff.kl'))
+    for args in (['doc', '--fr\udcff'], ['doc', 'prog/n\udcff.kl', '-o', 'out'], ['doc', 'prog/n\udcff.kl', '--fragment', '-'], ['doc', 'prog/shapes.kl', '-o', 'o\udcff'],
+                 ['doc', 'prog/shapes.kl', '--fragment', 'f\udcff.html'], ['doc', 'prog/shapes.kl', '--fragment', '-', '--source-url', 'https://e.org/\udcff/']):
+        cases.append((f'not UTF-8 {ascii(args)}', sample_renamed, args))
     for n in (8000, 16000):
         cases.append((f'long sum {n}', text_of('long.kl', long_sum(n)), ['doc', 'prog/long.kl', '-o', 'out']))
         cases.append((f'long sum {n} fragment', text_of('long.kl', long_sum(n)), ['doc', 'prog/long.kl', '--fragment', '-']))
 
     def one(x):
-        k, (name, build, args) = x
+        k, (name, build, args, *sink) = x
         t = os.path.join(tmp, str(k))
         os.makedirs(t, exist_ok=True)
-        both(a, rep, name, lambda kk: scenario(kk, t, build, args, None))
+        both(a, rep, name, lambda kk: scenario(kk, t, build, args, None, sink=sink[0] if sink else None))
     pool(a, list(enumerate(cases)), one)
     return rep.done()
 
@@ -793,7 +825,9 @@ def form_doctest(a):
     for p in files:
         jobs.append((os.path.relpath(p, REPO), copy(os.path.dirname(p)), ['test', '--doc', os.path.basename(p)]))
     jobs.append(('tests/doc/sample/shapes.kl', copy(sample), ['test', '--doc', 'shapes.kl']))
-    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g'], ['--checked']):
+    # (KF11: a time limit past a `Duration`'s, 2^64 s, is refused; one just under it runs.)
+    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g'], ['--checked'],
+                  ['--timeout', '1e305'], ['--timeout', '18446744073709551616'], ['--timeout', '18446744073709549568'], ['--timeout', '1e19']):
         jobs.append((f'sample {extra}', copy(sample), ['test', '--doc', 'main.kl'] + extra))
     o = OUTCOMES
     # (`--checked`: each example a checked build, its leak judged (SH6d's pending item, done at
@@ -805,17 +839,27 @@ def form_doctest(a):
     jobs.append(('doctest_0.kl --filter two', copy(o), ['test', '--doc', 'doctest_0.kl', '--filter', 'two']))
     jobs.append(('spins --timeout 0.5', copy(o), ['test', '--doc', 'spins.kl', '--timeout', '0.5']))
     jobs.append(('deep', deep, ['test', '--doc', 'deep.kl']))
+    # KF12: standard output that can't be written (exit 1, nothing said; klc panicked), and
+    # arguments that aren't UTF-8 (the file read as given, shown with U+FFFD).
+    def renamed(root):
+        shutil.copy(os.path.join(sample, 'main.kl'), os.path.join(root, 'm\udcff.kl'))
+    for sink in ('full', 'closed'):
+        for extra in ([], ['--filter', 'nothing']):
+            jobs.append((f'sample stdout {sink} {extra}', copy(sample), ['test', '--doc', 'main.kl'] + extra, sink))
+    for extra in (['--filter', '\udcff'], ['--fr\udcff'], ['--target', 'x\udcff'], ['--mmio', 'x\udcff']):
+        jobs.append((f'sample not UTF-8 {ascii(extra)}', copy(sample), ['test', '--doc', 'main.kl'] + extra))
+    jobs.append(('sample not UTF-8 file', copy(sample, renamed), ['test', '--doc', 'm\udcff.kl']))
     jobs = [j for i, j in enumerate(jobs) if i % a.every == 0]
 
     def one(x):
-        k, (name, build, args) = x
+        k, (name, build, args, *sink) = x
         t = os.path.join(tmp, str(k))
         os.makedirs(t, exist_ok=True)
         made = os.path.join(t, 'made')
         fresh(made)
         build(made)
         want = tree(made)
-        r, n = both(a, rep, name, lambda kk: mask_times(scenario(kk, t, build, args, None, timeout=1200)))
+        r, n = both(a, rep, name, lambda kk: mask_times(scenario(kk, t, build, args, None, timeout=1200, sink=sink[0] if sink else None)))
         for side, x in (('klc', r), ('new', n)):
             if x[3] != want:
                 rep.differ(f'{name} ({side})', 'the directory changed: ' + first_difference(want.encode(), x[3].encode()))
@@ -1102,7 +1146,7 @@ def cli_cases():
         'gen-board': ['--frob'],
     }
     values = {'-o': [None, 'out', '-'], '--target': [None, 'x86_64-linux', 'klausscpu-linux', 'klausscpu-none', 'arm64-linux', ''], '--mmio': [None, 'linux', 'mock', 'none'],
-              '-l': [None, 'm', '-x'], '--filter': [None, 'add'], '--timeout': [None, '0', '-1', 'x', '1.5', 'inf'], '--fragment': [None, '-'], '--source-url': [None, 'https://e.org/']}
+              '-l': [None, 'm', '-x'], '--filter': [None, 'add'], '--timeout': [None, '0', '-1', 'x', '1.5', 'inf', '1e305', '18446744073709551616', '1e19'], '--fragment': [None, '-'], '--source-url': [None, 'https://e.org/']}
     files = {'build': 'hello.kl', 'run': 'hello.kl', 'test': 'tests.kl', 'doc': 'hello.kl', 'fmt': 'hello.kl', 'gen-board': None}
     out = []
     for cmd, os_ in opts.items():
@@ -1151,7 +1195,30 @@ def form_cli(a):
         cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and not (c[1] and c[1][0] == 'test' and is_doc_test(c[1]))]
     for name, args, env in cases:
         both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
+    # KF12: arguments that aren't UTF-8 (klc panicked; files read as given, the rest read and
+    # shown with U+FFFD), and standard output that can't be written (exit 1, nothing said).
+    def build2(root):
+        build(root)
+        open(os.path.join(root, 'h\udcff.kl'), 'w').write(HELLO)
+    for i, (args, sink) in enumerate(c for c in kf12_cli_cases() if a.kind != 'klk' or c[0][0] in ('build', 'run', 'test', 'help', '--help', 'frob\udcff')):
+        if i % a.every == 0:
+            both(a, rep, f'kf12 {ascii(args)} {sink or ""}', lambda k: named_all(a, k, mask_times(scenario(k, tmp, build2, args, b'', env=env_of(None, tmp), timeout=300, sink=sink))))
     return rep.done()
+
+
+def kf12_cli_cases():
+    """KF12's cases of the cli form: (args, sink)."""
+    x = 'x86_64-linux'
+    out = [(args, None) for args in (
+        ['build', 'h\udcff.kl', '--emit-ll', '-o', '-', '--target', x], ['build', 'h\udcff.kl', '--target', x], ['build', 'hello.kl', '--target', x, '-o', 'o\udcff'],
+        ['build', 'nope\udcff.kl'], ['build', '--fr\udcff', 'hello.kl'], ['build', 'hello.kl', '--target', 'arm\udcff'], ['build', 'hello.kl', '--mmio', 'x\udcff'],
+        ['build', 'hello.kl', '-l\udcff', '--target', x], ['frob\udcff'], ['test', 'tests.kl', '--filter', '\udcff'], ['test', 'tests.kl', '--timeout', '1\udcff'],
+        ['test', 'tests.kl', '--', '\udcff'], ['run', 'h\udcff.kl', '--', '\udcff'], ['fmt', '--fr\udcff'], ['doc', '--fr\udcff'], ['gen-board', 'm\udcff', 'o\udcff'])]
+    for sink in ('full', 'closed'):
+        for args in (['--help'], ['help'], ['build', 'hello.kl', '--emit-ll', '-o', '-', '--target', x], ['test', 'tests.kl'], ['test', 'tests.kl', '--filter', 'zzz'],
+                     ['run', 'hello.kl'], ['fmt', '--help'], ['doc', '--help']):
+            out.append((args, sink))
+    return out
 
 
 def named_all(a, k, r):

@@ -30,3 +30,16 @@ fn z50_give_them_help() {
     assert!(e.contains("(`pick` takes `<A, B>`)"), "{e}");
     assert!(!e.contains("<Self"), "{e}");
 }
+
+/// KF11: `run_limited` converts its limit before the process starts, and a
+/// limit past a `Duration`'s is no limit (it panicked after the spawn,
+/// leaving the process running; the command line now refuses one).
+#[test]
+fn run_limited_takes_any_limit() {
+    for limit in [1e305, f64::INFINITY, f64::NAN, 0.0, -1.0] {
+        let r = crate::testrun::run_limited(&mut std::process::Command::new("true"), limit);
+        let (_, _, status) = r.unwrap();
+        // (A tiny limit may end before `true` does.)
+        assert!(limit < 0.01 || limit.is_nan() || status.is_some_and(|s| s.success()), "{limit}");
+    }
+}

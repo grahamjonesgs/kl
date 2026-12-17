@@ -18,17 +18,18 @@ use std::process::ExitCode;
 
 use crate::target::{Mmio, Target};
 
-pub fn main(args: &[String]) -> ExitCode {
+/// `klc gen-board MMIO_MAP.md OVERRIDES` (the paths as given, KF12).
+pub fn main(args: &[std::ffi::OsString]) -> ExitCode {
     let [map_path, over_path] = args else {
         eprintln!("usage: klc gen-board MMIO_MAP.md OVERRIDES > board.kl");
         return ExitCode::from(2);
     };
-    let read = |p: &String| std::fs::read_to_string(p).map_err(|e| format!("klc gen-board: can't read {p}: {e}"));
+    let read = |p: &std::ffi::OsString| std::fs::read_to_string(p).map_err(|e| format!("klc gen-board: can't read {}: {e}", std::path::Path::new(p).display()));
     let result = read(map_path).and_then(|map| read(over_path).map(|o| (map, o))).and_then(|(map, over)| generate(&map, &over));
     match result {
+        // (A failed write: status 1, nothing said, KF12.)
         Ok(text) => {
-            print!("{text}");
-            ExitCode::SUCCESS
+            if crate::out(&text) { ExitCode::SUCCESS } else { ExitCode::from(1) }
         }
         Err(e) => {
             eprintln!("{e}");

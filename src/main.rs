@@ -76,6 +76,7 @@ mod lt1b2_tests;
 #[cfg(test)]
 mod ltsfu_tests;
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
@@ -267,8 +268,21 @@ fn main() -> ExitCode {
     on_klc_stack(klc_main).unwrap_or_else(|_| ExitCode::from(101))
 }
 
+/// Writes `s` to standard output, flushed: false if that failed (a closed
+/// pipe, a full disk). A command's output then ends, with exit status 1
+/// and nothing said, as `fmt --stdin`'s (KF12: `print!` panicked, 101).
+pub(crate) fn out(s: &str) -> bool {
+    use std::io::Write;
+    let mut o = std::io::stdout().lock();
+    o.write_all(s.as_bytes()).and_then(|()| o.flush()).is_ok()
+}
+
 fn klc_main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The arguments as given (`raw`: files and the program's arguments) and
+    // as text (`args`: a byte that isn't UTF-8 read as U+FFFD, as klk shows
+    // it; `std::env::args` panicked, KF12).
+    let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let args: Vec<String> = raw.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     if let Some(h) = std::env::var_os("KLC_HOST")
         && !matches!(h.to_str(), Some("x86_64-linux" | "klausscpu-linux"))
     {
@@ -278,20 +292,19 @@ fn klc_main() -> ExitCode {
         return usage_error("no command given");
     };
     if cmd == "-h" || cmd == "--help" || cmd == "help" {
-        print!("{USAGE}");
-        return ExitCode::SUCCESS;
+        return if out(USAGE) { ExitCode::SUCCESS } else { ExitCode::from(1) };
     }
     if cmd == "gen-board" {
-        return gen_board::main(&args[1..]);
+        return gen_board::main(&raw[1..]);
     }
     if cmd == "lsp" {
         return lsp::main(&args[1..]);
     }
     if cmd == "fmt" {
-        return fmt::main(&args[1..]);
+        return fmt::main(&raw[1..]);
     }
     if cmd == "doc" {
-        return doc::main(&args[1..]);
+        return doc::main(&raw[1..]);
     }
     // Hidden (self-hosting SH1): the oracle klk's front end is compared with.
     if cmd == "dump-ast" {
@@ -329,42 +342,44 @@ fn klc_main() -> ExitCode {
     let mut mmio = None;
     let mut c_files = Vec::new();
     let mut libs = Vec::new();
-    let mut it = args[1..].iter();
+    // (Each argument as text and as given: `r`.)
+    let mut it = args[1..].iter().zip(&raw[1..]);
     // `klc run FILE.kl -- ARGS...`: the program's arguments (milestone S).
-    let mut prog_args: Vec<String> = Vec::new();
-    while let Some(a) = it.next() {
+    let mut prog_args: Vec<OsString> = Vec::new();
+    while let Some((a, r)) = it.next() {
         match a.as_str() {
             "--" if run || test => {
-                prog_args.extend(it.by_ref().cloned());
+                prog_args.extend(it.by_ref().map(|(_, r)| r.clone()));
                 break;
             }
             "--filter" if test => match it.next() {
-                Some(f) => filter = Some(f.clone()),
+                Some((f, _)) => filter = Some(f.clone()),
                 None => return usage_error("--filter needs the text a test's name contains"),
             },
             "--exact" if test => exact = true,
             "--doc" if test => doc_tests = true,
             "--lib" => lib = true,
-            "--timeout" if test => match it.next().map(|t| t.parse::<f64>()) {
-                Some(Ok(t)) if t > 0.0 && t.is_finite() => timeout = Some(t),
+            // (A time a `Duration` holds: under 2^64 s, KF11.)
+            "--timeout" if test => match it.next().map(|(t, _)| t.parse::<f64>()) {
+                Some(Ok(t)) if t > 0.0 && std::time::Duration::try_from_secs_f64(t).is_ok() => timeout = Some(t),
                 _ => return usage_error("--timeout needs a number of seconds (`--timeout 30`)"),
             },
             "-o" => match it.next() {
-                Some(o) => output = Some(PathBuf::from(o)),
+                Some((_, o)) => output = Some(PathBuf::from(o)),
                 None => return usage_error("-o needs a file name"),
             },
-            "--target" => match it.next().map(|t| (t, Target::from_name(t))) {
+            "--target" => match it.next().map(|(t, _)| (t, Target::from_name(t))) {
                 Some((_, Some(t))) => target = Some(t),
                 Some((t, None)) => return usage_error(&format!("unknown target `{t}`")),
                 None => return usage_error("--target needs a target name"),
             },
-            "--mmio" => match it.next().map(|t| (t, Mmio::from_name(t))) {
+            "--mmio" => match it.next().map(|(t, _)| (t, Mmio::from_name(t))) {
                 Some((_, Some(m))) => mmio = Some(m),
                 Some((m, None)) => return usage_error(&format!("unknown --mmio `{m}` (linux or mock)")),
                 None => return usage_error("--mmio needs linux or mock"),
             },
             "-l" => match it.next() {
-                Some(l) if !l.is_empty() && !l.starts_with('-') => libs.push(l.clone()),
+                Some((l, _)) if !l.is_empty() && !l.starts_with('-') => libs.push(l.clone()),
                 _ => return usage_error("-l needs a library name (`-l m` links libm)"),
             },
             s if s.starts_with("-l") && s.len() > 2 => libs.push(s[2..].to_string()),
@@ -374,12 +389,12 @@ fn klc_main() -> ExitCode {
             "-g" => debug = true,
             "-O0" | "-O1" | "-O2" | "-O3" => opt = Some(a.as_bytes()[2] - b'0'),
             s if s.starts_with('-') && s != "-" => return usage_error(&format!("unknown option `{s}`")),
-            s if s.ends_with(".c") => c_files.push(PathBuf::from(s)),
-            s => {
+            s if s.ends_with(".c") => c_files.push(PathBuf::from(r)),
+            _ => {
                 if input.is_some() {
                     return usage_error("more than one Kl file (a program's modules are found through `use`; C files end in `.c`)");
                 }
-                input = Some(PathBuf::from(s));
+                input = Some(PathBuf::from(r));
             }
         }
     }
@@ -453,7 +468,11 @@ fn klc_main() -> ExitCode {
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
-            eprint!("{}", with_newline(msg));
+            // (Nothing said when the IR couldn't be written to standard
+            // output, KF12.)
+            if !msg.is_empty() {
+                eprint!("{}", with_newline(msg));
+            }
             ExitCode::from(1)
         }
     }
@@ -467,7 +486,7 @@ fn with_newline(mut s: String) -> String {
 }
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
-fn run_program(mut opts: BuildOptions, args: &[String]) -> ExitCode {
+fn run_program(mut opts: BuildOptions, args: &[OsString]) -> ExitCode {
     // In a private directory of its own (see driver::TempDir), removed after.
     let dir = match driver::TempDir::new() {
         Ok(d) => d,

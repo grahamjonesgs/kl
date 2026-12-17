@@ -74,6 +74,9 @@ fn fail(t: *const TestInfo, msg: String, output: String) -> Outcome {
 
 /// Runs the tests of the test program `exe` (built in `dir`); the exit
 /// status: 0 only if every test that ran passed.
+///
+/// Each line is written as it is made; a failed write ends the report,
+/// exit status 1 and nothing said (KF12: klc's panicked, or SIGPIPE ended it).
 pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i64 {
     var chosen: [dyn]i64 = [];
     for i in 0..tests.len {
@@ -86,15 +89,21 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
         }
     }
     if tests.len == 0 {
-        spill.say(format("no tests: ", o.input, " has no `test fn`\n"));
+        if !spill.put(format("no tests: ", o.input, " has no `test fn`\n")[..]) {
+            return 1;
+        }
     } else if chosen.len == 0 {
         let how = if o.exact { "is" } else { "contains" };
         var f: String = [];
         if let Some(x) = o.filter {
             f = format(x);
         }
-        spill.say(format("no test matches: no test's name ", how, " `", f, "` (of ", tests.len, ")\n"));
-        spill.say(format("0 passed, 0 failed\n"));
+        if !spill.put(format("no test matches: no test's name ", how, " `", f, "` (of ", tests.len, ")\n")[..]) {
+            return 1;
+        }
+        if !spill.put(format("0 passed, 0 failed\n")[..]) {
+            return 1;
+        }
         return 1;
     }
     var passed = 0;
@@ -104,24 +113,36 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
         let r = if o.bare { run_emulated(o, exe, t, dir) } else { run_native(o, exe, t) };
         if r.pass {
             passed += 1;
-            spill.say(format("ok    ", t.name, "\n"));
+            if !spill.put(format("ok    ", t.name, "\n")[..]) {
+                return 1;
+            }
         } else {
             failed += 1;
             let first = if r.msg.len > 0 { r.msg[0].clone() } else { [] };
-            spill.say(format("FAIL  ", t.name, " (", r.loc, ": ", first, ")\n"));
+            if !spill.put(format("FAIL  ", t.name, " (", r.loc, ": ", first, ")\n")[..]) {
+                return 1;
+            }
             for k in 1..r.msg.len {
-                spill.say(format("      ", r.msg[k], "\n"));
+                if !spill.put(format("      ", r.msg[k], "\n")[..]) {
+                    return 1;
+                }
             }
             if trim(r.output[..]).len > 0 {
-                spill.say(format("      --- output\n"));
+                if !spill.put(format("      --- output\n")[..]) {
+                    return 1;
+                }
                 let ls = lines(r.output[..]);
                 for l in ls.iter() {
-                    spill.say(format("      ", l, "\n"));
+                    if !spill.put(format("      ", l, "\n")[..]) {
+                        return 1;
+                    }
                 }
             }
         }
     }
-    spill.say(format(passed, " passed, ", failed, " failed\n"));
+    if !spill.put(format(passed, " passed, ", failed, " failed\n")[..]) {
+        return 1;
+    }
     if failed == 0 { 0 } else { 1 }
 }
 
@@ -301,11 +322,15 @@ fn judge(t: *const TestInfo, passed: bool, why_not: String, tx: str, leaks: bool
     pass()
 }
 
-/// Is `s` a time limit `--timeout` takes (a positive, finite number of
-/// seconds)?
+/// A time limit's bound, 2^64 seconds: what klc's `Duration` holds (KF11;
+/// klc took more and panicked when it ran the test).
+pub let MAX_SECONDS: f64 = 18446744073709551616.0;
+
+/// Is `s` a time limit `--timeout` takes (a positive number of seconds, under
+/// `MAX_SECONDS`)?
 pub fn seconds(s: str) -> bool {
     match text.parse_float(s) {
-        Ok(t) => t > 0.0 && t < 1.0e300,
+        Ok(t) => t > 0.0 && t < MAX_SECONDS,
         Err(_) => false,
     }
 }

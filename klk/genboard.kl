@@ -22,6 +22,8 @@ use merge;
 use names;
 use collect;
 use check;
+use dump;
+use spill;
 
 // ---- text, as Rust does it -----------------------------------------------------------
 
@@ -1115,7 +1117,11 @@ fn run_check(lib: str, klrt: str) -> Checked {
 fn read_arg(p: str) -> Result<String, String> {
     match paths.read_to_string(p) {
         Ok(t) => Ok(t),
-        Err(e) => Err(format("klc gen-board: can't read ", p, ": ", e)),
+        Err(e) => {
+            // (Shown as klc's `display()`, KF12.)
+            let (shown, _) = dump.lossy(p);
+            Err(format("klc gen-board: can't read ", shown, ": ", e))
+        }
     }
 }
 
@@ -1152,10 +1158,8 @@ pub fn run(args: []const str) -> i32 {
         }
     };
     match generate(map[..], over[..]) {
-        Ok(text) => {
-            print(text[..]);
-            0
-        }
+        // (A failed write: status 1, nothing said, as klc's, KF12.)
+        Ok(text) => if spill.put(text[..]) { 0 } else { 1 },
         Err(e) => {
             os.eprint(format(e, "\n"));
             1
