@@ -1,0 +1,16 @@
+# bootstrap/SEED: the seeds of bootstrap/build.sh, oldest first (SH6h; SH6's design §6.1).
+# Each: its source commit, the previous seed (rust-klc: the Rust klc of the same commit; h2 tags
+# that source rust-klc-final), the LLVM (llvm-as) that made each bitcode, the archive (both
+# targets' bitcode, one xz stream) and its sha256, each part's offset, size and sha256 in the
+# unpacked stream, and the runtime's. Written by bootstrap/reseed.sh; checked by
+# bootstrap/build.sh, and by bootstrap/build.sh --verify-seed back to the Rust klc.
+
+seed 1
+commit f921a912dc9fc2493bf1072f1cb766606237a3b9
+previous rust-klc (the Rust klc built from this commit's src/; tagged rust-klc-final at h2)
+llvm-x86_64-linux 21.1.8
+llvm-klausscpu-linux 23.0.0git
+archive klc-seed.bc.xz f223048d7eb05e9a22eb6c22d2da5db41575fe1d2a0ece4c0010fc453827906b
+part-x86_64-linux 0 29935724 5f2a8b2758d3793b49bcc0f0d0481fefa97873d80e22d2ab50f85c657bec42f0
+part-klausscpu-linux 29935724 29940976 c177b1536015e9df96162ed864e4f9dbc299510cadbbcddb8045e45d870df562
+klrt klrt.c.xz c1e89f6ad696ecf8d347ad45055ba08360bb4cee5a5cb6e528ff708ed2fb5582 113193
