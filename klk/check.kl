@@ -121,6 +121,14 @@ pub struct Fs {
     stmt_errs: i64,
     /// `warn_consuming`'s warnings given (SH4b4).
     warned_at: [dyn]WarnedAt,
+    /// Quick fixes' places: a `let` without a type being checked (its
+    /// name's and value's spans), where each statement being checked
+    /// starts (innermost last), the body's `{` and where its first
+    /// statement starts, and the parameters a fix has made a `var` of.
+    let_untyped: Option<(Span, Span)>,
+    stmt_los: [dyn]Option<u32>,
+    body_first: Option<(u32, u32)>,
+    fixed_params: [dyn]Span,
 }
 
 /// closures.rs's `Frame`: a closure whose body is being checked.
@@ -210,6 +218,10 @@ pub fn new_fs(ret: i64) -> Fs {
         in_len: false,
         stmt_errs: 0,
         warned_at: [],
+        let_untyped: None,
+        stmt_los: [],
+        body_first: None,
+        fixed_params: [],
     }
 }
 
@@ -674,6 +686,18 @@ impl Ck {
         // (LT2x, X2: a branch of the body's value is coerced for its
         // result.)
         self.dpos.outer_pos = self.boxed_view_ok(DestKind.Return, 0);
+        // Where the body's first statement starts (the fix `var f = f;`
+        // for a parameter called as `FnMut` goes there).
+        let bopen = self.g.tree.blocks[f.body].span.lo;
+        let bstmts = self.g.tree.blocks[f.body].stmts;
+        if bstmts.len > 0 {
+            self.f.body_first = match self.stmt_lo(self.g.tree.ids[bstmts.start]) {
+                Some(lo) => Some((bopen, lo)),
+                None => None,
+            };
+        } else if let Some(t) = self.g.tree.blocks[f.body].tail {
+            self.f.body_first = Some((bopen, self.ast_span(t).lo));
+        }
         if f.unsafe_.is_some() {
             self.f.unsafe_depth = 1;
         }
@@ -2267,16 +2291,56 @@ impl Ck {
 
     /// `stmt`: the statement and whether it never completes.
     pub fn stmt(var self, s: i64) -> (i64, bool) {
+        // Where it starts (a quick fix's `let` goes there).
+        let lo = self.stmt_lo(s);
+        self.f.stmt_los.push(lo);
         // (The errors before it: a closure's parameter left unknown after
         // one, closures.rs. SH2d.)
         let errs_before = self.f.stmt_errs;
         self.f.stmt_errs = self.n_errors();
         let (st, d) = self.stmt_inner(s);
+        self.f.stmt_los.pop();
         self.f.stmt_errs = errs_before;
         let id = self.hir.stmt(st);
         let w = self.mo.warn_stmt;
         w(self, id);
         (id, d)
+    }
+
+    /// `stmt_lo`: where statement `s` starts.
+    fn stmt_lo(self, s: i64) -> Option<u32> {
+        match self.g.tree.stmts[s] {
+            ast.Stmt.Let(name, mutable, _, _) => match self.g.word_before(name.span.lo, if mutable { "var" } else { "let" }) {
+                Some(w) => Some(w.lo),
+                None => None,
+            },
+            ast.Stmt.Assign(_, place, _, _) => Some(self.ast_span(place).lo),
+            ast.Stmt.Expr(e, _) => Some(self.ast_span(e).lo),
+            ast.Stmt.LetElse(_, _, _, _, _, span) => Some(span.lo),
+            // (`defer` and `wait until`: their keywords.)
+            ast.Stmt.Defer(inner) => match self.stmt_lo(inner) {
+                Some(lo) => match self.g.word_before(lo, "defer") {
+                    Some(w) => Some(w.lo),
+                    None => None,
+                },
+                None => None,
+            },
+            ast.Stmt.WaitUntil(e, _) => match self.g.word_before(self.ast_span(e).lo, "until") {
+                Some(u) => match self.g.word_before(u.lo, "wait") {
+                    Some(w) => Some(w.lo),
+                    None => None,
+                },
+                None => None,
+            },
+        }
+    }
+
+    /// The innermost statement's start (`stmt_los.last().flatten()`).
+    pub fn stmt_lo_now(self) -> Option<u32> {
+        if self.f.stmt_los.len == 0 {
+            return None;
+        }
+        self.f.stmt_los[self.f.stmt_los.len - 1]
     }
 
     fn stmt_inner(var self, s: i64) -> (hir.Stmt, bool) {
@@ -2354,7 +2418,10 @@ impl Ck {
                 self.let_written = true;
             }
             None => {
+                let saved = self.f.let_untyped;
+                self.f.let_untyped = Some((name.span, self.ast_span(init)));
                 value = self.expr(init, None);
+                self.f.let_untyped = saved;
                 ty = self.ty_of(value);
             }
         }
@@ -7089,9 +7156,35 @@ impl Ck {
             if let RoKind.Root = acc.ro.kind {
                 let name = acc.ro.name.clone();
                 d = d.note(Some(acc.ro.decl), format("`", name, "` is declared here"));
+                let decl = acc.ro.decl;
                 match acc.ro.root {
-                    RootKind.Let => d = d.help(format("declare it `var ", name, "`")),
-                    RootKind.Param => d = d.help(format("a parameter can't change: write `var ", name, " = ", name, ";` first, and call that")),
+                    RootKind.Let => {
+                        if let Some(at) = self.g.word_before(decl.lo, "let") {
+                            d = d.fix(format("declare `", name, "` with `var`"), diag.edit1(at, format("var")), "fix/check/closures.rs:mut_receiver#1");
+                        }
+                        d = d.help(format("declare it `var ", name, "`"));
+                    }
+                    RootKind.Param => {
+                        // As the body's first statement, once for all the
+                        // calls; a function's parameter only.
+                        if let Some((open, lo)) = self.f.body_first {
+                            var fixed = false;
+                            for x in self.f.fixed_params.iter() {
+                                if x.lo == decl.lo && x.hi == decl.hi {
+                                    fixed = true;
+                                }
+                            }
+                            if decl.lo < open && !fixed {
+                                let text = match self.g.line_indent_before(lo) {
+                                    Some(ind) => format("var ", name, " = ", name, ";\n", ind),
+                                    None => format("var ", name, " = ", name, "; "),
+                                };
+                                self.f.fixed_params.push(decl);
+                                d = d.fix(format("write `var ", name, " = ", name, ";` first"), diag.edit1(Span { lo: lo, hi: lo }, text), "fix/check/closures.rs:mut_receiver#2");
+                            }
+                        }
+                        d = d.help(format("a parameter can't change: write `var ", name, " = ", name, ";` first, and call that"));
+                    }
                     _ => {}
                 }
             }
@@ -8825,9 +8918,14 @@ impl Ck {
                 want = format("[dyn]", self.show(i));
             }
         }
-        let d = Diag.error(span, format("can't tell what `collect` builds here: nothing says which collection"))
+        var d = Diag.error(span, format("can't tell what `collect` builds here: nothing says which collection"))
             .note(None, format("`collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one"))
             .help(format("give the result a type (`let v: ", want, " = ...`) or write `.collect.<", want, ">()`"));
+        if let Some((at, init)) = self.f.let_untyped {
+            if init.lo == span.lo && init.hi == span.hi {
+                d = d.fix(format("give it the type `", want, "`"), diag.edit1(Span { lo: at.hi, hi: at.hi }, format(": ", want)), "fix/check/collect.rs:collect_untyped#1");
+            }
+        }
         self.diags.push(d);
     }
 
@@ -20625,7 +20723,7 @@ impl Ck {
         if !(view || unit && !fn_bound) {
             return false;
         }
-        self.g.obligations.push(names.Obligation { func: f, param: p, arg: t, span: span, unit: unit });
+        self.g.obligations.push(names.Obligation { func: f, param: p, arg: t, span: span, unit: unit, stmt_lo: self.stmt_lo_now() });
         true
     }
 
@@ -20706,7 +20804,7 @@ impl Ck {
             ts = copy_i64s(targs);
         }
         let note = self.implicit_note.clone();
-        self.g.view_obligations.push(names.ViewObligation { param: p, arg: t, span: span, gens: gs, targs: ts, j: false, implicit: note, rule: None });
+        self.g.view_obligations.push(names.ViewObligation { param: p, arg: t, span: span, gens: gs, targs: ts, j: false, implicit: note, rule: None, stmt_lo: self.stmt_lo_now() });
         true
     }
 
@@ -20718,7 +20816,7 @@ impl Ck {
             return;
         }
         let note = self.implicit_note.clone();
-        self.g.view_obligations.push(names.ViewObligation { param: p, arg: t, span: span, gens: copy_i64s(gens), targs: copy_i64s(targs), j: true, implicit: note, rule: None });
+        self.g.view_obligations.push(names.ViewObligation { param: p, arg: t, span: span, gens: copy_i64s(gens), targs: copy_i64s(targs), j: true, implicit: note, rule: None, stmt_lo: self.stmt_lo_now() });
     }
 
     /// plainargs.rs `admit_param` (milestone LT2): the plain view `t` for
@@ -21622,7 +21720,7 @@ impl Ck {
                 let r = self.g.tys.satisfies_inst(qt, si, os);
                 let hits = self.g.tys.listen_end(saved);
                 if r.is_ok() && !self.rule_template {
-                    self.g.rule_uses(hits[..], span);
+                    self.g.rule_uses(hits[..], span, self.stmt_lo_now());
                 }
                 let Err(w) = r else { continue };
                 let qn = self.g.tys.params[q].name.clone();
@@ -21640,7 +21738,7 @@ impl Ck {
             let r = self.g.tys.satisfies_inst(ty, si, os);
             let hits = self.g.tys.listen_end(saved);
             if r.is_ok() && !self.rule_template {
-                self.g.rule_uses(hits[..], span);
+                self.g.rule_uses(hits[..], span, self.stmt_lo_now());
             }
             let Err(why) = r else { continue };
             let head = format("`", self.show(ty), "` isn't `", self.g.inst_text(si, ty), "`, which `", name, "` needs (its `where`)");
@@ -21672,7 +21770,7 @@ impl Ck {
             let r = self.g.tys.satisfies_inst(t, si, os);
             let hits = self.g.tys.listen_end(saved);
             if r.is_ok() && !self.rule_template {
-                self.g.rule_uses(hits[..], span);
+                self.g.rule_uses(hits[..], span, self.stmt_lo_now());
             }
             let Err(w) = r else { continue };
             self.inst_unmet(p, t, who, *i, si, w, subs, span);
@@ -22852,7 +22950,7 @@ impl Ck {
             targs.push(x);
         }
         let i = gens[gens.len - 1];
-        self.g.view_obligations.push(names.ViewObligation { param: i, arg: recv, span: span, gens: gens, targs: targs, j: false, implicit: None, rule: None });
+        self.g.view_obligations.push(names.ViewObligation { param: i, arg: recv, span: span, gens: gens, targs: targs, j: false, implicit: None, rule: None, stmt_lo: self.stmt_lo_now() });
     }
 
     /// `resolved_fn` of a trait that isn't generic or built in: the

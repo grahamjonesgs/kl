@@ -179,9 +179,7 @@ pub struct Pending {
 /// callonly.rs `Obligation` (milestone J): a call that gave an
 /// `Fn`-bounded parameter a view (a view closure, a view of a closure or of
 /// a parameter), or a result parameter `()`, accepted while checking and
-/// checked once the verdicts are known. (klc's `stmt_lo` isn't kept: it
-/// places only a quick fix, which klk doesn't keep (diag.kl); decided by
-/// Claude, for Graham to review.)
+/// checked once the verdicts are known.
 pub struct Obligation {
     func: i64,
     param: i64,
@@ -189,6 +187,8 @@ pub struct Obligation {
     span: Span,
     /// `()` for a result parameter (else a view for an `Fn` one).
     unit: bool,
+    /// Where the statement of the call starts (a quick fix's `let`).
+    stmt_lo: Option<u32>,
 }
 
 /// viewparams.rs `ViewObligation` (milestone V-a): a closure-held view
@@ -210,6 +210,8 @@ pub struct ViewObligation {
     /// Milestone E: a use of a `FromIterator` rule, for this `Option<V>` or
     /// `Result<V, E>`.
     rule: Option<i64>,
+    /// Where the statement of the call starts (a quick fix's `let`).
+    stmt_lo: Option<u32>,
 }
 
 pub struct Names {
@@ -846,6 +848,20 @@ impl Names {
         }
         let lo = pos as i64 - (before.len - rest.len);
         Some(Span.new(lo, lo + word.len))
+    }
+
+    /// `line_indent_before`: the indentation of `pos`'s line when only
+    /// white space is before `pos` on it (a fix's inserted statement).
+    pub fn line_indent_before(self, pos: u32) -> Option<String> {
+        let before = self.text_before(pos);
+        let nl = rfind(before, "\n");
+        let line = if nl < 0 { before } else { before[nl + 1..] };
+        for i in 0..line.len {
+            if line[i] != ' ' && line[i] != '\t' {
+                return None;
+            }
+        }
+        Some(format(line))
     }
 
     /// `module_note`: a name that is a module, or another module's item.
@@ -5610,7 +5626,7 @@ impl Names {
     /// E's `FromIterator` rules for each hit `(h, a)` (`h` an `Option<V>` or
     /// `Result<V, E>`) at `span`: V-a's obligation that `V`'s `from_iter`
     /// take the view instance the rule's function gives it.
-    pub fn rule_uses(var self, hs: []const types.Pair, span: Span) {
+    pub fn rule_uses(var self, hs: []const types.Pair, span: Span, stmt_lo: Option<u32>) {
         for h in hs.iter() {
             var v = h.a;
             while let Some(x) = self.tys.rule_v(v) {
@@ -5631,7 +5647,7 @@ impl Names {
             let i = self.funcs[f].generics[self.funcs[f].generics.len - 1];
             var targs: [dyn]i64 = [];
             targs.push(h.b);
-            self.view_obligations.push(ViewObligation { param: i, arg: h.a, span: span, gens: [], targs: targs, j: false, implicit: None, rule: Some(h.a) });
+            self.view_obligations.push(ViewObligation { param: i, arg: h.a, span: span, gens: [], targs: targs, j: false, implicit: None, rule: Some(h.a), stmt_lo: stmt_lo });
         }
     }
 }

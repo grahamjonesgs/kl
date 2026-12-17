@@ -1050,8 +1050,9 @@ pub fn check_cmd(args: []const str) {
         os.eprint("klk check: --mmio is for hosted targets; bare metal accesses registers directly\n");
         os.exit(2);
     }
-    if c_lib && target == "klausscpu-none" {
-        // (Refused before the front end, as `klk build` refuses it.)
+    if c_lib && target == "klausscpu-none" && !fixes {
+        // (Refused before the front end, as `klk build` refuses it; not
+        // with `--fixes`, which lists what `klc dump-hir` does.)
         os.eprint(format(build.LIB_BAREMETAL, "\n"));
         os.exit(1);
     }
@@ -1455,9 +1456,8 @@ fn graph_records(g: *const names.Names) -> String {
 
 /// klc's `--sh5` records at hook A (sh5.rs `at_a`): each obligation
 /// (callonly.rs `Obligation`, viewparams.rs `ViewObligation`) as pushed,
-/// types as the raw dumps print them. (`stmt -`: klk doesn't keep klc's
-/// `stmt_lo`, which places only a quick fix; the views form doesn't compare
-/// it, SH5b-2.)
+/// types as the raw dumps print them. (`stmt -`: the views form doesn't
+/// compare klc's `stmt_lo`, which places only a quick fix, SH5b-2.)
 fn records_a(g: *const names.Names) -> String {
     var o: String = [];
     for ob in g.obligations.iter() {

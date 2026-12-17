@@ -1898,7 +1898,7 @@ fn obligation_diag(g: *Names, h: *const Hir, fs: []const check.Done, m: *const M
     }
     // J's helps, for the closure the value holds.
     if let Some(c) = held_closure(g, o.arg) {
-        d = callonly.closure_helps(g, h, fs, c, d, true);
+        d = callonly.closure_helps(g, h, fs, c, o.stmt_lo, d, true);
     }
     diags.push(d);
 }
