@@ -36,6 +36,8 @@ use cabi;
 use process;
 use merge;
 use expand;
+use lexer;
+use symtab;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -846,6 +848,7 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass missing_methods"));
     ck.missing_methods();
     ck.exit();
+    ck.into_fixes();
     ck.enter(format("pass impl_method_wheres"));
     ck.impl_method_wheres();
     ck.exit();
@@ -11113,8 +11116,11 @@ struct NamedField {
 impl Ck {
     // ---- names/traits.rs's check-side passes ----
 
-    /// `missing_methods`: the `impl`s missing required methods. (The fix
-    /// that writes them isn't printed by hook A.)
+    /// `missing_methods`: the `impl`s missing required methods, with the
+    /// fix that writes them: the signatures, each type as the `impl`'s
+    /// module names it, with a body that panics, before the `impl`'s
+    /// closing `}` (on a line of their own); a `use` for a module the
+    /// types need (klc's `cmp` for `cmp.Ordering`).
     fn missing_methods(var self) {
         for k in 0..self.g.missing.len {
             let idx = self.g.missing[k].imp;
@@ -11130,11 +11136,389 @@ impl Ck {
             let s = if nl.len == 1 { "" } else { "s" };
             let tspan = self.g.tys.traits.impls[idx].trait_span;
             let dspan = self.g.tys.traits.defs[tid].span;
+            let ispan = self.g.tys.traits.impls[idx].span;
+            let m = self.g.mods.at(ispan.lo as i64);
+            var needs: [dyn]String = [];
+            var text = format("");
+            let mis = copy_i64s(self.g.missing[k].idx[..]);
+            for mi in mis.iter() {
+                let f = self.g.tys.traits.defs[tid].methods[*mi].func;
+                let mname = self.g.tys.traits.defs[tid].methods[*mi].name.clone();
+                let fps = copy_i64s(self.g.funcs[f].params[..]);
+                // (The trait's arguments substituted: T6.)
+                var params: [dyn]i64 = [];
+                for t in fps.iter() {
+                    params.push(self.impl_method_type(idx, *t));
+                }
+                let ret = self.impl_method_type(idx, self.g.funcs[f].ret);
+                let decl = self.method_decl_in(f, mname[..], params[..], ret, m, &needs);
+                text = format(text, "    ", decl, " {\n        panic(\"not implemented\");\n    }\n");
+            }
+            let close = Span { lo: ispan.hi - 1, hi: ispan.hi - 1 };
+            let before = self.g.text_before(close.lo);
+            var ls = before.len;
+            while ls > 0 && before[ls - 1] != '\n' {
+                ls -= 1;
+            }
+            let lead = if markdown.trim(before[ls..]).len == 0 { "" } else { "\n" };
+            needs.sort();
+            var uniq: [dyn]String = [];
+            for i in 0..needs.len {
+                if i == 0 || needs[i] != needs[i - 1] {
+                    uniq.push(needs[i].clone());
+                }
+            }
+            // (klc inserts each `use` at the front: the last first.)
+            var edits: [dyn]diag.Edit = [];
+            var u = uniq.len;
+            while u > 0 {
+                u -= 1;
+                let base = self.g.mods.list[m].base as u32;
+                edits.push(diag.Edit { span: Span { lo: base, hi: base }, text: format("use ", uniq[u], ";\n") });
+            }
+            edits.push(diag.Edit { span: close, text: format(lead, text) });
             self.diags.push(
                 Diag.error(tspan, format("`impl ", tname, "` is missing the method", s, " ", names.join(nl[..], ", ")))
                 .note(Some(dspan), format("trait `", tname, "` is declared here"))
-                .help(format("implement the missing method", s)),
+                .help(format("implement the missing method", s))
+                .fix(format("implement the missing method", s), edits, "fix/names/traits.rs:missing_methods#1"),
             );
+        }
+    }
+
+    /// names/traits.rs `impl_method_types` for one type: a trait method's
+    /// parameter or result type as `impl` `i` must write it: the trait's
+    /// arguments for its parameters, `Self` kept, a projection of it as
+    /// the `impl` gives it (where it does).
+    fn impl_method_type(var self, i: i64, t: i64) -> i64 {
+        let tr = self.g.tys.traits.impls[i].trait_;
+        if tr < 0 || tr >= self.g.tys.traits.defs.len {
+            return t;
+        }
+        let inst = self.g.tys.inst(tr, self.g.tys.traits.impls[i].trait_args, types.NIL);
+        let map = self.g.tys.trait_map(inst, self.g.tys.traits.impls[i].ty);
+        let sp = self.g.tys.traits.defs[tr].self_param;
+        var args_only: [dyn]Sub = [];
+        for x in map.iter() {
+            if x.p != sp {
+                args_only.push(Sub { p: x.p, t: x.t });
+            }
+        }
+        var y = self.g.tys.subst(t, args_only[..]);
+        if self.g.tys.contains_error(y) {
+            y = t;
+        }
+        let shown = self.g.tys.show(y);
+        if diag.find_from(shown[..], "Self.", 0) >= 0 {
+            let x = self.g.tys.subst(t, map[..]);
+            if !self.g.tys.contains_error(x) {
+                return x;
+            }
+        }
+        y
+    }
+
+    /// names/traits.rs `method_decl_in`: trait method `f`'s declaration
+    /// (named `name`, of types `params` and `ret`) as module `m` writes
+    /// it; the modules `m` would have to `use` for it go on `needs`.
+    fn method_decl_in(var self, f: i64, name: str, params: []const i64, ret: i64, m: i64, needs: *[dyn]String) -> String {
+        var ps: [dyn]String = [];
+        let recv = self.g.funcs[f].recv;
+        for i in 0..params.len {
+            if i == 0 && recv.is_some() {
+                ps.push(format(match recv.unwrap() {
+                    Recv.Ref => "self",
+                    Recv.Mut => "var self",
+                    Recv.Value => "self: Self",
+                }));
+                continue;
+            }
+            let n = if i < self.g.funcs[f].param_names.len { self.g.funcs[f].param_names[i].clone() } else { format("_") };
+            let shown = self.g.tys.show(params[i]);
+            ps.push(format(n, ": ", self.respell(shown[..], m, needs)));
+        }
+        let gl = self.g.funcs[f].generics.len;
+        let ig = self.g.funcs[f].impl_generics;
+        var gens: [dyn]String = [];
+        var gi = if ig < gl { ig } else { gl };
+        while gi < gl {
+            let p = self.g.funcs[f].generics[gi];
+            gi += 1;
+            if p < 0 || p >= self.g.tys.params.len {
+                continue;
+            }
+            let pn = self.g.tys.params[p].name.clone();
+            let written = copy_i64s(self.g.tys.params[p].written[..]);
+            let wi = copy_i64s(self.g.tys.params[p].written_insts[..]);
+            if written.len == 0 {
+                gens.push(pn);
+            } else if wi.len == written.len {
+                // With their arguments and bindings: `S: iter.Sum<Self.Item>`.
+                let me = self.g.tys.mk(Type.Param(p));
+                var bs: [dyn]String = [];
+                for x in wi.iter() {
+                    bs.push(self.inst_decl_in(m, *x, me, needs));
+                }
+                gens.push(format(pn, ": ", names.join(bs[..], " + ")));
+            } else {
+                var bs: [dyn]String = [];
+                for b in written.iter() {
+                    if *b >= 0 && *b < self.g.tys.traits.defs.len {
+                        let tn = self.g.tys.traits.defs[*b].name.clone();
+                        bs.push(self.respell(tn[..], m, needs));
+                    } else {
+                        bs.push(format(types.prelude_name(*b)));
+                    }
+                }
+                gens.push(format(pn, ": ", names.join(bs[..], " + ")));
+            }
+        }
+        let gs = if gens.len == 0 { format("") } else { format("<", names.join(gens[..], ", "), ">") };
+        var rs = format("");
+        if ret != types.UNIT {
+            let shown = self.g.tys.show(ret);
+            rs = format(" -> ", self.respell(shown[..], m, needs));
+        }
+        format("fn ", name, gs, "(", names.join(ps[..], ", "), ")", rs)
+    }
+
+    /// names/traits.rs `inst_decl_in`: bound `inst` on `self_ty` as module
+    /// `m` writes it (arguments equal to their defaults at the end left
+    /// out), `ops.Add<Output = T>`.
+    fn inst_decl_in(var self, m: i64, inst: i64, self_ty: i64, needs: *[dyn]String) -> String {
+        let tr = self.g.tys.inst_trait(inst);
+        if tr < 0 || tr >= self.g.tys.traits.defs.len {
+            return format(types.prelude_name(tr));
+        }
+        let tn = self.g.tys.traits.defs[tr].name.clone();
+        let name = self.respell(tn[..], m, needs);
+        let args = self.g.tys.elems(self.g.tys.inst_args(inst));
+        var keep = args.len;
+        while keep > 0 {
+            let k = keep - 1;
+            if k >= self.g.tys.traits.defs[tr].defaults.len {
+                break;
+            }
+            let Some(def) = self.g.tys.traits.defs[tr].defaults[k] else { break };
+            var map: [dyn]Sub = [];
+            map.push(Sub { p: self.g.tys.traits.defs[tr].self_param, t: self_ty });
+            let tps = copy_i64s(self.g.tys.traits.defs[tr].params[..]);
+            var j = 0;
+            while j < tps.len && j < args.len {
+                map.push(Sub { p: tps[j], t: args[j] });
+                j += 1;
+            }
+            if self.g.tys.subst(def, map[..]) != args[k] {
+                break;
+            }
+            keep -= 1;
+        }
+        var parts: [dyn]String = [];
+        for k in 0..keep {
+            let shown = self.g.tys.show(args[k]);
+            parts.push(self.respell(shown[..], m, needs));
+        }
+        for b in self.g.tys.binds_of(inst) {
+            let an = if b.a < self.g.tys.traits.defs[tr].assoc.len { self.g.tys.traits.defs[tr].assoc[b.a].name.clone() } else { format("?") };
+            let shown = self.g.tys.show(b.b);
+            parts.push(format(an, " = ", self.respell(shown[..], m, needs)));
+        }
+        if parts.len == 0 {
+            return name;
+        }
+        format(name, "<", names.join(parts[..], ", "), ">")
+    }
+
+    /// names/traits.rs `respell`: a type's or trait's name as shown (its
+    /// items by their keys) with each key as module `m` writes it.
+    fn respell(self, text: str, m: i64, needs: *[dyn]String) -> String {
+        var out = format("");
+        var i = 0;
+        while i < text.len {
+            let c = text[i];
+            if !(ascii_alpha(c) || c == '_' || c == '$') {
+                out = format(out, text[i..i + 1]);
+                i += 1;
+                continue;
+            }
+            var end = i + 1;
+            while end < text.len {
+                let b = text[end];
+                if ascii_alpha(b) || (b >= '0' && b <= '9') || b == '_' {
+                    end += 1;
+                } else if b == '.' && end + 1 < text.len && (ascii_alpha(text[end + 1]) || text[end + 1] == '_') {
+                    end += 1;
+                } else {
+                    break;
+                }
+            }
+            out = format(out, self.key_in(text[i..end], m, needs));
+            i = end;
+        }
+        out
+    }
+
+    /// names/traits.rs `key_in`: how module `m` writes the item keyed `key`.
+    fn key_in(self, key: str, m: i64, needs: *[dyn]String) -> String {
+        var dot = key.len;
+        while dot > 0 && key[dot - 1] != '.' {
+            dot -= 1;
+        }
+        if dot == 0 {
+            return format(key);
+        }
+        let modname = key[..dot - 1];
+        let x = key[dot..];
+        if modname == "$prelude" {
+            return format(x);
+        }
+        var j = -1;
+        for k in 0..self.g.mods.list.len {
+            if self.g.mods.list[k].name[..] == modname {
+                j = k;
+                break;
+            }
+        }
+        if j < 0 || m < 0 || m >= self.g.mods.list.len {
+            return format(key);
+        }
+        if j == m {
+            return format(x);
+        }
+        if m < self.g.mods.imports.len {
+            for n in self.g.mods.imports[m].keys() {
+                if self.g.text(self.g.mods.imports[m].get(&n).unwrap().key) == key {
+                    return format(self.g.text(n));
+                }
+            }
+        }
+        for u in self.g.mods.list[m].uses.iter() {
+            if u.dep == Some(j) {
+                return format(u.name, ".", x);
+            }
+        }
+        let un = if modname.len > 0 && modname[0] == '$' { modname[1..] } else { modname };
+        var used = false;
+        for u in self.g.mods.list[m].uses.iter() {
+            if u.name[..] == un {
+                used = true;
+            }
+        }
+        for n in needs.iter() {
+            if n[..] == un {
+                used = true;
+            }
+        }
+        if !used {
+            needs.push(format(un));
+        }
+        format(un, ".", x)
+    }
+
+    /// names/traits.rs `into_fixes`: the fix of `impl Into<W> for S` (and
+    /// `TryInto`), added to `impl_args`' error: `impl From<S> for W`, its
+    /// `into` written as `fn from(value: S)`, `self` in the body `value`
+    /// and `Self` `S`.
+    fn into_fixes(var self) {
+        let l = self.g.tys.traits.lang;
+        for ii in 0..self.g.m.items.len {
+            let Item.Impl(i) = self.g.m.items[ii] else { continue };
+            let tn = format(self.g.sy.text(i.trait_.name.name));
+            let Some(tid) = self.g.trait_named(tn[..], i.trait_.name.span) else { continue };
+            var from = "";
+            var m_old = "";
+            var m_new = "";
+            if l.into == Some(tid) {
+                from = "From";
+                m_old = "into";
+                m_new = "from";
+            } else if l.try_into == Some(tid) {
+                from = "TryFrom";
+                m_old = "try_into";
+                m_new = "try_from";
+            } else {
+                continue;
+            }
+            let word = traits.impl_word(i.span);
+            var k = -1;
+            for j in 0..self.diags.list.len {
+                let dj = &self.diags.list[j];
+                if dj.span.lo == word.lo && dj.span.hi == word.hi && diag.find_from(dj.msg[..], "isn't implemented: implement", 0) >= 0 {
+                    k = j;
+                    break;
+                }
+            }
+            if k < 0 || i.trait_.args.len == 0 {
+                continue;
+            }
+            let a0 = self.g.tree.ids[i.trait_.args.start];
+            let Some(tt0) = self.g.text_of(self.g.tree.types[a0].span) else { continue };
+            let hspan = self.g.tree.types[i.head].span;
+            let Some(ht0) = self.g.text_of(hspan) else { continue };
+            let tt = format(tt0);
+            let ht = format(ht0);
+            var edits: [dyn]diag.Edit = [];
+            edits.push(diag.Edit { span: Span { lo: i.trait_.span.lo, hi: hspan.hi }, text: format(from, "<", ht, "> for ", tt) });
+            var whole = true;
+            for fi in 0..self.g.m.items.len {
+                let Item.Fn(f) = self.g.m.items[fi] else { continue };
+                let Some(md) = f.method else { continue };
+                let mine = match md.trait_ {
+                    Some(TraitPart.Impl(id)) => id == i.id,
+                    _ => false,
+                };
+                if !mine {
+                    continue;
+                }
+                let fname = self.g.sy.text(f.name.name);
+                var cut = 0;
+                var q = 0;
+                while q + 1 < fname.len {
+                    if fname[q] == ':' && fname[q + 1] == ':' {
+                        cut = q + 2;
+                    }
+                    q += 1;
+                }
+                let short = fname[cut..];
+                var rspan = Span { lo: 0, hi: 0 };
+                var ok = false;
+                if let Some(r) = md.recv {
+                    if r.recv == Recv.Value && short == m_old {
+                        rspan = r.span;
+                        ok = true;
+                    }
+                }
+                if !ok {
+                    whole = false;
+                    continue;
+                }
+                let nhi = f.name.span.hi;
+                edits.push(diag.Edit { span: Span { lo: nhi - m_old.len as u32, hi: nhi }, text: format(m_new) });
+                edits.push(diag.Edit { span: rspan, text: format("value: ", ht) });
+                // The body's `self` and `Self`, by its tokens.
+                let bspan = self.g.tree.blocks[f.body].span;
+                let Some(body) = self.g.text_of(bspan) else {
+                    whole = false;
+                    continue;
+                };
+                var quiet = Diags.new();
+                var sy = symtab.Syms.new();
+                let toks = lexer.lex(body, bspan.lo as i64, &quiet, &sy);
+                for t in toks.iter() {
+                    if let lexer.Tok.Ident(w) = t.tok {
+                        let ws = sy.text(w);
+                        if ws == "self" {
+                            edits.push(diag.Edit { span: t.span, text: format("value") });
+                        } else if ws == "Self" {
+                            edits.push(diag.Edit { span: t.span, text: ht.clone() });
+                        }
+                    }
+                }
+            }
+            if whole {
+                let d = self.diags.list[k].clone();
+                self.diags.list[k] = d.fix(format("write `impl ", from, "<", ht, "> for ", tt, "`"), edits, "fix/names/traits.rs:into_fixes#1");
+            }
         }
     }
 
@@ -26931,6 +27315,11 @@ impl Ck {
         d = d.help(format("write ", names.join(forms[..], " or ")));
         self.diags.push(d);
     }
+}
+
+/// `u8.is_ascii_alphabetic`.
+fn ascii_alpha(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
 /// `str.trim`: without the whitespace at either end.
