@@ -2615,8 +2615,8 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
         let own_proc = family.contains(&g.mods.at(f.name.span.lo));
         if proc_loaded && !own_proc && (crate::cabi::PROCESS_RUNTIME.contains(&sym) || (export && crate::cabi::PROCESS_LIBC.contains(&sym))) {
             diags.push(
-                Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses in a program that loads `{}`, so it can't be an `{}`", g.mods.list[family[0]].name, if export { "export fn" } else { "extern fn" }))
-                    .note(None, format!("this program uses `{}`, whose runtime calls `{sym}`: the program would define it in the runtime's place", g.mods.list[family[0]].name))
+                Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses in a program that loads `{}`, so it can't be an `{}`", g.mods.list[g.family_shown(&family)].name, if export { "export fn" } else { "extern fn" }))
+                    .note(None, format!("this program uses `{}`, whose runtime calls `{sym}`: the program would define it in the runtime's place", g.mods.list[g.family_shown(&family)].name))
                     .help("rename the function"),
             );
             continue;
@@ -3758,6 +3758,14 @@ impl Globals {
     /// share klrt.c's KL_PROCESS part and may call its `kl_os_` helpers.
     pub fn family_modules(&self) -> Vec<usize> {
         self.process_module().into_iter().chain(["fs", "child"].iter().filter_map(|n| self.family_module(n))).collect()
+    }
+
+    /// The module of `family` (`family_modules`, not empty) a diagnostic names: the first one a
+    /// module of the program's own uses itself (`use child;` gives `child`, not the `process`
+    /// that `child` loads), or else the first.
+    pub fn family_shown(&self, family: &[usize]) -> usize {
+        let used = |fm: usize| self.mods.list.iter().enumerate().any(|(i, m)| !m.builtin && !family.contains(&i) && m.uses.iter().any(|(_, id, _)| *id == Some(fm)));
+        family.iter().copied().find(|&fm| used(fm)).unwrap_or(family[0])
     }
 }
 

@@ -7,7 +7,8 @@
 //! command and gives it back**. Standard input, output and error are each inherited (the
 //! default), piped to or from this process, or connected to /dev/null; any other descriptor
 //! number of the child can be piped too (`pipe_to`, `pipe_from`). The child's environment is
-//! this process's, changed by `env`, `env_remove` and `env_clear`, and `process_group` puts it
+//! this process's, changed by `env`, `env_remove` and `env_clear` as Rust's `Command` changes it
+//! (the last change of a name wins), and `process_group` puts it
 //! in a group of its own (so `kill(-pid, sig)` reaches what it started too). The child has an
 //! empty signal mask and the default SIGPIPE and SIGALRM.
 //!
@@ -22,7 +23,7 @@
 //! use child;
 //!
 //! fn main() -> Result<(), os.Error> {
-//!     let c = child.Command.new("cat").stdin(child.Stdio.Piped).stdout(child.Stdio.Piped).spawn()?;
+//!     var c = child.Command.new("cat").stdin(child.Stdio.Piped).stdout(child.Stdio.Piped).spawn()?;
 //!     child.write_all(c.stdin, "hello\n")?;
 //!     child.close_fd(c.stdin);
 //!     var buf: [16]u8 = [0; 16];
@@ -106,7 +107,7 @@ pub struct Command {
     /// the runtime takes the count from this buffer's length and never trusts another field.)
     argv: String,
     /// The environment changes, each followed by a NUL byte: `NAME=VALUE` sets, `NAME` alone
-    /// removes.
+    /// removes. At most one for each name (the last one made).
     envs: String,
     clear: bool,
     sin: Stdio,
@@ -156,11 +157,14 @@ impl Command {
                 cmd.bad = true;
             }
         }
+        let rest = without_env(cmd.envs[..], name);
+        cmd.envs = rest;
         append(&cmd.envs, name, "=", value, "\0");
         cmd
     }
 
-    /// Removes the environment variable `name` from the child's environment.
+    /// Removes the environment variable `name` from the child's environment (and what `env`
+    /// set it to before).
     pub fn env_remove(self: Self, name: str) -> Command {
         var cmd = self;
         if has_nul(name) || name.len == 0 {
@@ -171,15 +175,18 @@ impl Command {
                 cmd.bad = true;
             }
         }
+        let rest = without_env(cmd.envs[..], name);
+        cmd.envs = rest;
         append(&cmd.envs, name, "\0");
         cmd
     }
 
-    /// Starts the child with no environment but what `env` sets (also what was set before
-    /// this call is kept).
+    /// Starts the child with no environment but what `env` sets after this call (what was set
+    /// before it is dropped too, as Rust's `env_clear` does).
     pub fn env_clear(self: Self) -> Command {
         var cmd = self;
         cmd.clear = true;
+        cmd.envs = [];
         cmd
     }
 
@@ -275,10 +282,31 @@ impl Command {
         for i in 3..n {
             extra.push(out[i]);
         }
-        let ch = Child { pid: pid, stdin: out[0], stdout: out[1], stderr: out[2], extra: extra };
+        let ch = Child { pid: pid, stdin: out[0], stdout: out[1], stderr: out[2], extra: extra, status: None };
         free(out);
         Ok(ch)
     }
+}
+
+/// `envs` (NUL-ended changes) without the change of `name`.
+fn without_env(envs: str, name: str) -> String {
+    var out: String = [];
+    var at: i64 = 0;
+    while at < envs.len {
+        var end = at;
+        while end < envs.len && envs[end] != 0 {
+            end += 1;
+        }
+        var k = at;
+        while k < end && envs[k] != '=' {
+            k += 1;
+        }
+        if envs[at..k] != name {
+            append(&out, envs[at..end], "\0");
+        }
+        at = end + 1;
+    }
+    out
 }
 
 /// The runtime's code for a standard stream: 0 inherited, `piped` for a pipe, 3 /dev/null.
@@ -291,7 +319,9 @@ fn mode_of(s: Stdio, piped: i64) -> i64 {
 }
 
 /// A running child: its pid and this process's end of each pipe (`-1` where the stream isn't
-/// piped). Close the ends with `close_fd`, and `wait` for the child.
+/// piped). Close the ends with `close_fd`, and `wait` for the child. As Rust's `Child`, it keeps
+/// the status once `wait` or `try_wait` has it: then `wait` and `try_wait` give it again, and
+/// `kill` sends nothing (the pid may be another process's by then).
 pub struct Child {
     pid: i64,
     stdin: i64,
@@ -300,28 +330,48 @@ pub struct Child {
     /// This process's ends of the `pipe_to` and `pipe_from` descriptors, in the order they
     /// were added.
     extra: [dyn]i64,
+    /// How it ended, once `wait` or `try_wait` has seen it.
+    status: Option<process.ExitStatus>,
 }
 
 impl Child {
-    /// Waits for it to end.
-    pub fn wait(self) -> Result<process.ExitStatus, os.Error> {
-        wait(self.pid)
+    /// Waits for it to end (at once if it was already seen to).
+    pub fn wait(var self) -> Result<process.ExitStatus, os.Error> {
+        if let Some(st) = self.status {
+            return Ok(st);
+        }
+        let st = wait(self.pid)?;
+        self.status = Some(st);
+        Ok(st)
     }
 
     /// How it ended if it has, `None` if it is still running.
-    pub fn try_wait(self) -> Result<Option<process.ExitStatus>, os.Error> {
-        try_wait(self.pid)
+    pub fn try_wait(var self) -> Result<Option<process.ExitStatus>, os.Error> {
+        if let Some(st) = self.status {
+            return Ok(Some(st));
+        }
+        let r = try_wait(self.pid)?;
+        if let Some(st) = r {
+            self.status = Some(st);
+        }
+        Ok(r)
     }
 
-    /// Sends it signal `sig` (`SIGTERM`, `SIGKILL`).
-    pub fn kill(self, sig: i64) -> Result<(), os.Error> {
+    /// Sends it signal `sig` (`SIGTERM`, `SIGKILL`). Once it has been waited for, nothing is
+    /// sent and the result is `Ok`, as with Rust's `Child.kill`.
+    pub fn kill(var self, sig: i64) -> Result<(), os.Error> {
+        if self.status.is_some() {
+            return Ok(());
+        }
         kill(self.pid, sig)
     }
 }
 
 // ---- waiting and signals ------------------------------------------------------------
 
-/// Waits for the child `pid` to end (once: a second wait fails with ECHILD).
+/// Waits for the child `pid` to end (once: a second wait fails with ECHILD). A `pid` that
+/// isn't a positive `pid_t` (C's `waitpid` would take 0 or a negative one as "any child" or a
+/// group) is refused (EINVAL).
 pub fn wait(pid: i64) -> Result<process.ExitStatus, os.Error> {
     let r = unsafe { kl_os_wait(pid) };
     if r < 0 {
@@ -331,7 +381,7 @@ pub fn wait(pid: i64) -> Result<process.ExitStatus, os.Error> {
 }
 
 /// How the child `pid` ended if it has (and it is then waited for), `None` if it is still
-/// running.
+/// running. A `pid` that isn't a positive `pid_t` is refused (EINVAL), as by `wait`.
 pub fn try_wait(pid: i64) -> Result<Option<process.ExitStatus>, os.Error> {
     let r = unsafe { kl_os_try_wait(pid) };
     if r < 0 {
@@ -345,7 +395,7 @@ pub fn try_wait(pid: i64) -> Result<Option<process.ExitStatus>, os.Error> {
 
 /// Sends signal `sig` to process `pid`, or to the group `-pid` when `pid` is negative
 /// (`kill(-pgid, sig)`). 0 and -1, which would signal this process's group or every process,
-/// are refused (EINVAL).
+/// are refused (EINVAL), and so is a `pid` outside `pid_t`'s range.
 pub fn kill(pid: i64, sig: i64) -> Result<(), os.Error> {
     let r = unsafe { kl_os_kill(pid, sig) };
     if r < 0 {
@@ -371,8 +421,9 @@ pub struct PollFd {
 }
 
 /// Waits until one of `fds` has an event it asked for, or `timeout_ms` milliseconds have gone
-/// (`-1`: no limit): how many of them have events (0 for the timeout), each `revents` set.
-/// A signal doesn't end the wait early (it goes on for the time that is left).
+/// (`-1`, or any negative number: no limit): how many of them have events (0 for the timeout),
+/// each `revents` set. A signal doesn't end the wait early (it goes on for the time that is
+/// left).
 pub fn poll(fds: []PollFd, timeout_ms: i64) -> Result<i64, os.Error> {
     if fds.len == 0 {
         let r = unsafe { kl_os_poll(null, 0, timeout_ms) };

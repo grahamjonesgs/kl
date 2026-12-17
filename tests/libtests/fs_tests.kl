@@ -74,6 +74,9 @@ test fn io_text_is_rusts() {
     }
     let u = fs.io_text(os.Error { errno: 9999 });
     assert_eq(u[..], "Unknown error 9999 (os error 9999)");
+    // Rust (glibc) says "Success" for 0.
+    let z = fs.io_text(os.Error { errno: 0 });
+    assert_eq(z[..], "Success (os error 0)");
 }
 
 test fn lstat_kinds_and_numbers() -> Result<(), os.Error> {

@@ -232,6 +232,26 @@ fn in_modules(ms: []const i64, m: i64) -> bool {
     false
 }
 
+/// The module of `family` (`family_modules`, not empty) a diagnostic names: the first one a module
+/// of the program's own uses itself (`use child;` gives `child`, not the `process` that `child`
+/// loads), or else the first. (klc's `Globals::family_shown`.)
+fn family_shown(g: *const Names, family: []const i64) -> i64 {
+    for fm in family {
+        for i in 0..g.mods.list.len {
+            let mi = &g.mods.list[i];
+            if mi.builtin || in_modules(family, i) {
+                continue;
+            }
+            for u in mi.uses.iter() {
+                if u.dep == Some(fm) {
+                    return fm;
+                }
+            }
+        }
+    }
+    family[0]
+}
+
 /// `c_names`: the C names of `extern` and `export` fns.
 fn c_names(g: *Names, klrt: str, diags: *Diags) {
     var seen: [dyn]SeenC = [];
@@ -264,7 +284,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
         let here = g.mods.at(f.name.span.lo as i64);
         let own_proc = proc_loaded && in_modules(family[..], here);
         if proc_loaded && !own_proc && (cabi.in_list(sym[..], cabi.process_runtime()[..]) || (export && cabi.in_list(sym[..], cabi.process_libc()[..]))) {
-            let lib = g.mods.list[family[0]].name.clone();
+            let lib = g.mods.list[family_shown(g, family[..])].name.clone();
             diags.push(
                 Diag.error(f.name.span, format("`", sym, "` is a C name klc's runtime uses in a program that loads `", lib, "`, so it can't be an `", if export { "export fn" } else { "extern fn" }, "`"))
                 .note(None, format("this program uses `", lib, "`, whose runtime calls `", sym, "`: the program would define it in the runtime's place"))
