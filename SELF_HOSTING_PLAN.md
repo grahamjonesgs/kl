@@ -10080,3 +10080,21 @@ call, ...), and inside each `impl Trait for X {` an empty line, `fn `, `fn f`. T
 (~/.cache/kl-sh6f3-tmp/progs: inherent constants, a `Display` with its `Formatter`, a device
 register with `trigger`, a module's `pub` items, enums, traits and variables), against klc with
 `sh6.py lsp`: 342, 342 and 207 jobs, 0 differ (the first, before decision 2's fix: 1 differ).
+
+### 72.4 Gates
+
+On 5e36203 (klc-tools built by build-tools.sh from a clean tree, sources 31736a21), the mask
+being the methods still SH6f2's or SH6g's (hover, definition, implementation, references,
+semanticTokens/full, workspace/symbol; signatureHelp, prepareRename, rename, codeAction), so
+`textDocument/completion` is judged:
+
+| gate | result |
+|---|---|
+| `sh6.py lsp` (whole) | 6,774 jobs, 0 differ, 0 harness failures |
+| `sh6.py lsp-live` | 678 jobs, 0 differ |
+| `sh6.py fault` | 519 jobs, 0 differ (klk-only faults 115) |
+| `sh6.py batch` | 296 jobs, 0 differ (klk-only faults 86) |
+| `sh6.py stress` | 3 jobs, 0 differ |
+| `sh6.py props --parts lsp` (no crash at the sessions' positions, completion among them) | 6,576 jobs, 0 differ |
+| `fixedpoint.sh --quick --dumps` | holds; peaks 119,236 / 119,884 KiB (ceiling 120,832, not raised); dumps B, C, D identical |
+| `cargo test --release` | unit 408 passed; suite 16,137 passed, 0 failed |
