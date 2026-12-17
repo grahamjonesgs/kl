@@ -1,0 +1,2 @@
+struct P<'a, 'b> { x: str<'a>, f: fn(str<'b>) -> i64 }
+fn main() {}

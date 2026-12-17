@@ -1,0 +1,2 @@
+fn g(a: *const i64, b: *const i64) -> *const i64 { a }
+fn main() { }

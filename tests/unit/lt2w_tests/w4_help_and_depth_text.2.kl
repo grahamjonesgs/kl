@@ -1,0 +1,5 @@
+fn main() {
+    var v: [dyn]String = [];
+    v.push(format("a"));
+    let n = v.iter_mut().filter(|x| { **x = format("b"); true }).count();
+}

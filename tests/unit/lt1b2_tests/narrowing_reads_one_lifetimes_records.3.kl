@@ -1,0 +1,7 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = t.y; }
+    print(r, "\n");
+}

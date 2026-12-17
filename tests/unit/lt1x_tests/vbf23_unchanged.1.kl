@@ -1,0 +1,7 @@
+struct Lexer<'a> { src: str, pos: i64 }
+impl Lexer {
+    fn rest(self) -> str { self.src[self.pos..] }
+    fn skip(var self) { self.src = self.src[1..]; }
+    fn keep(var self) { self.src = self.rest(); }
+}
+fn main() { let t = format("abc"); var lx = Lexer { src: t, pos: 0 }; lx.skip(); lx.keep(); print(lx.src, "\n"); }

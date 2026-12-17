@@ -1,0 +1,3 @@
+struct V<'a> { bx: box *[dyn]i64 }
+fn g(b: *V) { (*b.bx).clear(); }
+fn main() {}

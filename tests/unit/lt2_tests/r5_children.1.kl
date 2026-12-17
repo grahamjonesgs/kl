@@ -1,0 +1,3 @@
+fn main() {
+    var v: [dyn]str = []; v.push("a"); let p: []str = v[..]; var it = p.iter().skip(0); let x = it.next().unwrap(); p[0] = "b"; print(*x);
+}

@@ -1,0 +1,7 @@
+#[allow(all_zero_drop)]
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+struct Wrap<T> { v: T }
+enum E<T> { No, Yes(Wrap<T>) }
+fn mk<T>(x: T) -> E<T> { E.Yes(Wrap { v: x }) }
+fn main() { let s = format("hello"); let o = mk(D { s: s[0..2] }); match o { E.Yes(w) => { drop(s); } E.No => {} } }

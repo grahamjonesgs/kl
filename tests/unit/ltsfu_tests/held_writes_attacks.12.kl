@@ -1,0 +1,6 @@
+enum E<'a> { A(*[dyn]i64), B(i64) }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var es: [dyn]E = []; es.push(E.A(&v));
+    for x in &es { match *x { E.A(w) => { let e = &w[0]; w.push(1); print(*e, "\n"); }, E.B(_) => {} } }
+}

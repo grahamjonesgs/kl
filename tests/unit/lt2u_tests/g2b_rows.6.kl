@@ -1,0 +1,2 @@
+fn boxit<T>(x: T) -> i64 { let b = box x; 1 }
+fn main() { let s = format("hi"); print(boxit(s[..]), "\n"); }

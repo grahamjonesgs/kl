@@ -1,0 +1,2 @@
+struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }
+fn main() { let l: L<i64> = L { s: "a", v: 1, kids: [] }; print(l.s, "\n"); }

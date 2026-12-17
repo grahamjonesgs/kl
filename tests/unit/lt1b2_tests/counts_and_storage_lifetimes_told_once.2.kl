@@ -1,0 +1,2 @@
+struct P<'a, 'b> { s: []'a const str<'b> }
+fn main() {}

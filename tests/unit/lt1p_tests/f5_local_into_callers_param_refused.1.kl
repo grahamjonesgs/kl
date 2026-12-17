@@ -1,0 +1,4 @@
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn g<'a>(p: *S<'a>) { let buf = format("t"); p.set(buf[..]); }
+fn main() {}

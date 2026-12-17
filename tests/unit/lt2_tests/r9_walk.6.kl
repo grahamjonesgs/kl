@@ -1,0 +1,17 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var g: [dyn]str = [];
+fn f() {
+    let t = format("ab cd");
+    let k = |w: *const str| w.len > 1; let n = Words { src: t[..], pos: 0 }.filter(k).count(); print(n);
+}
+fn main() { f(); }

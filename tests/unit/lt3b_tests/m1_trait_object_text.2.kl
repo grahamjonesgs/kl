@@ -1,0 +1,6 @@
+fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; while let Some(x) = it.next() { s += x; } s }
+fn main() {
+    let t = format("abc");
+    var m = t.bytes().map(|b| b as i64);
+    print(total(&m), "\n");
+}

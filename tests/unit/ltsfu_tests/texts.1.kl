@@ -1,0 +1,2 @@
+fn g(p: *[dyn](str, i64)) { for y in p { print(y.1); } }
+fn main() {}

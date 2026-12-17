@@ -1,0 +1,5 @@
+fn main() {
+    var w: [dyn]i64 = [];
+    w.push(1);
+    let j = w.into_iter().rposition(|x| x == 1);
+}

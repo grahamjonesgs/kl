@@ -1,0 +1,5 @@
+struct S<'a> { f: str, n: i64 }
+struct O<'a> { f: str, b: String }
+trait Tr { fn n(self) -> i64; }
+fn shapes(dyn_s: [dyn]S, arr_s: [2]S, box_s: box S, dyn_ptr: [dyn]*[dyn]i64, dyn_dyn: [dyn][dyn]S, opt_o: Option<O>, tup_o: (O, i64), dyn_str: [dyn]str, arr_str: [2]str, box_dyn: box dyn Tr, dyn_obj: [dyn]*const dyn Tr, dyn_tup: [dyn](str, i64), p_dyn: *[dyn]S, sl: []const S, s: S, o: O) {}
+fn main() {}

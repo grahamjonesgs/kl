@@ -1,0 +1,9 @@
+trait Get { fn get(self) -> str; }
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl Get for Two { fn get(self) -> str { self.x } }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = t.get(); }
+    print(r, "\n");
+}

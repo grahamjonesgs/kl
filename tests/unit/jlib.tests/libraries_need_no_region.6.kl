@@ -1,0 +1,2 @@
+use display;
+fn main() {}

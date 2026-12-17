@@ -1,0 +1,3 @@
+struct L<'a> { src: str, pos: i64 }
+impl L { fn adv(var self) { self.src = self.src[1..]; } }
+fn main() { let t = format("abc"); var lx = L { src: t[..], pos: 0 }; lx.adv(); print(lx.src, "\n"); }

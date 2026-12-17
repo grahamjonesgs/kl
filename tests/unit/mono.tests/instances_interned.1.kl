@@ -1,0 +1,5 @@
+struct Stack<T> { items: [dyn]T }
+enum Tree<T> { Leaf, Node(box Tree<T>, T) }
+fn a(s: Stack<i64>, t: Tree<i64>) {}
+fn b(s: Stack<i64>, t: Stack<u8>) {}
+fn main() {}

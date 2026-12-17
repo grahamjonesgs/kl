@@ -1,0 +1,3 @@
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *const [dyn]Option<W>) { match b[0] { Some(W { vs, k }) => vs[0].push(k), None => {} } }
+fn main() {}

@@ -1,0 +1,3 @@
+struct V<'a> { bx: box *[dyn]i64 }
+fn g(b: *const V) { let p = &b.bx; (**p).push(1); }
+fn main() {}

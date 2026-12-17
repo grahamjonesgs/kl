@@ -1,0 +1,13 @@
+struct H<'a> { v: [dyn]*[dyn]i64, r: *const i64 }
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    let z: [dyn]i64 = [9];
+    let p = &a;
+    let r: *const i64 = &p[0];
+    var h = H { v: [], r: &z[0] };
+    h.v.push(p);
+    h.v.push(&b);
+    h.r = r;
+    print(*h.r, "\n");
+}

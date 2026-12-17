@@ -1,0 +1,4 @@
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+trait Perm { fn perm(var self); }
+impl Perm for S { fn perm(var self) { self.r1 = self.r2; } }
+fn main() { var v1: [dyn]i64 = []; v1.push(1); var s = S { r1: &v1, r2: &v1 }; { let d: *dyn Perm = &s; d.perm(); } }

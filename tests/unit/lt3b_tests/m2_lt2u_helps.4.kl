@@ -1,0 +1,4 @@
+use iter;
+trait Two { fn two(var self) -> i64; }
+impl<T> Two for iter.IterMut<T> { fn two(var self) -> i64 { 2 } }
+fn main() {}

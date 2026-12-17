@@ -1,0 +1,23 @@
+struct Button<F> { on_press: F, presses: i64 }
+impl<F: FnMut(i64)> Button<F> {
+    fn press(var self, by: i64) { self.presses += 1; self.on_press(by); }
+}
+struct Keeper<F> { f: F }
+impl<F: Fn()> Keeper<F> {
+    fn stash(self: Self) -> [dyn]F { var v: [dyn]F = []; append(&v, self.f); v }
+}
+struct One<T> { x: Option<T> }
+impl<T: Copy> Iterator for One<T> {
+    type Item = T;
+    fn next(var self) -> Option<T> { let x = self.x; self.x = None; x }
+}
+struct Guard<F> { f: F }
+impl<F> Drop for Guard<F> { fn drop(var self) {} }
+fn main() {
+    var n = 0;
+    var b = Button { on_press: move |x: i64| n += x, presses: 0 };
+    b.press(1);
+    let k = Keeper { f: || {} };
+    let o = One { x: Some(1) };
+    let g = Guard { f: 1 };
+}

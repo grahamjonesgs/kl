@@ -1,0 +1,7 @@
+struct S<'a> { f: str }
+fn put(v: *[dyn]S, s: S) { v.push(s); }
+fn main() {
+    let t = format("x");
+    var all: [dyn]S = [];
+    put(&all, S { f: t[..] });
+}

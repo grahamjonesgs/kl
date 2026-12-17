@@ -1,0 +1,2 @@
+fn put<'a>(p: *str<'a>, t: str<'a>) { *p = t; }
+fn main() { var x: str = "a"; { let u = format("u"); put(&x, u[..]); } print(x, "\n"); }

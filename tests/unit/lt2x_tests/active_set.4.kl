@@ -1,0 +1,2 @@
+var G: [dyn]str = [];
+fn main() { var v: [dyn]str = []; v.push("a"); var ws: [dyn]str = []; ws.push(v[0]); G.push(ws[0]); let a: [2]str = ["x", "y"]; print(a[0], G.len); }

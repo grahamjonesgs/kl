@@ -1,0 +1,6 @@
+fn count_all<I: Iterator>(it: I) -> i64 { var n = 0; for x in it { n += 1; } n }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    var ws: [dyn]str = []; ws.push("a");
+    print(count_all(v.iter().zip(ws.iter())), "\n");
+}

@@ -1,0 +1,1 @@
+fn main() { var t = format("ab"); var ws: [dyn]str = []; ws.push(t[0..1]); t = format("x"); print(ws[0]); }

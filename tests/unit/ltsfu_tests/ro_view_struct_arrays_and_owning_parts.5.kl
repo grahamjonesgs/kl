@@ -1,0 +1,4 @@
+struct In<'a> { w: *[dyn]i64 }
+struct W<'a> { arr: [2]In, k: [dyn]i64 }
+fn h(b: *const W) { match *b { W { arr, k } => arr[0].w.push(1) } }
+fn main() {}

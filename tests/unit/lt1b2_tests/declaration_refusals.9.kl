@@ -1,0 +1,3 @@
+struct Lexer<'a> { src: str, pos: i64 }
+struct Parser<'p, 'a> { lx: *'p Lexer<'a>, n: i64 }
+fn main() {}

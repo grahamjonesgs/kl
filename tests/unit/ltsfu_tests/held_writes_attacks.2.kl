@@ -1,0 +1,3 @@
+struct W<'a> { w: *[dyn]i64 }
+fn g(a: *const [dyn]W) { for x in a { x.w.push(1); } }
+fn main() {}

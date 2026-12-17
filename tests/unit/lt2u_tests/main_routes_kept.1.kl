@@ -1,0 +1,4 @@
+struct Mine<I, T> { it: I, last: T }
+fn mk<I: Iterator>(it: I) -> Mine<I, I.Item> { var it = it; let x = it.next().unwrap(); Mine { it: it, last: x } }
+var keep: [dyn]str = [];
+fn main() { var v: [dyn]str = []; v.push("a"); let m = mk(v.into_iter()); keep.push(m.last); print(keep[0], "\n"); }

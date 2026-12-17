@@ -1,0 +1,2 @@
+fn put<'a>(a: *str<'a>, b: *str<'a>) { *a = *b; }
+fn main() { var ws: [dyn]str = []; ws.push("a"); var x: str = "b"; put(&ws[0], &x); }

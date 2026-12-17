@@ -1,0 +1,15 @@
+fn main() {
+    let a = 1;
+    let big: [3]i64 = [1, 2, 3];
+    let pair: (i64, i64) = (1, 2);
+    let odd: (i64, i64, u8) = (1, 2, 3);
+    var v = 2;
+    var w = 3;
+    let s = format("x");
+    let t = format("y");
+    let lit = "z";
+    let f = || a + big[0] + pair.0 + odd.0 + v + s.len + lit.len;
+    let g = || { w += 1; w };
+    let h = || { let u = t; u.len };
+    print(f(), g(), h(), "\n");
+}

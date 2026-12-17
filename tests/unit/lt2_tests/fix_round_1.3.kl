@@ -1,0 +1,2 @@
+fn total(it: *dyn Iterator<Item = i64>) -> i64 { var s = 0; for x in it { s += x; } s }
+fn main() { var v: [dyn]i64 = []; v.push(1); var it = v.iter().copied(); print(total(&it)); }

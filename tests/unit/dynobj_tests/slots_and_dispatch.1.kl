@@ -1,0 +1,6 @@
+trait A { fn a(self) -> i64; fn g<T>(self, t: T); fn new() -> Self; fn same(self, o: *const Self) -> bool; fn v(self: Self) -> i64; fn w(var self); }
+trait B: A { fn b(self); }
+trait C: A { fn c(self); }
+trait D: B + C { fn d(self); }
+fn f(x: *const dyn D) {}
+fn main() {}

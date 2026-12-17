@@ -1,0 +1,10 @@
+struct W<'a> { w: *[dyn]i64, o: Option<*[dyn]i64> }
+impl W { fn add(var self, k: i64) { self.w.push(k); } }
+fn f(a: *[dyn]i64) { a.push(4); }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v, o: None });
+    
+    for x in &ws { let s = x.w[..]; s[0] = 1; }
+    print(ws.len, "\n");
+}

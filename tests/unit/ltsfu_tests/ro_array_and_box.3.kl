@@ -1,0 +1,2 @@
+fn g(b: *const [dyn]box *[dyn]i64) { (*b[0]).clear(); }
+fn main() {}

@@ -1,0 +1,5 @@
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn relay<'a>(p: *S<'a>, t: str<'a>) { p.set(t); }
+impl S { fn same(var self, t: str<'a>) { let k = relay; k(self, t); } }
+fn main() {}

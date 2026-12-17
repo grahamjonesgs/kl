@@ -1,0 +1,3 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a, 'b> Two<'a, 'b> { fn g(o: *const Two, p: *const Two) -> Two { *o } }
+fn main() { }

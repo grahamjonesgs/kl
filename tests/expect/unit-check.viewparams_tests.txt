@@ -1,0 +1,537 @@
+# Expected results (unit-check.viewparams_tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
+# tests/unit/).
+
+== unit check.viewparams_tests/closure_held_types.1.kl
+status 0
+dump D 1074 2777228eef853838
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "main" params [] ret () span 32-36 end 155-156 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @49-50 false
+hir|   local L1 "s" str @64-65 false
+hir|   local L2 "c" S30 @81-82 false
+hir|   local L3 "w" S31 @103-104 false
+hir|   body :() @155-156 drops []
+hir|   [let L0 (Int :i64 @53-54 1)]
+hir|   [let L1 (Str :str @68-71 "x")]
+hir|   [let L2 (StructLit :S30 @85-93 .0 (AddrOf :*const i64 @88-89 (Local :i64 @88-89 L0)))]
+hir|   [let L3 (StructLit :S31 @107-123 .0 (Int :i64 @114-115 1) .1 (Int :i64 @120-121 2))]
+hir|   [expr (Print :() @129-153 Out (Call :i64 @135-138 F89 <> c1 (Local :S30 @135-136 L2)) (Field :i64 @140-143 .1 (Local :S31 @140-141 L3)) (Local :str @145-146 L1) (Str :str @148-152 "\n"))]
+hir| fn 89 "main.{closure#0}" params [0] ret i64 span 85-87 end 92-93 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "self" S30 @85-87 true
+hir|   body :i64 @92-93 drops []
+hir|   tail (Binary :i64 @88-93 Add (Deref :i64 @88-89 (Field :*const i64 @88-89 .0 (Local :S30 @88-89 L0))) (Int :i64 @92-93 1))
+hir| reached 90 [0, 89]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit check.viewparams_tests/library_verdicts.1.kl
+status 0
+dump D 1894 4160f6ec5c65ce35
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E9", "E10", "E11", "E12", "E13", "E14", "E15", "E32", "E33", "E34", "E35", "E36", "E37", "E45", "E46", "E47", "E48", "E49"] promoted ["E22 (52, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 66-67 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "a" i64 @16-17 false
+hir|   body :() @66-67 drops []
+hir|   [let L0 (Call :i64 @25-48 F135 <> c2 (Call :S81 @25-42 F134 <> c1 (StructLit :S78 @25-31 .0 (Int :i64 @26-27 0) .1 (Int :i64 @29-30 3)) (StructLit :S80 @36-41)))]
+hir|   [expr (Print :() @50-64 Out (Local :i64 @56-57 L0) (Str :str @59-63 "\n"))]
+hir| fn 131 "main.{closure#0}" params [0] ret i64 span 36-39 end 40-41 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" i64 @37-38 true
+hir|   body :i64 @40-41 drops []
+hir|   tail (Local :i64 @40-41 L0)
+hir| reached 138 [0, 131, 134, 135, 136, 137]
+hir| own_wheres ["P217 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P217 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 120
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit check.viewparams_tests/library_verdicts_e.1.kl
+status 0
+dump D 2464 99b4819e2747028d
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E57", "E58", "E64", "E65", "E66", "E67", "E68", "E69", "E70", "E71", "E72", "E73", "E76", "E77", "E78"] promoted ["E20 (55, 0, 0)", "E27 (79, 0, 1)"]
+hir| fn 0 "impl#37::drop" params [0] ret () span 67-71 end 83-84 abi Kl variadic false tparams [P115] impl_tparams 1 trait_decl F17
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *mut S22 @76-80 true
+hir|   body :() @83-84 drops []
+hir| fn 1 "impl#109::from_iter" params [0] ret S1 span 149-158 end 250-251 abi Kl variadic false tparams [P171] impl_tparams 0 trait_decl F63
+hir|   inst - sym - param_drops []
+hir|   local L0 "it" P171 @184-186 true
+hir|   local L1 "k" S102 @204-205 false
+hir|   body :S1 @250-251 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (StructLit :S102 @208-235 .0 (Local :P171 @219-221 L0) .1 (Bool :bool @229-233 true))]
+hir|   tail (StructLit :S1 @237-249 .0 (Int :i64 @246-247 1))
+hir| fn 2 "main" params [] ret () span 257-261 end 360-361 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @270-271 false
+hir|   local L1 "b" S1 @312-313 false
+hir|   body :() @360-361 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Call :[dyn]i64 @284-306 F170 <> c2 (Call :S104 @284-296 F169 <> c1 (StructLit :S103 @284-290 .0 (Int :i64 @285-286 0) .1 (Int :i64 @288-289 3))))]
+hir|   [let L1 (Call :S1 @321-337 F171 <> c3 (StructLit :S103 @321-327 .0 (Int :i64 @322-323 0) .1 (Int :i64 @325-326 2)))]
+hir|   [expr (Print :() @339-358 Out (Local :[dyn]i64 @345-346 L0) (Field :i64 @348-351 .0 (Local :S1 @348-349 L1)) (Str :str @353-357 "\n"))]
+hir| fn 173 "impl#109::from_iter" params [0] ret S1 span 149-158 end 250-251 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F63
+hir|   inst F1 <S103> sym "\"kl::FromIterator<Bag,i64>.from_iter<Range<i64>>\"" "FromIterator<Bag,i64>.from_iter<Range<i64>>" param_drops []
+hir|   local L0 "it" S103 @184-186 true
+hir|   local L1 "k" S115 @204-205 false
+hir|   body :S1 @250-251 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (StructLit :S115 @208-235 .0 (Local :S103 @219-221 L0) .1 (Bool :bool @229-233 true))]
+hir|   tail (StructLit :S1 @237-249 .0 (Int :i64 @246-247 1))
+hir| fn 175 "impl#37::drop" params [0] ret () span 67-71 end 83-84 abi Kl variadic false tparams [] impl_tparams 1 trait_decl F17
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst F0 <S103> sym "\"kl::Drop<Keep<Range<i64>>>.drop\"" "Drop<Keep<Range<i64>>>.drop" param_drops []
+hir|   local L0 "self" *mut S115 @76-80 true
+hir|   body :() @83-84 drops []
+hir| reached 176 [2, 169, 170, 171, 172, 173, 174, 175]
+hir| own_wheres ["P271 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P271 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 161
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit check.viewparams_tests/structs_and_impls.1.kl
+status 0
+dump D 1166 f09c0eeb768d6acd
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Button::press" params [0, 1] ret () span 86-91 end 151-152 abi Kl variadic false tparams [P104] impl_tparams 1 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *mut S25 @96-100 true
+hir|   local L1 "by" i64 @102-104 true
+hir|   body :() @151-152 drops []
+hir|   [assignAdd (Field :i64 @113-125 .1 (Deref :S25 @113-117 (Local :*mut S25 @113-117 L0))) (Int :i64 @129-130 1)]
+hir|   [expr (Call :() @132-149 F40 <P104, S28> c1 (AddrOf :*mut P104 @132-145 (Field :P104 @132-145 .0 (Deref :S25 @132-136 (Local :*mut S25 @132-136 L0)))) (StructLit :S28 @132-149 .0 (Local :i64 @146-148 L1)))]
+hir| fn 1 "Keeper::stash" params [0] ret [dyn]P105 span 214-219 end 286-287 abi Kl variadic false tparams [P105] impl_tparams 1 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" S26 @220-224 true
+hir|   local L1 "v" [dyn]P105 @248-249 false
+hir|   body :[dyn]P105 @286-287 drops []
+hir|   [let L1 (EmptyGrowable :[dyn]P105 @260-262)]
+hir|   [expr (Append :() @264-282 (AddrOf :*mut [dyn]P105 @271-273 (Local :[dyn]P105 @272-273 L1)) (Field :P105 @275-281 .0 (Local :S26 @275-279 L0)))]
+hir|   tail (Local :[dyn]P105 @284-285 L1)
+hir| fn 2 "impl#321::next" params [0] ret T4 span 383-387 end 446-447 abi Kl variadic false tparams [P90] impl_tparams 1 trait_decl F24
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *mut S14 @392-396 true
+hir|   local L1 "x" T4 @417-418 false
+hir|   body :T4 @446-447 drops []
+hir|   [let L1 (Field :T4 @421-427 .0 (Deref :S14 @421-425 (Local :*mut S14 @421-425 L0)))]
+hir|   [assign - (Field :T4 @429-435 .0 (Deref :S14 @429-433 (Local :*mut S14 @429-433 L0))) (Variant :T4 @438-442 T4 0)]
+hir|   tail (Local :T4 @444-445 L1)
+hir| fn 3 "impl#475::drop" params [0] ret () span 506-510 end 522-523 abi Kl variadic false tparams [P91] impl_tparams 1 trait_decl F19
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *mut S15 @515-519 true
+hir|   body :() @522-523 drops []
+hir| fn 4 "main" params [] ret () span 529-533 end 729-730 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @546-547 false
+hir|   local L1 "b" S39 @561-562 false
+hir|   local L2 "k" S41 @644-645 false
+hir|   local L3 "o" S42 @677-678 false
+hir|   local L4 "g" S43 @709-710 false
+hir|   body :() @729-730 drops [5:(L4 temp false (end W exits []))]
+hir|   [let L0 (Int :i64 @550-551 0)]
+hir|   [let L1 (StructLit :S39 @565-618 .0 (StructLit :S38 @584-604 .0 (Local :i64 @598-599 L0)) .1 (Int :i64 @615-616 0))]
+hir|   [expr (Call :() @624-634 F95 <> c2 (AddrOf :*mut S39 @624-625 (Local :S39 @624-625 L1)) (Int :i64 @632-633 1))]
+hir|   [let L2 (StructLit :S41 @648-667 .0 (StructLit :S40 @660-665))]
+hir|   [let L3 (StructLit :S42 @681-699 .0 (Variant :T23 @690-697 T23 1 (Int :i64 @695-696 1)))]
+hir|   [let L4 (StructLit :S43 @713-727 .0 (Int :i64 @724-725 1))]
+hir| fn 93 "main.{closure#0}" params [0, 1] ret () span 584-597 end 603-604 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "self" *mut S38 @584-597 true
+hir|   local L1 "x" i64 @590-591 true
+hir|   body :() @603-604 drops []
+hir|   tail (Block :() @598-604 {:() @603-604 drops [] [assignAdd (Field :i64 @598-599 .0 (Deref :S38 @598-599 (Local :*mut S38 @598-599 L0))) (Local :i64 @603-604 L1)]})
+hir| fn 94 "main.{closure#1}" params [] ret () span 660-662 end 664-665 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#1}\"" "main.{closure#1}" param_drops []
+hir|   body :() @664-665 drops []
+hir|   tail (Block :() @663-665 {:() @664-665 drops []})
+hir| fn 95 "Button::press" params [0, 1] ret () span 86-91 end 151-152 abi Kl variadic false tparams [] impl_tparams 1 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst F0 <S38> sym "\"kl::Button<{closure@structs_and_impls.1.kl:18:32}>.press\"" "Button<{closure@structs_and_impls.1.kl:18:32}>.press" param_drops []
+hir|   local L0 "self" *mut S39 @96-100 true
+hir|   local L1 "by" i64 @102-104 true
+hir|   body :() @151-152 drops []
+hir|   [assignAdd (Field :i64 @113-125 .1 (Deref :S39 @113-117 (Local :*mut S39 @113-117 L0))) (Int :i64 @129-130 1)]
+hir|   [expr (Call :() @132-149 F93 <> c0 (AddrOf :*mut S38 @132-145 (Field :S38 @132-145 .0 (Deref :S39 @132-136 (Local :*mut S39 @132-136 L0)))) (Local :i64 @146-148 L1))]
+hir| fn 96 "impl#475::drop" params [0] ret () span 506-510 end 522-523 abi Kl variadic false tparams [] impl_tparams 1 trait_decl F19
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst F3 <i64> sym "\"kl::Drop<Guard<i64>>.drop\"" "Drop<Guard<i64>>.drop" param_drops []
+hir|   local L0 "self" *mut S43 @515-519 true
+hir|   body :() @522-523 drops []
+hir| reached 97 [4, 93, 95, 96]
+hir| own_wheres ["P126 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P126 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 39
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit check.viewparams_tests/walk_forms.1.kl
+status 0
+dump D 1446 460d814e1e3543df
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "bind" params [0] ret P100 span 72-76 end 117-118 abi Kl variadic false tparams [P100] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P100 @80-81 true
+hir|   local L1 "y" P100 @97-98 false
+hir|   local L2 "z" P100 @108-109 false
+hir|   body :P100 @117-118 drops []
+hir|   [let L1 (Local :P100 @101-102 L0)]
+hir|   [let L2 (Local :P100 @112-113 L1)]
+hir|   tail (Local :P100 @115-116 L2)
+hir| fn 1 "pass" params [0] ret P101 span 122-126 end 151-152 abi Kl variadic false tparams [P101] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P101 @130-131 true
+hir|   body :P101 @151-152 drops []
+hir|   tail (Call :P101 @143-150 F0 <P101> c1 (Local :P101 @148-149 L0))
+hir| fn 2 "lit" params [0] ret S24 span 156-159 end 213-214 abi Kl variadic false tparams [P102] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P102 @163-164 true
+hir|   body :S24 @213-214 drops []
+hir|   tail (StructLit :S24 @184-212 .0 (Local :P102 @203-204 L0) .1 (Int :i64 @209-210 1))
+hir| fn 3 "opt" params [0] ret T7 span 218-221 end 254-255 abi Kl variadic false tparams [P103] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P103 @225-226 true
+hir|   body :T7 @254-255 drops []
+hir|   tail (Variant :T7 @246-253 T7 1 (Local :P103 @251-252 L0))
+hir| fn 4 "view" params [0] ret i64 span 259-263 end 296-297 abi Kl variadic false tparams [P104] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "x" P104 @267-268 true
+hir|   local L1 "p" *const P104 @286-287 false
+hir|   body :i64 @296-297 drops []
+hir|   [let L1 (AddrOf :*const P104 @290-292 (Local :P104 @291-292 L0))]
+hir|   tail (Int :i64 @294-295 0)
+hir| fn 5 "sw" params [0, 1] ret () span 301-303 end 335-336 abi Kl variadic false tparams [P105] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "a" *mut P105 @307-308 true
+hir|   local L1 "b" *mut P105 @314-315 true
+hir|   body :() @335-336 drops []
+hir|   [expr (Swap :() @323-333 (Local :*mut P105 @328-329 L0) (Local :*mut P105 @331-332 L1))]
+hir| fn 6 "set" params [0, 1] ret () span 340-343 end 386-387 abi Kl variadic false tparams [P106] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "a" *mut S25 @347-348 true
+hir|   local L1 "f" P106 @362-363 true
+hir|   body :() @386-387 drops []
+hir|   [assign W (Field :P106 @370-380 .0 (Deref :S25 @370-371 (Local :*mut S25 @370-371 L0))) (Local :P106 @383-384 L1)]
+hir| fn 7 "dropped" params [0] ret () span 391-398 end 419-420 abi Kl variadic false tparams [P107] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P107 @402-403 true
+hir|   body :() @419-420 drops []
+hir|   [expr (Drop :() @410-417 (Local :P107 @415-416 L0))]
+hir| fn 8 "calls" params [0] ret i64 span 424-429 end 465-466 abi Kl variadic false tparams [P108] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "f" P108 @446-447 true
+hir|   body :i64 @465-466 drops []
+hir|   tail (Call :i64 @461-464 F58 <P108, ()> c2 (AddrOf :*const P108 @461-462 (Local :P108 @461-462 L0)) (Block :() @461-464 {:() @0-0 drops []}))
+hir| fn 9 "cap" params [0] ret i64 span 470-473 end 534-535 abi Kl variadic false tparams [P109] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "f" P109 @490-491 true
+hir|   local L1 "g" S33 @509-510 false
+hir|   body :i64 @534-535 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (StructLit :S33 @513-528 .0 (Local :P109 @521-522 L0))]
+hir|   tail (Call :i64 @530-533 F110 <P109> c4 (AddrOf :*const S33 @530-531 (Local :S33 @530-531 L1)))
+hir| fn 10 "boxed" params [0] ret *own P110 span 539-544 end 593-594 abi Kl variadic false tparams [P110] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P110 @548-549 true
+hir|   local L1 "b" *own P110 @569-570 false
+hir|   body :*own P110 @593-594 drops []
+hir|   [let L1 (Alloc :*own P110 @573-581 -)]
+hir|   [assign - (Deref :P110 @583-585 (Local :*own P110 @584-585 L1)) (Local :P110 @588-589 L0)]
+hir|   tail (Local :*own P110 @591-592 L1)
+hir| fn 11 "arr" params [0] ret [dyn]P111 span 598-601 end 660-661 abi Kl variadic false tparams [P111] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P111 @605-606 true
+hir|   local L1 "v" [dyn]P111 @627-628 false
+hir|   body :[dyn]P111 @660-661 drops []
+hir|   [let L1 (EmptyGrowable :[dyn]P111 @639-641)]
+hir|   [expr (Append :() @643-656 (AddrOf :*mut [dyn]P111 @650-652 (Local :[dyn]P111 @651-652 L1)) (Local :P111 @654-655 L0))]
+hir|   tail (Local :[dyn]P111 @658-659 L1)
+hir| fn 12 "sized" params [0] ret i64 span 665-670 end 700-701 abi Kl variadic false tparams [P112] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "x" P112 @674-675 true
+hir|   body :i64 @700-701 drops []
+hir|   tail (LayoutOf :i64 @689-699 SizeOf P112 None)
+hir| fn 13 "taken" params [0] ret P113 span 705-710 end 736-737 abi Kl variadic false tparams [P113] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" *mut P113 @714-715 true
+hir|   body :P113 @736-737 drops []
+hir|   tail (Take :P113 @728-735 (Local :*mut P113 @733-734 L0))
+hir| fn 14 "bad_field" params [0] ret i64 span 741-750 end 813-814 abi Kl variadic false tparams [P114] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "x" P114 @754-755 true
+hir|   local L1 "e" [dyn]P114 @773-774 false
+hir|   local L2 "b" S34 @793-794 false
+hir|   body :i64 @813-814 drops [1:(L2 temp false (end W exits []))]
+hir|   [let L1 (EmptyGrowable :[dyn]P114 @785-787)]
+hir|   [let L2 (StructLit :S34 @797-809 .0 (Local :[dyn]P114 @806-807 L1))]
+hir|   tail (Int :i64 @811-812 0)
+hir| fn 15 "keepit" params [0] ret () span 818-824 end 871-872 abi Kl variadic false tparams [P115] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P115 @828-829 true
+hir|   local L1 "v" [dyn]P115 @840-841 false
+hir|   body :() @871-872 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (EmptyGrowable :[dyn]P115 @852-854)]
+hir|   [expr (Append :() @856-869 (AddrOf :*mut [dyn]P115 @863-865 (Local :[dyn]P115 @864-865 L1)) (Local :P115 @867-868 L0))]
+hir| fn 16 "gives" params [0] ret () span 876-881 end 904-905 abi Kl variadic false tparams [P116] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P116 @885-886 true
+hir|   body :() @904-905 drops []
+hir|   [expr (Call :() @893-902 F15 <P116> c5 (Local :P116 @900-901 L0))]
+hir| fn 17 "ping" params [0, 1] ret P117 span 909-913 end 977-978 abi Kl variadic false tparams [P117] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @917-918 true
+hir|   local L1 "x" P117 @925-926 true
+hir|   body :P117 @977-978 drops []
+hir|   tail (If :P117 @938-976 (Binary :bool @941-946 Gt (Local :i64 @941-942 L0) (Int :i64 @945-946 0)) {:P117 @964-965 drops [] tail (Call :P117 @949-963 F18 <P117> c6 (Binary :i64 @954-959 Sub (Local :i64 @954-955 L0) (Int :i64 @958-959 1)) (Local :P117 @961-962 L1))} (Block :P117 @971-976 {:P117 @975-976 drops [] tail (Local :P117 @973-974 L1)}))
+hir| fn 18 "pong" params [0, 1] ret P118 span 982-986 end 1050-1051 abi Kl variadic false tparams [P118] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @990-991 true
+hir|   local L1 "x" P118 @998-999 true
+hir|   body :P118 @1050-1051 drops []
+hir|   tail (If :P118 @1011-1049 (Binary :bool @1014-1019 Gt (Local :i64 @1014-1015 L0) (Int :i64 @1018-1019 0)) {:P118 @1037-1038 drops [] tail (Call :P118 @1022-1036 F17 <P118> c7 (Binary :i64 @1027-1032 Sub (Local :i64 @1027-1028 L0) (Int :i64 @1031-1032 1)) (Local :P118 @1034-1035 L1))} (Block :P118 @1044-1049 {:P118 @1048-1049 drops [] tail (Local :P118 @1046-1047 L1)}))
+hir| fn 19 "bound" params [0] ret P119 span 1055-1060 end 1088-1089 abi Kl variadic false tparams [P119] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" P119 @1073-1074 true
+hir|   body :P119 @1088-1089 drops []
+hir|   tail (Local :P119 @1086-1087 L0)
+hir| fn 20 "dup" params [0] ret i64 span 1093-1096 end 1169-1170 abi Kl variadic false tparams [P120] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "f" P120 @1113-1114 true
+hir|   local L1 "mk" S36 @1132-1134 false
+hir|   local L2 "self$call$" S35 @1162-1166 false
+hir|   body :i64 @1169-1170 drops []
+hir|   [let L1 (StructLit :S36 @1137-1160 .0 (Local :P120 @1153-1154 L0))]
+hir|   tail (Block :i64 @1162-1168 {:i64 @0-0 drops [0:(L2 temp true (end W exits []))] [let L2 (Call :S35 @1162-1166 F111 <P120> c9 (Local :S36 @1162-1164 L1))] tail (Call :i64 @1162-1168 F112 <P120> c10 (AddrOf :*const S35 @1162-1166 (Local :S35 @1162-1166 L2)))})
+hir| fn 21 "main" params [] ret () span 1174-1178 end 1525-1526 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "value$" i64 @1221-1236 false
+hir|   local L1 "a" i64 @1332-1333 false
+hir|   local L2 "b" i64 @1343-1344 false
+hir|   local L3 "bt" S37 @1366-1368 false
+hir|   local L4 "t" i64 @1430-1431 false
+hir|   local L5 "u" i64 @1441-1442 false
+hir|   local L6 "z" i64 @1460-1461 false
+hir|   local L7 "y" i64 @1482-1483 false
+hir|   local L8 "w" i64 @1500-1501 false
+hir|   body :() @1525-1526 drops []
+hir|   [expr (Print :() @1187-1322 Out (Call :i64 @1193-1200 F116 <> c11 (Int :i64 @1198-1199 1)) (Call :i64 @1202-1209 F117 <> c12 (Int :i64 @1207-1208 2)) (Field :i64 @1211-1219 .1 (Call :S37 @1211-1217 F118 <> c13 (Int :i64 @1215-1216 3))) (Match :i64 @1221-1236 (Call :T22 @1221-1227 F119 <> c14 (Int :i64 @1225-1226 4)) <arm (Variant 1 (Bind L0 Value)) - => (Local :i64 @1221-1236 L0) drops [] rest -> <arm (Wild) - => (Panic :! @1228-1234 (Str :str @1228-1234 "called `unwrap` on `None`")) drops [] rest ->) (Call :i64 @1238-1245 F120 <> c15 (Int :i64 @1243-1244 5)) (Call :i64 @1247-1258 F121 <> c16 (StructLit :S38 @1253-1257)) (Call :i64 @1260-1269 F122 <> c17 (StructLit :S39 @1264-1268)) (Deref :i64 @1271-1280 (Temp :*own i64 @1272-1280 (Call :*own i64 @1272-1280 F123 <> c18 (Int :i64 @1278-1279 8)) (end W exits []))) (Index :i64 @1282-1291 (Temp :[dyn]i64 @1282-1288 (Call :[dyn]i64 @1282-1288 F124 <> c19 (Int :i64 @1286-1287 9)) (end W exits [])) (Int :i64 @1289-1290 0)) (Call :i64 @1293-1302 F125 <> c20 (Int :i64 @1299-1301 10)) (Call :i64 @1304-1315 F126 <> c21 (Int :i64 @1309-1310 2) (Int :i64 @1312-1314 12)) (Str :str @1317-1321 "\n"))]
+hir|   [let L1 (Int :i64 @1336-1337 1)]
+hir|   [let L2 (Int :i64 @1347-1348 2)]
+hir|   [expr (Call :() @1350-1360 F127 <> c22 (AddrOf :*mut i64 @1353-1355 (Local :i64 @1354-1355 L1)) (AddrOf :*mut i64 @1357-1359 (Local :i64 @1358-1359 L2)))]
+hir|   [let L3 (StructLit :S37 @1371-1399 .0 (Int :i64 @1390-1391 1) .1 (Int :i64 @1396-1397 0))]
+hir|   [expr (Call :() @1401-1412 F128 <> c23 (AddrOf :*mut S37 @1405-1408 (Local :S37 @1406-1408 L3)) (Int :i64 @1410-1411 3))]
+hir|   [expr (Call :() @1414-1424 F129 <> c24 (Int :i64 @1422-1423 4))]
+hir|   [let L4 (Int :i64 @1434-1435 5)]
+hir|   [let L5 (Call :i64 @1445-1454 F130 <> c25 (AddrOf :*mut i64 @1451-1453 (Local :i64 @1452-1453 L4)))]
+hir|   [let L6 (Call :i64 @1464-1476 F131 <> c26 (Int :i64 @1474-1475 1))]
+hir|   [let L7 (Call :i64 @1486-1494 F132 <> c27 (Int :i64 @1492-1493 1))]
+hir|   [let L8 (Call :i64 @1504-1513 F133 <> c28 (StructLit :S40 @1508-1512))]
+hir|   [expr (Call :() @1515-1523 F134 <> c29 (Int :i64 @1521-1522 1))]
+hir| fn 110 "cap.{closure#0}" params [0] ret i64 span 513-520 end 527-528 abi Kl variadic false tparams [P109] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const S33 @513-520 true
+hir|   body :i64 @527-528 drops []
+hir|   tail (Binary :i64 @521-528 Add (Call :i64 @521-524 F58 <P109, ()> c3 (AddrOf :*const P109 @521-522 (Field :P109 @521-522 .0 (Deref :S33 @521-522 (Local :*const S33 @521-522 L0)))) (Block :() @521-524 {:() @0-0 drops []})) (Int :i64 @527-528 1))
+hir| fn 111 "dup.{closure#0}" params [0] ret S35 span 1137-1144 end 1159-1160 abi Kl variadic false tparams [P120] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" S36 @1137-1144 true
+hir|   body :S35 @1159-1160 drops []
+hir|   tail (StructLit :S35 @1145-1160 .0 (Field :P120 @1153-1154 .0 (Local :S36 @1153-1154 L0)))
+hir| fn 112 "dup.{closure#0}.{closure#0}" params [0] ret i64 span 1145-1152 end 1159-1160 abi Kl variadic false tparams [P120] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const S35 @1145-1152 true
+hir|   body :i64 @1159-1160 drops []
+hir|   tail (Binary :i64 @1153-1160 Add (Call :i64 @1153-1156 F58 <P120, ()> c8 (AddrOf :*const P120 @1153-1154 (Field :P120 @1153-1154 .0 (Deref :S35 @1153-1154 (Local :*const S35 @1153-1154 L0)))) (Block :() @1153-1156 {:() @0-0 drops []})) (Int :i64 @1159-1160 1))
+hir| fn 113 "main.{closure#0}" params [] ret i64 span 1253-1255 end 1256-1257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   body :i64 @1256-1257 drops []
+hir|   tail (Int :i64 @1256-1257 6)
+hir| fn 114 "main.{closure#1}" params [] ret i64 span 1264-1266 end 1267-1268 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#1}\"" "main.{closure#1}" param_drops []
+hir|   body :i64 @1267-1268 drops []
+hir|   tail (Int :i64 @1267-1268 7)
+hir| fn 115 "main.{closure#2}" params [] ret i64 span 1508-1510 end 1511-1512 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#2}\"" "main.{closure#2}" param_drops []
+hir|   body :i64 @1511-1512 drops []
+hir|   tail (Int :i64 @1511-1512 1)
+hir| fn 116 "bind" params [0] ret i64 span 72-76 end 117-118 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F0 <i64> sym "\"kl::bind<i64>\"" "bind<i64>" param_drops []
+hir|   local L0 "x" i64 @80-81 true
+hir|   local L1 "y" i64 @97-98 false
+hir|   local L2 "z" i64 @108-109 false
+hir|   body :i64 @117-118 drops []
+hir|   [let L1 (Local :i64 @101-102 L0)]
+hir|   [let L2 (Local :i64 @112-113 L1)]
+hir|   tail (Local :i64 @115-116 L2)
+hir| fn 117 "pass" params [0] ret i64 span 122-126 end 151-152 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F1 <i64> sym "\"kl::pass<i64>\"" "pass<i64>" param_drops []
+hir|   local L0 "x" i64 @130-131 true
+hir|   body :i64 @151-152 drops []
+hir|   tail (Call :i64 @143-150 F116 <> c1 (Local :i64 @148-149 L0))
+hir| fn 118 "lit" params [0] ret S37 span 156-159 end 213-214 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F2 <i64> sym "\"kl::lit<i64>\"" "lit<i64>" param_drops []
+hir|   local L0 "x" i64 @163-164 true
+hir|   body :S37 @213-214 drops []
+hir|   tail (StructLit :S37 @184-212 .0 (Local :i64 @203-204 L0) .1 (Int :i64 @209-210 1))
+hir| fn 119 "opt" params [0] ret T22 span 218-221 end 254-255 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F3 <i64> sym "\"kl::opt<i64>\"" "opt<i64>" param_drops []
+hir|   local L0 "x" i64 @225-226 true
+hir|   body :T22 @254-255 drops []
+hir|   tail (Variant :T22 @246-253 T22 1 (Local :i64 @251-252 L0))
+hir| fn 120 "view" params [0] ret i64 span 259-263 end 296-297 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F4 <i64> sym "\"kl::view<i64>\"" "view<i64>" param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "x" i64 @267-268 true
+hir|   local L1 "p" *const i64 @286-287 false
+hir|   body :i64 @296-297 drops []
+hir|   [let L1 (AddrOf :*const i64 @290-292 (Local :i64 @291-292 L0))]
+hir|   tail (Int :i64 @294-295 0)
+hir| fn 121 "calls" params [0] ret i64 span 424-429 end 465-466 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F8 <S38> sym "\"kl::calls<{closure@walk_forms.1.kl:25:71}>\"" "calls<{closure@walk_forms.1.kl:25:71}>" param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "f" S38 @446-447 true
+hir|   body :i64 @465-466 drops []
+hir|   tail (Call :i64 @461-464 F113 <> c0)
+hir| fn 122 "cap" params [0] ret i64 span 470-473 end 534-535 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F9 <S39> sym "\"kl::cap<{closure@walk_forms.1.kl:25:82}>\"" "cap<{closure@walk_forms.1.kl:25:82}>" param_drops []
+hir|   local L0 "f" S39 @490-491 true
+hir|   local L1 "g" S41 @509-510 false
+hir|   body :i64 @534-535 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (StructLit :S41 @513-528 .0 (Local :S39 @521-522 L0))]
+hir|   tail (Call :i64 @530-533 F135 <> c4 (AddrOf :*const S41 @530-531 (Local :S41 @530-531 L1)))
+hir| fn 123 "boxed" params [0] ret *own i64 span 539-544 end 593-594 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F10 <i64> sym "\"kl::boxed<i64>\"" "boxed<i64>" param_drops []
+hir|   local L0 "x" i64 @548-549 true
+hir|   local L1 "b" *own i64 @569-570 false
+hir|   body :*own i64 @593-594 drops []
+hir|   [let L1 (Alloc :*own i64 @573-581 -)]
+hir|   [assign - (Deref :i64 @583-585 (Local :*own i64 @584-585 L1)) (Local :i64 @588-589 L0)]
+hir|   tail (Local :*own i64 @591-592 L1)
+hir| fn 124 "arr" params [0] ret [dyn]i64 span 598-601 end 660-661 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F11 <i64> sym "\"kl::arr<i64>\"" "arr<i64>" param_drops []
+hir|   local L0 "x" i64 @605-606 true
+hir|   local L1 "v" [dyn]i64 @627-628 false
+hir|   body :[dyn]i64 @660-661 drops []
+hir|   [let L1 (EmptyGrowable :[dyn]i64 @639-641)]
+hir|   [expr (Append :() @643-656 (AddrOf :*mut [dyn]i64 @650-652 (Local :[dyn]i64 @651-652 L1)) (Local :i64 @654-655 L0))]
+hir|   tail (Local :[dyn]i64 @658-659 L1)
+hir| fn 125 "sized" params [0] ret i64 span 665-670 end 700-701 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F12 <i64> sym "\"kl::sized<i64>\"" "sized<i64>" param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "x" i64 @674-675 true
+hir|   body :i64 @700-701 drops []
+hir|   tail (Int :i64 @689-699 8)
+hir| fn 126 "ping" params [0, 1] ret i64 span 909-913 end 977-978 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F17 <i64> sym "\"kl::ping<i64>\"" "ping<i64>" param_drops []
+hir|   local L0 "n" i64 @917-918 true
+hir|   local L1 "x" i64 @925-926 true
+hir|   body :i64 @977-978 drops []
+hir|   tail (If :i64 @938-976 (Binary :bool @941-946 Gt (Local :i64 @941-942 L0) (Int :i64 @945-946 0)) {:i64 @964-965 drops [] tail (Call :i64 @949-963 F136 <> c6 (Binary :i64 @954-959 Sub (Local :i64 @954-955 L0) (Int :i64 @958-959 1)) (Local :i64 @961-962 L1))} (Block :i64 @971-976 {:i64 @975-976 drops [] tail (Local :i64 @973-974 L1)}))
+hir| fn 127 "sw" params [0, 1] ret () span 301-303 end 335-336 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst F5 <i64> sym "\"kl::sw<i64>\"" "sw<i64>" param_drops []
+hir|   local L0 "a" *mut i64 @307-308 true
+hir|   local L1 "b" *mut i64 @314-315 true
+hir|   body :() @335-336 drops []
+hir|   [expr (Swap :() @323-333 (Local :*mut i64 @328-329 L0) (Local :*mut i64 @331-332 L1))]
+hir| fn 128 "set" params [0, 1] ret () span 340-343 end 386-387 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst F6 <i64> sym "\"kl::set<i64>\"" "set<i64>" param_drops []
+hir|   local L0 "a" *mut S37 @347-348 true
+hir|   local L1 "f" i64 @362-363 true
+hir|   body :() @386-387 drops []
+hir|   [assign W (Field :i64 @370-380 .0 (Deref :S37 @370-371 (Local :*mut S37 @370-371 L0))) (Local :i64 @383-384 L1)]
+hir| fn 129 "dropped" params [0] ret () span 391-398 end 419-420 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F7 <i64> sym "\"kl::dropped<i64>\"" "dropped<i64>" param_drops []
+hir|   local L0 "x" i64 @402-403 true
+hir|   body :() @419-420 drops []
+hir|   [expr (Drop :() @410-417 (Local :i64 @415-416 L0))]
+hir| fn 130 "taken" params [0] ret i64 span 705-710 end 736-737 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst F13 <i64> sym "\"kl::taken<i64>\"" "taken<i64>" param_drops []
+hir|   local L0 "x" *mut i64 @714-715 true
+hir|   body :i64 @736-737 drops []
+hir|   tail (Take :i64 @728-735 (Local :*mut i64 @733-734 L0))
+hir| fn 131 "bad_field" params [0] ret i64 span 741-750 end 813-814 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F14 <i64> sym "\"kl::bad_field<i64>\"" "bad_field<i64>" param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "x" i64 @754-755 true
+hir|   local L1 "e" [dyn]i64 @773-774 false
+hir|   local L2 "b" S42 @793-794 false
+hir|   body :i64 @813-814 drops [1:(L2 temp false (end W exits []))]
+hir|   [let L1 (EmptyGrowable :[dyn]i64 @785-787)]
+hir|   [let L2 (StructLit :S42 @797-809 .0 (Local :[dyn]i64 @806-807 L1))]
+hir|   tail (Int :i64 @811-812 0)
+hir| fn 132 "bound" params [0] ret i64 span 1055-1060 end 1088-1089 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F19 <i64> sym "\"kl::bound<i64>\"" "bound<i64>" param_drops []
+hir|   local L0 "x" i64 @1073-1074 true
+hir|   body :i64 @1088-1089 drops []
+hir|   tail (Local :i64 @1086-1087 L0)
+hir| fn 133 "dup" params [0] ret i64 span 1093-1096 end 1169-1170 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F20 <S40> sym "\"kl::dup<{closure@walk_forms.1.kl:26:185}>\"" "dup<{closure@walk_forms.1.kl:26:185}>" param_drops []
+hir|   local L0 "f" S40 @1113-1114 true
+hir|   local L1 "mk" S43 @1132-1134 false
+hir|   local L2 "self$call$" S44 @1162-1166 false
+hir|   body :i64 @1169-1170 drops []
+hir|   [let L1 (StructLit :S43 @1137-1160 .0 (Local :S40 @1153-1154 L0))]
+hir|   tail (Block :i64 @1162-1168 {:i64 @0-0 drops [0:(L2 temp true (end W exits []))] [let L2 (Call :S44 @1162-1166 F137 <> c9 (Local :S43 @1162-1164 L1))] tail (Call :i64 @1162-1168 F138 <> c10 (AddrOf :*const S44 @1162-1166 (Local :S44 @1162-1166 L2)))})
+hir| fn 134 "gives" params [0] ret () span 876-881 end 904-905 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F16 <i64> sym "\"kl::gives<i64>\"" "gives<i64>" param_drops []
+hir|   local L0 "x" i64 @885-886 true
+hir|   body :() @904-905 drops []
+hir|   [expr (Call :() @893-902 F139 <> c5 (Local :i64 @900-901 L0))]
+hir| fn 135 "cap.{closure#0}" params [0] ret i64 span 513-520 end 527-528 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F110 <S39> sym "\"kl::cap<{closure@walk_forms.1.kl:25:82}>.{closure#0}\"" "cap<{closure@walk_forms.1.kl:25:82}>.{closure#0}" param_drops []
+hir|   local L0 "self" *const S41 @513-520 true
+hir|   body :i64 @527-528 drops []
+hir|   tail (Binary :i64 @521-528 Add (Call :i64 @521-524 F114 <> c0) (Int :i64 @527-528 1))
+hir| fn 136 "pong" params [0, 1] ret i64 span 982-986 end 1050-1051 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F18 <i64> sym "\"kl::pong<i64>\"" "pong<i64>" param_drops []
+hir|   local L0 "n" i64 @990-991 true
+hir|   local L1 "x" i64 @998-999 true
+hir|   body :i64 @1050-1051 drops []
+hir|   tail (If :i64 @1011-1049 (Binary :bool @1014-1019 Gt (Local :i64 @1014-1015 L0) (Int :i64 @1018-1019 0)) {:i64 @1037-1038 drops [] tail (Call :i64 @1022-1036 F126 <> c7 (Binary :i64 @1027-1032 Sub (Local :i64 @1027-1028 L0) (Int :i64 @1031-1032 1)) (Local :i64 @1034-1035 L1))} (Block :i64 @1044-1049 {:i64 @1048-1049 drops [] tail (Local :i64 @1046-1047 L1)}))
+hir| fn 137 "dup.{closure#0}" params [0] ret S44 span 1137-1144 end 1159-1160 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F111 <S40> sym "\"kl::dup<{closure@walk_forms.1.kl:26:185}>.{closure#0}\"" "dup<{closure@walk_forms.1.kl:26:185}>.{closure#0}" param_drops []
+hir|   local L0 "self" S43 @1137-1144 true
+hir|   body :S44 @1159-1160 drops []
+hir|   tail (StructLit :S44 @1145-1160 .0 (Field :S40 @1153-1154 .0 (Local :S43 @1153-1154 L0)))
+hir| fn 138 "dup.{closure#0}.{closure#0}" params [0] ret i64 span 1145-1152 end 1159-1160 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F112 <S40> sym "\"kl::dup<{closure@walk_forms.1.kl:26:185}>.{closure#0}.{closure#0}\"" "dup<{closure@walk_forms.1.kl:26:185}>.{closure#0}.{closure#0}" param_drops []
+hir|   local L0 "self" *const S44 @1145-1152 true
+hir|   body :i64 @1159-1160 drops []
+hir|   tail (Binary :i64 @1153-1160 Add (Call :i64 @1153-1156 F115 <> c0) (Int :i64 @1159-1160 1))
+hir| fn 139 "keepit" params [0] ret () span 818-824 end 871-872 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F15 <i64> sym "\"kl::keepit<i64>\"" "keepit<i64>" param_drops []
+hir|   local L0 "x" i64 @828-829 true
+hir|   local L1 "v" [dyn]i64 @840-841 false
+hir|   body :() @871-872 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (EmptyGrowable :[dyn]i64 @852-854)]
+hir|   [expr (Append :() @856-869 (AddrOf :*mut [dyn]i64 @863-865 (Local :[dyn]i64 @864-865 L1)) (Local :i64 @867-868 L0))]
+hir| reached 140 [21, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139]
+hir| own_wheres ["P141 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P141 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 66
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []

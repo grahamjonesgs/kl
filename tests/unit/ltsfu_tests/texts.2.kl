@@ -1,0 +1,5 @@
+fn main() {
+    let src = format("abc");
+    var b: box [2](str, i64) = box [(src[..], 1), (src[1..], 2)];
+    for x in &*b { print(x.1); }
+}

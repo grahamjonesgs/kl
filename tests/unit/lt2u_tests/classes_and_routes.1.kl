@@ -1,0 +1,3 @@
+trait Mk<A> { fn mk(a: A) -> Self; }
+fn build<A, B: Mk<A>>(a: A) -> B { B.mk(a) }
+fn main() {}

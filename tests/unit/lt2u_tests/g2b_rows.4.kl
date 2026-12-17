@@ -1,0 +1,2 @@
+fn raw<T>(p: *const T) -> *raw T { p as *raw T }
+fn main() { var v: [dyn]str = []; append(&v, "x"); let r = raw(&v[0]); print(1, "\n"); }

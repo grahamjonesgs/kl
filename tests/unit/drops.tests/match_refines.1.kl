@@ -1,0 +1,7 @@
+fn f(o: Option<String>) {
+    match o {
+        Some(s) => free(s),
+        None => {}
+    }
+}
+fn main() { f(None); }

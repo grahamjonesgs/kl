@@ -1,0 +1,3 @@
+struct A<T> { v: T, b: Option<box B<T>> }
+struct B<T> { w: T, a: Option<box A<T>> }
+fn main() { let s = format("hello"); let x = A { v: s[0..2], b: None }; print(x.v, "\n"); }

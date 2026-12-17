@@ -1,0 +1,6 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let n = v.iter_mut().map(|x| { *x += 1; *x }).count();
+    print(n, v[0]);
+}

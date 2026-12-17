@@ -1,0 +1,14 @@
+use iter;
+trait Show { fn show(self) -> i64; }
+struct Rest<'a> { s: str, n: i64 }
+struct RD<'a> { s: str, d: box dyn Show }
+struct S { b: box dyn Show }
+struct W<'a> { r: *i64 }
+struct P<'a> { it: iter.IterMut<i64> }
+fn shapes(a: iter.IterMut<i64>, c: iter.IterMut<S>, e: iter.IterMut<Option<box dyn Show>>, f: iter.IterMut<[dyn]box dyn Show>, g: RD, h: W, i: P, j: *i64, k: (i64, *i64), l: *const i64, m: (i64, *Rest), r: Rest) {}
+fn main() {
+    let t = format("x");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    let b = rs.iter_mut();
+}

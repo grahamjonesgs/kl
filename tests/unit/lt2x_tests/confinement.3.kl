@@ -1,0 +1,1 @@
+fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); for w in &ws { print(*w); } }

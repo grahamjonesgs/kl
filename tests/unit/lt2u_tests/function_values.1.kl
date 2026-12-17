@@ -1,0 +1,2 @@
+fn id<T>(x: T) -> T { x }
+fn main() { let f = id.<str>; let s = format("hello"); print(f(s[0..2]), "\n"); }

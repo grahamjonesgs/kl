@@ -1,0 +1,7 @@
+struct Keep<I> { it: I, live: bool }
+impl<I> Drop for Keep<I> { fn drop(var self) {} }
+struct Bag { n: i64 }
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag { let k = Keep { it: it, live: true }; Bag { n: 1 } }
+}
+fn main() { let v: [dyn]i64 = (0..3).rev().collect(); let b: Bag = (0..2).collect(); print(v, b.n, "\n"); }

@@ -1,0 +1,3 @@
+struct Wrap<T> { v: T }
+impl<T> Display for Wrap<T> { fn fmt(self, f: *Formatter) { let r: *const T = &self.v; } }
+fn main() { let w = Wrap { v: 5 }; print(w, "\n"); }

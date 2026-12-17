@@ -1,0 +1,11 @@
+fn largest<T: Ord + Copy, U>(xs: []const T, u: U) -> T {
+    let better = |a: T, b: T| -> T { if a > b { a } else { b } };
+    let pos = |i: i64| i >= 0;
+    let holds = move |k: i64| { let x = u; k };
+    var m = xs[0];
+    for i in 1..xs.len {
+        if pos(i) { m = better(m, xs[i]); }
+    }
+    m
+}
+fn main() { print(largest([1, 2][..], 3), "\n"); }

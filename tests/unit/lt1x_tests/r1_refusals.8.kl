@@ -1,0 +1,5 @@
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+trait Stepper { fn step(self, s: *S) { s.r1 = s.r2; } }
+struct U { n: i64 }
+impl Stepper for U {}
+fn main() { var v1: [dyn]i64 = []; v1.push(1); var s = S { r1: &v1, r2: &v1 }; let u = U { n: 0 }; { let d: *const dyn Stepper = &u; d.step(&s); } }

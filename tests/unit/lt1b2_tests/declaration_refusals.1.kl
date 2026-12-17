@@ -1,0 +1,2 @@
+struct Two<'a, 'b: 'a> { x: str<'a>, y: str<'b> }
+fn main() {}

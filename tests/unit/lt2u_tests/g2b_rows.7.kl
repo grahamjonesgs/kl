@@ -1,0 +1,2 @@
+fn mk<T>(x: T) -> i64 { let b = alloc([]T, 3); b.len }
+fn main() { let s = format("hi"); print(mk(s[..]), "\n"); }

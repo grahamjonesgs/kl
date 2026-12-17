@@ -1,0 +1,3 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk(x: str, y: str) -> Two { Two { x: x, y: y } }
+fn main() {}

@@ -1,0 +1,2 @@
+struct T3<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
+fn main() {}

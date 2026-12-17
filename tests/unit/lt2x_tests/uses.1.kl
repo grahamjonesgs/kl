@@ -1,0 +1,1 @@
+fn main() { var t = format("ab"); let a: [2]str = [t[0..1], t[1..2]]; let c = a; t = format("x"); print(c[0]); }

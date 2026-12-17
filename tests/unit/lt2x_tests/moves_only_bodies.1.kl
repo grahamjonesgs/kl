@@ -1,0 +1,1 @@
+fn main() { var ws: [dyn]str = []; ws.push("a"); ws.insert(0, "b"); ws.truncate(1); ws.clear(); print(ws.len); }

@@ -1,0 +1,2 @@
+fn grab<T>(v: *[dyn]T) -> T { take(&v[0]) }
+fn main() { var v: [dyn]str = []; append(&v, "x"); print(grab(&v), "\n"); }

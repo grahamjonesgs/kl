@@ -1,0 +1,884 @@
+# Expected results (unit-lt2w_tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
+# tests/unit/).
+
+== unit lt2w_tests/backstop_tier.1.kl
+status 1
+err| backstop_tier.1.kl:4:8: error: not yet: `Cents.sum<iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>>` is reached through klc's library, which routes no store, and it may store through `it` (plan §38.37, LD636)
+err| 4 |     fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents { var t = 0; for x in it { t += x.c; } Cents { c: t } }
+err|   |        ^^^
+err| lib/prelude.kl:209:9: note: `Cents.sum<iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>>` is made here, in `iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>.sum<Cents>`
+err| 209 |         S.sum(self)
+err|     |         ^^^^^^^^^^^
+err| backstop_tier.1.kl:6:61: note: `iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>.sum<Cents>` is made here, in `main`
+err| 6 | fn main() { var v: [dyn]i64 = []; v.push(1); let t: Cents = v.iter_mut().map(|x| Cents { c: *x }).sum(); print(t.c); }
+err|   |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| backstop_tier.1.kl:4:77: error: `iter.IterMut<i64>` holds a writable view: it can't be a type argument yet
+err| 4 |     fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents { var t = 0; for x in it { t += x.c; } Cents { c: t } }
+err|   |                                                                             ^^
+err| lib/prelude.kl:209:9: note: `Cents.sum<iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>>` is made here, in `iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>.sum<Cents>`
+err| 209 |         S.sum(self)
+err|     |         ^^^^^^^^^^^
+err| backstop_tier.1.kl:6:61: note: `iter.Map<iter.IterMut<i64>, {closure@backstop_tier.1.kl:6:78}, Cents>.sum<Cents>` is made here, in `main`
+err| 6 | fn main() { var v: [dyn]i64 = []; v.push(1); let t: Cents = v.iter_mut().map(|x| Cents { c: *x }).sum(); print(t.c); }
+err|   |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| 2 errors found
+
+== unit lt2w_tests/clamp.1.kl
+status 1
+err| clamp.1.kl:6:11: error: cannot use `v[..]` while a writable view of `v[..]` is in use
+err| 6 |     print(v[0]);
+err|   |           ^^^^
+err| clamp.1.kl:5:13: note: the view is taken here
+err| 5 |     let z = v.iter_mut().zip(w.iter());
+err|   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| clamp.1.kl:7:11: note: and used here, later
+err| 7 |     print(z.count());
+err|   |           ^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== unit lt2w_tests/clamp.2.kl
+status 0
+dump D 2652 75edbaa18c0b423c
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 183-184 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "w" [3]i64 @83-84 false
+hir|   local L2 "it$" S115 @114-140 false
+hir|   local L3 "q" S116 @109-110 false
+hir|   body :() @183-184 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   [let L1 (ArrayLit :[3]i64 @87-99 (Int :i64 @88-90 10) (Int :i64 @92-94 20) (Int :i64 @96-98 30))]
+hir|   [expr (Block :() @105-165 {:() @0-0 drops [] [let L2 (Call :S115 @114-140 F181 <> c2 (Call :S113 @114-126 F179 <> c1 (Slice :[]mut i64 @114-115 false (Local :[dyn]i64 @114-115 L0) - -)) (Call :S114 @131-139 F180 <> c3 (Slice :[]const i64 @131-132 false (Local :[3]i64 @131-132 L1) - -)))] [expr (Loop :() @105-165 {:() @0-0 drops [] tail (Match :() @105-165 (Call :T63 @114-140 F182 <> c4 (AddrOf :*mut S115 @114-140 (Local :S115 @114-140 L2))) <arm (Variant 1 (Bind L3 Value)) - => (Block :() @141-165 {:() @164-165 drops [] [assignAdd (Deref :i64 @143-147 (Field :*mut i64 @144-147 .0 (Local :S116 @144-145 L3))) (Binary :i64 @151-162 Add (Index :i64 @151-155 (Local :[3]i64 @151-152 L1) (Int :i64 @153-154 0)) (Deref :i64 @158-162 (Field :*const i64 @159-162 .1 (Local :S116 @159-160 L3))))]}) drops [] rest -> <arm (Variant 0) - => (Break :! @105-165 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @170-181 Out (Index :i64 @176-180 (Local :[dyn]i64 @176-177 L0) (Int :i64 @178-179 0)))]
+hir| reached 185 [0, 179, 180, 181, 182, 183, 184]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 4] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 4]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 166
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/clamp.3.kl
+status 0
+dump D 2633 0c175c5c0c88d41c
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 38-42 end 245-246 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @55-56 false
+hir|   local L1 "rs" [dyn]S0 @84-86 false
+hir|   local L2 "k" str @150-151 false
+hir|   local L3 "it$" S115 @175-200 false
+hir|   local L4 "p" S116 @170-171 false
+hir|   body :() @245-246 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Print :String @59-74 Format (Str :str @66-73 "hello"))]
+hir|   [let L1 (EmptyGrowable :[dyn]S0 @100-102)]
+hir|   [expr (Append :() @108-140 (AddrOf :*mut [dyn]S0 @108-110 (Local :[dyn]S0 @108-110 L1)) (StructLit :S0 @116-139 .0 (Slice :str @126-131 false (Local :String @126-127 L0) - -) .1 (Int :i64 @136-137 1)))]
+hir|   [let L2 (Slice :str @154-160 false (Local :String @154-155 L0) (Int :i64 @156-157 1) -)]
+hir|   [expr (Block :() @166-221 {:() @0-0 drops [] [let L3 (Call :S115 @175-200 F180 <> c2 (Call :S114 @175-188 F179 <> c1 (Slice :[]mut S0 @175-177 false (Local :[dyn]S0 @175-177 L1) - -)))] [expr (Loop :() @166-221 {:() @0-0 drops [] tail (Match :() @166-221 (Call :T63 @175-200 F181 <> c3 (AddrOf :*mut S115 @175-200 (Local :S115 @175-200 L3))) <arm (Variant 1 (Bind L4 Value)) - => (Block :() @201-221 {:() @220-221 drops [] [assign - (Field :i64 @203-208 .1 (Deref :S0 @203-206 (Field :*mut S0 @203-206 .1 (Local :S116 @203-204 L4)))) (Binary :i64 @211-218 Add (Field :i64 @211-214 .0 (Local :S116 @211-212 L4)) (Int :i64 @217-218 5))]}) drops [] rest -> <arm (Variant 0) - => (Break :! @166-221 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @226-243 Out (Local :str @232-233 L2) (Field :i64 @235-242 .1 (Index :S0 @235-240 (Local :[dyn]S0 @235-237 L1) (Int :i64 @238-239 0))))]
+hir| reached 183 [0, 179, 180, 181, 182]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [1, 2, 3] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [1, 2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/clamp.4.kl
+status 0
+dump D 2632 63f6af9e250d4ccb
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 38-42 end 277-278 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @55-56 false
+hir|   local L1 "rs" [dyn]S0 @84-86 false
+hir|   local L2 "it$" S115 @190-215 false
+hir|   local L3 "p" S116 @185-186 false
+hir|   body :() @277-278 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Print :String @59-74 Format (Str :str @66-73 "hello"))]
+hir|   [let L1 (EmptyGrowable :[dyn]S0 @100-102)]
+hir|   [expr (Append :() @108-140 (AddrOf :*mut [dyn]S0 @108-110 (Local :[dyn]S0 @108-110 L1)) (StructLit :S0 @116-139 .0 (Slice :str @126-131 false (Local :String @126-127 L0) - -) .1 (Int :i64 @136-137 1)))]
+hir|   [expr (Append :() @142-175 (AddrOf :*mut [dyn]S0 @142-144 (Local :[dyn]S0 @142-144 L1)) (StructLit :S0 @150-174 .0 (Slice :str @160-166 false (Local :String @160-161 L0) (Int :i64 @162-163 1) -) .1 (Int :i64 @171-172 1)))]
+hir|   [expr (Block :() @181-247 {:() @0-0 drops [] [let L2 (Call :S115 @190-215 F180 <> c2 (Call :S114 @190-203 F179 <> c1 (Slice :[]mut S0 @190-192 false (Local :[dyn]S0 @190-192 L1) - -)))] [expr (Loop :() @181-247 {:() @0-0 drops [] tail (Match :() @181-247 (Call :T63 @190-215 F181 <> c3 (AddrOf :*mut S115 @190-215 (Local :S115 @190-215 L2))) <arm (Variant 1 (Bind L3 Value)) - => (Block :() @216-247 {:() @246-247 drops [] [assign - (Field :i64 @218-223 .1 (Deref :S0 @218-221 (Field :*mut S0 @218-221 .1 (Local :S116 @218-219 L3)))) (Field :i64 @226-229 .0 (Local :S116 @226-227 L3))] [assign - (Field :str @231-236 .0 (Deref :S0 @231-234 (Field :*mut S0 @231-234 .1 (Local :S116 @231-232 L3)))) (Str :str @239-244 "lit")]}) drops [] rest -> <arm (Variant 0) - => (Break :! @181-247 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @252-275 Out (Field :i64 @258-265 .1 (Index :S0 @258-263 (Local :[dyn]S0 @258-260 L1) (Int :i64 @261-262 0))) (Field :str @267-274 .0 (Index :S0 @267-272 (Local :[dyn]S0 @267-269 L1) (Int :i64 @270-271 1))))]
+hir| reached 183 [0, 179, 180, 181, 182]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [1, 2, 3] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [1, 2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/clamp.5.kl
+status 0
+dump D 2654 50fbf691cb2e0d4e
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 210-211 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "w" [3]i64 @83-84 false
+hir|   local L2 "k" *const i64 @109-110 false
+hir|   local L3 "it$" S115 @145-171 false
+hir|   local L4 "q" S116 @140-141 false
+hir|   body :() @210-211 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   [let L1 (ArrayLit :[3]i64 @87-99 (Int :i64 @88-90 10) (Int :i64 @92-94 20) (Int :i64 @96-98 30))]
+hir|   [let L2 (AddrOf :*const i64 @125-130 (Index :i64 @126-130 (Local :[3]i64 @126-127 L1) (Int :i64 @128-129 0)))]
+hir|   [expr (Block :() @136-188 {:() @0-0 drops [] [let L3 (Call :S115 @145-171 F181 <> c2 (Call :S113 @145-157 F179 <> c1 (Slice :[]mut i64 @145-146 false (Local :[dyn]i64 @145-146 L0) - -)) (Call :S114 @162-170 F180 <> c3 (Slice :[]const i64 @162-163 false (Local :[3]i64 @162-163 L1) - -)))] [expr (Loop :() @136-188 {:() @0-0 drops [] tail (Match :() @136-188 (Call :T63 @145-171 F182 <> c4 (AddrOf :*mut S115 @145-171 (Local :S115 @145-171 L3))) <arm (Variant 1 (Bind L4 Value)) - => (Block :() @172-188 {:() @187-188 drops [] [assign - (Deref :i64 @174-178 (Field :*mut i64 @175-178 .0 (Local :S116 @175-176 L4))) (Deref :i64 @181-185 (Field :*const i64 @182-185 .1 (Local :S116 @182-183 L4)))]}) drops [] rest -> <arm (Variant 0) - => (Break :! @136-188 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @193-208 Out (Index :i64 @199-203 (Local :[dyn]i64 @199-200 L0) (Int :i64 @201-202 0)) (Deref :i64 @205-207 (Local :*const i64 @206-207 L2)))]
+hir| reached 185 [0, 179, 180, 181, 182, 183, 184]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 4] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 4]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 166
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/governing_generic_t.1.kl
+status 0
+dump D 2671 8a1ad3c2e46daea6
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)", "E27 (91, 0, 1)"]
+hir| fn 0 "bump_all" params [0, 1] ret [dyn]P186 span 3-11 end 96-97 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "xs" []mut P186 @21-23 true
+hir|   local L1 "z" P186 @30-31 true
+hir|   body :[dyn]P186 @96-97 drops []
+hir|   tail (Call :[dyn]P186 @48-95 F57 <S116, [dyn]P186> c3 (Call :S116 @48-85 F36 <S113, P186, S115> c2 (Call :S113 @48-61 F128 <P186> c1 (Local :[]mut P186 @48-50 L0)) (StructLit :S115 @66-84 .0 (Local :P186 @77-78 L1))))
+hir| fn 1 "main" params [] ret () span 101-105 end 157-158 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [2]i64 @114-115 false
+hir|   body :() @157-158 drops []
+hir|   [let L0 (ArrayLit :[2]i64 @118-124 (Int :i64 @119-120 1) (Int :i64 @122-123 2))]
+hir|   [expr (Print :() @126-155 Out (Len :i64 @132-154 (Temp :[dyn]i64 @132-150 (Call :[dyn]i64 @132-150 F181 <> c4 (Slice :[]mut i64 @141-146 false (Local :[2]i64 @141-142 L0) - -) (Int :i64 @148-149 7)) (end W exits []))))]
+hir| fn 176 "bump_all.{closure#0}" params [0, 1] ret P186 span 66-69 end 83-84 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const S115 @66-69 true
+hir|   local L1 "x" *mut P186 @67-68 true
+hir|   body :P186 @83-84 drops []
+hir|   tail (Block :P186 @70-84 {:P186 @83-84 drops [] [assign - (Deref :P186 @72-74 (Local :*mut P186 @73-74 L1)) (Field :P186 @77-78 .0 (Deref :S115 @77-78 (Local :*const S115 @77-78 L0)))] tail (Deref :P186 @80-82 (Local :*mut P186 @81-82 L1))})
+hir| fn 181 "bump_all" params [0, 1] ret [dyn]i64 span 3-11 end 96-97 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst F0 <i64> sym "\"kl::bump_all<i64>\"" "bump_all<i64>" param_drops []
+hir|   local L0 "xs" []mut i64 @21-23 true
+hir|   local L1 "z" i64 @30-31 true
+hir|   body :[dyn]i64 @96-97 drops []
+hir|   tail (Call :[dyn]i64 @48-95 F184 <> c3 (Call :S129 @48-85 F183 <> c2 (Call :S127 @48-61 F182 <> c1 (Local :[]mut i64 @48-50 L0)) (StructLit :S128 @66-84 .0 (Local :i64 @77-78 L1))))
+hir| fn 188 "bump_all.{closure#0}" params [0, 1] ret i64 span 66-69 end 83-84 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F176 <i64> sym "\"kl::bump_all<i64>.{closure#0}\"" "bump_all<i64>.{closure#0}" param_drops []
+hir|   local L0 "self" *const S128 @66-69 true
+hir|   local L1 "x" *mut i64 @67-68 true
+hir|   body :i64 @83-84 drops []
+hir|   tail (Block :i64 @70-84 {:i64 @83-84 drops [] [assign - (Deref :i64 @72-74 (Local :*mut i64 @73-74 L1)) (Field :i64 @77-78 .0 (Deref :S128 @77-78 (Local :*const S128 @77-78 L0)))] tail (Deref :i64 @80-82 (Local :*mut i64 @81-82 L1))})
+hir| reached 189 [1, 181, 182, 183, 184, 185, 186, 187, 188]
+hir| own_wheres ["P288 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P288 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 166
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/governing_generic_t.2.kl
+status 0
+dump D 2652 4930a66b63b3790d
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "gather" params [0] ret [dyn]P186 span 3-9 end 106-107 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "xs" []const P186 @19-21 true
+hir|   body :[dyn]P186 @106-107 drops []
+hir|   tail (Call :[dyn]P186 @46-105 F46 <S113, [dyn]P186, S115> c2 (Call :S113 @46-55 F127 <P186> c1 (Local :[]const P186 @46-48 L0)) (EmptyGrowable :[dyn]P186 @61-63) (StructLit :S115 @65-104))
+hir| fn 1 "main" params [] ret () span 111-115 end 159-160 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [1]i64 @124-125 false
+hir|   body :() @159-160 drops []
+hir|   [let L0 (ArrayLit :[1]i64 @128-131 (Int :i64 @129-130 1))]
+hir|   [expr (Print :() @133-157 Out (Len :i64 @139-156 (Temp :[dyn]i64 @139-152 (Call :[dyn]i64 @139-152 F181 <> c3 (Slice :[]const i64 @146-151 false (Local :[1]i64 @146-147 L0) - -)) (end W exits []))))]
+hir| fn 176 "gather.{closure#0}" params [0, 1] ret [dyn]P186 span 65-73 end 103-104 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "acc" [dyn]P186 @66-69 true
+hir|   local L1 "x" *const P186 @71-72 true
+hir|   local L2 "a" [dyn]P186 @80-81 false
+hir|   body :[dyn]P186 @103-104 drops []
+hir|   tail (Block :[dyn]P186 @74-104 {:[dyn]P186 @103-104 drops [] [let L2 (Local :[dyn]P186 @84-87 L0)] [expr (Append :() @89-99 (AddrOf :*mut [dyn]P186 @89-90 (Local :[dyn]P186 @89-90 L2)) (Deref :P186 @96-98 (Local :*const P186 @97-98 L1)))] tail (Local :[dyn]P186 @101-102 L2)})
+hir| fn 181 "gather" params [0] ret [dyn]i64 span 3-9 end 106-107 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst F0 <i64> sym "\"kl::gather<i64>\"" "gather<i64>" param_drops []
+hir|   local L0 "xs" []const i64 @19-21 true
+hir|   body :[dyn]i64 @106-107 drops []
+hir|   tail (Call :[dyn]i64 @46-105 F183 <> c2 (Call :S126 @46-55 F182 <> c1 (Local :[]const i64 @46-48 L0)) (EmptyGrowable :[dyn]i64 @61-63) (StructLit :S127 @65-104))
+hir| fn 185 "gather.{closure#0}" params [0, 1] ret [dyn]i64 span 65-73 end 103-104 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F176 <i64> sym "\"kl::gather<i64>.{closure#0}\"" "gather<i64>.{closure#0}" param_drops []
+hir|   local L0 "acc" [dyn]i64 @66-69 true
+hir|   local L1 "x" *const i64 @71-72 true
+hir|   local L2 "a" [dyn]i64 @80-81 false
+hir|   body :[dyn]i64 @103-104 drops []
+hir|   tail (Block :[dyn]i64 @74-104 {:[dyn]i64 @103-104 drops [] [let L2 (Local :[dyn]i64 @84-87 L0)] [expr (Append :() @89-99 (AddrOf :*mut [dyn]i64 @89-90 (Local :[dyn]i64 @89-90 L2)) (Deref :i64 @96-98 (Local :*const i64 @97-98 L1)))] tail (Local :[dyn]i64 @101-102 L2)})
+hir| reached 186 [1, 181, 182, 183, 184, 185]
+hir| own_wheres ["P288 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P288 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/governing_generic_t.3.kl
+status 0
+dump D 2669 e820ce3ef0ec2d67
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)", "E27 (91, 0, 1)"]
+hir| fn 0 "split" params [0, 1] ret S92 span 3-8 end 108-109 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "xs" []const P186 @24-26 true
+hir|   local L1 "k" P186 @39-40 true
+hir|   body :S92 @108-109 drops []
+hir|   tail (Call :S92 @67-107 F58 <S115, S117> c2 (StructLit :S115 @67-85 .0 (Call :S114 @67-76 F127 <P186> c1 (Local :[]const P186 @67-69 L0))) (StructLit :S117 @96-106 .0 (Local :P186 @105-106 L1)))
+hir| fn 1 "main" params [] ret () span 113-117 end 168-169 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [2]i64 @126-127 false
+hir|   body :() @168-169 drops []
+hir|   [let L0 (ArrayLit :[2]i64 @130-136 (Int :i64 @131-132 1) (Int :i64 @134-135 5))]
+hir|   [expr (Print :() @138-166 Out (Len :i64 @144-165 (Field :[dyn]i64 @144-161 .0 (Temp :S118 @144-159 (Call :S118 @144-159 F181 <> c3 (Slice :[]const i64 @150-155 false (Local :[2]i64 @150-151 L0) - -) (Int :i64 @157-158 3)) (end W exits [])))))]
+hir| fn 176 "split.{closure#0}" params [0, 1] ret bool span 96-99 end 105-106 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const S117 @96-99 true
+hir|   local L1 "x" *const P186 @97-98 true
+hir|   body :bool @105-106 drops []
+hir|   tail (Order :bool @100-106 Lt (Deref :P186 @100-102 (Local :*const P186 @101-102 L1)) (Field :P186 @105-106 .0 (Deref :S117 @105-106 (Local :*const S117 @105-106 L0))))
+hir| fn 181 "split" params [0, 1] ret S118 span 3-8 end 108-109 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst F0 <i64> sym "\"kl::split<i64>\"" "split<i64>" param_drops []
+hir|   local L0 "xs" []const i64 @24-26 true
+hir|   local L1 "k" i64 @39-40 true
+hir|   body :S118 @108-109 drops []
+hir|   tail (Call :S118 @67-107 F183 <> c2 (StructLit :S130 @67-85 .0 (Call :S129 @67-76 F182 <> c1 (Local :[]const i64 @67-69 L0))) (StructLit :S131 @96-106 .0 (Local :i64 @105-106 L1)))
+hir| fn 185 "split.{closure#0}" params [0, 1] ret bool span 96-99 end 105-106 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F176 <i64> sym "\"kl::split<i64>.{closure#0}\"" "split<i64>.{closure#0}" param_drops []
+hir|   local L0 "self" *const S131 @96-99 true
+hir|   local L1 "x" *const i64 @97-98 true
+hir|   body :bool @105-106 drops []
+hir|   tail (Binary :bool @100-106 Lt (Deref :i64 @100-102 (Local :*const i64 @101-102 L1)) (Field :i64 @105-106 .0 (Deref :S131 @105-106 (Local :*const S131 @105-106 L0))))
+hir| reached 187 [1, 181, 182, 183, 184, 185, 186]
+hir| own_wheres ["P288 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P288 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/governing_generic_t.4.kl
+status 0
+dump D 2643 f4452de5ad010483
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)", "E27 (91, 0, 1)"]
+hir| fn 0 "dup" params [0] ret [dyn]P186 span 3-6 end 72-73 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "xs" []const P186 @16-18 true
+hir|   body :[dyn]P186 @72-73 drops []
+hir|   tail (Call :[dyn]P186 @43-71 F57 <S114, [dyn]P186> c2 (StructLit :S114 @43-61 .0 (Call :S113 @43-52 F127 <P186> c1 (Local :[]const P186 @43-45 L0))))
+hir| fn 1 "main" params [] ret () span 77-81 end 128-129 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [3]i64 @90-91 false
+hir|   body :() @128-129 drops []
+hir|   [let L0 (ArrayLit :[3]i64 @94-103 (Int :i64 @95-96 1) (Int :i64 @98-99 2) (Int :i64 @101-102 3))]
+hir|   [expr (Print :() @105-126 Out (Len :i64 @111-125 (Temp :[dyn]i64 @111-121 (Call :[dyn]i64 @111-121 F180 <> c3 (Slice :[]const i64 @115-120 false (Local :[3]i64 @115-116 L0) - -)) (end W exits []))))]
+hir| fn 180 "dup" params [0] ret [dyn]i64 span 3-6 end 72-73 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst F0 <i64> sym "\"kl::dup<i64>\"" "dup<i64>" param_drops []
+hir|   local L0 "xs" []const i64 @16-18 true
+hir|   body :[dyn]i64 @72-73 drops []
+hir|   tail (Call :[dyn]i64 @43-71 F182 <> c2 (StructLit :S126 @43-61 .0 (Call :S125 @43-52 F181 <> c1 (Local :[]const i64 @43-45 L0))))
+hir| reached 186 [1, 180, 181, 182, 183, 184, 185]
+hir| own_wheres ["P288 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P288 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/helps.1.kl
+status 1
+err| helps.1.kl:3:99: error: `iter.IterMut<Rest>` holds a writable view: it can't be a type argument yet
+err| 3 | fn main() { let t = format("ab"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[..], n: 1 }); print(count_all(rs.iter_mut())); }
+err|   |                                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)
+err|   = note: a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)
+err|   = help: write the function for the sequence (`fn f(xs: []Rest)`, with `xs.iter_mut()` inside)
+err| 1 error found
+
+== unit lt2w_tests/helps.2.kl
+status 1
+err| helps.2.kl:5:11: error: `iter.IterMut<i64>` holds a writable view: it can't be a type argument yet
+err| 5 |     print(count_all(v.iter_mut()));
+err|   |           ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)
+err|   = note: a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)
+err|   = help: write the function for the concrete type (`fn f(it: *iter.IterMut<i64>)`) or for the sequence (`fn f(xs: []i64)`, with `xs.iter_mut()` inside)
+err| 1 error found
+
+== unit lt2w_tests/helps.3.kl
+status 1
+err| helps.3.kl:5:11: error: `iter.Map<iter.IterMut<i64>, {closure@helps.3.kl:5:38}, i64>` holds a writable view: it can't be a type argument yet
+err| 5 |     print(count_all(v.iter_mut().map(|x| { *x += 1; 0 })));
+err|   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)
+err|   = note: a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)
+err|   = help: write the function for the sequence (`fn f(xs: []i64)`, with `xs.iter_mut()` inside) and apply the adapters inside
+err| 1 error found
+
+== unit lt2w_tests/refusals.1.kl
+status 1
+err| refusals.1.kl:4:64: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
+err| 4 |     let n = v.iter_mut().enumerate().filter(|p| { let (_, y) = *p; *y = 7; true }).count();
+err|   |                                                                ^^
+err|   = note: the tuple `*p` holds the writable view `(*p).1`, which may be read through in place (a field, `.len`, a comparison, or the `Copy` value it views, whole), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read what you need in place (`let a = *(*p).1;`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/refusals.10.kl
+status 1
+err| refusals.10.kl:5:5: error: cannot append to `v` while a view of `v[..]` is in use
+err| 5 |     v.push(1);
+err|   |     ^^^^^^^^^
+err| refusals.10.kl:4:13: note: the view is taken here
+err| 4 |     let m = v.iter_mut().map(|x| { *x += 1; 0 });
+err|   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| refusals.10.kl:6:11: note: and used here, later
+err| 6 |     print(m.count());
+err|   |           ^^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== unit lt2w_tests/refusals.2.kl
+status 1
+err| refusals.2.kl:4:47: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 4 |     let n = v.iter_mut().filter(|x| { let p = *x; *p = 0; true }).count();
+err|   |                                               ^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison, or the `Copy` value it views, whole), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read the value you need (`let a = **x;`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/refusals.3.kl
+status 1
+err| refusals.3.kl:4:40: error: a view of a view can only be read here: write `*x`
+err| 4 |     let b = v.iter_mut().max_by(|x, y| (**x).cmp(*y)).unwrap();
+err|   |                                        ^^^^^
+err|   = note: `x` views an item of klc's iterator that is itself a view (plan §38.29, R9): it may be read in place (`*x`, a field, an element), not passed on, kept, or borrowed from
+err|   = help: read what you need from `*x` here (`let v = *x;`), or `.copied()` the items first
+err| 1 error found
+
+== unit lt2w_tests/refusals.4.kl
+status 1
+err| refusals.4.kl:4:39: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 4 |     let n = v.iter_mut().filter(|x| { **x = 0; true }).count();
+err|   |                                       ^^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison, or the `Copy` value it views, whole), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read the value you need (`let a = **x;`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/refusals.5.kl
+status 0
+dump D 2663 3dd99c61662ba626
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 173-174 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "n" i64 @83-84 false
+hir|   body :() @173-174 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   [let L1 (Call :i64 @87-157 F183 <> c4 (Call :S118 @87-149 F182 <> c3 (Call :S114 @87-111 F181 <> c2 (Call :S113 @87-99 F180 <> c1 (Slice :[]mut i64 @87-88 false (Local :[dyn]i64 @87-88 L0) - -))) (StructLit :S117 @119-148)))]
+hir|   [expr (Print :() @163-171 Out (Local :i64 @169-170 L1))]
+hir| fn 175 "main.{closure#0}" params [0] ret bool span 119-122 end 147-148 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "p" *const S115 @120-121 true
+hir|   body :bool @147-148 drops []
+hir|   tail (Binary :bool @123-148 LogAnd (Binary :bool @123-133 Gt (Field :i64 @123-129 .0 (Deref :S115 @123-127 (Local :*const S115 @125-126 L0))) (Int :i64 @132-133 0)) (Binary :bool @137-148 Gt (Deref :i64 @137-144 (Field :*mut i64 @138-144 .1 (Deref :S115 @138-142 (Local :*const S115 @140-141 L0)))) (Int :i64 @147-148 3)))
+hir| reached 187 [0, 175, 180, 181, 182, 183, 184, 185, 186]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3, 4] closures ["F175 [0]"] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3, 4]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 166
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/refusals.6.kl
+status 1
+err| refusals.6.kl:6:43: error: `Pusher` holds a writable view: it can't be a type argument yet
+err| 6 | fn main() { var v: [dyn]i64 = []; let l = Pusher { v: &v }.take(3).last(); }
+err|   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: klc's adapters take writable views only from `iter_mut()` (plan §38.38, W1): a writable view another iterator gives could be invalidated by its own next `next`, which klc's generic code can't see
+err|   = help: use the view in concrete code here (`while let Some(x) = it.next()`), or copy the values out
+err| 1 error found
+
+== unit lt2w_tests/refusals.7.kl
+status 1
+err| refusals.7.kl:4:55: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
+err| 4 |     let n = v.iter_mut().enumerate().filter(|p| match *p { (_, x) => { *x = 0; true } }).count();
+err|   |                                                       ^^
+err|   = note: the tuple `*p` holds the writable view `(*p).1`, which may be read through in place (a field, `.len`, a comparison, or the `Copy` value it views, whole), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read what you need in place (`let a = *(*p).1;`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/refusals.8.kl
+status 1
+err| refusals.8.kl:4:14: error: not yet: the method `Iterator.partition` would put writable views in `[dyn]*i64`
+err| 4 |     let pr = v.iter_mut().partition(|x| **x > 3);
+err|   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence
+err|   = help: write through the items in a `for` loop, or collect values (`.map(|x| *x)`)
+err| 1 error found
+
+== unit lt2w_tests/refusals.9.kl
+status 1
+err| refusals.9.kl:4:24: error: not yet: klc's library would put writable views in `[dyn]*i64`
+err| 4 |     let c: [dyn]*i64 = v.iter_mut().collect();
+err|   |                        ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence
+err|   = help: write through the items in a `for` loop, or collect values (`.map(|x| *x)`)
+err| 1 error found
+
+== unit lt2w_tests/w1_shapes.1.kl
+status 0
+dump D 2640 a2f21561625911d1
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E31", "E32", "E33", "E34", "E35", "E36", "E37", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E61", "E62", "E63", "E69", "E70", "E71", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E87", "E88", "E89", "E90", "E91"] promoted ["E20 (64, 0, 0)"]
+hir| fn 0 "Show::show" params [0] ret i64 span 26-30 end 43-44 abi Intrinsic variadic false tparams [P52] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P52 @31-35 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "shapes" params [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] ret () span 220-226 end 430-431 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"] own [[1], [2], [3], [4], [5], [6], [7], [8], [9], [10], [11], [12]] held [[], [], [], [], [], [], [], [], [], [], [], []] ret NotView out ["1111111111111", "0100000000000", "0010000000000", "0001000000000", "0000100000000", "0000010000000", "0000001000000", "0000000100000", "0000000010000", "0000000001000", "0000000000100", "0000000000010", "0000000000001"] split [None, None, None, None, None, None, None, None, None, None, None, None] ret_split None t_out [] obj [None, None, None, None, None, None, None, None, None, None, None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false, false, false, false, false, false, false, false, false, false, false] held [false, false, false, false, false, false, false, false, false, false, false, false] any_obj false
+hir|   inst - sym - param_drops [(L4 temp false (end W exits []))]
+hir|   local L0 "a" S30 @227-228 true
+hir|   local L1 "c" S98 @249-250 true
+hir|   local L2 "e" S99 @269-270 true
+hir|   local L3 "f" S100 @308-309 true
+hir|   local L4 "g" S1 @344-345 true
+hir|   local L5 "h" S3 @351-352 true
+hir|   local L6 "i" S4 @357-358 true
+hir|   local L7 "j" *mut i64 @363-364 true
+hir|   local L8 "k" S101 @372-373 true
+hir|   local L9 "l" *const i64 @388-389 true
+hir|   local L10 "m" S102 @403-404 true
+hir|   local L11 "r" S0 @420-421 true
+hir|   body :() @430-431 drops []
+hir| fn 2 "main" params [] ret () span 435-439 end 562-563 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @452-453 false
+hir|   local L1 "rs" [dyn]S0 @477-479 false
+hir|   local L2 "b" S124 @543-544 false
+hir|   body :() @562-563 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Print :String @456-467 Format (Str :str @463-466 "x"))]
+hir|   [let L1 (EmptyGrowable :[dyn]S0 @493-495)]
+hir|   [expr (Append :() @501-533 (AddrOf :*mut [dyn]S0 @501-503 (Local :[dyn]S0 @501-503 L1)) (StructLit :S0 @509-532 .0 (Slice :str @519-524 false (Local :String @519-520 L0) - -) .1 (Int :i64 @529-530 1)))]
+hir|   [let L2 (Call :S124 @547-560 F181 <> c1 (Slice :[]mut S0 @547-549 false (Local :[dyn]S0 @547-549 L1) - -))]
+hir| reached 182 [1, 2, 181]
+hir| own_wheres ["P302 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P302 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [1] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [1]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 163
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/w4_help_and_depth_text.1.kl
+status 1
+err| w4_help_and_depth_text.1.kl:4:39: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 4 |     let n = v.iter_mut().filter(|x| { **x = 0; true }).count();
+err|   |                                       ^^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison, or the `Copy` value it views, whole), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read the value you need (`let a = **x;`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/w4_help_and_depth_text.2.kl
+status 1
+err| w4_help_and_depth_text.2.kl:4:39: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 4 |     let n = v.iter_mut().filter(|x| { **x = format("b"); true }).count();
+err|   |                                       ^^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read a field or a `Copy` part in place (`(**x).len`, `(**x)[0]`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/w4_slices.1.kl
+status 1
+err| w4_slices.1.kl:5:48: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 5 |     let n = v.iter_mut().filter(|x| { for e in (**x).iter_mut() { *e = 0; } true }).count();
+err|   |                                                ^^^^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read a field or a `Copy` part in place (`(**x).len`, `(**x)[0]`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/w4_slices.2.kl
+status 1
+err| w4_slices.2.kl:5:47: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 5 |     let n = v.iter_mut().filter(|x| { let s = (**x)[..]; s[0] = 5; true }).count();
+err|   |                                               ^^^^^^^^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read a field or a `Copy` part in place (`(**x).len`, `(**x)[0]`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/w4_slices.3.kl
+status 0
+dump D 2639 f6b69402b1b3ff0c
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 163-164 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn][dyn]i64 @20-21 false
+hir|   local L1 "n" i64 @81-82 false
+hir|   body :() @163-164 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn][dyn]i64 @39-41)]
+hir|   [expr (Append :() @47-57 (AddrOf :*mut [dyn][dyn]i64 @47-48 (Local :[dyn][dyn]i64 @47-48 L0)) (EmptyGrowable :[dyn]i64 @54-56))]
+hir|   [expr (Append :() @59-71 (AddrOf :*mut [dyn]i64 @59-63 (Index :[dyn]i64 @59-63 (Local :[dyn][dyn]i64 @59-60 L0) (Int :i64 @61-62 0))) (Int :i64 @69-70 7))]
+hir|   [let L1 (Call :i64 @85-147 F182 <> c3 (Call :S116 @85-139 F181 <> c2 (Call :S113 @85-97 F180 <> c1 (Slice :[]mut [dyn]i64 @85-86 false (Local :[dyn][dyn]i64 @85-86 L0) - -)) (StructLit :S115 @105-138)))]
+hir|   [expr (Print :() @153-161 Out (Local :i64 @159-160 L1))]
+hir| fn 175 "main.{closure#0}" params [0] ret bool span 105-108 end 137-138 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" *const *mut [dyn]i64 @106-107 true
+hir|   body :bool @137-138 drops []
+hir|   tail (Binary :bool @109-138 LogAnd (Binary :bool @109-122 Gt (Len :i64 @109-118 (Deref :[dyn]i64 @109-114 (Deref :*mut [dyn]i64 @111-113 (Local :*const *mut [dyn]i64 @112-113 L0)))) (Int :i64 @121-122 0)) (Binary :bool @126-138 Gt (Index :i64 @126-134 (Deref :[dyn]i64 @126-131 (Deref :*mut [dyn]i64 @128-130 (Local :*const *mut [dyn]i64 @129-130 L0))) (Int :i64 @132-133 0)) (Int :i64 @137-138 0)))
+hir| reached 185 [0, 175, 180, 181, 182, 183, 184]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3] closures ["F175 [0]"] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/w4_slices.4.kl
+status 1
+err| w4_slices.4.kl:5:41: error: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
+err| 5 |     let n = v.iter_mut().filter(|x| { z(**x); true }).count();
+err|   |                                         ^^^
+err|   = note: the writable view `*x` may be read through in place (a field, `.len`, a comparison), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
+err|   = help: read a field or a `Copy` part in place (`(**x).len`, `(**x)[0]`), or write through the items in a `for` loop
+err| 1 error found
+
+== unit lt2w_tests/w_audit.1.kl
+status 0
+dump D 2680 56d6ef822d23eba8
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)", "E27 (93, 0, 1)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 155-156 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "n" i64 @71-72 false
+hir|   local L2 "it$" S118 @106-118 false
+hir|   local L3 "x" *mut i64 @101-102 false
+hir|   body :() @155-156 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Call :[dyn]i64 @34-61 F181 <> c2 (Call :S116 @34-51 F180 <> c1 (StructLit :S113 @34-40 .0 (Int :i64 @35-36 0) .1 (Int :i64 @38-39 3)) (StructLit :S115 @45-50)))]
+hir|   [let L1 (Call :i64 @75-91 F183 <> c4 (Call :S117 @75-83 F182 <> c3 (Slice :[]const i64 @75-76 false (Local :[dyn]i64 @75-76 L0) - -)))]
+hir|   [expr (Block :() @97-131 {:() @0-0 drops [] [let L2 (Call :S118 @106-118 F184 <> c5 (Slice :[]mut i64 @106-107 false (Local :[dyn]i64 @106-107 L0) - -))] [expr (Loop :() @97-131 {:() @0-0 drops [] tail (Match :() @97-131 (Call :T63 @106-118 F185 <> c6 (AddrOf :*mut S118 @106-118 (Local :S118 @106-118 L2))) <arm (Variant 1 (Bind L3 Value)) - => (Block :() @119-131 {:() @130-131 drops [] [assignAdd (Deref :i64 @121-123 (Local :*mut i64 @122-123 L3)) (Local :i64 @127-128 L1)]}) drops [] rest -> <arm (Variant 0) - => (Break :! @97-131 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @136-153 Out (Index :i64 @142-146 (Local :[dyn]i64 @142-143 L0) (Int :i64 @144-145 0)) (Str :str @148-152 "\n"))]
+hir| fn 175 "main.{closure#0}" params [0] ret i64 span 45-48 end 49-50 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" i64 @46-47 true
+hir|   body :i64 @49-50 drops []
+hir|   tail (Local :i64 @49-50 L0)
+hir| reached 189 [0, 175, 180, 181, 182, 183, 184, 185, 186, 187, 188]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [4] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 168
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/w_audit_items.1.kl
+status 0
+dump D 2680 162016f7457ca5b3
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)", "E27 (93, 0, 1)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 155-156 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "n" i64 @71-72 false
+hir|   local L2 "it$" S118 @106-118 false
+hir|   local L3 "x" *mut i64 @101-102 false
+hir|   body :() @155-156 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Call :[dyn]i64 @34-61 F181 <> c2 (Call :S116 @34-51 F180 <> c1 (StructLit :S113 @34-40 .0 (Int :i64 @35-36 0) .1 (Int :i64 @38-39 3)) (StructLit :S115 @45-50)))]
+hir|   [let L1 (Call :i64 @75-91 F183 <> c4 (Call :S117 @75-83 F182 <> c3 (Slice :[]const i64 @75-76 false (Local :[dyn]i64 @75-76 L0) - -)))]
+hir|   [expr (Block :() @97-131 {:() @0-0 drops [] [let L2 (Call :S118 @106-118 F184 <> c5 (Slice :[]mut i64 @106-107 false (Local :[dyn]i64 @106-107 L0) - -))] [expr (Loop :() @97-131 {:() @0-0 drops [] tail (Match :() @97-131 (Call :T63 @106-118 F185 <> c6 (AddrOf :*mut S118 @106-118 (Local :S118 @106-118 L2))) <arm (Variant 1 (Bind L3 Value)) - => (Block :() @119-131 {:() @130-131 drops [] [assignAdd (Deref :i64 @121-123 (Local :*mut i64 @122-123 L3)) (Local :i64 @127-128 L1)]}) drops [] rest -> <arm (Variant 0) - => (Break :! @97-131 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @136-153 Out (Index :i64 @142-146 (Local :[dyn]i64 @142-143 L0) (Int :i64 @144-145 0)) (Str :str @148-152 "\n"))]
+hir| fn 175 "main.{closure#0}" params [0] ret i64 span 45-48 end 49-50 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" i64 @46-47 true
+hir|   body :i64 @49-50 drops []
+hir|   tail (Local :i64 @49-50 L0)
+hir| reached 189 [0, 175, 180, 181, 182, 183, 184, 185, 186, 187, 188]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [4] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 168
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/w_set_rows.1.kl
+status 0
+dump D 2680 c615c25a6d6dd1af
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)", "E27 (93, 0, 1)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 155-156 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "n" i64 @71-72 false
+hir|   local L2 "it$" S118 @106-118 false
+hir|   local L3 "x" *mut i64 @101-102 false
+hir|   body :() @155-156 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Call :[dyn]i64 @34-61 F181 <> c2 (Call :S116 @34-51 F180 <> c1 (StructLit :S113 @34-40 .0 (Int :i64 @35-36 0) .1 (Int :i64 @38-39 3)) (StructLit :S115 @45-50)))]
+hir|   [let L1 (Call :i64 @75-91 F183 <> c4 (Call :S117 @75-83 F182 <> c3 (Slice :[]const i64 @75-76 false (Local :[dyn]i64 @75-76 L0) - -)))]
+hir|   [expr (Block :() @97-131 {:() @0-0 drops [] [let L2 (Call :S118 @106-118 F184 <> c5 (Slice :[]mut i64 @106-107 false (Local :[dyn]i64 @106-107 L0) - -))] [expr (Loop :() @97-131 {:() @0-0 drops [] tail (Match :() @97-131 (Call :T63 @106-118 F185 <> c6 (AddrOf :*mut S118 @106-118 (Local :S118 @106-118 L2))) <arm (Variant 1 (Bind L3 Value)) - => (Block :() @119-131 {:() @130-131 drops [] [assignAdd (Deref :i64 @121-123 (Local :*mut i64 @122-123 L3)) (Local :i64 @127-128 L1)]}) drops [] rest -> <arm (Variant 0) - => (Break :! @97-131 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @136-153 Out (Index :i64 @142-146 (Local :[dyn]i64 @142-143 L0) (Int :i64 @144-145 0)) (Str :str @148-152 "\n"))]
+hir| fn 175 "main.{closure#0}" params [0] ret i64 span 45-48 end 49-50 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" i64 @46-47 true
+hir|   body :i64 @49-50 drops []
+hir|   tail (Local :i64 @49-50 L0)
+hir| reached 189 [0, 175, 180, 181, 182, 183, 184, 185, 186, 187, 188]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [4] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 168
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.1.kl
+status 0
+dump D 2628 dc8e264319a45465
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 130-131 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "it$" S114 @88-112 false
+hir|   local L2 "p" S115 @83-84 false
+hir|   body :() @130-131 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   tail (Block :() @79-129 {:() @0-0 drops [] [let L1 (Call :S114 @88-112 F180 <> c2 (Call :S113 @88-100 F179 <> c1 (Slice :[]mut i64 @88-89 false (Local :[dyn]i64 @88-89 L0) - -)))] [expr (Loop :() @79-129 {:() @0-0 drops [] tail (Match :() @79-129 (Call :T63 @88-112 F181 <> c3 (AddrOf :*mut S114 @88-112 (Local :S114 @88-112 L1))) <arm (Variant 1 (Bind L2 Value)) - => (Block :() @113-129 {:() @128-129 drops [] [assignAdd (Deref :i64 @115-119 (Field :*mut i64 @116-119 .1 (Local :S115 @116-117 L2))) (Field :i64 @123-126 .0 (Local :S115 @123-124 L2))]}) drops [] rest -> <arm (Variant 0) - => (Break :! @79-129 0 x1 -) drops [] rest ->)})]})
+hir| reached 183 [0, 179, 180, 181, 182]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.2.kl
+status 0
+dump D 2688 95c0c17e29326f79
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)", "E27 (91, 0, 1)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 215-216 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "a" [dyn]i64 @83-84 false
+hir|   local L2 "s" i64 @154-155 false
+hir|   body :() @215-216 drops [0:(L0 temp false (end W exits [])) 4:(L1 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   [let L1 (Call :[dyn]i64 @97-144 F183 <> c3 (Call :S116 @97-134 F182 <> c2 (Call :S113 @97-109 F181 <> c1 (Slice :[]mut i64 @97-98 false (Local :[dyn]i64 @97-98 L0) - -)) (StructLit :S115 @114-133)))]
+hir|   [let L2 (Call :i64 @163-193 F185 <> c6 (Call :S118 @163-187 F184 <> c5 (Call :S113 @163-175 F181 <> c4 (Slice :[]mut i64 @163-164 false (Local :[dyn]i64 @163-164 L0) - -)) (StructLit :S117 @180-186)))]
+hir|   [expr (Print :() @199-213 Out (Index :i64 @205-209 (Local :[dyn]i64 @205-206 L1) (Int :i64 @207-208 0)) (Local :i64 @211-212 L2))]
+hir| fn 175 "main.{closure#0}" params [0] ret i64 span 114-117 end 132-133 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" *mut i64 @115-116 true
+hir|   body :i64 @132-133 drops []
+hir|   tail (Block :i64 @118-133 {:i64 @132-133 drops [] [assignAdd (Deref :i64 @120-122 (Local :*mut i64 @121-122 L0)) (Int :i64 @126-127 1)] tail (Deref :i64 @129-131 (Local :*mut i64 @130-131 L0))})
+hir| fn 176 "main.{closure#1}" params [0] ret i64 span 180-183 end 185-186 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#1}\"" "main.{closure#1}" param_drops []
+hir|   local L0 "x" *mut i64 @181-182 true
+hir|   body :i64 @185-186 drops []
+hir|   tail (Deref :i64 @184-186 (Local :*mut i64 @185-186 L0))
+hir| reached 191 [0, 175, 176, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3, 5, 6] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3, 5, 6]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 168
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.3.kl
+status 0
+dump D 2597 6967189871c9e23e
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "fill" params [0, 1] ret () span 3-7 end 70-71 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "xs" []mut P186 @17-19 true
+hir|   local L1 "z" P186 @26-27 true
+hir|   body :() @70-71 drops []
+hir|   [expr (Call :() @34-68 F45 <S113, S115> c2 (Call :S113 @34-47 F128 <P186> c1 (Local :[]mut P186 @34-36 L0)) (StructLit :S115 @57-67 .0 (Local :P186 @66-67 L1)))]
+hir| fn 1 "main" params [] ret () span 75-79 end 83-84 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @83-84 drops []
+hir| fn 176 "fill.{closure#0}" params [0, 1] ret () span 57-60 end 66-67 abi Kl variadic false tparams [P186] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const S115 @57-60 true
+hir|   local L1 "x" *mut P186 @58-59 true
+hir|   body :() @66-67 drops []
+hir|   tail (Block :() @61-67 {:() @66-67 drops [] [assign - (Deref :P186 @61-63 (Local :*mut P186 @62-63 L1)) (Field :P186 @66-67 .0 (Deref :S115 @66-67 (Local :*const S115 @66-67 L0)))]})
+hir| reached 181 [1]
+hir| own_wheres ["P288 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P288 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 164
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.4.kl
+status 0
+dump D 2621 6d2f98419961bd2f
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E67", "E68", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E87", "E90", "E91", "E92"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 125-126 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "it$" S114 @88-111 false
+hir|   local L2 "x" *mut i64 @83-84 false
+hir|   body :() @125-126 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   tail (Block :() @79-124 {:() @0-0 drops [] [let L1 (Call :S114 @88-111 F180 <> c2 (Call :S113 @88-100 F179 <> c1 (Slice :[]mut i64 @88-89 false (Local :[dyn]i64 @88-89 L0) - -)))] [expr (Loop :() @79-124 {:() @0-0 drops [] tail (Match :() @79-124 (Call :T63 @88-111 F181 <> c3 (AddrOf :*mut S114 @88-111 (Local :S114 @88-111 L1))) <arm (Variant 1 (Bind L2 Value)) - => (Block :() @112-124 {:() @123-124 drops [] [assignAdd (Deref :i64 @114-116 (Local :*mut i64 @115-116 L2)) (Int :i64 @120-121 1)]}) drops [] rest -> <arm (Variant 0) - => (Break :! @79-124 0 x1 -) drops [] rest ->)})]})
+hir| reached 183 [0, 179, 180, 181, 182]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.5.kl
+status 0
+dump D 2608 2e24835cacd8209e
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 38-42 end 212-213 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @55-56 false
+hir|   local L1 "rs" [dyn]S0 @84-86 false
+hir|   local L2 "it$" S114 @155-168 false
+hir|   local L3 "r" *mut S0 @150-151 false
+hir|   body :() @212-213 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Print :String @59-74 Format (Str :str @66-73 "hello"))]
+hir|   [let L1 (EmptyGrowable :[dyn]S0 @100-102)]
+hir|   [expr (Append :() @108-140 (AddrOf :*mut [dyn]S0 @108-110 (Local :[dyn]S0 @108-110 L1)) (StructLit :S0 @116-139 .0 (Slice :str @126-131 false (Local :String @126-127 L0) - -) .1 (Int :i64 @136-137 1)))]
+hir|   [expr (Block :() @146-182 {:() @0-0 drops [] [let L2 (Call :S114 @155-168 F179 <> c1 (Slice :[]mut S0 @155-157 false (Local :[dyn]S0 @155-157 L1) - -))] [expr (Loop :() @146-182 {:() @0-0 drops [] tail (Match :() @146-182 (Call :T63 @155-168 F180 <> c2 (AddrOf :*mut S114 @155-168 (Local :S114 @155-168 L2))) <arm (Variant 1 (Bind L3 Value)) - => (Block :() @169-182 {:() @181-182 drops [] [assignAdd (Field :i64 @171-174 .1 (Deref :S0 @171-172 (Local :*mut S0 @171-172 L3))) (Int :i64 @178-179 1)]}) drops [] rest -> <arm (Variant 0) - => (Break :! @146-182 0 x1 -) drops [] rest ->)})]})]
+hir|   [expr (Print :() @187-210 Out (Field :i64 @193-200 .1 (Index :S0 @193-198 (Local :[dyn]S0 @193-195 L1) (Int :i64 @196-197 0))) (Field :str @202-209 .0 (Index :S0 @202-207 (Local :[dyn]S0 @202-204 L1) (Int :i64 @205-206 0))))]
+hir| reached 181 [0, 179, 180]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [1, 2] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [1, 2]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 164
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.6.kl
+status 0
+dump D 2633 a51375ae95fbddeb
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E66", "E67", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E86", "E89", "E90", "E91"] promoted ["E20 (63, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 177-178 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "value$" *mut i64 @87-163 false
+hir|   local L2 "b" *mut i64 @83-84 false
+hir|   body :() @177-178 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   [let L2 (Match :*mut i64 @87-163 (Call :T63 @87-154 F181 <> c2 (Call :S113 @87-99 F180 <> c1 (Slice :[]mut i64 @87-88 false (Local :[dyn]i64 @87-88 L0) - -)) (StructLit :S115 @107-153)) <arm (Variant 1 (Bind L1 Value)) - => (Local :*mut i64 @87-163 L1) drops [] rest -> <arm (Wild) - => (Panic :! @155-161 (Str :str @155-161 "called `unwrap` on `None`")) drops [] rest ->)]
+hir|   [assign - (Deref :i64 @169-171 (Local :*mut i64 @170-171 L2)) (Int :i64 @174-175 1)]
+hir| fn 175 "main.{closure#0}" params [0, 1] ret E0 span 107-113 end 152-153 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" *const *mut i64 @108-109 true
+hir|   local L1 "y" *const *mut i64 @111-112 true
+hir|   local L2 "a" i64 @120-121 false
+hir|   local L3 "b" i64 @133-134 false
+hir|   body :E0 @152-153 drops []
+hir|   tail (Block :E0 @114-153 {:E0 @152-153 drops [] [let L2 (Deref :i64 @124-127 (Deref :*mut i64 @125-127 (Local :*const *mut i64 @126-127 L0)))] [let L3 (Deref :i64 @137-140 (Deref :*mut i64 @138-140 (Local :*const *mut i64 @139-140 L1)))] tail (Cmp :E0 @142-151 true (Deref :i64 @142-151 (AddrOf :*const i64 @142-143 (Local :i64 @142-143 L2))) (Deref :i64 @142-151 (AddrOf :*const i64 @148-150 (Local :i64 @149-150 L3))))})
+hir| reached 183 [0, 175, 180, 181, 182]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2] closures ["F175 [0, 1]"] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2w_tests/wins.7.kl
+status 0
+dump D 2641 595fee029806d35e
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E55", "E56", "E57", "E58", "E59", "E60", "E61", "E62", "E65", "E66", "E72", "E73", "E74", "E75", "E76", "E77", "E78", "E79", "E80", "E81", "E82", "E83", "E84", "E85", "E88", "E89", "E90"] promoted ["E20 (63, 0, 0)", "E27 (91, 0, 1)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 154-155 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]i64 @20-21 false
+hir|   local L1 "n" i64 @83-84 false
+hir|   body :() @154-155 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @34-36)]
+hir|   [expr (Append :() @42-51 (AddrOf :*mut [dyn]i64 @42-43 (Local :[dyn]i64 @42-43 L0)) (Int :i64 @49-50 3))]
+hir|   [expr (Append :() @53-62 (AddrOf :*mut [dyn]i64 @53-54 (Local :[dyn]i64 @53-54 L0)) (Int :i64 @60-61 4))]
+hir|   [expr (Append :() @64-73 (AddrOf :*mut [dyn]i64 @64-65 (Local :[dyn]i64 @64-65 L0)) (Int :i64 @71-72 7))]
+hir|   [let L1 (Call :i64 @87-132 F182 <> c3 (Call :S116 @87-124 F181 <> c2 (Call :S113 @87-99 F180 <> c1 (Slice :[]mut i64 @87-88 false (Local :[dyn]i64 @87-88 L0) - -)) (StructLit :S115 @104-123)))]
+hir|   [expr (Print :() @138-152 Out (Local :i64 @144-145 L1) (Index :i64 @147-151 (Local :[dyn]i64 @147-148 L0) (Int :i64 @149-150 0)))]
+hir| fn 175 "main.{closure#0}" params [0] ret i64 span 104-107 end 122-123 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" *mut i64 @105-106 true
+hir|   body :i64 @122-123 drops []
+hir|   tail (Block :i64 @108-123 {:i64 @122-123 drops [] [assignAdd (Deref :i64 @110-112 (Local :*mut i64 @111-112 L0)) (Int :i64 @116-117 1)] tail (Deref :i64 @119-121 (Local :*mut i64 @120-121 L0))})
+hir| reached 185 [0, 175, 180, 181, 182, 183, 184]
+hir| own_wheres ["P287 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P287 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [2, 3] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [2, 3]
+hir| own_instances [] inst_regions 0
+hir| last_call_id 165
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []

@@ -1,0 +1,10 @@
+fn main() {
+    var x: [dyn]i64 = [];
+    x.push(1);
+    var a: [dyn]*[dyn]i64 = [];
+    a.push(&x);
+    var b: [dyn]*[dyn]i64 = [];
+    swap(&a, &b);
+    drop(x);
+    print(b.len, "\n");
+}

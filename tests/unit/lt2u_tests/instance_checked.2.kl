@@ -1,0 +1,2 @@
+fn one<T>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(x); v }
+fn main() { let s = format("hello"); let v = one(s[0..2]); print(v[0], "\n"); }

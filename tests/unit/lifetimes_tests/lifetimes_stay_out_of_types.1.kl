@@ -1,0 +1,3 @@
+struct L<'a> { s: str }
+fn get<'a, T>(l: *const L<'a>, t: T) -> str<'a> { l.s }
+fn main() { let l = L { s: "x" }; print(get(&l, 1), get(&l, 2), "\n"); }

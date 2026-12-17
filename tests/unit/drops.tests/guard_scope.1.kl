@@ -1,0 +1,10 @@
+fn f() {
+    for n in 0..4 {
+        match n {
+            0 => print("zero\n"),
+            k if format(k, "!") == "2!" => print("two\n"),
+            _ => print("other\n"),
+        }
+    }
+}
+fn main() { f(); }

@@ -1,0 +1,7 @@
+struct Node { v: i64, next: box Node }
+fn f(head: box Node) -> box Node {
+    var n = alloc(Node);
+    n.next = head;
+    n
+}
+fn main() { free(f(alloc(Node))); }

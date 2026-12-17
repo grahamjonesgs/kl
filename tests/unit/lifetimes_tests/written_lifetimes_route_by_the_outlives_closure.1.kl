@@ -1,0 +1,8 @@
+struct L<'a> { s: str }
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> { x }
+fn first<'a>(x: str<'a>, y: str) -> str<'a> { x }
+fn bound<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> { y }
+fn held<'a>(p: *const L<'a>) -> str<'a> { p.s }
+fn implied<'p, 'a>(p: *'p const L<'a>) -> str<'p> { p.s }
+fn keep(x: str<'static>) -> str<'static> { x }
+fn main() {}

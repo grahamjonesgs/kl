@@ -1,0 +1,3 @@
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); let w: [dyn]*const i64 = v.iter().collect(); v.push(2); print(*w[0]);
+}

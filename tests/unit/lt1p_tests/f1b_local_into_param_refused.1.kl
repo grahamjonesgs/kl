@@ -1,0 +1,3 @@
+struct S<'a> { f: str, n: i64 }
+fn put<'a>(p: *S<'a>) { let buf = format("t"); p.f = buf[..]; }
+fn main() {}

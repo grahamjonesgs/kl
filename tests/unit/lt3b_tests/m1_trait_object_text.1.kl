@@ -1,0 +1,6 @@
+fn main() {
+    var v: [dyn]i64 = []; v.push(3); v.push(4);
+    var c = v.iter().copied();
+    let d: *dyn Iterator<Item = i64> = &c;
+    print(d.next().unwrap(), "\n");
+}

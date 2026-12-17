@@ -1,0 +1,10 @@
+struct L<'a> { s: str }
+struct P<'a> { lx: *const L }
+fn lx_of(p: P) -> *const L { p.lx }
+fn main() {
+    let t = format("x");
+    let l = L { s: t[..] };
+    let pr = P { lx: &l };
+    let s = lx_of(pr).s;
+    print(s, "\n");
+}

@@ -1,0 +1,10 @@
+fn mk() -> (String, String) { (format("a"), format("b")) }
+fn f() {
+    match mk() {
+        (a, _) => print(a, "\n"),
+    }
+    if let Some(s) = Some(format("x")) {
+        print(s, "\n");
+    }
+}
+fn main() { f(); }

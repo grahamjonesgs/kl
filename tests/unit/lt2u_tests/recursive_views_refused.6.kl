@@ -1,0 +1,2 @@
+struct List<T> { v: T, next: Option<box List<T>> }
+fn main() { let s = format("hello"); let l = List { v: s[0..2], next: None }; print(l.v, "\n"); }

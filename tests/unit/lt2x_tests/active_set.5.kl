@@ -1,0 +1,2 @@
+var G: [dyn]box dyn Fn() -> i64 = [];
+fn main() { let n = 3; G.push(box move || n); }

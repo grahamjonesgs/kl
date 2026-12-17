@@ -1,0 +1,3 @@
+struct L<'a> { s: str }
+impl L { fn f<'a>(self) {} }
+fn main() {}

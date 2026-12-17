@@ -1,0 +1,12 @@
+struct Q<'a> { w: *[dyn]i64, r: []const i64 }
+struct P<'a, 'b> { w: *'a [dyn]i64, r: []'b const i64 }
+fn repack<'a>(q: *Q<'a>) -> P<'a, 'a> { P { w: q.w, r: q.r } }
+fn use_it<'a, 'b>(p: *P<'a, 'b>) -> i64 { p.w.push(3); p.r[0] }
+fn main() {
+    var v1: [dyn]i64 = [];
+    var v2: [dyn]i64 = [];
+    v2.push(7);
+    var q = Q { w: &v1, r: v2[..] };
+    var p = repack(&q);
+    print(use_it(&p), " ", v1.len, "\n");
+}

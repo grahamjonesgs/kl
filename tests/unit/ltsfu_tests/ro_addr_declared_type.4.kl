@@ -1,0 +1,4 @@
+struct W<'a> { vs: [2]*[dyn]i64 }
+fn tot(a: *const [2]*[dyn]i64) -> i64 { a[0].len + a[1].len }
+fn h(b: *const W) -> i64 { tot(&b.vs) }
+fn main() {}

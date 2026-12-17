@@ -1,0 +1,2 @@
+struct P<'a, 'b> { x: str<'a> }
+fn main() {}

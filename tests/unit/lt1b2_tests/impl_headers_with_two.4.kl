@@ -1,0 +1,4 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+trait Size { fn size(self) -> i64; }
+impl Size for Two { fn size(self) -> i64 { self.x.len + self.y.len } }
+fn main() {}

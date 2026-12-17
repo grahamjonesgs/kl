@@ -1,0 +1,56 @@
+trait It { type Item; fn nx(var self) -> Option<Self.Item>; }
+struct W<I> { i: I }
+trait Src { type A; fn get(self: Self) -> Self.A; }
+impl<I: Src> W<I> where I.A: It, I.A.Item: It, I.A.Item.Item: It, I.A.Item.Item.Item: Copy {
+    fn m0(self: Self) -> i64 { 0 }
+    fn m1(self: Self) -> i64 { 1 }
+    fn m2(self: Self) -> i64 { 2 }
+    fn m3(self: Self) -> i64 { 3 }
+    fn m4(self: Self) -> i64 { 4 }
+    fn m5(self: Self) -> i64 { 5 }
+    fn m6(self: Self) -> i64 { 6 }
+    fn m7(self: Self) -> i64 { 7 }
+    fn m8(self: Self) -> i64 { 8 }
+    fn m9(self: Self) -> i64 { 9 }
+    fn m10(self: Self) -> i64 { 10 }
+    fn m11(self: Self) -> i64 { 11 }
+    fn m12(self: Self) -> i64 { 12 }
+    fn m13(self: Self) -> i64 { 13 }
+    fn m14(self: Self) -> i64 { 14 }
+    fn m15(self: Self) -> i64 { 15 }
+    fn m16(self: Self) -> i64 { 16 }
+    fn m17(self: Self) -> i64 { 17 }
+    fn m18(self: Self) -> i64 { 18 }
+    fn m19(self: Self) -> i64 { 19 }
+    fn m20(self: Self) -> i64 { 20 }
+    fn m21(self: Self) -> i64 { 21 }
+    fn m22(self: Self) -> i64 { 22 }
+    fn m23(self: Self) -> i64 { 23 }
+    fn m24(self: Self) -> i64 { 24 }
+    fn m25(self: Self) -> i64 { 25 }
+    fn m26(self: Self) -> i64 { 26 }
+    fn m27(self: Self) -> i64 { 27 }
+    fn m28(self: Self) -> i64 { 28 }
+    fn m29(self: Self) -> i64 { 29 }
+    fn m30(self: Self) -> i64 { 30 }
+    fn m31(self: Self) -> i64 { 31 }
+    fn m32(self: Self) -> i64 { 32 }
+    fn m33(self: Self) -> i64 { 33 }
+    fn m34(self: Self) -> i64 { 34 }
+    fn m35(self: Self) -> i64 { 35 }
+    fn m36(self: Self) -> i64 { 36 }
+    fn m37(self: Self) -> i64 { 37 }
+    fn m38(self: Self) -> i64 { 38 }
+    fn m39(self: Self) -> i64 { 39 }
+    fn m40(self: Self) -> i64 { 40 }
+    fn m41(self: Self) -> i64 { 41 }
+    fn m42(self: Self) -> i64 { 42 }
+    fn m43(self: Self) -> i64 { 43 }
+    fn m44(self: Self) -> i64 { 44 }
+    fn m45(self: Self) -> i64 { 45 }
+    fn m46(self: Self) -> i64 { 46 }
+    fn m47(self: Self) -> i64 { 47 }
+    fn m48(self: Self) -> i64 { 48 }
+    fn m49(self: Self) -> i64 { 49 }
+}
+fn main() {}

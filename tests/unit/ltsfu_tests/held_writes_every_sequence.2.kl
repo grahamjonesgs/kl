@@ -1,0 +1,8 @@
+struct W<'a> { w: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var u: [dyn]i64 = []; u.push(8);
+    var ws: [2]W = [W { w: &v }, W { w: &u }];
+    for x in &ws { x.w.push(1); }
+    print(v.len, u.len, "\n");
+}

@@ -1,0 +1,5 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let c: [dyn]*i64 = v.iter_mut().collect();
+}

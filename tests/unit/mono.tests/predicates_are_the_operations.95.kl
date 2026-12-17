@@ -1,0 +1,10 @@
+use os;
+struct Point { x: i64, y: i64 }
+struct Named { s: String }
+struct Raw { r: []raw u8 }
+union U { a: u32, b: f64 }
+enum E { A, B }
+enum Tag { N(i64), S(String) }
+struct File2 { f: os.File }
+fn op(a: *const E, b: *const E) { let _ = *a == *b; }
+fn main() {}

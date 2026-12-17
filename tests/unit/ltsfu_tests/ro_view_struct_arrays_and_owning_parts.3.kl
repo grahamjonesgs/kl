@@ -1,0 +1,4 @@
+struct In<'a> { w: *[dyn]i64 }
+struct W<'a> { arr: [2]In }
+fn h(b: *const W) { let a = b.arr; a[0].w.push(1); }
+fn main() {}

@@ -1,0 +1,13 @@
+struct L<'a> { s: str }
+fn len(s: str) -> i64 { s.len }
+fn first(s: str, at: *i64) -> str { s }
+fn pick(t: (str, str)) -> str { t.0 }
+fn src_of(p: *const L) -> str { p.s }
+fn keep(q: *str) -> i64 { 0 }
+fn lit() -> str { "x" }
+fn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> { x }
+fn bound<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> { y }
+fn held<'a>(p: *const L<'a>) -> str<'a> { p.s }
+fn mk<'a>(s: str<'a>) -> L<'a> { L { s: s } }
+impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }
+fn main() {}

@@ -1,0 +1,3 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'a> Two<'a> { fn f(self) -> i64 { 0 } }
+fn main() {}

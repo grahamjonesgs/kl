@@ -1,0 +1,2 @@
+fn fill<T: Copy>(xs: []T, z: T) { xs.iter_mut().for_each(|x| *x = z); }
+fn main() {}

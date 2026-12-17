@@ -1,0 +1,4 @@
+struct In<'a> { s: str }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn put<'a, 'b>(p: *Two<'a, 'b>, t: str<'a>) { let q = &p.y; q.s = t; }
+fn main() {}

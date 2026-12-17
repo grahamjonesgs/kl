@@ -1,0 +1,7 @@
+fn main() {
+    var x = 1;
+    let c = || x + 1;
+    var cs: [dyn]i64 = [];
+    let v = [c, c];
+    print(v.len, "\n");
+}

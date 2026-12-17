@@ -1,0 +1,4 @@
+struct S<'a> { f: str }
+struct O<'a, 'b> { x: str<'a>, sv: *'b S<'b> }
+fn put<'a, 'b>(p: *O<'a, 'b>, t: str<'a>) { p.sv.f = t; }
+fn main() {}

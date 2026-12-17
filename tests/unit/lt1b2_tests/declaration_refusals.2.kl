@@ -1,0 +1,3 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+struct O<'a, 'b> { t: Two<'a>, z: str<'b> }
+fn main() {}

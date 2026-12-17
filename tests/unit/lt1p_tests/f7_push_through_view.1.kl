@@ -1,0 +1,3 @@
+struct L<'a> { s: str }
+fn add<'a>(all: *[dyn]L<'a>, l: L<'a>) { all.push(l); }
+fn main() { let t = format("ab"); var all: [dyn]L = []; add(&all, L { s: t[0..1] }); print(all.len, "\n"); }

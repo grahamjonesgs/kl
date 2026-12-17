@@ -1,0 +1,7 @@
+trait T { fn a(self) -> i64; fn b(self) -> i64; fn c(self) -> i64; }
+struct S {}
+struct R {}
+impl T for S { fn a(self) -> i64 { 1 } fn b(self) -> i64 { 2 } fn c(self) -> i64 { 3 } }
+impl T for R { fn a(self) -> i64 { 4 } fn b(self) -> i64 { 5 } fn c(self) -> i64 { 6 } }
+fn call_b(x: *const dyn T) -> i64 { x.b() }
+fn main() { let s: box dyn T = box S {}; print(s.a(), call_b(s)); let r: box dyn T = box R {}; print(r.a()); }

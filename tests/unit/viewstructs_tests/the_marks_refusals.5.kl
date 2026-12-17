@@ -1,0 +1,2 @@
+struct Window { data: []const i64 }
+fn main() {}

@@ -1,0 +1,579 @@
+# Expected results (unit-drops.tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
+# tests/unit/).
+
+== unit drops.tests/all_zero.1.kl
+status 0
+err| all_zero.1.kl:13:13: warning: this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = T { n: n };
+err|    |             ^^^^^^^^^^
+err| all_zero.1.kl:2:1: note: `T` has a `Drop`, which then wouldn't run (when its `n` is 0)
+err| 2 | impl Drop for T { fn drop(var self) {} }
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: give `T` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `T` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err| all_zero.1.kl:17:13: warning: this `L` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 17 |     let l = L.Held;
+err|    |             ^^^^^^
+err| all_zero.1.kl:10:1: note: `L` has a `Drop`, which then wouldn't run
+err| 10 | impl Drop for L { fn drop(var self) {} }
+err|    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: give `L` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `L` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+dump D 1109 f8bb020309df08fe
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "impl#20::drop" params [0] ret () span 41-45 end 57-58 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F19
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Drop<T>.drop\"" "Drop<T>.drop" param_drops []
+hir|   local L0 "self" *mut S0 @50-54 true
+hir|   body :() @57-58 drops []
+hir| fn 1 "impl#105::drop" params [0] ret () span 126-130 end 142-143 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F19
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Drop<A>.drop\"" "Drop<A>.drop" param_drops []
+hir|   local L0 "self" *mut S1 @135-139 true
+hir|   body :() @142-143 drops []
+hir| fn 2 "impl#195::drop" params [0] ret () span 216-220 end 232-233 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F19
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Drop<H>.drop\"" "Drop<H>.drop" param_drops []
+hir|   local L0 "self" *mut S2 @225-229 true
+hir|   body :() @232-233 drops []
+hir| fn 3 "impl#263::drop" params [0] ret () span 284-288 end 300-301 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F19
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Drop<L>.drop\"" "Drop<L>.drop" param_drops []
+hir|   local L0 "self" *mut T1 @293-297 true
+hir|   body :() @300-301 drops []
+hir| fn 4 "main" params [] ret () span 307-311 end 488-489 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @324-325 false
+hir|   local L1 "a" S0 @339-340 false
+hir|   local L2 "b" S0 @363-364 false
+hir|   local L3 "c" S1 @387-388 false
+hir|   local L4 "h" S2 @411-412 false
+hir|   local L5 "l" T1 @453-454 false
+hir|   local L6 "m" T1 @473-474 false
+hir|   body :() @488-489 drops [1:(L1 temp false (end W exits [])) 2:(L2 temp false (end W exits [])) 3:(L3 temp false (end W exits [])) 4:(L4 temp false (end W exits [])) 5:(L5 temp false (end W exits [])) 6:(L6 temp false (end W exits []))]
+hir|   [let L0 (Int :i64 @328-329 0)]
+hir|   [let L1 (StructLit :S0 @343-353 .0 (Local :i64 @350-351 L0))]
+hir|   [let L2 (StructLit :S0 @367-377 .0 (Int :i64 @374-375 1))]
+hir|   [let L3 (StructLit :S1 @391-401 .0 (Local :i64 @398-399 L0))]
+hir|   [let L4 (StructLit :S2 @415-443 .0 (Variant :E0 @422-426 E0 1) .1 (Alloc :*own i64 @431-441 -))]
+hir|   [let L5 (Variant :T1 @457-463 T1 0)]
+hir|   [let L6 (Variant :T1 @477-486 T1 1 (Local :i64 @484-485 L0))]
+hir| reached 93 [0, 1, 2, 3, 4]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/dynamic_with_write_back.1.kl
+status 0
+dump D 1061 3cc2f45296ff0687
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0] ret () span 3-4 end 75-76 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "c" bool @5-6 true
+hir|   local L1 "s" String @24-25 false
+hir|   body :() @75-76 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (Print :String @28-39 Format (Str :str @35-38 "a"))]
+hir|   tail (If :() @45-74 (Local :bool @48-49 L0) {:() @73-74 drops [] [expr (Free :() @60-67 (MoveOut :String @65-66 (Local :String @65-66 L1)))]} -)
+hir| fn 1 "main" params [] ret () span 80-84 end 98-99 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @98-99 drops []
+hir|   [expr (Call :() @89-96 F0 <> c1 (Bool :bool @91-95 true))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/escapes.1.kl
+status 0
+err| escapes.1.kl:7:5: warning: `t` is dropped here, freeing the memory a raw pointer was made from
+err| 7 |     t = format("c");
+err|   |     ^
+err| escapes.1.kl:6:13: note: the raw pointer is made here
+err| 6 |     let q = t[..] as []raw u8;
+err|   |             ^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(t)`; if nothing does, say so with `drop(t)` before this point
+err| escapes.1.kl:8:1: warning: `s` is dropped here, freeing the memory a raw pointer was made from
+err| 8 | }
+err|   | ^
+err| escapes.1.kl:4:13: note: the raw pointer is made here
+err| 4 |     let r = p(s);
+err|   |             ^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(s)`; if nothing does, say so with `drop(s)` before this point
+dump D 1068 aab19f9a904c4ee3
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "p" params [0] ret *raw u8 span 3-4 end 50-51 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" []const u8 @5-6 true
+hir|   body :*raw u8 @50-51 drops []
+hir|   tail (Retype :*raw u8 @33-49 (AddrOf :*const u8 @33-38 (Index :u8 @34-38 (Local :[]const u8 @34-35 L0) (Int :i64 @36-37 0))))
+hir| fn 1 "main" params [] ret () span 55-59 end 184-185 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "s" String @72-73 false
+hir|   local L1 "r" *raw u8 @97-98 false
+hir|   local L2 "t" String @115-116 false
+hir|   local L3 "q" []raw u8 @140-141 false
+hir|   body :() @184-185 drops [0:(L0 temp false (end W exits [])) 2:(L2 temp false (end W exits []))]
+hir|   [let L0 (Print :String @76-87 Format (Str :str @83-86 "a"))]
+hir|   [let L1 (Call :*raw u8 @101-105 F0 <> c1 (Slice :[]const u8 @103-104 false (Local :String @103-104 L0) - -))]
+hir|   [let L2 (Print :String @119-130 Format (Str :str @126-129 "b"))]
+hir|   [let L3 (Retype :[]raw u8 @144-161 (Slice :str @144-149 false (Local :String @144-145 L2) - -))]
+hir|   [assign W (Local :String @167-168 L2) (Print :String @171-182 Format (Str :str @178-181 "c"))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/generic_template.1.kl
+status 0
+dump D 1069 87d28a5ee6f1c72b
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "pick" params [0, 1, 2] ret P98 span 3-7 end 73-74 abi Kl variadic false tparams [P98] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits [])) (L1 temp false (end W exits []))]
+hir|   local L0 "a" P98 @11-12 true
+hir|   local L1 "b" P98 @17-18 true
+hir|   local L2 "first" bool @23-28 true
+hir|   body :P98 @73-74 drops []
+hir|   tail (If :P98 @47-72 (Local :bool @50-55 L2) {:P98 @60-61 drops [] tail (MoveOut :P98 @58-59 (Local :P98 @58-59 L0))} (Block :P98 @67-72 {:P98 @71-72 drops [] tail (MoveOut :P98 @69-70 (Local :P98 @69-70 L1))}))
+hir| fn 1 "main" params [] ret () span 78-82 end 112-113 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @112-113 drops []
+hir|   [expr (Print :() @87-110 Out (Call :i64 @93-109 F90 <> c1 (Int :i64 @98-99 1) (Int :i64 @101-102 2) (Bool :bool @104-108 true)))]
+hir| fn 90 "pick" params [0, 1, 2] ret i64 span 3-7 end 73-74 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst F0 <i64> sym "\"kl::pick<i64>\"" "pick<i64>" param_drops [(L0 temp false (end W exits [])) (L1 temp false (end W exits []))]
+hir|   local L0 "a" i64 @11-12 true
+hir|   local L1 "b" i64 @17-18 true
+hir|   local L2 "first" bool @23-28 true
+hir|   body :i64 @73-74 drops []
+hir|   tail (If :i64 @47-72 (Local :bool @50-55 L2) {:i64 @60-61 drops [] tail (MoveOut :i64 @58-59 (Local :i64 @58-59 L0))} (Block :i64 @67-72 {:i64 @71-72 drops [] tail (MoveOut :i64 @69-70 (Local :i64 @69-70 L1))}))
+hir| reached 91 [1, 90]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/guard_scope.1.kl
+status 0
+dump D 1060 7c555b8dec363cfa
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [] ret () span 3-4 end 191-192 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @17-18 false
+hir|   local L1 "k" i64 @93-94 false
+hir|   body :() @191-192 drops []
+hir|   tail (ForRange :() @13-190 L0 false (Int :i64 @22-23 0) (Int :i64 @25-26 4) {:() @189-190 drops [] tail (Match :() @37-184 (Local :i64 @43-44 L0) <arm (Int 0) - => (Print :() @64-79 Out (Str :str @70-78 "zero\n")) drops [] rest -> <arm (Bind L1 Value) if (Equal :bool @98-120 false (Temp :String @98-112 (Print :String @98-112 Format (Local :i64 @105-106 L1) (Str :str @108-111 "!")) (end W exits [])) (Str :str @116-120 "2!")) => (Print :() @124-138 Out (Str :str @130-137 "two\n")) drops [] rest -> <arm (Wild) - => (Print :() @157-173 Out (Str :str @163-172 "other\n")) drops [] rest ->)})
+hir| fn 1 "main" params [] ret () span 196-200 end 210-211 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @210-211 drops []
+hir|   [expr (Call :() @205-208 F0 <> c1)]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/in_flight.1.kl
+status 0
+dump D 1073 56d19825bbe50f8a
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "two" params [0, 1] ret () span 3-6 end 30-31 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits [])) (L1 temp false (end W exits []))]
+hir|   local L0 "a" String @7-8 true
+hir|   local L1 "b" String @18-19 true
+hir|   body :() @30-31 drops []
+hir| fn 1 "g" params [] ret T7 span 35-36 end 64-65 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :T7 @64-65 drops []
+hir|   tail (Variant :T7 @59-63 T7 0)
+hir| fn 2 "f" params [] ret T8 span 69-70 end 130-131 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "value$" String @111-115 false
+hir|   body :T8 @130-131 drops []
+hir|   [expr (Call :() @94-116 F0 <> c2 (Temp :String @98-109 (Print :String @98-109 Format (Str :str @105-108 "a")) (end - exits [x1:W])) (Match :String @111-115 (Call :T7 @111-114 F1 <> c1) <arm (Variant 1 (Bind L0 Value)) - => (Local :String @111-115 L0) drops [] rest -> <arm (Variant 0) - => (Return :! @111-115 x1 (Variant :T8 @111-115 T8 0)) drops [] rest ->))]
+hir|   tail (Variant :T8 @122-129 T8 1 (Int :i64 @127-128 1))
+hir| fn 3 "main" params [] ret () span 135-139 end 149-150 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @149-150 drops []
+hir|   [expr (Call :T8 @144-147 F2 <> c3)]
+hir| reached 92 [0, 1, 2, 3]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 40
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/known_empty.1.kl
+status 0
+dump D 1060 84e38ef993fcdf7c
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [] ret () span 3-4 end 64-65 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "xs" [dyn]String @17-19 false
+hir|   body :() @64-65 drops []
+hir|   [let L0 (EmptyGrowable :[dyn]String @35-37)]
+hir|   [expr (Print :() @43-62 Out (Len :i64 @49-55 (Local :[dyn]String @49-51 L0)) (Str :str @57-61 "\n"))]
+hir| fn 1 "main" params [] ret () span 69-73 end 83-84 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @83-84 drops []
+hir|   [expr (Call :() @78-81 F0 <> c1)]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/known_empty.2.kl
+status 0
+dump D 1064 5cd36c30a050d2eb
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0] ret () span 42-43 end 171-172 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "l" *own S0 @44-45 true
+hir|   local L1 "p" *own S0 @67-68 false
+hir|   local L2 "next" *own S0 @108-112 false
+hir|   body :() @171-172 drops []
+hir|   [let L1 (Local :*own S0 @71-72 L0)]
+hir|   tail (While :() @78-170 (Binary :bool @84-93 Ne (Local :*own S0 @84-85 L1) (Null :*own S0 @89-93)) {:() @169-170 drops [] [let L2 (Take :*own S0 @115-128 (AddrOf :*mut *own S0 @120-127 (Field :*own S0 @121-127 .1 (Deref :S0 @121-122 (Local :*own S0 @121-122 L1)))))] [expr (Free :() @138-145 (Local :*own S0 @143-144 L1))] [assign - (Local :*own S0 @155-156 L1) (Local :*own S0 @159-163 L2)]})
+hir| fn 1 "main" params [] ret () span 176-180 end 201-202 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @201-202 drops []
+hir|   [expr (Call :() @185-199 F0 <> c1 (Alloc :*own S0 @187-198 -))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/known_empty.3.kl
+status 0
+dump D 1064 1529b45bb4d6f92c
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0] ret *own S0 span 42-43 end 124-125 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "head" *own S0 @44-48 true
+hir|   local L1 "n" *own S0 @82-83 false
+hir|   body :*own S0 @124-125 drops []
+hir|   [let L1 (Alloc :*own S0 @86-97 -)]
+hir|   [assign - (Field :*own S0 @103-109 .1 (Deref :S0 @103-104 (Local :*own S0 @103-104 L1))) (Local :*own S0 @112-116 L0)]
+hir|   tail (Local :*own S0 @122-123 L1)
+hir| fn 1 "main" params [] ret () span 129-133 end 160-161 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @160-161 drops []
+hir|   [expr (Free :() @138-158 (Call :*own S0 @143-157 F0 <> c1 (Alloc :*own S0 @145-156 -)))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/known_empty.4.kl
+status 0
+dump D 1063 63cf8277737a33b6
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [] ret String span 3-4 end 87-88 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "s" String @27-28 false
+hir|   local L1 "old" String @52-55 false
+hir|   body :String @87-88 drops []
+hir|   [let L0 (Print :String @31-42 Format (Str :str @38-41 "a"))]
+hir|   [let L1 (Take :String @58-66 (AddrOf :*mut String @63-65 (Local :String @64-65 L0)))]
+hir|   [assign - (Local :String @72-73 L0) (Local :String @76-79 L1)]
+hir|   tail (Local :String @85-86 L0)
+hir| fn 1 "main" params [] ret () span 92-96 end 112-113 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @112-113 drops []
+hir|   [expr (Free :() @101-110 (Call :String @106-109 F0 <> c1))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/loops_assignments_temporaries.1.kl
+status 0
+dump D 1065 4762bfef16ca4b1a
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [] ret () span 3-4 end 175-176 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "i" i64 @17-18 false
+hir|   local L1 "t" String @41-42 false
+hir|   local L2 "s" String @94-95 false
+hir|   body :() @175-176 drops []
+hir|   [expr (ForRange :() @13-85 L0 false (Int :i64 @22-23 0) (Int :i64 @25-26 3) {:() @84-85 drops [0:(L1 temp false (end W exits []))] [let L1 (Print :String @45-54 Format (Local :i64 @52-53 L0))] [expr (Print :() @64-78 Out (Local :String @70-71 L1) (Str :str @73-77 "\n"))]})]
+hir|   [let L2 (Print :String @98-109 Format (Str :str @105-108 "x"))]
+hir|   [assign W (Local :String @115-116 L2) (Print :String @119-130 Format (Str :str @126-129 "y"))]
+hir|   [expr (Print :() @136-160 Out (Temp :String @142-153 (Print :String @142-153 Format (Str :str @149-152 "z")) (end W exits [])) (Str :str @155-159 "\n"))]
+hir|   [expr (Free :() @166-173 (Local :String @171-172 L2))]
+hir| fn 1 "main" params [] ret () span 180-184 end 194-195 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @194-195 drops []
+hir|   [expr (Call :() @189-192 F0 <> c1)]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/match_refines.1.kl
+status 0
+dump D 1062 f30b8d42499e873e
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0] ret () span 3-4 end 93-94 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "o" T7 @5-6 true
+hir|   local L1 "s" String @53-54 false
+hir|   body :() @93-94 drops []
+hir|   tail (Match :() @30-92 (Local :T7 @36-37 L0) <arm (Variant 1 (Bind L1 Value)) - => (Free :() @59-66 (Local :String @64-65 L1)) drops [] rest -> <arm (Variant 0) - => (Block :() @84-86 {:() @85-86 drops []}) drops [] rest ->)
+hir| fn 1 "main" params [] ret () span 98-102 end 116-117 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @116-117 drops []
+hir|   [expr (Call :() @107-114 F0 <> c1 (Variant :T7 @109-113 T7 0))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/matched_temporary.1.kl
+status 0
+dump D 1069 e989b59f45d43e7c
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "mk" params [] ret S22 span 3-5 end 57-58 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :S22 @57-58 drops []
+hir|   tail (StructLit :S22 @30-56 .0 (Print :String @31-42 Format (Str :str @38-41 "a")) .1 (Print :String @44-55 Format (Str :str @51-54 "b")))
+hir| fn 1 "f" params [] ret () span 62-63 end 196-197 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "a" String @94-95 false
+hir|   local L1 "s" String @141-142 false
+hir|   body :() @196-197 drops []
+hir|   [expr (Match :() @72-124 (Call :S22 @78-82 F0 <> c1) <arm (Struct (Bind L0 Value) (Wild)) - => (Print :() @103-117 Out (Local :String @109-110 L0) (Str :str @112-116 "\n")) drops [(L0 temp false (end W exits []))] rest (parts 1:W)>)]
+hir|   tail (Match :() @129-195 (Variant :T21 @146-163 T21 1 (Print :String @151-162 Format (Str :str @158-161 "x"))) <arm (Variant 1 (Bind L1 Value)) - => (Block :() @164-195 {:() @194-195 drops [] [expr (Print :() @174-188 Out (Local :String @180-181 L1) (Str :str @183-187 "\n"))]}) drops [(L1 temp false (end W exits []))] rest -> <arm (Wild) - => (Block :() @129-195 {:() @0-0 drops []}) drops [] rest ->)
+hir| fn 2 "main" params [] ret () span 201-205 end 215-216 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @215-216 drops []
+hir|   [expr (Call :() @210-213 F1 <> c2)]
+hir| reached 91 [0, 1, 2]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 39
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/part_dynamic.1.kl
+status 0
+dump D 1064 17aaf4d2616fd2ee
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0] ret () span 37-38 end 155-156 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "c" bool @39-40 true
+hir|   local L1 "p" S0 @58-59 false
+hir|   local L2 "a" String @123-124 false
+hir|   body :() @155-156 drops [0:(L1 temp false (end (parts 0:W 1:W) exits []))]
+hir|   [let L1 (StructLit :S0 @62-98 .0 (Print :String @69-80 Format (Str :str @76-79 "a")) .1 (Print :String @85-96 Format (Str :str @92-95 "b")))]
+hir|   tail (If :() @104-154 (Local :bool @107-108 L0) {:() @153-154 drops [] [let L2 (MoveOut :String @127-130 (Field :String @127-130 .0 (Local :S0 @127-128 L1)))] [expr (Free :() @140-147 (Local :String @145-146 L2))]} -)
+hir| fn 1 "main" params [] ret () span 160-164 end 178-179 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @178-179 drops []
+hir|   [expr (Call :() @169-176 F0 <> c1 (Bool :bool @171-175 true))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/partial_moves.1.kl
+status 0
+dump D 1064 ade09a960131e372
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [] ret () span 37-38 end 130-131 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "p" S0 @51-52 false
+hir|   local L1 "a" String @101-102 false
+hir|   body :() @130-131 drops [0:(L0 temp false (end (parts 1:W) exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (StructLit :S0 @55-91 .0 (Print :String @62-73 Format (Str :str @69-72 "a")) .1 (Print :String @78-89 Format (Str :str @85-88 "b")))]
+hir|   [let L1 (Field :String @105-108 .0 (Local :S0 @105-106 L0))]
+hir|   [expr (Print :() @114-128 Out (Local :String @120-121 L1) (Str :str @123-127 "\n"))]
+hir| fn 1 "main" params [] ret () span 135-139 end 149-150 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @149-150 drops []
+hir|   [expr (Call :() @144-147 F0 <> c1)]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/partial_moves.2.kl
+status 0
+dump D 1063 4e201d28a9d274d1
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0] ret () span 37-38 end 88-89 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end (box (parts 1:W)) exits []))]
+hir|   local L0 "b" *own S0 @39-40 true
+hir|   local L1 "s" String @59-60 false
+hir|   body :() @88-89 drops [0:(L1 temp false (end W exits []))]
+hir|   [let L1 (Field :String @63-66 .0 (Deref :S0 @63-64 (Local :*own S0 @63-64 L0)))]
+hir|   [expr (Print :() @72-86 Out (Local :String @78-79 L1) (Str :str @81-85 "\n"))]
+hir| fn 1 "main" params [] ret () span 93-97 end 115-116 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @115-116 drops []
+hir|   [expr (Call :() @102-113 F0 <> c1 (Alloc :*own S0 @104-112 -))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/per_exit.1.kl
+status 0
+dump D 1061 e2bc090b3580dae8
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [0, 1] ret () span 3-4 end 97-98 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "s" String @5-6 true
+hir|   local L1 "c" bool @16-17 true
+hir|   body :() @97-98 drops []
+hir|   [expr (If :() @31-76 (Local :bool @34-35 L1) {:! @75-76 drops [] [expr (Free :() @46-53 (Local :String @51-52 L0))] [expr (Return :! @63-69 x1 -)]} -)]
+hir|   [expr (Print :() @81-95 Out (Local :String @87-88 L0) (Str :str @90-94 "\n"))]
+hir| fn 1 "main" params [] ret () span 102-106 end 133-134 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @133-134 drops []
+hir|   [expr (Call :() @111-131 F0 <> c1 (Print :String @113-124 Format (Str :str @120-123 "a")) (Bool :bool @126-130 true))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/receivers_and_extension.1.kl
+status 0
+dump D 1076 f7e0cb6902ce36e3
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "R::n" params [0] ret i64 span 39-40 end 67-68 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const S0 @41-45 true
+hir|   body :i64 @67-68 drops []
+hir|   tail (Len :i64 @56-66 (Field :String @56-62 .0 (Deref :S0 @56-60 (Local :*const S0 @56-60 L0))))
+hir| fn 1 "mk" params [] ret S0 span 74-76 end 107-108 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :S0 @107-108 drops []
+hir|   tail (StructLit :S0 @86-106 .0 (Print :String @93-104 Format (Str :str @100-103 "a")))
+hir| fn 2 "f" params [] ret () span 112-113 end 195-196 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self$R.n$" S0 @128-132 false
+hir|   local L1 "let$tmp" String @162-173 false
+hir|   local L2 "w" str @153-154 false
+hir|   body :() @195-196 drops [1:(L1 temp false (end W exits []))]
+hir|   [expr (Print :() @122-143 Out (Block :i64 @128-136 {:i64 @0-0 drops [0:(L0 temp true (end W exits []))] [let L0 (Call :S0 @128-132 F1 <> c1)] tail (Call :i64 @128-136 F0 <> c2 (AddrOf :*const S0 @128-132 (Local :S0 @128-132 L0)))}) (Str :str @138-142 "\n"))]
+hir|   [let L1 (Print :String @162-173 Format (Str :str @169-172 "b"))]
+hir|   [let L2 (Slice :str @162-173 false (Local :String @162-173 L1) - -)]
+hir|   [expr (Print :() @179-193 Out (Local :str @185-186 L2) (Str :str @188-192 "\n"))]
+hir| fn 3 "main" params [] ret () span 200-204 end 214-215 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @214-215 drops []
+hir|   [expr (Call :() @209-212 F2 <> c3)]
+hir| reached 92 [0, 1, 2, 3]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 40
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit drops.tests/whole_or_nothing.1.kl
+status 0
+dump D 1062 cae303202eb57174
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "f" params [] ret () span 3-4 end 72-73 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "s" String @17-18 false
+hir|   local L1 "t" String @42-43 false
+hir|   body :() @72-73 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Print :String @21-32 Format (Str :str @28-31 "a"))]
+hir|   [let L1 (Print :String @46-57 Format (Str :str @53-56 "b"))]
+hir|   [expr (Free :() @63-70 (Local :String @68-69 L1))]
+hir| fn 1 "main" params [] ret () span 77-81 end 91-92 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @91-92 drops []
+hir|   [expr (Call :() @86-89 F0 <> c1)]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []

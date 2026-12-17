@@ -1,0 +1,4 @@
+struct W<'a> { w: *[dyn]i64 }
+struct H<'a> { o: Option<W> }
+fn g(b: *const [dyn]H) -> i64 { match b[0].o { Some(W { w }) => w[0], None => 0 } }
+fn main() {}

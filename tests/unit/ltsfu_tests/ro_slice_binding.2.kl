@@ -1,0 +1,2 @@
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn main() {}

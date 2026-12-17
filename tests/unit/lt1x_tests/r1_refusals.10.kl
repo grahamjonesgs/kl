@@ -1,0 +1,6 @@
+struct WLexer<'a> { src: str, pos: i64, peeked: Option<str>, out: *[dyn]i64 }
+impl WLexer {
+    fn next_word(var self) -> Option<str> { if self.pos >= self.src.len { return None; } let s = self.pos; self.pos += 1; self.out.push(s); Some(self.src[s..s + 1]) }
+    fn peek(var self) -> Option<str> { if self.peeked.is_none() { self.peeked = self.next_word(); } self.peeked }
+}
+fn main() { let t = format("ab"); var v: [dyn]i64 = []; var lx = WLexer { src: t, pos: 0, peeked: None, out: &v }; print(lx.peek().unwrap(), "\n"); }

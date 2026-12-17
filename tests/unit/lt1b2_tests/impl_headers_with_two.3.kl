@@ -1,0 +1,4 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+impl<'p, 'q> Two<'q, 'p> { fn gy(self) -> str<'p> { self.y } }
+impl Two { fn gx(self) -> str<'a> { self.x } }
+fn main() {}

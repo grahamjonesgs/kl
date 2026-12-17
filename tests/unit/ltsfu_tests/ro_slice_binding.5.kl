@@ -1,0 +1,3 @@
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *const [dyn]Option<W>) { let Some(W { vs, k }) = b[0] else { return; }; vs[0].clear(); }
+fn main() {}

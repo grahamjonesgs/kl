@@ -1,0 +1,13 @@
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> { if self.pos >= self.src.len { return None; } self.pos = self.src.len; Some(self.src[..]) }
+}
+fn keep(w: *const str) -> bool { true }
+fn main() {
+    let t = format("ab");
+    let p = |w: *const str| true;
+    let n = Words { src: t[..], pos: 0 }.filter(p).count();
+    let m = Words { src: t[..], pos: 0 }.filter(keep).count();
+    print(n + m, "\n");
+}

@@ -1,0 +1,5 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let n = v.iter_mut().enumerate().filter(|p| { let (_, y) = *p; *y = 7; true }).count();
+}

@@ -1,0 +1,8 @@
+fn main() {
+    var n = 0;
+    let a = |x: i64| x;
+    var b = move |x: i64| { n += x; n };
+    let s = format("x");
+    let c = move |x: i64| { let t = s; x + t.len };
+    print(a(1), b(1), c(1), "\n");
+}

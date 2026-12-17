@@ -1,0 +1,2 @@
+var G: str = "";
+fn main() { let t = format("x"); var x: str = t[..]; let q = &x; G = *q; }

@@ -1,0 +1,3 @@
+struct W<'a> { vs: [dyn]*[dyn]i64, k: i64 }
+fn h(b: *W) { match *b { W { vs, k } => vs[0].push(k) } }
+fn main() {}

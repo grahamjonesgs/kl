@@ -1,0 +1,721 @@
+# Expected results (unit-lt2x_tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
+# tests/unit/).
+
+== unit lt2x_tests/active_set.1.kl
+status 0
+dump D 1092 4dfeecebdc0c20d4
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "keep" params [0] ret () span 246-250 end 286-287 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @251-252 true
+hir|   body :() @286-287 drops []
+hir|   [expr (Append :() @275-284 (AddrOf :*mut [dyn]*own dyn R9<; > + [] @275-276 (Global :[dyn]*own dyn R9<; > + [] @275-276 G0)) (Local :*own dyn R9<; > + [] @282-283 L0))]
+hir| fn 4 "main" params [] ret () span 291-295 end 371-372 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @326-327 false
+hir|   body :() @371-372 drops []
+hir|   [expr (Call :() @300-320 F3 <> c1 (Unsize :*own dyn R9<; > + [] @305-319 (BoxNew :*own S1 @305-319 (StructLit :S1 @309-319 .0 (Int :i64 @316-317 3)))))]
+hir|   [let L0 (Unsize :*own dyn R9<; > + [] @344-358 (BoxNew :*own S1 @344-358 (StructLit :S1 @348-358 .0 (Int :i64 @355-356 1))))]
+hir|   [expr (Append :() @360-369 (AddrOf :*mut [dyn]*own dyn R9<; > + [] @360-361 (Global :[dyn]*own dyn R9<; > + [] @360-361 G0)) (Local :*own dyn R9<; > + [] @367-368 L0))]
+hir| reached 93 [3, 4]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/active_set.2.kl
+status 0
+dump D 1092 7211998a646912c2
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "shower" params [0] ret *own dyn R9<; > + [] span 246-252 end 299-300 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions true names ["static", "a"] own [[1]] held [[]] ret Labels([1]) out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret Some(1) ret_f8 [] sources [0] all_static own [false] held [false] any_obj true
+hir|   inst - sym - param_drops []
+hir|   local L0 "r" S0 @257-258 true
+hir|   body :*own dyn R9<; > + [] @299-300 drops []
+hir|   tail (Unsize :*own dyn R9<; > + [] @293-298 (BoxNew :*own S0 @293-298 (Local :S0 @297-298 L0)))
+hir| fn 4 "main" params [] ret () span 304-308 end 388-389 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @317-318 false
+hir|   body :() @388-389 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Print :String @321-333 Format (Str :str @328-332 "ab"))]
+hir|   [expr (Print :() @335-386 Out (DynCall :i64 @341-379 F0 0 c2 (Retype :*const dyn R9<; > + [] @341-372 (Temp :*own dyn R9<; > + [] @341-372 (Call :*own dyn R9<; > + [] @341-372 F3 <> c1 (StructLit :S0 @348-371 .0 (Slice :str @358-363 false (Local :String @358-359 L0) - -) .1 (Int :i64 @368-369 1))) (end W exits [])))) (Str :str @381-385 "\n"))]
+hir| reached 93 [1, 3, 4]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(293, 298)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 39
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/active_set.3.kl
+status 0
+dump D 1059 f347afb7341fff5b
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "main" params [] ret () span 3-7 end 87-88 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @16-17 false
+hir|   local L1 "ws" [dyn]str @38-40 false
+hir|   body :() @87-88 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Print :String @20-32 Format (Str :str @27-31 "ab"))]
+hir|   [let L1 (EmptyGrowable :[dyn]str @53-55)]
+hir|   [expr (Append :() @57-71 (AddrOf :*mut [dyn]str @57-59 (Local :[dyn]str @57-59 L1)) (Slice :str @65-70 false (Local :String @65-66 L0) - -))]
+hir|   [expr (Print :() @73-85 Out (Index :str @79-84 (Local :[dyn]str @79-81 L1) (Int :i64 @82-83 0)))]
+hir| reached 89 [0]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/active_set.4.kl
+status 0
+dump D 1064 9e8e7209777ffbec
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "main" params [] ret () span 25-29 end 170-171 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" [dyn]str @38-39 false
+hir|   local L1 "ws" [dyn]str @73-75 false
+hir|   local L2 "a" [2]str @126-127 false
+hir|   body :() @170-171 drops [0:(L0 temp false (end W exits [])) 2:(L1 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]str @52-54)]
+hir|   [expr (Append :() @56-67 (AddrOf :*mut [dyn]str @56-57 (Local :[dyn]str @56-57 L0)) (Str :str @63-66 "a"))]
+hir|   [let L1 (EmptyGrowable :[dyn]str @88-90)]
+hir|   [expr (Append :() @92-105 (AddrOf :*mut [dyn]str @92-94 (Local :[dyn]str @92-94 L1)) (Index :str @100-104 (Local :[dyn]str @100-101 L0) (Int :i64 @102-103 0)))]
+hir|   [expr (Append :() @107-120 (AddrOf :*mut [dyn]str @107-108 (Global :[dyn]str @107-108 G0)) (Index :str @114-119 (Local :[dyn]str @114-116 L1) (Int :i64 @117-118 0)))]
+hir|   [let L2 (ArrayLit :[2]str @138-148 (Str :str @139-142 "x") (Str :str @144-147 "y"))]
+hir|   [expr (Print :() @150-168 Out (Index :str @156-160 (Local :[2]str @156-157 L2) (Int :i64 @158-159 0)) (Len :i64 @162-167 (Global :[dyn]str @162-163 G0)))]
+hir| reached 89 [0]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/active_set.5.kl
+status 0
+dump D 1065 e52ad0c6b88cfa47
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "main" params [] ret () span 41-45 end 84-85 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "n" i64 @54-55 false
+hir|   body :() @84-85 drops []
+hir|   [let L0 (Int :i64 @58-59 3)]
+hir|   [expr (Append :() @61-82 (AddrOf :*mut [dyn]*own dyn R16<(); > + [R14<(); 0=i64>] @61-62 (Global :[dyn]*own dyn R16<(); > + [R14<(); 0=i64>] @61-62 G0)) (Unsize :*own dyn R16<(); > + [R14<(); 0=i64>] @68-81 (BoxNew :*own S29 @68-81 (StructLit :S29 @72-81 .0 (Local :i64 @80-81 L0)))))]
+hir| fn 89 "main.{closure#0}" params [0] ret i64 span 72-79 end 80-81 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "self" *const S29 @72-79 true
+hir|   body :i64 @80-81 drops []
+hir|   tail (Field :i64 @80-81 .0 (Deref :S29 @80-81 (Local :*const S29 @80-81 L0)))
+hir| reached 90 [0]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/coercion_positions.1.kl
+status 1
+err| coercion_positions.1.kl:7:42: error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
+err| 7 | fn main() { let t = format("ab"); G.push(box Rest { s: t[..], n: 1 }); }
+err|   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may
+err| 1 error found
+
+== unit lt2x_tests/coercion_positions.2.kl
+status 1
+err| coercion_positions.2.kl:7:90: error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
+err| 7 | fn main() { let t = format("ab"); var b: box dyn Show = box P { n: 1 }; var f = || { b = box Rest { s: t[..], n: 1 }; }; f(); print(b.show()); }
+err|   |                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may
+err| 1 error found
+
+== unit lt2x_tests/coercion_positions.3.kl
+status 1
+err| coercion_positions.3.kl:7:57: error: lifetimes are inferred in a body: delete `'static`
+err| 7 | fn main() { let t = format("ab"); let b: box dyn Show + 'static = box Rest { s: t[..], n: 1 }; print(b.show()); }
+err|   |                                                         ^^^^^^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| 1 error found
+
+== unit lt2x_tests/coercion_positions.4.kl
+status 0
+dump D 1090 e7e3ebeeab31aeb4
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "main" params [] ret () span 246-250 end 364-365 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @259-260 false
+hir|   local L1 "r" S0 @281-282 false
+hir|   local L2 "b" *own dyn R9<; > + [] @314-315 false
+hir|   body :() @364-365 drops [0:(L0 temp false (end W exits [])) 2:(L2 temp false (end W exits []))]
+hir|   [let L0 (Print :String @263-275 Format (Str :str @270-274 "ab"))]
+hir|   [let L1 (StructLit :S0 @285-308 .0 (Slice :str @295-300 false (Local :String @295-296 L0) - -) .1 (Int :i64 @305-306 1))]
+hir|   [let L2 (Unsize :*own dyn R9<; > + [] @318-339 (BoxNew :*own S0 @318-323 (Local :S0 @322-323 L1)))]
+hir|   [expr (Print :() @341-362 Out (DynCall :i64 @347-355 F0 0 c1 (Retype :*const dyn R9<; > + [] @347-348 (Local :*own dyn R9<; > + [] @347-348 L2))) (Str :str @357-361 "\n"))]
+hir| reached 92 [1, 3]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(318, 323)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/coercion_positions.5.kl
+status 0
+dump D 1092 c7568e542453fe68
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "pick" params [0, 1, 2] ret *own dyn R9<; > + [] span 246-250 end 343-344 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions true names ["static", "a"] own [[1], [1], []] held [[], [], []] ret Labels([1]) out ["11", "01"] split [None, None, None] ret_split None t_out [] obj [None, None, None] obj_ret Some(1) ret_f8 [] sources [0, 1] all_static own [false, false, false] held [false, false, false] any_obj true
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" S0 @255-256 true
+hir|   local L1 "y" S0 @268-269 true
+hir|   local L2 "c" bool @281-282 true
+hir|   body :*own dyn R9<; > + [] @343-344 drops []
+hir|   tail (If :*own dyn R9<; > + [] @313-342 (Local :bool @316-317 L2) {:*own dyn R9<; > + [] @326-327 drops [] tail (Unsize :*own dyn R9<; > + [] @320-325 (BoxNew :*own S0 @320-325 (Local :S0 @324-325 L0)))} (Block :*own dyn R9<; > + [] @333-342 {:*own dyn R9<; > + [] @341-342 drops [] tail (Unsize :*own dyn R9<; > + [] @335-340 (BoxNew :*own S0 @335-340 (Local :S0 @339-340 L1)))}))
+hir| fn 4 "main" params [] ret () span 348-352 end 435-436 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @435-436 drops []
+hir|   [expr (Print :() @357-433 Out (DynCall :i64 @363-426 F0 0 c2 (Retype :*const dyn R9<; > + [] @363-419 (Temp :*own dyn R9<; > + [] @363-419 (Call :*own dyn R9<; > + [] @363-419 F3 <> c1 (StructLit :S0 @368-389 .0 (Str :str @378-381 "a") .1 (Int :i64 @386-387 1)) (StructLit :S0 @391-412 .0 (Str :str @401-404 "b") .1 (Int :i64 @409-410 2)) (Bool :bool @414-418 true)) (end W exits [])))) (Str :str @428-432 "\n"))]
+hir| reached 93 [1, 3, 4]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(320, 325), (335, 340)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 39
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/coercion_positions.6.kl
+status 0
+dump D 1088 5264dc138b05b319
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "main" params [] ret () span 246-250 end 351-352 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @259-260 false
+hir|   local L1 "b" *own dyn R9<; > + [] @281-282 false
+hir|   body :() @351-352 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Print :String @263-275 Format (Str :str @270-274 "ab"))]
+hir|   [let L1 (Unsize :*own dyn R9<; > + [] @299-326 (BoxNew :*own S0 @299-326 (StructLit :S0 @303-326 .0 (Slice :str @313-318 false (Local :String @313-314 L0) - -) .1 (Int :i64 @323-324 1))))]
+hir|   [expr (Print :() @328-349 Out (DynCall :i64 @334-342 F0 0 c1 (Retype :*const dyn R9<; > + [] @334-335 (Local :*own dyn R9<; > + [] @334-335 L1))) (Str :str @344-348 "\n"))]
+hir| reached 92 [1, 3]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(299, 326)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/coercion_positions.7.kl
+status 1
+err| coercion_positions.7.kl:7:32: error: a `box dyn Show` can't hold a `Rest`: it is or holds a view
+err| 7 | fn mk(r: Rest) -> box dyn Show { box r }
+err|   |                                ^^^^^^^^^
+err|   = note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may
+err| 1 error found
+
+== unit lt2x_tests/confinement.1.kl
+status 0
+dump D 1095 019a62bd3d584514
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "mk" params [0] ret *own dyn R9<; > + [] span 246-248 end 295-296 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions true names ["static", "a"] own [[1]] held [[]] ret Labels([1]) out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret Some(1) ret_f8 [] sources [0] all_static own [false] held [false] any_obj true
+hir|   inst - sym - param_drops []
+hir|   local L0 "r" S0 @253-254 true
+hir|   body :*own dyn R9<; > + [] @295-296 drops []
+hir|   tail (Unsize :*own dyn R9<; > + [] @289-294 (BoxNew :*own S0 @289-294 (Local :S0 @293-294 L0)))
+hir| fn 4 "keep" params [0] ret () span 300-304 end 335-336 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @305-306 true
+hir|   body :() @335-336 drops []
+hir|   [expr (Append :() @324-333 (AddrOf :*mut [dyn]*own dyn R9<; > + [] @324-325 (Global :[dyn]*own dyn R9<; > + [] @324-325 G0)) (Local :*own dyn R9<; > + [] @331-332 L0))]
+hir| fn 5 "main" params [] ret () span 340-344 end 384-385 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @384-385 drops []
+hir|   [expr (Call :() @349-382 F4 <> c2 (Call :*own dyn R9<; > + [] @354-381 F3 <> c1 (StructLit :S0 @357-380 .0 (Str :str @367-372 "lit") .1 (Int :i64 @377-378 1))))]
+hir| reached 94 [3, 4, 5]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(289, 294)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 39
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/confinement.10.kl
+status 1
+err| confinement.10.kl:7:93: error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`
+err| 7 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; G.push(b); }
+err|   |                                                                                             ^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| confinement.10.kl:7:71: note: the view is taken here
+err| 7 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; G.push(b); }
+err|   |                                                                       ^^^^^
+err| 1 error found
+
+== unit lt2x_tests/confinement.2.kl
+status 1
+err| confinement.2.kl:7:94: error: `b` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs LT1+): it holds a view of `t[..]`
+err| 7 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; let p = &b; print(p.show()); }
+err|   |                                                                                              ^^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| confinement.2.kl:7:71: note: the view is taken here
+err| 7 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; let p = &b; print(p.show()); }
+err|   |                                                                       ^^^^^
+err| 1 error found
+
+== unit lt2x_tests/confinement.3.kl
+status 1
+err| confinement.3.kl:1:83: error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs LT1+): it holds strs that aren't static
+err| 1 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); for w in &ws { print(*w); } }
+err|   |                                                                                   ^^^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| 1 error found
+
+== unit lt2x_tests/confinement.4.kl
+status 0
+dump D 2462 6306c55942d923c1
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E57", "E58", "E64", "E65", "E66", "E67", "E68", "E69", "E70", "E71", "E72", "E73", "E76", "E77", "E78"] promoted ["E20 (55, 0, 0)"]
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P46] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P46 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "see" params [0] ret i64 span 246-249 end 288-289 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "s" *const dyn R9<; > + [] @250-251 true
+hir|   body :i64 @288-289 drops []
+hir|   tail (DynCall :i64 @279-287 F0 0 c1 (Local :*const dyn R9<; > + [] @279-280 L0))
+hir| fn 4 "run" params [0] ret i64 span 293-296 end 341-342 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions true names ["static", "a"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [Some(1)] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj true
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "b" *own dyn R9<; > + [] @301-302 true
+hir|   body :i64 @341-342 drops []
+hir|   tail (DynCall :i64 @332-340 F0 0 c2 (Retype :*const dyn R9<; > + [] @332-333 (Local :*own dyn R9<; > + [] @332-333 L0)))
+hir| fn 5 "main" params [] ret () span 346-350 end 680-681 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @363-364 false
+hir|   local L1 "b" *own dyn R9<; > + [] @390-391 false
+hir|   local L2 "c" *own dyn R9<; > + [] @445-446 false
+hir|   local L3 "ws" [dyn]str @557-559 false
+hir|   local L4 "w" str @626-627 false
+hir|   body :() @680-681 drops [0:(L0 temp false (end W exits [])) 2:(L2 temp false (end W exits [])) 6:(L3 temp false (end W exits []))]
+hir|   [let L0 (Print :String @367-380 Format (Str :str @374-379 "abc"))]
+hir|   [let L1 (Unsize :*own dyn R9<; > + [] @408-435 (BoxNew :*own S0 @408-435 (StructLit :S0 @412-435 .0 (Slice :str @422-427 false (Local :String @422-423 L0) - -) .1 (Int :i64 @432-433 1))))]
+hir|   [let L2 (Local :*own dyn R9<; > + [] @449-450 L1)]
+hir|   [expr (Print :() @456-485 Out (Call :i64 @462-468 F3 <> c3 (Retype :*const dyn R9<; > + [] @466-467 (Local :*own dyn R9<; > + [] @466-467 L2))) (DynCall :i64 @470-478 F0 0 c4 (Retype :*const dyn R9<; > + [] @470-471 (Local :*own dyn R9<; > + [] @470-471 L2))) (Str :str @480-484 "\n"))]
+hir|   [assign - (Local :*own dyn R9<; > + [] @491-492 L1) (Unsize :*own dyn R9<; > + [] @495-522 (BoxNew :*own S0 @495-522 (StructLit :S0 @499-522 .0 (Slice :str @509-514 false (Local :String @509-510 L0) - -) .1 (Int :i64 @519-520 2))))]
+hir|   [expr (Print :() @528-547 Out (Call :i64 @534-540 F4 <> c5 (Local :*own dyn R9<; > + [] @538-539 L1)) (Str :str @542-546 "\n"))]
+hir|   [let L3 (EmptyGrowable :[dyn]str @572-574)]
+hir|   [expr (Append :() @580-596 (AddrOf :*mut [dyn]str @580-582 (Local :[dyn]str @580-582 L3)) (Slice :str @588-595 false (Local :String @588-589 L0) (Int :i64 @590-591 0) (Int :i64 @593-594 1)))]
+hir|   [expr (Call :() @602-616 F172 <> c6 (AddrOf :*mut [dyn]str @602-604 (Local :[dyn]str @602-604 L3)) (Int :i64 @614-615 1))]
+hir|   [expr (ForEach :() @622-647 L4 (Local :[dyn]str @631-633 L3) {:() @646-647 drops [] [expr (Print :() @636-644 Out (Local :str @642-643 L4))]})]
+hir|   [expr (Print :() @652-678 Out (Len :i64 @658-664 (Local :[dyn]str @658-660 L3)) (Index :str @666-671 (Local :[dyn]str @666-668 L3) (Int :i64 @669-670 0)) (Str :str @673-677 "\n"))]
+hir| reached 174 [1, 3, 4, 5, 172, 173]
+hir| own_wheres ["P269 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P269 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(408, 435), (495, 522)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 164
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/confinement.5.kl
+status 1
+err| confinement.5.kl:8:95: error: `b` may hold views, and it is given to `id` as a type argument, which stands for a type that can be stored: it holds a view of `t[..]`
+err| 8 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; print(id(b).show()); }
+err|   |                                                                                               ^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| confinement.5.kl:8:71: note: the view is taken here
+err| 8 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; print(id(b).show()); }
+err|   |                                                                       ^^^^^
+err| 1 error found
+
+== unit lt2x_tests/confinement.6.kl
+status 1
+err| confinement.6.kl:8:91: error: `b` may hold views, and it is given to `keep`'s parameter `b`, which is `box dyn Show` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`: it holds a view of `t[..]`
+err| 8 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; keep(b); }
+err|   |                                                                                           ^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| confinement.6.kl:8:71: note: the view is taken here
+err| 8 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; keep(b); }
+err|   |                                                                       ^^^^^
+err| 1 error found
+
+== unit lt2x_tests/confinement.7.kl
+status 1
+err| confinement.7.kl:2:78: error: `ws` may hold views, and it is stored in the top-level variable `G`, which holds only `'static` values: it holds strs that aren't static
+err| 2 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); G = ws; }
+err|   |                                                                              ^^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| 1 error found
+
+== unit lt2x_tests/confinement.8.kl
+status 1
+err| confinement.8.kl:3:79: error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs LT1+): it holds strs that aren't static
+err| 3 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); keep(&ws[0]); }
+err|   |                                                                               ^^^^^^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| 1 error found
+
+== unit lt2x_tests/confinement.9.kl
+status 1
+err| confinement.9.kl:1:74: error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs LT1+): it holds strs that aren't static
+err| 1 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..]); ws.sort(); }
+err|   |                                                                          ^^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| 1 error found
+
+== unit lt2x_tests/moves_only_bodies.1.kl
+status 0
+dump D 2433 66307f02a5bf62e3
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E57", "E58", "E64", "E65", "E66", "E67", "E68", "E69", "E70", "E71", "E72", "E73", "E76", "E77", "E78"] promoted ["E20 (55, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 111-112 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "ws" [dyn]str @16-18 false
+hir|   local L1 "vec$" *mut [dyn]str @49-66 false
+hir|   local L2 "index$" i64 @49-66 false
+hir|   local L3 "len$" i64 @49-66 false
+hir|   local L4 "insert.value$" str @62-65 false
+hir|   body :() @111-112 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]str @31-33)]
+hir|   [expr (Append :() @35-47 (AddrOf :*mut [dyn]str @35-37 (Local :[dyn]str @35-37 L0)) (Str :str @43-46 "a"))]
+hir|   [expr (Block :() @49-66 {:() @0-0 drops [] [let L1 (AddrOf :*mut [dyn]str @49-51 (Local :[dyn]str @49-51 L0))] [let L2 (Int :i64 @59-60 0)] [let L4 (Str :str @62-65 "b")] [let L3 (Len :i64 @49-66 (Deref :[dyn]str @49-66 (Local :*mut [dyn]str @49-66 L1)))] [expr (If :() @49-66 (Unary :bool @49-66 Not (Binary :bool @49-66 LogAnd (Binary :bool @49-66 Le (Int :i64 @49-66 0) (Local :i64 @49-66 L2)) (Binary :bool @49-66 Le (Local :i64 @49-66 L2) (Local :i64 @49-66 L3)))) {:! @0-0 drops [] [expr (Print :! @52-58 Panic(0) (Str :str @52-58 "insertion index (is ") (Local :i64 @49-66 L2) (Str :str @52-58 ") should be <= len (is ") (Local :i64 @49-66 L3) (Str :str @52-58 ")"))]} -)] [expr (Append :() @49-66 (Local :*mut [dyn]str @49-66 L1) (Local :str @49-66 L4))] tail (Call :() @49-66 F167 <> c1 (Slice :[]mut str @49-66 false (Deref :[dyn]str @49-66 (Local :*mut [dyn]str @49-66 L1)) - -) (Local :i64 @49-66 L2))})]
+hir|   [expr (Call :() @68-82 F168 <> c2 (AddrOf :*mut [dyn]str @68-70 (Local :[dyn]str @68-70 L0)) (Int :i64 @80-81 1))]
+hir|   [expr (Call :() @84-94 F168 <> c3 (AddrOf :*mut [dyn]str @84-86 (Local :[dyn]str @84-86 L0)) (Int :i64 @84-94 0))]
+hir|   [expr (Print :() @96-109 Out (Len :i64 @102-108 (Local :[dyn]str @102-104 L0)))]
+hir| reached 171 [0, 167, 168, 169, 170]
+hir| own_wheres ["P268 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P268 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 161
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/own_holders.1.kl
+status 1
+err| own_holders.1.kl:7:132: error: can't store this str in the field `Rest.s`: it views memory through a raw pointer (through `s`), which may not live as long
+err| 7 | fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; let s = r[0..3] as str; let b: box dyn Show = box Rest { s: s, n: 0 }; print(b.show()); } }
+err|   |                                                                                                                                    ^
+err| own_holders.1.kl:7:76: note: declared here
+err| 7 | fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; let s = r[0..3] as str; let b: box dyn Show = box Rest { s: s, n: 0 }; print(b.show()); } }
+err|   |                                                                            ^
+err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err| 1 error found
+
+== unit lt2x_tests/own_holders.2.kl
+status 1
+err| own_holders.2.kl:1:127: error: can't store this str in a [dyn]str array: it views memory through a raw pointer (through `s`), which may not live as long
+err| 1 | fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; let s = r[0..3] as str; var ws: [dyn]str = []; ws.push(s); print(ws.len); } }
+err|   |                                                                                                                               ^
+err| own_holders.2.kl:1:76: note: declared here
+err| 1 | fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; let s = r[0..3] as str; var ws: [dyn]str = []; ws.push(s); print(ws.len); } }
+err|   |                                                                            ^
+err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err| 1 error found
+
+== unit lt2x_tests/own_holders.3.kl
+status 0
+dump D 2415 d78c355c2f37e828
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E11", "E12", "E13", "E14", "E15", "E16", "E17", "E18", "E19", "E27", "E28", "E38", "E39", "E40", "E41", "E42", "E43", "E44", "E45", "E46", "E47", "E48", "E49", "E50", "E51", "E52", "E53", "E54", "E57", "E58", "E64", "E65", "E66", "E67", "E68", "E69", "E70", "E71", "E72", "E73", "E76", "E77", "E78"] promoted ["E20 (55, 0, 0)"]
+hir| fn 0 "main" params [] ret () span 3-7 end 256-257 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "t" String @20-21 false
+hir|   local L1 "ws" [dyn]str @47-49 false
+hir|   local L2 "vec$" *mut [dyn]str @92-113 false
+hir|   local L3 "index$" i64 @92-113 false
+hir|   local L4 "len$" i64 @92-113 false
+hir|   local L5 "insert.value$" str @105-112 false
+hir|   local L6 "a" [2]str @144-145 false
+hir|   local L7 "st" [dyn]str @180-182 false
+hir|   body :() @256-257 drops [0:(L0 temp false (end W exits [])) 1:(L1 temp false (end W exits [])) 6:(L7 temp false (end W exits []))]
+hir|   [let L0 (Print :String @24-37 Format (Str :str @31-36 "abc"))]
+hir|   [let L1 (EmptyGrowable :[dyn]str @62-64)]
+hir|   [expr (Append :() @70-86 (AddrOf :*mut [dyn]str @70-72 (Local :[dyn]str @70-72 L1)) (Slice :str @78-85 false (Local :String @78-79 L0) (Int :i64 @80-81 0) (Int :i64 @83-84 1)))]
+hir|   [expr (Block :() @92-113 {:() @0-0 drops [] [let L2 (AddrOf :*mut [dyn]str @92-94 (Local :[dyn]str @92-94 L1))] [let L3 (Int :i64 @102-103 0)] [let L5 (Slice :str @105-112 false (Local :String @105-106 L0) (Int :i64 @107-108 1) (Int :i64 @110-111 2))] [let L4 (Len :i64 @92-113 (Deref :[dyn]str @92-113 (Local :*mut [dyn]str @92-113 L2)))] [expr (If :() @92-113 (Unary :bool @92-113 Not (Binary :bool @92-113 LogAnd (Binary :bool @92-113 Le (Int :i64 @92-113 0) (Local :i64 @92-113 L3)) (Binary :bool @92-113 Le (Local :i64 @92-113 L3) (Local :i64 @92-113 L4)))) {:! @0-0 drops [] [expr (Print :! @95-101 Panic(0) (Str :str @95-101 "insertion index (is ") (Local :i64 @92-113 L3) (Str :str @95-101 ") should be <= len (is ") (Local :i64 @92-113 L4) (Str :str @95-101 ")"))]} -)] [expr (Append :() @92-113 (Local :*mut [dyn]str @92-113 L2) (Local :str @92-113 L5))] tail (Call :() @92-113 F167 <> c1 (Slice :[]mut str @92-113 false (Deref :[dyn]str @92-113 (Local :*mut [dyn]str @92-113 L2)) - -) (Local :i64 @92-113 L3))})]
+hir|   [assign - (Index :str @119-124 (Local :[dyn]str @119-121 L1) (Int :i64 @122-123 0)) (Slice :str @127-134 false (Local :String @127-128 L0) (Int :i64 @129-130 2) (Int :i64 @132-133 3))]
+hir|   [let L6 (ArrayLit :[2]str @156-170 (Slice :str @157-164 false (Local :String @157-158 L0) (Int :i64 @159-160 0) (Int :i64 @162-163 1)) (Str :str @166-169 "x"))]
+hir|   [let L7 (EmptyGrowable :[dyn]str @195-197)]
+hir|   [expr (Append :() @203-217 (AddrOf :*mut [dyn]str @203-205 (Local :[dyn]str @203-205 L7)) (Str :str @211-216 "lit"))]
+hir|   [expr (Print :() @223-254 Out (Index :str @229-234 (Local :[dyn]str @229-231 L1) (Int :i64 @232-233 0)) (Index :str @236-240 (Local :[2]str @236-237 L6) (Int :i64 @238-239 0)) (Index :str @242-247 (Local :[dyn]str @242-244 L7) (Int :i64 @245-246 0)) (Str :str @249-253 "\n"))]
+hir| reached 169 [0, 167, 168]
+hir| own_wheres ["P268 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P268 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 159
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/own_holders.4.kl
+status 1
+err| own_holders.4.kl:1:78: error: can't store this str in a [dyn]str array: it views a String's bytes, which may not live as long
+err| 1 | fn main() { let t = format("ab"); var ws: [dyn]str = []; let p = &ws; p.push(t[..]); print(ws.len); }
+err|   |                                                                              ^^^^^
+err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err| 1 error found
+
+== unit lt2x_tests/positions.1.kl
+status 1
+err| positions.1.kl:7:52: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
+err| 7 | fn maybe<'a>(r: Rest<'a>) -> Option<box dyn Show + 'a> { None }
+err|   |                                                    ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| 1 error found
+
+== unit lt2x_tests/positions.2.kl
+status 0
+dump D 1106 a4f3dd58cb4d4a11
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Show::show" params [0] ret i64 span 51-55 end 68-69 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @56-60 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "impl#72::show" params [0] ret i64 span 96-100 end 136-137 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "a", "1"] own [[2]] held [[1]] ret NotView out ["111", "011", "001"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<Rest>.show\"" "Show<Rest>.show" param_drops []
+hir|   local L0 "self" *const S0 @101-105 true
+hir|   body :i64 @136-137 drops []
+hir|   tail (Binary :i64 @116-135 Add (Len :i64 @116-126 (Field :str @116-122 .0 (Deref :S0 @116-120 (Local :*const S0 @116-120 L0)))) (Field :i64 @129-135 .1 (Deref :S0 @129-133 (Local :*const S0 @129-133 L0))))
+hir| fn 2 "impl#160::show" params [0] ret i64 span 181-185 end 208-209 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Show<P>.show\"" "Show<P>.show" param_drops []
+hir|   local L0 "self" *const S1 @186-190 true
+hir|   body :i64 @208-209 drops []
+hir|   tail (Field :i64 @201-207 .0 (Deref :S1 @201-205 (Local :*const S1 @201-205 L0)))
+hir| fn 3 "shower" params [0] ret *own dyn R9<; > + [] span 246-252 end 299-300 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions true names ["static", "a"] own [[1]] held [[]] ret Labels([1]) out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret Some(1) ret_f8 [] sources [0] all_static own [false] held [false] any_obj true
+hir|   inst - sym - param_drops []
+hir|   local L0 "r" S0 @257-258 true
+hir|   body :*own dyn R9<; > + [] @299-300 drops []
+hir|   tail (Unsize :*own dyn R9<; > + [] @293-298 (BoxNew :*own S0 @293-298 (Local :S0 @297-298 L0)))
+hir| fn 4 "run" params [0] ret i64 span 304-307 end 352-353 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions true names ["static", "a"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [Some(1)] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj true
+hir|   inst - sym - param_drops [(L0 temp false (end W exits []))]
+hir|   local L0 "b" *own dyn R9<; > + [] @312-313 true
+hir|   body :i64 @352-353 drops []
+hir|   tail (DynCall :i64 @343-351 F0 0 c1 (Retype :*const dyn R9<; > + [] @343-344 (Local :*own dyn R9<; > + [] @343-344 L0)))
+hir| fn 5 "keep" params [0] ret () span 357-361 end 397-398 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @362-363 true
+hir|   body :() @397-398 drops []
+hir|   [expr (Append :() @386-395 (AddrOf :*mut [dyn]*own dyn R9<; > + [] @386-387 (Global :[dyn]*own dyn R9<; > + [] @386-387 G0)) (Local :*own dyn R9<; > + [] @393-394 L0))]
+hir| fn 6 "keep2" params [0] ret () span 402-407 end 448-449 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @408-409 true
+hir|   body :() @448-449 drops []
+hir|   [expr (Append :() @437-446 (AddrOf :*mut [dyn]*own dyn R9<; > + [] @437-438 (Global :[dyn]*own dyn R9<; > + [] @437-438 G0)) (Local :*own dyn R9<; > + [] @444-445 L0))]
+hir| fn 7 "main" params [] ret () span 453-457 end 511-512 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @511-512 drops []
+hir|   [expr (Print :() @462-509 Out (Call :i64 @468-502 F4 <> c3 (Call :*own dyn R9<; > + [] @472-501 F3 <> c2 (StructLit :S0 @479-500 .0 (Str :str @489-492 "x") .1 (Int :i64 @497-498 1)))) (Str :str @504-508 "\n"))]
+hir| reached 96 [1, 3, 4, 5, 6, 7]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [(293, 298)] lt2x_now true str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 40
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lt2x_tests/positions.3.kl
+status 1
+err| positions.3.kl:7:45: error: `'a` as a trait object's bound: Kl doesn't take a lifetime there yet
+err| 7 | fn run<'a, T: Show>(x: T, b: box dyn Show + 'a) -> i64 { b.show() }
+err|   |                                             ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| 1 error found
+
+== unit lt2x_tests/uses.1.kl
+status 1
+err| uses.1.kl:1:82: error: cannot assign to `t` while a read-only view of `t[..]` is in use
+err| 1 | fn main() { var t = format("ab"); let a: [2]str = [t[0..1], t[1..2]]; let c = a; t = format("x"); print(c[0]); }
+err|   |                                                                                  ^
+err| uses.1.kl:1:52: note: the view is taken here
+err| 1 | fn main() { var t = format("ab"); let a: [2]str = [t[0..1], t[1..2]]; let c = a; t = format("x"); print(c[0]); }
+err|   |                                                    ^^^^^^^
+err| uses.1.kl:1:105: note: and used here, later
+err| 1 | fn main() { var t = format("ab"); let a: [2]str = [t[0..1], t[1..2]]; let c = a; t = format("x"); print(c[0]); }
+err|   |                                                                                                         ^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== unit lt2x_tests/uses.2.kl
+status 1
+err| uses.2.kl:1:76: error: cannot assign to `t` while a read-only view of `t[..]` is in use
+err| 1 | fn main() { var t = format("ab"); var ws: [dyn]str = []; ws.push(t[0..1]); t = format("x"); print(ws[0]); }
+err|   |                                                                            ^
+err| uses.2.kl:1:66: note: the view is taken here
+err| 1 | fn main() { var t = format("ab"); var ws: [dyn]str = []; ws.push(t[0..1]); t = format("x"); print(ws[0]); }
+err|   |                                                                  ^^^^^^^
+err| uses.2.kl:1:99: note: and used here, later
+err| 1 | fn main() { var t = format("ab"); var ws: [dyn]str = []; ws.push(t[0..1]); t = format("x"); print(ws[0]); }
+err|   |                                                                                                   ^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== unit lt2x_tests/uses.3.kl
+status 1
+err| uses.3.kl:7:86: error: cannot assign to `t` while a read-only view of `t[..]` is in use
+err| 7 | fn main() { var t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; t = format("x"); print(b.show()); }
+err|   |                                                                                      ^
+err| uses.3.kl:7:71: note: the view is taken here
+err| 7 | fn main() { var t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; t = format("x"); print(b.show()); }
+err|   |                                                                       ^^^^^
+err| uses.3.kl:7:109: note: and used here, later
+err| 7 | fn main() { var t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; t = format("x"); print(b.show()); }
+err|   |                                                                                                             ^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== unit lt2x_tests/uses.4.kl
+status 1
+err| uses.4.kl:5:78: error: cannot assign to `a` while a read-only view of `a[..]` is in use
+err| 5 | fn main() { var a = format("one"); let g: box dyn Tag = box G2 { s: a[..] }; a = format("two"); print("end"); }
+err|   |                                                                              ^
+err| uses.4.kl:5:69: note: the view is taken here
+err| 5 | fn main() { var a = format("one"); let g: box dyn Tag = box G2 { s: a[..] }; a = format("two"); print("end"); }
+err|   |                                                                     ^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found

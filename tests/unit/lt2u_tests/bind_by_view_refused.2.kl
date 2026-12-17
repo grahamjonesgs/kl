@@ -1,0 +1,2 @@
+fn pick<T>(o: Option<T>) -> i64 { let q = &o; match *q { Some(v) => 1, None => 0 } }
+fn main() { let s = format("ab"); print(pick(Some(s[..])), "\n"); }

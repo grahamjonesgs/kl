@@ -1,0 +1,7 @@
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let a: [dyn]i64 = v.iter_mut().map(|x| { *x += 1; *x }).collect();
+    let s: i64 = v.iter_mut().map(|x| *x).sum();
+    print(a[0], s);
+}

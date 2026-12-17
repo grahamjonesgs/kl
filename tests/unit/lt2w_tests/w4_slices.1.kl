@@ -1,0 +1,6 @@
+fn z(s: []i64) { s[0] = 0; }
+fn main() {
+    var v: [dyn][dyn]i64 = [];
+    v.push([]); v[0].push(7);
+    let n = v.iter_mut().filter(|x| { for e in (**x).iter_mut() { *e = 0; } true }).count();
+}

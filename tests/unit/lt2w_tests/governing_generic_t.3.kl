@@ -1,0 +1,2 @@
+fn split<T: Copy + Ord>(xs: []const T, k: T) -> ([dyn]T, [dyn]T) { xs.iter().copied().partition(|x| *x < k) }
+fn main() { let v = [1, 5]; print(split(v[..], 3).0.len); }

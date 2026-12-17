@@ -1,0 +1,7 @@
+struct P { a: String, b: String }
+fn f() {
+    let p = P { a: format("a"), b: format("b") };
+    let a = p.a;
+    print(a, "\n");
+}
+fn main() { f(); }

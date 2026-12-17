@@ -1,0 +1,2 @@
+struct S<'a> { n: i64 }
+fn main() {}

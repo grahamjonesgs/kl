@@ -1,0 +1,9 @@
+struct W<'a> { w: *[dyn]i64 }
+struct H<'a> { all: *[dyn]W }
+fn main() {
+    var v: [dyn]i64 = []; v.push(7);
+    var ws: [dyn]W = []; ws.push(W { w: &v });
+    var h = H { all: &ws };
+    for x in &ws { h.all.push(W { w: x.w }); x.w.push(1); }
+    print(ws.len, "\n");
+}

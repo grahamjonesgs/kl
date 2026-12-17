@@ -1,0 +1,2 @@
+struct R<'a> { r: *const [dyn]i64, n: i64 }
+fn main() { var v: [dyn]i64 = []; v.push(4); var arr = [R { r: &v, n: 1 }]; let old = take(&arr); }

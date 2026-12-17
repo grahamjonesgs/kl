@@ -1,0 +1,6 @@
+struct N { s: String, t: String }
+fn f(b: box N) {
+    let s = b.s;
+    print(s, "\n");
+}
+fn main() { f(alloc(N)); }

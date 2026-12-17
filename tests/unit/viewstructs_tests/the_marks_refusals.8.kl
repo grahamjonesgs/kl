@@ -1,0 +1,2 @@
+struct S<'static> { s: str }
+fn main() {}

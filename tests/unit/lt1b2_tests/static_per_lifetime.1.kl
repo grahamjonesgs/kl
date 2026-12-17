@@ -1,0 +1,8 @@
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn keep<'b>(t: *const Two<'static, 'b>) -> str<'static> { t.x }
+fn main() {
+    let s1 = format("x");
+    var r = "";
+    { let s2 = format("y"); let t = Two { x: "lit", y: s2[..] }; r = keep(&t); }
+    print(r, "\n");
+}

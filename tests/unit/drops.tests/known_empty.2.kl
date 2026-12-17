@@ -1,0 +1,10 @@
+struct Node { v: i64, next: box Node }
+fn f(l: box Node) {
+    var p = l;
+    while p != null {
+        let next = take(&p.next);
+        free(p);
+        p = next;
+    }
+}
+fn main() { f(alloc(Node)); }

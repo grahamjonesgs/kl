@@ -1,0 +1,6 @@
+struct Tok<'a> { s: str }
+struct P<'a, 'o> { lx: Tok<'a>, out: *'o [dyn]i64, w: (str<'a>, []'o i64), n: i64 }
+fn v<'a, 'o>(t: *P<'a, 'o>) -> str<'a> { t.lx.s }
+fn r<'a, 'o>(t: *const P<'a, 'o>) -> str<'a> { t.lx.s }
+fn b<'a, 'o>(t: P<'a, 'o>) -> str<'a> { t.lx.s }
+fn main() {}

@@ -1,0 +1,5 @@
+fn main() {
+    let v: [dyn]i64 = (0..3).map(|x| x).collect();
+    let n = v.iter().count();
+    print(n, "\n");
+}
