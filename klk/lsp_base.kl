@@ -26,6 +26,7 @@ use json.{Json, Obj};
 use merge;
 use types;
 use types.{Tys};
+use lsp_log;
 
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
 extern fn getpid() -> i32;
@@ -345,11 +346,14 @@ pub fn has_main(text: str) -> bool {
 
 // ---- the analysis -----------------------------------------------------------------------
 
-/// An open document as an analysis saw it: its URI and path.
+/// An open document as an analysis saw it: its URI, path and text (klc's `OpenDoc`: a probe of
+/// the document reads the modules among them, as the analysis did).
 pub struct OpenRef {
     path: String,
     uri: String,
+    text: String,
 }
+
 
 /// What one analysis of a document's text found (klc's lsp.rs `Analysis`). The method families
 /// of SH6f2/f3 add what they need (the recorded index, the tree) here and in `analyze`.
@@ -742,16 +746,15 @@ impl Analysis {
     }
 }
 
-/// The open documents' texts (the server's), for the analysis' module reader.
-var OPEN_PATHS: [dyn]String = [];
-var OPEN_TEXTS: [dyn]String = [];
+/// The open documents (the analysis' `open`), for the analysis' module reader.
+var OPEN: [dyn]OpenRef = [];
 
 /// modules.kl's `READ_HOOK` while an analysis runs: the open document that is file `p`.
 fn read_open(p: str) -> Option<String> {
-    for i in 0..OPEN_PATHS.len {
-        let q = format(OPEN_PATHS[i][..]);
+    for i in 0..OPEN.len {
+        let q = format(OPEN[i].path[..]);
         if same_file(q[..], p) {
-            return Some(format(OPEN_TEXTS[i][..]));
+            return Some(format(OPEN[i].text[..]));
         }
     }
     None
@@ -760,11 +763,11 @@ fn read_open(p: str) -> Option<String> {
 /// The message of an analysis klc's checker failed on (klc catches the panic).
 pub let FAILED: str = "klc's checker failed on this file (an internal error); please report it";
 
-/// Analyse a document's text (klc's `analyze`): `open`'s texts are the open documents'
-/// (paths, texts), read for the modules. `context`, the other modules of the open program this
+/// Analyse a document's text (klc's `analyze`): `open` holds the open documents' texts, read for
+/// the modules. `context`, the other modules of the open program this
 /// document is a module of, loaded for their devices (klc's `Files.context`). `failed`: the analysis
 /// klc gives when its checker panicked (the supervisor's poisoned analysis).
-pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_texts: [dyn]String, context: []const String, program: Option<String>, failed: bool) -> Analysis {
+pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>, failed: bool) -> Analysis {
     let path = uri_to_path(uri);
     let lines = Lines.new(text[..]);
     if failed {
@@ -774,12 +777,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
         return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
     }
-    var ps: [dyn]String = [];
-    for o in open.iter() {
-        ps.push(o.path.clone());
-    }
-    OPEN_PATHS = ps;
-    OPEN_TEXTS = open_texts;
+    OPEN = open;
     modules.READ_HOOK = Some(read_open);
     var ctx: [dyn]String = [];
     for x in context.iter() {
@@ -787,8 +785,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
     }
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     modules.READ_HOOK = None;
-    OPEN_PATHS = [];
-    OPEN_TEXTS = [];
+    let open = take(&OPEN);
     let symbols = match take(&SYMBOLS) {
         Some(j) => j,
         None => json.empty_arr(),
@@ -799,6 +796,20 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         None => Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
     };
     a.decls = declarations(&a);
+    a
+}
+
+/// An analysis that isn't a document's (klc's `analyze` called outside `with_analysis`): a probe
+/// of completion or signature help, rename's fresh analysis of the document, the programs a
+/// module's item is renamed in, and an edited program checked again (rename, quick fixes).
+///
+/// Each is told to the supervisor (`lsp_log.probe_start`, SH6g): a real checker crash in one kills
+/// the worker where klc catches it, and the supervisor gives the request again with that probe
+/// klc's failed analysis.
+pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
+    let failed = lsp_log.probe_start();
+    let a = analyze(uri, text, target, open, context, program, failed);
+    lsp_log.probe_end();
     a
 }
 
@@ -1072,7 +1083,7 @@ pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
 /// One diagnostic (`diagnostics`): a note with a place becomes relatedInformation, one without
 /// goes into the message as `= note: ...`; a problem of a module that isn't open is shown at the
 /// `use` that brings it in.
-fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
+pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
     var msg = d.msg.clone();
     var related: [dyn]Json = [];
     for nt in d.notes.iter() {

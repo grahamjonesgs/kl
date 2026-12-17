@@ -26,7 +26,6 @@ use lsp_server.{Server};
 use lsp_hover;
 use lsp_nav;
 use lsp_complete;
-use lsp_complete_traits;
 use lsp_symbols;
 use lsp_tokens;
 use lsp_sig;
@@ -106,6 +105,21 @@ fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
         sv.error(id, -32803, lsp_server.failed_text(method[..])[..]);
         return None;
     }
+    // The request's probes (SH6g): numbered from 0; those the supervisor said fail in it are
+    // klc's failed analyses, with klc's caught panic.
+    lsp_log.PROBES.n = 0;
+    lsp_log.PROBES.panicked = false;
+    let r = request(sv, method[..], id, &p);
+    lsp_log.PROBES.fail = [];
+    if lsp_log.PROBES.panicked {
+        lsp_log.PROBES.panicked = false;
+        sv.panicked();
+    }
+    r
+}
+
+fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
+    let p = p0.clone();
     // The requests that can be refused with a message (klc's milestone L tools).
     if method[..] == "textDocument/prepareRename" || method[..] == "textDocument/rename" || method[..] == "textDocument/signatureHelp" || method[..] == "textDocument/codeAction" {
         let r: Option<Result<Json, String>> = if method[..] == "textDocument/prepareRename" {
@@ -151,14 +165,7 @@ fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
     } else if method[..] == "textDocument/references" {
         result = at(sv, &p, lsp_nav.references);
     } else if method[..] == "textDocument/completion" {
-        // (Its probes read the open documents' texts, as klc's `a.open`'s.)
-        var texts: [dyn]String = [];
-        for d in sv.docs.iter() {
-            texts.push(d.text.clone());
-        }
-        lsp_complete_traits.OPEN_TEXTS = texts;
         result = at(sv, &p, lsp_complete.completion);
-        lsp_complete_traits.OPEN_TEXTS = [];
     } else if method[..] == "textDocument/formatting" {
         result = Some(formatting(sv, &p, false));
     } else if method[..] == "textDocument/rangeFormatting" {
@@ -450,6 +457,18 @@ pub fn worker() -> i64 {
                 } else if op[..] == "restore" {
                     restore(&sv, &c);
                     sv.tell(sv.state_line()[..]);
+                } else if op[..] == "probes" {
+                    // The probes that fail in the next request (SH6g).
+                    lsp_log.PROBES.fail = [];
+                    if let Some(fl) = c.get("fail") {
+                        if let Some(list) = fl.arr() {
+                            for x in list.iter() {
+                                if let Some(v) = x.num() {
+                                    lsp_log.PROBES.fail.push(v as i64);
+                                }
+                            }
+                        }
+                    }
                 }
                 continue;
             }
@@ -501,6 +520,10 @@ fn restore(sv: *Server, c: *const Json) {
         None => 0,
     };
     sv.faults.pubs = match c.num_at(["pubs"][..]) {
+        Some(x) => x as i64,
+        None => 0,
+    };
+    lsp_log.PROBES.count = match c.num_at(["probes"][..]) {
         Some(x) => x as i64,
         None => 0,
     };

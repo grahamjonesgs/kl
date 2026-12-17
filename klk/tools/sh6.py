@@ -2084,6 +2084,37 @@ def analysis_count(klc, logf, tmp):
     return lo
 
 
+def probe_count(klc, logf, tmp):
+    """The number of probes in klc's replay of `logf` (the largest N whose
+    `probe:N` fires; SH6g)."""
+    hi = 1
+    while hi <= 4096 and fires(klc, logf, tmp, f'probe:{hi}'):
+        hi *= 2
+    lo = hi // 2
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if fires(klc, logf, tmp, f'probe:{mid}'):
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def probe_specs(count, probes):
+    """Probe deaths (SH6g): over the session's `probes` probes, two in a
+    request's probes in a row (the second after the first is given again
+    failed), and one with an analysis death."""
+    if probes < 1:
+        return []
+    out = [f'probe:{n}' for n in sorted({1, (probes + 1) // 2, probes})]
+    if probes >= 2:
+        h = (probes + 1) // 2
+        out += [f'probe:{h},probe:{h + 1}' if h < probes else f'probe:{h - 1},probe:{h}']
+    if count >= 2:
+        out.append(f'analysis:{count // 2},probe:{probes}')
+    return out
+
+
 def late_specs(count, reqs):
     """Faults spread over a session (the review's MAJOR 2): analysis deaths
     over its `count` analyses, two deaths (the first one's failed analysis
@@ -2187,10 +2218,11 @@ def fault_sessions(a, rep, tmp, gen_files, lockstep):
         lf = os.path.join(tmp, 'fx-' + digest((name + str(lockstep)).encode()) + '.log')
         open(lf, 'wb').write(groups_log(groups, lockstep))
         count = analysis_count(a.klc, lf, tmp)
+        probes = probe_count(a.klc, lf, tmp)
         # (A fixture's own analysis deaths past the analyses its batches make are left out: the
         # batch form's groups make fewer than the lockstep form's.)
         extra = [x for x in extra if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
-        specs = late_specs(count, req_counts(groups)) + extra + klk_specs(req_counts(groups))
+        specs = late_specs(count, req_counts(groups)) + probe_specs(count, probes) + extra + klk_specs(req_counts(groups))
         return (name, groups, lf, list(dict.fromkeys(specs)))
     return pool(a, out, one)
 
@@ -2892,7 +2924,7 @@ def kl_fn_at(path, line, memo={}):
     return name
 
 
-def klk_reach(a, allowed_keys):
+def klk_reach(a, allowed_keys, lsp_hit=frozenset()):
     """`sites --count --kind klk` (SH6e's review, MINOR 3): klk's own reach, by place. This tree's
     klk/*.kl copied with each key literal as `KEY~F.kl:LINE` (outside comments), built by --klc, and
     run over the corpus as the forms run klk: dump-ide on the ide jobs, check --fixes on the programs,
@@ -2946,6 +2978,9 @@ def klk_reach(a, allowed_keys):
             if ln.startswith('place '):
                 what, _, why = ln.rstrip('\n').partition('  ')
                 allowed_places[tuple(what.split()[1:4])] = why.strip()
+    for key, f, i in places:
+        if key in lsp_hit:
+            hit[f'{f}:{i}'] = hit.get(f'{f}:{i}', 0) + 1
     bad = 0
     seen = set()
     n_hit = 0
@@ -3059,7 +3094,7 @@ def form_sites(a):
     lsp_titles = {}
     files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
 
-    def titles(f):
+    def titles(f, k=a.klc):
         try:
             lf = instantiate(f, tmp)
         except ValueError:
@@ -3068,7 +3103,7 @@ def form_sites(a):
         for tg, b in read_log(open(lf, 'rb').read()):
             if tg == '>' and b'"textDocument/codeAction"' in b:
                 ids.add(json.dumps(json.loads(b).get('id')))
-        r = replay(a.klc, lf, tmp)
+        r = replay(k, lf, tmp)
         out = []
         for m in r[1].split(b'\n'):
             if not m.startswith(b'{"jsonrpc":"2.0","id":'):
@@ -3122,7 +3157,20 @@ def form_sites(a):
           f'{len(unknown)} reached but not in the map; fix kinds {len(kinds)}, {len(kinds) - len(no_session)} offered by a session; '
           f'{sum(lsp_titles.values())} code actions in {len(files)} sessions')
     open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{k}\t{v}\n' for k, v in sorted(reached.items())))
-    klk_bad = klk_reach(a, set(allowed)) if a.kind == 'klk' else 0
+    # (klk's lspfix places, SH6g: reached when klk's server offered a title of the key's kind in
+    # the same sessions, as klc's are; the key literal isn't in a code action.)
+    lsp_hit = set()
+    if a.kind == 'klk':
+        klk_titles = set()
+        for ts in pool(a, files, lambda f: titles(f, a.new)):
+            klk_titles.update(ts)
+        for rel, lit, pat in LSPFIX:
+            if any(re.fullmatch(pat, x) for x in klk_titles):
+                line = [i for i, ln in enumerate(open(os.path.join(REPO, rel), errors='replace').read().split('\n'), 1) if lit in ln][0]
+                key = table.get(f'{rel}:{line}')
+                if key:
+                    lsp_hit.add(key.replace('\t', '/', 1))
+    klk_bad = klk_reach(a, set(allowed), lsp_hit) if a.kind == 'klk' else 0
     return 1 if bad or unknown or no_klk or no_session or klk_bad else 0
 
 
@@ -3347,8 +3395,11 @@ def rename_vs_references(changes, refs, old, new):
     key = lambda u, r: (u, r['start']['line'], r['start']['character'], r['end']['line'], r['end']['character'])
     rs = {key(x['uri'], x['range']) for x in refs}
     es = [(u, e) for u, edits in changes.items() for e in edits]
+    # (An edit in a file that has no reference at all is another program's use of the renamed
+    # module's item, which klc's rename edits too (tests/lsp/rename/other.kl, SH6g): not judged here.)
+    ref_files = {k[0] for k in rs}
     for u, e in es:
-        if e['newText'] == new and key(u, e['range']) not in rs:
+        if e['newText'] == new and u in ref_files and key(u, e['range']) not in rs:
             return f'an edit on no reference: {key(u, e["range"])}'
     texts = {}
     for r in sorted(rs):

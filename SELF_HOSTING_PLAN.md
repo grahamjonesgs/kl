@@ -10507,3 +10507,83 @@ that stay `var` diagnostics), varcall_array_len.kl, varcall_module/ (main.kl, m.
 
 (The sampled `build`, `verdict`, `own`, `ide` and `fixes` runs were made without the oracle lock;
 the unsampled `ide`/`fixes` runs should have taken it and didn't.)
+
+## 74. SH6g: rename, signature help and quick fixes in Kl; probes told to the supervisor (2026-12-17)
+
+SH6's step g, the language server's last methods (§60.2; §68's foundation; §71's and §72's shared
+helpers). Branch `sh6g` from int2 8c9c2f7 (main 6fc3279 + KF10 + SH6f2 + SH6f3 + §73). Built by
+Opus; signature help by a second Opus agent on `sh6g-sig`, merged. **No language change.** One klc
+change: a hidden fault, `KLC_LSP_FAULT`'s `probe:N` (decision 1). With this step klk's server
+answers every method klc's does; the server is judged whole, nothing masked.
+
+### 74.1 As built
+
+| part | where | Kl lines |
+|---|---|---|
+| klc's lsp_rename.rs: `prepareRename`, `rename` (and a lifetime's), what is under the cursor and why it can't be renamed, the occurrences, the shorthand fields written out, `clash` (locals, associated items, trait methods, methods, fields, variants, type parameters, module items), `unchecked_names` with `syntax_spans`, the edited program checked again (`edited`, `Mapper`, `verify_with`), `programs_using`, `edits_json`, `same_def`, `fix_checks` | klk/lsp_rename.kl | 2,607 |
+| klc's lsp_sig.rs: `textDocument/signatureHelp` (the second agent) | klk/lsp_sig.kl | 1,138 |
+| klc's lsp_fix.rs: `textDocument/codeAction` (the kind filter, the range, the document's and its program's diagnostics), `offers`, `use m;`, `pub`, `shows_private_type`, `text_edit` | klk/lsp_fix.kl | 599 |
+| the server's own quick fixes: lsp_lifetimes.rs's `name_it_fix`, `setter_fix`; lsp_iter.rs's `collect_strings`, `deref_twice`, `holder_param`, `holder_result` (each with its `lspfix/` site key) | klk/lsp_qfix.kl | 793 |
+| the probes told (`Q N`/`q`), `probe:N`, the `probes` control, the restore's count | lsp_log.kl, lsp_base.kl, lsp_server.kl, lsp.kl, super.kl | +71, +49, +28, +39, +69 |
+| additive: `pub` on lsp_common `item_key`, lsp_nav `import_at`, lsp_complete `visible_locals`/`KEYWORDS`/`TYPES`/`VARIANTS`, lsp_base `diagnostic`; `lsp_base.probe_analysis` | | |
+| `OpenRef.text`: the open documents' texts on `Analysis.open` (§72.5 NIT 2); `lsp_complete_traits.OPEN_TEXTS` gone, completion's `probe` reads `a.open` | lsp_base.kl, lsp_server.kl, lsp_complete_traits.kl, lsp.kl | |
+
+### 74.2 Decisions (Claude's, for Graham to review)
+
+1. **Probes are told to the supervisor (the faithful option; §72.5 MINOR 2 closed).** klc's
+   `analyze` catches a checker panic in every analysis, a probe's too: the probe is the failed
+   analysis ("klc's checker failed ..."), `session::panicked()`, and the request is answered. klk
+   can't catch, so every analysis that isn't a document's goes through one function,
+   `lsp_base.probe_analysis` (completion's and signature help's probes, rename's fresh analysis,
+   the programs it scans and the edited program it checks, a quick fix's check), which tells the
+   supervisor `Q N` (the request's Nth probe) and `q`. A death between them: the supervisor gives
+   the request again (as after an analysis death: counted once, absorbed), preceded by a control
+   `{"op":"probes","fail":[N...]}`; the worker makes those probes klc's failed analysis and logs the
+   panic. Probes are numbered within the request and the analyses before them are cached, so the
+   numbering is the same when the request is given again; each death fails one more probe, so it
+   can't loop. The supervisor counts the probes across workers (the restore's `probes`) and takes
+   back a re-given request's. To test it, klc gets a hidden fault `probe:N` (lsp_log.rs: the Nth
+   analysis outside `with_analysis` panics inside its `catch_unwind`), klk the same in
+   `KLK_LSP_FAULT`, and sh6.py's fault form a session's probe deaths (`probe_count` by bisection
+   like `analysis_count`; `probe:1`, the middle, the last, two in a row, one with an analysis
+   death). The other option, extending the divergence, would have left rename (which analyses
+   whole programs again) answering -32803 where klc renames. Cost: ~250 lines over five files.
+2. **`syntax_spans`' `within` units by parsing again.** klc walks the bodies of `a.module.items`;
+   klk's analysis keeps no bodies (§68), so `unchecked_names` parses again only the files it
+   searches (those holding the old or new name) and walks their items' bodies as klc does (`fn`,
+   handlers, `every`, globals' values; not trait or impl items). The spans are the same (each file
+   lexed at its base).
+3. **One `Edit` list, Rust's orders.** Edits are sorted by path component-wise (Rust's `PathBuf`
+   order) then start; the shorthand fields' adjusted spans; `{:?}` of a definition for the
+   comparison after the edits is ide.kl's `def_debug`. Rename's analyses are a list with the
+   document first (`first` = 1 when the scan has it), as klc's `use_doc`.
+4. **lspfix sites.** Each of the ten server fixes carries its key (`lspfix/lsp_fix.rs:offers#1`,
+   ...) in `Offer.site`. klk's places of these keys are reached, in `sites --count --kind klk`, by
+   the sessions' code-action titles klk's server offers (the same patterns `LSPFIX` uses for klc's
+   reach), since the key isn't in a code action. With klk's keys in the map `LSPFIX_EXEMPT` no
+   longer applies.
+
+### 74.3 Gates
+
+These ran on 11e224c, with binaries built by build-tools.sh from a clean tree (sources 8143a73a) and klc 369248e2 (this branch's, with `probe:N`). Sessions were generated for this checkout (6,580).
+
+| gate | result |
+|---|---|
+| `sh6.py lsp` (whole, nothing masked) | 6,778 jobs, 0 differ, 0 harness failures |
+| `sh6.py lsp-live` | 678 jobs, 0 differ |
+| `sh6.py fault` (with the probe deaths) | 578 jobs, 0 differ, 0 harness failures (klk-only faults 114) |
+| `sh6.py batch` | 338 jobs, 0 differ (klk-only faults 88) |
+| `sh6.py stress` | 3 jobs, 0 differ |
+| `sh6.py columns` | 93 jobs, 0 differ |
+| `sh6_compl.py` sets (384 sessions) | 582 jobs, 0 differ |
+| signature help's own targeted sets (second agent, on `sh6g-sig`) | 0 differ over ~55,000 signatureHelp requests |
+| `cargo test --release` (quiet machine, rerun) | unit tests 411 passed, 0 failed (`kf9_tests::long_matches_are_quick` ok; 3,145 s, `fuzz_every_position` the long one); 4 passed; suite 16,141 passed, 0 failed |
+| `props --parts lsp` | 6,580 jobs, 0 differ, 0 harness failures |
+| `props --parts rename` | first run 3,471 jobs, 2 differ: `helper` renamed in tests/lsp/rename/main.kl also edits other.kl (another program using util.kl), which no reference of main.kl's program covers. klc's own rename gives the same two (the same run with klc as the subject), so the check was too strict: `rename_vs_references` now judges only edits in files that have a reference. Rerun: 3,471 jobs, 0 differ, 0 harness failures |
+| `sites` (map regenerated, 12cec9f: 286 sites, lines moved; did_you_mean 33, fix 92, ide 151, lspfix 10) and `sites --count --probes 1 --kind klk` | 286 in the map, 284 reached, 2 unreached (both allowed), 0 reached but not in the map, no NO KLK SITE (`LSPFIX_EXEMPT` no longer applies: klk has `lspfix/` keys, so `lsp_started` is true and the exemption is off); fix kinds 44, all offered by a session; 5,318 code actions in 6,778 sessions. klk: 303 places of 286 keys, 295 reached, 8 unreached, 0 not allowed; exit 0. The first run failed with two unreached places, `analyze_text`'s `ide.held_results/check.rs:check#1` and `ide.dropped/drops.rs:hover_texts#1` (pipeline.kl, the server's analysis path, SH6f1): the forms run klk as dump-ide, check --fixes and dump-ast, never as the server, so no session can reach them in this count; listed in sh6-unreached.txt as `place` lines (the other place of each key is reached; the server's hovers are compared by `sh6.py lsp`) |
+| `fixedpoint.sh --quick --dumps` (klc-ref, klc 369248e2) | holds; peaks 119,608 / 119,972 KiB (ceiling 120,832, not raised); chunks gone 7 of 8; dumps B, C, D identical |
+
+### 74.4 VS Code
+
+The repo already has a headless harness, editors/vscode-test/run.sh. It uses gjs with a stubbed vscode API (e2e.js) and drives the extension's real providers against a real `klc lsp`; rename, quick fixes and signature help are among them. To drive it against klk, the setting `kl.klcPath` (which e2e.js fixes as target/debug/klc) has to point at build-tools.sh's `klc`, and the steps needing klausscc and lldb-dap have to be skipped or kept. Driving the real VS Code headless would take node and npm (neither is installed), `@vscode/test-electron`, `xvfb-run` (installed) and a VS Code build. The snap `code` may not work with test-electron, which downloads its own build. Nothing was built here.
+

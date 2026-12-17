@@ -37,14 +37,14 @@ use lsp_complete_traits.{Toks, tokens, probe, label_of, has_label, push_new, ite
 //   BOUNDS: src/types.rs:2113 `TraitId::ALL`'s first eight (`Bound::ALL`); SLICE_METHODS: src/jlib.rs:44;
 //   F64_CONSTS, F64_INT_CONSTS (and F64_INT_TYPES): src/check/float.rs:17 and :49 (klk's check.kl has its own
 //   copy of these two, ~16721).
-let KEYWORDS: [39]str = [
+pub let KEYWORDS: [39]str = [
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
     "test", "union",
 ];
-let TYPES: [14]str = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
+pub let TYPES: [14]str = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
 /// klc's `BUILTIN_VARIANTS`' names.
-let VARIANTS: [4]str = ["None", "Some", "Ok", "Err"];
+pub let VARIANTS: [4]str = ["None", "Some", "Ok", "Err"];
 /// klc's `Bound::ALL`: U's eight bounds.
 let BOUNDS: [8]str = ["Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display"];
 /// klc's jlib.rs `SLICE_METHODS`.
@@ -120,7 +120,7 @@ fn words_of(s: str) -> [dyn]String {
 
 /// The locals visible at `off`, innermost (latest) first per name (klc's `visible_locals`): their
 /// indices in the index's locals.
-fn visible_locals(a: *const Analysis, off: i64) -> [dyn]i64 {
+pub fn visible_locals(a: *const Analysis, off: i64) -> [dyn]i64 {
     var v: [dyn]i64 = [];
     for k in 0..a.index.locals.len {
         let l = &a.index.locals[k];
