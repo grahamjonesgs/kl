@@ -860,9 +860,11 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
             var p = probe(a, uri, pt, target);
             let xs12 = visible_locals(&p, start);
             for k in xs12.iter() {
-                let ty = p.index.locals[*k].ty;
+                // (klc shows the probe's type by this analysis' tables: its ids, `{closure@..}`
+                // included, are this analysis'.)
+                let ty = transplant(&p.tys, &a.tys, p.index.locals[*k].ty);
                 let name = p.index.locals[*k].name.clone();
-                out.push(item(name[..], CI_VARIABLE, show(&p, ty), ""));
+                out.push(item(name[..], CI_VARIABLE, show(a, ty), ""));
             }
         }
         None => {
@@ -997,6 +999,33 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         out.push(item(*k, CI_KEYWORD, [], ""));
     }
     out
+}
+
+/// Type `t` of table `from` made in table `to`, its struct, enum, parameter and trait ids kept
+/// (klc's `Type` values carry their ids, which the other analysis' tables then name).
+fn transplant(from: *const Tys, to: *Tys, t: i64) -> i64 {
+    let n = from.nodes[t];
+    match n.tag {
+        types.Tg.Array | types.Tg.Slice | types.Tg.Ptr | types.Tg.Dyn | types.Tg.DynPtr | types.Tg.Erased => {
+            let x = transplant(from, to, n.a);
+            to.node(n.tag, x, n.b, n.c)
+        }
+        types.Tg.Fn | types.Tg.Cons | types.Tg.DynT => {
+            let x = transplant(from, to, n.a);
+            let y = transplant(from, to, n.b);
+            to.node(n.tag, x, y, n.c)
+        }
+        types.Tg.Inst => {
+            let x = transplant(from, to, n.b);
+            let y = transplant(from, to, n.c);
+            to.node(n.tag, n.a, x, y)
+        }
+        types.Tg.Pair => {
+            let x = transplant(from, to, n.b);
+            to.node(n.tag, n.a, x, n.c)
+        }
+        _ => to.node(n.tag, n.a, n.b, n.c),
+    }
 }
 
 /// The label an item keyed `key` has in the document: the key itself for the document's own (no
