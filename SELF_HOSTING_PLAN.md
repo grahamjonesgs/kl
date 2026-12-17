@@ -10645,7 +10645,7 @@ part runs once SH6g is merged.
    report the gap there: the port is faithful, and the gap
    is a checker question for Graham (sound or not: the str read is a copy of what the holder
    holds, W2's case, but the node goes through no W2 arm). `stages.py selfcheck` lists the program
-   in `SELFCHECK_KNOWN` (it must keep failing with that message). No compiler change here.
+   in `SELFCHECK_KNOWN` (it must keep failing with that message). No compiler change here. (Fixed in 75.7, KF12: the list is empty.)
 2. **A latent parity gap: an instance's holder_info.** klc's builder calls
    `own::holder_info(.., f.inst.is_some())` (borrow.rs 2071) in release builds too, so for an
    instance own.rs's recheck mode is on and a call of an owning iterator's `next`/`next_back`
@@ -10683,3 +10683,58 @@ Final binaries by build-tools.sh at 591f311 (sources 639bdf36; klk's sources unc
 | `unitgold.py` with klc and with klk's `klc` | 777 programs (453 build, 324 refused): 0 differ, 0 differ |
 | `sh6.py props --parts fmt,doc,lsp --every 4 --klc /nonexistent` (klk alone, own sessions from `sh6.py sessions`) | 4,294 jobs, 0 differ, 0 harness failures, 93 s |
 | `cargo test --release` | unit 411 passed (the lsp fuzz 2,773 s); suite 16,141 passed, 0 failed (on de5721c's tree). Earlier runs: fmt's `repository_formats_idempotently` failed on tests/unit/*.kl (the first layout, 75.3); `kf9_tests::long_matches_are_quick` (a timing test) failed twice under the machine's load and passes alone and in this run |
+
+### 75.7 Review fix-ups (the SH6i review's minor findings, 2026-12-17)
+
+The review (~/.cache/kl-sh6i-review/review.md) found no blocker or major finding; these are its
+three minors and the cheap nits. Branch `sh6i`, no push.
+
+1. **KF12 (MINOR 1): X7's audit gap in `r9_read`, in both compilers.** `r9_read` walked down
+   `Index`/`Deref`/`Field` (and `Temp`/`MoveOut`) to the R9 parameter without covering the
+   holder-typed nodes on the way, so in a function with a holder local the audit reported
+   `a holder's use that X7 doesn't see` for sound programs (75.5, 1: not a soundness gap, the
+   value read is the parameter's placeholder). Now each node the loop visits is covered: klc's
+   borrow.rs `r9_read` inserts it into `seen_holders` under `cfg!(debug_assertions)` only (release
+   output cannot change), klk's graph.kl `r9_read` calls the `SC_GRAPH` cover hook (None without
+   `--self-check`). Both programs of 75.5, 1 now leave the audit clean:
+   tests/fail/sh5a1_r9_index_holder.kl fails only with its real error (8:96, `ws` may hold views);
+   the push-only variant is tests/run/lt2x_r9_str_push_closure.kl (builds, prints 0), clean under
+   klc's debug build and `--self-check`. `SELFCHECK_KNOWN` in stages.py is empty.
+2. **MINOR 2: `mono_recheck` ignored a pended recheck.** `instcheck.own_borrow` can pend
+   (`inner.pend`, `inner.items`), checking nothing; klc's recheck has no pend (it always runs own.rs
+   and borrow.rs), so a pend is the port checking less than klc: now a self-check failure
+   (`the recheck of the instances pended`). The corpus, guide and probes never pend (selfcheck gate below).
+3. **MINOR 3: the trace counted candidates.** `ran()` now fires where the condition that can fail has
+   been tested: assert_recorded (a plain view for a parameter the set admits, recorded or not),
+   assert_own_recorded.formed (a type holding an unmarked instance), .calls (a plain read-only view
+   argument), assert_routed (a plain view argument), recheck_drops (a type with a `Drop`), f2_step3
+   (a pair of writable loans compared), ld155 (each step of a non-empty path), mono.recheck (after the
+   recheck ran and its verdict). `stages.py selfcheck` lists every traced check (`SELFCHECK_TRACED`),
+   0 included. The counts of 75.6 are replaced (below): the two own_recorded checks met **no** case in
+   the corpus, the guide or the probes (their old counts, 8,836 and 1,252, were candidates). The 17
+   inline checks still have no trace.
+4. **Nits.** NIT 4: a mono recheck failure names the function of the recheck set holding the span
+   (not `-`). NIT 5: `--self-check` given as the value of `--filter`, `--timeout`, `-o`, `--target`,
+   `--mmio` or `-l` is an argument, not the flag (main.kl `is_tool`, tools.kl `tools_main`). NIT 7: unitgold.py reads
+   only a line-leading `klk:` on klk's stderr as `klc:` (no longer every `klk`). NIT 6 (the golden `dump D N SHA` digest covers the library, so
+   a lib/ edit changes every `dump` line; the `hir|` lines are unaffected): **left, recorded**, the
+   trade-off stands (the digest also catches a change to a program's lib instances); expect `--update`
+   churn on a lib change. NIT 8 (selfcheck.kl's `PLACED`, `SEEN`, `GEN` are global, klc's per Builder; a
+   nested build could only give a false failure, none seen): left, as the review says no action beyond
+   this note.
+
+Gates after the fix-ups (binaries by build-tools.sh, sources 29ed3d9a; klc's release build rebuilt by `cargo test --release`):
+
+| gate | result |
+|---|---|
+| `stages.py selfcheck --guide G --probes 10`, whole, under the oracle lock | 10,062 jobs (the new tests/run program is one), **10,044 clean, 0 known, 0 failed**, 18 skipped; 151 s. The checks that met their case (jobs): assert_own_recorded.calls **0**, assert_own_recorded.formed **0**, assert_recorded 572, assert_routed 65, check_families 8,680, elision_agrees 8,680, event_order 8,680, f2_step3 29, holder_coverage 298, ld155 243, lower.unit 5,680, mono.recheck 1,627, mono.shapes 1,978, recheck_drops 237. These replace 75.6's counts (candidates then, tested cases now); no recheck pended |
+| klc's debug build (target/debug/klc) on the two programs | tests/run/lt2x_r9_str_push_closure.kl: no finding; tests/fail/sh5a1_r9_index_holder.kl: only 8:96, its real error |
+| `stages.py build --every 16` | 328 programs x targets: IR identical 223, differ 0, klk refused 0, failed 0, UNSOUND 0; klc refuses: both 102 |
+| `unitgold.py` with klc and with klk's `klc` | 777 programs (453 build, 324 refused): 0 differ, 0 differ |
+| `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; **peaks 119,628 / 120,656 KiB** (x86_64-linux / klausscpu-linux; ceiling 120,832, not raised: 176 KiB left) |
+| `cargo test --release --no-fail-fast` | unit 411 passed, 4 passed, suite 16,152 passed, 0 failed (kf9's timing test passed) |
+
+The review's reading of 75.5, 1 stands: no soundness gap, only the audit's bookkeeping; the klk
+`klc`'s own text grew by the one hook call in `r9_read` (peaks above are unchanged in kind).
+Not done: the debug-klc cross-check of 75.6 over every non-test job (5,185 jobs) was not rerun; the
+two programs above and the corpus's self-check run are the evidence; the 17 inline checks have no trace.
