@@ -77,6 +77,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import tempfile
 import time
 
@@ -147,12 +148,14 @@ def read_out(f, most=OUT_READ):
     return head + f'\n[output of {n} bytes, sha256 {h.hexdigest()[:16]}]\n'.encode()
 
 
-def run(cmd, cwd=None, inp=None, env=None, timeout=300, read=OUT_READ):
+def run(cmd, cwd=None, inp=None, env=None, timeout=300, read=OUT_READ, merged=False):
     """(status, stdout, stderr); status 'timeout' when it took too long (its
-    process group killed). The outputs go through files (OUT_MAX, OUT_READ)."""
+    process group killed). The outputs go through files (OUT_MAX, OUT_READ).
+    `merged`: stderr goes into stdout's file (as `2>&1`, a terminal or a CI
+    log), so the order of the two is judged; stderr is then empty."""
     os.makedirs(OUT_DIR, exist_ok=True)
     with tempfile.TemporaryFile(dir=OUT_DIR) as fo, tempfile.TemporaryFile(dir=OUT_DIR) as fe:
-        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=fo, stderr=fe, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=fo, stderr=fo if merged else fe, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
         try:
             p.communicate(inp if inp is not None else b'', timeout=timeout)
             st = p.returncode
@@ -231,6 +234,17 @@ def both(a, rep, what, fn, bad=timed_out):
         if n2 != n:
             rep.differ(what, 'the new side twice: ' + first_difference(n, n2), n, n2)
     return r, n
+
+
+def named(a, k, r):
+    """Under `--kind klk`, the new side's result with its diagnostics'
+    program name `klk` read as `klc` (stderr's words `klk`: `klk: `, `klk
+    build: `, `give klk the C files`): klk is named klc at the switch (SH6h,
+    the design's m1), and until then the name is all that may differ. The
+    IR (stdout) is compared as it is. SH6c."""
+    if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple) or len(r) < 3 or not isinstance(r[2], bytes):
+        return r
+    return r[:2] + (re.sub(rb'\bklk\b', b'klc', r[2]),) + r[3:]
 
 
 def first_difference(r, n):
@@ -452,21 +466,27 @@ def form_fmt(a):
             if again != (0, n[1], b''):
                 rep.differ(f'{p} idempotence', first_difference((0, n[1], b''), again))
     pool(a, fmt_inputs(a), one)
+    # Each scenario and tree twice: stdout and stderr apart, then merged (the
+    # order of the two, as a terminal or `2>&1` shows it: SH6b's review, M1).
     for name, build, cmds in fmt_scenarios():
         for i, (args, inp) in enumerate(cmds):
-            both(a, rep, f'scenario {name} {i} {args}', lambda k: scenario(k, tmp, build, ['fmt'] + args, inp))
+            for merged in (False, True):
+                m = ' merged' if merged else ''
+                both(a, rep, f'scenario {name} {i} {args}{m}', lambda k: scenario(k, tmp, build, ['fmt'] + args, inp, merged=merged))
     for d in ['tests/run', 'tests/fail', 'examples', 'lib', 'klk']:
         for args in (['--check', '.'], ['--diff', '.'], ['.']):
             def build(root, d=d):
                 shutil.copytree(os.path.join(REPO, d), root, symlinks=True, dirs_exist_ok=True)
-            both(a, rep, f'tree {d} {args}', lambda k: scenario(k, tmp, build, ['fmt'] + args, None))
+            for merged in (False, True):
+                m = ' merged' if merged else ''
+                both(a, rep, f'tree {d} {args}{m}', lambda k: scenario(k, tmp, build, ['fmt'] + args, None, merged=merged))
     return rep.done()
 
 
-def scenario(k, tmp, build, args, inp, env=None, timeout=300):
+def scenario(k, tmp, build, args, inp, env=None, timeout=300, merged=False):
     """Build a tree at TMP/s, run `k ARGS` in it: (status, stdout, stderr,
     the tree left). Each side runs at the same path, one after the other
-    (paths in messages are the same)."""
+    (paths in messages are the same). `merged`: as `run`'s."""
     root = os.path.join(tmp, 's')
     if os.path.lexists(root):
         for r, ds, fs in os.walk(root):
@@ -478,12 +498,13 @@ def scenario(k, tmp, build, args, inp, env=None, timeout=300):
         shutil.rmtree(root)
     os.makedirs(root)
     build(root)
-    r = run([k] + args, root, inp, env=env, timeout=timeout)
+    r = run([k] + args, root, inp, env=env, timeout=timeout, merged=merged)
     return r + (tree(root),)
 
 
 def tree(root):
-    """The files under root: path, kind, mode, links, contents' digest."""
+    """The files under root: path, kind, mode (all its bits: setuid, setgid
+    and sticky too), links, contents' digest."""
     out = []
     for r, ds, fs in os.walk(root):
         ds.sort()
@@ -494,9 +515,9 @@ def tree(root):
             if os.path.islink(p):
                 out.append(f'{rel} link {os.readlink(p)}')
             elif os.path.isdir(p):
-                out.append(f'{rel} dir {st.st_mode & 0o777:o}')
+                out.append(f'{rel} dir {st.st_mode & 0o7777:o}')
             else:
-                out.append(f'{rel} file {st.st_mode & 0o777:o} n{st.st_nlink} {digest(open(p, "rb").read())}')
+                out.append(f'{rel} file {st.st_mode & 0o7777:o} n{st.st_nlink} {digest(open(p, "rb").read())}')
     return '\n'.join(out)
 
 
@@ -538,8 +559,19 @@ def fmt_scenarios():
         (['files/locked/l.kl'], None), (['files'], None), (['lonecr.kl'], None), (['nbsp.kl'], None), (['bad.kl'], None),
         (['--help'], None), (['-h'], None), (['sub/linkdir'], None), (['sub/linked.kl'], None), (['--check', 'sub'], None),
     ]
+    # A file needing formatting, one with syntax errors, another needing
+    # formatting, a tidy one: stdout's names and diffs between stderr's
+    # message (SH6b's review, M1, judged merged).
+    def mixed_tree(root):
+        os.makedirs(os.path.join(root, 'd'))
+        for f, t in [('a.kl', MESSY), ('b.kl', 'fn main() { let = ; }\n'), ('c.kl', 'fn f(){let y=2;}\n'), ('e.kl', TIDY)]:
+            open(os.path.join(root, 'd', f), 'w').write(t)
+        # Non-UTF-8 names (shown with U+FFFD, as klc's `display()`: review m3).
+        open(os.path.join(root.encode(), b'd/\xffn.kl'), 'w').write(MESSY)
+        open(os.path.join(root.encode(), b'd/\xc3x\xe2\x82bad.kl'), 'w').write('fn main() { let = ; }\n')
+    mixed = [(['--check', 'd'], None), (['--diff', 'd'], None), (['d'], None), (['--check', 'd/a.kl', 'missing.kl', 'd/c.kl'], None)]
     # (Each command on a fresh tree: in place changes it.)
-    return [('fmt_cli', cli_tree, cmds)]
+    return [('fmt_cli', cli_tree, cmds), ('mixed', mixed_tree, mixed)]
 
 
 def mutate(rng, text):
@@ -778,10 +810,12 @@ def form_doctest(a):
     for p in files:
         jobs.append((os.path.relpath(p, REPO), copy(os.path.dirname(p)), ['test', '--doc', os.path.basename(p)]))
     jobs.append(('tests/doc/sample/shapes.kl', copy(sample), ['test', '--doc', 'shapes.kl']))
-    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g']):
+    for extra in (['--filter', 'area'], ['--filter', 'x', '--exact'], ['--timeout', '0'], ['--target', 'x86_64-linux'], ['-g'], ['--checked']):
         jobs.append((f'sample {extra}', copy(sample), ['test', '--doc', 'main.kl'] + extra))
     o = OUTCOMES
-    for extra in ([], ['--leak-check'], ['--mmio', 'mock'], ['--filter', 'no_compile'], ['--filter', 'warns'], ['--filter', 'sigsys', '--exact'], ['--filter', 'nothing']):
+    # (`--checked`: each example a checked build, its leak judged (SH6d's pending item, done at
+    # the sh6c merge).)
+    for extra in ([], ['--leak-check'], ['--checked'], ['--mmio', 'mock'], ['--filter', 'no_compile'], ['--filter', 'warns'], ['--filter', 'sigsys', '--exact'], ['--filter', 'nothing']):
         jobs.append((f'outcomes {extra}', copy(o), ['test', '--doc', 'outcomes.kl'] + extra))
     jobs.append(('outcomes with stray doctest files', copy(o, stray), ['test', '--doc', 'outcomes.kl']))
     jobs.append(('doctest_0.kl itself', copy(o), ['test', '--doc', 'doctest_0.kl']))
@@ -867,6 +901,14 @@ def form_test(a):
         for tg in ([], ['--target', 'klausscpu-none']):
             jobs.append((p, ['test'] + tg + ['--timeout', '3']))
             jobs.append((p, ['test', '--filter', 'a', '--timeout', '3'] + tg))
+            # (--checked implies --leak-check: a leak fails the test (the
+            # SH6c review's MAJOR 1). checked.kl's `leaks` alone: a file
+            # whose only fault is a leak.)
+            jobs.append((p, ['test', '--checked', '--timeout', '3'] + tg))
+            if re.search(r'^test fn leaks\(', open(p).read(), re.M):
+                jobs.append((p, ['test', '--checked', '--filter', 'leaks', '--exact', '--timeout', '3'] + tg))
+                jobs.append((p, ['test', '--leak-check', '--filter', 'leaks', '--exact', '--timeout', '3'] + tg))
+        jobs.append((p, ['test', '--leak-check', '--timeout', '3']))
         jobs.append((p, ['test', '--filter', 'spins', '--exact', '--timeout', '1']))
     runs = [p for p, o in stages.corpus(REPO) if p.startswith(os.path.join(REPO, 'tests/run') + os.sep) and '--target' in o and o[o.index('--target') + 1] == 'x86_64-linux' and '--lib' not in o]
     runs = [p for i, p in enumerate(sorted(set(runs))) if i % a.every == 0 and os.path.relpath(p, REPO) not in NONDET_RUN]
@@ -879,7 +921,9 @@ def form_test(a):
         p, args = j[:2]
         inp = j[2] if len(j) > 2 else None
         rel = os.path.relpath(p, REPO)
-        go = lambda k: mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600)))
+        # (`named`: klk's `run` and `test` say `klk: clang failed` where
+        # klc says `klc: ...`. SH6c's review fix-up.)
+        go = lambda k: named(a, k, mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600))))
         # The leak check's counts are masked only for the programs whose
         # counts vary (their timer or signal handlers allocate as they run:
         # six runs each of the 161 --leak-check programs, 2026-12-16), or
@@ -893,20 +937,39 @@ def form_test(a):
     return rep.done()
 
 
+# Every Nth hosted job of buildg is built with `-g --checked` too (the SH6c
+# review's MINOR 2: the pair has code of its own).
+GC_EVERY = 16
+
+
 def form_buildg(a):
     rep = Report('buildg', a)
     jobs = []
+    hosted = 0
     for p, opts in prog_jobs(a):
+        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
         if '--test' in opts:
+            # (`test` has no --emit-ll: its IR is caught by a stand-in
+            # clang, at this machine's target alone (`test` refuses
+            # klausscpu-linux, and bare metal finds its clang by
+            # directory). The SH6c review's MINOR 2.)
+            if t == 'x86_64-linux':
+                jobs += [(p, opts + ['-g']), (p, opts + ['--checked'])]
             continue
         jobs.append((p, opts + ['-g']))
-        t = opts[opts.index('--target') + 1] if '--target' in opts else ''
         if t in ('x86_64-linux', 'klausscpu-linux') and '--lib' not in opts:
             jobs.append((p, opts + ['--checked']))
+            if hosted % GC_EVERY == 0:
+                jobs.append((p, opts + ['-g', '--checked']))
+            hosted += 1
+    tmp = tmpdir(a, 'testir')
 
     def one(j):
         p, opts = j
-        both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+        if '--test' in opts:
+            both(a, rep, f'{p} test {" ".join(opts)}', lambda k: named(a, k, test_ir(k, p, opts, tmp)))
+            return
+        both(a, rep, f'{p} {" ".join(opts)}', lambda k: named(a, k, run([k, 'build', '--emit-ll', '-o', '-'] + opts + [os.path.basename(p)], os.path.dirname(p))))
     pool(a, jobs, one)
     if shutil.which('lldb'):
         tmp = tmpdir(a, 'lldb')
@@ -914,8 +977,29 @@ def form_buildg(a):
         for e in sorted(os.listdir(dbg)):
             p = os.path.join(dbg, e, 'main.kl') if os.path.isdir(os.path.join(dbg, e)) else os.path.join(dbg, e)
             if p.endswith('.kl') and os.path.exists(p) and e not in LLDB_SKIP:
-                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: lldb(k, p, tmp))
+                both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: named(a, k, lldb(k, p, tmp)))
     return rep.done()
+
+
+def test_ir(k, p, opts, tmp):
+    """`k test` of p with opts (less `--test`): (status, the caught IR,
+    stderr). `test` has no --emit-ll, so a stand-in clang (KLC_CLANG) keeps
+    the prog.ll it is given and fails (stages.py's catcher)."""
+    catcher = os.path.join(tmp, 'catch-clang.sh')
+    if not os.path.exists(catcher):
+        c = catcher + f'.{os.getpid()}.{threading.get_ident()}'
+        with open(c, 'w') as f:
+            f.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+        os.chmod(c, 0o755)
+        os.replace(c, catcher)
+    fd, out = tempfile.mkstemp(dir=tmp, suffix='.ll')
+    os.close(fd)
+    try:
+        st, _, err = mask_times(run([k, 'test', os.path.basename(p)] + [o for o in opts if o != '--test'], os.path.dirname(p),
+                                    env=env_of({'KLC_CLANG': catcher, 'KLK_CATCH_LL': out})))
+        return st, open(out, 'rb').read(), err
+    finally:
+        os.unlink(out)
 
 
 # (tests/debug/every: timer handlers run while lldb steps main, so where a
@@ -1006,6 +1090,24 @@ HELLO = 'fn main() {\n    print("hello");\n}\n'
 TESTS = 'fn add(a: i64, b: i64) -> i64 { a + b }\ntest fn adds() { assert(add(1, 2) == 3); }\ntest fn also() { assert(true); }\n'
 
 
+# The options whose value klc's option loop takes (main.kl `is_tool` skips it).
+DOC_VALUE_OPTS = ['--filter', '--timeout', '-o', '--target', '--mmio', '-l']
+
+
+def is_doc_test(args):
+    """Is it `test --doc` (klc-tools'), as main.kl `is_tool` reads it?"""
+    i = 1
+    while i < len(args):
+        if args[i] == '--':
+            return False
+        if args[i] == '--doc':
+            return True
+        if args[i] in DOC_VALUE_OPTS:
+            i += 1
+        i += 1
+    return False
+
+
 def cli_cases():
     """The generated matrix: (name, args, env)."""
     opts = {
@@ -1036,6 +1138,11 @@ def cli_cases():
                 out.append((' '.join(args), args, {}))
     for top in ([], ['help'], ['-h'], ['--help'], ['frob'], ['lsp', '--stdio'], ['dump-ast'], ['dump-hir'], ['dump-ide'], ['dump-ide', '--frob', 'hello.kl'], ['test', '--doc'], ['test', '--doc', '--lib', 'x.kl']):
         out.append((' '.join(top) or '(none)', top, {}))
+    # (`--doc` as an option's value: klc's `test`, not `test --doc`; klk's own test then, as
+    # main.kl `is_tool` reads it. SH6b's open item, at the sh6b merge into sh6c.)
+    for o in DOC_VALUE_OPTS:
+        args = ['test', 'tests.kl', o, '--doc']
+        out.append((' '.join(args), args, {}))
     for k, vals in [('KLC_HOST', ['x86_64-linux', 'klausscpu-linux', 'arm', '']), ('KLC_CLANG', ['/nonexistent/clang', 'false']), ('KLC_KLAUSSCPU_RUNTIME', ['/nonexistent']), ('KLAUSSCPU_LLVM_BIN', ['/nonexistent'])]:
         for v in vals:
             for args in (['build', 'hello.kl'], ['build', 'hello.kl', '--target', 'klausscpu-none'], ['build', 'hello.kl', '--target', 'klausscpu-linux'], ['run', 'hello.kl'], ['test', 'tests.kl']):
@@ -1053,9 +1160,23 @@ def form_cli(a):
         open(os.path.join(root, 'other.kl'), 'w').write(HELLO)
         open(os.path.join(root, 'x.c'), 'w').write('int x(void) { return 1; }\n')
     cases = [c for i, c in enumerate(cli_cases()) if i % a.every == 0]
+    if a.kind == 'klk':
+        # (klk is the compiler (SH6c): its commands build, run and test,
+        # the top level and the environment's cases. fmt, doc, gen-board,
+        # lsp and `test --doc` are klc-tools' (SH6b, SH6d, the cli form for
+        # the tools at SH6h); the hidden dumps are their own forms'.)
+        cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and not (c[1] and c[1][0] == 'test' and is_doc_test(c[1]))]
     for name, args, env in cases:
-        both(a, rep, name, lambda k: mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300)))
+        both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
     return rep.done()
+
+
+def named_all(a, k, r):
+    """`named` for the cli form: klk's name read as klc's wherever it is
+    a word of the output (its usage names it throughout). SH6c."""
+    if a.kind != 'klk' or k != a.new or k == a.klc or not isinstance(r, tuple):
+        return r
+    return tuple(re.sub(rb'\bklk\b', b'klc', x) if isinstance(x, bytes) else x for x in r)
 
 
 # ---- the language server ------------------------------------------------------------------
@@ -2465,7 +2586,9 @@ def form_props(a):
         t2 = run([k, 'dump-ast', '--tokens', f2], tmp, read=OUT_MAX)[1]
         if strip(t1) != strip(t2):
             rep.differ(f'fmt tokens {p}', first_difference(strip(t1), strip(t2)))
-    pool(a, [p for p in kl_files(a) if p.startswith(REPO)], fmt_one)
+    parts = set(a.parts.split(','))
+    if 'fmt' in parts:
+        pool(a, [p for p in kl_files(a) if p.startswith(REPO)], fmt_one)
     # doc on every program: no crash.
     def doc_one(p):
         rep.n += 1
@@ -2474,7 +2597,8 @@ def form_props(a):
         if r[0] not in (0, 1) or b'panicked' in r[2]:
             rep.differ(f'doc crash {p}', f'status {r[0]} {r[2][-200:]!r}')
         shutil.rmtree(d, ignore_errors=True)
-    pool(a, [p for p, _ in prog_jobs(a)], doc_one)
+    if 'doc' in parts:
+        pool(a, [p for p, _ in prog_jobs(a)], doc_one)
     # The language server: no crash at the generated sessions' positions or
     # on their broken text (no internal error, no klc-panic diagnostic).
     def lsp_one(f):
@@ -2484,10 +2608,12 @@ def form_props(a):
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
                 rep.count('sessions with an internal error')
-    pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
+    if 'lsp' in parts:
+        pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
     # Rename keeps the program: each rename's edits applied, the IR the
     # same with the new name read as the old (three kinds of name).
-    pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
+    if 'rename' in parts:
+        pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
     return rep.done()
 
 
@@ -2759,6 +2885,7 @@ def add_args(s, name):
     s.add_argument('--probes', type=int, default=None, metavar='N', help="also every Nth probe of SH5's corpus")
     s.add_argument('--jobs', type=int, default=12)
     s.add_argument('--twice', action='store_true')
+    s.add_argument('--any-build', action='store_true', help="judge a --new whose klc-tools build-tools.sh didn't build from this tree")
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--tmp', default=os.path.join(HOME, '.cache/kl-sh6-tmp/run'))
     s.add_argument('--sessions', default=os.path.join(SH6, 'sessions'))
@@ -2770,6 +2897,8 @@ def add_args(s, name):
         s.add_argument('--xdg')
     if name == 'nochange':
         s.add_argument('--old', required=True)
+    if name == 'props':
+        s.add_argument('--parts', default='fmt,doc,lsp,rename', help='the properties judged (SH6b: fmt alone, before doc and the server are ported)')
 
 
 def add_parsers(sub):
@@ -2777,9 +2906,45 @@ def add_parsers(sub):
         add_args(sub.add_parser('sh6-' + name), name)
 
 
+def sources_digest():
+    """The digest of the sources klk and klc-tools are built from: every
+    klk/*.kl, lib/*.kl and runtime/klrt.c, by name and contents (written to
+    BUILD-INFO by klk/tools/build-tools.sh)."""
+    h = hashlib.sha256()
+    names = sorted([os.path.join('klk', f) for f in os.listdir(os.path.join(REPO, 'klk')) if f.endswith('.kl')]
+                   + [os.path.join('lib', f) for f in os.listdir(os.path.join(REPO, 'lib')) if f.endswith('.kl')]) + ['runtime/klrt.c']
+    for n in names:
+        b = open(os.path.join(REPO, n), 'rb').read()
+        h.update(b'%s %d\n' % (n.encode(), len(b)))
+        h.update(b)
+    return h.hexdigest()[:32]
+
+
+def known_build(a):
+    """None if `--new` is klc itself, or klk's `klc` with a `klc-tools` beside
+    it that klk/tools/build-tools.sh built from this tree's sources (its
+    BUILD-INFO); else why not (SH6b's review, m8.1: every gate runs a known
+    klc-tools). `--any-build` skips the check."""
+    d = os.path.dirname(a.new)
+    if a.new == a.klc or a.any_build or not os.path.exists(os.path.join(d, 'klc-tools')):
+        return None
+    info = os.path.join(d, 'BUILD-INFO')
+    if not os.path.exists(info):
+        return f'{d}/klc-tools has no BUILD-INFO: build it with klk/tools/build-tools.sh --out {d} (or --any-build)'
+    got = dict(l.split(' ', 1) for l in open(info).read().splitlines() if ' ' in l)
+    if got.get('sources') != sources_digest():
+        return f'{d}/klc-tools was built from other sources ({info}): rebuild with klk/tools/build-tools.sh (or --any-build)'
+    sys.stderr.write(f'sh6.py: {d}: ' + '; '.join(open(info).read().splitlines()) + '\n')
+    return None
+
+
 def run_form(a):
     a.klc = os.path.abspath(a.klc)
     a.new = os.path.abspath(a.new or a.klc)
+    why = known_build(a)
+    if why:
+        print(f'HARNESS {a.cmd}: {why}')
+        return 1
     if getattr(a, 'old', None):
         a.old = os.path.abspath(a.old)
     if a.keep:
@@ -2796,6 +2961,10 @@ def main():
     for name in FORMS:
         add_args(sub.add_parser(name), name)
     a = ap.parse_args()
+    # (klk finds lib/ and the runtime through KLK_LIB, `lib` by default; the
+    # forms run in temporary directories. SH6c.)
+    if getattr(a, 'kind', None) == 'klk':
+        os.environ.setdefault('KLK_LIB', os.path.join(REPO, 'lib'))
     sys.exit(run_form(a))
 
 

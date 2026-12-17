@@ -1,0 +1,1164 @@
+//! gen-board (SH6c): klc's src/gen_board.rs in Kl. `klc-tools gen-board
+//! MMIO_MAP.md OVERRIDES > board.kl` prints what `klc gen-board` prints: lib/board.kl's
+//! `device` declarations, from the register tables of klaussCPU's MMIO_MAP.md and the
+//! hand-written overrides (lib/board.overrides). Messages say `klc gen-board`, as klc's do.
+//!
+//! The result is compiled before it is printed, as klc does: klk's front end and checker run
+//! on `use board; fn main() {}` with the generated text as the library `board`. klk reads its
+//! libraries from a directory (`KLK_LIB`, else `lib`, as `klk check`), so the check copies it to
+//! a temporary directory with board.kl replaced (no hook in the loader), and the directory is
+//! removed afterwards. Rust's text rules are kept: `lines`, `trim` and `split_whitespace` use
+//! Unicode white space, `{:<60}` pads by characters, numbers parse as `u32` does.
+use os;
+use paths;
+use fs;
+use process;
+use diag.{Diags, Source};
+use symtab.{Syms};
+use ast;
+use lexer;
+use modules;
+use merge;
+use names;
+use collect;
+use check;
+
+// ---- text, as Rust does it -----------------------------------------------------------
+
+/// The code point and byte length of the character at `s[i]` (`s` is valid UTF-8).
+fn decode(s: str, i: i64) -> (i64, i64) {
+    let b = s[i] as i64;
+    if b < 0x80 {
+        return (b, 1);
+    }
+    if b < 0xe0 {
+        return (((b & 0x1f) << 6) | (s[i + 1] as i64 & 0x3f), 2);
+    }
+    if b < 0xf0 {
+        return (((b & 0x0f) << 12) | ((s[i + 1] as i64 & 0x3f) << 6) | (s[i + 2] as i64 & 0x3f), 3);
+    }
+    (((b & 0x07) << 18) | ((s[i + 1] as i64 & 0x3f) << 12) | ((s[i + 2] as i64 & 0x3f) << 6) | (s[i + 3] as i64 & 0x3f), 4)
+}
+
+/// Rust's `char::is_whitespace`.
+fn is_ws(c: i64) -> bool {
+    c == 0x20 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+/// The byte length of the white space character at `s[i]`, else 0.
+fn ws_at(s: str, i: i64) -> i64 {
+    let (c, n) = decode(s, i);
+    if is_ws(c) {
+        n
+    } else {
+        0
+    }
+}
+
+fn trim_start(s: str) -> str {
+    var i = 0;
+    while i < s.len {
+        let n = ws_at(s, i);
+        if n == 0 {
+            break;
+        }
+        i += n;
+    }
+    s[i..]
+}
+
+fn trim_end(s: str) -> str {
+    var i = 0;
+    var end = 0;
+    while i < s.len {
+        let (c, n) = decode(s, i);
+        if !is_ws(c) {
+            end = i + n;
+        }
+        i += n;
+    }
+    s[..end]
+}
+
+fn trim(s: str) -> str {
+    trim_start(trim_end(s))
+}
+
+/// Is `s` empty, or does it start with white space?
+fn starts_ws(s: str) -> bool {
+    s.len > 0 && ws_at(s, 0) > 0
+}
+
+/// Is there no character before `s[i]`, or is it white space?
+fn ws_before(s: str, i: i64) -> bool {
+    if i == 0 {
+        return true;
+    }
+    var j = i - 1;
+    while j > 0 && (s[j] & 0xc0) == 0x80 {
+        j -= 1;
+    }
+    let (c, _) = decode(s, j);
+    is_ws(c)
+}
+
+fn starts(s: str, p: str) -> bool {
+    s.len >= p.len && s[..p.len] == p
+}
+
+fn ends(s: str, p: str) -> bool {
+    s.len >= p.len && s[s.len - p.len..] == p
+}
+
+/// Where `needle` first occurs in `s`, else -1.
+fn find_str(s: str, needle: str) -> i64 {
+    if needle.len > s.len {
+        return -1;
+    }
+    var i = 0;
+    while i + needle.len <= s.len {
+        if s[i..i + needle.len] == needle {
+            return i;
+        }
+        i += 1;
+    }
+    -1
+}
+
+fn find_byte(s: str, c: u8) -> i64 {
+    for i in 0..s.len {
+        if s[i] == c {
+            return i;
+        }
+    }
+    -1
+}
+
+/// `str::split_whitespace`.
+fn split_ws(s: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var i = 0;
+    var start = -1;
+    while i < s.len {
+        let (c, n) = decode(s, i);
+        if is_ws(c) {
+            if start >= 0 {
+                out.push(format(s[start..i]));
+                start = -1;
+            }
+        } else if start < 0 {
+            start = i;
+        }
+        i += n;
+    }
+    if start >= 0 {
+        out.push(format(s[start..]));
+    }
+    out
+}
+
+/// `str::split(c)`, each piece trimmed.
+fn split_trim(s: str, c: u8) -> [dyn]String {
+    var out: [dyn]String = [];
+    var start = 0;
+    for i in 0..s.len {
+        if s[i] == c {
+            out.push(format(trim(s[start..i])));
+            start = i + 1;
+        }
+    }
+    out.push(format(trim(s[start..])));
+    out
+}
+
+/// `str::lines`: split at `\n`, a final empty piece dropped, a `\r` before a `\n` removed.
+fn lines_of(s: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var start = 0;
+    for i in 0..s.len {
+        if s[i] == '\n' {
+            var e = i;
+            if e > start && s[e - 1] == '\r' {
+                e -= 1;
+            }
+            out.push(format(s[start..e]));
+            start = i + 1;
+        }
+    }
+    if start < s.len {
+        out.push(format(s[start..]));
+    }
+    out
+}
+
+/// `s.parse::<u32>()`: -1 if it fails. (A `+` may lead; digits only.)
+fn parse_u32(s: str) -> i64 {
+    var i = 0;
+    if s.len > 0 && s[0] == '+' {
+        i = 1;
+    }
+    if i >= s.len {
+        return -1;
+    }
+    var v: i64 = 0;
+    while i < s.len {
+        if s[i] < '0' || s[i] > '9' {
+            return -1;
+        }
+        v = v * 10 + (s[i] - '0') as i64;
+        if v > 4294967295 {
+            return -1;
+        }
+        i += 1;
+    }
+    v
+}
+
+/// The number of characters in `s`.
+fn char_count(s: str) -> i64 {
+    var n = 0;
+    for i in 0..s.len {
+        if (s[i] & 0xc0) != 0x80 {
+            n += 1;
+        }
+    }
+    n
+}
+
+let LOWER: str = "abcdefghijklmnopqrstuvwxyz";
+let HEXDIGITS: str = "0123456789ABCDEF";
+
+/// `{:X}` zero-padded to `min` digits.
+fn hex_str(v: u64, min: i64) -> String {
+    var digits: [dyn]i64 = [];
+    var x = v;
+    while x > 0 {
+        digits.push((x & 15) as i64);
+        x = x >> 4;
+    }
+    var out: String = [];
+    var k = digits.len;
+    while k < min {
+        append(&out, "0");
+        k += 1;
+    }
+    if digits.len == 0 && min == 0 {
+        append(&out, "0");
+    }
+    var j = digits.len;
+    while j > 0 {
+        j -= 1;
+        append(&out, HEXDIGITS[digits[j]..digits[j] + 1]);
+    }
+    out
+}
+
+/// `{:<60}`: `s` padded with spaces to 60 characters.
+fn pad60(s: str) -> String {
+    var out = format(s);
+    var n = char_count(s);
+    while n < 60 {
+        append(&out, " ");
+        n += 1;
+    }
+    out
+}
+
+// ---- the overrides file ------------------------------------------------------------------
+
+struct OvReg {
+    table: String,
+    has_name: bool,
+    name: String,
+    has_ty: bool,
+    ty: String,
+    attrs: [dyn]String,
+    has_fields: bool,
+    fields: String,
+    skip: bool,
+    line: i64,
+}
+
+struct OvIrq {
+    name: String,
+    n: i64,
+    has_ack: bool,
+    ack: String,
+}
+
+struct OvDevice {
+    name: String,
+    section: String,
+    strip: [dyn]String,
+    regs: [dyn]OvReg,
+    irqs: [dyn]OvIrq,
+}
+
+fn ov_err(n: i64, m: str) -> String {
+    format("overrides:", n, ": ", m)
+}
+
+fn parse_overrides(src: str) -> Result<[dyn]OvDevice, String> {
+    var devices: [dyn]OvDevice = [];
+    let lines = lines_of(src);
+    for i in 0..lines.len {
+        let line_no = i + 1;
+        let line = trim_end(lines[i][..]);
+        if trim(line).len == 0 {
+            continue;
+        }
+        let ts = trim_start(line);
+        if ts[0] == '#' {
+            continue;
+        }
+        if !starts_ws(line) {
+            // device NAME "SECTION" [strip PREFIX...]
+            if !starts(line, "device ") {
+                return Err(ov_err(line_no, "expected `device NAME \"SECTION\"`"));
+            }
+            let r0 = trim(line[7..]);
+            let sp = find_byte(r0, ' ');
+            var name = r0;
+            var r1 = "";
+            if sp >= 0 {
+                name = r0[..sp];
+                r1 = r0[sp + 1..];
+            }
+            let r2 = trim(r1);
+            if !starts(r2, "\"") {
+                return Err(ov_err(line_no, "expected the section's title in quotes"));
+            }
+            let r3 = r2[1..];
+            let q = find_byte(r3, '"');
+            if q < 0 {
+                return Err(ov_err(line_no, "unterminated quotes"));
+            }
+            let section = r3[..q];
+            let words = split_ws(r3[q + 1..]);
+            var strip: [dyn]String = [];
+            if words.len > 0 {
+                if words[0][..] == "strip" {
+                    for k in 1..words.len {
+                        strip.push(format(words[k]));
+                    }
+                } else {
+                    return Err(ov_err(line_no, format("unexpected `", words[0], "` (expected `strip PREFIX...`)")[..]));
+                }
+            }
+            devices.push(OvDevice { name: format(name), section: format(section), strip: strip, regs: [], irqs: [] });
+            continue;
+        }
+        if devices.len == 0 {
+            return Err(ov_err(line_no, "a register line before any `device`"));
+        }
+        let d = devices.len - 1;
+        if starts(ts, "interrupt ") {
+            // interrupt NAME N [ack DEV.REG = V]
+            let words = split_ws(ts[10..]);
+            if words.len < 2 {
+                return Err(ov_err(line_no, "`interrupt` takes a name and a source number"));
+            }
+            let n = parse_u32(words[1][..]);
+            if n < 0 {
+                return Err(ov_err(line_no, format("`", words[1], "` isn't a source number")[..]));
+            }
+            var has_ack = false;
+            var ack: String = [];
+            if words.len > 2 {
+                if words[2][..] == "ack" {
+                    if words.len - 3 != 3 || words[4][..] != "=" || find_byte(words[3][..], '.') < 0 {
+                        return Err(ov_err(line_no, "`ack` takes `DEVICE.REG = VALUE`"));
+                    }
+                    has_ack = true;
+                    ack = format(words[3], " ", words[4], " ", words[5]);
+                } else {
+                    return Err(ov_err(line_no, format("unexpected `", words[2], "` (expected `ack DEVICE.REG = VALUE`)")[..]));
+                }
+            }
+            devices[d].irqs.push(OvIrq { name: format(words[0]), n: n, has_ack: has_ack, ack: ack });
+            continue;
+        }
+        // `fields` as a word: the rest of the line is the fields.
+        var at = -1;
+        var p = 0;
+        while at < 0 && p + 6 <= line.len {
+            if line[p..p + 6] == "fields" {
+                let before = ws_before(line, p);
+                var after = true;
+                if p + 6 < line.len {
+                    let (c, _) = decode(line, p + 6);
+                    after = is_ws(c) || c == '{' as i64;
+                }
+                if before && after {
+                    at = p;
+                }
+            }
+            p += 1;
+        }
+        var body = line;
+        var has_fields = false;
+        var fields: String = [];
+        if at >= 0 {
+            body = line[..at];
+            has_fields = true;
+            fields = format(trim(line[at + 6..]));
+        }
+        let words = split_ws(body);
+        if words.len == 0 {
+            return Err(ov_err(line_no, "a register line starts with the register's name in the table"));
+        }
+        var reg = OvReg { table: format(words[0]), has_name: false, name: [], has_ty: false, ty: [], attrs: [], has_fields: has_fields, fields: fields, skip: false, line: line_no };
+        var w = 1;
+        while w < words.len {
+            let word = words[w][..];
+            w += 1;
+            if word == "name" || word == "type" {
+                if w >= words.len {
+                    return Err(ov_err(line_no, format("`", word, "` needs a value")[..]));
+                }
+                if word == "name" {
+                    reg.has_name = true;
+                    reg.name = format(words[w]);
+                } else {
+                    reg.has_ty = true;
+                    reg.ty = format(words[w]);
+                }
+                w += 1;
+            } else if word == "consuming" || word == "trigger" || word == "shadowed" || word == "linux" || word == "waitable" {
+                reg.attrs.push(format(word));
+            } else if word == "skip" {
+                reg.skip = true;
+            } else {
+                return Err(ov_err(line_no, format("unknown word `", word, "`")[..]));
+            }
+        }
+        if reg.has_fields {
+            let f = reg.fields[..];
+            if !(f.len > 0 && f[0] == '{' && f[f.len - 1] == '}') {
+                return Err(ov_err(line_no, "`fields` takes `{ ... }` to the end of the line"));
+            }
+        }
+        devices[d].regs.push(reg);
+    }
+    Ok(devices)
+}
+
+// ---- MMIO_MAP.md -----------------------------------------------------------------------------
+
+/// A register from a section's tables (rows with the same name merged). A width of -1: none.
+struct Reg {
+    name: String,
+    offset: u64,
+    read: bool,
+    rw: i64,
+    write: bool,
+    ww: i64,
+    has_bits: bool,
+    bits: String,
+}
+
+struct Section {
+    title: String,
+    base: u64,
+    regs: [dyn]Reg,
+    /// The registers' indices, sorted by offset (stable).
+    order: [dyn]i64,
+    /// Rows that couldn't be read, as written.
+    skipped: [dyn]String,
+}
+
+/// An integer such as `0xF002_0000` or `0x0010`.
+fn hex(s: str) -> Option<u64> {
+    if !(starts(s, "0x") || starts(s, "0X")) {
+        return None;
+    }
+    var v: u64 = 0;
+    var n = 0;
+    for i in 2..s.len {
+        let c = s[i];
+        if c == '_' {
+            continue;
+        }
+        var d: u64 = 0;
+        if c >= '0' && c <= '9' {
+            d = (c - '0') as u64;
+        } else if c >= 'a' && c <= 'f' {
+            d = (c - 'a') as u64 + 10;
+        } else if c >= 'A' && c <= 'F' {
+            d = (c - 'A') as u64 + 10;
+        } else {
+            return None;
+        }
+        if v > 0x0fff_ffff_ffff_ffff {
+            return None;
+        }
+        v = v * 16 + d;
+        n += 1;
+    }
+    if n == 0 {
+        return None;
+    }
+    Some(v)
+}
+
+/// The level of a Markdown heading line, else 0.
+fn heading_level(line: str) -> i64 {
+    var n = 0;
+    while n < line.len && line[n] == '#' {
+        n += 1;
+    }
+    if n > 0 && n < line.len && line[n] == ' ' {
+        n
+    } else {
+        0
+    }
+}
+
+/// The cells of a table row.
+fn cells(line: str) -> [dyn]String {
+    var t = trim(line);
+    if starts(t, "|") {
+        t = t[1..];
+    }
+    split_trim(t, '|')
+}
+
+/// The position of the first of `a`, `b` among the header's cells, else -1.
+fn col(hdr: *const [dyn]String, a: str, b: str) -> i64 {
+    for i in 0..hdr.len {
+        let h = hdr[i][..];
+        if h == a || (b.len > 0 && h == b) {
+            return i;
+        }
+    }
+    -1
+}
+
+fn cell(c: *const [dyn]String, i: i64) -> str {
+    if i >= 0 && i < c.len {
+        c[i][..]
+    } else {
+        ""
+    }
+}
+
+/// `trim_matches('`')`.
+fn unquote(s: str) -> str {
+    var a = 0;
+    var b = s.len;
+    while a < b && s[a] == '`' {
+        a += 1;
+    }
+    while b > a && s[b - 1] == '`' {
+        b -= 1;
+    }
+    s[a..b]
+}
+
+fn parse_tables(lines: []const String, from: i64, end: i64, sec: *Section) {
+    var k = from;
+    while k < end {
+        let hdr = cells(lines[k][..]);
+        let off = col(&hdr, "Offset", "");
+        let name = col(&hdr, "Reg", "Name");
+        let mode = col(&hdr, "RW", "Access");
+        if off < 0 || name < 0 || mode < 0 {
+            k += 1;
+            continue;
+        }
+        if !starts(trim_start(lines[k][..]), "|") {
+            k += 1;
+            continue;
+        }
+        let width = col(&hdr, "Width", "");
+        let bits = col(&hdr, "Bits", "");
+        k += 2;
+        while k < end && starts(trim_start(lines[k][..]), "|") {
+            let c = cells(lines[k][..]);
+            k += 1;
+            let o = unquote(cell(&c, off));
+            let n = unquote(cell(&c, name));
+            let row = format(cell(&c, off), " ", cell(&c, name));
+            let hv = hex(o);
+            if hv.is_none() {
+                if o.len > 0 && !starts(o, "**") {
+                    sec.skipped.push(row);
+                }
+                continue;
+            }
+            let offset = hv.unwrap();
+            var ok_name = n.len > 0;
+            for j in 0..n.len {
+                let ch = n[j];
+                if !((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_') {
+                    ok_name = false;
+                }
+            }
+            let m = cell(&c, mode);
+            var r = false;
+            var w = false;
+            if m == "R" {
+                r = true;
+            } else if m == "W" {
+                w = true;
+            } else if m == "RW" || m == "R/W" {
+                r = true;
+                w = true;
+            } else {
+                sec.skipped.push(row);
+                continue;
+            }
+            var wv: i64 = -1;
+            if width >= 0 {
+                let ws = cell(&c, width);
+                if !(ws == "—" || ws == "-" || ws == "") {
+                    let v = parse_u32(ws);
+                    if v >= 1 && v <= 64 {
+                        wv = v;
+                    } else {
+                        sec.skipped.push(row);
+                        continue;
+                    }
+                }
+            }
+            if !ok_name {
+                sec.skipped.push(row);
+                continue;
+            }
+            var has_bits = false;
+            var bt: String = [];
+            if bits >= 0 && cell(&c, bits).len > 0 {
+                has_bits = true;
+                bt = format(cell(&c, bits));
+            }
+            var found = -1;
+            for x in 0..sec.regs.len {
+                if sec.regs[x].name[..] == n {
+                    found = x;
+                    break;
+                }
+            }
+            if found >= 0 {
+                // The same register listed for reads and for writes.
+                if r {
+                    sec.regs[found].read = true;
+                    sec.regs[found].rw = wv;
+                }
+                if w {
+                    sec.regs[found].write = true;
+                    sec.regs[found].ww = wv;
+                }
+                if sec.regs[found].offset != offset {
+                    sec.skipped.push(format(row, " (listed again at another offset)"));
+                }
+            } else {
+                sec.regs.push(Reg { name: format(n), offset: offset, read: r, rw: if r { wv } else { -1 }, write: w, ww: if w { wv } else { -1 }, has_bits: has_bits, bits: bt });
+            }
+        }
+    }
+}
+
+fn parse_map(src: str) -> [dyn]Section {
+    let lines = lines_of(src);
+    var sections: [dyn]Section = [];
+    for i in 0..lines.len {
+        let line = lines[i][..];
+        let level = heading_level(line);
+        if level == 0 {
+            continue;
+        }
+        let at0 = find_str(line, " — bases `");
+        if at0 >= 0 {
+            // Several windows (Ethernet): not generated, but listed.
+            sections.push(Section { title: format(trim(line[level..at0])), base: 0, regs: [], order: [], skipped: [] });
+            continue;
+        }
+        let at = find_str(line, " — base `");
+        if at < 0 {
+            continue;
+        }
+        let title = format(trim(line[level..at]));
+        let rest = line[at + " — base `".len..];
+        let bq = find_byte(rest, '`');
+        var hv: Option<u64> = None;
+        if bq >= 0 {
+            hv = hex(rest[..bq]);
+        } else {
+            hv = hex(rest);
+        }
+        if hv.is_none() {
+            continue;
+        }
+        // The section runs to the next heading of the same or a higher level.
+        var end = lines.len;
+        var j = i + 1;
+        while j < lines.len {
+            let l2 = heading_level(lines[j][..]);
+            if l2 > 0 && l2 <= level {
+                end = j;
+                break;
+            }
+            j += 1;
+        }
+        var sec = Section { title: title, base: hv.unwrap(), regs: [], order: [], skipped: [] };
+        parse_tables(lines[..], i + 1, end, &sec);
+        for x in 0..sec.regs.len {
+            // (Insertion into the sorted order, after the equal offsets: stable.)
+            var p = sec.order.len;
+            while p > 0 && sec.regs[sec.order[p - 1]].offset > sec.regs[x].offset {
+                p -= 1;
+            }
+            sec.order.push(0);
+            var q = sec.order.len - 1;
+            while q > p {
+                sec.order[q] = sec.order[q - 1];
+                q -= 1;
+            }
+            sec.order[p] = x;
+        }
+        sections.push(sec);
+    }
+    sections
+}
+
+/// Fields from a Bits cell such as "`[11:8]` R, `[7:4]` G, `[3:0]` B": None if it isn't one.
+fn bits_fields(cellt: str) -> Option<String> {
+    var out: String = [];
+    var n = 0;
+    var start = 0;
+    var i = 0;
+    while i <= cellt.len {
+        if i == cellt.len || cellt[i] == ',' {
+            // One part, trimmed, backticks removed.
+            var p: String = [];
+            let t = trim(cellt[start..i]);
+            for k in 0..t.len {
+                if t[k] != '`' {
+                    append(&p, t[k..k + 1]);
+                }
+            }
+            if !starts(p[..], "[") {
+                return None;
+            }
+            let close = find_byte(p[..], ']');
+            if close < 0 {
+                return None;
+            }
+            let range = p[1..close];
+            let lname = trim(p[close + 1..]);
+            if lname.len == 0 {
+                return None;
+            }
+            var low: String = [];
+            for k in 0..lname.len {
+                let ch = lname[k];
+                if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_') {
+                    return None;
+                }
+                append(&low, if ch >= 'A' && ch <= 'Z' { LOWER[(ch - 'A') as i64..(ch - 'A') as i64 + 1] } else { lname[k..k + 1] });
+            }
+            if n > 0 {
+                append(&out, ", ");
+            }
+            let colon = find_byte(range, ':');
+            if colon >= 0 {
+                let hi = parse_u32(range[..colon]);
+                let lo = parse_u32(range[colon + 1..]);
+                if hi < 0 || lo < 0 {
+                    return None;
+                }
+                append(&out, low, ": bits ", hi, "..", lo);
+            } else {
+                let b = parse_u32(range);
+                if b < 0 {
+                    return None;
+                }
+                append(&out, low, ": bit ", b);
+            }
+            n += 1;
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if n == 0 {
+        return None;
+    }
+    Some(format("{ ", out, " }"))
+}
+
+/// Is `s` a plain Kl identifier (not a keyword)?
+fn is_ident(s: str) -> bool {
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(s, 0, &d, &sy);
+    if toks.len != 2 || d.has_errors() {
+        return false;
+    }
+    match toks[0].tok {
+        lexer.Tok.Ident(_) => true,
+        _ => false,
+    }
+}
+
+// ---- the output ----------------------------------------------------------------------------------
+
+fn emit(devices: *const [dyn]OvDevice, sections: *const [dyn]Section) -> Result<String, String> {
+    var out: String = [];
+    append(&out, "//! KlaussCPU's devices for Kl programs (`use board;`): lib/board.kl.\n//!\n//! GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by\n//! `klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl`.\n//! Don't edit it; change the overrides (or the map) and regenerate.\n//!\n//! Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so\n//! klausscpu-linux programs may use them; bare-metal programs may use all.\n//! `waitable` ones the driver can wait on in the kernel (`wait change`).\n");
+    var errors: [dyn]String = [];
+    var used: [dyn]String = [];
+    var body: String = [];
+    for di in 0..devices.len {
+        let dev = &devices[di];
+        var found = 0;
+        var si = -1;
+        for s in 0..sections.len {
+            if starts(sections[s].title[..], dev.section[..]) {
+                found += 1;
+                if si < 0 {
+                    si = s;
+                }
+            }
+        }
+        if found == 0 {
+            errors.push(format("device ", dev.name, ": no section of the map is titled \"", dev.section, "...\""));
+            continue;
+        }
+        if found > 1 {
+            errors.push(format("device ", dev.name, ": more than one section is titled \"", dev.section, "...\""));
+            continue;
+        }
+        let sec = &sections[si];
+        used.push(format(sec.title));
+        for oi in 0..dev.regs.len {
+            let o = &dev.regs[oi];
+            var present = false;
+            for r in 0..sec.regs.len {
+                if sec.regs[r].name == o.table {
+                    present = true;
+                }
+            }
+            if !present {
+                errors.push(format("overrides:", o.line, ": ", o.table, " isn't in the tables of \"", sec.title, "\""));
+            }
+        }
+        // Registers are 64-bit doublewords: addr[15:0] is the offset in the
+        // device's 64 KiB window, which is what the tables give.
+        let base = sec.base & !0xFFFF;
+        append(&body, "\n/// ", dev.name, ": MMIO_MAP.md's section \"", sec.title, "\", base 0x", hex_str(sec.base, 0), ".\n");
+        append(&body, "device ", dev.name, " at 0x", hex_str(base >> 16, 4), "_", hex_str(base & 0xFFFF, 4), " {\n");
+        for oidx in 0..sec.order.len {
+            let r = &sec.regs[sec.order[oidx]];
+            var ov = -1;
+            for oi in 0..dev.regs.len {
+                if dev.regs[oi].table == r.name {
+                    ov = oi;
+                    break;
+                }
+            }
+            if ov >= 0 && dev.regs[ov].skip {
+                continue;
+            }
+            if r.offset < (sec.base & 0xFFFF) {
+                errors.push(format(r.name, ": offset 0x", hex_str(r.offset, 0), " is below the section's base 0x", hex_str(sec.base, 0)));
+            }
+            var name: String = [];
+            if ov >= 0 && dev.regs[ov].has_name {
+                name = format(dev.regs[ov].name);
+            } else {
+                var stripped = r.name[..];
+                for pi in 0..dev.strip.len {
+                    if starts(r.name[..], dev.strip[pi][..]) {
+                        stripped = r.name[dev.strip[pi].len..];
+                        break;
+                    }
+                }
+                for k in 0..stripped.len {
+                    let ch = stripped[k];
+                    append(&name, if ch >= 'A' && ch <= 'Z' { LOWER[(ch - 'A') as i64..(ch - 'A') as i64 + 1] } else { stripped[k..k + 1] });
+                }
+            }
+            if !is_ident(name[..]) {
+                errors.push(format(r.name, ": `", name, "` isn't a valid Kl name; give it a `name`"));
+                continue;
+            }
+            var trigger = false;
+            var attrs: [dyn]String = [];
+            if ov >= 0 {
+                for ai in 0..dev.regs[ov].attrs.len {
+                    attrs.push(format(dev.regs[ov].attrs[ai]));
+                    if dev.regs[ov].attrs[ai][..] == "trigger" {
+                        trigger = true;
+                    }
+                }
+            }
+            let has_given = ov >= 0 && dev.regs[ov].has_ty;
+            var given: String = [];
+            if has_given {
+                given = format(dev.regs[ov].ty);
+            }
+            // The type of each side (has_*: there is one; none: no type), or the table's lack.
+            var rs_has = false;
+            var rs_ty: String = [];
+            var ws_has = false;
+            var ws_ty: String = [];
+            var bad = false;
+            if r.read {
+                if has_given {
+                    rs_has = true;
+                    rs_ty = format(given);
+                } else if trigger {
+                } else if r.rw >= 0 {
+                    rs_has = true;
+                    rs_ty = format("u", r.rw);
+                } else {
+                    errors.push(format(r.name, ": the table gives no width; give it a `type`"));
+                    bad = true;
+                }
+            }
+            if !bad && r.write {
+                if has_given {
+                    ws_has = true;
+                    ws_ty = format(given);
+                } else if trigger {
+                } else if r.ww >= 0 {
+                    ws_has = true;
+                    ws_ty = format("u", r.ww);
+                } else {
+                    errors.push(format(r.name, ": the table gives no width; give it a `type`"));
+                    bad = true;
+                }
+            }
+            if bad {
+                continue;
+            }
+            var modes: String = [];
+            if r.read && r.write {
+                if rs_has == ws_has && rs_ty == ws_ty {
+                    modes = if rs_has { format("RW ", rs_ty) } else { format("RW") };
+                } else {
+                    modes = format(if ws_has { format("W ", ws_ty) } else { format("W") }, ", ", if rs_has { format("R ", rs_ty) } else { format("R") });
+                }
+            } else if r.read {
+                modes = if rs_has { format("R ", rs_ty) } else { format("R") };
+            } else {
+                modes = if ws_has { format("W ", ws_ty) } else { format("W") };
+            }
+            var has_f = false;
+            var fields: String = [];
+            if ov >= 0 && dev.regs[ov].has_fields {
+                has_f = true;
+                fields = format(dev.regs[ov].fields);
+            } else if r.has_bits {
+                match bits_fields(r.bits[..]) {
+                    Some(f) => {
+                        has_f = true;
+                        fields = f;
+                    }
+                    None => {}
+                }
+            }
+            var line = format("    reg ", name, " : ", modes, " @ 0x", hex_str(r.offset, 2));
+            for ai in 0..attrs.len {
+                append(&line, " ", attrs[ai]);
+            }
+            if has_f {
+                append(&line, " ", fields);
+            } else {
+                append(&line, ";");
+            }
+            append(&body, pad60(line[..]), " // ", r.name, "\n");
+        }
+        for ii in 0..dev.irqs.len {
+            let q = &dev.irqs[ii];
+            var line: String = [];
+            if q.has_ack {
+                line = format("    interrupt ", q.name, " = ", q.n, " ack ", q.ack, ";");
+            } else {
+                line = format("    interrupt ", q.name, " = ", q.n, ";");
+            }
+            append(&body, pad60(line[..]), " // interrupt source ", q.n, "\n");
+        }
+        for k in 0..sec.skipped.len {
+            append(&body, "    // not generated: ", sec.skipped[k], "\n");
+        }
+        append(&body, "}\n");
+    }
+    if errors.len > 0 {
+        var e = format("klc gen-board:\n  ");
+        for k in 0..errors.len {
+            if k > 0 {
+                append(&e, "\n  ");
+            }
+            append(&e, errors[k]);
+        }
+        return Err(e);
+    }
+    append(&out, "//!\n//! Sections of the map not generated (not in the overrides):\n");
+    for s in 0..sections.len {
+        var is_used = false;
+        for u in 0..used.len {
+            if used[u] == sections[s].title {
+                is_used = true;
+            }
+        }
+        if !is_used {
+            append(&out, "//! - ", sections[s].title, "\n");
+        }
+    }
+    append(&out, body);
+    Ok(out)
+}
+
+// ---- the check of the generated text -----------------------------------------------------------------
+
+/// What the check found: its error text (klc's), or why it couldn't run.
+enum Checked {
+    Fine,
+    Refused(String),
+    Unable(String),
+}
+
+/// Copies the libraries of `libdir` to `tmp`, with board.kl the generated text.
+fn stage_lib(libdir: str, tmp: str, board: str) -> Result<[dyn]String, String> {
+    var made: [dyn]String = [];
+    let entries = match fs.read_dir(libdir) {
+        Ok(e) => e,
+        Err(e) => return Err(format("can't read klc's library directory ", libdir, ": ", paths.os_error(e))),
+    };
+    for k in 0..entries.len {
+        let n = entries[k].name[..];
+        if !ends(n, ".kl") {
+            continue;
+        }
+        let to = paths.join(tmp, n);
+        if n == "board.kl" {
+            if let Err(e) = os.write_file(to[..], board) {
+                return Err(format("can't write ", to, ": ", paths.os_error(e)));
+            }
+        } else {
+            let from = paths.join(libdir, n);
+            let t = match os.read_file(from[..]) {
+                Ok(t) => t,
+                Err(e) => return Err(format("can't read klc's library ", from, ": ", paths.os_error(e))),
+            };
+            if let Err(e) = os.write_file(to[..], t[..]) {
+                return Err(format("can't write ", to, ": ", paths.os_error(e)));
+            }
+        }
+        made.push(to);
+    }
+    Ok(made)
+}
+
+/// klk's front end and checker on `use board; fn main() {}`, `board` being `text`.
+fn check_board(text: str) -> Checked {
+    let libdir = match os.getenv("KLK_LIB") {
+        Some(l) => format(l),
+        None => format("lib"),
+    };
+    let rt_path = match os.getenv("KLK_RUNTIME") {
+        Some(r) => format(r),
+        None => format(libdir, "/../runtime/klrt.c"),
+    };
+    let klrt = match paths.read_to_string(rt_path[..]) {
+        Ok(t) => t,
+        Err(why) => return Checked.Unable(format("can't read the runtime ", rt_path, ": ", why)),
+    };
+    let tmp = match process.temp_dir("klc-gen-board-") {
+        Ok(t) => t,
+        Err(e) => return Checked.Unable(format("can't make a temporary directory: ", paths.os_error(e))),
+    };
+    let staged = stage_lib(libdir[..], tmp[..], text);
+    var result = Checked.Fine;
+    match staged {
+        Err(why) => {
+            result = Checked.Unable(why);
+        }
+        Ok(files) => {
+            result = run_check(tmp[..], klrt[..]);
+            for k in 0..files.len {
+                let _ = os.remove(files[k][..]);
+            }
+        }
+    }
+    let _ = process.remove_dir(tmp[..]);
+    result
+}
+
+fn run_check(lib: str, klrt: str) -> Checked {
+    var src = Source.new();
+    src.add(format("(check of the generated board.kl)"), format("use board;\nfn main() {}\n"));
+    var diags = Diags.new();
+    var sy = Syms.new();
+    let env = modules.Env { lib: format(lib), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
+    if let Err(why) = modules.check_lib(&env) {
+        return Checked.Unable(why);
+    }
+    var tree = ast.Ast.new();
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: [] };
+    let l = modules.load_files(env, &src, &diags, &sy, &tree);
+    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let opts = names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false, record: false, record_sites: false };
+    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt, Some(check.len_hook), &diags);
+    var ck = check.check(c, take(&diags), take(&src));
+    let ds = take(&ck.diags);
+    let csrc = take(&ck.g.src);
+    if ds.has_errors() {
+        return Checked.Refused(ds.render_all(&csrc));
+    }
+    Checked.Fine
+}
+
+// ---- the command ----------------------------------------------------------------------------------------
+
+fn read_arg(p: str) -> Result<String, String> {
+    match paths.read_to_string(p) {
+        Ok(t) => Ok(t),
+        Err(e) => Err(format("klc gen-board: can't read ", p, ": ", e)),
+    }
+}
+
+/// Generate board.kl and check that it compiles.
+fn generate(map: str, overrides: str) -> Result<String, String> {
+    let devices = parse_overrides(overrides)?;
+    let sections = parse_map(map);
+    let text = emit(&devices, &sections)?;
+    match check_board(text[..]) {
+        Checked.Fine => Ok(text),
+        Checked.Refused(e) => Err(format("klc gen-board: the generated board.kl doesn't compile:\n", e)),
+        Checked.Unable(why) => Err(format("klc gen-board: can't check the generated board.kl: ", why)),
+    }
+}
+
+/// `gen-board MMIO_MAP.md OVERRIDES`: `args` are the words after `gen-board`. The exit status.
+pub fn run(args: []const str) -> i32 {
+    if args.len != 2 {
+        os.eprint("usage: klc gen-board MMIO_MAP.md OVERRIDES > board.kl\n");
+        return 2;
+    }
+    let map = match read_arg(args[0]) {
+        Ok(t) => t,
+        Err(e) => {
+            os.eprint(format(e, "\n"));
+            return 1;
+        }
+    };
+    let over = match read_arg(args[1]) {
+        Ok(t) => t,
+        Err(e) => {
+            os.eprint(format(e, "\n"));
+            return 1;
+        }
+    };
+    match generate(map[..], over[..]) {
+        Ok(text) => {
+            print(text[..]);
+            0
+        }
+        Err(e) => {
+            os.eprint(format(e, "\n"));
+            1
+        }
+    }
+}

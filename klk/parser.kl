@@ -12,9 +12,9 @@
 //!
 //! Kl's shape: the nodes go in the arenas of an `Ast` (ast.kl), which the
 //! parser owns while it runs, as it does the diagnostics and the symbol table
-//! (moved in and out by `parse`). Left out (SELF_HOSTING_PLAN.md, SH6): the
-//! tokens' roles (only `klc fmt` reads them; the one rule that looks at one,
-//! `qualified`, parses the same either way).
+//! (moved in and out by `parse`). The tokens' roles (`Role`, for `klc fmt`:
+//! klfmt.kl) are kept only by `parse_with_roles` (SH6b); `parse` keeps none,
+//! so the compiler's parse is as before.
 use ast.{Ack, Arm, Ast, AttrArg, Attr, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
 use diag.{Diag, Diags, Span, edit1, edit2};
 use lexer.{Tok, Token};
@@ -85,10 +85,94 @@ struct QualParts {
     end: Span,
 }
 
+/// What the parser decided a token is, where its spelling alone doesn't
+/// say (klc's `parser::Role`): `klc fmt` (klfmt.kl) spaces tokens by it.
+/// Indexed like the tokens.
+pub enum Role {
+    None,
+    /// A prefix operator: `-x`, `!x`, `&x`, `*p` (and `-1` in a pattern or
+    /// an enum's value).
+    Unary,
+    /// The `*` of a pointer type (`*T`, `*const T`).
+    TypeStar,
+    /// The `]` of a slice, `[dyn]` or array type, before the element type.
+    TypeClose,
+    /// The `<` of type arguments (`Option<T>`).
+    AngleOpen,
+    /// The token closing type arguments: `>`, or the `>>`, `>=` or `>>=`
+    /// that starts with it.
+    AngleClose,
+    /// The `(` of a call or the `[` of an index or slice.
+    Postfix,
+    /// `raw` after `*` or `[]`, or `dyn` before a trait: a word, though
+    /// spelt as a name.
+    Word,
+    /// The `:` after a register's name (`reg data : R u8 @ 0x00;`).
+    RegColon,
+    /// The `..` or `..=` of a range pattern with no lower bound (`..=9`).
+    RangeTo,
+    /// The `..` of a range pattern with no upper bound (`5..`).
+    RangeFrom,
+    /// The `..` of a tuple or variant pattern (`(a, ..)`).
+    Rest,
+    /// Any other token of a register declaration, from `reg` to its end.
+    Reg,
+    /// The `<` starting a qualified form, `<T as Trait>.Name`.
+    QualOpen,
+    /// The word `where` starting a `where` clause.
+    Where,
+    /// The `|` opening a closure's parameters.
+    ClosureOpen,
+    /// The `|` closing a closure's parameters, or the `||` of a closure
+    /// without parameters.
+    ClosureClose,
+}
+
+/// A role's name, as klc's `{:?}` prints it (`klc dump-ast --roles`).
+pub fn role_name(r: Role) -> str {
+    match r {
+        Role.None => "None",
+        Role.Unary => "Unary",
+        Role.TypeStar => "TypeStar",
+        Role.TypeClose => "TypeClose",
+        Role.AngleOpen => "AngleOpen",
+        Role.AngleClose => "AngleClose",
+        Role.Postfix => "Postfix",
+        Role.Word => "Word",
+        Role.RegColon => "RegColon",
+        Role.RangeTo => "RangeTo",
+        Role.RangeFrom => "RangeFrom",
+        Role.Rest => "Rest",
+        Role.Reg => "Reg",
+        Role.QualOpen => "QualOpen",
+        Role.Where => "Where",
+        Role.ClosureOpen => "ClosureOpen",
+        Role.ClosureClose => "ClosureClose",
+    }
+}
+
 /// Parses one file's tokens. The tree's nodes go in `tree`.
 pub fn parse(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast) -> Module {
+    var roles: [dyn]Role = [];
+    parse_roles(tokens, diags, table, tree, &roles, false)
+}
+
+/// `parse`, and each token's role into `roles` (klc's `parse_with_roles`;
+/// for `klc fmt` and `dump-ast --roles`).
+pub fn parse_with_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, roles: *[dyn]Role) -> Module {
+    parse_roles(tokens, diags, table, tree, roles, true)
+}
+
+fn parse_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, roles: *[dyn]Role, want: bool) -> Module {
+    var rs: [dyn]Role = [];
+    if want {
+        for _ in 0..tokens.len {
+            rs.push(Role.None);
+        }
+    }
     let move_decl = move_scan(tokens[..]);
     var p = Parser {
+        roles: rs,
         toks: tokens,
         pos: 0,
         impls: [],
@@ -115,6 +199,7 @@ pub fn parse(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast) -> Mod
     *diags = take(&p.diags);
     *table = take(&p.sy);
     *tree = take(&p.tree);
+    *roles = take(&p.roles);
     m
 }
 
@@ -177,6 +262,9 @@ fn sp(lo: u32, hi: u32) -> Span {
 }
 
 struct Parser {
+    /// Each token's role (`parse_with_roles`; empty for `parse`, so `mark`
+    /// does nothing).
+    roles: [dyn]Role,
     toks: [dyn]Token,
     pos: i64,
     /// Each `impl T` header.
@@ -347,6 +435,21 @@ impl Parser {
 
     fn at(self, t: Tok) -> bool {
         self.peek() == t
+    }
+
+    /// Marks the next token's role (klc's `mark`; nothing for `parse`).
+    fn mark(var self, r: Role) {
+        if self.pos < self.roles.len {
+            self.roles[self.pos] = r;
+        }
+    }
+
+    /// The next token's role so far (`None` for `parse`).
+    fn role_here(self) -> Role {
+        if self.pos < self.roles.len {
+            return self.roles[self.pos];
+        }
+        Role.None
     }
 
     fn at_word(self, w: i64) -> bool {
@@ -1421,6 +1524,7 @@ impl Parser {
     /// enum's declaration (`marked`) its view mark, a lifetime first in the
     /// list, goes in `views` too (klc's `generic_params_marked`).
     fn generic_params(var self, marked: bool, views: *Option<Ident>, lts: *[dyn]i64) -> Result<List, ()> {
+        self.mark(Role.AngleOpen);
         let open = self.bump().span;
         var out: [dyn]i64 = [];
         loop {
@@ -1638,6 +1742,7 @@ impl Parser {
         var arg_lts: [dyn]i64 = [];
         var last_arg: Option<Ident> = None;
         if self.at(Tok.Lt) {
+            self.mark(Role.AngleOpen);
             self.bump();
             loop {
                 match self.peek() {
@@ -1931,6 +2036,7 @@ impl Parser {
     /// The `<` opening type arguments: a `<<` is split, its second `<` left
     /// for what follows.
     fn open_angle(var self) -> Span {
+        self.mark(Role.AngleOpen);
         if self.at(Tok.Shl) {
             let lo = self.toks[self.pos].span.lo;
             self.toks[self.pos].tok = Tok.Lt;
@@ -1947,6 +2053,7 @@ impl Parser {
         if !self.at_word(symtab.W_WHERE) {
             return Ok(ast.empty());
         }
+        self.mark(Role.Where);
         self.bump();
         loop {
             match self.peek() {
@@ -2618,6 +2725,9 @@ impl Parser {
             var value: Option<NumSpan> = None;
             if self.eat(Tok.Eq) {
                 let start = self.span();
+                if self.at(Tok.Minus) {
+                    self.mark(Role.Unary);
+                }
                 let neg = self.eat(Tok.Minus);
                 match self.peek() {
                     Tok.Int(v) => {
@@ -2667,8 +2777,18 @@ impl Parser {
         var irqs: [dyn]i64 = [];
         while !self.at(Tok.RBrace) {
             if self.at_word(symtab.W_REG) {
+                let start = self.pos;
                 self.bump();
-                let r = self.reg_decl()?;
+                let rr = self.reg_decl();
+                // The register's tokens, for the formatter's alignment.
+                var i = start;
+                while i < self.pos && i < self.roles.len {
+                    if self.roles[i] == Role.None {
+                        self.roles[i] = if i == start + 2 { Role.RegColon } else { Role.Reg };
+                    }
+                    i += 1;
+                }
+                let r = rr?;
                 regs.push(put(&self.tree.regs, r));
             } else if self.at_word(symtab.W_INTERRUPT) {
                 self.bump();
@@ -2865,6 +2985,7 @@ impl Parser {
                 return Err(());
             }
             Tok.Star => {
+                self.mark(Role.TypeStar);
                 self.bump();
                 // `*'a T`, `*'a const T`.
                 var lts: [dyn]i64 = [];
@@ -2894,10 +3015,14 @@ impl Parser {
                 self.bump();
                 if self.at_word(symtab.W_DYN) {
                     self.bump();
+                    self.mark(Role.TypeClose);
                     self.expect(Tok.RBracket, "`]`")?;
                     let elem = self.type_expr()?;
                     let at = start.to(self.type_span(elem));
                     return Ok(self.new_type(TypeKind.Dyn(elem), at, ast.empty()));
+                }
+                if self.at(Tok.RBracket) {
+                    self.mark(Role.TypeClose);
                 }
                 if self.eat(Tok.RBracket) {
                     // `[]'a T`.
@@ -2913,6 +3038,7 @@ impl Parser {
                     return Ok(self.new_type(TypeKind.Slice(elem, kw), at, ll));
                 }
                 let n = self.length()?;
+                self.mark(Role.TypeClose);
                 self.expect(Tok.RBracket, "`]`")?;
                 let elem = self.type_expr()?;
                 let at = start.to(self.type_span(elem));
@@ -2951,6 +3077,7 @@ impl Parser {
 
     /// `dyn Trait` (`dyn` and a name other than `where` are next).
     fn object_type(var self, start: Span) -> Result<i64, ()> {
+        self.mark(Role.Word);
         self.bump();
         let b = self.bound_ref("a trait's name")?;
         var at = start.to(b.span);
@@ -3024,7 +3151,10 @@ impl Parser {
 
     /// `<TYPE as BOUND>.NAME { .NAME }` (`<` or `<<` is next).
     fn qualified(var self) -> Result<QualParts, ()> {
-        if self.at(Tok.Lt) {
+        // (The second half of a `<<` split here is the first's token, which
+        // `klc fmt` spaces as an argument list's `<`.)
+        if self.at(Tok.Lt) && self.role_here() != Role.AngleOpen {
+            self.mark(Role.QualOpen);
             self.bump();
         } else {
             self.open_angle();
@@ -3078,6 +3208,9 @@ impl Parser {
     /// The `>` closing type arguments: `>>` closes two, so it is split, and
     /// the second `>` stays for the outer type (also `>=`, `>>=`).
     fn close_angle(var self) -> Result<Span, ()> {
+        if self.at_close_angle() {
+            self.mark(Role.AngleClose);
+        }
         var rest: Option<Tok> = None;
         match self.peek() {
             Tok.Shr => rest = Some(Tok.Gt),
@@ -3116,6 +3249,7 @@ impl Parser {
             return ViewKw.Const;
         }
         if self.at_word(symtab.W_RAW) && (self.starts_type(1) || is_label(self.peek_at(1))) {
+            self.mark(Role.Word);
             self.bump();
             return ViewKw.Raw;
         }
@@ -3476,6 +3610,9 @@ impl Parser {
     fn unary(var self) -> Result<i64, ()> {
         match self.peek() {
             Tok.Minus | Tok.Bang | Tok.Amp | Tok.Star | Tok.Box => {
+                if !self.at(Tok.Box) {
+                    self.mark(Role.Unary);
+                }
                 if !self.enter() {
                     return Err(());
                 }
@@ -3535,6 +3672,7 @@ impl Parser {
             self.height = 0;
             match self.peek() {
                 Tok.LParen => {
+                    self.mark(Role.Postfix);
                     self.bump();
                     let saved = self.no_struct;
                     self.no_struct = false;
@@ -3590,6 +3728,7 @@ impl Parser {
                     e = self.new_expr(ExprKind.Field(e, field), at);
                 }
                 Tok.LBracket => {
+                    self.mark(Role.Postfix);
                     self.bump();
                     let saved = self.no_struct;
                     self.no_struct = false;
@@ -3928,8 +4067,10 @@ impl Parser {
         var params: [dyn]i64 = [];
         var head_end = start;
         if self.at(Tok.OrOr) {
+            self.mark(Role.ClosureClose);
             head_end = self.bump().span;
         } else {
+            self.mark(Role.ClosureOpen);
             self.bump();
             loop {
                 if self.at(Tok.Pipe) {
@@ -3949,6 +4090,7 @@ impl Parser {
                 self.error_here(if params.len == 0 { "a closure's parameter, or `|`" } else { "`,` or `|` after the closure's parameter" });
                 return Err(());
             }
+            self.mark(Role.ClosureClose);
             head_end = self.bump().span;
         }
         let head = start.to(head_end);
@@ -4365,9 +4507,11 @@ impl Parser {
             Tok.DotDot | Tok.DotDotEq => {
                 let inclusive = self.at(Tok.DotDotEq);
                 if !inclusive && !self.at_range_bound(1) {
+                    self.mark(Role.Rest);
                     self.bump();
                     return Ok(self.tree.pat(PatKind.Rest, start));
                 }
+                self.mark(Role.RangeTo);
                 self.bump();
                 let hi = self.pattern_atom()?;
                 let at = start.to(self.pat_span(hi));
@@ -4411,6 +4555,7 @@ impl Parser {
                 self.push(Diag.error(op, format("inclusive range with no end")).help(format("a range up to the type's largest value is written `a..`"))
                     .fix(format("write `..`"), edit1(op, format("..")), "fix/parser.rs:pattern_in#2"));
             }
+            self.mark(Role.RangeFrom);
             self.bump();
             return Ok(self.tree.pat(PatKind.Range(Some(lo), None, false), start.to(op)));
         }
@@ -4451,6 +4596,7 @@ impl Parser {
             Tok.Float(_) => return self.float_pattern(),
             Tok.Minus if is_float(self.peek_at(1)) => return self.float_pattern(),
             Tok.Minus if is_int(self.peek_at(1)) => {
+                self.mark(Role.Unary);
                 self.bump();
                 let Tok.Int(v) = self.bump().tok else { return Err(()) };
                 kind = PatKind.Int(v.neg());
@@ -4507,6 +4653,7 @@ impl Parser {
     fn float_pattern(var self) -> Result<i64, ()> {
         let lo = self.span();
         if self.at(Tok.Minus) {
+            self.mark(Role.Unary);
             self.bump();
         }
         let hi = self.bump().span;
