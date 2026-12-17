@@ -87,6 +87,7 @@ fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
     // A fault's request death: under the supervisor the worker dies here (the supervisor
     // answers); alone, answered as klc answers a request that panics.
     if !sv.replaying && sv.faults.request(method[..]) {
+        lsp_log.report(format("KLK_LSP_FAULT: request ", method)[..]);
         if sv.ctl >= 0 {
             lsp_log.die();
         }
@@ -363,7 +364,7 @@ impl Input {
                 if n == 0 {
                     return false;
                 }
-                append(&self.buf, chunk[..n]);
+                append(&self.buf, chunk[..n] as str);
                 true
             }
             Err(_) => false,

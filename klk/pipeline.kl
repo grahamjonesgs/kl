@@ -17,6 +17,7 @@
 //! klk's checker records the admissions it makes (SH2c2c-1), and a checked
 //! call that would admit a plain view without a record is refused (`bridge
 //! sh5-admitted`).
+use jlib;
 use os;
 use collections;
 use diag.{Diags, Source};
@@ -2504,8 +2505,12 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>) -> A
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
+    // (klc's server loads every library region whatever the program names: `jlib::with_all`.)
     LSP_MODULE_OK = true;
+    let all0 = jlib.ALL;
+    jlib.ALL = true;
     var ck = front(path, Some(text), target, m, lib, false, false, false, &why, &marks, &pp, &ckd, &rt);
+    jlib.ALL = all0;
     LSP_MODULE_OK = false;
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {

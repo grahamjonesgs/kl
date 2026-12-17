@@ -383,6 +383,14 @@ impl Faults {
     }
 }
 
+/// A fault's report on stderr, as Rust's panic hook writes klc's (`thread '...' panicked at
+/// ...:` and the message: the harnesses compare them as `<panic>`).
+pub fn report(msg: str) {
+    // (Rust's note ends the report here as there; klc writes it once, which the harnesses
+    // don't see.)
+    os.eprint("\nthread '<unnamed>' panicked at klk/lsp_log.kl:\n", msg, "\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n");
+}
+
 /// The worker dies at once, as a crash would end it (SIGKILL: nothing more is written).
 pub fn die() -> ! {
     let _ = unsafe { kill(getpid(), 9) };

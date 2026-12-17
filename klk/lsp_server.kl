@@ -114,6 +114,7 @@ impl Server {
         var m = msg;
         if m.null_at(["method"][..]) && !m.null_at(["id"][..]) {
             if let Some(method) = take(&self.faults.writing) {
+                lsp_log.report(format("KLK_LSP_FAULT: write ", method)[..]);
                 if self.ctl >= 0 {
                     let body = m.text();
                     var b = format("Content-Length: ", body.len, "\r\n\r\n");
@@ -257,6 +258,7 @@ impl Server {
             if !self.replaying {
                 self.tell(format("A ", uri, "\n")[..]);
                 if self.faults.analysis() {
+                    lsp_log.report(format("KLK_LSP_FAULT: analysis ", self.faults.analyses)[..]);
                     if self.ctl >= 0 {
                         lsp_log.die();
                     }

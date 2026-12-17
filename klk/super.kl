@@ -347,7 +347,7 @@ impl Super {
                 if n == 0 {
                     self.cin_eof = true;
                 } else {
-                    append(&self.cin, chunk[..n]);
+                    append(&self.cin, chunk[..n] as str);
                 }
             }
             Err(e) => {
@@ -473,7 +473,7 @@ impl Super {
                     self.w.out_eof = true;
                     return;
                 }
-                append(&self.w.outbuf, chunk[..n]);
+                append(&self.w.outbuf, chunk[..n] as str);
             }
             Err(e) => {
                 if e.code() != 11 {
@@ -515,7 +515,7 @@ impl Super {
                     self.w.ctl_eof = true;
                     return;
                 }
-                append(&self.w.ctlbuf, chunk[..n]);
+                append(&self.w.ctlbuf, chunk[..n] as str);
             }
             Err(e) => {
                 if e.code() != 11 {

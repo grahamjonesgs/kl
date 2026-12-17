@@ -1150,13 +1150,65 @@ def norm_version(b):
     return re.sub(rb'("serverInfo":\{"name":"klc","version":")[^"]*(")', rb'\1V\2', b)
 
 
+# `--mask M,M`: the methods whose answers aren't compared (SH6f1: the
+# methods the server's later parts port), each answer `<masked METHOD>` on
+# both sides; an answer that is klc's internal error (the fault form's
+# -32803) is compared. Empty: every answer is compared.
+MASK = set()
+
+
+def mask_ids(logf):
+    """The ids (as JSON) of a log's requests of a masked method."""
+    if not MASK:
+        return {}
+    out = {}
+    try:
+        ev = read_log(open(logf, 'rb').read())
+    except (OSError, ValueError):
+        return {}
+    for tag, body in ev:
+        if tag != '>':
+            continue
+        try:
+            m = json.loads(body)
+        except ValueError:
+            continue
+        if isinstance(m, dict) and m.get('method') in MASK and m.get('id') is not None:
+            out[json.dumps(m['id'])] = m['method']
+    return out
+
+
+def masked_tree(t, transcript):
+    """Under `--mask`, a library-copy tree's files that the transcript names
+    (a masked answer's copies are left out); else the tree."""
+    if not MASK:
+        return t
+    keep = [x for x in t.split('\n') if ' file ' in x and x.split(' ')[0].encode() in transcript]
+    return '\n'.join(keep)
+
+
+def masked(m, ids):
+    if not ids:
+        return m
+    try:
+        j = json.loads(m)
+    except ValueError:
+        return m
+    if not isinstance(j, dict) or 'method' in j or json.dumps(j.get('id')) not in ids:
+        return m
+    if isinstance(j.get('error'), dict) and 'an internal error' in str(j['error'].get('message')):
+        return m
+    return b'<masked ' + ids[json.dumps(j['id'])].encode() + b'>'
+
+
 def replay(k, logf, tmp, env=None):
     """(status, the messages sent, the bytes after the last, stderr with
     its panics masked, the header blocks that aren't `Content-Length: N`)."""
     st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800)
     odd = []
     msgs, rest = split_frames(out, odd)
-    return st, b'\n'.join(norm_version(m) for m in msgs), rest, norm_stderr(err), odd
+    ids = mask_ids(logf)
+    return st, b'\n'.join(masked(norm_version(m), ids) for m in msgs), rest, norm_stderr(err), odd
 
 
 def replay_bad(r):
@@ -1248,7 +1300,8 @@ def form_lsp(a):
 
         def go(k):
             fresh(xdg)
-            return replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg})) + (tree(xdg),)
+            r = replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg}))
+            return r + (masked_tree(tree(xdg), r[1]),)
         r, _ = both(a, rep, os.path.relpath(f, HOME), go, replay_bad)
         shutil.rmtree(xdg, ignore_errors=True)
         if b'<panic>' in r[3]:
@@ -1298,6 +1351,7 @@ class Live:
         self.msgs = 0
         self.odd = []
         self.deadline = time.time() + LIVE_DEADLINE
+        self.ids = {}
         os.set_blocking(self.p.stdin.fileno(), False)
 
     def kill(self):
@@ -1366,7 +1420,7 @@ class Live:
                     return False
                 if b'"id":"%s"' % sid.encode() in m:
                     break
-                out.append(norm_version(m))
+                out.append(masked(norm_version(m), self.ids))
         return True
 
     def finish(self, out, close=True):
@@ -1384,7 +1438,7 @@ class Live:
                 out.append(f'<{m}>'.encode())
                 self.kill()
                 break
-            out.append(norm_version(m))
+            out.append(masked(norm_version(m), self.ids))
         try:
             st = self.p.wait(max(1, min(60, self.deadline - time.time())))
         except subprocess.TimeoutExpired:
@@ -1405,6 +1459,7 @@ def live(k, logf, tmp, env):
     its end, stderr (panics masked) and the odd headers."""
     ev = read_log(open(logf, 'rb').read())
     s = Live(k, tmp, env)
+    s.ids = mask_ids(logf)
     out = []
     ok = True
     for tag, body in ev:
@@ -1445,7 +1500,8 @@ def live_one(k, f, tmp, extra, key):
     e = dict(extra)
     e['XDG_CACHE_HOME'] = xdg
     r = live(k, lf, tmp, env_of(e))
-    r = (r[0], r[1].replace(xdg.encode(), b'$XDG')) + r[2:] + (tree(xdg),)
+    r = (r[0], r[1].replace(xdg.encode(), b'$XDG')) + r[2:]
+    r = r + (masked_tree(tree(xdg), r[1]),)
     shutil.rmtree(xdg, ignore_errors=True)
     return r
 
@@ -2529,6 +2585,8 @@ def add_args(s, name):
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--tmp', default=os.path.join(HOME, '.cache/kl-sh6-tmp/run'))
     s.add_argument('--sessions', default=os.path.join(SH6, 'sessions'))
+    if name in ('lsp', 'lsp-live', 'fault'):
+        s.add_argument('--mask', default='', metavar='M,M', help="the methods whose answers aren't compared (each `<masked M>`; klc's internal-error answers are)")
     if name == 'sites':
         s.add_argument('--count', action='store_true')
     if name == 'import':
@@ -2589,6 +2647,7 @@ def run_form(a):
         a.old = os.path.abspath(a.old)
     if a.keep:
         a.keep = os.path.abspath(a.keep)
+    MASK.update(m for m in getattr(a, 'mask', '').split(',') if m)
     if a.probes is None and a.cmd not in ('sessions',):
         a.probes = 0
     os.makedirs(a.tmp, exist_ok=True)
