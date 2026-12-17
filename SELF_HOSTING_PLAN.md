@@ -10018,3 +10018,65 @@ gone).
 
 On 4ce4f86 (main 2ae63bb merged, before SH6e) the same forms were run too: lsp 6,772, lsp-live
 678, fault 520, batch 297, stress 3, fmt 4,147, cli 237, doc 4,958 jobs, all 0 differ.
+
+## 72. SH6f3: the language server's completion in Kl (2026-12-17)
+
+SH6's step f, its third part (§60.2: the server split; §68's foundation), beside SH6f2 (hover and
+navigation, branch `sh6f2`). Branch `sh6f3` from f6300ce (SH6f2's shared helpers, lsp_common.kl,
+on main 6fc3279). Built by Opus. **No language change, no klc change.**
+
+### 72.1 As built
+
+| part | where | Kl lines |
+|---|---|---|
+| klc's lsp.rs completion section: `complete`, `visible_locals`, `closure_probe`, `members`, `trait_members`, `in_bounds`, `declares_generics`, `params_in_scope`, `module_names`, `pub_items`, `use_list`, `in_type_position`, `number_trait_items`, `type_trait_items`, `complete_member`, `receiver_movable`, `open_trait_args`, `complete_types`; lsp_sig.rs's `in_header` (a copy: lsp_sig.kl is SH6g's) | klk/lsp_complete.kl | 2,131 |
+| lsp_traits.rs's completion parts: `trait_name_completion`, `without_line`, `missing_methods`, `inherent_consts`, `assoc_items`; the probes, the tokens before the cursor (lsp_sig.rs `tokens`), items with more members | klk/lsp_complete_traits.kl | 733 |
+| the dispatch: the open documents' texts for the probes | klk/lsp.kl | +8 |
+
+klc has no `completionItem/resolve` (its `completionProvider` has no `resolveProvider`), so there is
+none to port. No function of lsp_common.kl, lsp_base.kl or lsp_server.kl was changed.
+
+### 72.2 Decisions (Claude's, for Graham to review)
+
+1. **The probes' open texts.** klc's probes (`analyze(uri, &t, target, &a.open, ...)`) read the
+   modules among the open documents from `a.open`, which holds their texts. klk's `Analysis.open`
+   holds only paths and URIs, so lsp.kl's dispatch puts the open documents' texts in
+   `lsp_complete_traits.OPEN_TEXTS` for the request (and empties it after). Every change, open or
+   close drops every analysis (`invalidate`), so these are the texts the analysis saw. This keeps
+   lsp_base.kl's `Analysis` as SH6f2 has it (no shared struct changed); SH6g's probes (signature
+   help, rename) can call the same `lsp_complete_traits.probe`, or the field can move onto
+   `Analysis` at the merge. A probe is not a document analysis: no `KLK_LSP_FAULT` count, as klc's
+   `session::document` counts only `with_analysis`.
+2. **Types are ids of their own table.** A probe's members are found and shown through the probe
+   (klc's `members(&p, ...)`). The exception is the locals of a closure probe, which klc shows with
+   the document's analysis (`show(a, &l.ty)`): its `Type` values carry the probe's struct ids, which
+   the document's tables then name (a closure's `{closure@...}` can be another closure's). klk
+   copies the type into the document's table with its ids kept (`transplant`) and shows it there.
+   Found by the targeted sessions (below): one differing answer before, none after.
+3. **One table for the trait questions.** `satisfies`, `impl_for`, `head_of`, `impls_of`,
+   `trait_map` and `dyn_closed` run on the analysis' end table (`a.tys`), while klc's
+   `Index::defs()` has the traits and parameters as at `top_level` and the structs and enums as at
+   `enums`; the lookups of definitions use `lsp_base.top`/`end` as SH6f2's code does. No session
+   shows a difference.
+4. **`missing_methods`' declarations** use lsp_common.kl's `decl_in`, which reads the index's copy
+   of a signature: the probe's copy is given the substituted parameter and result types for the
+   call and then given back (klc builds a changed `Sig`), so the shared function is unchanged.
+   `impl_method_types` is check.kl's `impl_method_type` again, on the probe's table.
+5. **Rust's string semantics** where completion depends on them: `trim`/`split_whitespace` by
+   Unicode white space (unicode.kl), `Path::parent`, component equality and `extension`/`file_stem`
+   for `use `'s module names, `max_by_key`'s last maximum, stable sorts.
+6. **Copies of klc's lists** private to other klk modules (jlib's `SLICE_METHODS`, the `f64`
+   constants' names, `Bound::ALL`, `BUILTIN_VARIANTS`, `KEYWORDS`, `TYPES`).
+
+### 72.3 Targeted sessions (not a gate)
+
+~/.cache/kl-sh6f3-tmp/compgen.py writes completion-heavy sessions: per program, completion at 50
+tokens and after up to 40 `.`, then 31 snippets typed on top-level lines and 46 inside blocks
+(each twice, and with text after the cursor: `impl `, `#[derive(`, `#[allow(`, `trait Zz: A + `,
+`fn g<T: `, `where `, `use `, `use cmp.{`, `Iterator<Item = u8, `, `box dyn `, `<u8 as `, `Self.`,
+`f64.`, `u8.`, `<u8 as From<u8>>.`, `2.0.`, `1..=3`, `Some(1).`, a `[dyn]str`, a closure in a
+call, ...), and inside each `impl Trait for X {` an empty line, `fn `, `fn f`. Two corpus samples
+(every 20th program, 144 sessions each, seeds 1 and 7) and three programs of its own
+(~/.cache/kl-sh6f3-tmp/progs: inherent constants, a `Display` with its `Formatter`, a device
+register with `trigger`, a module's `pub` items, enums, traits and variables), against klc with
+`sh6.py lsp`: 342, 342 and 207 jobs, 0 differ (the first, before decision 2's fix: 1 differ).
