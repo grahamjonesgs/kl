@@ -1,0 +1,22 @@
+// SELF_HOSTING_PLAN §73: a call of another module's `var`, by its path and
+// by a name brought in by `use`, in a constant's value and in a body: the
+// callee's type is checked before the `var` is refused.
+use m;
+use m.{g, h};
+
+var a: i32 = m.f();
+var b: i32 = g();
+var c: i32 = h();
+
+fn main() {
+    m.f();
+    g();
+}
+
+// error: main.kl:7:14: error: `m.f` is a variable of type i32, not a function
+// error: main.kl:8:14: error: `g` is a variable of type i32, not a function
+// error: main.kl:9:14: error: `m.h` is a `var`, so its value isn't known when the program is compiled
+// error: m.kl:3:9: note: only `let` constants are compile-time values; make `m.h` a `let`, or set this in `main`
+// error: main.kl:12:5: error: `m.f` is a variable of type i32, not a function
+// error: main.kl:13:5: error: `g` is a variable of type i32, not a function
+// error: 5 errors found

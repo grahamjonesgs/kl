@@ -1,0 +1,50 @@
+// SELF_HOSTING_PLAN §73: a call of a top-level `var` in a constant's value.
+// The callee's type is checked first: a `var` whose type can't be called is
+// "a variable of type T, not a function", wherever it is declared and in
+// a `var`'s or a `let`'s value alike. Only a callee whose type could be
+// called (a function value, or not known yet: a `var` without a type) is
+// then refused as a `var`. klk refused every `var` callee as a `var` first.
+fn h(x: i32) -> i32 { x }
+struct P { x: i32 }
+
+var a: i32 = f();
+var f: i32 = 0;
+var b: i32 = f();
+let c: i32 = f();
+var d: i32 = f(e, 1);
+var e: i32 = 1;
+var t: bool = false;
+let u: i32 = t();
+var v: [3]i32 = [f(), 1, w(2)];
+var w: u8 = 0;
+var x: P = P { x: y() };
+var y: P = P { x: 0 };
+
+// Still refused as a `var`: a function value, and a `var` without a type.
+var g: fn(i32) -> i32 = h;
+var i: i32 = g(e);
+var j: i32 = k();
+var k = 0;
+
+fn main() {
+    f();
+}
+
+// error: varcall_global_var.kl:10:14: error: `f` is a variable of type i32, not a function
+// error: varcall_global_var.kl:12:14: error: `f` is a variable of type i32, not a function
+// error: varcall_global_var.kl:13:14: error: `f` is a variable of type i32, not a function
+// error: varcall_global_var.kl:14:14: error: `f` is a variable of type i32, not a function
+// error: varcall_global_var.kl:14:16: error: `e` is a `var`, so its value isn't known when the program is compiled
+// error: varcall_global_var.kl:15:5: note: only `let` constants are compile-time values; make `e` a `let`, or set this in `main`
+// error: varcall_global_var.kl:17:14: error: `t` is a variable of type bool, not a function
+// error: varcall_global_var.kl:18:18: error: `f` is a variable of type i32, not a function
+// error: varcall_global_var.kl:18:26: error: `w` is a variable of type u8, not a function
+// error: varcall_global_var.kl:20:19: error: `y` is a variable of type P, not a function
+// error: varcall_global_var.kl:25:14: error: `g` is a `var`, so its value isn't known when the program is compiled
+// error: varcall_global_var.kl:24:5: note: only `let` constants are compile-time values; make `g` a `let`, or set this in `main`
+// error: varcall_global_var.kl:25:16: error: `e` is a `var`, so its value isn't known when the program is compiled
+// error: varcall_global_var.kl:15:5: note: only `let` constants are compile-time values; make `e` a `let`, or set this in `main`
+// error: varcall_global_var.kl:26:14: error: `k` is a `var`, so its value isn't known when the program is compiled
+// error: varcall_global_var.kl:27:5: note: only `let` constants are compile-time values; make `k` a `let`, or set this in `main`
+// error: varcall_global_var.kl:30:5: error: `f` is a variable of type i32, not a function
+// error: 13 errors found

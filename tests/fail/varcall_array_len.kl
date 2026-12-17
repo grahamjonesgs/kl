@@ -1,0 +1,9 @@
+// SELF_HOSTING_PLAN §73: a call of a top-level `var` in an array's length,
+// a constant: the callee's type is checked before the `var` is refused.
+var f: i32 = 0;
+var a: [f()]i32 = [];
+
+fn main() {}
+
+// error: varcall_array_len.kl:4:9: error: `f` is a variable of type i32, not a function
+// error: 1 error found
