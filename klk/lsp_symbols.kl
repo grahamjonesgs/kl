@@ -1,6 +1,6 @@
 //! The language server's symbols: the document's outline (klc's lsp.rs `symbols`, ported in
-//! SH6f1 for the stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`:
-//! SH6f2 ports it; until then none, `[]`).
+//! SH6f1 for the stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`,
+//! SH6f2).
 //!
 //! The outline is made while the analysis has the merged module (pipeline.kl's
 //! `LSP_FRONT_HOOK`, before the checker): `outline` leaves it in `lsp_base.SYMBOLS` for the
@@ -13,9 +13,11 @@ use symtab.{Syms};
 use wide.{Wide};
 use parser;
 use hir;
+use merge;
 use json;
 use json.{Json, Obj};
 use lsp_base;
+use unicode;
 use lsp_base.{Analysis, Lines};
 
 // The LSP's SymbolKinds.
@@ -47,9 +49,90 @@ pub struct WsItem {
 }
 
 /// `workspace/symbol`'s items of analysis `a` whose name contains `query` (lower case).
-pub fn workspace_items(a: *const Analysis, query: str) -> [dyn]WsItem {
-    let _ = (a, query);
-    []
+pub fn workspace_items(a: *Analysis, query: str) -> [dyn]WsItem {
+    var out: [dyn]WsItem = [];
+    for f in a.index.funcs.iter() {
+        if f.name.len == 0 || f.test {
+            continue;
+        }
+        match f.abi {
+            ast.FnAbi.Intrinsic => continue,
+            _ => {}
+        }
+        let k = if f.method.is_some() || f.trait_fn.is_some() { SYM_METHOD } else { SYM_FUNCTION };
+        ws_add(a, &out, f.name[..], k, f.span, query);
+    }
+    let te = lsp_base.end(a);
+    for i in 0..te.structs.len {
+        let st = &te.structs[i];
+        if st.tuple || st.generic.is_some() || st.inst.is_some() {
+            continue;
+        }
+        if i < a.index.struct_spans.len {
+            ws_add(a, &out, st.name[..], SYM_STRUCT, a.index.struct_spans[i], query);
+        }
+    }
+    for i in 0..te.enums.len {
+        let e = &te.enums[i];
+        if e.generic.is_some() || e.inst.is_some() {
+            continue;
+        }
+        if i < a.index.enum_spans.len {
+            ws_add(a, &out, e.name[..], SYM_ENUM, a.index.enum_spans[i], query);
+        }
+    }
+    for g in a.index.globals.iter() {
+        // (An inherent constant, keyed `Type::NAME`, as `Type.NAME`.)
+        let n = hir.shown(g.name[..]);
+        ws_add(a, &out, n[..], if g.mutable { SYM_VARIABLE } else { SYM_CONSTANT }, g.span, query);
+    }
+    // The program's traits (milestone W's review; the prelude's are klc's).
+    let tt = lsp_base.top(a);
+    for i in 9..tt.traits.defs.len {
+        ws_add(a, &out, tt.traits.defs[i].name[..], SYM_INTERFACE, tt.traits.defs[i].span, query);
+    }
+    out
+}
+
+/// One of `workspace_items`' items, if it is the user's and its name matches (klc's `add`).
+fn ws_add(a: *const Analysis, out: *[dyn]WsItem, name: str, kind: i64, sp: Span, query: str) {
+    if sp.hi <= sp.lo {
+        return;
+    }
+    // Not klc's libraries: they aren't the workspace's.
+    var mine = a.in_main(sp.lo);
+    if !mine {
+        let m = a.mm.at(sp.lo as i64);
+        mine = m >= 0 && m < a.mm.list.len && !a.mm.list[m].builtin;
+    }
+    if !mine {
+        return;
+    }
+    let dot = rfind_dot(name);
+    let short = if dot >= 0 { name[dot + 1..] } else { name };
+    let ln = unicode.to_lowercase(name);
+    let ls = unicode.to_lowercase(short);
+    if !(diag.contains(ln[..], query) || diag.contains(ls[..], query)) {
+        return;
+    }
+    let loc = lsp_base.location(a, sp);
+    let key = loc.text();
+    var o = Obj.new().put("name", Json.Str(hir.shown(name))).put("kind", json.n(kind)).put("location", loc);
+    if dot > 0 {
+        o = o.put("containerName", Json.Str(hir.shown(name[..dot])));
+    }
+    out.push(WsItem { key: key, sym: o.done() });
+}
+
+fn rfind_dot(s: str) -> i64 {
+    var i = s.len - 1;
+    while i >= 0 {
+        if s[i] == '.' {
+            return i;
+        }
+        i -= 1;
+    }
+    -1
 }
 
 // ---- the outline -----------------------------------------------------------------------------
@@ -407,7 +490,8 @@ fn upper_hex(out: *String, v: Wide) {
 
 /// pipeline.kl's `LSP_FRONT_HOOK`: the outline of the document (module 0's items of the merged
 /// module), for the analysis being made.
-pub fn outline(m: *const Module, tree: *const Ast, sy: *const Syms, text: str) {
+pub fn outline(m: *const Module, mm: *const merge.Modules, tree: *const Ast, sy: *const Syms, text: str) {
+    lsp_base.capture(m, mm, tree, sy, text);
     let c = Ctx { tree: tree, sy: sy, m: m, text: text, lines: Lines.new(text) };
     var out: [dyn]Json = [];
     for it in m.items.iter() {

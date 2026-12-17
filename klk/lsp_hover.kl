@@ -1,13 +1,1140 @@
-//! The language server's hover (klc's lsp.rs `Server::hover`, `describe` and the rest; SH6f2 ports
-//! it). Until then: no hover anywhere (`null`, klc's answer where it has nothing to show).
+//! The language server's hover (klc's lsp.rs `Server::hover`, `describe`, the view and closure
+//! texts; SH6f2): what the name, operation, lifetime, closure or expression under the cursor is.
+use diag;
+use diag.{Span};
+use ast;
+use parser;
+use ide;
+use ide.{Def, Use, Answer};
+use types;
+use types.{Type, View, CaptureMode, ParamOf};
+use names;
+use wide;
+use device;
+use docb;
 use json;
-use json.{Json};
+use json.{Json, Obj};
 use lsp_base;
 use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{md_code, show, with_doc, doc_comment, join, same, trait_name};
+use lsp_traits;
+use lsp_iter;
+use lsp_lifetimes;
 
-/// `textDocument/hover` at byte offset `off` of the analysed document `a` (`uri`, `target`):
-/// the answer, or None for a method not ported yet (answered -32601).
-pub fn hover(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
-    let _ = (a, uri, off, target);
+fn answer(a: *const Analysis, span: Span, t: String) -> Json {
+    Obj.new().put("contents", Obj.new().put("kind", json.s("markdown")).put("value", Json.Str(t)).done()).put("range", lsp_base.range(a, span)).done()
+}
+
+/// `textDocument/hover` at byte offset `off` of the analysed document `a` (klc's `hover`).
+pub fn hover(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (uri, target);
+    // An operation running the program's implementation (milestone W's review).
+    let op = lsp_traits.op_at(a, off);
+    // A lifetime (milestone LT3a): its binder and bounds.
+    if let Some(h) = lsp_lifetimes.hover(a, off) {
+        return Some(answer(a, h.span, h.text));
+    }
+    if op >= 0 {
+        let span = a.index.ops[op].span;
+        let ans = a.index.ops[op].answers.clone();
+        let t = lsp_traits.op_hover(a, span, ans[..]);
+        return Some(answer(a, span, t));
+    }
+    if let Some(u) = lsp_common.def_at(a, off) {
+        return Some(match def_hover(a, u.span, &u.def) {
+            Some(t) => answer(a, u.span, t),
+            None => Json.Null,
+        });
+    }
+    if let Some(h) = lsp_traits.self_hover(a, off) {
+        return Some(answer(a, h.span, h.text));
+    }
+    if let Some(c) = closure_at(a, off) {
+        let t = closure_text(a, c);
+        let sp = closure_span(a, c);
+        return Some(answer(a, sp, t));
+    }
+    if let Some(x) = lsp_common.smallest_expr(a, off) {
+        let t = md_code(show(a, x.ty)[..]);
+        return Some(answer(a, x.span, t));
+    }
     Some(Json.Null)
+}
+
+/// The hover of the name at `span` that refers to `def` (None: nothing to show, `null`).
+fn def_hover(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
+    var t = describe(a, def);
+    if t.len == 0 {
+        return None;
+    }
+    let on_self = lsp_common.doc_text(a, span) == "Self";
+    // `Self` in a trait's declaration (milestone W's review).
+    match *def {
+        Def.Trait(tr) => {
+            if on_self {
+                let tn = trait_name(a, tr);
+                t = format(md_code(format("Self: ", tn)[..]), "\n\nthe type implementing trait `", tn, "` (in an `impl`, the type it is for)\n\n---\n\n", t);
+            }
+        }
+        _ => {}
+    }
+    // A trait's method (milestone W): its trait, and what answers the call.
+    match *def {
+        Def.Func(f) => {
+            if let Some(role) = lsp_traits.method_role(a, f, span) {
+                t = format(t, "\n\n", role);
+            }
+        }
+        _ => {}
+    }
+    // `x.into()` (milestone I): the `From` it is.
+    if let Some(c) = lsp_traits.conversion_at(a, span, def) {
+        var short: String = [];
+        if c.func >= 0 && c.func < a.index.funcs.len {
+            short = format(lsp_common.after_dot(a.index.funcs[c.func].name[..]));
+        }
+        t = format(t, "\n\nconverts with `", short, "` of ", lsp_common.impl_words(a, c.imp));
+    }
+    // An associated item (milestone I): what it is here.
+    if let Some(here) = lsp_traits.assoc_here(a, span, def) {
+        t = format(t, "\n\n", here);
+    }
+    // What builds a `collect`'s target (milestone E).
+    for n in a.index.notes.iter() {
+        if same(n.span, span) {
+            t = format(t, "\n\n", n.text);
+            break;
+        }
+    }
+    // R9's parameter (milestone LT3b, LD456): its line, at its uses too.
+    match *def {
+        Def.Local(decl) => {
+            if !same(decl, span) {
+                for n in a.index.notes.iter() {
+                    if same(n.span, decl) {
+                        t = format(t, "\n\n", n.text);
+                        break;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    // A borrowing iterator's built-in method (milestone LT3b, H1, LD451): the call's instance
+    // first, then the generic form.
+    match *def {
+        Def.Builtin(b) => {
+            if let Some(inst) = lsp_iter.builtin_instance(a, span, b[..]) {
+                var same_sig = false;
+                if let Some(l) = docb.lsp(b[..]) {
+                    let code = md_code(l.sig[..]);
+                    same_sig = diag.starts_with(inst[..], code[..]);
+                }
+                if same_sig {
+                    let k = diag.find_from(t[..], "\n\n", 0);
+                    let rest = if k >= 0 { format(t[k + 2..]) } else { format("") };
+                    t = format(inst, "\n\n", rest);
+                } else {
+                    t = format(inst, "\n\n---\n\ngeneric form:\n\n", t);
+                }
+            }
+        }
+        _ => {}
+    }
+    // A use of a generic item: the type arguments it gives (milestone U), `T = i64`. (Not on
+    // `Self`, nor a parameter given itself.)
+    if !on_self {
+        var rec = -1;
+        for k in 0..a.index.insts.len {
+            if same(a.index.insts[k].span, span) {
+                rec = k;
+                break;
+            }
+        }
+        if rec >= 0 {
+            let targs = a.index.insts[rec].targs.clone();
+            var sp: [dyn]i64 = [];
+            var sn: [dyn]String = [];
+            var st: [dyn]String = [];
+            let np = lsp_base.top(a).params.len;
+            for x in targs.iter() {
+                // (Nor a parameter of the same name, `A = A` in `impl<A> Pair<A>`.)
+                var same_name = false;
+                match a.tys.ty(x.t) {
+                    Type.Param(q) => {
+                        if q == x.p {
+                            continue;
+                        }
+                        let qn = if q >= 0 && q < np { Some(lsp_base.top(a).params[q].name.clone()) } else { None };
+                        let pn = if x.p >= 0 && x.p < np { Some(lsp_base.top(a).params[x.p].name.clone()) } else { None };
+                        same_name = qn == pn;
+                    }
+                    _ => {}
+                }
+                if same_name {
+                    continue;
+                }
+                sp.push(x.p);
+                sn.push(if x.p >= 0 && x.p < np { lsp_base.top(a).params[x.p].name.clone() } else { format("?") });
+                st.push(show(a, x.t));
+            }
+            var each: [dyn]String = [];
+            for k in 0..sp.len {
+                var clash = false;
+                for t2 in st.iter() {
+                    if *t2 == sn[k] {
+                        clash = true;
+                    }
+                }
+                var done = false;
+                if clash && sp[k] >= 0 && sp[k] < np {
+                    match lsp_base.top(a).params[sp[k]].of {
+                        ParamOf.TraitParam(tr) => {
+                            each.push(format(trait_name(a, tr), ".", sn[k], " = ", st[k]));
+                            done = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if !done {
+                    each.push(format(sn[k], " = ", st[k]));
+                }
+            }
+            if each.len > 0 {
+                t = format(t, "\n\n", md_code(join(each[..], ", ")[..]));
+            }
+        }
+    }
+    Some(t)
+}
+
+// ---- describing definitions (klc's `describe`) ------------------------------------------------
+
+fn hex(v: u64) -> String {
+    device.hex_upper(wide.Wide { hi: 0, lo: v })
+}
+
+/// Markdown for a definition (klc's `describe`); empty when there is nothing to show.
+pub fn describe(a: *Analysis, def: *const Def) -> String {
+    match *def {
+        // Milestone I: an associated type or constant, as its trait declares it, with its doc
+        // comment.
+        Def.AssocType(t, _) => assoc_text(a, def, t, "associated type"),
+        Def.AssocConst(t, _) => assoc_text(a, def, t, "associated constant"),
+        // Milestone W: the trait's declaration and doc comment.
+        Def.Trait(t) => {
+            if t < 0 || t >= lsp_base.top(a).traits.defs.len {
+                return [];
+            }
+            let sp = lsp_base.top(a).traits.defs[t].span;
+            let decl = match lsp_common.trait_decl(a, t) {
+                Some(d) => d,
+                None => [],
+            };
+            let doc = doc_comment(a, sp);
+            with_doc(md_code(decl[..]), doc[..])
+        }
+        Def.Local(decl) => describe_local(a, decl),
+        Def.Global(id) => describe_global(a, id),
+        Def.Func(id) => describe_func(a, id),
+        Def.Struct(id) => describe_struct(a, id),
+        Def.Field(id, i) => describe_field(a, id, i),
+        Def.Enum(id) => describe_enum(a, id),
+        Def.Variant(id, i) => {
+            if id < 0 || id >= lsp_base.end(a).enums.len || i < 0 || i >= lsp_base.end(a).enums[id].variants.len {
+                return [];
+            }
+            let e = lsp_base.end(a).enums[id].clone();
+            let v = e.variants[i].clone();
+            if e.generic.is_some() {
+                // `Some(x)` in a pattern: a built-in enum's variant (milestone O).
+                let fs = a.tys.elems(v.fields);
+                var vt = v.name.clone();
+                if fs.len > 0 {
+                    var ps: [dyn]String = [];
+                    for f in fs.iter() {
+                        ps.push(show(a, *f));
+                    }
+                    vt = format(v.name, "(", join(ps[..], ", "), ")");
+                }
+                return format(md_code(vt[..]), "\n\nvariant of `", e.name, "`");
+            }
+            format(md_code(format(e.name, ".", lsp_common.variant_text(a, &v))[..]), "\n\nvariant of enum `", e.name, "`")
+        }
+        Def.Device(id) => describe_device(a, id),
+        Def.Reg(r) => describe_reg(a, r),
+        Def.RegField(r, i) => {
+            if r < 0 || r >= a.index.regs.len || i < 0 || i >= a.index.regs[r].fields.len {
+                return [];
+            }
+            let rd = a.index.regs[r].clone();
+            let f = rd.fields[i].clone();
+            let access = if rd.readable && rd.writable { "read and written (read-modify-write of the register)" } else if rd.readable { "read-only" } else if rd.writable { "write-only" } else { "" };
+            let code = format(rd.full_name, ".", f.name, ": ", lsp_common.field_bits(&f), " -> ", show(a, f.ty));
+            format(md_code(code[..]), "\n\nfield of `", rd.full_name, "` (", lsp_common.reg_modes(&rd), "), ", access)
+        }
+        // A prelude trait (milestone W's review): its declaration too.
+        Def.Builtin(b) => {
+            if let Some(t) = lsp_common.prelude_named(b[..]) {
+                if let Some(decl) = lsp_common.trait_decl(a, t) {
+                    return format(md_code(decl[..]), "\n\n", lsp_common.builtin_hover(b[..]));
+                }
+            }
+            lsp_common.builtin_hover(b[..])
+        }
+        Def.Param(p) => describe_param(a, p),
+    }
+}
+
+fn assoc_text(a: *Analysis, def: *const Def, t: i64, what: str) -> String {
+    let Some(d) = lsp_common.assoc_decl(a, def) else { return [] };
+    let doc = doc_comment(a, d.span);
+    with_doc(format(md_code(d.decl[..]), "\n\n", what, " of trait `", trait_name(a, t), "`"), doc[..])
+}
+
+fn describe_local(a: *Analysis, decl: Span) -> String {
+    let li = lsp_common.local(a, decl);
+    if li < 0 {
+        return [];
+    }
+    let l = a.index.locals[li].clone();
+    let ty = show(a, l.ty);
+    let k = l.kind[..];
+    var code: String = [];
+    var what = "local variable";
+    if k == "param" {
+        code = format(l.name, ": ", ty);
+        what = "parameter";
+    } else if k == "for" {
+        code = format(l.name, ": ", ty);
+        what = "loop variable";
+    } else if k == "match" {
+        code = format(l.name, ": ", ty);
+        what = "bound by a `match` arm";
+    } else if k == "if let" {
+        code = format(l.name, ": ", ty);
+        what = "bound by `if let`";
+    } else if k == "while let" {
+        code = format(l.name, ": ", ty);
+        what = "bound by `while let`";
+    } else if k == "let-else" {
+        code = format("let ", l.name, ": ", ty);
+        what = "bound by `let ... else`";
+    } else if k == "var-else" {
+        code = format("var ", l.name, ": ", ty);
+        what = "bound by `var ... else`";
+    } else {
+        code = format(k, " ", l.name, ": ", ty);
+    }
+    var w = format(what);
+    // A closure (milestone J): what it is.
+    var done = false;
+    match a.tys.ty(l.ty) {
+        Type.Struct(id) => {
+            if id >= 0 && id < lsp_base.end(a).structs.len && lsp_base.end(a).structs[id].closure.is_some() {
+                w = format(what, "\n\n", closure_text(a, id));
+                done = true;
+            }
+        }
+        _ => {}
+    }
+    if !done {
+        // A view struct, or a view of one (milestone V-b).
+        if let Some(v) = view_struct_value(a, l.ty) {
+            w = format(what, "\n\n", v);
+        } else if let Some(v) = view_instance_text(a, l.ty) {
+            // A view instance (milestone V-a).
+            w = format(what, "\n\n", v);
+        }
+    }
+    // A type a program can't write yet (milestone LT3b, LD453).
+    if lsp_iter.unwritable(a, l.ty) {
+        w = format(w, "\n\n", lsp_iter.UNWRITABLE);
+    }
+    // Where it is dropped (milestone A).
+    for d in a.index.drops.iter() {
+        if same(d.span, l.decl) {
+            return format(md_code(code[..]), "\n\n", w, "\n\n", d.text);
+        }
+    }
+    format(md_code(code[..]), "\n\n", w)
+}
+
+fn describe_global(a: *Analysis, id: i64) -> String {
+    if id < 0 || id >= a.index.globals.len {
+        return [];
+    }
+    let g = a.index.globals[id].clone();
+    let ty = match g.ty {
+        Some(t) => show(a, t),
+        None => format("?"),
+    };
+    let kw = if g.shared { "shared var" } else if g.mutable && g.extern_ { "extern var" } else if g.extern_ { "extern let" } else if g.mutable { "var" } else { "let" };
+    let doc = doc_comment(a, g.span);
+    // An inherent constant (milestone I, IB2: keyed `Type::NAME`): as its `impl` writes it.
+    let k = diag.find_from(g.name[..], "::", 0);
+    if k >= 0 {
+        let owner = diag.shown_key(g.name[..k]);
+        let name = g.name[k + 2..];
+        return with_doc(format(md_code(format("let ", name, ": ", ty)[..]), "\n\ninherent constant of `", owner, "`"), doc[..]);
+    }
+    // Milestone H (review): its attributes, as written.
+    var attrs: String = [];
+    for x in g.attrs.iter() {
+        append(&attrs, x, "\n");
+    }
+    // A C global (milestone Q2): its C name, and `unsafe`.
+    let what = if g.extern_ { format("C global `", names.c_symbol(g.name[..]), "`: every use needs `unsafe`") } else { format("top-level variable") };
+    with_doc(format(md_code(format(attrs, kw, " ", g.name, ": ", ty)[..]), "\n\n", what), doc[..])
+}
+
+fn describe_func(a: *Analysis, id: i64) -> String {
+    if id < 0 || id >= a.index.funcs.len {
+        return [];
+    }
+    let f = a.index.funcs[id].clone();
+    let sym = names.c_symbol(f.name[..]);
+    var what = match f.abi {
+        ast.FnAbi.Kl => format(""),
+        ast.FnAbi.Intrinsic => format("\n\nan intrinsic: klc makes each call's code"),
+        ast.FnAbi.Extern(_) => format("\n\nC function `", sym, "`: calls need `unsafe`"),
+        ast.FnAbi.Export(_) => format("\n\nC calls it as `", sym, "`"),
+    };
+    if f.test {
+        what = format(what, "\n\na test: `klc test` runs it");
+    }
+    if let Some(m) = f.method {
+        if m.recv.is_some() {
+            what = format(what, "\n\nmethod of `", lsp_common.owner_name(a, m.owner), "`");
+        } else {
+            what = format(what, "\n\nassociated function of `", lsp_common.owner_name(a, m.owner), "`");
+        }
+        // A method of an `impl` with bounds exists only where they hold: the header says which.
+        if f.impl_generics > 0 {
+            var bounded = false;
+            for k in 0..f.impl_generics {
+                if k >= f.generics.len {
+                    break;
+                }
+                let p = f.generics[k];
+                if p >= 0 && p < lsp_base.top(a).params.len && lsp_base.top(a).params[p].written.len > 0 {
+                    bounded = true;
+                }
+            }
+            if bounded {
+                let ig = if f.impl_generics < f.generics.len { f.impl_generics } else { f.generics.len };
+                let on = lsp_common.owner_name(a, m.owner);
+                what = format(what, "\n\nin `", impl_header(a, f.generics[..ig], on[..]), "`");
+            }
+        }
+    }
+    // What it does with its closures (milestone J, plan §30.9).
+    what = format(what, closure_params(a, id, f.generics[..]));
+    // What its result views (milestone V-b), and whether it stores across its parameter's parts.
+    for h in a.index.held.iter() {
+        if same(h.span, f.span) {
+            what = format(what, "\n\n", h.text);
+        }
+    }
+    // Its lifetimes, the elided ones named as Kl would write them (milestone LT1, LT3a).
+    var sig: String = [];
+    match lsp_lifetimes.signature(a, id) {
+        Some(sl) => {
+            sig = sl.sig;
+            if sl.line.len > 0 {
+                what = format(what, "\n\n", sl.line);
+            }
+        }
+        None => sig = lsp_common.signature(a, id),
+    }
+    let doc = doc_comment(a, f.span);
+    with_doc(format(md_code(sig[..]), what), doc[..])
+}
+
+fn describe_struct(a: *Analysis, id: i64) -> String {
+    if id < 0 || id >= lsp_base.end(a).structs.len {
+        return [];
+    }
+    let st = lsp_base.end(a).structs[id].clone();
+    let (has_two, td) = two_parts(a, st.name[..]);
+    // Milestone Q2: bitfields with their width, the unnamed ones too.
+    var fields: [dyn]String = [];
+    for k in 0..st.fields.len {
+        for p in st.pads.iter() {
+            if p.at == k {
+                fields.push(format("    _: ", show(a, p.ty), " bits ", p.w, ","));
+            }
+        }
+        // (Milestone LT1b-2: a two-lifetime declaration's fields as written.)
+        var shown: String = [];
+        var got = false;
+        if has_two && k < td.fields.len {
+            shown = td.fields[k].clone();
+            got = true;
+        }
+        if !got {
+            shown = show(a, st.fields[k].ty);
+        }
+        match st.bit_width(k) {
+            Some(w) => fields.push(format("    ", st.fields[k].name, ": ", shown, " bits ", w, ",")),
+            None => fields.push(format("    ", st.fields[k].name, ": ", shown, ",")),
+        }
+    }
+    for p in st.pads.iter() {
+        if p.at >= st.fields.len {
+            fields.push(format("    _: ", show(a, p.ty), " bits ", p.w, ","));
+        }
+    }
+    let doc = if id < a.index.struct_spans.len { doc_comment(a, a.index.struct_spans[id]) } else { format("") };
+    // Milestone H: its representation, and its size and alignment.
+    var repr: String = [];
+    match st.packed {
+        Some(n) => {
+            if n == 1 {
+                repr = format("#[repr(packed)]\n");
+            } else {
+                repr = format("#[repr(packed(", n, "))]\n");
+            }
+        }
+        None => {
+            if let Some(n) = st.align {
+                repr = format("#[repr(align(", n, "))]\n");
+            }
+        }
+    }
+    let word = if st.union { "union" } else { "struct" };
+    // One of klc's libraries' (milestone LT3b, LD453): as its file writes it, and its module.
+    var written = st.name.clone();
+    var lib: String = [];
+    if st.name.len > 0 && st.name[0] == '$' {
+        let r = st.name[1..];
+        let k = diag.find_from(r, ".", 0);
+        if k >= 0 {
+            let m = r[..k];
+            let n = r[k + 1..];
+            written = format(n);
+            lib = format("\n\nin klc's library `", m, "` (lib/", m, ".kl): named `", m, ".", n, "` with `use ", m, ";`");
+        }
+    }
+    let gens = marked_generics(a, st.name[..], st.views, st.params[..]);
+    let code = format(md_code(format(repr, word, " ", written, gens, " {\n", join(fields[..], "\n"), "\n}")[..]), lib);
+    // What its `str` fields hold (milestone V-b, plan §37.14).
+    var strs = false;
+    for f in st.fields.iter() {
+        if f.ty == types.STR {
+            strs = true;
+        }
+    }
+    let mark = if has_two { join(td.lts[..], ", '") } else { mark_name(a, st.name[..]) };
+    let kind = view_struct_line(st.views, strs, "struct", mark[..]);
+    // A generic struct's size is its instances' (milestone U).
+    if st.params.len > 0 {
+        return with_doc(format(code, "\n\ngeneric: each use names its type arguments", kind), doc[..]);
+    }
+    let t = a.tys.struct_ty(id);
+    let lay = a.tys.size_align(t);
+    var size: String = [];
+    lay.size.udec(&size);
+    with_doc(format(code, "\n\nsize ", size, ", align ", lay.align, kind), doc[..])
+}
+
+fn describe_field(a: *Analysis, id: i64, i: i64) -> String {
+    if id < 0 || id >= lsp_base.end(a).structs.len || i < 0 || i >= lsp_base.end(a).structs[id].fields.len {
+        return [];
+    }
+    let st = lsp_base.end(a).structs[id].clone();
+    let n = st.fields[i].name.clone();
+    let t = st.fields[i].ty;
+    // A range's `start` or `end` (milestone Q2).
+    if st.generic.is_some() {
+        let what = if i == 0 { "its first value" } else { "the value it stops before" };
+        return format(md_code(format(n, ": ", show(a, t))[..]), "\n\nfield of the built-in `", st.name, "`: ", what);
+    }
+    // A tuple's element (milestone Q).
+    if st.tuple {
+        return format(md_code(format(".", n, ": ", show(a, t))[..]), "\n\nelement ", n, " of the tuple `", st.name, "`");
+    }
+    // Milestone Q2: a union's field, a bitfield's width.
+    let bits = match st.bit_width(i) {
+        Some(w) => format(" bits ", w),
+        None => format(""),
+    };
+    let what = if st.union { "field of union" } else if st.bit_width(i).is_some() { "bitfield of struct" } else { "field of struct" };
+    format(md_code(format(n, ": ", show(a, t), bits)[..]), "\n\n", what, " `", st.name, "`")
+}
+
+fn describe_enum(a: *Analysis, id: i64) -> String {
+    if id < 0 || id >= lsp_base.end(a).enums.len {
+        return [];
+    }
+    let e = lsp_base.end(a).enums[id].clone();
+    let (has_two, td) = two_parts(a, e.name[..]);
+    var vs: [dyn]String = [];
+    var strs = false;
+    for i in 0..e.variants.len {
+        let v = e.variants[i].clone();
+        let fs = a.tys.elems(v.fields);
+        for f in fs.iter() {
+            if *f == types.STR {
+                strs = true;
+            }
+        }
+        var done = false;
+        if fs.len > 0 {
+            if has_two && i < td.fields.len {
+                // (Milestone LT1b-2: its values as written.)
+                vs.push(format("    ", v.name, "(", td.fields[i], ") = ", lsp_common.wide_dec(v.value), ","));
+                done = true;
+            }
+        }
+        if !done {
+            vs.push(format("    ", lsp_common.variant_text(a, &v), ","));
+        }
+    }
+    let doc = if id < a.index.enum_spans.len { doc_comment(a, a.index.enum_spans[id]) } else { format("") };
+    let mark = if has_two { join(td.lts[..], ", '") } else { mark_name(a, e.name[..]) };
+    let kind = view_struct_line(e.views, strs, "enum", mark[..]);
+    let gens = marked_generics(a, e.name[..], e.views, e.params[..]);
+    with_doc(format(md_code(format("enum ", e.name, gens, ": ", e.tag.name(), " {\n", join(vs[..], "\n"), "\n}")[..]), kind), doc[..])
+}
+
+fn describe_device(a: *Analysis, id: i64) -> String {
+    if id < 0 || id >= a.index.devices.len {
+        return [];
+    }
+    let d = a.index.devices[id].clone();
+    var base: Option<wide.Wide> = None;
+    for it in a.m.items.iter() {
+        match *it {
+            ast.Item.Device(dd) => {
+                if a.sy.text(dd.name.name) == d.name[..] {
+                    base = Some(dd.base.v);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let at = match base {
+        Some(b) => format(" at 0x", device.hex_upper(b)),
+        None => format(""),
+    };
+    var out = md_code(format("device ", d.name, at)[..]);
+    append(&out, "\n\n| register | access | address |\n|---|---|---|\n");
+    for r in d.regs.iter() {
+        if *r < 0 || *r >= a.index.regs.len {
+            continue;
+        }
+        let rd = &a.index.regs[*r];
+        append(&out, "| `", rd.name, "` | `", lsp_common.reg_modes(rd), "` | 0x", hex(rd.addr), " |\n");
+    }
+    out
+}
+
+fn describe_reg(a: *Analysis, r: i64) -> String {
+    if r < 0 || r >= a.index.regs.len {
+        return [];
+    }
+    let rd = a.index.regs[r].clone();
+    var out = md_code(format("reg ", rd.full_name, " : ", lsp_common.reg_modes(&rd))[..]);
+    append(&out, "\n\nat 0x", hex(rd.addr));
+    if rd.readable && rd.writable {
+        append(&out, "; read: ", lsp_common.side(rd.read), "; write: ", lsp_common.side(rd.write));
+    } else if rd.readable {
+        append(&out, "; read-only: ", lsp_common.side(rd.read));
+    } else if rd.writable {
+        append(&out, "; write-only: ", lsp_common.side(rd.write));
+    }
+    let attrs = lsp_common.reg_attrs(&rd);
+    if attrs.len > 0 {
+        var each: [dyn]String = [];
+        for x in attrs.iter() {
+            each.push(format("`", x, "`"));
+        }
+        append(&out, "\n\n", join(each[..], " "));
+    }
+    if rd.fields.len > 0 {
+        append(&out, "\n\n| field | bits | type |\n|---|---|---|\n");
+        for f in rd.fields.iter() {
+            append(&out, "| `", f.name, "` | ", lsp_common.field_bits(f), " | `", show(a, f.ty), "` |\n");
+        }
+    }
+    out
+}
+
+fn describe_param(a: *Analysis, p: i64) -> String {
+    if p < 0 || p >= lsp_base.top(a).params.len {
+        return [];
+    }
+    let pd = lsp_base.top(a).params[p].clone();
+    let bounds = lsp_common.bounds_text(a, p);
+    var code = if bounds.len == 0 { pd.name.clone() } else { format(pd.name, ": ", bounds) };
+    // A trait's parameter (milestone I): its default.
+    match pd.of {
+        ParamOf.TraitParam(t) => {
+            if t >= 0 && t < lsp_base.top(a).traits.defs.len {
+                let td = lsp_base.top(a).traits.defs[t].clone();
+                for k in 0..td.params.len {
+                    if td.params[k] == p {
+                        if k < td.defaults.len {
+                            if let Some(d) = td.defaults[k] {
+                                code = format(code, " = ", show(a, d));
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        // A trait's `Self` (milestone W): the type implementing it.
+        ParamOf.Trait(t) => {
+            let tn = trait_name(a, t);
+            return format(md_code(format("Self: ", tn)[..]), "\n\nthe type implementing trait `", tn, "` (in an `impl`, the type it is for)", view_line(a, p));
+        }
+        _ => {}
+    }
+    var admits = false;
+    for v in a.index.view_verdicts.iter() {
+        if v.p == p {
+            admits = v.why.is_none();
+            break;
+        }
+    }
+    var role: String = [];
+    for v in a.index.verdicts.iter() {
+        if v.p != p {
+            continue;
+        }
+        match v.why {
+            None => {
+                if v.call {
+                    role = format("\n\nonly called: it may be a closure that holds views");
+                } else {
+                    role = format("\n\nonly passed on as a result: it may be `()`");
+                }
+            }
+            Some(w) => {
+                if v.call && admits {
+                    role = format("\n\nkept, not only called (", w, ")");
+                } else if v.call {
+                    role = format("\n\nkept, not only called (", w, "): a closure given for it can't hold views");
+                }
+            }
+        }
+        break;
+    }
+    format(md_code(code[..]), "\n\na type parameter of ", param_owner(a, p), role, view_line(a, p))
+}
+
+/// Whether a type parameter admits views (milestone V-a, plan §32.12; klc's `view_line`).
+fn view_line(a: *const Analysis, p: i64) -> String {
+    for v in a.index.view_verdicts.iter() {
+        if v.p == p {
+            return match v.why {
+                None => format("\n\nmay be a view: given an iterator or a value holding a closure that holds views, it only moves, calls, views and returns it"),
+                Some(w) => format("\n\nkeeps it, so it can't be a view: ", w),
+            };
+        }
+    }
+    []
+}
+
+fn is_enum_ty(a: *Analysis, t: i64) -> bool {
+    match a.tys.ty(t) {
+        Type.Tagged(_) => true,
+        Type.Enum(_) => true,
+        _ => false,
+    }
+}
+
+/// A local whose type is a view struct or a view of one (milestone V-b): what it views (klc's
+/// `view_struct_value`).
+fn view_struct_value(a: *Analysis, t: i64) -> Option<String> {
+    if let Some(s) = a.tys.viewed_struct(t) {
+        let shown = show(a, s);
+        let kind = if is_enum_ty(a, s) { "enum" } else { "struct" };
+        return Some(format("a view of a `", shown, "`, a view ", kind, ": it holds the loan of the place it views and the loans of what it holds"));
+    }
+    if a.tys.view_struct(t) {
+        let kind = if is_enum_ty(a, t) { "enum" } else { "struct" };
+        return Some(format("a view ", kind, ": it holds the loans of what its views view, and lives where views live"));
+    }
+    None
+}
+
+/// `s` with its first `from` replaced by `to` (Rust's `replacen(.., 1)`).
+fn replace1(s: str, from: str, to: str) -> String {
+    let k = diag.find_from(s, from, 0);
+    if k < 0 {
+        return format(s);
+    }
+    format(s[..k], to, s[k + from.len..])
+}
+
+/// A local whose type is a view instance (milestone V-a): the closures it holds and what they
+/// view (klc's `view_instance_text`).
+fn view_instance_text(a: *Analysis, t: i64) -> Option<String> {
+    // A view of one (`&m`, VA32): the loan of the place and the instance's.
+    match a.tys.ty(t) {
+        Type.Ptr(inner, v) => {
+            if (v == View.Mut || v == View.Const) && a.tys.view_instance(inner) {
+                return match view_instance_text(a, inner) {
+                    Some(s) => Some(format("a view of ", replace1(s[..], "a view: it holds", "a view that holds"), "; it holds the loans of the place it views and of what that holds")),
+                    None => None,
+                };
+            }
+        }
+        _ => {}
+    }
+    if !a.tys.view_instance(t) {
+        return None;
+    }
+    var cs: [dyn]i64 = [];
+    a.tys.held_closures(t, &cs);
+    var parts: [dyn]String = [];
+    var viewed: [dyn]String = [];
+    for c in cs.iter() {
+        if *c < 0 || *c >= lsp_base.end(a).structs.len {
+            continue;
+        }
+        let Some(ci) = lsp_base.end(a).structs[*c].closure else { continue };
+        if ci < 0 || ci >= lsp_base.end(a).closures.len {
+            continue;
+        }
+        let cl = lsp_base.end(a).closures[ci].clone();
+        var views: [dyn]String = [];
+        for x in cl.captures.iter() {
+            match x.mode {
+                CaptureMode.View(vv) => {
+                    if vv == View.Mut {
+                        views.push(format("`", x.name, "` (writable)"));
+                    } else {
+                        views.push(format("`", x.name, "` (read-only)"));
+                    }
+                    var seen = false;
+                    for n in viewed.iter() {
+                        if *n == x.name {
+                            seen = true;
+                        }
+                    }
+                    if !seen {
+                        viewed.push(x.name.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if views.len == 0 {
+            parts.push(format("`", cl.shown, "`"));
+        } else {
+            parts.push(format("`", cl.shown, "`, which views ", join(views[..], ", ")));
+        }
+    }
+    // The borrowing iterators it holds (milestone LT3b, H4, LD454), before its closures.
+    let its = lsp_iter.held_iterators(a, t);
+    let held_its = a.tys.borrowing_iters_all(t).len;
+    var all: [dyn]String = [];
+    for x in its.iter() {
+        all.push(x.clone());
+    }
+    for x in parts.iter() {
+        all.push(x.clone());
+    }
+    var out = if all.len == 0 { format("a view: its type arguments hold views") } else { format("a view: it holds ", join(all[..], "; ")) };
+    if held_its == 1 {
+        append(&out, "; while it may be used, the sequence it iterates can't be changed or freed");
+    } else if held_its > 1 {
+        append(&out, "; while it may be used, the sequences they iterate can't be changed or freed");
+    }
+    if viewed.len > 0 {
+        var quoted: [dyn]String = [];
+        for n in viewed.iter() {
+            quoted.push(format("`", n, "`"));
+        }
+        append(&out, "; while it may be used, ", join(quoted[..], ", "), " can't be changed but as its closures do");
+    }
+    Some(out)
+}
+
+/// The closure whose head (`|x|`, `move ||`) is at `off` (milestone J; klc's `closure_at`): its
+/// struct.
+fn closure_at(a: *const Analysis, off: i64) -> Option<i64> {
+    let te = lsp_base.end(a);
+    for i in 0..te.structs.len {
+        let Some(ci) = te.structs[i].closure else { continue };
+        if ci < 0 || ci >= te.closures.len {
+            continue;
+        }
+        let sp = te.closures[ci].span;
+        if a.in_main(sp.lo) && lsp_common.contains(sp, off) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn closure_span(a: *const Analysis, sid: i64) -> Span {
+    let te = lsp_base.end(a);
+    match te.structs[sid].closure {
+        Some(ci) => te.closures[ci].span,
+        None => Span.new(0, 0),
+    }
+}
+
+/// A closure as hover shows it (plan §30.9): its type and kind, what it captures and how, and
+/// whether it is a view closure (klc's `closure_text`).
+fn closure_text(a: *Analysis, sid: i64) -> String {
+    if sid < 0 || sid >= lsp_base.end(a).structs.len {
+        return [];
+    }
+    let Some(ci) = lsp_base.end(a).structs[sid].closure else { return [] };
+    if ci < 0 || ci >= lsp_base.end(a).closures.len {
+        return [];
+    }
+    let c = lsp_base.end(a).closures[ci].clone();
+    let t = a.tys.struct_ty(sid);
+    var ps: [dyn]String = [];
+    let cps = a.tys.elems(c.params);
+    for p in cps.iter() {
+        ps.push(show(a, *p));
+    }
+    let ret = if c.ret == types.UNIT { format("") } else { format(" -> ", show(a, c.ret)) };
+    var out = md_code(format(c.shown, ": ", c.kind.name(), "(", join(ps[..], ", "), ")", ret)[..]);
+    var caps: [dyn]String = [];
+    for x in c.captures.iter() {
+        let how = match x.mode {
+            CaptureMode.Copy => "by copy",
+            CaptureMode.StaticStr => "by copy (a static `str`)",
+            CaptureMode.Move => "by move",
+            CaptureMode.View(v) => if v == View.Mut { "by a writable view" } else { "by a read-only view" },
+        };
+        caps.push(format("`", x.name, "` ", how));
+    }
+    if caps.len == 0 {
+        append(&out, "\n\ncaptures nothing: it is also a function value");
+    } else {
+        append(&out, "\n\ncaptures ", join(caps[..], ", "));
+    }
+    if a.tys.view_like(t) {
+        append(&out, "\n\na view closure: it lives where views live; a function may call it, and klc's adapters (or generic code that only moves it on) may keep it, becoming views themselves");
+    }
+    out
+}
+
+/// A function's closure parameters as the verdicts say (milestone J; klc's `closure_params`).
+fn closure_params(a: *const Analysis, f: i64, gens: []const i64) -> String {
+    var out: String = [];
+    let tt = lsp_base.top(a);
+    for v in a.index.verdicts.iter() {
+        if v.f != f {
+            continue;
+        }
+        var mine = false;
+        for g in gens.iter() {
+            if *g == v.p {
+                mine = true;
+            }
+        }
+        if !mine {
+            continue;
+        }
+        let n = if v.p >= 0 && v.p < tt.params.len { tt.params[v.p].name[..] } else { "?" };
+        var admits = false;
+        for x in a.index.view_verdicts.iter() {
+            if x.p == v.p {
+                admits = x.why.is_none();
+                break;
+            }
+        }
+        match v.why {
+            None => {
+                if v.call {
+                    append(&out, "\n\n`", n, "` is only called: it may be a closure that holds views");
+                } else {
+                    append(&out, "\n\n`", n, "` is only passed on as a result: it may be `()`");
+                }
+            }
+            Some(w) => {
+                if v.call && admits {
+                    append(&out, "\n\n`", n, "` is kept (", w, "), and may be a view: a closure holding views makes what keeps it a view");
+                } else if v.call {
+                    append(&out, "\n\n`", n, "` is kept (", w, "): a closure given for it can't hold views");
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What a type parameter belongs to, in words: "`max`", "`impl<T> Stack<T>`" (klc's
+/// `param_owner`).
+fn param_owner(a: *Analysis, p: i64) -> String {
+    let of = lsp_base.top(a).params[p].of;
+    match of {
+        ParamOf.Func(f) => if f >= 0 && f < a.index.funcs.len { format("`", a.index.funcs[f].name, "`") } else { format("a function") },
+        ParamOf.Struct(s) => format("`", lsp_base.end(a).structs[s].name, "`"),
+        ParamOf.Enum(e) => format("`", lsp_base.end(a).enums[e].name, "`"),
+        ParamOf.Impl(sp) => {
+            var ps: [dyn]i64 = [];
+            let np = lsp_base.top(a).params.len;
+            for i in 0..np {
+                match lsp_base.top(a).params[i].of {
+                    ParamOf.Impl(s2) => {
+                        if same(s2, sp) {
+                            ps.push(i);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let ty = lsp_common.span_text(a, sp);
+            format("`", impl_header(a, ps[..], ty[..]), "`")
+        }
+        // Milestone W.
+        ParamOf.Trait(t) => format("trait `", trait_name(a, t), "`"),
+        ParamOf.TraitImpl(i) => {
+            if i < 0 || i >= lsp_base.top(a).traits.impls.len {
+                return format("an `impl`");
+            }
+            let tr = lsp_base.top(a).traits.impls[i].trait_;
+            let ity = lsp_base.top(a).traits.impls[i].ty;
+            format("`impl ", trait_name(a, tr), " for ", lsp_common.type_name(a, ity), "`")
+        }
+        // Milestone I.
+        ParamOf.TraitParam(t) => format("trait `", trait_name(a, t), "`"),
+        ParamOf.Projection(q) => if q >= 0 && q < lsp_base.top(a).params.len { param_owner(a, q) } else { format("an item") },
+    }
+}
+
+/// An `impl` block's header as declared: `impl<A: PartialEq, B> Pair<A, B>` (klc's
+/// `impl_header`).
+fn impl_header(a: *Analysis, ps: []const i64, ty: str) -> String {
+    var pn: [dyn]String = [];
+    for p in ps.iter() {
+        if *p >= 0 && *p < lsp_base.top(a).params.len {
+            pn.push(lsp_base.top(a).params[*p].name.clone());
+        }
+    }
+    format("impl", lsp_common.generics_text(a, ps), " ", ty, "<", join(pn[..], ", "), ">")
+}
+
+/// A struct's or enum's generics with its view mark, as its declaration names it (milestone
+/// V-b): `<'a>`, `<'src, T>` (klc's `marked_generics`).
+fn marked_generics(a: *Analysis, name: str, views: bool, ps: []const i64) -> String {
+    let g = lsp_common.generics_text(a, ps);
+    if !views {
+        return g;
+    }
+    // (Milestone LT1b-2: both of two lifetimes.)
+    let m = match two_lts(a, name) {
+        Some(d) => join(d.lts[..], ", '"),
+        None => mark_name(a, name),
+    };
+    if g.len == 0 {
+        return format("<'", m, ">");
+    }
+    format("<'", m, ", ", g[1..])
+}
+
+/// A two-lifetime declaration's lifetimes and its fields' types as written.
+struct TwoLts {
+    lts: [dyn]String,
+    fields: [dyn]String,
+}
+
+fn two_parts(a: *const Analysis, name: str) -> (bool, TwoLts) {
+    match two_lts(a, name) {
+        Some(d) => (true, d),
+        None => (false, TwoLts { lts: [], fields: [] }),
+    }
+}
+
+/// Milestone LT1b-2: the two lifetimes of the struct or enum `name` as its declaration in this
+/// document writes them, and its fields' types (an enum's variants' values, joined) as written
+/// (klc's `two_lts`).
+fn two_lts(a: *const Analysis, name: str) -> Option<TwoLts> {
+    for it in a.m.items.iter() {
+        match *it {
+            ast.Item.Struct(s) => {
+                if a.sy.text(s.name.name) == name && s.lifetimes.len == 2 {
+                    var lts: [dyn]String = [];
+                    for i in 0..2 {
+                        lts.push(format(a.sy.text(a.tree.lifetimes[a.tree.at(s.lifetimes, i)].name.name)));
+                    }
+                    var fs: [dyn]String = [];
+                    for i in 0..s.fields.len {
+                        let f = a.tree.fields[a.tree.at(s.fields, i)];
+                        fs.push(parser.type_text(&a.tree, &a.sy, f.ty));
+                    }
+                    return Some(TwoLts { lts: lts, fields: fs });
+                }
+            }
+            ast.Item.Enum(e) => {
+                if a.sy.text(e.name.name) == name && e.lifetimes.len == 2 {
+                    var lts: [dyn]String = [];
+                    for i in 0..2 {
+                        lts.push(format(a.sy.text(a.tree.lifetimes[a.tree.at(e.lifetimes, i)].name.name)));
+                    }
+                    var fs: [dyn]String = [];
+                    for i in 0..e.variants.len {
+                        let v = a.tree.variants[a.tree.at(e.variants, i)];
+                        match v.fields {
+                            Some(l) => {
+                                var each: [dyn]String = [];
+                                for j in 0..l.len {
+                                    each.push(parser.type_text(&a.tree, &a.sy, a.tree.at(l, j)));
+                                }
+                                fs.push(join(each[..], ", "));
+                            }
+                            None => fs.push([]),
+                        }
+                    }
+                    return Some(TwoLts { lts: lts, fields: fs });
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The name of the view mark of the struct or enum `name` as its declaration in this document
+/// writes it (`a` if not found; klc's `mark_name`).
+fn mark_name(a: *const Analysis, name: str) -> String {
+    for it in a.m.items.iter() {
+        match *it {
+            ast.Item.Struct(s) => {
+                if a.sy.text(s.name.name) == name {
+                    if let Some(m) = s.views {
+                        return format(a.sy.text(m.name));
+                    }
+                }
+            }
+            ast.Item.Enum(e) => {
+                if a.sy.text(e.name.name) == name {
+                    if let Some(m) = e.views {
+                        return format(a.sy.text(m.name));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    format("a")
+}
+
+/// The hover's line on what a struct's (or enum's: `kind`) `str` and view fields hold (klc's
+/// `view_struct_line`).
+fn view_struct_line(views: bool, strs: bool, kind: str, mark: str) -> String {
+    if views && strs {
+        return format("\n\na view ", kind, " (`<'", mark, ">`): its `str` and view fields may view what it doesn't own, and it lives where views live (in locals, parameters and temporaries)");
+    }
+    if views {
+        return format("\n\na view ", kind, " (`<'", mark, ">`): its view fields may view what it doesn't own, and it lives where views live (in locals, parameters and temporaries)");
+    }
+    if strs {
+        return format("\n\nits `str` fields hold static text");
+    }
+    []
 }

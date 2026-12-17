@@ -23,6 +23,9 @@ use dump;
 use paths;
 use json;
 use json.{Json, Obj};
+use merge;
+use types;
+use types.{Tys};
 
 extern fn mkdir(path: *const u8, mode: u32) -> i32;
 extern fn getpid() -> i32;
@@ -372,6 +375,357 @@ pub struct Analysis {
     /// What the analysis recorded (ide.kl, klc's `ide::take`; empty after a failed analysis):
     /// SH6f2's methods read it.
     index: ide.Index,
+    /// The type table at the end of the analysis (whole: it can make types): the index's types
+    /// are its ids. A fresh table when nothing was checked.
+    tys: Tys,
+    /// The merged module (klc's `a.module`: its items and `impl` headers) and its modules
+    /// (`a.module.mods`), the tree they index without the bodies' expressions (which the checker
+    /// gives back as it goes), and the names; as the front end made them (`capture`). Empty
+    /// after a failed analysis.
+    m: ast.Module,
+    mm: merge.Modules,
+    tree: ast.Ast,
+    sy: Syms,
+    /// The loop labels of the document's items (klc's lsp_rename.rs `labels`), found while the
+    /// bodies were there.
+    labels: [dyn]LabelInfo,
+    /// The declarations of the items, matched to the checker's ids (klc's `decls`).
+    decls: [dyn]ide.Use,
+}
+
+/// A loop label (klc's lsp_rename.rs `LabelInfo`): its declaration (with the quote), the
+/// loop, and each place it is written (the declaration and every `break`/`continue` naming it).
+pub struct LabelInfo {
+    name: String,
+    decl: Span,
+    lp: Span,
+    uses: [dyn]Span,
+}
+
+/// What the front end's hook kept of the merged module for the analysis being made
+/// (`capture`).
+pub struct Front {
+    m: ast.Module,
+    mm: merge.Modules,
+    tree: ast.Ast,
+    sy: Syms,
+    labels: [dyn]LabelInfo,
+}
+
+/// The hook's capture, for the analysis being made.
+pub var FRONT: Option<Front> = None;
+
+/// Keep what the methods need of the merged module (pipeline.kl's `LSP_FRONT_HOOK`, through
+/// lsp_symbols.kl's `outline`): the module, its modules and names, the tree without the bodies'
+/// expressions, and the labels of the document's bodies.
+pub fn capture(m: *const ast.Module, mm: *const merge.Modules, tree: *const ast.Ast, sy: *const Syms, text: str) {
+    var labels: [dyn]LabelInfo = [];
+    var stack: [dyn]i64 = [];
+    let main_len = text.len;
+    for it in m.items.iter() {
+        match *it {
+            ast.Item.Fn(f) => {
+                if (f.name.span.lo as i64) <= main_len {
+                    label_block(tree, sy, f.body, &stack, &labels);
+                }
+            }
+            ast.Item.Interrupt(d) => {
+                if (d.span.lo as i64) <= main_len {
+                    label_block(tree, sy, d.body, &stack, &labels);
+                }
+            }
+            ast.Item.Every(e) => {
+                if (e.span.lo as i64) <= main_len {
+                    label_block(tree, sy, e.body, &stack, &labels);
+                }
+            }
+            ast.Item.Global(g) => {
+                if (g.name.span.lo as i64) <= main_len {
+                    label_expr(tree, sy, g.init, &stack, &labels);
+                }
+            }
+            _ => {}
+        }
+    }
+    var t = ast.Ast.new();
+    t.ids = tree.ids.clone();
+    t.stmts = tree.stmts.clone();
+    t.pats = tree.pats.clone();
+    t.types = tree.types.clone();
+    t.blocks = tree.blocks.clone();
+    t.idents = tree.idents.clone();
+    t.params = tree.params.clone();
+    t.generics = tree.generics.clone();
+    t.bounds = tree.bounds.clone();
+    t.bindings = tree.bindings.clone();
+    t.wheres = tree.wheres.clone();
+    t.trait_params = tree.trait_params.clone();
+    t.assoc_types = tree.assoc_types.clone();
+    t.consts = tree.consts.clone();
+    t.attrs = tree.attrs.clone();
+    t.attr_args = tree.attr_args.clone();
+    t.lifetimes = tree.lifetimes.clone();
+    t.fields = tree.fields.clone();
+    t.variants = tree.variants.clone();
+    t.regs = tree.regs.clone();
+    t.reg_modes = tree.reg_modes.clone();
+    t.reg_fields = tree.reg_fields.clone();
+    t.irqs = tree.irqs.clone();
+    t.t_outlives = tree.t_outlives.clone();
+    t.field_inits = tree.field_inits.clone();
+    t.field_pats = tree.field_pats.clone();
+    t.closure_params = tree.closure_params.clone();
+    t.closures = tree.closures.clone();
+    t.waits = tree.waits.clone();
+    t.arms = tree.arms.clone();
+    t.range_ops = tree.range_ops.clone();
+    t.fors = tree.fors.clone();
+    t.crits = tree.crits.clone();
+    FRONT = Some(Front { m: m.clone(), mm: mm.clone(), tree: t, sy: sy.clone(), labels: labels });
+}
+
+// ---- labels (klc's lsp_rename.rs `labels`) -------------------------------------------------
+
+fn label_block(tree: *const ast.Ast, sy: *const Syms, b: i64, stack: *[dyn]i64, out: *[dyn]LabelInfo) {
+    if b < 0 || b >= tree.blocks.len {
+        return;
+    }
+    let blk = tree.blocks[b];
+    for i in 0..blk.stmts.len {
+        label_stmt(tree, sy, tree.at(blk.stmts, i), stack, out);
+    }
+    if let Some(t) = blk.tail {
+        label_expr(tree, sy, t, stack, out);
+    }
+}
+
+fn label_stmt(tree: *const ast.Ast, sy: *const Syms, s: i64, stack: *[dyn]i64, out: *[dyn]LabelInfo) {
+    match tree.stmts[s] {
+        ast.Stmt.Let(_, _, _, init) => label_expr(tree, sy, init, stack, out),
+        ast.Stmt.Assign(_, place, value, _) => {
+            label_expr(tree, sy, place, stack, out);
+            label_expr(tree, sy, value, stack, out);
+        }
+        ast.Stmt.Defer(x) => label_stmt(tree, sy, x, stack, out),
+        ast.Stmt.WaitUntil(e, _) => label_expr(tree, sy, e, stack, out),
+        ast.Stmt.Expr(e, _) => label_expr(tree, sy, e, stack, out),
+        ast.Stmt.LetElse(_, _, _, init, els, _) => {
+            label_expr(tree, sy, init, stack, out);
+            if let Some(b) = els {
+                label_block(tree, sy, b, stack, out);
+            }
+        }
+    }
+}
+
+/// A loop with a label: the label pushed while its parts are walked (`label_loop`).
+fn label_push(sy: *const Syms, l: ast.Ident, lp: Span, stack: *[dyn]i64, out: *[dyn]LabelInfo) {
+    var uses: [dyn]Span = [];
+    uses.push(l.span);
+    out.push(LabelInfo { name: format(sy.text(l.name)), decl: l.span, lp: lp, uses: uses });
+    stack.push(out.len - 1);
+}
+
+fn label_use(sy: *const Syms, l: ast.Ident, stack: []const i64, out: *[dyn]LabelInfo) {
+    let n = sy.text(l.name);
+    var k = stack.len - 1;
+    while k >= 0 {
+        let i = stack[k];
+        if out[i].name[..] == n {
+            out[i].uses.push(l.span);
+            return;
+        }
+        k -= 1;
+    }
+}
+
+fn label_list(tree: *const ast.Ast, sy: *const Syms, l: ast.List, stack: *[dyn]i64, out: *[dyn]LabelInfo) {
+    for i in 0..l.len {
+        label_expr(tree, sy, tree.at(l, i), stack, out);
+    }
+}
+
+fn label_expr(tree: *const ast.Ast, sy: *const Syms, id: i64, stack: *[dyn]i64, out: *[dyn]LabelInfo) {
+    let e = tree.exprs.at(id);
+    match e.kind {
+        ast.ExprKind.AddrOf(x) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.Deref(x) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.BoxNew(x) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.Unary(_, x) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.Try(x) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.Cast(x, _) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.Field(x, _) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.TypeArgs(x, _) => label_expr(tree, sy, x, stack, out),
+        ast.ExprKind.Alloc(_, n) => {
+            if let Some(x) = n {
+                label_expr(tree, sy, x, stack, out);
+            }
+        }
+        ast.ExprKind.StructLit(_, inits) => {
+            for i in 0..inits.len {
+                let fi = tree.field_inits[tree.at(inits, i)];
+                label_expr(tree, sy, fi.value, stack, out);
+            }
+        }
+        ast.ExprKind.ArrayLit(xs) => label_list(tree, sy, xs, stack, out),
+        ast.ExprKind.Tuple(xs) => label_list(tree, sy, xs, stack, out),
+        ast.ExprKind.ArrayRepeat(x, n) => {
+            label_expr(tree, sy, x, stack, out);
+            label_expr(tree, sy, n, stack, out);
+        }
+        ast.ExprKind.Binary(_, x, n) => {
+            label_expr(tree, sy, x, stack, out);
+            label_expr(tree, sy, n, stack, out);
+        }
+        ast.ExprKind.Index(x, n) => {
+            label_expr(tree, sy, x, stack, out);
+            label_expr(tree, sy, n, stack, out);
+        }
+        ast.ExprKind.Range(x, n, _) => {
+            label_expr(tree, sy, x, stack, out);
+            label_expr(tree, sy, n, stack, out);
+        }
+        ast.ExprKind.Call(f, args) => {
+            label_expr(tree, sy, f, stack, out);
+            label_list(tree, sy, args, stack, out);
+        }
+        ast.ExprKind.Slice(x, lo, hi, _) => {
+            label_expr(tree, sy, x, stack, out);
+            if let Some(y) = lo {
+                label_expr(tree, sy, y, stack, out);
+            }
+            if let Some(y) = hi {
+                label_expr(tree, sy, y, stack, out);
+            }
+        }
+        ast.ExprKind.If(cond, then, els) => {
+            label_expr(tree, sy, cond, stack, out);
+            label_block(tree, sy, then, stack, out);
+            if let Some(x) = els {
+                label_expr(tree, sy, x, stack, out);
+            }
+        }
+        ast.ExprKind.IfLet(_, x, then, els) => {
+            label_expr(tree, sy, x, stack, out);
+            label_block(tree, sy, then, stack, out);
+            if let Some(y) = els {
+                label_expr(tree, sy, y, stack, out);
+            }
+        }
+        ast.ExprKind.While(l, cond, b) => {
+            let pushed = l.is_some();
+            if let Some(li) = l {
+                label_push(sy, li, e.span, stack, out);
+            }
+            label_expr(tree, sy, cond, stack, out);
+            label_block(tree, sy, b, stack, out);
+            if pushed {
+                let _ = stack.pop();
+            }
+        }
+        ast.ExprKind.WhileLet(l, _, x, b) => {
+            let pushed = l.is_some();
+            if let Some(li) = l {
+                label_push(sy, li, e.span, stack, out);
+            }
+            label_expr(tree, sy, x, stack, out);
+            label_block(tree, sy, b, stack, out);
+            if pushed {
+                let _ = stack.pop();
+            }
+        }
+        ast.ExprKind.Loop(l, b) => {
+            let pushed = l.is_some();
+            if let Some(li) = l {
+                label_push(sy, li, e.span, stack, out);
+            }
+            label_block(tree, sy, b, stack, out);
+            if pushed {
+                let _ = stack.pop();
+            }
+        }
+        ast.ExprKind.For(fid) => {
+            let fe = tree.fors[fid];
+            // The range or array is evaluated outside the loop.
+            match fe.iter {
+                ast.ForIter.Range(lo, hi, _, ops) => {
+                    label_expr(tree, sy, lo, stack, out);
+                    label_expr(tree, sy, hi, stack, out);
+                    for i in 0..ops.len {
+                        match tree.range_ops[tree.at(ops, i)] {
+                            ast.RangeOp.StepBy(k, _) => label_expr(tree, sy, k, stack, out),
+                            _ => {}
+                        }
+                    }
+                }
+                ast.ForIter.Each(x) => label_expr(tree, sy, x, stack, out),
+            }
+            let pushed = fe.label.is_some();
+            if let Some(li) = fe.label {
+                label_push(sy, li, e.span, stack, out);
+            }
+            label_block(tree, sy, fe.body, stack, out);
+            if pushed {
+                let _ = stack.pop();
+            }
+        }
+        ast.ExprKind.Block(b) => label_block(tree, sy, b, stack, out),
+        ast.ExprKind.Critical(b) => label_block(tree, sy, b, stack, out),
+        ast.ExprKind.Unsafe(b) => label_block(tree, sy, b, stack, out),
+        // A closure's body sees no label outside it (milestone J, plan §30.5.8).
+        ast.ExprKind.Closure(cl) => {
+            var fresh: [dyn]i64 = [];
+            label_expr(tree, sy, tree.closures[cl].body, &fresh, out);
+        }
+        // A labelled block (milestone Q): its label, as a loop's.
+        ast.ExprKind.LabeledBlock(l, b) => {
+            label_push(sy, l, e.span, stack, out);
+            label_block(tree, sy, b, stack, out);
+            let _ = stack.pop();
+        }
+        ast.ExprKind.Match(x, arms, _) => {
+            label_expr(tree, sy, x, stack, out);
+            for i in 0..arms.len {
+                let arm = tree.arms[tree.at(arms, i)];
+                if let Some(g) = arm.guard {
+                    label_expr(tree, sy, g, stack, out);
+                }
+                label_expr(tree, sy, arm.body, stack, out);
+            }
+        }
+        ast.ExprKind.Return(x) => {
+            if let Some(y) = x {
+                label_expr(tree, sy, y, stack, out);
+            }
+        }
+        ast.ExprKind.Break(l, x) => {
+            if let Some(li) = l {
+                label_use(sy, li, stack[..], out);
+            }
+            if let Some(y) = x {
+                label_expr(tree, sy, y, stack, out);
+            }
+        }
+        ast.ExprKind.Continue(l) => {
+            if let Some(li) = l {
+                label_use(sy, li, stack[..], out);
+            }
+        }
+        ast.ExprKind.WaitChange(w) => {
+            let wc = tree.waits[w];
+            label_expr(tree, sy, wc.reg, stack, out);
+            if let Some(f) = wc.from {
+                label_expr(tree, sy, f, stack, out);
+            }
+            if let Some(wi) = wc.within {
+                label_expr(tree, sy, wi.time, stack, out);
+                if let Some(b) = wi.els {
+                    label_block(tree, sy, b, stack, out);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The outline the front end's hook made (lsp_symbols.kl), for the analysis being made.
@@ -418,7 +772,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false) };
+        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
     }
     var ps: [dyn]String = [];
     for o in open.iter() {
@@ -439,7 +793,167 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, open_tex
         Some(j) => j,
         None => json.empty_arr(),
     };
-    Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index) }
+    let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
+    var a = match take(&FRONT) {
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
+        None => Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
+    };
+    a.decls = declarations(&a);
+    a
+}
+
+fn empty_module() -> ast.Module {
+    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [] }
+}
+
+fn empty_modules() -> merge.Modules {
+    merge.Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [] }
+}
+
+/// The type tables as klc's `Index` keeps them: the parameters and traits as at `top_level`, the
+/// structs and enums as at `enums` (each the end table when the snapshot wasn't taken).
+pub fn top(a: *const Analysis) -> *const Tys {
+    if a.index.tys_top.len > 0 { &a.index.tys_top[0] } else { &a.tys }
+}
+
+pub fn end(a: *const Analysis) -> *const Tys {
+    if a.index.tys_end.len > 0 { &a.index.tys_end[0] } else { top(a) }
+}
+
+/// The parameter `p` of type parameter list `l` is declared at `sp`: its id (klc's
+/// `ix.params.iter().position(|x| x.span == sp)`), or -1.
+fn param_at(t: *const Tys, sp: Span) -> i64 {
+    for i in 0..t.params.len {
+        if t.params[i].span.lo == sp.lo && t.params[i].span.hi == sp.hi {
+            return i;
+        }
+    }
+    -1
+}
+
+fn push_params(a: *const Analysis, l: ast.List, out: *[dyn]ide.Use) {
+    let t = top(a);
+    for i in 0..l.len {
+        let gp = a.tree.generics[a.tree.at(l, i)];
+        let p = param_at(t, gp.name.span);
+        if p >= 0 {
+            out.push(ide.Use { span: gp.name.span, def: ide.Def.Param(p) });
+        }
+    }
+}
+
+fn same(x: Span, y: Span) -> bool {
+    x.lo == y.lo && x.hi == y.hi
+}
+
+/// The declarations of the items, matched to the checker's ids (klc's `declarations`).
+fn declarations(a: *const Analysis) -> [dyn]ide.Use {
+    let ix = &a.index;
+    let tt = top(a);
+    let te = end(a);
+    var out: [dyn]ide.Use = [];
+    for it in a.m.items.iter() {
+        match *it {
+            ast.Item.Trait(t) => {
+                for id in 0..tt.traits.defs.len {
+                    if same(tt.traits.defs[id].span, t.name.span) {
+                        out.push(ide.Use { span: t.name.span, def: ide.Def.Trait(id) });
+                        break;
+                    }
+                }
+            }
+            ast.Item.Impl(i) => push_params(a, i.generics, &out),
+            ast.Item.Fn(f) => {
+                for id in 0..ix.funcs.len {
+                    if same(ix.funcs[id].span, f.name.span) {
+                        out.push(ide.Use { span: f.name.span, def: ide.Def.Func(id) });
+                        break;
+                    }
+                }
+                // Its type parameters, and its `impl`'s (milestone U).
+                push_params(a, f.generics, &out);
+                if let Some(m) = f.method {
+                    push_params(a, m.generics, &out);
+                }
+            }
+            ast.Item.Struct(sd) => {
+                push_params(a, sd.generics, &out);
+                for id in 0..ix.struct_spans.len {
+                    if same(ix.struct_spans[id], sd.name.span) {
+                        out.push(ide.Use { span: sd.name.span, def: ide.Def.Struct(id) });
+                        for i in 0..sd.fields.len {
+                            let f = a.tree.fields[a.tree.at(sd.fields, i)];
+                            if id < te.structs.len && i < te.structs[id].fields.len && te.structs[id].fields[i].name[..] == a.sy.text(f.name.name) {
+                                out.push(ide.Use { span: f.name.span, def: ide.Def.Field(id, i) });
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            ast.Item.Enum(ed) => {
+                push_params(a, ed.generics, &out);
+                for id in 0..ix.enum_spans.len {
+                    if same(ix.enum_spans[id], ed.name.span) {
+                        out.push(ide.Use { span: ed.name.span, def: ide.Def.Enum(id) });
+                        for i in 0..ed.variants.len {
+                            let v = a.tree.variants[a.tree.at(ed.variants, i)];
+                            if id < te.enums.len && i < te.enums[id].variants.len && te.enums[id].variants[i].name[..] == a.sy.text(v.name.name) {
+                                out.push(ide.Use { span: v.name.span, def: ide.Def.Variant(id, i) });
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            ast.Item.Device(dd) => {
+                for id in 0..ix.device_spans.len {
+                    if !same(ix.device_spans[id], dd.name.span) {
+                        continue;
+                    }
+                    out.push(ide.Use { span: dd.name.span, def: ide.Def.Device(id) });
+                    for k in 0..dd.regs.len {
+                        let r = a.tree.regs[a.tree.at(dd.regs, k)];
+                        let rn = a.sy.text(r.name.name);
+                        var rid = -1;
+                        if id < ix.devices.len {
+                            for q in ix.devices[id].regs.iter() {
+                                if *q >= 0 && *q < ix.regs.len && ix.regs[*q].name[..] == rn {
+                                    rid = *q;
+                                    break;
+                                }
+                            }
+                        }
+                        if rid < 0 {
+                            continue;
+                        }
+                        out.push(ide.Use { span: r.name.span, def: ide.Def.Reg(rid) });
+                        for j in 0..r.fields.len {
+                            let f = a.tree.reg_fields[a.tree.at(r.fields, j)];
+                            let fname = a.sy.text(f.name.name);
+                            for fi in 0..ix.regs[rid].fields.len {
+                                if ix.regs[rid].fields[fi].name[..] == fname {
+                                    out.push(ide.Use { span: f.name.span, def: ide.Def.RegField(rid, fi) });
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            ast.Item.Global(g) => {
+                for id in 0..ix.globals.len {
+                    if same(ix.globals[id].span, g.name.span) {
+                        out.push(ide.Use { span: g.name.span, def: ide.Def.Global(id) });
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The module whose text holds position `pos` (klc's `Modules::at`).

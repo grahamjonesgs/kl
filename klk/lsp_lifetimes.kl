@@ -1,0 +1,1523 @@
+//! Named lifetimes and loop labels in the language server (klc's lsp_lifetimes.rs, milestone
+//! LT3a, plan §38.32; SH6f2): what each `'name` of the document is, hover on a lifetime, go to the
+//! definition and find the references of a lifetime or a label, semantic tokens, and a function's
+//! signature with its elided lifetimes named (the hover's). (Its quick fixes are SH6g's.)
+//!
+//! A quoted name (`'a`; `'a'` is a character, another token) is a loop label after `break` or
+//! `continue` and before `: loop`, `: while`, `: for` or `: {`; anywhere else it is a lifetime. A
+//! lifetime is bound by the innermost declaration of its name around it, found from the syntax
+//! tree: a function's `<'a>` (the function), an `impl`'s `impl<'a>` (the block), a struct's or
+//! enum's `<'a>` (the declaration, and every `impl` of the type that writes no lifetime of its
+//! own, which names the declared one: LD6, LD44). `'static` and `'_` are bound by nothing.
+//!
+//! The quoted names are found by lexing the document again (with a table of names of its own:
+//! the analysis' isn't written); the declarations from the merged module (`a.m`, `a.tree`,
+//! `a.sy`); the labels' loops from `a.labels` (lsp_base.kl finds them while the bodies are there).
+use diag;
+use diag.{Span, Diags};
+use ast;
+use ast.{Item, Ident, TypeKind, ViewKw, FnDecl};
+use symtab.{Syms};
+use lexer;
+use lexer.{Tok, Token};
+use ide;
+use ide.{Def};
+use hir;
+use hir.{FnRegions, STATIC, RET_E6, RET_LABELS};
+use regions;
+use unicode;
+use json;
+use json.{Json, Obj};
+use lsp_base;
+use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{md_code, contains, same, join};
+
+// ---- the document's quoted names -----------------------------------------------------------
+
+/// A quoted name's kind.
+pub enum Kind {
+    Lifetime,
+    Label,
+}
+
+pub fn is_lifetime(k: Kind) -> bool {
+    match k {
+        Kind.Lifetime => true,
+        Kind.Label => false,
+    }
+}
+
+/// A quoted name of the document: its span (the quote included).
+pub struct Quote {
+    span: Span,
+    name: String,
+    kind: Kind,
+    /// A label before its loop (`'outer: loop`), or a lifetime where it is declared.
+    decl: bool,
+    /// A lifetime's binder (an index of `binders`).
+    binder: Option<i64>,
+}
+
+/// What declares a lifetime.
+pub enum Owner {
+    /// A function, by its header as written (`fn longest<'a>`).
+    Fn(String),
+    /// An `impl` block (`impl<'a> Lexer<'a>`, `impl<'a> Show for Rest<'a>`), and whether it is a
+    /// trait's.
+    Impl(String, bool),
+    /// A struct or enum (`struct Lexer<'a>`), its type's name, and how many lifetimes it declares
+    /// (milestone LT1b-2: two).
+    Decl(String, String, i64),
+}
+
+pub fn owner_eq(x: *const Owner, y: *const Owner) -> bool {
+    match *x {
+        Owner.Fn(a) => match *y {
+            Owner.Fn(b) => a[..] == b[..],
+            _ => false,
+        },
+        Owner.Impl(a, t) => match *y {
+            Owner.Impl(b, u) => a[..] == b[..] && t == u,
+            _ => false,
+        },
+        Owner.Decl(a, n, k) => match *y {
+            Owner.Decl(b, m, j) => a[..] == b[..] && n[..] == m[..] && k == j,
+            _ => false,
+        },
+    }
+}
+
+/// A declared lifetime.
+pub struct Binder {
+    /// The declaration, quote included.
+    decl: Span,
+    name: String,
+    /// The lifetimes it outlives as written (`'b: 'a`).
+    bounds: [dyn]String,
+    /// Where its name means it: the item that declares it, and for a struct's or enum's the
+    /// `impl` blocks of the type that name it.
+    scope: [dyn]Span,
+    /// The part of `scope` that is the declaring item.
+    item: Span,
+    owner: Owner,
+}
+
+/// The document's lifetimes and labels.
+pub struct Lifetimes {
+    quotes: [dyn]Quote,
+    binders: [dyn]Binder,
+}
+
+impl Lifetimes {
+    /// The quoted name at `off` (the cursor on it or just after it): its index, or -1.
+    pub fn at(self, off: i64) -> i64 {
+        for i in 0..self.quotes.len {
+            if contains(self.quotes[i].span, off) {
+                return i;
+            }
+        }
+        -1
+    }
+
+    /// The quotes bound by binder `b` (their indices).
+    pub fn of_binder(self, b: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for i in 0..self.quotes.len {
+            if let Some(x) = self.quotes[i].binder {
+                if x == b {
+                    out.push(i);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn len_of(sp: Span) -> i64 {
+    sp.hi as i64 - sp.lo as i64
+}
+
+/// The span where a token-scanned item that starts at token `from` ends: its last `}` at depth 0
+/// (a body or a declaration's braces), or `;`.
+fn item_end(toks: []const Token, from: i64) -> u32 {
+    var depth = 0;
+    for i in from..toks.len {
+        let t = toks[i];
+        match t.tok {
+            Tok.LParen | Tok.LBracket | Tok.LBrace => depth += 1,
+            Tok.RParen | Tok.RBracket => depth -= 1,
+            Tok.RBrace => {
+                depth -= 1;
+                if depth <= 0 {
+                    return t.span.hi;
+                }
+            }
+            Tok.Semi => {
+                if depth <= 0 {
+                    return t.span.hi;
+                }
+            }
+            Tok.Eof => return t.span.lo,
+            _ => {}
+        }
+    }
+    if toks.len > 0 { toks[toks.len - 1].span.hi } else { 0 }
+}
+
+/// The text of an item's header from token `from` to its first `{`, `(` or `;`, its white space
+/// made single spaces.
+fn header_text(src: str, toks: []const Token, from: i64) -> String {
+    let lo = toks[from].span.lo as i64;
+    var hi = src.len;
+    for i in from..toks.len {
+        match toks[i].tok {
+            Tok.LBrace | Tok.LParen | Tok.Semi | Tok.Eof => {
+                hi = toks[i].span.lo as i64;
+                break;
+            }
+            _ => {}
+        }
+    }
+    if hi < lo {
+        hi = lo;
+    }
+    if hi > src.len {
+        return [];
+    }
+    collapse(src[lo..hi])
+}
+
+/// `s.split_whitespace().collect::<Vec<_>>().join(" ")`, then `< ` and ` >` closed up.
+pub fn collapse(s: str) -> String {
+    var out: String = [];
+    var i = 0;
+    var pending = false;
+    while i < s.len {
+        let n = unicode.ws_at(s, i);
+        if n > 0 {
+            pending = out.len > 0;
+            i += n;
+            continue;
+        }
+        if pending {
+            diag.push_byte(&out, ' ');
+            pending = false;
+        }
+        diag.push_byte(&out, s[i]);
+        i += 1;
+    }
+    let x = replace_all(out[..], "< ", "<");
+    replace_all(x[..], " >", ">")
+}
+
+/// Rust's `str::replace`.
+fn replace_all(s: str, from: str, to: str) -> String {
+    var out: String = [];
+    var i = 0;
+    while i < s.len {
+        if i + from.len <= s.len && s[i..i + from.len] == from {
+            append(&out, to);
+            i += from.len;
+        } else {
+            diag.push_byte(&out, s[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The first token that starts at `pos`, or -1.
+fn tok_at(toks: []const Token, pos: u32) -> i64 {
+    for i in 0..toks.len {
+        if toks[i].span.lo == pos {
+            return i;
+        }
+    }
+    -1
+}
+
+/// Each lifetime of `lps` (ids of `a.tree.lifetimes`) declared by `item`.
+fn add(a: *const Analysis, lps: ast.List, item: Span, owner: *const Owner, binders: *[dyn]Binder) {
+    for i in 0..lps.len {
+        let l = a.tree.lifetimes[a.tree.at(lps, i)];
+        var bounds: [dyn]String = [];
+        for j in 0..l.bounds.len {
+            bounds.push(format(a.sy.text(a.tree.idents[a.tree.at(l.bounds, j)].name)));
+        }
+        var scope: [dyn]Span = [];
+        scope.push(item);
+        binders.push(Binder { decl: l.name.span, name: format(a.sy.text(l.name.name)), bounds: bounds, scope: scope, item: item, owner: owner.clone() });
+    }
+}
+
+/// A struct or enum with lifetimes: its name and its first binder.
+struct DeclAt {
+    name: String,
+    first: i64,
+}
+
+/// An `impl` block from token `start`: its own lifetimes, or its type's (LD6). (`writes`: its
+/// header writes a lifetime argument, `impl Lexer<'a>`: that one isn't the declaration's, LT3a2
+/// n1.)
+fn impl_block(a: *const Analysis, src: str, toks: []const Token, decls: []const DeclAt, start: i64, lps: ast.List, ty: str, trait_: bool, writes: bool, binders: *[dyn]Binder) {
+    let item = Span { lo: toks[start].span.lo, hi: item_end(toks, start) };
+    for b in binders.iter() {
+        if same(b.item, item) {
+            return;
+        }
+    }
+    if lps.len == 0 && writes {
+        return;
+    }
+    if lps.len == 0 {
+        // (Milestone LT1b-2: every lifetime the declaration declares.)
+        for d in decls.iter() {
+            if d.name[..] == ty {
+                let first = d.first;
+                let owner = binders[first].owner.clone();
+                let fitem = binders[first].item;
+                for b in first..binders.len {
+                    if !owner_eq(&binders[b].owner, &owner) || !same(binders[b].item, fitem) {
+                        break;
+                    }
+                    var has_it = false;
+                    for s in binders[b].scope.iter() {
+                        if same(*s, item) {
+                            has_it = true;
+                        }
+                    }
+                    if binders[b].name[..] != "_" && !has_it {
+                        binders[b].scope.push(item);
+                    }
+                }
+                return;
+            }
+        }
+    } else {
+        let owner = Owner.Impl(header_text(src, toks, start), trait_);
+        add(a, lps, item, &owner, binders);
+    }
+}
+
+/// Does list `l` of lifetime idents hold one that isn't `'_`?
+fn writes_one(a: *const Analysis, l: ast.List) -> bool {
+    for i in 0..l.len {
+        if a.sy.text(a.tree.idents[a.tree.at(l, i)].name) != "_" {
+            return true;
+        }
+    }
+    false
+}
+
+/// Find the document's lifetimes and labels.
+pub fn of(a: *const Analysis) -> Lifetimes {
+    let src = a.text();
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(src, 0, &d, &sy);
+    var binders: [dyn]Binder = [];
+    // Structs and enums first: their `impl`s add to their scopes.
+    var decls: [dyn]DeclAt = [];
+    for it in a.m.items.iter() {
+        var name = Ident { name: 0, span: Span.new(0, 0) };
+        var lps = ast.empty();
+        var kw = "";
+        match *it {
+            Item.Struct(s) => {
+                name = s.name;
+                lps = s.lifetimes;
+                kw = if s.union.is_some() { "union" } else { "struct" };
+            }
+            Item.Enum(e) => {
+                name = e.name;
+                lps = e.lifetimes;
+                kw = "enum";
+            }
+            _ => continue,
+        }
+        if !a.in_main(name.span.lo) || lps.len == 0 {
+            continue;
+        }
+        let i = tok_at(toks[..], name.span.lo);
+        if i < 0 {
+            continue;
+        }
+        let item = Span { lo: name.span.lo, hi: item_end(toks[..], i) };
+        let tyname = format(a.sy.text(name.name));
+        decls.push(DeclAt { name: tyname.clone(), first: binders.len });
+        let owner = Owner.Decl(format(kw, " ", header_text(src, toks[..], i)), tyname, lps.len);
+        add(a, lps, item, &owner, &binders);
+    }
+    for h in a.m.impls.iter() {
+        if !a.in_main(h.ty.span.lo) {
+            continue;
+        }
+        let i = tok_at(toks[..], h.ty.span.lo);
+        if i < 0 {
+            continue;
+        }
+        var start = -1;
+        var k = i - 1;
+        while k >= 0 {
+            if let Tok.Ident(w) = toks[k].tok {
+                if sy.text(w) == "impl" {
+                    start = k;
+                    break;
+                }
+            }
+            k -= 1;
+        }
+        if start < 0 {
+            continue;
+        }
+        let ty = format(a.sy.text(h.ty.name));
+        impl_block(a, src, toks[..], decls[..], start, h.lifetimes, ty[..], false, writes_one(a, h.arg_lts), &binders);
+    }
+    for it in a.m.items.iter() {
+        let Item.Impl(im) = *it else { continue };
+        if !a.in_main(im.id) {
+            continue;
+        }
+        let start = tok_at(toks[..], im.id);
+        if start < 0 {
+            continue;
+        }
+        let head = a.tree.types[im.head];
+        let ty = match head.kind {
+            TypeKind.Name(n) => format(a.sy.text(n)),
+            TypeKind.Generic(n, _) => format(a.sy.text(n.name)),
+            _ => format(""),
+        };
+        impl_block(a, src, toks[..], decls[..], start, im.lifetimes, ty[..], true, writes_one(a, head.lts), &binders);
+    }
+    for it in a.m.items.iter() {
+        let Item.Fn(f) = *it else { continue };
+        if f.lifetimes.len == 0 || !a.in_main(f.name.span.lo) {
+            continue;
+        }
+        let i = tok_at(toks[..], f.name.span.lo);
+        if i < 0 {
+            continue;
+        }
+        let item = Span { lo: f.name.span.lo, hi: item_end(toks[..], i) };
+        let owner = Owner.Fn(format("fn ", header_text(src, toks[..], i)));
+        add(a, f.lifetimes, item, &owner, &binders);
+    }
+    // The quoted names.
+    var quotes: [dyn]Quote = [];
+    for i in 0..toks.len {
+        let Tok.Label(sym) = toks[i].tok else { continue };
+        let name = format(sy.text(sym));
+        let sp = toks[i].span;
+        var label_def = false;
+        if i + 2 < toks.len && toks[i + 1].tok == Tok.Colon {
+            label_def = match toks[i + 2].tok {
+                Tok.Loop | Tok.While | Tok.For | Tok.LBrace => true,
+                _ => false,
+            };
+        }
+        var after_jump = false;
+        if i > 0 {
+            after_jump = match toks[i - 1].tok {
+                Tok.Break | Tok.Continue => true,
+                _ => false,
+            };
+        }
+        if after_jump || label_def {
+            quotes.push(Quote { span: sp, name: name, kind: Kind.Label, decl: label_def, binder: None });
+            continue;
+        }
+        let pos = sp.lo;
+        // The innermost binder of the name whose scope holds it.
+        var binder: Option<i64> = None;
+        if name[..] != "static" && name[..] != "_" {
+            var best_len = 0;
+            for k in 0..binders.len {
+                if binders[k].name[..] != name[..] {
+                    continue;
+                }
+                var l = -1;
+                for s in binders[k].scope.iter() {
+                    if s.lo <= pos && pos < s.hi {
+                        let n = len_of(*s);
+                        if l < 0 || n < l {
+                            l = n;
+                        }
+                    }
+                }
+                if l >= 0 && (binder.is_none() || l < best_len) {
+                    binder = Some(k);
+                    best_len = l;
+                }
+            }
+        }
+        var decl = false;
+        if let Some(b) = binder {
+            decl = same(binders[b].decl, sp);
+        }
+        quotes.push(Quote { span: sp, name: name, kind: Kind.Lifetime, decl: decl, binder: binder });
+    }
+    Lifetimes { quotes: quotes, binders: binders }
+}
+
+// ---- hover, definition, references --------------------------------------------------------
+
+/// A hover's place and text.
+pub struct LtHover {
+    span: Span,
+    text: String,
+}
+
+/// The hover on a lifetime at `off` (None: not a lifetime).
+pub fn hover(a: *Analysis, off: i64) -> Option<LtHover> {
+    let lts = of(a);
+    let qi = lts.at(off);
+    if qi < 0 {
+        return None;
+    }
+    let q = lts.quotes[qi].clone();
+    if !is_lifetime(q.kind) {
+        return None;
+    }
+    let n = q.name[..];
+    var out: String = [];
+    if n == "static" {
+        out = format(md_code("'static"), "\n\nthe lifetime of what lives as long as the program (string literals, constants): a view of lifetime `'static` views nothing a caller could free, and a `str<'static>` parameter may be kept in a global");
+    } else if n == "_" {
+        out = format(md_code("'_"), "\n\nan elided lifetime, written: the elision rules give it one, as if nothing were written");
+    } else {
+        match q.binder {
+            None => {
+                let code = format("'", n);
+                out = format(md_code(code[..]), "\n\n`'", n, "` isn't declared here: declare it in the function's generics (`fn f<'", n, ">`) or the `impl`'s");
+            }
+            Some(b) => out = binder_text(&lts.binders[b], q.span.lo),
+        }
+    }
+    Some(LtHover { span: q.span, text: out })
+}
+
+/// `` `'a` and `'b` ``-style lists of a binder's bounds.
+fn quoted_list(xs: []const String, pre: str, post: str, sep: str) -> String {
+    var each: [dyn]String = [];
+    for x in xs.iter() {
+        each.push(format(pre, x, post));
+    }
+    join(each[..], sep)
+}
+
+/// A binder's hover, for a use at `pos`.
+fn binder_text(b: *const Binder, pos: u32) -> String {
+    let code = if b.bounds.len == 0 { format("'", b.name) } else { format("'", b.name, ": ", quoted_list(b.bounds[..], "'", "", " + ")) };
+    var outlives: String = [];
+    if b.bounds.len > 0 {
+        let those = if b.bounds.len == 1 { "that lifetime" } else { "those lifetimes" };
+        outlives = format(": it outlives ", quoted_list(b.bounds[..], "`'", "`", " and "), ", so a view of lifetime `'", b.name, "` may be given where one of ", those, " is wanted");
+    }
+    let what = match b.owner {
+        Owner.Fn(h) => format("a lifetime of `", h, "`", outlives, "\n\nA result of lifetime `'", b.name, "` views what the parameters of lifetime `'", b.name, "` view, and each caller keeps those arguments borrowed while it uses the result"),
+        Owner.Impl(h, t) => {
+            if t {
+                // (A trait's `impl`: its methods can't name it yet, LT3a2 m4.)
+                format("the lifetime of `", h, "`", outlives, ": the lifetime of what the type holds, which its associated types may name; its methods can't name it yet (a trait's methods take no lifetime)")
+            } else {
+                format("the lifetime of `", h, "`", outlives, ": its methods may name it on their parameters and results (the lifetime of what the type holds)")
+            }
+        }
+        Owner.Decl(h, ty, n) => {
+            let here = if b.item.lo <= pos && pos < b.item.hi { format("") } else { format("\n\nThis `impl` of `", ty, "` writes no lifetime, so its methods name the declaration's") };
+            // (Milestone LT1b-2: one of two, the views written with it.)
+            if n == 2 {
+                format("one of `", ty, "`'s two lifetimes, declared by `", h, "`: the views its fields write with `'", b.name, "` live for it", here)
+            } else {
+                format("`", ty, "`'s lifetime, declared by `", h, "`: every view a `", ty, "` holds lives for it", here)
+            }
+        }
+    };
+    format(md_code(code[..]), "\n\n", what)
+}
+
+/// The label written at `sp`: its declaration (klc's lsp_rename.rs `label_of`).
+pub fn label_of(a: *const Analysis, sp: Span) -> Option<Span> {
+    for l in a.labels.iter() {
+        for u in l.uses.iter() {
+            if same(*u, sp) {
+                return Some(l.decl);
+            }
+        }
+    }
+    None
+}
+
+/// Every place the label written at `sp` is written (klc's lsp_rename.rs `label_uses`).
+pub fn label_uses(a: *const Analysis, sp: Span) -> Option<[dyn]Span> {
+    for l in a.labels.iter() {
+        for u in l.uses.iter() {
+            if same(*u, sp) {
+                return Some(l.uses.clone());
+            }
+        }
+    }
+    None
+}
+
+/// Go to definition on a lifetime or a label at `off`: Some(answer) when there is one there
+/// (Null for `'static`, `'_` or an undeclared one).
+pub fn definition(a: *Analysis, off: i64) -> Option<Json> {
+    let lts = of(a);
+    let qi = lts.at(off);
+    if qi < 0 {
+        return None;
+    }
+    let q = lts.quotes[qi].clone();
+    if is_lifetime(q.kind) {
+        return match q.binder {
+            Some(b) => Some(lsp_base.location(a, lts.binders[b].decl)),
+            None => Some(Json.Null),
+        };
+    }
+    let Some(l) = label_of(a, q.span) else { return None };
+    Some(lsp_base.location(a, l))
+}
+
+/// Find references of a lifetime or a label at `off`: every quote with its binder (every
+/// `'static`, for `'static`).
+pub fn references(a: *Analysis, off: i64) -> Option<Json> {
+    let lts = of(a);
+    let qi = lts.at(off);
+    if qi < 0 {
+        return None;
+    }
+    let q = lts.quotes[qi].clone();
+    var spans: [dyn]Span = [];
+    if !is_lifetime(q.kind) {
+        let Some(us) = label_uses(a, q.span) else { return None };
+        spans = us;
+    } else {
+        match q.binder {
+            Some(b) => {
+                let qs = lts.of_binder(b);
+                for i in qs.iter() {
+                    spans.push(lts.quotes[*i].span);
+                }
+            }
+            None => {
+                if q.name[..] == "static" {
+                    for x in lts.quotes.iter() {
+                        if is_lifetime(x.kind) && x.name[..] == "static" {
+                            spans.push(x.span);
+                        }
+                    }
+                } else {
+                    spans.push(q.span);
+                }
+            }
+        }
+    }
+    var out: [dyn]Json = [];
+    for sp in spans.iter() {
+        out.push(lsp_base.location(a, *sp));
+    }
+    Some(Json.Arr(out))
+}
+
+// ---- semantic tokens -----------------------------------------------------------------------
+
+/// `textDocument/semanticTokens/full`: each lifetime and label, as LSP's relative five-number
+/// entries.
+pub fn semantic_tokens(a: *Analysis) -> Json {
+    let lts = of(a);
+    let src = a.text();
+    var data: [dyn]Json = [];
+    var line0 = 0;
+    var col0 = 0;
+    for q in lts.quotes.iter() {
+        let (line, col) = a.lines.pos(src, q.span.lo as i64);
+        let (eline, ecol) = a.lines.pos(src, q.span.hi as i64);
+        if eline != line {
+            continue;
+        }
+        let lt = is_lifetime(q.kind);
+        let ty = if lt { 0 } else { 1 };
+        var mods = if q.decl { 1 } else { 0 };
+        if lt && q.name[..] == "static" {
+            mods += 2;
+        }
+        let dcol = if line == line0 { col - col0 } else { col };
+        data.push(json.n(line - line0));
+        data.push(json.n(dcol));
+        data.push(json.n(ecol - col));
+        data.push(json.n(ty));
+        data.push(json.n(mods));
+        line0 = line;
+        col0 = col;
+    }
+    Obj.new().put("data", Json.Arr(data)).done()
+}
+
+// ---- the positions of a written type ---------------------------------------------------------
+
+/// An edit: replace `span` by `text`.
+pub struct Edit {
+    span: Span,
+    text: String,
+}
+
+/// Where a lifetime of a type as written is, or would be written.
+pub struct Pos {
+    /// The lifetime written there (`'_` is none).
+    written: Option<Ident>,
+    /// Inside the target of a parameter's view of a view struct (its held part, E1′).
+    held: bool,
+    /// How to write one there: replace `span` by `pre`, the lifetime and `post` (an empty span
+    /// inserts).
+    span: Span,
+    pre: String,
+    post: String,
+    /// Milestone LT1b-2: a two-lifetime declaration's lifetime here, by its declared index; or
+    /// both of them at one place (`pair`: `Two` written with none, `<'a, 'b>` inserted).
+    slot: Option<i64>,
+    pair: bool,
+}
+
+impl Pos {
+    pub fn edit(self, lt: str) -> Edit {
+        self.edit2(lt, lt)
+    }
+
+    /// The edit with a pair's two lifetimes (one place's: `lt` alone).
+    pub fn edit2(self, lt: str, second: str) -> Edit {
+        if self.pair {
+            Edit { span: self.span, text: format(self.pre, "'", lt, ", '", second, self.post) }
+        } else {
+            Edit { span: self.span, text: format(self.pre, "'", lt, self.post) }
+        }
+    }
+}
+
+/// Where byte `c` first is in `s`, or -1.
+fn find_byte(s: str, c: u8) -> i64 {
+    for i in 0..s.len {
+        if s[i] == c {
+            return i;
+        }
+    }
+    -1
+}
+
+/// How many lifetimes the struct or enum named at `name` declares (0 for any other type).
+fn declared_lts(a: *const Analysis, name: Span) -> i64 {
+    let ix = &a.index;
+    var decl: Option<Span> = None;
+    for u in ix.uses.iter() {
+        if !(u.span.lo >= name.lo && u.span.hi <= name.hi) {
+            continue;
+        }
+        match u.def {
+            Def.Struct(id0) => {
+                var id = id0;
+                let e = lsp_base.end(a);
+                if id >= 0 && id < e.structs.len {
+                    if let Some(inst) = e.structs[id].inst {
+                        id = inst.tm;
+                    }
+                }
+                if id >= 0 && id < ix.struct_spans.len {
+                    decl = Some(ix.struct_spans[id]);
+                }
+                break;
+            }
+            Def.Enum(id) => {
+                if id >= 0 && id < ix.enum_spans.len {
+                    decl = Some(ix.enum_spans[id]);
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
+    let Some(dsp) = decl else { return 0 };
+    for it in a.m.items.iter() {
+        match *it {
+            Item.Struct(s) => {
+                if same(s.name.span, dsp) {
+                    return s.lifetimes.len;
+                }
+            }
+            Item.Enum(e) => {
+                if same(e.name.span, dsp) {
+                    return e.lifetimes.len;
+                }
+            }
+            _ => {}
+        }
+    }
+    0
+}
+
+fn bare_str(a: *const Analysis, t: i64) -> bool {
+    match a.tree.types[t].kind {
+        TypeKind.Name(n) => a.sy.text(n) == "str",
+        _ => false,
+    }
+}
+
+/// The lifetime positions of a written type (an id of `a.tree.types`), in the order
+/// names/regions.rs walks them (its `Walk::walk`): a view's (`*'a`, `[]'a`, but a raw one's), a
+/// `str`'s (but one kept in storage: behind a view, an element), a view struct's or enum's; none
+/// in a `fn` type or a trait object. `top_held`: `te` is a parameter's view of a view struct, whose
+/// target's positions are held.
+pub fn positions(a: *const Analysis, te: i64, top_held: bool) -> [dyn]Pos {
+    var out: [dyn]Pos = [];
+    walk(a, te, false, top_held, &out);
+    out
+}
+
+/// The `i`th lifetime written on type `t`.
+fn lt_at(a: *const Analysis, t: ast.TypeExpr, i: i64) -> Ident {
+    a.tree.idents[a.tree.at(t.lts, i)]
+}
+
+fn written(a: *const Analysis, t: ast.TypeExpr) -> Option<Ident> {
+    if t.lts.len == 0 {
+        return None;
+    }
+    let l = lt_at(a, t, 0);
+    if a.sy.text(l.name) == "_" {
+        return None;
+    }
+    Some(l)
+}
+
+/// A position whose lifetime is `te.lts[0]` when written: `'_` is replaced, else `pre 'x post` is
+/// inserted at `at`.
+fn pos_at(a: *const Analysis, t: ast.TypeExpr, held: bool, at: u32, pre: str, post: str) -> Pos {
+    if t.lts.len > 0 {
+        let l = lt_at(a, t, 0);
+        if a.sy.text(l.name) == "_" {
+            return Pos { written: None, held: held, span: l.span, pre: [], post: [], slot: None, pair: false };
+        }
+    }
+    Pos { written: written(a, t), held: held, span: Span { lo: at, hi: at }, pre: format(pre), post: format(post), slot: None, pair: false }
+}
+
+/// Milestone LT1b-2: the positions of a two-lifetime declaration's use at `te`: both written (or
+/// `'_`), one each; none written, one pair inserted at `at` (`pre`, `post` around it).
+fn pos_two(a: *const Analysis, t: ast.TypeExpr, held: bool, at: u32, pre: str, post: str, out: *[dyn]Pos) {
+    if t.lts.len == 2 {
+        for j in 0..2 {
+            let l = lt_at(a, t, j);
+            if a.sy.text(l.name) != "_" {
+                out.push(Pos { written: Some(l), held: held, span: Span { lo: l.span.hi, hi: l.span.hi }, pre: [], post: [], slot: Some(j), pair: false });
+            } else {
+                out.push(Pos { written: None, held: held, span: l.span, pre: [], post: [], slot: Some(j), pair: false });
+            }
+        }
+    } else if t.lts.len == 0 {
+        out.push(Pos { written: None, held: held, span: Span { lo: at, hi: at }, pre: format(pre), post: format(post), slot: None, pair: true });
+    }
+}
+
+fn walk(a: *const Analysis, id: i64, held: bool, top_held: bool, out: *[dyn]Pos) {
+    let te = a.tree.types[id];
+    let tx = lsp_common.span_text(a, te.span);
+    match te.kind {
+        TypeKind.Ptr(inner, kw) => walk_view(a, te, tx[..], inner, kw, '*', held, top_held, out),
+        TypeKind.Slice(inner, kw) => walk_view(a, te, tx[..], inner, kw, ']', held, top_held, out),
+        TypeKind.Box(inner) => match a.tree.types[inner].kind {
+            TypeKind.Slice(e, _) => {
+                if !bare_str(a, e) {
+                    walk(a, e, held, false, out);
+                }
+            }
+            _ => walk(a, inner, held, false, out),
+        },
+        TypeKind.Dyn(e) => {
+            if !bare_str(a, e) {
+                walk(a, e, held, false, out);
+            }
+        }
+        TypeKind.Array(_, e) => {
+            if !bare_str(a, e) {
+                walk(a, e, held, false, out);
+            }
+        }
+        TypeKind.Name(n) => {
+            let nm = a.sy.text(n);
+            if nm == "str" {
+                if te.lts.len == 0 {
+                    out.push(pos_at(a, te, held, te.span.hi, "<", ">"));
+                } else {
+                    out.push(pos_at(a, te, held, te.span.hi, "", ""));
+                }
+                return;
+            }
+            let k = declared_lts(a, te.span);
+            if k == 2 {
+                // (Milestone LT1b-2: both lifetimes of a two-lifetime one; `Self` stays as
+                // written.)
+                if tx[..] != "Self" {
+                    pos_two(a, te, held, te.span.hi, "<", ">", out);
+                }
+            } else if k == 1 {
+                if tx[..] == "Self" {
+                    // `Self` has its lifetime elided (LD136): write the type.
+                    out.push(Pos { written: None, held: held, span: te.span, pre: format(nm, "<"), post: format(">"), slot: None, pair: false });
+                } else if te.lts.len == 0 {
+                    out.push(pos_at(a, te, held, te.span.hi, "<", ">"));
+                } else {
+                    out.push(pos_at(a, te, held, te.span.hi, "", ""));
+                }
+            }
+        }
+        TypeKind.Generic(gid, args) => {
+            let k = declared_lts(a, gid.span);
+            let lt = find_byte(tx[..], '<');
+            let open = if lt < 0 { gid.span.hi } else { te.span.lo + (lt as u32) + 1 };
+            if k == 2 {
+                pos_two(a, te, held, open, "", ", ", out);
+            } else if k == 1 {
+                if te.lts.len == 0 {
+                    out.push(pos_at(a, te, held, open, "", ", "));
+                } else {
+                    out.push(pos_at(a, te, held, open, "", ""));
+                }
+            }
+            for i in 0..args.len {
+                walk(a, a.tree.at(args, i), held, false, out);
+            }
+        }
+        TypeKind.Tuple(es) => {
+            for i in 0..es.len {
+                walk(a, a.tree.at(es, i), held, false, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A view's position (`*'a`, `[]'a`): just after `*` or `]`.
+fn walk_view(a: *const Analysis, te: ast.TypeExpr, tx: str, inner: i64, kw: ViewKw, sigil: u8, held: bool, top_held: bool, out: *[dyn]Pos) {
+    if let ViewKw.Raw = kw {
+        return;
+    }
+    let k = find_byte(tx, sigil);
+    if k < 0 {
+        return;
+    }
+    out.push(pos_at(a, te, held, te.span.lo + (k as u32) + 1, "", " "));
+    if !bare_str(a, inner) {
+        walk(a, inner, held || top_held, false, out);
+    }
+}
+
+fn is_char_boundary(s: str, i: i64) -> bool {
+    i == 0 || i == s.len || (i < s.len && !diag.is_continuation(s[i]))
+}
+
+/// `te`'s text with `edits` (spans in the shared position space, inside `te`) made, its white
+/// space made single spaces.
+fn edited(a: *const Analysis, id: i64, edits: []const Edit) -> String {
+    let te = a.tree.types[id];
+    var t = lsp_common.span_text(a, te.span);
+    // The edits inside it, by their start, the last first (a stable sort: Rust's
+    // `sort_by_key(Reverse(lo))`).
+    var es: [dyn]i64 = [];
+    for k in 0..edits.len {
+        let sp = edits[k].span;
+        if !(sp.lo >= te.span.lo && sp.hi <= te.span.hi) {
+            continue;
+        }
+        var j = es.len;
+        es.push(k);
+        while j > 0 && edits[es[j - 1]].span.lo < sp.lo {
+            es[j] = es[j - 1];
+            j -= 1;
+        }
+        es[j] = k;
+    }
+    for k in es.iter() {
+        let sp = edits[*k].span;
+        let lo = (sp.lo - te.span.lo) as i64;
+        let hi = (sp.hi - te.span.lo) as i64;
+        if hi <= t.len && lo <= hi && is_char_boundary(t[..], lo) && is_char_boundary(t[..], hi) {
+            t = format(t[..lo], edits[*k].text, t[hi..]);
+        }
+    }
+    collapse(t[..])
+}
+
+/// The declaration of the function whose name is at `name`.
+fn fn_decl(a: *const Analysis, name: Span) -> Option<FnDecl> {
+    for it in a.m.items.iter() {
+        if let Item.Fn(f) = *it {
+            if same(f.name.span, name) {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+// ---- the hover on a function: its signature with every lifetime ------------------------------
+
+fn elided_name(n: str) -> bool {
+    n.len > 0 && n[0] >= '0' && n[0] <= '9'
+}
+
+/// The names the elided lifetimes get: `'a`, `'b`, ... that the function doesn't use.
+fn fresh_names(r: *const FnRegions) -> [dyn]Option<String> {
+    var used: [dyn]String = [];
+    for n in r.names.iter() {
+        if !elided_name(n[..]) {
+            used.push(n.clone());
+        }
+    }
+    var out: [dyn]Option<String> = [];
+    var k = 0;
+    for n in r.names.iter() {
+        if !elided_name(n[..]) {
+            out.push(None);
+            continue;
+        }
+        loop {
+            var c: String = [];
+            if k < 26 {
+                diag.push_byte(&c, ('a' as i64 + k) as u8);
+            } else {
+                c = format("a", k - 25);
+            }
+            k += 1;
+            var taken = false;
+            for u in used.iter() {
+                if u[..] == c[..] {
+                    taken = true;
+                }
+            }
+            if !taken {
+                out.push(Some(c));
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Has lifetime `l` a fresh name?
+fn is_fresh(fresh: []const Option<String>, l: i64) -> bool {
+    l >= 0 && l < fresh.len && fresh[l].is_some()
+}
+
+/// A lifetime's name as shown (an elided one by its fresh name).
+fn shown(r: *const FnRegions, fresh: []const Option<String>, l: i64) -> String {
+    if l >= 0 && l < fresh.len {
+        if let Some(f) = fresh[l].clone() {
+            return f;
+        }
+    }
+    r.names[l].clone()
+}
+
+/// The elided lifetimes of one parameter met so far (own or held): the plain one and a pair's
+/// two, and how many of the set's elided ones are taken.
+struct Cursor {
+    slots: [dyn]Option<i64>,
+    n: i64,
+}
+
+fn new_cursor() -> Cursor {
+    var slots: [dyn]Option<i64> = [];
+    for _ in 0..3 {
+        slots.push(None);
+    }
+    Cursor { slots: slots, n: 0 }
+}
+
+fn take_slot(c: *Cursor, slot: i64, elided: []const i64) -> Option<i64> {
+    if c.slots[slot].is_none() {
+        c.slots[slot] = if c.n < elided.len { Some(elided[c.n]) } else { None };
+        c.n += 1;
+    }
+    c.slots[slot]
+}
+
+fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// A function's signature with its lifetimes, and the hover's line on them (klc's
+/// `lifetimes::signature`).
+pub struct SigLine {
+    sig: String,
+    line: String,
+}
+
+/// Function `f`'s (an index of the index's functions) signature with every lifetime written, the
+/// elided ones named as Kl would write them (`fn src<'a, 'b>(p: *'a const Lexer<'b>) -> str<'b>`),
+/// and the hover's line on them. None for a function without lifetimes (its plain signature is
+/// shown).
+pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
+    if f < 0 || f >= a.index.funcs.len {
+        return None;
+    }
+    let s = a.index.funcs[f].clone();
+    let Some(r) = s.regions.clone() else { return None };
+    let Some(fd) = fn_decl(a, s.span) else { return None };
+    let names = s.param_names.clone();
+    // Elided lifetimes are named only for a result that views something (else they say nothing
+    // to a caller) and outside a trait's methods (where Kl takes no written lifetime yet: LT3a2,
+    // m1). A signature that names none then is shown as written (with the lifetimes it writes,
+    // m3); one of another module by its types (LD331: written text there would lack the module's
+    // names).
+    let view_ret = if r.ret_kind == RET_E6 { true } else if r.ret_kind == RET_LABELS { r.ret_labels.len > 0 } else { false };
+    var trait_fn = s.trait_fn.is_some();
+    var recv: Option<ast.Recv> = None;
+    match fd.method.clone() {
+        Some(m) => {
+            if m.trait_.is_some() {
+                trait_fn = true;
+            }
+            if let Some(x) = m.recv {
+                recv = Some(x.recv);
+            }
+        }
+        None => {}
+    }
+    if recv.is_none() {
+        recv = s.recv;
+    }
+    let fill_ok = view_ret && !trait_fn;
+    let fresh = fresh_names(&r);
+    let own_module = lsp_common.mod_at(a, fd.name.span.lo as i64) == 0;
+    if !own_module || (!fill_ok && !regions.writes_lifetimes(&a.tree, &a.sy, fd)) {
+        let none: [dyn]i64 = [];
+        let sig = lsp_common.signature(a, f);
+        return Some(SigLine { sig: sig, line: line(&r, fresh[..], names[..], none[..], false) });
+    }
+    var used_fresh: [dyn]i64 = [];
+    var ps: [dyn]String = [];
+    for k in 0..fd.params.len {
+        let p = a.tree.params[a.tree.at(fd.params, k)];
+        if k == 0 {
+            if let Some(rv) = recv {
+                ps.push(format(lsp_common.recv_written(rv)));
+                continue;
+            }
+        }
+        var top_held = false;
+        if k < s.params.len {
+            let is_view = match a.tree.types[p.ty].kind {
+                TypeKind.Ptr(_, _) => true,
+                TypeKind.Slice(_, _) => true,
+                _ => false,
+            };
+            if is_view {
+                // (klc's `Index::defs` has no F8 forms.)
+                let f8 = a.tys.f8;
+                a.tys.f8 = false;
+                top_held = a.tys.viewed_struct(s.params[k]).is_some();
+                a.tys.f8 = f8;
+            }
+        }
+        var edits: [dyn]Edit = [];
+        var curs: [dyn]Cursor = [];
+        curs.push(new_cursor());
+        curs.push(new_cursor());
+        if fill_ok {
+            let poss = positions(a, p.ty, top_held);
+            for pi in 0..poss.len {
+                let pos = poss[pi].clone();
+                if pos.written.is_some() {
+                    continue;
+                }
+                // (Milestone LT1b-2: a split parameter's declared lifetimes by index, its E1′
+                // pair.)
+                let split = if k < r.split.len { r.split[k] } else { None };
+                if let Some(sp) = split {
+                    if pos.pair || pos.slot.is_some() {
+                        var ls: [dyn]i64 = [];
+                        if pos.pair {
+                            ls.push(sp.a);
+                            ls.push(sp.b);
+                        } else {
+                            let j = match pos.slot {
+                                Some(x) => x,
+                                None => 0,
+                            };
+                            ls.push(if j == 0 { sp.a } else { sp.b });
+                        }
+                        let n0 = shown(&r, fresh[..], ls[0]);
+                        let n1 = shown(&r, fresh[..], ls[ls.len - 1]);
+                        edits.push(pos.edit2(n0[..], n1[..]));
+                        for l in ls.iter() {
+                            if is_fresh(fresh[..], *l) && !has(used_fresh[..], *l) {
+                                used_fresh.push(*l);
+                            }
+                        }
+                        continue;
+                    }
+                }
+                // (Milestone LT1b-2, verify2 NIT 2: an unsplit two-lifetime use's elided
+                // lifetimes, in the order the elision made them: the parameter's one plain elided
+                // lifetime, and the pair's two, each made at its first position.)
+                var elided: [dyn]i64 = [];
+                if pos.held {
+                    if k < r.held.len {
+                        for l in r.held[k].iter() {
+                            if elided_name(r.names[*l][..]) {
+                                elided.push(*l);
+                            }
+                        }
+                    }
+                } else if k < r.own.len {
+                    for l in r.own[k].iter() {
+                        if elided_name(r.names[*l][..]) {
+                            elided.push(*l);
+                        }
+                    }
+                }
+                let ci = if pos.held { 1 } else { 0 };
+                if pos.pair || pos.slot.is_some() {
+                    var ls: [dyn]i64 = [];
+                    if pos.pair {
+                        if let Some(x) = take_slot(&curs[ci], 1, elided[..]) {
+                            ls.push(x);
+                        }
+                        if let Some(x) = take_slot(&curs[ci], 2, elided[..]) {
+                            ls.push(x);
+                        }
+                    } else {
+                        let j = match pos.slot {
+                            Some(x) => x,
+                            None => 0,
+                        };
+                        if let Some(x) = take_slot(&curs[ci], 1 + j, elided[..]) {
+                            ls.push(x);
+                        }
+                    }
+                    if ls.len > 0 {
+                        let n0 = shown(&r, fresh[..], ls[0]);
+                        let n1 = shown(&r, fresh[..], ls[ls.len - 1]);
+                        edits.push(pos.edit2(n0[..], n1[..]));
+                        for l in ls.iter() {
+                            if !has(used_fresh[..], *l) {
+                                used_fresh.push(*l);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if let Some(l) = take_slot(&curs[ci], 0, elided[..]) {
+                    let nl = shown(&r, fresh[..], l);
+                    edits.push(pos.edit(nl[..]));
+                    if !has(used_fresh[..], l) {
+                        used_fresh.push(l);
+                    }
+                }
+            }
+        }
+        ps.push(format(a.sy.text(p.name.name), ": ", edited(a, p.ty, edits[..])));
+    }
+    if s.variadic {
+        ps.push(format("..."));
+    }
+    // The result: its elided positions get the lifetime elision gave it.
+    var e6_written = false;
+    var ret: String = [];
+    if let Some(rt) = fd.ret {
+        let poss = positions(a, rt, false);
+        var fill = false;
+        var fill_x: String = [];
+        var fill_l: Option<i64> = None;
+        if r.ret_kind == RET_LABELS {
+            var wr: [dyn]i64 = [];
+            for p in poss.iter() {
+                if let Some(w) = p.written {
+                    let wn = a.sy.text(w.name);
+                    for i in 0..r.names.len {
+                        if r.names[i][..] == wn {
+                            wr.push(i);
+                            break;
+                        }
+                    }
+                }
+            }
+            var new: [dyn]i64 = [];
+            for l in r.ret_labels.iter() {
+                if !has(wr[..], *l) {
+                    new.push(*l);
+                }
+            }
+            if new.len == 1 {
+                fill = true;
+                fill_x = shown(&r, fresh[..], new[0]);
+                fill_l = Some(new[0]);
+            } else if new.len == 0 && wr.len == 1 {
+                fill = true;
+                fill_x = shown(&r, fresh[..], wr[0]);
+                fill_l = Some(wr[0]);
+            }
+        } else if r.ret_kind == RET_E6 {
+            fill = true;
+            fill_x = format("_");
+        }
+        // A lifetime only the receiver has (E5, or held elision on the receiver) can't be
+        // written on `self`: the result is left as Kl writes it, the line says whose it is.
+        if !fill_ok {
+            fill = false;
+        } else if r.ret_kind == RET_E6 && r.ret_pending == 0 && recv.is_some() {
+            fill = false;
+        } else if fill {
+            if let Some(l) = fill_l {
+                if is_fresh(fresh[..], l) && !has(used_fresh[..], l) {
+                    fill = false;
+                }
+            }
+        }
+        e6_written = fill && fill_x[..] == "_";
+        var edits: [dyn]Edit = [];
+        if fill {
+            for p in poss.iter() {
+                if p.written.is_none() {
+                    edits.push(p.edit(fill_x[..]));
+                }
+            }
+            if let Some(l) = fill_l {
+                if is_fresh(fresh[..], l) && !has(used_fresh[..], l) {
+                    used_fresh.push(l);
+                }
+            }
+        }
+        ret = format(" -> ", edited(a, rt, edits[..]));
+    }
+    // Its generics as written, with the elided lifetimes it now names.
+    let fk = a.src.file_at(fd.name.span.lo);
+    let fend = a.src.files[fk].base + a.src.files[fk].text.len;
+    let ftext = lsp_common.span_text(a, Span.new(fd.name.span.lo as i64, fend));
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(ftext[..], fd.name.span.lo as i64, &d, &sy);
+    var gens: String = [];
+    if toks.len > 1 && toks[1].tok == Tok.Lt {
+        var depth = 0;
+        for i in 1..toks.len {
+            let t = toks[i];
+            var stop = false;
+            match t.tok {
+                Tok.Lt => depth += 1,
+                Tok.Gt => depth -= 1,
+                Tok.Shr => depth -= 2,
+                Tok.LParen | Tok.LBrace | Tok.Semi | Tok.Eof => stop = true,
+                _ => {}
+            }
+            if stop {
+                break;
+            }
+            if depth <= 0 {
+                let g = lsp_common.span_text(a, Span { lo: toks[1].span.lo, hi: t.span.hi });
+                gens = collapse(g[..]);
+                break;
+            }
+        }
+    }
+    // Its `where` clause as written (LT3a2, M1): from `where` to the body.
+    var wheres: String = [];
+    var depth = 0;
+    var from: Option<u32> = None;
+    for t in toks.iter() {
+        var end = false;
+        match t.tok {
+            Tok.LParen | Tok.LBracket => depth += 1,
+            Tok.RParen | Tok.RBracket => depth -= 1,
+            Tok.Ident(w) => {
+                if sy.text(w) == "where" && depth == 0 && from.is_none() {
+                    from = Some(t.span.lo);
+                }
+            }
+            Tok.LBrace | Tok.Semi | Tok.Eof => end = depth == 0,
+            _ => {}
+        }
+        if end {
+            if let Some(lo) = from {
+                let w = lsp_common.span_text(a, Span { lo: lo, hi: t.span.lo });
+                let c = collapse(without_comments(w[..])[..]);
+                var n = c.len;
+                while n > 0 && c[n - 1] == ',' {
+                    n -= 1;
+                }
+                wheres = format(" ", c[..n]);
+            }
+            break;
+        }
+    }
+    // (Sorted.)
+    for i in 1..used_fresh.len {
+        var j = i;
+        while j > 0 && used_fresh[j - 1] > used_fresh[j] {
+            let x = used_fresh[j];
+            used_fresh[j] = used_fresh[j - 1];
+            used_fresh[j - 1] = x;
+            j -= 1;
+        }
+    }
+    var added: [dyn]String = [];
+    for l in used_fresh.iter() {
+        added.push(format("'", shown(&r, fresh[..], *l)));
+    }
+    if added.len > 0 {
+        if gens.len == 0 {
+            gens = format("<", join(added[..], ", "), ">");
+        } else {
+            // After the declared lifetimes, before the type parameters.
+            let inner = if gens.len >= 2 && gens[0] == '<' && gens[gens.len - 1] == '>' { format(gens[1..gens.len - 1]) } else { format("") };
+            let parts = split_top(inner[..]);
+            let cut = if fd.lifetimes.len < parts.len { fd.lifetimes.len } else { parts.len };
+            var all: [dyn]String = [];
+            for i in 0..cut {
+                all.push(parts[i].clone());
+            }
+            for x in added.iter() {
+                all.push(x.clone());
+            }
+            for i in cut..parts.len {
+                all.push(parts[i].clone());
+            }
+            gens = format("<", join(all[..], ", "), ">");
+        }
+    }
+    let abi = match s.abi {
+        ast.FnAbi.Extern(_) => "extern ",
+        ast.FnAbi.Export(_) => "export ",
+        _ => "",
+    };
+    let uns = if s.unsafe_ { "unsafe " } else { "" };
+    var public = "";
+    if let Some(m) = s.method.clone() {
+        if m.public {
+            public = "pub ";
+        }
+    }
+    let test = if s.test { "test " } else { "" };
+    let sig = format(public, uns, abi, test, "fn ", s.name, gens, "(", join(ps[..], ", "), ")", ret, wheres);
+    Some(SigLine { sig: sig, line: line(&r, fresh[..], names[..], used_fresh[..], e6_written) })
+}
+
+/// `s` without its comments (`//` to the line's end, `/* .. */`).
+fn without_comments(s: str) -> String {
+    var out: String = [];
+    var i = 0;
+    while i < s.len {
+        if i + 1 < s.len && s[i] == '/' && s[i + 1] == '/' {
+            var j = i + 2;
+            while j < s.len && s[j] != '\n' {
+                j += 1;
+            }
+            i = j;
+        } else if i + 1 < s.len && s[i] == '/' && s[i + 1] == '*' {
+            var j = i + 2;
+            var found = false;
+            while j + 1 < s.len {
+                if s[j] == '*' && s[j + 1] == '/' {
+                    found = true;
+                    break;
+                }
+                j += 1;
+            }
+            i = if found { j + 2 } else { s.len };
+            diag.push_byte(&out, ' ');
+        } else {
+            diag.push_byte(&out, s[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A generics list's entries (split at its top-level commas).
+fn split_top(s: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var depth = 0;
+    var cur: String = [];
+    for c in s {
+        if c == '<' || c == '(' || c == '[' {
+            depth += 1;
+        } else if c == '>' || c == ')' || c == ']' {
+            depth -= 1;
+        } else if c == ',' && depth == 0 {
+            out.push(format(unicode.trim(cur[..])));
+            cur = [];
+            continue;
+        }
+        diag.push_byte(&cur, c);
+    }
+    if unicode.trim(cur[..]).len > 0 {
+        out.push(format(unicode.trim(cur[..])));
+    }
+    out
+}
+
+/// `'a + 'b`: lifetimes as shown.
+fn lt_set(r: *const FnRegions, fresh: []const Option<String>, ls: []const i64) -> String {
+    var each: [dyn]String = [];
+    for l in ls {
+        each.push(format("'", shown(r, fresh, l)));
+    }
+    join(each[..], " + ")
+}
+
+/// The hover's line: each parameter's lifetimes and the result's, the relations between named
+/// ones, and which are elided.
+fn line(r: *const FnRegions, fresh: []const Option<String>, names: []const String, shown_elided: []const i64, e6_written: bool) -> String {
+    var ps: [dyn]String = [];
+    let empty: [dyn]i64 = [];
+    for k in 0..names.len {
+        let o = if k < r.own.len { r.own[k][..] } else { empty[..] };
+        let h = if k < r.held.len { r.held[k][..] } else { empty[..] };
+        // (Milestone LT1b-2: a split parameter's parts are read each at its own lifetime.)
+        let apart = if k < r.split.len && r.split[k].is_some() { " (each part read at its own lifetime)" } else { "" };
+        if h.len > 0 {
+            ps.push(format("`", names[k], "`: ", lt_set(r, fresh, o), ", what it holds ", lt_set(r, fresh, h), apart));
+        } else if o.len > 0 {
+            ps.push(format("`", names[k], "`: ", lt_set(r, fresh, o), apart));
+        }
+    }
+    var ret: String = [];
+    if r.ret_kind == RET_LABELS && r.ret_labels.len > 0 {
+        ret = format("; the result: ", lt_set(r, fresh, r.ret_labels[..]));
+    } else if r.ret_kind == RET_E6 {
+        let k = r.ret_pending;
+        let n = if k >= 0 && k < names.len { names[k][..] } else { "" };
+        let how = if e6_written { "held elision; written `'_` above" } else { "held elision" };
+        ret = format("; the result: what `", n, "` holds, or `", n, "` itself, as its body decides (", how, ")");
+    }
+    var rel: [dyn]String = [];
+    for x in 0..r.names.len {
+        for y in 0..r.names.len {
+            if x != y && named(fresh, x) && named(fresh, y) && r.outlives(x, y) && !r.outlives(y, x) {
+                rel.push(format("'", r.names[x], ": '", r.names[y]));
+            }
+        }
+    }
+    let rels = if rel.len == 0 { format("") } else { format(" (where ", join(rel[..], ", "), ")") };
+    var out = if ps.len == 0 && ret.len == 0 { format("") } else { format("lifetimes: ", join(ps[..], "; "), ret, rels) };
+    // (The elided lifetimes the signature shows by name, LT3a3.)
+    var all_elided: [dyn]String = [];
+    for l in shown_elided {
+        all_elided.push(format("`'", shown(r, fresh, l), "`"));
+    }
+    if all_elided.len > 0 {
+        out = format(out, "\n\nelided lifetimes, named here: ", join(all_elided[..], ", "));
+    }
+    out
+}
+
+/// Is lifetime `l` named (not `'static`, not elided)?
+fn named(fresh: []const Option<String>, l: i64) -> bool {
+    l != STATIC && (l >= fresh.len || fresh[l].is_none())
+}

@@ -1,16 +1,15 @@
 //! The language server's semantic tokens: lifetimes and labels (klc's lsp_lifetimes.rs
-//! `semantic_tokens`; SH6f3 ports it). The legend is klc's (`initialize` advertises it). Until
-//! then: no tokens (`{"data":[]}`, klc's answer for a document without lifetimes or labels).
+//! `semantic_tokens`, SH6f2: lsp_lifetimes.kl). The legend is klc's (`initialize` advertises it).
 use json;
 use json.{Json, Obj};
 use lsp_base;
 use lsp_base.{Analysis};
+use lsp_lifetimes;
 
 pub let TOKEN_TYPES: [2]str = ["lifetime", "label"];
 pub let TOKEN_MODIFIERS: [2]str = ["declaration", "defaultLibrary"];
 
 /// `textDocument/semanticTokens/full`.
-pub fn semantic_tokens(a: *const Analysis) -> Json {
-    let _ = a;
-    Obj.new().put("data", json.empty_arr()).done()
+pub fn semantic_tokens(a: *Analysis) -> Json {
+    lsp_lifetimes.semantic_tokens(a)
 }

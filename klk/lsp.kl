@@ -62,16 +62,16 @@ pub fn handle(sv: *Server, m: *const Json) -> Option<i64> {
 
 /// A request at a position (klc's `at`): `f` gets the analysis and the offset; `null` if the
 /// document isn't open. None: the family doesn't answer the method yet.
-fn at(sv: *Server, p: *const Json, f: fn(*const Analysis, str, i64, str) -> Option<Json>) -> Option<Json> {
+fn at(sv: *Server, p: *const Json, f: fn(*Analysis, str, i64, str) -> Option<Json>) -> Option<Json> {
     let uri = lsp_server.uri_of(p);
     let (line, col) = lsp_server.pos_of(p);
     let k = sv.analysed(uri[..]);
     if k < 0 {
         return Some(Json.Null);
     }
-    let a = sv.analysis_of(k);
-    let off = a.lines.offset(a.text(), line, col);
     let t = sv.target.clone();
+    let a = sv.analysis_mut(k);
+    let off = a.lines.offset(a.text(), line, col);
     f(a, uri[..], off, t[..])
 }
 
@@ -160,7 +160,7 @@ fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
     } else if method[..] == "textDocument/semanticTokens/full" {
         let uri = lsp_server.uri_of(&p);
         let k = sv.analysed(uri[..]);
-        result = Some(if k < 0 { Json.Null } else { lsp_tokens.semantic_tokens(sv.analysis_of(k)) });
+        result = Some(if k < 0 { Json.Null } else { lsp_tokens.semantic_tokens(sv.analysis_mut(k)) });
     } else if method[..] == "textDocument/documentSymbol" {
         let uri = lsp_server.uri_of(&p);
         let k = sv.analysed(uri[..]);
@@ -265,7 +265,7 @@ fn workspace_symbols(sv: *Server, p: *const Json) -> Json {
         if k < 0 {
             continue;
         }
-        let found = lsp_symbols.workspace_items(sv.analysis_of(k), query[..]);
+        let found = lsp_symbols.workspace_items(sv.analysis_mut(k), query[..]);
         for it in found.iter() {
             var dup = false;
             for s in seen.iter() {

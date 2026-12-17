@@ -40,6 +40,7 @@ nothing differs, 1 on a difference or a harness failure.
   sh6.py lsp        `lsp --replay` over the sessions (generated, recorded):
                     every byte, `serverInfo.version` normalised
   sh6.py lsp-live   the sessions 1 in 10 through the real `klc lsp`, in lockstep
+  sh6.py columns    hover, definition, references and implementation at every column of a fixed sample and the scenarios (--replay; --mask as lsp)
   sh6.py fault      lockstep sessions with KLC_LSP_FAULT (KLK_LSP_FAULT on the
                     new side with `--kind klk`): analysis death, request death,
                     death while writing, two deaths on one input; each session's
@@ -1410,10 +1411,10 @@ def masked(m, ids):
     return b'<masked ' + ids[json.dumps(j['id'])].encode() + b'>'
 
 
-def replay(k, logf, tmp, env=None):
+def replay(k, logf, tmp, env=None, read=OUT_READ):
     """(status, the messages sent, the bytes after the last, stderr with
     its panics masked, the header blocks that aren't `Content-Length: N`)."""
-    st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800)
+    st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800, read=read)
     odd = []
     msgs, rest = split_frames(out, odd)
     ids = mask_ids(logf)
@@ -3427,11 +3428,252 @@ def form_nochange(a):
     return rep.done()
 
 
+# ---- columns: every column of a fixed sample (SH6f2's review, MINOR 3) -----------------------------
+
+COLUMN_METHODS = ['textDocument/hover', 'textDocument/definition', 'textDocument/references', 'textDocument/implementation']
+
+
+def read_exact(p):
+    """A file's text as it is: CR LF and a lone CR kept (no text-mode conversion)."""
+    return open(p, encoding='utf-8', errors='replace', newline='').read()
+
+
+def columns_sweep(g, uri, text, step=1, batch=400):
+    """Hover, definition, references (`includeDeclaration` on every other
+    column) and implementation at every UTF-16 column of every line of
+    `text` (lines split at LF alone, a CR is a column), and one past each
+    line's end; then the outline and the semantic tokens."""
+    n = 0
+    for ln, l in enumerate(text.split('\n')):
+        w = len(l.encode('utf-16-le')) // 2
+        for ch in list(range(0, w + 1, step)) + [w + 1]:
+            for m in COLUMN_METHODS:
+                p = {'textDocument': {'uri': uri}, 'position': {'line': ln, 'character': ch}}
+                if m.endswith('references'):
+                    p['context'] = {'includeDeclaration': ch % 2 == 0}
+                n += 1
+                g.msg(m, p, True, n % batch == 0)
+    g.msg('textDocument/documentSymbol', {'textDocument': {'uri': uri}})
+    g.msg('textDocument/semanticTokens/full', {'textDocument': {'uri': uri}})
+
+
+def astral_of(text):
+    """The text with astral and non-ASCII characters in comments, before the
+    code on odd lines and after it on even ones (the columns after them move)."""
+    out = []
+    for i, l in enumerate(text.split('\n')):
+        out.append('/*😀𝔘é*/ ' + l if i % 2 else l + ' // 😀𝔘é' if l.strip() else l)
+    return '\n'.join(out)
+
+
+def columns_sessions():
+    """[(name, log bytes)]: the fixed sample (each file swept at every column)
+    and the scenarios (unsaved modules, edits between analyses, the module
+    before its program, a library file open with unsaved text)."""
+    T = os.path.join(REPO, 'tests')
+    L = os.path.join(T, 'lsp')
+    out = []
+
+    def session(name, build, target=None):
+        g = Gen(0)
+        g.init(target)
+        build(g)
+        g.end()
+        out.append((name, g.log()))
+
+    def rel(p):
+        return os.path.relpath(p, REPO).replace('/', '_')
+
+    def single(p, text=None, tag='', step=1):
+        text = read_exact(p) if text is None else text
+        session(rel(p) + tag, lambda g: (g.open(uri_of(p), text), columns_sweep(g, uri_of(p), text, step)))
+
+    progs = sorted(d for d in os.listdir(L) if os.path.isfile(os.path.join(L, d, 'main.kl')))
+    for f in sorted(f for f in os.listdir(L) if f.endswith('.kl')):
+        single(os.path.join(L, f))
+    for f in sorted(os.listdir(os.path.join(L, 'sites'))):
+        single(os.path.join(L, 'sites', f))
+    # The programs of tests/lsp both ways round: the program swept with its
+    # modules open, and each module swept with the program open.
+    for d in progs:
+        dd = os.path.join(L, d)
+        main = os.path.join(dd, 'main.kl')
+        mods = [os.path.join(dd, f) for f in sorted(os.listdir(dd)) if f.endswith('.kl') and f != 'main.kl']
+        texts = {p: read_exact(p) for p in [main] + mods}
+
+        def prog_first(g, main=main, mods=mods, texts=texts):
+            for m in mods:
+                g.open(uri_of(m), texts[m])
+            g.open(uri_of(main), texts[main])
+            columns_sweep(g, uri_of(main), texts[main])
+        session(f'program {d}/main', prog_first)
+        for m in mods:
+            def mod_first(g, main=main, m=m, texts=texts):
+                g.open(uri_of(main), texts[main])
+                g.open(uri_of(m), texts[m])
+                columns_sweep(g, uri_of(m), texts[m])
+            session(f'module {d}/{os.path.basename(m)}', mod_first)
+    # Device files, library files opened as documents, a few failing programs.
+    for p in ['hw/irq_ack.kl', 'hw/fields.kl', 'hw/wait_change.kl', 'run/traits_shadow_device.kl', 'run/methods_register.kl']:
+        if os.path.exists(os.path.join(T, p)):
+            single(os.path.join(T, p))
+    for f in ['uart.kl', 'text.kl']:
+        single(os.path.join(REPO, 'lib', f))
+    # Failing programs and ordinary ones: every Nth file (by name) under 6,000 bytes.
+    for d, n in (('fail', 8), ('run', 24)):
+        fs = sorted(f for f in os.listdir(os.path.join(T, d)) if f.endswith('.kl') and os.path.getsize(os.path.join(T, d, f)) < 6000)
+        for f in fs[::max(1, len(fs) // n)][:n]:
+            single(os.path.join(T, d, f))
+    # CR LF sent exactly (read with newline=''; the repository's own CR LF file
+    # and two programs made CR LF), a lone CR, and astral characters.
+    crlf = sorted(f for f in os.listdir(os.path.join(T, 'fmt')) if f.endswith('.kl') and b'\r\n' in open(os.path.join(T, 'fmt', f), 'rb').read())
+    for f in crlf[:2]:
+        single(os.path.join(T, 'fmt', f), tag=' crlf')
+    for d, f in [('traits_review_c', 'main.kl'), ('traits_review_c', 'geo.kl')]:
+        p = os.path.join(L, d, f)
+        single(p, read_exact(p).replace('\r\n', '\n').replace('\n', '\r\n'), ' as CR LF')
+    p = os.path.join(L, 'rename/main.kl')
+    single(p, read_exact(p).replace('\n', '\r'), ' as lone CR')
+    for d in ['rename/main.kl', 'generics_review/main.kl', 'methods/geo.kl']:
+        p = os.path.join(L, d)
+        single(p, astral_of(read_exact(p)), ' astral')
+
+    # Scenarios (the review's scen.py).
+    def u(p):
+        return uri_of(p)
+    rn = {f: os.path.join(L, 'rename', f) for f in ('main.kl', 'util.kl', 'other.kl')}
+    rt = {f: read_exact(p) for f, p in rn.items()}
+    above = '// unsaved\n// lines\n\n'
+
+    def s1(g):
+        # A module open with unsaved text (lines above everything: every span moves), a CR LF
+        # module, the program; the module not open; workspace symbols.
+        g.open(u(rn['util.kl']), above + rt['util.kl'])
+        columns_sweep(g, u(rn['util.kl']), above + rt['util.kl'])
+        crlf_other = rt['other.kl'].replace('\n', '\r\n')
+        g.open(u(rn['other.kl']), crlf_other)
+        g.open(u(rn['main.kl']), rt['main.kl'])
+        columns_sweep(g, u(rn['main.kl']), rt['main.kl'])
+        columns_sweep(g, u(rn['other.kl']), crlf_other)
+        g.change(u(rn['util.kl']), rt['util.kl'], 2)
+        columns_sweep(g, u(rn['util.kl']), rt['util.kl'])
+        g.msg('workspace/symbol', {'query': ''})
+        g.msg('workspace/symbol', {'query': 'a'})
+    session('scenario unsaved module', s1)
+
+    def s2(g):
+        # Edits between analyses: the program, a module opened unsaved, the program changed,
+        # the module changed back and closed.
+        g.open(u(rn['main.kl']), rt['main.kl'])
+        columns_sweep(g, u(rn['main.kl']), rt['main.kl'])
+        g.open(u(rn['util.kl']), above + rt['util.kl'])
+        columns_sweep(g, u(rn['main.kl']), rt['main.kl'])
+        m2 = rt['main.kl'].replace('fn main() {', 'fn extra(x: i64) -> i64 {\n    x + 1\n}\n\nfn main() {\n    let e = extra(2);', 1)
+        g.change(u(rn['main.kl']), m2, 2)
+        columns_sweep(g, u(rn['main.kl']), m2)
+        g.change(u(rn['util.kl']), rt['util.kl'], 2)
+        g.msg('textDocument/didClose', {'textDocument': {'uri': u(rn['util.kl'])}}, False)
+        columns_sweep(g, u(rn['main.kl']), m2)
+        columns_sweep(g, u(rn['util.kl']), rt['util.kl'])
+    session('scenario edits between analyses', s2)
+
+    def s3(g):
+        # The module before its program (`Files.context`): the program opened, then closed.
+        g.open(u(rn['util.kl']), rt['util.kl'])
+        columns_sweep(g, u(rn['util.kl']), rt['util.kl'])
+        g.open(u(rn['main.kl']), rt['main.kl'])
+        columns_sweep(g, u(rn['util.kl']), rt['util.kl'])
+        g.msg('textDocument/didClose', {'textDocument': {'uri': u(rn['main.kl'])}}, False)
+        columns_sweep(g, u(rn['util.kl']), rt['util.kl'])
+    session('scenario module before program', s3)
+
+    def s4(g):
+        # The program changed to broken text and back; the target changed.
+        g.open(u(rn['main.kl']), rt['main.kl'])
+        broken = rt['main.kl'][:len(rt['main.kl']) // 2] + '\n    let = ;\n'
+        g.change(u(rn['main.kl']), broken, 2)
+        columns_sweep(g, u(rn['main.kl']), broken)
+        g.change(u(rn['main.kl']), rt['main.kl'], 3)
+        columns_sweep(g, u(rn['main.kl']), rt['main.kl'])
+        g.msg('workspace/didChangeConfiguration', {'settings': {'kl': {'target': 'klausscpu-none'}}}, False)
+        columns_sweep(g, u(rn['main.kl']), rt['main.kl'])
+    session('scenario broken and back, target', s4)
+
+    def s6(g):
+        # A library file open with unsaved text, a program using it, the file closed, another library file.
+        lt = os.path.join(REPO, 'lib/text.kl')
+        lit = os.path.join(REPO, 'lib/iter.kl')
+        prog = os.path.join(T, 'run/command_dispatch.kl')
+        ltx = above + read_exact(lt)
+        g.open(u(lt), ltx)
+        columns_sweep(g, u(lt), ltx)
+        g.open(u(prog), read_exact(prog))
+        columns_sweep(g, u(prog), read_exact(prog))
+        g.msg('textDocument/didClose', {'textDocument': {'uri': u(lt)}}, False)
+        columns_sweep(g, u(prog), read_exact(prog))
+        g.open(u(lit), read_exact(lit))
+        columns_sweep(g, u(lit), read_exact(lit))
+    session('scenario library file with unsaved text', s6)
+
+    def s7(g):
+        # A module using a device of another module's unsaved text, without `use` (devices are
+        # global), swept before the program is open, while it is, and after it is closed.
+        md = os.path.join(L, 'mods')
+        lights = os.path.join(md, 'lights.kl')
+        main = os.path.join(md, 'main.kl')
+        lt = above + read_exact(lights)
+        g.open(u(lights), lt)
+        columns_sweep(g, u(lights), lt)
+        g.open(u(main), read_exact(main))
+        columns_sweep(g, u(lights), lt)
+        g.msg('textDocument/didClose', {'textDocument': {'uri': u(main)}}, False)
+        columns_sweep(g, u(lights), lt)
+    session('scenario device in an unsaved module', s7)
+    return out
+
+
+def form_columns(a):
+    """Hover, definition, references and implementation at every column of a
+    fixed sample (the tests/lsp programs both ways round, device files, library
+    files as documents, failing programs, CR LF, a lone CR, astral characters)
+    and of the scenarios (unsaved modules, edits between analyses, the module
+    before its program, a library file with unsaved text), through `klc lsp
+    --replay`; the semantic tokens and the outline too. `--mask`: as `lsp`.
+    A harness failure: a reference that answered none of a session's requests."""
+    rep = Report('columns', a)
+    tmp = tmpdir(a, 'columns')
+    sessions = [x for i, x in enumerate(columns_sessions()) if i % a.every == 0]
+    ld = tmpdir(a, 'columns-logs')
+    files = []
+    for name, data in sessions:
+        f = os.path.join(ld, digest(name.encode()) + '.log')
+        open(f, 'wb').write(data)
+        files.append((name, f))
+    rep.count('requests', sum(d.count(b'"id":') for _, d in sessions))
+
+    def one(x):
+        name, lf = x
+        xdg = os.path.join(tmp, 'xdg-' + digest(name.encode()))
+
+        def go(k):
+            fresh(xdg)
+            # (Read whole: a masked answer cut at OUT_READ would be compared raw.)
+            r = replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg}), read=OUT_MAX)
+            return r + (masked_tree(tree(xdg), r[1]),)
+        r, _ = both(a, rep, name, go, replay_bad)
+        shutil.rmtree(xdg, ignore_errors=True)
+        # (A non-empty answer to some request: a sweep of nothing but empty answers judges little.)
+        if re.search(rb'"result":\[\{|"result":\{"contents"|"result":\{"uri"', r[1]) is None:
+            rep.count('sessions without a non-empty answer')
+    pool(a, files, one)
+    return rep.done()
+
+
 # ---- the command line ------------------------------------------------------------------------------
 
 FORMS = {'roles': form_roles, 'fmt': form_fmt, 'fmt-mut': form_fmt_mut, 'md': form_md, 'doc': form_doc, 'doctest': form_doctest, 'test': form_test,
          'buildg': form_buildg, 'gen-board': form_gen_board, 'cli': form_cli, 'ide': form_ide, 'fixes': form_fixes, 'onoff': form_onoff,
-         'lsp': form_lsp, 'lsp-live': form_lsp_live, 'fault': form_fault, 'batch': form_batch, 'stress': form_stress, 'props': form_props, 'sites': form_sites,
+         'lsp': form_lsp, 'columns': form_columns, 'lsp-live': form_lsp_live, 'fault': form_fault, 'batch': form_batch, 'stress': form_stress, 'props': form_props, 'sites': form_sites,
          'sessions': form_sessions, 'import': form_import, 'nochange': form_nochange}
 
 
@@ -3447,7 +3689,7 @@ def add_args(s, name):
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--tmp', default=os.path.join(HOME, '.cache/kl-sh6-tmp/run'))
     s.add_argument('--sessions', default=os.path.join(SH6, 'sessions'))
-    if name in ('lsp', 'lsp-live', 'fault', 'batch'):
+    if name in ('lsp', 'columns', 'lsp-live', 'fault', 'batch'):
         s.add_argument('--mask', default='', metavar='M,M', help="the methods whose answers aren't compared (each `<masked M>`; klc's internal-error answers are)")
     if name == 'sites':
         s.add_argument('--count', action='store_true')

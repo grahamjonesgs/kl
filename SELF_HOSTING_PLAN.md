@@ -8686,6 +8686,7 @@ sh6.py is 1,940 lines (stages.py +10: the subcommands); sh6-sites.txt is generat
 | onoff | klc: `dump-ide`'s diagnostics against `dump-ide --off`'s; klk (`--kind klk`): `check --record --diag-keys` against `check --diag-keys`, library mode for the modules | byte identity |
 | lsp | `lsp --replay` over the generated and the recorded sessions | every message (`serverInfo.version` normalised), the status |
 | lsp-live | every 10th session through the real `klc lsp`, in lockstep (below) | the transcripts, the status |
+| columns | (SH6f2 fix-up, 71.4) hover, definition, references and implementation at every UTF-16 column (and one past each line's end) of a fixed sample, and the scenarios, through `klc lsp --replay`; `--mask` as lsp | every message, the status |
 | fault | 12 generated sessions × 9 fault specs (11 since 61.5) (analysis deaths, two on one input, request deaths, a death while a large answer is written: completion, semantic tokens) through the live server, KLC_LSP_FAULT on klc and KLK_LSP_FAULT on klk | the transcripts |
 | stress | a 2.9 MB and a 5.8 MB didOpen of 30,000 functions with an error each while the first's publish is written; the client reading 100 bytes, 300,000, or all, then closing its end | status, the bytes read |
 | props | the new side alone: fmt idempotent and its tokens (`dump-ast --tokens` without spans) kept; `doc` on every program never crashes; the generated sessions replayed without a crash or "an internal error"; lsp_tests' rename property at a sample of the tokens of the programs that build (to a fresh name as long, one longer, a name in use): applied and built, the IR with the new name read back as the old is the original's (numbers masked for the longer, and where a shorthand field pattern grows); a rename to a name in use, if made, builds | properties |
@@ -8819,6 +8820,8 @@ The rest:
     was regenerated.
 
 ### 61.5 Review fix-up (2026-12-16; review ~/.cache/kl-sh6a0-review/review.md: 1 BLOCKER, 6 MAJOR, 8 MINOR, 3 NIT)
+
+**Forms added since:** `columns` (SH6f2's fix-up, 71.4): every column of a fixed sample and the scenarios through `--replay`, `--mask` as `lsp`.
 
 **Status per finding:**
 
@@ -10190,3 +10193,157 @@ Gates on the merged tree (klc 034279a9, klk and klc-tools by build-tools.sh, sou
 | ide / fixes `--probes 10`, nochange `--probes 10`, main's klc against the merged one | 10,368 / 17,551 / 80,536 jobs, 1 differ each: tests/fail/kf10_z50_give_them.kl's help (the fix) |
 | stages.py build `--every 16` | 327 programs x targets: IR identical 224, differ 0, B parts differ 0, WRONG 0, UNSOUND 0; refused by both 102 |
 | fixedpoint.sh `--quick --dumps` | holds; s2 peaks 119,724 / 118,264 KiB (ceiling 120,832); dumps B, C, D identical |
+
+## 71. SH6f2: the language server's hover and navigation in Kl (2026-12-17)
+
+SH6f2 is one of the two parallel steps that finish the server (§60.2): `textDocument/hover`,
+`definition`, `implementation`, `references` (KF10's), `workspace/symbol` and
+`semanticTokens/full`. Completion is SH6f3's (beside it, from this step's first commit), and
+rename, prepareRename, signatureHelp and codeAction are SH6g's.
+
+### 71.1 As built
+
+- **klk/lsp_common.kl** (the first commit, f6300ce, which SH6f3 starts from): klc's lsp.rs
+  helpers from `import_spans` on that more than one family uses (`def_at`, `smallest_expr`,
+  `show`, `signature`, `generics_text`, `doc_comment`, `def_span`, `type_functions`,
+  `variant_text`, the device texts, completion's `item`), the shared parts of lsp_traits.rs
+  (`trait_fn`, `impl_words`, `inst_text`, `bounds_text`, `trait_decl`, `method_detail`,
+  `trait_items`, `traits_seen`, `param_bounds`, `enclosing_trait`/`impl`) and of lsp_rename.rs
+  (`idents_in`, `def_name`, KF10's `impl_headers` and `name_tokens`).
+- **klk/lsp_traits.kl**: the rest of lsp_traits.rs that hover and navigation use
+  (`conversion_at`, `assoc_here`/`assoc_target`, `method_role`, `op_at`/`op_targets`/
+  `op_hover`/`op_uses`, `family`, `implementations`, `self_hover`). Completion's parts
+  (`assoc_items`, `missing_methods`, ...) are SH6f3's.
+- **klk/lsp_iter.kl**: lsp_iter.rs (`unwritable`, `builtin_instance`, `held_iterators`,
+  `definition`).
+- **klk/lsp_lifetimes.kl**: lsp_lifetimes.rs but its quick fixes (hover, definition, references
+  of a lifetime or label, semantic tokens, the signature with elided lifetimes named). Its
+  binder and position machinery (`of`, `Lifetimes`, `Binder`, `Pos`, `positions`, `Edit`,
+  `label_of`, `label_uses`) is `pub` for SH6g. Shapes that differ from klc's: `Lifetimes.at`
+  gives an index (-1: none), `of_binder` indices; `positions` takes a type of `a.tree.types`;
+  `Pos.written` is an `ast.Ident` (a symbol id); klc's `(Span, String)` edit is `Edit{span,
+  text}`. The document is lexed again with its own `Syms` (the analysis' isn't written).
+- **klk/lsp_hover.kl** (hover, `describe` and the view, closure, parameter and two-lifetime
+  texts), **lsp_nav.kl** (definition, implementation, references, rename's `import_at`),
+  **lsp_symbols.kl** `workspace_items`; lsp_tokens.kl calls lsp_lifetimes.
+
+### 71.2 Decisions
+
+1. **What the analysis keeps.** klc's methods read the merged module (`a.module`), and klk's
+   checker frees the bodies. The front hook (pipeline.kl `LSP_FRONT_HOOK`, which now also
+   passes the `merge.Modules`) captures, before checking, the merged module, its modules, the
+   names (`Syms`) and the tree without expressions (`lsp_base.capture`), and the labels (klc's
+   rename `labels`, walked there since the bodies go: `Analysis.labels`). The declarations
+   (klc's `decls`) are made after the analysis. `pipeline.analyze_text` returns the end type
+   table whole (`Analyzed.tys`, `Analysis.tys`).
+2. **Index tables.** klc's one `Index` is klk's index plus two snapshots: type parameters and
+   traits from the top one (`lsp_base.top`), structs, enums and closures from the end one
+   (`lsp_base.end`); types are ids of `a.tys`. An `impl` lookup (`impl_for`,
+   `impl_for_inst`) uses `a.tys`, which has the interner the snapshots lack.
+3. **The families take the analysis writable** (`*Analysis`; lsp.kl `analysis_mut`): naming a
+   type (`Tys.show`) can make one. Signature change for SH6f3: lsp_complete's stub takes
+   `*Analysis` too.
+4. **References are KF10's** (`impl_headers`, then `name_tokens` instead of sort and dedup).
+   KF10 (branch kf10) wasn't on main when this step was gated: see 71.3.
+5. **`viewed_struct` without F8 forms** in lsp_lifetimes' `signature`: klc's `Index::defs` has
+   none, so it sets `a.tys.f8 = false` around the call and restores it.
+
+### 71.3 Gates
+
+On 8364101, binaries by build-tools.sh (~/.cache/kl-sh6f2-tmp/bin3), sessions generated for this
+checkout (`sh6.py sessions --sessions ~/.cache/kl-sh6f2-tmp/sessions`: 6,576, plus the
+committed ones), `--mask` of the methods still SH6f3's and SH6g's (completion, rename,
+prepareRename, signatureHelp, codeAction). Hover, definition, implementation, workspace/symbol,
+semanticTokens/full and documentSymbol are compared. Whole forms under the oracle lock.
+
+KF10 wasn't on main (main 6fc3279), so references were judged against klc built from kf10
+(31e1923, ~/Documents/src/kl-kf10's target/release/klc, copied): the `lsprefs` row masks every
+other method, and the other forms mask references. After KF10's merge, references need no mask (a merge condition: 71.4).
+
+| gate | result |
+|---|---|
+| sh6.py lsp (references masked) | 6,774 jobs, 0 differ, 0 harness failures |
+| sh6.py lsp, references alone against kf10's klc | 6,774 jobs, 0 differ, 0 harness failures |
+| sh6.py lsp-live | 678 jobs, 0 differ |
+| sh6.py fault | 519 jobs, 0 differ (115 klk-only faults) |
+| sh6.py batch | 296 jobs, 0 differ (86 klk-only faults) |
+| sh6.py stress | 3 jobs, 0 differ |
+| sh6.py props --parts lsp, every 4th (no crash at the sessions' positions) | 1,644 jobs, 0 differ |
+| sh6.py ide / onoff, every 10th | 668 / 668 jobs, 0 differ |
+| lsp_lifetimes alone (drive.py at every column, 378 files: tests/lsp, the lifetime, label and view-struct tests of tests/run and tests/fail, 60 guide examples, 7 written for it) | 0 differences over ~13,100 lifetime and label requests, ~6,000 signature hovers, every file's semantic tokens |
+| `fixedpoint.sh --quick --dumps` (on afe4c1c; main.kl unchanged since) | holds; peaks 118,900 / 120,380 KiB (ceiling 120,832, not raised; SH6f1's were 119,724 / 119,924); dumps B, C, D identical |
+| `cargo test --release` (klc's sources unchanged) | unit 408 passed; suite 16,137 passed, 0 failed |
+
+The klausscpu-linux peak rose 456 KiB against SH6f1's own measurement; that is not what
+this step keeps. (Corrected by the review, MINOR 1: `analyze_text`'s kept `Tys` and the
+hook run only in the server, and `klk build` never calls either; the lsp_*.kl modules aren't in
+klk/main.kl's program.) What reaches klk/main.kl's program is pipeline.kl's ~15 lines of
+source, the *input*. The review's A/B, the same klk compiling main 6fc3279's tree and then
+this branch's (`--pinned --emit-ll`, three runs each, KiB): klausscpu-linux 120,144 / 119,928 /
+120,040 against 120,264 / 119,960 / 120,080 (+40 to +120); x86_64-linux 117,424 / 117,136 /
+116,592 against 119,248 / 119,040 / 118,920 (about +2 MB, in `lower`: the IR is only 6.9 KB
+longer, so this is the allocator's layout reacting to a slightly larger input; the check
+phase's high-water mark went down, 115,512 to 113,064). The peak is chaotic at the scale of
+the headroom (1-2 MB from a few lines of input), so 452 KiB left under the ceiling is no
+more stable than that. The server's runtime cost isn't in the fixed point.
+
+### 71.4 Review fix-up (2026-12-17; review ~/.cache/kl-sh6f2-review/review.md: no BLOCKER, no MAJOR, 3 MINOR, 3 NIT)
+
+| # | status | what changed |
+|---|---|---|
+| MINOR 1 | fixed (text) | 71.3's cause of the peak rise is corrected there: the input grew, not what the step keeps; the A/B against main is in 71.3 |
+| MINOR 3 | fixed | `sh6.py columns` (below; also a row of 61.2's form list and 61.5's list of forms) |
+| MINOR 2 | recorded, no code change | below |
+| NIT 1 | recorded as a merge condition | below |
+| NIT 2, 3 | nothing to fix | see the review: `a.tys.f8`'s toggle wraps one expression with no early return, Kl has no unwinding, and `a.tys` belongs to one analysis |
+
+**The `columns` form.** Hover, definition, references (`includeDeclaration` on every other
+column) and implementation at every UTF-16 column of every line, and one column past each
+line's end, then documentSymbol and semanticTokens/full, over a fixed sample, each session
+through `klc lsp --replay` (`--mask` as for `lsp`; the output is read whole, since a masked
+answer cut at 16 MiB would be compared raw). The sample: every file of tests/lsp and
+tests/lsp/sites; each tests/lsp program both ways round (the program with its modules open, and
+each module with the program open); the device files tests/hw/{irq_ack,fields,wait_change},
+tests/run/{traits_shadow_device,methods_register}; lib/uart.kl and lib/text.kl as documents;
+8 tests/fail and 24 tests/run files (every Nth by name, under 6,000 bytes); the two CR LF files
+of tests/fmt (read with `newline=''`, sent as they are), two tests/lsp programs made CR LF, one
+made lone CR, and three made astral (`/*😀𝔘é*/` before the code on odd lines, `// 😀𝔘é` after it
+on even ones). The scenarios (the review's scen.py): a module open with unsaved text, a CR LF
+module, the program, a module that isn't open, workspace/symbol (unsaved module); edits between
+analyses; the module before its program (`Files.context`) and the program closed; broken text
+and back, a target change; an open library file (lib/text.kl) with unsaved text, a program using
+it, the file closed, lib/iter.kl; a module using a device without `use`, swept before the
+program is open, while it is, and after it is closed. 93 sessions, 538,894 requests, about 35 s
+with `--jobs 6` on this machine (far under the 10-minute bound; raise the sample, not the
+bound, if more is wanted).
+
+Gate, on 2bf5583 + this fix-up, klk built by build-tools.sh: against this branch's klc with
+references masked: 93 jobs, 0 differ, 0 harness failures. Against kf10's klc (31e1923), nothing
+masked, references included: 93 jobs, 0 differ, 0 harness failures. As a control, this branch's
+klc against kf10's klc, nothing masked: 22 differ (references: the KF10 fix), so the form does
+see a difference. `cargo test --release --bins` (the unit tests; klc's sources unchanged; `--lib` doesn't exist, klc is a binary crate): 408 passed, 0 failed.
+
+**MINOR 2 (a possible later improvement, not done).** The hook clones the merged module,
+`Modules`, `Syms` and every tree table but the exprs *before* the checker runs, so the front
+end's copies and the clones are both alive at the checker's peak: about 18 MB more per analysis
+in the worker. Hover on klk/main.kl, main's klk server against this branch's (2 runs each,
+worker plus supervisor): after the analysis RSS 135.8 to 153.5 MB, high-water mark 164.8 to
+182.4 MB. With 4 documents open (main.kl, pipeline.kl, check.kl, types.kl) and main.kl changed
+repeatedly: steady RSS about 350 to 430 MB, high-water mark 374 to 456-464 MB (about 20 MB more
+per analysis held). Still far below klc (495 MB for main.kl alone, 1.47 GB in the 4-document
+scenario), and bounded: 20,000 mixed requests on klk/main.kl took RSS from 153.4 to 156.4 MB,
+and 12 change-and-hover cycles stayed within 420 to 442 MB. The optional fix: keep the labels
+walk in the hook (it needs the bodies), and have `analyze_text` hand back the tree without its
+exprs, the module, `Modules` and `Syms` by *move* after the analysis instead of cloning them
+before it. That also removes a latent trap: the captured `Syms` is a snapshot from before
+checking, so a later method reading a name the checker interned afterwards would index out of
+range (it can't today: the index keeps names as strings; until then, `a.sy` has only the names
+interned by the merge).
+
+**Merge conditions (NIT 1).** Merge KF10 first (the `lsprefs` row compares against kf10 at
+31e1923, and kf10 also changes klc's lsp.rs and lsp_rename.rs; a further KF10 fix-up makes that
+comparison stale). Then, on the merged tree, run `sh6.py lsp` with only SH6f3's and SH6g's
+methods masked and **references unmasked**, and `sh6.py columns` with references unmasked,
+before SH6f2 merges. KF10 also adds lines to klk/main.kl's program, so run `fixedpoint.sh
+--quick` on the merged tree too, with the ceiling decision ready (raise it, or §67's option 2:
+dumpide and the printer-only parts out of klk/main.kl's program).

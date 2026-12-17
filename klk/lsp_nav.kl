@@ -1,25 +1,339 @@
-//! The language server's navigation (klc's lsp.rs `definition`, `implementation`, `references`,
-//! lsp_traits.rs; SH6f2 ports them). Until then: nothing found (klc's answers where it finds
-//! nothing: `null`, `[]`, `null`).
+//! The language server's navigation (klc's lsp.rs `definition`, `implementation`, `references`;
+//! SH6f2): where a name, operation, lifetime or label is declared, what implements it, and every
+//! place that refers to it.
+use diag;
+use diag.{Span};
+use ide;
+use ide.{Def, Use};
+use types;
+use types.{Type};
+use merge;
 use json;
 use json.{Json};
 use lsp_base;
 use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{same};
+use lsp_traits;
+use lsp_iter;
+use lsp_lifetimes;
 
-/// `textDocument/definition` (None: not ported, answered -32601).
-pub fn definition(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
-    let _ = (a, uri, off, target);
-    Some(Json.Null)
+fn locations(a: *const Analysis, spans: []const Span) -> Json {
+    var out: [dyn]Json = [];
+    for sp in spans.iter() {
+        out.push(lsp_base.location(a, *sp));
+    }
+    Json.Arr(out)
 }
 
-/// `textDocument/implementation`.
-pub fn implementation(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
-    let _ = (a, uri, off, target);
-    Some(json.empty_arr())
+/// The index of the function named `n` or `m` (-1: none).
+fn func_named(a: *const Analysis, n: str, m: str) -> i64 {
+    for i in 0..a.index.funcs.len {
+        if a.index.funcs[i].name[..] == n || a.index.funcs[i].name[..] == m {
+            return i;
+        }
+    }
+    -1
 }
 
-/// `textDocument/references`.
-pub fn references(a: *const Analysis, uri: str, off: i64, target: str) -> Option<Json> {
-    let _ = (a, uri, off, target);
-    Some(Json.Null)
+/// The lib/slice.kl function a sort or vector method calls (klc's jlib `slice_fn` or `dyn_fn`).
+fn slice_fn(m: str) -> Option<str> {
+    if m == "sort" || m == "sort_unstable" {
+        return Some("sort");
+    }
+    if m == "sort_by" || m == "sort_unstable_by" {
+        return Some("sort_by");
+    }
+    if m == "sort_by_key" || m == "sort_unstable_by_key" {
+        return Some("sort_by_key");
+    }
+    if m == "retain" || m == "pop" || m == "remove" || m == "swap_remove" || m == "extend" || m == "extend_from_slice" {
+        return Some(m);
+    }
+    if m == "truncate" || m == "clear" {
+        return Some("truncate");
+    }
+    if m == "insert" {
+        return Some("rotate_in");
+    }
+    None
+}
+
+/// `textDocument/definition` (klc's `definition`).
+pub fn definition(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (uri, target);
+    // A lifetime's declaration, a label's loop (milestone LT3a).
+    if let Some(j) = lsp_lifetimes.definition(a, off) {
+        return Some(j);
+    }
+    // An operation: the implementation it runs (milestone W's review).
+    let op = lsp_traits.op_at(a, off);
+    if op >= 0 {
+        let ans = a.index.ops[op].answers.clone();
+        let spans = lsp_traits.op_targets(a, ans[..]);
+        if spans.len == 1 {
+            return Some(lsp_base.location(a, spans[0]));
+        }
+        return Some(locations(a, spans[..]));
+    }
+    let Some(u) = lsp_common.def_at(a, off) else { return Some(Json.Null) };
+    let span = u.span;
+    let def = u.def;
+    let dr = &def;
+    match *dr {
+        Def.Builtin(b) => {
+            // A prelude trait (`T: PartialEq`, `impl Display`): its declaration in klc's copy of
+            // lib/prelude.kl.
+            if let Some(t) = lsp_common.prelude_named(b[..]) {
+                if t < lsp_base.top(a).traits.defs.len {
+                    return Some(lsp_base.location(a, lsp_base.top(a).traits.defs[t].span));
+                }
+            }
+            // LT2's built-in methods (milestone LT3b, H7, LD457): the library code that makes them.
+            if let Some(sp) = lsp_iter.definition(a, b[..]) {
+                return Some(lsp_base.location(a, sp));
+            }
+            // `unzip` (milestone E): lib/iter.kl's `unzip_of`.
+            if b[..] == "unzip" {
+                let f = func_named(a, "$iter.unzip_of", "iter.unzip_of");
+                if f >= 0 {
+                    return Some(lsp_base.location(a, a.index.funcs[f].span));
+                }
+            }
+            // A sort or `retain` (milestone J-b): lib/slice.kl's function it calls.
+            if let Some(f) = slice_fn(b[..]) {
+                let g = func_named(a, format("$slice.", f)[..], format("slice.", f)[..]);
+                if g >= 0 {
+                    return Some(lsp_base.location(a, a.index.funcs[g].span));
+                }
+            }
+        }
+        _ => {}
+    }
+    // Milestone I: `x.into()` goes to the `From`'s `from`; an associated item's use to the `impl`
+    // that gives it there.
+    if let Some(c) = lsp_traits.conversion_at(a, span, &def) {
+        if c.func >= 0 && c.func < a.index.funcs.len {
+            return Some(lsp_base.location(a, a.index.funcs[c.func].span));
+        }
+    }
+    if let Some(sp) = lsp_traits.assoc_target(a, span, &def) {
+        return Some(lsp_base.location(a, sp));
+    }
+    // A use of a closure held in a local (milestone J, plan §30.9): the closure expression.
+    match *dr {
+        Def.Local(decl) => {
+            if !same(span, decl) {
+                let li = lsp_common.local(a, decl);
+                if li >= 0 {
+                    match a.tys.ty(a.index.locals[li].ty) {
+                        Type.Struct(id) => {
+                            let te = lsp_base.end(a);
+                            if id >= 0 && id < te.structs.len {
+                                if let Some(ci) = te.structs[id].closure {
+                                    if ci >= 0 && ci < te.closures.len && a.in_main(te.closures[ci].span.lo) {
+                                        return Some(lsp_base.location(a, te.closures[ci].span));
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Some(match lsp_common.def_span(a, &def) {
+        Some(sp) => lsp_base.location(a, sp),
+        None => Json.Null,
+    })
+}
+
+/// `textDocument/implementation` (milestone W, plan §25.13).
+pub fn implementation(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (uri, target);
+    let spans = lsp_traits.implementations(a, off);
+    Some(locations(a, spans[..]))
+}
+
+/// The item a `use m.{x}` entry of the document at `off` brings in (klc's rename `import_at`).
+fn import_at(a: *const Analysis, off: i64) -> Option<Use> {
+    if a.mm.imports.len == 0 {
+        return None;
+    }
+    var key: String = [];
+    var span = Span.new(0, 0);
+    var found = false;
+    for n in a.mm.imports[0].keys() {
+        let im = a.mm.imports[0].get(&n).unwrap();
+        if lsp_common.contains(im.span, off) {
+            key = format(a.sy.text(im.key));
+            span = im.span;
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return None;
+    }
+    let k = key[..];
+    for i in 0..a.index.funcs.len {
+        let f = &a.index.funcs[i];
+        if f.method.is_none() && f.trait_fn.is_none() && f.name[..] == k {
+            return Some(Use { span: span, def: Def.Func(i) });
+        }
+    }
+    let te = lsp_base.end(a);
+    for i in 0..te.structs.len {
+        if te.structs[i].name[..] == k {
+            return Some(Use { span: span, def: Def.Struct(i) });
+        }
+    }
+    for i in 0..te.enums.len {
+        if te.enums[i].name[..] == k && te.enums[i].generic.is_none() {
+            return Some(Use { span: span, def: Def.Enum(i) });
+        }
+    }
+    for i in 0..a.index.globals.len {
+        if a.index.globals[i].name[..] == k {
+            return Some(Use { span: span, def: Def.Global(i) });
+        }
+    }
+    let tt = lsp_base.top(a);
+    for i in 0..tt.traits.defs.len {
+        if tt.traits.defs[i].name[..] == k {
+            return Some(Use { span: span, def: Def.Trait(i) });
+        }
+    }
+    None
+}
+
+/// Is `sp` in one of klc's internal modules (the prelude, lib/cmp.kl), outside the document?
+fn internal(a: *const Analysis, sp: Span) -> bool {
+    let m = a.mm.at(sp.lo as i64);
+    m >= 0 && m < a.mm.list.len && merge.internal(a.mm.list[m].name[..]) && !a.in_main(sp.lo)
+}
+
+fn def_internal(a: *const Analysis, d: *const Def) -> bool {
+    match lsp_common.def_span(a, d) {
+        Some(sp) => internal(a, sp),
+        None => false,
+    }
+}
+
+/// `textDocument/references` (klc's `references`, with KF10's name tokens and `impl` headers).
+pub fn references(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
+    let _ = (uri, target);
+    // A lifetime's, within its binder; a label's (milestone LT3a).
+    if let Some(j) = lsp_lifetimes.references(a, off) {
+        return Some(j);
+    }
+    // On an operator (`==`) that runs the program's function: that function's (milestone W's
+    // review).
+    var got: Option<Def> = None;
+    if let Some(u) = lsp_common.def_at(a, off) {
+        got = Some(u.def);
+    } else {
+        let op = lsp_traits.op_at(a, off);
+        if op >= 0 {
+            for x in a.index.ops[op].answers.iter() {
+                if let Some(f) = x.func {
+                    got = Some(Def.Func(f));
+                    break;
+                }
+            }
+        }
+        if got.is_none() {
+            if let Some(u) = import_at(a, off) {
+                got = Some(u.def);
+            }
+        }
+    }
+    let Some(def) = got else { return Some(Json.Null) };
+    // A trait's method (milestone W): the trait's declaration, each `impl`'s method, every call of
+    // any of them, and the operations that run them.
+    let fns = lsp_traits.family(a, &def);
+    var family: [dyn]Def = [];
+    for f in fns.iter() {
+        family.push(Def.Func(*f));
+    }
+    var spans: [dyn]Span = [];
+    for u in a.index.uses.iter() {
+        if matches(&u.def, &def, family[..]) {
+            spans.push(u.span);
+        }
+    }
+    for u in a.decls.iter() {
+        if matches(&u.def, &def, family[..]) {
+            spans.push(u.span);
+        }
+    }
+    for d in family.iter() {
+        if let Some(sp) = lsp_common.def_span(a, d) {
+            spans.push(sp);
+        }
+    }
+    if let Some(sp) = lsp_common.def_span(a, &def) {
+        spans.push(sp);
+    }
+    var ops: [dyn]Span = [];
+    match *(&def) {
+        Def.Func(f) => {
+            if fns.len == 0 {
+                var one: [dyn]i64 = [];
+                one.push(f);
+                ops = lsp_traits.op_uses(a, one[..]);
+            } else {
+                ops = lsp_traits.op_uses(a, fns[..]);
+            }
+        }
+        _ => ops = lsp_traits.op_uses(a, fns[..]),
+    }
+    for sp in ops.iter() {
+        spans.push(*sp);
+    }
+    // A trait brought in by `use m.{Shape}`: that entry too.
+    let ims = lsp_common.import_spans(a, &def);
+    for sp in ims.iter() {
+        spans.push(*sp);
+    }
+    // A struct's or an enum's `impl` headers, as rename finds them (KF10).
+    let hs = lsp_common.impl_headers(a, &def);
+    for sp in hs.iter() {
+        spans.push(*sp);
+    }
+    // Not klc's internal modules' (the prelude's, lib/cmp.kl's) uses of what isn't declared there
+    // (`panic`, a bound).
+    var keep_internal = def_internal(a, &def);
+    for d in family.iter() {
+        if def_internal(a, d) {
+            keep_internal = true;
+        }
+    }
+    if !keep_internal {
+        var kept: [dyn]Span = [];
+        for sp in spans.iter() {
+            if !internal(a, *sp) {
+                kept.push(*sp);
+            }
+        }
+        spans = kept;
+    }
+    // A use written with more than the name (`m.f`, `*Two<'a, 'b>`): the name's own token, as
+    // rename edits it (`occurrences`, KF10); sorted, without repeats.
+    let out = lsp_common.name_tokens(a, &def, spans);
+    Some(locations(a, out[..]))
+}
+
+fn matches(d: *const Def, def: *const Def, family: []const Def) -> bool {
+    if ide.def_eq(d, def) {
+        return true;
+    }
+    for f in family.iter() {
+        if ide.def_eq(d, f) {
+            return true;
+        }
+    }
+    false
 }
