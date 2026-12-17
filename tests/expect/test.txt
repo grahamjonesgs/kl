@@ -1,0 +1,789 @@
+# Expected results (test): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== test guide/guide-15-testing-L108.kl
+status 0
+out| ok    area_of_a_rectangle
+out| ok    a_square_is_a_rect
+out| 2 passed, 0 failed
+
+== test guide/guide-15-testing-L157.kl
+status 1
+out| ok    two_numbers
+out| ok    no_comma
+out| FAIL  a_space_after_the_comma (parse.kl:22:5: assertion failed: left == right)
+out|         left: None
+out|        right: Some([5, 6])
+out|       --- output
+out|       parsing "5, 6"
+out| 2 passed, 1 failed
+
+== test guide/guide-15-testing-L225.kl
+status 1
+out| ok    reads_the_port
+out| FAIL  reads_a_short_port (config.kl:16:9: the test returned Err(Bad))
+out| 1 passed, 1 failed
+
+== test guide/guide-15-testing-L287/main.kl
+status 0
+out| ok    from_the_origin
+out| ok    geometry.taxicab_is_symmetric
+out| ok    geometry.abs_of_the_minimum
+out| 3 passed, 0 failed
+
+== test lib/ascii.kl
+status 0
+out| ok    classes
+out| ok    digits
+out| ok    parsing_u64
+out| ok    utf8_lengths
+out| 4 passed, 0 failed
+
+== test lib/ascii.kl (a copy)
+status 0
+out| ok    classes
+out| ok    digits
+out| ok    parsing_u64
+out| ok    utf8_lengths
+out| 4 passed, 0 failed
+
+== test lib/ascii.kl (a copy) --checked
+status 0
+out| ok    classes
+out| ok    digits
+out| ok    parsing_u64
+out| ok    utf8_lengths
+out| 4 passed, 0 failed
+
+== test lib/display.kl
+status 0
+out| ok    bcd_digits
+out| ok    put_and_digit
+out| ok    floats
+out| 3 passed, 0 failed
+
+== test lib/display.kl (a copy)
+status 0
+out| ok    bcd_digits
+out| ok    put_and_digit
+out| ok    floats
+out| 3 passed, 0 failed
+
+== test lib/display.kl (a copy) --checked
+status 0
+out| ok    bcd_digits
+out| ok    put_and_digit
+out| ok    floats
+out| 3 passed, 0 failed
+
+== test lib/fixed.kl
+status 0
+out| ok    edges
+out| ok    wrapping
+out| ok    arithmetic
+out| ok    rounding
+out| ok    printing
+out| ok    conversions
+out| ok    sums
+out| 7 passed, 0 failed
+
+== test lib/fixed.kl (a copy)
+status 0
+out| ok    edges
+out| ok    wrapping
+out| ok    arithmetic
+out| ok    rounding
+out| ok    printing
+out| ok    conversions
+out| ok    sums
+out| 7 passed, 0 failed
+
+== test lib/fixed.kl (a copy) --checked
+status 0
+out| ok    edges
+out| ok    wrapping
+out| ok    arithmetic
+out| ok    rounding
+out| ok    printing
+out| ok    conversions
+out| ok    sums
+out| 7 passed, 0 failed
+
+== test lib/fmt.kl
+status 0
+out| ok    hex_and_binary
+out| ok    decimal
+out| ok    fixed_places
+out| ok    scientific
+out| 4 passed, 0 failed
+
+== test lib/fmt.kl (a copy)
+status 0
+out| ok    hex_and_binary
+out| ok    decimal
+out| ok    fixed_places
+out| ok    scientific
+out| 4 passed, 0 failed
+
+== test lib/fmt.kl (a copy) --checked
+status 0
+out| ok    hex_and_binary
+out| ok    decimal
+out| ok    fixed_places
+out| ok    scientific
+out| 4 passed, 0 failed
+
+== test lib/hash.kl
+status 0
+out| ok    pinned_values
+out| ok    a_string_and_its_text_hash_alike
+out| ok    lengths_and_zero_bytes_count
+out| ok    widths_agree
+out| ok    tuples_options_arrays
+out| 5 passed, 0 failed
+
+== test lib/hash.kl (a copy)
+status 0
+out| ok    pinned_values
+out| ok    a_string_and_its_text_hash_alike
+out| ok    lengths_and_zero_bytes_count
+out| ok    widths_agree
+out| ok    tuples_options_arrays
+out| 5 passed, 0 failed
+
+== test lib/hash.kl (a copy) --checked
+status 0
+out| ok    pinned_values
+out| ok    a_string_and_its_text_hash_alike
+out| ok    lengths_and_zero_bytes_count
+out| ok    widths_agree
+out| ok    tuples_options_arrays
+out| 5 passed, 0 failed
+
+== test lib/random.kl
+status 0
+out| ok    same_seed_same_numbers
+out| ok    below_and_range_stay_inside
+out| 2 passed, 0 failed
+
+== test lib/random.kl (a copy)
+status 0
+out| ok    same_seed_same_numbers
+out| ok    below_and_range_stay_inside
+out| 2 passed, 0 failed
+
+== test lib/random.kl (a copy) --checked
+status 0
+out| ok    same_seed_same_numbers
+out| ok    below_and_range_stay_inside
+out| 2 passed, 0 failed
+
+== test lib/text.kl
+status 0
+out| ok    parse_int_decimal_and_hex
+out| ok    parse_int_errors
+out| ok    trimming
+out| ok    prefixes_and_finding
+out| ok    splitting
+out| ok    floats
+out| 6 passed, 0 failed
+
+== test lib/text.kl (a copy)
+status 0
+out| ok    parse_int_decimal_and_hex
+out| ok    parse_int_errors
+out| ok    trimming
+out| ok    prefixes_and_finding
+out| ok    splitting
+out| ok    floats
+out| 6 passed, 0 failed
+
+== test lib/text.kl (a copy) --checked
+status 0
+out| ok    parse_int_decimal_and_hex
+out| ok    parse_int_errors
+out| ok    trimming
+out| ok    prefixes_and_finding
+out| ok    splitting
+out| ok    floats
+out| 6 passed, 0 failed
+
+== test tests/klctest/background.kl --checked --timeout 3
+status 1
+out| ok    leaves_a_child
+out| FAIL  spins_after_a_child (background.kl:17:9: timed out after 3 s)
+out|       --- output
+out|       started
+out| 1 passed, 1 failed
+
+== test tests/klctest/background.kl --leak-check --timeout 3
+status 1
+out| ok    leaves_a_child
+out| FAIL  spins_after_a_child (background.kl:17:9: timed out after 3 s)
+out|       --- output
+out|       started
+out| 1 passed, 1 failed
+
+== test tests/klctest/background.kl --timeout 1
+status 1
+out| ok    leaves_a_child
+out| FAIL  spins_after_a_child (background.kl:17:9: timed out after 1 s)
+out|       --- output
+out|       started
+out| 1 passed, 1 failed
+
+== test tests/klctest/background.kl --timeout 3
+status 1
+out| ok    leaves_a_child
+out| FAIL  spins_after_a_child (background.kl:17:9: timed out after 3 s)
+out|       --- output
+out|       started
+out| 1 passed, 1 failed
+
+== test tests/klctest/broken.kl
+status 1
+err| broken.kl:3:5: error: mismatched types for `==`: i64 and str
+err| 3 |     assert_eq(1, "one");
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 1 error found
+
+== test tests/klctest/broken.kl --checked --timeout 3
+status 1
+err| broken.kl:3:5: error: mismatched types for `==`: i64 and str
+err| 3 |     assert_eq(1, "one");
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 1 error found
+
+== test tests/klctest/broken.kl --leak-check --timeout 3
+status 1
+err| broken.kl:3:5: error: mismatched types for `==`: i64 and str
+err| 3 |     assert_eq(1, "one");
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 1 error found
+
+== test tests/klctest/broken.kl --timeout 3
+status 1
+err| broken.kl:3:5: error: mismatched types for `==`: i64 and str
+err| 3 |     assert_eq(1, "one");
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 1 error found
+
+== test tests/klctest/checked.kl --checked
+status 1
+out| FAIL  use_after_free (checked.kl:8:20: use after free)
+out|       --- output
+out|       leak check: 0 allocations outstanding (1 allocated, 1 freed)
+out| ok    fine
+out| FAIL  leaks (checked.kl:18:9: leak check: 1 allocations outstanding (1 allocated, 0 freed))
+out|       --- output
+out|       leak check: 1 allocations outstanding (1 allocated, 0 freed)
+out| 1 passed, 2 failed
+
+== test tests/klctest/checked.kl --checked --timeout 3
+status 1
+out| FAIL  use_after_free (checked.kl:8:20: use after free)
+out|       --- output
+out|       leak check: 0 allocations outstanding (1 allocated, 1 freed)
+out| ok    fine
+out| FAIL  leaks (checked.kl:18:9: leak check: 1 allocations outstanding (1 allocated, 0 freed))
+out|       --- output
+out|       leak check: 1 allocations outstanding (1 allocated, 0 freed)
+out| 1 passed, 2 failed
+
+== test tests/klctest/checked.kl --filter leaks
+status 0
+out| ok    leaks
+out| 1 passed, 0 failed
+
+== test tests/klctest/checked.kl --leak-check --timeout 3
+status 1
+out| ok    use_after_free
+out| ok    fine
+out| FAIL  leaks (checked.kl:18:9: leak check: 1 allocations outstanding (1 allocated, 0 freed))
+out|       --- output
+out|       leak check: 1 allocations outstanding (1 allocated, 0 freed)
+out| 2 passed, 1 failed
+
+== test tests/klctest/checked.kl --timeout 3
+status 0
+out| ok    use_after_free
+out| ok    fine
+out| ok    leaks
+out| 3 passed, 0 failed
+
+== test tests/klctest/exits.kl
+status 1
+out| FAIL  exits_with_0 (exits.kl:9:9: the test exited before finishing (status 0))
+out| FAIL  exits_with_3 (exits.kl:14:9: the test exited before finishing (status 3))
+out| ok    finishes
+out| FAIL  opens (exits.kl:22:9: the test returned Err(No such file or directory))
+out| 1 passed, 3 failed
+
+== test tests/klctest/exits.kl --checked --timeout 3
+status 1
+out| FAIL  exits_with_0 (exits.kl:9:9: the test exited before finishing (status 0))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  exits_with_3 (exits.kl:14:9: the test exited before finishing (status 3))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| ok    finishes
+out| FAIL  opens (exits.kl:22:9: the test returned Err(No such file or directory))
+out|       --- output
+out|       leak check: 0 allocations outstanding (1 allocated, 1 freed)
+out| 1 passed, 3 failed
+
+== test tests/klctest/exits.kl --leak-check --timeout 3
+status 1
+out| FAIL  exits_with_0 (exits.kl:9:9: the test exited before finishing (status 0))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  exits_with_3 (exits.kl:14:9: the test exited before finishing (status 3))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| ok    finishes
+out| FAIL  opens (exits.kl:22:9: the test returned Err(No such file or directory))
+out|       --- output
+out|       leak check: 0 allocations outstanding (1 allocated, 1 freed)
+out| 1 passed, 3 failed
+
+== test tests/klctest/exits.kl --timeout 3
+status 1
+out| FAIL  exits_with_0 (exits.kl:9:9: the test exited before finishing (status 0))
+out| FAIL  exits_with_3 (exits.kl:14:9: the test exited before finishing (status 3))
+out| ok    finishes
+out| FAIL  opens (exits.kl:22:9: the test returned Err(No such file or directory))
+out| 1 passed, 3 failed
+
+== test tests/klctest/failing.kl --checked --timeout 3
+status 1
+out| ok    passes
+out| FAIL  unequal (failing.kl:17:5: assertion failed: left == right)
+out|         left: Some("a")
+out|        right: None
+out|       --- output
+out|       about to compare
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  panics (failing.kl:27:5: gave up)
+out|       --- output
+out|       a message first
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  exits (failing.kl:30:9: the test exited before finishing (status 3))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  spins (failing.kl:34:9: timed out after 3 s)
+out| FAIL  sees_arguments (failing.kl:43:5: assertion failed: left == right)
+out|         left: 1
+out|        right: 3
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| 1 passed, 6 failed
+
+== test tests/klctest/failing.kl --filter sees_
+status 1
+out| FAIL  sees_arguments (failing.kl:43:5: assertion failed: left == right)
+out|         left: 1
+out|        right: 3
+out| 0 passed, 1 failed
+
+== test tests/klctest/failing.kl --leak-check --timeout 3
+status 1
+out| ok    passes
+out| FAIL  unequal (failing.kl:17:5: assertion failed: left == right)
+out|         left: Some("a")
+out|        right: None
+out|       --- output
+out|       about to compare
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  panics (failing.kl:27:5: gave up)
+out|       --- output
+out|       a message first
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  exits (failing.kl:30:9: the test exited before finishing (status 3))
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  spins (failing.kl:34:9: timed out after 3 s)
+out| FAIL  sees_arguments (failing.kl:43:5: assertion failed: left == right)
+out|         left: 1
+out|        right: 3
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| 1 passed, 6 failed
+
+== test tests/klctest/failing.kl --target klausscpu-linux
+status 2
+err| klc: `test` runs the tests, so it builds for this machine (x86_64-linux) or for bare metal on the emulator (klausscpu-none); for klausscpu-linux, run `klc test` there
+err| usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]
+err|        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
+err|        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+err|        klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
+err|        klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
+err|        klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)
+err|        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
+err|        klc lsp                                 (a language server on stdin/stdout)
+err|
+err|   build      compile FILE.kl to an executable (default name: FILE); with
+err|              --lib, to a static library for a C program (default name:
+err|              libFILE.a, and the C header FILE.h of its `export fn`s beside
+err|              it): no `main`, the runtime set up when the C program starts
+err|   run        build for the machine klc runs on (x86_64-linux on the PC,
+err|              klausscpu-linux on the board) and run the program, with the
+err|              ARGS after `--` as its arguments; exits with its status
+err|   test       build FILE.kl's tests (each `test fn` in it and its modules)
+err|              and run each in a process of its own, or an emulator run of its
+err|              own for klausscpu-none (klausscc --emulate); prints `ok` or
+err|              `FAIL` per test and a summary; exits with 0 only if all pass.
+err|              The target is this machine's (the default) or klausscpu-none.
+err|              --filter TEXT runs the tests whose name contains TEXT (with
+err|              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
+err|              `--` are each test's arguments
+err|   test --doc build and run the Kl examples in the doc comments of FILE.kl
+err|              and its modules (--lib: of klc's libraries and built-ins),
+err|              each a program of its own for this machine; prints `ok` or
+err|              `FAIL` per example and a summary
+err|   doc        write reference pages (HTML) from the doc comments of FILE.kl
+err|              and the modules it uses (--lib: klc's libraries), to DIR
+err|              (default kldoc); --private includes items that aren't pub
+err|   fmt        format Kl files in place (a directory: its .kl files) in Kl's
+err|              one style; --check lists the files that would change and
+err|              --diff shows how, both changing nothing (exit status 1 if
+err|              anything would change); --stdin formats standard input to
+err|              standard output. `klc fmt --help` says more
+err|   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
+err|              lib/board.overrides
+err|   lsp        serve the Language Server Protocol on stdin and stdout, for
+err|              editors: diagnostics, hover, go to definition, references,
+err|              completion, the outline and formatting (editors/vscode uses it)
+err|   FILE.c     C files to compile (with the target's clang and C library) and
+err|              link with the program: its `extern fn`s can call them, and they
+err|              can call its `export fn`s
+err|   -l NAME    link the library NAME (libNAME), as the C compiler's -l
+err|   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
+err|   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
+err|              or klausscpu-none (bare metal: an ELF for klausscc or the board).
+err|              klc on the board builds for klausscpu-linux with the board's
+err|              clang, and for klausscpu-none with a bare-metal kit
+err|              (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
+err|   --mmio     how a hosted program reaches device registers: linux (the
+err|              klausscpu-mmio driver; the default for klausscpu-linux) or
+err|              mock (an in-memory register file with a log; the default for
+err|              x86_64-linux)
+err|   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
+err|              (C files and libraries are then not used)
+err|   -g         debug information (DWARF) for lldb or gdb; the default
+err|              optimisation level becomes -O0
+err|   -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
+err|   --leak-check  count heap allocations and frees; report what is left at exit
+err|   --checked  a checked build: panic on use after free, double free, freeing
+err|              what isn't a heap block's start, views of a [dyn] array or
+err|              String that grew and moved, and pointers into returned stack
+err|              frames (slower, and freed memory is never reused; implies
+err|              --leak-check)
+err|
+
+== test tests/klctest/failing.kl --timeout 0.5 -- one two words
+status 1
+out| ok    passes
+out| FAIL  unequal (failing.kl:17:5: assertion failed: left == right)
+out|         left: Some("a")
+out|        right: None
+out|       --- output
+out|       about to compare
+out| FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
+out| FAIL  panics (failing.kl:27:5: gave up)
+out|       --- output
+out|       a message first
+out| FAIL  exits (failing.kl:30:9: the test exited before finishing (status 3))
+out| FAIL  spins (failing.kl:34:9: timed out after T s)
+out| ok    sees_arguments
+out| 2 passed, 5 failed
+
+== test tests/klctest/failing.kl --timeout 3
+status 1
+out| ok    passes
+out| FAIL  unequal (failing.kl:17:5: assertion failed: left == right)
+out|         left: Some("a")
+out|        right: None
+out|       --- output
+out|       about to compare
+out| FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
+out| FAIL  panics (failing.kl:27:5: gave up)
+out|       --- output
+out|       a message first
+out| FAIL  exits (failing.kl:30:9: the test exited before finishing (status 3))
+out| FAIL  spins (failing.kl:34:9: timed out after 3 s)
+out| FAIL  sees_arguments (failing.kl:43:5: assertion failed: left == right)
+out|         left: 1
+out|        right: 3
+out| 1 passed, 6 failed
+
+== test tests/klctest/modules/main.kl
+status 0
+out| ok    doubles
+out| ok    parses
+out| ok    shapes.area_of_a_square
+out| ok    shapes.area_of_nothing
+out| 4 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --checked --timeout 3
+status 0
+out| ok    doubles
+out| ok    parses
+out| ok    shapes.area_of_a_square
+out| ok    shapes.area_of_nothing
+out| 4 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --filter area
+status 0
+out| ok    shapes.area_of_a_square
+out| ok    shapes.area_of_nothing
+out| 2 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --filter double --exact
+status 1
+out| no test matches: no test's name is `double` (of 4)
+out| 0 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --filter doubles --exact
+status 0
+out| ok    doubles
+out| 1 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --filter nope
+status 1
+out| no test matches: no test's name contains `nope` (of 4)
+out| 0 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --leak-check --timeout 3
+status 0
+out| ok    doubles
+out| ok    parses
+out| ok    shapes.area_of_a_square
+out| ok    shapes.area_of_nothing
+out| 4 passed, 0 failed
+
+== test tests/klctest/modules/main.kl --timeout 3
+status 0
+out| ok    doubles
+out| ok    parses
+out| ok    shapes.area_of_a_square
+out| ok    shapes.area_of_nothing
+out| 4 passed, 0 failed
+
+== test tests/klctest/modules/main.kl -O0 -g --checked
+status 0
+out| ok    doubles
+out| ok    parses
+out| ok    shapes.area_of_a_square
+out| ok    shapes.area_of_nothing
+out| 4 passed, 0 failed
+
+== test tests/klctest/none.kl
+status 0
+out| no tests: none.kl has no `test fn`
+out| 0 passed, 0 failed
+
+== test tests/klctest/none.kl --checked --timeout 3
+status 0
+out| no tests: none.kl has no `test fn`
+out| 0 passed, 0 failed
+
+== test tests/klctest/none.kl --leak-check --timeout 3
+status 0
+out| no tests: none.kl has no `test fn`
+out| 0 passed, 0 failed
+
+== test tests/klctest/none.kl --timeout 3
+status 0
+out| no tests: none.kl has no `test fn`
+out| 0 passed, 0 failed
+
+== test tests/klctest/select.kl
+status 1
+out| FAIL  one (select.kl:5:5: one ran)
+out| FAIL  two (select.kl:9:5: two ran)
+out| FAIL  three (select.kl:13:5: three ran)
+out| ok    prints_a_fake_panic
+out| 1 passed, 3 failed
+
+== test tests/klctest/select.kl --checked --timeout 3
+status 1
+out| FAIL  one (select.kl:5:5: one ran)
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  two (select.kl:9:5: two ran)
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  three (select.kl:13:5: three ran)
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| ok    prints_a_fake_panic
+out| 1 passed, 3 failed
+
+== test tests/klctest/select.kl --leak-check --timeout 3
+status 1
+out| FAIL  one (select.kl:5:5: one ran)
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  two (select.kl:9:5: two ran)
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| FAIL  three (select.kl:13:5: three ran)
+out|       --- output
+out|       leak check: 0 allocations outstanding (0 allocated, 0 freed)
+out| ok    prints_a_fake_panic
+out| 1 passed, 3 failed
+
+== test tests/klctest/select.kl --timeout 3
+status 1
+out| FAIL  one (select.kl:5:5: one ran)
+out| FAIL  two (select.kl:9:5: two ran)
+out| FAIL  three (select.kl:13:5: three ran)
+out| ok    prints_a_fake_panic
+out| 1 passed, 3 failed
+
+== test tests/libtests/child_tests.kl
+status 0
+out| ok    pipes_both_ways
+out| ok    stderr_and_exit_codes
+out| ok    null_streams
+out| ok    environment
+out| ok    environment_as_getenv_sees_it
+out| ok    extra_descriptors
+out| ok    descriptor_numbers_that_collide_with_pipe_ends
+out| ok    spawn_errors
+out| ok    wait_and_try_wait
+out| ok    kill_errors
+out| ok    a_process_group_is_killed_whole
+out| ok    without_a_group_the_child_shares_ours
+out| ok    poll_waits_for_events
+out| ok    non_blocking_reads_and_writes
+out| ok    a_big_write_to_a_slow_reader
+out| ok    a_closed_reader_is_epipe
+out| ok    read_exact_stops_at_the_end
+out| ok    a_child_gets_the_default_sigpipe
+out| 18 passed, 0 failed
+
+== test tests/libtests/child_tests.kl --checked
+status 0
+out| ok    pipes_both_ways
+out| ok    stderr_and_exit_codes
+out| ok    null_streams
+out| ok    environment
+out| ok    environment_as_getenv_sees_it
+out| ok    extra_descriptors
+out| ok    descriptor_numbers_that_collide_with_pipe_ends
+out| ok    spawn_errors
+out| ok    wait_and_try_wait
+out| ok    kill_errors
+out| ok    a_process_group_is_killed_whole
+out| ok    without_a_group_the_child_shares_ours
+out| ok    poll_waits_for_events
+out| ok    non_blocking_reads_and_writes
+out| ok    a_big_write_to_a_slow_reader
+out| ok    a_closed_reader_is_epipe
+out| ok    read_exact_stops_at_the_end
+out| ok    a_child_gets_the_default_sigpipe
+out| 18 passed, 0 failed
+
+== test tests/libtests/collections_tests.kl
+status 0
+out| ok    empty_tables_find_nothing
+out| ok    insert_get_replace_remove
+out| ok    insertion_order_and_swap_remove
+out| ok    get_or_insert_with_makes_once
+out| ok    growth_keeps_everything
+out| ok    collisions_and_removal
+out| ok    index_backward_shift_wraps_past_the_end
+out| ok    removing_the_last_entry
+out| ok    against_a_plain_model
+out| ok    string_keys_and_tuples
+out| ok    sets
+out| ok    str_maps
+out| ok    interning
+out| 13 passed, 0 failed
+
+== test tests/libtests/collections_tests.kl --checked
+status 0
+out| ok    empty_tables_find_nothing
+out| ok    insert_get_replace_remove
+out| ok    insertion_order_and_swap_remove
+out| ok    get_or_insert_with_makes_once
+out| ok    growth_keeps_everything
+out| ok    collisions_and_removal
+out| ok    index_backward_shift_wraps_past_the_end
+out| ok    removing_the_last_entry
+out| ok    against_a_plain_model
+out| ok    string_keys_and_tuples
+out| ok    sets
+out| ok    str_maps
+out| ok    interning
+out| 13 passed, 0 failed
+
+== test tests/libtests/fs_tests.kl
+status 0
+out| ok    io_text_is_rusts
+out| ok    lstat_kinds_and_numbers
+out| ok    lstat_errors
+out| ok    read_dir_lists_entries
+out| ok    read_dir_many_entries
+out| ok    read_dir_errors
+out| ok    rename_moves_and_replaces
+out| ok    chmod_sets_bits
+out| ok    fchown_to_oneself
+out| ok    readlink_gives_the_target
+out| ok    exe_path_is_this_program
+out| 11 passed, 0 failed
+
+== test tests/libtests/fs_tests.kl --checked
+status 0
+out| ok    io_text_is_rusts
+out| ok    lstat_kinds_and_numbers
+out| ok    lstat_errors
+out| ok    read_dir_lists_entries
+out| ok    read_dir_many_entries
+out| ok    read_dir_errors
+out| ok    rename_moves_and_replaces
+out| ok    chmod_sets_bits
+out| ok    fchown_to_oneself
+out| ok    readlink_gives_the_target
+out| ok    exe_path_is_this_program
+out| 11 passed, 0 failed
+
+== test tests/libtests/process_tests.kl
+status 0
+out| ok    status_and_exit_codes
+out| ok    output_is_captured
+out| ok    both_pipes_fill_at_once
+out| ok    a_signal_ends_it
+out| ok    missing_program_and_bad_arguments
+out| ok    only_the_standard_descriptors_reach_the_child
+out| ok    status_text
+out| ok    temp_files
+out| ok    temp_dirs_and_names
+out| ok    paths
+out| 10 passed, 0 failed
+
+== test tests/libtests/process_tests.kl --checked
+status 0
+out| ok    status_and_exit_codes
+out| ok    output_is_captured
+out| ok    both_pipes_fill_at_once
+out| ok    a_signal_ends_it
+out| ok    missing_program_and_bad_arguments
+out| ok    only_the_standard_descriptors_reach_the_child
+out| ok    status_text
+out| ok    temp_files
+out| ok    temp_dirs_and_names
+out| ok    paths
+out| 10 passed, 0 failed

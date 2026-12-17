@@ -1,0 +1,3634 @@
+# Expected results (build-guide): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== build guide/guide-00-introduction-L27.kl klausscpu-linux
+status 0
+ir 213ae1bfcdc6a518
+
+== build guide/guide-00-introduction-L27.kl x86_64-linux
+status 0
+ir 5d9655a0cec46196
+
+== build guide/guide-00-introduction-L42.kl x86_64-linux
+status 1
+err| guide-00-introduction-L42.kl:4:5: error: `Board.switches` is read-only, so `Board.switches` can't be written
+err| 4 |     Board.switches = 1;
+err|   |     ^^^^^^^^^^^^^^
+err| 1 error found
+
+== build guide/guide-01-getting-started-L168.kl x86_64-linux
+status 1
+err| guide-01-getting-started-L168.kl:4:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| 4 |     let c = a + b;
+err|   |             ^^^^^
+err| 1 error found
+
+== build guide/guide-01-getting-started-L23.kl klausscpu-linux
+status 0
+ir dbc3f7a3e4a71b6a
+
+== build guide/guide-01-getting-started-L23.kl x86_64-linux
+status 0
+ir aa5183ef1179d108
+
+== build guide/guide-01-getting-started-L47.kl klausscpu-linux
+status 0
+ir 9db70f01f138a80a
+
+== build guide/guide-01-getting-started-L47.kl x86_64-linux
+status 0
+ir cf08b5df1afe57ec
+
+== build guide/guide-01-getting-started-L63.kl klausscpu-linux
+status 0
+ir f5dc2a84786f83e8
+
+== build guide/guide-01-getting-started-L63.kl x86_64-linux
+status 0
+ir 4d8c330cf49a5f7e
+
+== build guide/guide-02-values-and-types-L108.kl klausscpu-linux
+status 0
+ir 80e4aa08f7dd2467
+
+== build guide/guide-02-values-and-types-L108.kl x86_64-linux
+status 0
+ir 527000505a481495
+
+== build guide/guide-02-values-and-types-L142.kl klausscpu-linux
+status 0
+ir f09e3342e173bfdb
+
+== build guide/guide-02-values-and-types-L142.kl x86_64-linux
+status 0
+ir befc3de6a221b221
+
+== build guide/guide-02-values-and-types-L166.kl klausscpu-linux
+status 0
+ir 6f02b567dfbf6f00
+
+== build guide/guide-02-values-and-types-L166.kl x86_64-linux
+status 0
+ir eb0a78e2279cba82
+
+== build guide/guide-02-values-and-types-L188.kl klausscpu-linux
+status 0
+ir 32f75b29cdf78391
+
+== build guide/guide-02-values-and-types-L188.kl x86_64-linux
+status 0
+ir 23cc0b151d640b4f
+
+== build guide/guide-02-values-and-types-L212.kl klausscpu-linux
+status 0
+ir 7857a7def4c9b488
+
+== build guide/guide-02-values-and-types-L212.kl x86_64-linux
+status 0
+ir 2e5f59cf61afbc02
+
+== build guide/guide-02-values-and-types-L236.kl x86_64-linux
+status 1
+err| guide-02-values-and-types-L236.kl:3:17: error: expected f64, found an integer literal
+err| 3 |     let y = x * 2;
+err|   |                 ^
+err|   = note: an integer literal is never an f64: a float literal has a `.` or an exponent
+err|   = help: write `2.0`
+err| 1 error found
+
+== build guide/guide-02-values-and-types-L259.kl klausscpu-linux
+status 0
+ir 7eba128ede9ba427
+
+== build guide/guide-02-values-and-types-L259.kl x86_64-linux
+status 0
+ir 03301195d9d9d91d
+
+== build guide/guide-02-values-and-types-L26.kl x86_64-linux
+status 1
+err| guide-02-values-and-types-L26.kl:2:17: error: literal 256 is out of range for u8 (0..=255)
+err| 2 |     let x: u8 = 256;
+err|   |                 ^^^
+err| 1 error found
+
+== build guide/guide-02-values-and-types-L294.kl klausscpu-linux
+status 0
+ir af8ff7fa3bf1232b
+
+== build guide/guide-02-values-and-types-L294.kl x86_64-linux
+status 0
+ir 69c21fdd01f4e1ad
+
+== build guide/guide-02-values-and-types-L360.kl klausscpu-linux
+status 0
+ir 0b6f0cfab4f5d232
+
+== build guide/guide-02-values-and-types-L360.kl x86_64-linux
+status 0
+ir 65113889a81d8c64
+
+== build guide/guide-02-values-and-types-L379.kl x86_64-linux
+status 1
+err| guide-02-values-and-types-L379.kl:3:5: error: cannot assign to `n`, which is not declared with `var`
+err| 3 |     n = 2;
+err|   |     ^
+err| guide-02-values-and-types-L379.kl:2:9: note: `n` is declared here; use `var` to make it mutable
+err| 2 |     let n = 1;
+err|   |         ^
+err| 1 error found
+
+== build guide/guide-02-values-and-types-L39.kl klausscpu-linux
+status 0
+ir c53cf2546730955e
+
+== build guide/guide-02-values-and-types-L39.kl x86_64-linux
+status 0
+ir 24a02e0fef2711dc
+
+== build guide/guide-02-values-and-types-L399.kl klausscpu-linux
+status 0
+ir 87deaf75dc2cca69
+
+== build guide/guide-02-values-and-types-L399.kl x86_64-linux
+status 0
+ir d50ad8bf433c63e7
+
+== build guide/guide-02-values-and-types-L439.kl klausscpu-linux
+status 0
+ir 44947ad17e522c95
+
+== build guide/guide-02-values-and-types-L439.kl x86_64-linux
+status 0
+ir 3aa10c93c17018ef
+
+== build guide/guide-02-values-and-types-L469.kl klausscpu-linux
+status 0
+ir 7c783616c7f47ee6
+
+== build guide/guide-02-values-and-types-L469.kl x86_64-linux
+status 0
+ir d3a5ea3bcb794afc
+
+== build guide/guide-02-values-and-types-L497.kl x86_64-linux
+status 1
+err| guide-02-values-and-types-L497.kl:1:5: error: the constant `A` depends on itself: `A` uses `B`, which uses `C`, which uses `A`
+err| 1 | let A = B + 1;
+err|   |     ^
+err|   = note: a constant's value can't depend on itself, directly or through other constants
+err| 1 error found
+
+== build guide/guide-02-values-and-types-L5.kl klausscpu-linux
+status 0
+ir d18de6662d2e529c
+
+== build guide/guide-02-values-and-types-L5.kl x86_64-linux
+status 0
+ir 45ea74aff423528e
+
+== build guide/guide-02-values-and-types-L511.kl x86_64-linux
+status 1
+err| guide-02-values-and-types-L511.kl:2:13: error: `start` is a `var`, so its value isn't known when the program is compiled
+err| 2 | var limit = start * 2;
+err|   |             ^^^^^
+err| guide-02-values-and-types-L511.kl:1:5: note: only `let` constants are compile-time values; make `start` a `let`, or set this in `main`
+err| 1 | var start = 10;
+err|   |     ^^^^^
+err| 1 error found
+
+== build guide/guide-02-values-and-types-L530.kl klausscpu-linux
+status 0
+ir dc50c0ae4e17f686
+
+== build guide/guide-02-values-and-types-L530.kl x86_64-linux
+status 0
+ir a4df49f98e8c9948
+
+== build guide/guide-02-values-and-types-L54.kl klausscpu-linux
+status 0
+ir 1d5debf88191fb0a
+
+== build guide/guide-02-values-and-types-L54.kl x86_64-linux
+status 0
+ir 3d4da53cc7c16940
+
+== build guide/guide-02-values-and-types-L68.kl x86_64-linux
+status 1
+err| guide-02-values-and-types-L68.kl:4:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| 4 |     let c = a + b;
+err|   |             ^^^^^
+err| 1 error found
+
+== build guide/guide-02-values-and-types-L83.kl klausscpu-linux
+status 0
+ir 081628e4e2dc7e92
+
+== build guide/guide-02-values-and-types-L83.kl x86_64-linux
+status 0
+ir 2ce2644a09704a38
+
+== build guide/guide-03-control-flow-L105.kl x86_64-linux
+status 1
+err| guide-03-control-flow-L105.kl:6:31: error: mismatched types: this `break` gives i64, but an earlier `break` of this loop gives no value
+err| 6 |         if n * n > 50 { break n; }
+err|   |                               ^
+err|   = note: every `break` of a `loop` gives its value, so they must all give the same type
+err| guide-03-control-flow-L105.kl:8:25: error: `break` with a value only works in `loop`; this one leaves a `while` loop
+err| 8 |     while n > 0 { break n; }
+err|   |                         ^
+err|   = note: a `while` loop has no value; store the result in a variable, or use `loop`
+err| 2 errors found
+
+== build guide/guide-03-control-flow-L133.kl klausscpu-linux
+status 0
+ir d795cd0e40069264
+
+== build guide/guide-03-control-flow-L133.kl x86_64-linux
+status 0
+ir 6225d11d09cd688e
+
+== build guide/guide-03-control-flow-L172.kl klausscpu-linux
+status 0
+ir 5be5d159f3af7081
+
+== build guide/guide-03-control-flow-L172.kl x86_64-linux
+status 0
+ir fc9230b125c7feab
+
+== build guide/guide-03-control-flow-L197.kl klausscpu-linux
+status 0
+ir 08cf077fcc9f4863
+
+== build guide/guide-03-control-flow-L197.kl x86_64-linux
+status 0
+ir 28cd675a6731a2a5
+
+== build guide/guide-03-control-flow-L233.kl x86_64-linux
+status 1
+err| guide-03-control-flow-L233.kl:3:27: error: unknown label `'outr`: no enclosing loop has it
+err| 3 |         if i == 1 { break 'outr; }
+err|   |                           ^^^^^
+err|   = note: the enclosing loops' labels are: `'outer`
+err| guide-03-control-flow-L233.kl:5:14: error: unknown label `'outer`: no enclosing loop has it
+err| 5 |     continue 'outer;
+err|   |              ^^^^^^
+err|   = note: a label names an enclosing loop: `'outer: for ... { ... break 'outer; }`
+err| 2 errors found
+
+== build guide/guide-03-control-flow-L251.kl klausscpu-linux
+status 0
+ir c893746c34a3f372
+
+== build guide/guide-03-control-flow-L251.kl x86_64-linux
+status 0
+ir 74169be6b8cf8738
+
+== build guide/guide-03-control-flow-L27.kl x86_64-linux
+status 1
+err| guide-03-control-flow-L27.kl:3:24: error: `if` without `else` can't produce a value (found i64)
+err| 3 |     let y = if x > 1 { 1 };
+err|   |                        ^
+err| 1 error found
+
+== build guide/guide-03-control-flow-L289.kl klausscpu-linux
+status 0
+ir 838c60defd7bb6d1
+
+== build guide/guide-03-control-flow-L289.kl x86_64-linux
+status 0
+ir 08fb34c492d5b8bb
+
+== build guide/guide-03-control-flow-L329.kl klausscpu-linux
+status 0
+ir ed6774550ac6320b
+
+== build guide/guide-03-control-flow-L329.kl x86_64-linux
+status 0
+ir f6c08a5ac25bd0d1
+
+== build guide/guide-03-control-flow-L369.kl klausscpu-linux
+status 0
+ir 3403862f29808b6a
+
+== build guide/guide-03-control-flow-L369.kl x86_64-linux
+status 0
+ir a58af3c533048cb8
+
+== build guide/guide-03-control-flow-L39.kl klausscpu-linux
+status 0
+ir ee578d12d2018267
+
+== build guide/guide-03-control-flow-L39.kl x86_64-linux
+status 0
+ir b851c51bbf0a93e9
+
+== build guide/guide-03-control-flow-L419.kl klausscpu-linux
+status 0
+ir d54ef3e98b9a2e34
+
+== build guide/guide-03-control-flow-L419.kl x86_64-linux
+status 0
+ir b919ed8bdcf3d056
+
+== build guide/guide-03-control-flow-L444.kl klausscpu-linux
+status 0
+ir cb13f6ec65348816
+
+== build guide/guide-03-control-flow-L444.kl x86_64-linux
+status 0
+ir 966fd42661caabf0
+
+== build guide/guide-03-control-flow-L484.kl x86_64-linux
+status 1
+err| guide-03-control-flow-L484.kl:3:5: error: non-exhaustive match: `i64.MIN..=0`, `3..=i64.MAX` not covered
+err| 3 |     match n {
+err|   |     ^
+err|   = note: add arms for them, or a `_` arm
+err| 1 error found
+
+== build guide/guide-03-control-flow-L5.kl klausscpu-linux
+status 0
+ir cbef78acbd5f21ed
+
+== build guide/guide-03-control-flow-L5.kl x86_64-linux
+status 0
+ir d4a82f9b9e7cc6e3
+
+== build guide/guide-03-control-flow-L505.kl klausscpu-linux
+status 0
+ir ceefe2033462ef6e
+
+== build guide/guide-03-control-flow-L505.kl x86_64-linux
+status 0
+ir f461def8db2af860
+
+== build guide/guide-03-control-flow-L537.kl klausscpu-linux
+status 0
+ir 3cec4da92e1048c4
+
+== build guide/guide-03-control-flow-L537.kl x86_64-linux
+status 0
+ir 1784045dae725ea6
+
+== build guide/guide-03-control-flow-L74.kl klausscpu-linux
+status 0
+ir 6c187ba3ce5fa794
+
+== build guide/guide-03-control-flow-L74.kl x86_64-linux
+status 0
+ir 097f24e2a90f1bc2
+
+== build guide/guide-04-functions-L111.kl klausscpu-linux
+status 0
+ir 92e7d2ee03a92ac2
+
+== build guide/guide-04-functions-L111.kl x86_64-linux
+status 0
+ir caede02d40436d34
+
+== build guide/guide-04-functions-L136.kl klausscpu-linux
+status 0
+ir 2b6048a55c1b7991
+
+== build guide/guide-04-functions-L136.kl x86_64-linux
+status 0
+ir 8bff914113b6f09f
+
+== build guide/guide-04-functions-L164.kl klausscpu-linux
+status 0
+ir 67e4604e43a4af53
+
+== build guide/guide-04-functions-L164.kl x86_64-linux
+status 0
+ir 046b3a3eca91c2e5
+
+== build guide/guide-04-functions-L193.kl x86_64-linux
+status 1
+err| guide-04-functions-L193.kl:1:1: error: the program has no `main` function
+err| 1 | fn sign(x: i32) -> i32 {
+err|   | ^
+err| guide-04-functions-L193.kl:2:5: error: mismatched types: expected i32, found ()
+err| 2 |     if x > 0 { return 1; }
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^
+err| 2 errors found
+
+== build guide/guide-04-functions-L204.kl x86_64-linux
+status 1
+err| guide-04-functions-L204.kl:4:5: error: `add` takes 2 arguments but 1 was given
+err| 4 |     add(1);
+err|   |     ^^^^^^
+err| guide-04-functions-L204.kl:1:4: note: the function is declared here
+err| 1 | fn add(a: i32, b: i32) -> i32 { a + b }
+err|   |    ^^^
+err| guide-04-functions-L204.kl:5:12: error: mismatched types: expected i32, found str
+err| 5 |     add(1, "x");
+err|   |            ^^^
+err| 2 errors found
+
+== build guide/guide-04-functions-L219.kl x86_64-linux
+status 1
+err| guide-04-functions-L219.kl:2:5: error: functions can only be declared at the top level, not inside a block
+err| 2 |     fn helper() {}
+err|   |     ^^
+err|   = note: functions don't capture local variables; declare it outside and pass what it needs as parameters
+err| 1 error found
+
+== build guide/guide-04-functions-L26.kl klausscpu-linux
+status 0
+ir ff4cb5a039c2ca61
+
+== build guide/guide-04-functions-L26.kl x86_64-linux
+status 0
+ir 1c93e757d5d49083
+
+== build guide/guide-04-functions-L3.kl klausscpu-linux
+status 0
+ir 88bb4c4af3bc01e8
+
+== build guide/guide-04-functions-L3.kl x86_64-linux
+status 0
+ir 3a3713dbed54d996
+
+== build guide/guide-04-functions-L67.kl klausscpu-linux
+status 0
+ir d214310dead0c20e
+
+== build guide/guide-04-functions-L67.kl x86_64-linux
+status 0
+ir 5a83f9a52d390cc8
+
+== build guide/guide-04-functions-L90.kl klausscpu-linux
+status 0
+ir b4d5b964e84ff62f
+
+== build guide/guide-04-functions-L90.kl x86_64-linux
+status 0
+ir 1d9559c44d683fc1
+
+== build guide/guide-05-structs-arrays-slices-strings-L117.kl x86_64-linux
+status 1
+err| guide-05-structs-arrays-slices-strings-L117.kl:3:17: error: an array length must be a constant, and `n` is a local variable
+err| 3 |     let a = [0; n];
+err|   |                 ^
+err| guide-05-structs-arrays-slices-strings-L117.kl:2:9: note: `n` is declared here
+err| 2 |     let n = 4;
+err|   |         ^
+err|   = note: an array's length is fixed when the program is compiled; for a length known only when it runs, use `alloc([]T, n)` or a `[dyn]T`
+err| guide-05-structs-arrays-slices-strings-L117.kl:4:13: error: an array length can't be negative (this one is -2)
+err| 4 |     let b: [0 - 2]u8 = [];
+err|   |             ^^^^^
+err| 2 errors found
+
+== build guide/guide-05-structs-arrays-slices-strings-L132.kl klausscpu-linux
+status 0
+ir 35a696d74804ad25
+
+== build guide/guide-05-structs-arrays-slices-strings-L132.kl x86_64-linux
+status 0
+ir 343888f983071cc3
+
+== build guide/guide-05-structs-arrays-slices-strings-L161.kl klausscpu-linux
+status 0
+ir 956f1a84e08659a7
+
+== build guide/guide-05-structs-arrays-slices-strings-L161.kl x86_64-linux
+status 0
+ir bc6fb2ab715d2605
+
+== build guide/guide-05-structs-arrays-slices-strings-L201.kl x86_64-linux
+status 1
+err| guide-05-structs-arrays-slices-strings-L201.kl:1:13: error: `bad` returns a view ([]i64), but has no view parameter for it to view
+err| 1 | fn bad() -> []i64 {
+err|   |             ^^^^^
+err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
+err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err| 1 error found
+
+== build guide/guide-05-structs-arrays-slices-strings-L229.kl klausscpu-linux
+status 0
+ir 441c576bb88d70fe
+
+== build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux
+status 0
+ir a080d1058437ec94
+
+== build guide/guide-05-structs-arrays-slices-strings-L284.kl klausscpu-linux
+status 0
+ir 3954d735f9bf65cb
+
+== build guide/guide-05-structs-arrays-slices-strings-L284.kl x86_64-linux
+status 0
+ir d5b98ffad9555545
+
+== build guide/guide-05-structs-arrays-slices-strings-L33.kl klausscpu-linux
+status 0
+ir 5ab052e18a9d77c3
+
+== build guide/guide-05-structs-arrays-slices-strings-L33.kl x86_64-linux
+status 0
+ir 59230b0a6b01ffcd
+
+== build guide/guide-05-structs-arrays-slices-strings-L342.kl klausscpu-linux
+status 0
+ir 37dbd2f86992f91a
+
+== build guide/guide-05-structs-arrays-slices-strings-L342.kl x86_64-linux
+status 0
+ir 6da7148463b7671c
+
+== build guide/guide-05-structs-arrays-slices-strings-L374.kl klausscpu-linux
+status 0
+ir e6c697974640a20b
+
+== build guide/guide-05-structs-arrays-slices-strings-L374.kl x86_64-linux
+status 0
+ir c48a8b1f9ea74625
+
+== build guide/guide-05-structs-arrays-slices-strings-L426.kl x86_64-linux
+status 1
+err| guide-05-structs-arrays-slices-strings-L426.kl:9:17: error: a slice of a `let` array is read-only, but `total` takes a writable slice: expected []i64, found []const i64
+err| 9 |     print(total(prices[..]), "\n");
+err|   |                 ^^^^^^^^^^
+err| guide-05-structs-arrays-slices-strings-L426.kl:8:9: note: `prices` is declared with `let` here
+err| 8 |     let prices = [3, 4, 5];
+err|   |         ^^^^^^
+err|   = note: if `total` doesn't write to `xs`, declare its parameter `xs: []const i64`; otherwise declare `prices` with `var`
+err| guide-05-structs-arrays-slices-strings-L426.kl:11:5: error: cannot assign to an element of `view`, a read-only slice ([]const i64)
+err| 11 |     view[0] = 9;
+err|    |     ^^^^^^^
+err| guide-05-structs-arrays-slices-strings-L426.kl:10:9: note: `view` is declared here as []const i64
+err| 10 |     let view = prices[..];
+err|    |         ^^^^
+err|   = note: a `[]const` slice only reads; to write through `view`, make it a []i64: a slice of a `var` array or `[dyn]` array, or `alloc`'s
+err| 2 errors found
+
+== build guide/guide-05-structs-arrays-slices-strings-L455.kl x86_64-linux
+status 1
+err| guide-05-structs-arrays-slices-strings-L455.kl:7:11: error: `frozen[..]` is used here, but `frozen` was moved
+err| 7 |     print(frozen[0], "\n");          // frozen has nothing left
+err|   |           ^^^^^^^^^
+err| guide-05-structs-arrays-slices-strings-L455.kl:5:18: note: `frozen` is moved here
+err| 5 |     var thawed = frozen;             // and frozen into thawed
+err|   |                  ^^^^^^
+err|   = note: `frozen` is a [dyn]i64, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(frozen)`, or give it a new value before using it again
+err| 1 error found
+
+== build guide/guide-05-structs-arrays-slices-strings-L485.kl klausscpu-linux
+status 0
+ir 7368927b0e59cd1b
+
+== build guide/guide-05-structs-arrays-slices-strings-L485.kl x86_64-linux
+status 0
+ir 42d92fe527266a15
+
+== build guide/guide-05-structs-arrays-slices-strings-L5.kl klausscpu-linux
+status 0
+ir a1d61e28dae9840a
+
+== build guide/guide-05-structs-arrays-slices-strings-L5.kl x86_64-linux
+status 0
+ir ab49510e077308e4
+
+== build guide/guide-05-structs-arrays-slices-strings-L51.kl x86_64-linux
+status 1
+err| guide-05-structs-arrays-slices-strings-L51.kl:4:13: error: missing field `y` in `Point` literal
+err| 4 |     let p = Point { x: 1 };
+err|   |             ^^^^^^^^^^^^^^
+err| 1 error found
+
+== build guide/guide-05-structs-arrays-slices-strings-L524.kl klausscpu-linux
+status 0
+ir 32fccf4268bf9530
+
+== build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux
+status 0
+ir 4355698015c86ad2
+
+== build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux
+status 0
+ir 09360af43f9fa35c
+
+== build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux
+status 0
+ir 97824709897bc2ba
+
+== build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux
+status 0
+ir ccfd49acd6a69c24
+
+== build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux
+status 0
+ir 3413db456130a2da
+
+== build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux
+status 0
+ir 89e0501d9072818c
+
+== build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux
+status 0
+ir b4bf83266bc91ca2
+
+== build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux
+status 0
+ir 81ff4da5b8b08db7
+
+== build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux
+status 0
+ir de554427c5c3b385
+
+== build guide/guide-05-structs-arrays-slices-strings-L67.kl klausscpu-linux
+status 0
+ir f0603f66f9493a5f
+
+== build guide/guide-05-structs-arrays-slices-strings-L67.kl x86_64-linux
+status 0
+ir 9a1405ca431a5ba5
+
+== build guide/guide-05-structs-arrays-slices-strings-L682.kl x86_64-linux
+status 1
+err| guide-05-structs-arrays-slices-strings-L682.kl:4:13: error: mismatched types for `==`: [3]i64 and [2]i64
+err| 4 |     let c = a == b;
+err|   |             ^^^^^^
+err|   = note: arrays of different lengths are never equal; compare slices (`a[..] == b[..]`) to compare contents of any length
+err| guide-05-structs-arrays-slices-strings-L682.kl:5:13: error: mismatched types for `==`: str and []const i64
+err| 5 |     let d = "abc" == a[..];
+err|   |             ^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 2 errors found
+
+== build guide/guide-05-structs-arrays-slices-strings-L710.kl klausscpu-linux
+status 0
+ir b6e05423fd2152c9
+
+== build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux
+status 0
+ir 870f35c7629d7a03
+
+== build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux
+status 0
+ir e185e91f4240da60
+
+== build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux
+status 0
+ir 54d306ca1ce1d342
+
+== build guide/guide-05-structs-arrays-slices-strings-L88.kl klausscpu-linux
+status 0
+ir eb9da05d0b259d1a
+
+== build guide/guide-05-structs-arrays-slices-strings-L88.kl x86_64-linux
+status 0
+ir b1f6635d4bbf1520
+
+== build guide/guide-06-ownership-and-borrowing-L1003.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1003.kl:11:13: error: cannot move `g.name` out of `g`: `Log` has a `Drop`, which runs on the whole `Log` when `g` is dropped
+err| 11 |     let n = g.name;
+err|    |             ^^^^^^
+err|   = help: take it out with `take(&g.name)`, which leaves the empty value for the `Drop` to see, or `swap` it
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1032.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1032.kl:1:23: error: the field `Window.data` can't be a view ([]i32)
+err| 1 | struct Window { data: []i32, start: i64 }
+err|   |                       ^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err|   = help: to hold views, mark the struct: `struct Window<'a> { .. }`
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L104.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L104.kl:4:5: error: cannot assign through `c`, a read-only pointer (*const Config)
+err| 4 |     c.limit = 0;
+err|   |     ^^^^^^^
+err| guide-06-ownership-and-borrowing-L104.kl:3:10: note: `c` is declared here as *const Config
+err| 3 | fn reset(c: *const Config) {
+err|   |          ^
+err|   = note: a `*const` pointer only reads; if this function writes through `c`, declare the parameter `c: *Config` (callers then pass a writable one)
+err| guide-06-ownership-and-borrowing-L104.kl:10:5: error: cannot assign through `p`, a read-only pointer (*const Config)
+err| 10 |     *p = Config { limit: 4 };
+err|    |     ^^
+err| guide-06-ownership-and-borrowing-L104.kl:9:9: note: `p` is declared here as *const Config
+err| 9 |     let p = &c;
+err|   |         ^
+err|   = note: a `*const` pointer only reads; to write through `p`, make it a *Config: `&` of a `var`, or `alloc`'s
+err| guide-06-ownership-and-borrowing-L104.kl:11:10: error: cannot free `p`, a read-only pointer (*const Config)
+err| 11 |     free(p);
+err|    |          ^
+err| guide-06-ownership-and-borrowing-L104.kl:9:9: note: `p` is declared here as *const Config
+err| 9 |     let p = &c;
+err|   |         ^
+err|   = note: a `*const` pointer only reads memory that something else owns; free the *Config that `alloc` gave (or the [dyn] array or String)
+err| 3 errors found
+
+== build guide/guide-06-ownership-and-borrowing-L1045.kl klausscpu-linux
+status 0
+ir 5f83b277a452b769
+
+== build guide/guide-06-ownership-and-borrowing-L1045.kl x86_64-linux
+status 0
+ir 3593cbcffed6e8e7
+
+== build guide/guide-06-ownership-and-borrowing-L1067.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1067.kl:4:20: error: can't store this str in the field `Person.name`: it views `name`, a parameter's text, which may not live as long
+err| 4 |     Person { name: name }
+err|   |                    ^^^^
+err| guide-06-ownership-and-borrowing-L1067.kl:3:11: note: declared here
+err| 3 | fn person(name: str) -> Person {
+err|   |           ^^^^
+err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err|   = help: to hold views, mark the struct: `struct Person<'a> { .. }`
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1086.kl klausscpu-linux
+status 0
+ir bccb363b899ce060
+
+== build guide/guide-06-ownership-and-borrowing-L1086.kl x86_64-linux
+status 0
+ir b40806e979d996d6
+
+== build guide/guide-06-ownership-and-borrowing-L1117.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1117.kl:5:5: error: cannot append to `xs` while a view of `xs[..]` is in use
+err| 5 |     append(&xs, 4, 5);                   // may move the elements
+err|   |     ^^^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L1117.kl:4:17: note: the view is taken here
+err| 4 |     let first = &xs[0];
+err|   |                 ^^^^^^
+err| guide-06-ownership-and-borrowing-L1117.kl:6:11: note: and used here, later
+err| 6 |     print(*first, "\n");
+err|   |           ^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1136.kl klausscpu-linux
+status 0
+ir 3882bb186354ab88
+
+== build guide/guide-06-ownership-and-borrowing-L1136.kl x86_64-linux
+status 0
+ir 5eb85680fbd039fa
+
+== build guide/guide-06-ownership-and-borrowing-L1196.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1196.kl:15:19: error: cannot use `c` while a writable view of `c` is in use
+err| 15 |     set(&*r, peek(&c) + 1);               // r's view of c is in use
+err|    |                   ^^
+err| guide-06-ownership-and-borrowing-L1196.kl:15:9: note: the view is taken here
+err| 15 |     set(&*r, peek(&c) + 1);               // r's view of c is in use
+err|    |         ^^^
+err| guide-06-ownership-and-borrowing-L1196.kl:13:13: note: from this writable view, which is in use until the call
+err| 13 |     let r = &c;
+err|    |             ^^
+err| guide-06-ownership-and-borrowing-L1196.kl:15:5: note: and used here, by the call it is an argument of
+err| 15 |     set(&*r, peek(&c) + 1);               // r's view of c is in use
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through a writable view taken before, so what it views stays in use, writable, from that view on
+err|   = help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1226.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1226.kl:6:5: error: `s` is dropped here, at the end of its block, while a view of it is in use
+err| 6 |     }
+err|   |     ^
+err| guide-06-ownership-and-borrowing-L1226.kl:5:16: note: the view is taken here
+err| 5 |         kept = s[..];
+err|   |                ^^^^^
+err| guide-06-ownership-and-borrowing-L1226.kl:7:11: note: and used here, later
+err| 7 |     print(kept, "\n");
+err|   |           ^^^^
+err|   = help: a view can't outlive what it views: declare `s` in the block where the view is used, or copy out what you need
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1253.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1253.kl:16:5: error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
+err| 16 |     }
+err|    |     ^
+err| guide-06-ownership-and-borrowing-L1253.kl:13:17: note: the view is taken here
+err| 13 |     let first = &LOG[0];
+err|    |                 ^^^^^^^
+err| guide-06-ownership-and-borrowing-L1253.kl:17:11: note: and used here, after the call
+err| 17 |     print(*first, "\n");
+err|    |           ^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `LOG` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1289.kl klausscpu-linux
+status 0
+ir 3d333dfedd96a05d
+
+== build guide/guide-06-ownership-and-borrowing-L1289.kl x86_64-linux
+status 0
+ir b3a67ca3586fa793
+
+== build guide/guide-06-ownership-and-borrowing-L130.kl klausscpu-linux
+status 0
+ir ee10db90663ca6e9
+
+== build guide/guide-06-ownership-and-borrowing-L130.kl x86_64-linux
+status 0
+ir c4d8b9d87b2641e3
+
+== build guide/guide-06-ownership-and-borrowing-L1313.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1313.kl:12:26: error: cannot use `xs[..]` while a writable view of `xs[..]` is in use
+err| 12 |     add(&*at(xs[..], 0), xs[1]);
+err|    |                          ^^^^^
+err| guide-06-ownership-and-borrowing-L1313.kl:12:9: note: the view is taken here
+err| 12 |     add(&*at(xs[..], 0), xs[1]);
+err|    |         ^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L1313.kl:12:11: note: from the view `at` returns, which is in use from its call
+err| 12 |     add(&*at(xs[..], 0), xs[1]);
+err|    |           ^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L1313.kl:12:5: note: and used here, by the call it is an argument of
+err| 12 |     add(&*at(xs[..], 0), xs[1]);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through the view a call returns, which is in use, writable, from that call on
+err|   = help: work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1339.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1339.kl:1:44: error: `bigger` returns a view (*const i64), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views
+err| 1 | fn bigger(a: *const i64, b: *const i64) -> *const i64 {
+err|   |                                            ^^^^^^^^^^
+err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
+err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64`
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1355.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1355.kl:3:5: error: `first` returns a view of `copy`, a local variable, which is gone when `first` returns
+err| 3 |     &copy[0]
+err|   |     ^^^^^^^^
+err|   = note: a returned view must view what the view parameter `xs` views; return a value instead (a copy, an owner, or an index)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1397.kl klausscpu-linux
+status 0
+ir 5f78e98f529dd157
+
+== build guide/guide-06-ownership-and-borrowing-L1397.kl x86_64-linux
+status 0
+ir 339b7dd6c1c5a545
+
+== build guide/guide-06-ownership-and-borrowing-L1432.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1432.kl:9:10: error: cannot free `text` while a read-only view of `text[..]` is in use
+err| 9 |     free(text);
+err|   |          ^^^^
+err| guide-06-ownership-and-borrowing-L1432.kl:8:13: note: the view is taken here
+err| 8 |     let t = halves(text);
+err|   |             ^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L1432.kl:10:11: note: and used here, later
+err| 10 |     print(t.1);
+err|    |           ^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1458.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1458.kl:9:12: error: this tuple holds two views of `*n`, and one of them is writable
+err| 9 |     report((s, n));
+err|   |            ^^^^^^
+err| guide-06-ownership-and-borrowing-L1458.kl:9:13: note: one is `s`
+err| 9 |     report((s, n));
+err|   |             ^
+err| guide-06-ownership-and-borrowing-L1458.kl:9:16: note: and the other is `n`
+err| 9 |     report((s, n));
+err|   |                ^
+err| guide-06-ownership-and-borrowing-L1458.kl:8:18: note: `s` holds a view of `n[..]`, taken here
+err| 8 |     let s: str = *n;
+err|   |                  ^^
+err|   = note: whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other
+err|   = help: keep one view of `*n` in the tuple: drop `s` and make its view from `n` where it is used, or put a copy of the value it reads in its place
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1507.kl klausscpu-linux
+status 0
+ir 5752fdfe2fab3734
+
+== build guide/guide-06-ownership-and-borrowing-L1507.kl x86_64-linux
+status 0
+ir 8eaa7d842b7bad52
+
+== build guide/guide-06-ownership-and-borrowing-L1541.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1541.kl:4:11: error: cannot use `n` while a writable view of `n` is in use
+err| 4 |     print(n, "\n");
+err|   |           ^
+err| guide-06-ownership-and-borrowing-L1541.kl:3:24: note: the view is taken here
+err| 3 |     var add = |x: i64| n += x;
+err|   |                        ^
+err| guide-06-ownership-and-borrowing-L1541.kl:5:5: note: and used here, later
+err| 5 |     add(1);
+err|   |     ^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1561.kl klausscpu-linux
+status 0
+ir c7673c91f5f4dcf9
+
+== build guide/guide-06-ownership-and-borrowing-L1561.kl x86_64-linux
+status 0
+ir 40e8977bfd26a5b3
+
+== build guide/guide-06-ownership-and-borrowing-L157.kl klausscpu-linux
+status 0
+ir 52931869fdc362da
+
+== build guide/guide-06-ownership-and-borrowing-L157.kl x86_64-linux
+status 0
+ir 7c408a7b75e9fad4
+
+== build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux
+status 0
+ir 762eadf70148e754
+
+== build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux
+status 0
+ir bf2a5fde6961734e
+
+== build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux
+status 0
+ir 80e9fb1dbbd3c5c6
+
+== build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux
+status 0
+ir 7e4aece90c66e748
+
+== build guide/guide-06-ownership-and-borrowing-L1725.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1725.kl:4:41: error: can't store `t` in `self.s`: through `self`, a `Rest` may only take views of what it holds
+err| 4 |     fn set(var self, t: str) { self.s = t; }
+err|   |                                         ^
+err|   = note: `self.s` would view what isn't `self`'s, but whoever lent `self` only knows the loans `self` carries
+err|   = help: build a new `Rest` where it is kept (`x = Rest { .. }`), or keep an index instead of the view
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1753.kl klausscpu-linux
+status 0
+ir 0ed650f3d39ce0ab
+
+== build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux
+status 0
+ir 425c6fba9bc302d5
+
+== build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux
+status 0
+ir 66e37daa8fc809f0
+
+== build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux
+status 0
+ir 3a2cc9d2ae405f2e
+
+== build guide/guide-06-ownership-and-borrowing-L1871.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L1871.kl:7:5: error: cannot append to `src` while a read-only view of `src[..]` is in use
+err| 7 |     append(&src, " three");
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L1871.kl:6:29: note: the view is taken here
+err| 6 |     words.push(Word { text: src[0..3], at: 0 });
+err|   |                             ^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L1871.kl:8:11: note: and used here, later
+err| 8 |     print(words[0].text, "\n");
+err|   |           ^^^^^^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L1972.kl klausscpu-linux
+status 0
+ir 922a2295de32c910
+
+== build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux
+status 0
+ir bca2aabf148de832
+
+== build guide/guide-06-ownership-and-borrowing-L2002.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2002.kl:11:5: error: `b` is dropped here, at the end of its block, while a view of it is in use
+err| 11 |     }
+err|    |     ^
+err| guide-06-ownership-and-borrowing-L2002.kl:10:13: note: the view is taken here
+err| 10 |         r = longest(a[..], b[..]);
+err|    |             ^^^^^^^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L2002.kl:12:11: note: and used here, later
+err| 12 |     print(r, "\n");
+err|    |           ^
+err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2025.kl klausscpu-linux
+status 0
+ir f3a892ff5d5a24f5
+
+== build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux
+status 0
+ir 82359d4d187c456f
+
+== build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux
+status 0
+ir 0c8a64b8ddb37106
+
+== build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux
+status 0
+ir a342a4b506cc73a8
+
+== build guide/guide-06-ownership-and-borrowing-L206.kl klausscpu-linux
+status 0
+ir 9e8245139d217db7
+
+== build guide/guide-06-ownership-and-borrowing-L206.kl x86_64-linux
+status 0
+ir 362af794b96cad89
+
+== build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux
+status 0
+ir 20a72a14b0b35077
+
+== build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux
+status 0
+ir f1192a197ccf4039
+
+== build guide/guide-06-ownership-and-borrowing-L2116.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2116.kl:9:10: error: can't store this str in `keep`'s `'static` parameter `name`: it views a String's bytes, which may not live as long
+err| 9 |     keep(s[..]);
+err|   |          ^^^^^
+err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2137.kl klausscpu-linux
+status 0
+ir 8c499e623cf6e662
+
+== build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux
+status 0
+ir 4288002275821cd8
+
+== build guide/guide-06-ownership-and-borrowing-L2157.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2157.kl:10:18: error: what `source`'s parameter `l` holds is `'static`, but this holds a view of `t[..]`, which may not live that long
+err| 10 |     print(source(&l), "\n");
+err|    |                  ^^
+err| guide-06-ownership-and-borrowing-L2157.kl:9:26: note: the view is taken here
+err| 9 |     let l = Lexer { src: t[..], pos: 0 };
+err|   |                          ^^^^^
+err|   = note: a `'static` position takes only views of what lives as long as the program (string literals, constants, a `'static` parameter's views)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2190.kl klausscpu-linux
+status 0
+ir 4af76b8b5fc3b925
+
+== build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux
+status 0
+ir 75765db6f3d4d817
+
+== build guide/guide-06-ownership-and-borrowing-L2219.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2219.kl:4:5: error: `first` returns a view of `t.y`, which lives for `'b`, but its result lives for `'a`
+err| 4 |     t.y
+err|   |     ^^^
+err|   = note: the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)
+err| guide-06-ownership-and-borrowing-L2219.kl:3:18: note: the view is taken here
+err| 3 | fn first<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> {
+err|   |                  ^
+err|   = help: give `t` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2301.kl klausscpu-linux
+status 0
+ir a1fabb55ec7d777c
+
+== build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux
+status 0
+ir 1c55c0f07476d11e
+
+== build guide/guide-06-ownership-and-borrowing-L2339.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2339.kl:4:40: error: `Lexer.pick` returns a view of what `other` views, but its result's elided lifetime is `self`'s
+err| 4 |     fn pick(self, other: str) -> str { other }
+err|   |                                        ^^^^^
+err|   = note: with no lifetime written in the result, it views what `self` views or holds (the receiver's, when there are several candidates)
+err| guide-06-ownership-and-borrowing-L2339.kl:4:19: note: the view is taken here
+err| 4 |     fn pick(self, other: str) -> str { other }
+err|   |                   ^^^^^
+err|   = help: name the lifetime the result lives for, on `other` and the result: `fn f<'b>(.., other: ..<'b>) -> ..<'b>`
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L236.kl klausscpu-linux
+status 0
+ir 9274cba08dd485d4
+
+== build guide/guide-06-ownership-and-borrowing-L236.kl x86_64-linux
+status 0
+ir 1452be213ef142f6
+
+== build guide/guide-06-ownership-and-borrowing-L2363.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2363.kl:1:28: error: `pick` returns a view (str), but has 2 view parameters it could view (`x`, `y`): callers couldn't tell which one the result views
+err| 1 | fn pick(x: str, y: str) -> str {
+err|   |                            ^^^
+err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
+err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn pick<'a>(x: str<'a>, y: str<'a>) -> str<'a>`
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2379.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2379.kl:2:5: error: `pick` returns a view of what `y` views, which lives for `'1`, but its result lives for `'a`
+err| 2 |     y
+err|   |     ^
+err|   = note: the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)
+err| guide-06-ownership-and-borrowing-L2379.kl:1:25: note: the view is taken here
+err| 1 | fn pick<'a>(x: str<'a>, y: str) -> str<'a> {
+err|   |                         ^
+err|   = help: give `y` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2393.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2393.kl:1:16: error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
+err| 1 | fn pick(x: str<'a>) -> str<'a> {
+err|   |                ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| guide-06-ownership-and-borrowing-L2393.kl:1:28: error: `'a` isn't declared: add it to the function's generics, `fn pick<'a>`
+err| 1 | fn pick(x: str<'a>) -> str<'a> {
+err|   |                            ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| 2 errors found
+
+== build guide/guide-06-ownership-and-borrowing-L2410.kl klausscpu-linux
+status 0
+ir 5233f2426d6b166a
+
+== build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux
+status 0
+ir 1516a5b81e79e19c
+
+== build guide/guide-06-ownership-and-borrowing-L2432.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2432.kl:13:5: error: `b` is dropped here, at the end of its block, while a view of it is in use
+err| 13 |     }
+err|    |     ^
+err| guide-06-ownership-and-borrowing-L2432.kl:12:18: note: the view is taken here
+err| 12 |         lx.reset(b[..]);
+err|    |                  ^^^^^
+err| guide-06-ownership-and-borrowing-L2432.kl:14:11: note: and used here, later
+err| 14 |     print(lx.src, "\n");
+err|    |           ^^^^^^
+err| guide-06-ownership-and-borrowing-L2432.kl:12:9: note: the view of `b[..]` went into `lx` here (a store effect)
+err| 12 |         lx.reset(b[..]);
+err|    |         ^^^^^^^^^^^^^^^
+err|   = help: a view can't outlive what it views: declare `b` in the block where the view is used, or copy out what you need
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2475.kl klausscpu-linux
+status 0
+ir 9edf499fa3ca9f54
+
+== build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux
+status 0
+ir 3f024026695b442a
+
+== build guide/guide-06-ownership-and-borrowing-L2498.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2498.kl:5:10: error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and this parameter's doesn't
+err| 5 |     keep(&x);
+err|   |          ^^
+err|   = note: such a view is followed only along direct calls whose signatures name its lifetime: a closure, a function value, a `dyn` call, a tuple, `Option` or struct, or a parameter whose `str` is `'static` couldn't keep its views apart from static ones
+err|   = help: pass it directly to a function whose parameter names the lifetime (`fn f<'a>(p: *str<'a>)`), or read through it here (`*q`)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2534.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2534.kl:1:22: error: `'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet
+err| 1 | struct Three<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
+err|   |                      ^^
+err|   = note: Kl takes one or two lifetimes per struct or enum (`struct Two<'a, 'b>`): each view it holds lives for one of them
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2547.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2547.kl:2:10: error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
+err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
+err|   |          ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| guide-06-ownership-and-borrowing-L2547.kl:2:27: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
+err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
+err|   |                           ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| guide-06-ownership-and-borrowing-L2547.kl:2:39: error: `'a` in a trait's method: Kl doesn't take a lifetime there yet
+err| 2 |     fn f<'a>(self, x: str<'a>) -> str<'a>;
+err|   |                                       ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err| 3 errors found
+
+== build guide/guide-06-ownership-and-borrowing-L2561.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2561.kl:1:19: error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
+err| 1 | fn f<'a>(x: (*str<'a>, i64)) {}
+err|   |                   ^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2588.kl klausscpu-linux
+status 0
+ir c19c8706833687f1
+
+== build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux
+status 0
+ir 48aef0af9fff80f7
+
+== build guide/guide-06-ownership-and-borrowing-L2605.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2605.kl:1:58: error: expected a type, found label `'b`
+err| 1 | fn pick<'a, 'b>(x: str<'a>, y: str<'b>) -> str<'a> where 'b: 'a {
+err|   |                                                          ^^
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2623.kl klausscpu-linux
+status 0
+ir b5b5323e31a248f8
+
+== build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux
+status 0
+ir f244958dc0a3ea36
+
+== build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux
+status 0
+ir 0c6222ce43f07440
+
+== build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux
+status 0
+ir d7c0f2f3f7700e42
+
+== build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir cad8a6ac0cebf4d3
+
+== build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir ed28b95bf7e11c2d
+
+== build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux
+status 0
+ir 874a41b5d27461f2
+
+== build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux
+status 0
+ir f350e672411f2e58
+
+== build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux
+status 0
+ir 55775cbcc1cedaef
+
+== build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux
+status 0
+ir 1bbb87cbabbde8e5
+
+== build guide/guide-06-ownership-and-borrowing-L2801.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2801.kl:5:11: error: calling the unsafe fn `peek` needs an `unsafe` block
+err| 5 |     print(peek(&x as *raw i64), "\n");
+err|   |           ^^^^
+err| guide-06-ownership-and-borrowing-L2801.kl:1:11: note: it is declared `unsafe fn` here
+err| 1 | unsafe fn peek(p: *raw i64) -> i64 { *p }
+err|   |           ^^^^
+err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+err|   = help: `unsafe { peek(...) }`
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2838.kl klausscpu-linux
+status 0
+ir f25df7a61c742e20
+
+== build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux
+status 0
+ir 01d65fab72fcfc96
+
+== build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux
+status 0
+ir dcdf30060a6a7db2
+
+== build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux
+status 0
+ir e5705d85062a51d0
+
+== build guide/guide-06-ownership-and-borrowing-L288.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L288.kl:5:5: error: cannot append to `xs` while a view of `xs[..]` is in use
+err| 5 |     xs.push(2);
+err|   |     ^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L288.kl:4:17: note: the view is taken here
+err| 4 |     let first = &xs[0];
+err|   |                 ^^^^^^
+err| guide-06-ownership-and-borrowing-L288.kl:6:11: note: and used here, later
+err| 6 |     print(*first, "\n");
+err|   |           ^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir ce824eebebef93ec
+
+== build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 137a8aea4ec35cf6
+
+== build guide/guide-06-ownership-and-borrowing-L2958.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L2958.kl:2:9: error: `x` is moved here after it was moved
+err| 2 |     (x, x)
+err|   |         ^
+err| guide-06-ownership-and-borrowing-L2958.kl:2:6: note: `x` is moved here
+err| 2 |     (x, x)
+err|   |      ^
+err| guide-06-ownership-and-borrowing-L2958.kl:1:10: note: `T` isn't `Copy`, so a `T` may own memory (a String, a `[dyn]` array), and using it moves it
+err| 1 | fn twice<T>(x: T) -> (T, T) {
+err|   |          ^
+err|   = help: require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L2977.kl klausscpu-linux
+status 0
+ir 87744030ab09094f
+
+== build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux
+status 0
+ir 717d6053e2bbc2a5
+
+== build guide/guide-06-ownership-and-borrowing-L308.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L308.kl:5:5: error: this call gets two views of `v`, and may write through one of them
+err| 5 |     v.extend((0..2).map(|i| v[i]));
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L308.kl:5:5: note: one is taken here
+err| 5 |     v.extend((0..2).map(|i| v[i]));
+err|   |     ^
+err| guide-06-ownership-and-borrowing-L308.kl:5:29: note: and the other here
+err| 5 |     v.extend((0..2).map(|i| v[i]));
+err|   |                             ^
+err|   = note: a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L327.kl klausscpu-linux
+status 0
+ir 9c332468006a0e4b
+
+== build guide/guide-06-ownership-and-borrowing-L327.kl x86_64-linux
+status 0
+ir 557518f321e5d49d
+
+== build guide/guide-06-ownership-and-borrowing-L33.kl klausscpu-linux
+status 0
+ir 8715ada5f33b542a
+
+== build guide/guide-06-ownership-and-borrowing-L33.kl x86_64-linux
+status 0
+ir cb6d4a10a21b8070
+
+== build guide/guide-06-ownership-and-borrowing-L347.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L347.kl:9:5: error: `pop` changes the `[dyn]`, and `ro` is read-only ([dyn]i64)
+err| 9 |     ro.pop();
+err|   |     ^^
+err|   = help: declare `ro` with `var`
+err| guide-06-ownership-and-borrowing-L347.kl:10:13: error: `pop` changes the `[dyn]` it is called on, and this [dyn]i64 is a temporary value
+err| 10 |     let t = mk().pop();
+err|    |             ^^^^
+err|   = help: put it in a `var` first
+err| 2 errors found
+
+== build guide/guide-06-ownership-and-borrowing-L376.kl klausscpu-linux
+status 0
+ir 14094d21a481b608
+
+== build guide/guide-06-ownership-and-borrowing-L376.kl x86_64-linux
+status 0
+ir 720c363412894356
+
+== build guide/guide-06-ownership-and-borrowing-L397.kl klausscpu-linux
+status 0
+ir 1ed488188d30b282
+
+== build guide/guide-06-ownership-and-borrowing-L397.kl x86_64-linux
+status 0
+ir 853d3abe9668e310
+
+== build guide/guide-06-ownership-and-borrowing-L426.kl klausscpu-linux
+status 0
+ir bd25707f97ce8b0e
+
+== build guide/guide-06-ownership-and-borrowing-L426.kl x86_64-linux
+status 0
+ir 9ecbbadd0890b664
+
+== build guide/guide-06-ownership-and-borrowing-L460.kl klausscpu-linux
+status 0
+ir 4176d5abf1fac66e
+
+== build guide/guide-06-ownership-and-borrowing-L460.kl x86_64-linux
+status 0
+ir a0e95b0ba3870090
+
+== build guide/guide-06-ownership-and-borrowing-L487.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L487.kl:5:11: error: `xs` is used here after it was moved
+err| 5 |     print(xs.len, "\n");
+err|   |           ^^
+err| guide-06-ownership-and-borrowing-L487.kl:4:14: note: `xs` is moved here
+err| 4 |     let ys = xs;
+err|   |              ^^
+err|   = note: `xs` is a [dyn]i64, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(xs)`, or give it a new value before using it again
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L523.kl klausscpu-linux
+status 0
+ir 14c3ecf0805a28bb
+
+== build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux
+status 0
+ir 2c25c6ffe008d351
+
+== build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux
+status 0
+ir 304bd4cd7d01ad68
+
+== build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux
+status 0
+ir 1de9d885411d80c2
+
+== build guide/guide-06-ownership-and-borrowing-L596.kl klausscpu-linux
+status 0
+ir 6b1de5f86b647ff0
+
+== build guide/guide-06-ownership-and-borrowing-L596.kl x86_64-linux
+status 0
+ir accf718408253fa6
+
+== build guide/guide-06-ownership-and-borrowing-L643.kl klausscpu-linux
+status 0
+ir bafd1f2abbcb0567
+
+== build guide/guide-06-ownership-and-borrowing-L643.kl x86_64-linux
+status 0
+ir d88e1ad5c12d7c7d
+
+== build guide/guide-06-ownership-and-borrowing-L689.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L689.kl:8:24: error: this temporary (a `String`) is dropped at the end of the statement while a view of it is in use
+err| 8 |     let w = first_word(format("good ", "day"));
+err|   |                        ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L689.kl:8:13: note: the view is taken here
+err| 8 |     let w = first_word(format("good ", "day"));
+err|   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| guide-06-ownership-and-borrowing-L689.kl:9:11: note: and used here, later
+err| 9 |     print(w, "\n");
+err|   |           ^
+err|   = help: keep it in a variable (`let s = ...;`) and use a view of that
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L712.kl klausscpu-linux
+status 0
+ir fa76d30662e9bd2b
+
+== build guide/guide-06-ownership-and-borrowing-L712.kl x86_64-linux
+status 0
+ir 30560ee4dbf22491
+
+== build guide/guide-06-ownership-and-borrowing-L74.kl klausscpu-linux
+status 0
+ir c31db92de7d5f261
+
+== build guide/guide-06-ownership-and-borrowing-L74.kl x86_64-linux
+status 0
+ir 16971ed64a3bab6b
+
+== build guide/guide-06-ownership-and-borrowing-L784.kl klausscpu-linux
+status 0
+ir e99304005e136d14
+
+== build guide/guide-06-ownership-and-borrowing-L784.kl x86_64-linux
+status 0
+ir 20a6651b334ce916
+
+== build guide/guide-06-ownership-and-borrowing-L833.kl klausscpu-linux
+status 0
+ir d34fe9fb69d7a887
+
+== build guide/guide-06-ownership-and-borrowing-L833.kl x86_64-linux
+status 0
+ir c44401610c05e265
+
+== build guide/guide-06-ownership-and-borrowing-L858.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L858.kl:4:17: error: cannot move this String out of an element of an array
+err| 4 |     let first = names[0];
+err|   |                 ^^^^^^^^
+err|   = note: an element can't be moved out and leave a hole: `take(&xs[i])` moves it out and leaves the empty value (null, `[]`) behind, `swap` exchanges two, and `clone(xs[i])` copies it
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L883.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L883.kl:4:10: error: `buf` is freed here, but it may have been freed
+err| 4 |     free(buf);
+err|   |          ^^^
+err| guide-06-ownership-and-borrowing-L883.kl:3:27: note: `buf` is freed here
+err| 3 |     if buf.len > 8 { free(buf); }
+err|   |                           ^^^
+err|   = note: after `free`, `buf` has no value: give it a new one (`buf = ...`) before using it again
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L899.kl klausscpu-linux
+status 0
+ir 59f65731d03bbb8f
+
+== build guide/guide-06-ownership-and-borrowing-L899.kl x86_64-linux
+status 0
+ir 472528c23c3d72bd
+
+== build guide/guide-06-ownership-and-borrowing-L928.kl klausscpu-linux
+status 0
+ir 56ad988964f6e049
+
+== build guide/guide-06-ownership-and-borrowing-L928.kl x86_64-linux
+status 0
+ir 3e722b46557b0427
+
+== build guide/guide-06-ownership-and-borrowing-L954.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L954.kl:6:13: error: cannot move `xs` here: a deferred statement uses it when the block ends
+err| 6 |     consume(xs);
+err|   |             ^^
+err| guide-06-ownership-and-borrowing-L954.kl:5:11: note: the deferred statement
+err| 5 |     defer free(xs);
+err|   |           ^^^^^^^^
+err|   = note: remove the `defer` and give `xs` back where it should be, or move its value out with `take(&xs)`, which leaves the empty value (null, `[]`) for the deferred statement
+err| 1 error found
+
+== build guide/guide-06-ownership-and-borrowing-L980.kl x86_64-linux
+status 1
+err| guide-06-ownership-and-borrowing-L980.kl:12:11: error: `a.id` is used here, but `a` was moved
+err| 12 |     print(a.id, "\n");
+err|    |           ^^^^
+err| guide-06-ownership-and-borrowing-L980.kl:11:13: note: `a` is moved here
+err| 11 |     let b = a;
+err|    |             ^
+err|   = note: `a` is a Conn, which has a `Drop`: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value before using it again
+err| 1 error found
+
+== build guide/guide-07-function-values-enums-match-L127.kl klausscpu-linux
+status 0
+ir f58d60ad45d5c63b
+
+== build guide/guide-07-function-values-enums-match-L127.kl x86_64-linux
+status 0
+ir 3cab68f0176a1631
+
+== build guide/guide-07-function-values-enums-match-L167.kl klausscpu-linux
+status 0
+ir 38d0897dc627a331
+
+== build guide/guide-07-function-values-enums-match-L167.kl x86_64-linux
+status 0
+ir c069f5a3e54e2b9b
+
+== build guide/guide-07-function-values-enums-match-L222.kl klausscpu-linux
+status 0
+ir f404a68d23782cc4
+
+== build guide/guide-07-function-values-enums-match-L222.kl x86_64-linux
+status 0
+ir 2f50fedf195d9022
+
+== build guide/guide-07-function-values-enums-match-L268.kl klausscpu-linux
+status 0
+ir e536e03c39435cd1
+
+== build guide/guide-07-function-values-enums-match-L268.kl x86_64-linux
+status 0
+ir 77075b0d94b2085b
+
+== build guide/guide-07-function-values-enums-match-L310.kl klausscpu-linux
+status 0
+ir 5426b26b43074c4f
+
+== build guide/guide-07-function-values-enums-match-L310.kl x86_64-linux
+status 0
+ir 38476dc4c8afa5bd
+
+== build guide/guide-07-function-values-enums-match-L343.kl klausscpu-linux
+status 0
+ir 965d80ab585a53a1
+
+== build guide/guide-07-function-values-enums-match-L343.kl x86_64-linux
+status 0
+ir 4a89749ef25ba2ab
+
+== build guide/guide-07-function-values-enums-match-L370.kl klausscpu-linux
+status 0
+ir 5e8ae8bcd2158ab3
+
+== build guide/guide-07-function-values-enums-match-L370.kl x86_64-linux
+status 0
+ir 06ef0778df42e84d
+
+== build guide/guide-07-function-values-enums-match-L414.kl klausscpu-linux
+status 0
+ir d199482d16c3a45d
+
+== build guide/guide-07-function-values-enums-match-L414.kl x86_64-linux
+status 0
+ir 2e844c82d09d645b
+
+== build guide/guide-07-function-values-enums-match-L46.kl klausscpu-linux
+status 0
+ir 0fee005086ae2d07
+
+== build guide/guide-07-function-values-enums-match-L46.kl x86_64-linux
+status 0
+ir 316a0664038bd1fd
+
+== build guide/guide-07-function-values-enums-match-L461.kl klausscpu-linux
+status 0
+ir 50c1533690eb8496
+
+== build guide/guide-07-function-values-enums-match-L461.kl x86_64-linux
+status 0
+ir 55b7c8458efa1bb0
+
+== build guide/guide-07-function-values-enums-match-L520.kl klausscpu-linux
+status 0
+ir 6e2f1fd2f4588b03
+
+== build guide/guide-07-function-values-enums-match-L520.kl x86_64-linux
+status 0
+ir ccdfd18f472cd1ad
+
+== build guide/guide-07-function-values-enums-match-L576.kl x86_64-linux
+status 1
+err| guide-07-function-values-enums-match-L576.kl:5:5: error: non-exhaustive match: missing variants `Shape.Rect`, `Shape.Empty`
+err| 5 |     match s {
+err|   |     ^
+err|   = note: add an arm for each, or a `_` arm
+err| 1 error found
+
+== build guide/guide-07-function-values-enums-match-L592.kl x86_64-linux
+status 1
+err| guide-07-function-values-enums-match-L592.kl:3:5: error: non-exhaustive match: `(false, Some(1..=u8.MAX))` not covered
+err| 3 |     match pair {
+err|   |     ^
+err|   = note: add arms for them, or a `_` arm
+err| 1 error found
+
+== build guide/guide-07-function-values-enums-match-L609.kl x86_64-linux
+status 1
+err| guide-07-function-values-enums-match-L609.kl:7:9: error: this pattern is never reached: `Dir.North` is already matched above
+err| 7 |         Dir.North => print(2),
+err|   |         ^^^^^^^^^
+err| 1 error found
+
+== build guide/guide-07-function-values-enums-match-L634.kl x86_64-linux
+status 1
+err| guide-07-function-values-enums-match-L634.kl:6:9: error: `North` here is a new name that matches every value, not the variant; write `Dir.North`
+err| 6 |         North => print("n"),
+err|   |         ^^^^^
+err| 1 error found
+
+== build guide/guide-07-function-values-enums-match-L8.kl klausscpu-linux
+status 0
+ir e5178fc2a454aa5c
+
+== build guide/guide-07-function-values-enums-match-L8.kl x86_64-linux
+status 0
+ir 956889486164342a
+
+== build guide/guide-07-function-values-enums-match-L83.kl klausscpu-linux
+status 0
+ir 9ba6a68ea5795fb5
+
+== build guide/guide-07-function-values-enums-match-L83.kl x86_64-linux
+status 0
+ir e80c76f9d56bd5db
+
+== build guide/guide-08-methods-L114.kl x86_64-linux
+status 1
+err| guide-08-methods-L114.kl:9:5: error: the method `Counter.bump` takes `var self`, a writable view, but a pointer to a `let` variable is read-only
+err| 9 |     c.bump();
+err|   |     ^
+err| guide-08-methods-L114.kl:8:9: note: `c` is declared with `let` here
+err| 8 |     let c = Counter { n: 0 };
+err|   |         ^
+err|   = help: declare `c` with `var`; or, if `bump` doesn't change `self`, declare it `self`
+err| 1 error found
+
+== build guide/guide-08-methods-L12.kl klausscpu-linux
+status 0
+ir 5de998e446add896
+
+== build guide/guide-08-methods-L12.kl x86_64-linux
+status 0
+ir 6b3b6b73d9d091bc
+
+== build guide/guide-08-methods-L156.kl klausscpu-linux
+status 0
+ir 18b7f714fffb31eb
+
+== build guide/guide-08-methods-L156.kl x86_64-linux
+status 0
+ir ab2aa23858d56671
+
+== build guide/guide-08-methods-L195.kl x86_64-linux
+status 1
+err| guide-08-methods-L195.kl:13:5: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+err| 13 |     s.push(2);
+err|    |     ^^^^^^^^^
+err| guide-08-methods-L195.kl:12:13: note: the view is taken here
+err| 12 |     let t = s.top();
+err|    |             ^^^^^^^
+err| guide-08-methods-L195.kl:14:11: note: and used here, later
+err| 14 |     print(*t, "\n");
+err|    |           ^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| guide-08-methods-L195.kl:16:5: error: `s` is borrowed here after it was moved
+err| 16 |     s.push(3);
+err|    |     ^
+err| guide-08-methods-L195.kl:15:14: note: `s` is moved here
+err| 15 |     let xs = s.into_items();
+err|    |              ^
+err|   = note: `s` is a Stack, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(s)`, or give it a new value before using it again
+err| 2 errors found
+
+== build guide/guide-08-methods-L233.kl klausscpu-linux
+status 0
+ir efa313e94ae630f2
+
+== build guide/guide-08-methods-L233.kl x86_64-linux
+status 0
+ir 40b41fe6d5020f98
+
+== build guide/guide-08-methods-L292.kl klausscpu-linux
+status 0
+ir 749c658d54af841e
+
+== build guide/guide-08-methods-L292.kl x86_64-linux
+status 0
+ir fba0b03799236d24
+
+== build guide/guide-08-methods-L358/main.kl klausscpu-linux
+status 0
+ir ef427caaee4d7cd9
+
+== build guide/guide-08-methods-L358/main.kl x86_64-linux
+status 0
+ir 0400e038e8df1fbf
+
+== build guide/guide-08-methods-L391.kl klausscpu-linux
+status 0
+ir 1f281d725e37ce41
+
+== build guide/guide-08-methods-L391.kl x86_64-linux
+status 0
+ir 52e89d00abf28b5f
+
+== build guide/guide-08-methods-L431.kl klausscpu-linux
+status 0
+ir 3432dbe53e56fe47
+
+== build guide/guide-08-methods-L431.kl x86_64-linux
+status 0
+ir c7f0ec8435b5f9dd
+
+== build guide/guide-08-methods-L483.kl klausscpu-linux
+status 0
+ir 95e494ad2700d5c6
+
+== build guide/guide-08-methods-L483.kl x86_64-linux
+status 0
+ir 246609d9e3045ca8
+
+== build guide/guide-08-methods-L63.kl klausscpu-linux
+status 0
+ir 100a833a81d949cc
+
+== build guide/guide-08-methods-L63.kl x86_64-linux
+status 0
+ir 3aa38ecc9c3a289e
+
+== build guide/guide-09-option-and-result-L107.kl klausscpu-linux
+status 0
+ir aac0e03852da2fc7
+
+== build guide/guide-09-option-and-result-L107.kl x86_64-linux
+status 0
+ir e3dddec8bcc1f9b9
+
+== build guide/guide-09-option-and-result-L154.kl klausscpu-linux
+status 0
+ir 5d5954b5c41a4feb
+
+== build guide/guide-09-option-and-result-L154.kl x86_64-linux
+status 0
+ir 8a6f9f4b34969d6d
+
+== build guide/guide-09-option-and-result-L199.kl klausscpu-linux
+status 0
+ir 696414757867219d
+
+== build guide/guide-09-option-and-result-L199.kl x86_64-linux
+status 0
+ir dc6004ed582cd21b
+
+== build guide/guide-09-option-and-result-L20.kl klausscpu-linux
+status 0
+ir 874fe9496ad35883
+
+== build guide/guide-09-option-and-result-L20.kl x86_64-linux
+status 0
+ir b449ffce552b095d
+
+== build guide/guide-09-option-and-result-L218.kl klausscpu-linux
+status 0
+ir b3765e6f3dd0cab1
+
+== build guide/guide-09-option-and-result-L218.kl x86_64-linux
+status 0
+ir 105b79ab6a63e697
+
+== build guide/guide-09-option-and-result-L260.kl klausscpu-linux
+status 0
+ir ddd8ecc24651bac5
+
+== build guide/guide-09-option-and-result-L260.kl x86_64-linux
+status 0
+ir e051f64e0f30e5bb
+
+== build guide/guide-09-option-and-result-L306.kl klausscpu-linux
+status 0
+ir 971c7b7e45942fd1
+
+== build guide/guide-09-option-and-result-L306.kl x86_64-linux
+status 0
+ir dab7ced54aa36a23
+
+== build guide/guide-09-option-and-result-L347.kl x86_64-linux
+status 1
+err| guide-09-option-and-result-L347.kl:4:13: error: `?` can't return this error: it is text.ParseError, but `read` returns Result<i64, str>, whose error is str
+err| 4 |     let n = text.parse_int(s)?;
+err|   |             ^^^^^^^^^^^^^^^^^^
+err|   = note: `?` converts an error only with `From`, and there is no `From<text.ParseError> for str`
+err|   = help: match the error and return an `Err` of str: `let v = match x { Ok(v) => v, Err(e) => return Err(...) };`
+err| 1 error found
+
+== build guide/guide-09-option-and-result-L362.kl klausscpu-linux
+status 0
+ir 9655e09ce5172d1f
+
+== build guide/guide-09-option-and-result-L362.kl x86_64-linux
+status 0
+ir dcf486f7cc45e6e1
+
+== build guide/guide-09-option-and-result-L389.kl klausscpu-linux
+status 0
+ir e2a2584008ceee54
+
+== build guide/guide-09-option-and-result-L389.kl x86_64-linux
+status 0
+ir 529dde52678c2d26
+
+== build guide/guide-09-option-and-result-L442.kl klausscpu-linux
+status 0
+ir c868fe1f5655d9af
+
+== build guide/guide-09-option-and-result-L442.kl x86_64-linux
+status 0
+ir 21dcb3e2eafe862d
+
+== build guide/guide-09-option-and-result-L482.kl x86_64-linux
+status 1
+err| guide-09-option-and-result-L482.kl:10:5: error: cannot append to `xs` while a read-only view of `xs[..]` is in use
+err| 10 |     append(&xs, 2);
+err|    |     ^^^^^^^^^^^^^^
+err| guide-09-option-and-result-L482.kl:9:13: note: the view is taken here
+err| 9 |     let f = first(xs[..]);
+err|   |             ^^^^^^^^^^^^^
+err| guide-09-option-and-result-L482.kl:11:11: note: and used here, later
+err| 11 |     print(*f.unwrap(), "\n");
+err|    |           ^^^^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== build guide/guide-09-option-and-result-L66.kl klausscpu-linux
+status 0
+ir b5705fd3c66a5e01
+
+== build guide/guide-09-option-and-result-L66.kl x86_64-linux
+status 0
+ir 39a3d171446f51e7
+
+== build guide/guide-09-option-and-result-L83.kl x86_64-linux
+status 1
+err| guide-09-option-and-result-L83.kl:2:19: error: can't tell which `Option` type `None` is here
+err| 2 |     let nothing = None;
+err|   |                   ^^^^
+err|   = note: `None`, `Ok(x)` and `Err(e)` take their type from where they are used: a variable's declared type, a parameter, the function's result, or the other branch of an `if` or `match`
+err|   = help: give the variable a type: `let x: Option<i64> = None;`
+err| 1 error found
+
+== build guide/guide-10-generics-L124.kl x86_64-linux
+status 1
+err| guide-10-generics-L124.kl:4:12: error: `==` on two values of type `T` needs `T: PartialEq`
+err| 4 |         if xs[i] == *x {
+err|   |            ^^^^^^^^^^^
+err| guide-10-generics-L124.kl:1:10: note: `T` is declared here, with no bounds
+err| 1 | fn count<T>(xs: []const T, x: *const T) -> i64 {
+err|   |          ^
+err|   = note: a generic function may do with a `T` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `fn count<T: PartialEq>`
+err| 1 error found
+
+== build guide/guide-10-generics-L145.kl x86_64-linux
+status 1
+err| guide-10-generics-L145.kl:11:11: error: `f64` isn't `Ord`, which `sorted` needs of `T`
+err| 11 |     print(sorted([1.5, 0.5][..]), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-10-generics-L145.kl:1:14: note: the bound is here
+err| 1 | fn sorted<T: Ord + Copy>(xs: []const T) -> bool {
+err|   |              ^^^
+err|   = note: an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only
+err| 1 error found
+
+== build guide/guide-10-generics-L177.kl klausscpu-linux
+status 0
+ir 60f27b8b5bc86064
+
+== build guide/guide-10-generics-L177.kl x86_64-linux
+status 0
+ir a124a48a37b71cda
+
+== build guide/guide-10-generics-L18.kl klausscpu-linux
+status 0
+ir f763346e0cccbda8
+
+== build guide/guide-10-generics-L18.kl x86_64-linux
+status 0
+ir 4e4649368bb6fda6
+
+== build guide/guide-10-generics-L224.kl x86_64-linux
+status 1
+err| guide-10-generics-L224.kl:2:1: error: a struct has no `where` clause
+err| 2 | where
+err|   | ^^^^^
+err|   = note: a struct's or enum's type parameters take no bounds: the functions and `impl`s that need one say it
+err| 1 error found
+
+== build guide/guide-10-generics-L240.kl klausscpu-linux
+status 0
+ir d7a038fb4b14bc0e
+
+== build guide/guide-10-generics-L240.kl x86_64-linux
+status 0
+ir 8dfd1b0713d366dc
+
+== build guide/guide-10-generics-L304.kl klausscpu-linux
+status 0
+ir 3b677161e400ee2a
+
+== build guide/guide-10-generics-L304.kl x86_64-linux
+status 0
+ir 160ed153cd6872b8
+
+== build guide/guide-10-generics-L338.kl klausscpu-linux
+status 0
+ir df4aed1c824e04af
+
+== build guide/guide-10-generics-L338.kl x86_64-linux
+status 0
+ir 80e920bf4f4cef6d
+
+== build guide/guide-10-generics-L358.kl klausscpu-linux
+status 0
+ir e59a8569f1955ff9
+
+== build guide/guide-10-generics-L358.kl x86_64-linux
+status 0
+ir a53bff8c761d1edb
+
+== build guide/guide-10-generics-L381.kl x86_64-linux
+status 1
+err| guide-10-generics-L381.kl:8:13: error: `*i64` holds a writable view: it can't be a type argument yet
+err| 8 |     let w = first(&n, &m);
+err|   |             ^^^^^^^^^^^^^
+err|   = note: a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| 1 error found
+
+== build guide/guide-10-generics-L437.kl klausscpu-linux
+status 0
+ir e3fe4f9ea49be7ad
+
+== build guide/guide-10-generics-L437.kl x86_64-linux
+status 0
+ir 8167c7d28155159f
+
+== build guide/guide-10-generics-L485.kl klausscpu-linux
+status 0
+ir a5c3c54031880aa4
+
+== build guide/guide-10-generics-L485.kl x86_64-linux
+status 0
+ir 1c6b7509f90fad16
+
+== build guide/guide-10-generics-L514.kl klausscpu-linux
+status 0
+ir 8d039ec3b11c94df
+
+== build guide/guide-10-generics-L514.kl x86_64-linux
+status 0
+ir d5301972641b5d85
+
+== build guide/guide-10-generics-L580.kl klausscpu-linux
+status 0
+ir 1032f3a5cde8b835
+
+== build guide/guide-10-generics-L580.kl x86_64-linux
+status 0
+ir b2c080fe22d860b3
+
+== build guide/guide-10-generics-L59.kl klausscpu-linux
+status 0
+ir 4cc0e5e1b7d58edc
+
+== build guide/guide-10-generics-L59.kl x86_64-linux
+status 0
+ir ddfa96472f16292e
+
+== build guide/guide-10-generics-L614.kl x86_64-linux
+status 1
+err| guide-10-generics-L614.kl:9:13: error: `keep` keeps its `T`, so the iterator given for it can't hold a view
+err| 9 |     let a = keep((0..4).map(|x| x * scale));
+err|   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the iterator (`iter.Map<Range<i64>, {closure@guide-10-generics-L614.kl:9:29}, i64>`) holds a closure that holds a view
+err| guide-10-generics-L614.kl:1:9: note: `keep` keeps it: its result `[dyn]T` holds `T` in another type
+err| 1 | fn keep<T>(x: T) -> [dyn]T {
+err|   |         ^
+err| guide-10-generics-L614.kl:9:37: note: the closure holds a read-only view of `scale`: it reads `scale`
+err| 9 |     let a = keep((0..4).map(|x| x * scale));
+err|   |                                     ^^^^^
+err|   = help: write `move` to copy (or move) `scale` into the closure
+err| 1 error found
+
+== build guide/guide-10-generics-L662.kl x86_64-linux
+status 1
+err| guide-10-generics-L662.kl:3:9: error: `deeper` gives `T` the type `[1]T` on a path that comes back to it: each instance would need a bigger one, without end
+err| 3 |         deeper.<[1]T>([x], n - 1);
+err|   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same
+err|   = help: keep the type arguments the same around the cycle, or make the part that changes a value
+err| 1 error found
+
+== build guide/guide-10-generics-L83.kl x86_64-linux
+status 1
+err| guide-10-generics-L83.kl:6:13: error: can't infer `T` for `none`: nothing here says which type it stands for
+err| 6 |     let o = none();
+err|   |             ^^^^^^
+err|   = note: type arguments are inferred from the arguments, then from the type the context expects
+err|   = help: give them: `.<TYPE>` after the name (`none` takes `<T>`), or give the result a type (`let x: ... = ...`)
+err| 1 error found
+
+== build guide/guide-11-traits-L102.kl klausscpu-linux
+status 0
+ir c95823d9fbf001af
+
+== build guide/guide-11-traits-L102.kl x86_64-linux
+status 0
+ir 4dd1839afb2d498d
+
+== build guide/guide-11-traits-L1021.kl klausscpu-linux
+status 0
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 3ff07ccae93df894
+
+== build guide/guide-11-traits-L1021.kl x86_64-linux
+status 0
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 37d01df0f0786f26
+
+== build guide/guide-11-traits-L1099.kl klausscpu-linux
+status 0
+ir 239c765a67937398
+
+== build guide/guide-11-traits-L1099.kl x86_64-linux
+status 0
+ir c4fc2507635efc6a
+
+== build guide/guide-11-traits-L1163.kl klausscpu-linux
+status 0
+ir 029d2f4ca54e9e58
+
+== build guide/guide-11-traits-L1163.kl x86_64-linux
+status 0
+ir 6ee757881efc6c86
+
+== build guide/guide-11-traits-L1226.kl klausscpu-linux
+status 0
+ir 7520ab912f360b44
+
+== build guide/guide-11-traits-L1226.kl x86_64-linux
+status 0
+ir d7291dd8abae206a
+
+== build guide/guide-11-traits-L1282.kl klausscpu-linux
+status 0
+ir 2d9f3e4cc58dc0b9
+
+== build guide/guide-11-traits-L1282.kl x86_64-linux
+status 0
+ir 9787d4ce00a76adb
+
+== build guide/guide-11-traits-L1314.kl x86_64-linux
+status 1
+err| guide-11-traits-L1314.kl:12:10: error: `b` may hold views, and it is given to `keep`'s parameter `b`, which is `box dyn Show` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`: it holds a view of `t[..]`
+err| 12 |     keep(b);
+err|    |          ^
+err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
+err| guide-11-traits-L1314.kl:11:41: note: the view is taken here
+err| 11 |     let b: box dyn Show = box Rest { s: t[..], n: 1 };
+err|    |                                         ^^^^^
+err| 1 error found
+
+== build guide/guide-11-traits-L18.kl klausscpu-linux
+status 0
+ir 03acbb84fdbc3fa4
+
+== build guide/guide-11-traits-L18.kl x86_64-linux
+status 0
+ir bba0ab9824322bea
+
+== build guide/guide-11-traits-L181.kl x86_64-linux
+status 1
+err| guide-11-traits-L181.kl:8:7: error: the method `area` needs `T: Shape`
+err| 8 |     x.area() * 2
+err|   |       ^^^^
+err| guide-11-traits-L181.kl:7:10: note: `T` is declared here, with no bounds
+err| 7 | fn twice<T>(x: *const T) -> i64 {
+err|   |          ^
+err|   = note: a generic function may do with a `T` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `fn twice<T: Shape>`
+err| guide-11-traits-L181.kl:17:11: error: `Blob` isn't `Shape`, which `total` needs of `T`
+err| 17 |     print(total(&b), "\n");
+err|    |           ^^^^^^^^^
+err| guide-11-traits-L181.kl:11:13: note: the bound is here
+err| 11 | fn total<T: Shape>(x: *const T) -> i64 {
+err|    |             ^^^^^
+err|   = note: a `Blob` has no `impl Shape`
+err| 2 errors found
+
+== build guide/guide-11-traits-L223.kl klausscpu-linux
+status 0
+ir 981acd6be71bf1fe
+
+== build guide/guide-11-traits-L223.kl x86_64-linux
+status 0
+ir c42335714b54348c
+
+== build guide/guide-11-traits-L299.kl klausscpu-linux
+status 0
+ir c238540edccc2092
+
+== build guide/guide-11-traits-L299.kl x86_64-linux
+status 0
+ir 4474db32efb6b9c8
+
+== build guide/guide-11-traits-L380.kl klausscpu-linux
+status 0
+ir de24d622f0953747
+
+== build guide/guide-11-traits-L380.kl x86_64-linux
+status 0
+ir 56800ed43376c799
+
+== build guide/guide-11-traits-L460.kl klausscpu-linux
+status 0
+ir c0443e750051df12
+
+== build guide/guide-11-traits-L460.kl x86_64-linux
+status 0
+ir c14a5238ad58c330
+
+== build guide/guide-11-traits-L528.kl klausscpu-linux
+status 0
+ir d911cd4502e7ca8e
+
+== build guide/guide-11-traits-L528.kl x86_64-linux
+status 0
+ir 4661d333947c97f8
+
+== build guide/guide-11-traits-L596.kl klausscpu-linux
+status 0
+ir 6a98f42153b5abb2
+
+== build guide/guide-11-traits-L596.kl x86_64-linux
+status 0
+ir eef83b15f7fb9298
+
+== build guide/guide-11-traits-L64.kl x86_64-linux
+status 1
+err| guide-11-traits-L64.kl:8:6: error: `impl Shape` is missing the method `name`
+err| 8 | impl Shape for Square {
+err|   |      ^^^^^
+err| guide-11-traits-L64.kl:1:7: note: trait `Shape` is declared here
+err| 1 | trait Shape {
+err|   |       ^^^^^
+err|   = help: implement the missing method
+err| guide-11-traits-L64.kl:10:8: error: `perimeter` isn't a method of trait `Shape`
+err| 10 |     fn perimeter(self) -> i64 { 4 * self.side }
+err|    |        ^^^^^^^^^
+err|   = note: its methods are: area, name
+err|   = note: a trait's `impl` holds only the trait's methods; write other functions in an `impl` of the type itself, or outside
+err| 2 errors found
+
+== build guide/guide-11-traits-L725.kl klausscpu-linux
+status 0
+ir 387f870135ce6228
+
+== build guide/guide-11-traits-L725.kl x86_64-linux
+status 0
+ir b0a96a17200a503e
+
+== build guide/guide-11-traits-L800.kl klausscpu-linux
+status 0
+ir acb4b973a4be4600
+
+== build guide/guide-11-traits-L800.kl x86_64-linux
+status 0
+ir bd20c507bc516f3a
+
+== build guide/guide-11-traits-L859.kl klausscpu-linux
+status 0
+ir 0dd91bcd6b891d75
+
+== build guide/guide-11-traits-L859.kl x86_64-linux
+status 0
+ir 99d9ae06be611d33
+
+== build guide/guide-11-traits-L956.kl klausscpu-linux
+status 0
+ir b24d84d43a7b8981
+
+== build guide/guide-11-traits-L956.kl x86_64-linux
+status 0
+ir 6364536ed3ba5cab
+
+== build guide/guide-12-operators-and-conversions-L1022.kl klausscpu-linux
+status 0
+ir e62cdadfd8ffdb6e
+
+== build guide/guide-12-operators-and-conversions-L1022.kl x86_64-linux
+status 0
+ir 15e00027696393a4
+
+== build guide/guide-12-operators-and-conversions-L1048.kl x86_64-linux
+status 1
+err| guide-12-operators-and-conversions-L1048.kl:2:13: error: can't tell what `collect` builds here: nothing says which collection
+err| 2 |     let v = (0..5).collect();
+err|   |             ^^^^^^^^^^^^^^^^
+err|   = note: `collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one
+err|   = help: give the result a type (`let v: [dyn]i64 = ...`) or write `.collect.<[dyn]i64>()`
+err| 1 error found
+
+== build guide/guide-12-operators-and-conversions-L1068.kl x86_64-linux
+status 1
+err| guide-12-operators-and-conversions-L1068.kl:2:21: error: `String` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+err| 2 |     let s: String = (0..3).collect();
+err|   |                     ^^^^^^^^^^^^^^^^
+err|   = note: the iterator gives an `i64`
+err|   = note: a `String` is collected from `String`s
+err|   = help: make them `String`s first: `.map(|x| format(x))`
+err| guide-12-operators-and-conversions-L1068.kl:3:22: error: `[dyn]u8` isn't `FromIterator<i64>`, so `collect` can't build it from these values
+err| 3 |     let u: [dyn]u8 = (0..5).collect();
+err|   |                      ^^^^^^^^^^^^^^^^
+err|   = note: the iterator gives an `i64`
+err|   = help: the range's values are `i64`: give its start the type, `(0 as u8)..`, or convert them, `.map(|x| x as u8)`
+err| 2 errors found
+
+== build guide/guide-12-operators-and-conversions-L1088.kl klausscpu-linux
+status 0
+ir 5a6a34b45617bfea
+
+== build guide/guide-12-operators-and-conversions-L1088.kl x86_64-linux
+status 0
+ir a1cd8cda7c5f98ac
+
+== build guide/guide-12-operators-and-conversions-L112.kl klausscpu-linux
+status 0
+ir 3092ce2e585b2536
+
+== build guide/guide-12-operators-and-conversions-L112.kl x86_64-linux
+status 0
+ir ef0c042c9cdd5f84
+
+== build guide/guide-12-operators-and-conversions-L1125.kl klausscpu-linux
+status 0
+ir b0121a967f72cb85
+
+== build guide/guide-12-operators-and-conversions-L1125.kl x86_64-linux
+status 0
+ir 7efc0aa9753c07bf
+
+== build guide/guide-12-operators-and-conversions-L1147.kl klausscpu-linux
+status 0
+ir 62ba5394e5724d77
+
+== build guide/guide-12-operators-and-conversions-L1147.kl x86_64-linux
+status 0
+ir 3c7adb390be4c741
+
+== build guide/guide-12-operators-and-conversions-L1189.kl klausscpu-linux
+status 0
+ir 24a0b6752c0f2cb3
+
+== build guide/guide-12-operators-and-conversions-L1189.kl x86_64-linux
+status 0
+ir 5290488268dc9335
+
+== build guide/guide-12-operators-and-conversions-L1217.kl x86_64-linux
+status 1
+err| guide-12-operators-and-conversions-L1217.kl:2:25: error: `unzip` needs an iterator of pairs, and this one gives an `i64`
+err| 2 |     let (a, b) = (0..3).unzip();
+err|   |                         ^^^^^
+err|   = note: it splits each `(a, b)` into two `[dyn]`s
+err| 1 error found
+
+== build guide/guide-12-operators-and-conversions-L1238.kl klausscpu-linux
+status 0
+ir dada30c0e10ee8bb
+
+== build guide/guide-12-operators-and-conversions-L1238.kl x86_64-linux
+status 0
+ir a0f43d22905f9e8d
+
+== build guide/guide-12-operators-and-conversions-L1294.kl x86_64-linux
+status 1
+err| guide-12-operators-and-conversions-L1294.kl:15:32: error: `iter.Enumerate<Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+err| 15 |     let a = (0..3).enumerate().rev();
+err|    |                                ^^^
+err|   = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+err|   = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+err| guide-12-operators-and-conversions-L1294.kl:16:32: error: `iter.StepBy<Range<i64>>` has no method `rev`: it isn't `DoubleEndedIterator`
+err| 16 |     let b = (0..10).step_by(3).rev();
+err|    |                                ^^^
+err|   = note: `enumerate`, `zip`, `take`, `skip` and `step_by` go backwards in Rust only when they know their length (`ExactSizeIterator`), which Kl doesn't have yet
+err|   = help: collect it first (`let v: [dyn]T = ...collect();`), then `v.into_iter().rev()`
+err| guide-12-operators-and-conversions-L1294.kl:17:29: error: `Down` has no method `rev`: it isn't `DoubleEndedIterator`
+err| 17 |     let d = (Down { n: 3 }).rev();
+err|    |                             ^^^
+err|   = help: give it one: `impl DoubleEndedIterator for Down { fn next_back(var self) -> Option<..> { ... } }`
+err| 3 errors found
+
+== build guide/guide-12-operators-and-conversions-L1326.kl klausscpu-linux
+status 0
+ir 1104c9fd14fcf65d
+
+== build guide/guide-12-operators-and-conversions-L1326.kl x86_64-linux
+status 0
+ir 035b618df9a7252b
+
+== build guide/guide-12-operators-and-conversions-L1381.kl klausscpu-linux
+status 0
+ir 5dc311a304edba78
+
+== build guide/guide-12-operators-and-conversions-L1381.kl x86_64-linux
+status 0
+ir 93dacd041623f102
+
+== build guide/guide-12-operators-and-conversions-L1431.kl klausscpu-linux
+status 0
+ir 212ad2eaa8933678
+
+== build guide/guide-12-operators-and-conversions-L1431.kl x86_64-linux
+status 0
+ir 7d0b5343cffbc75a
+
+== build guide/guide-12-operators-and-conversions-L1493.kl klausscpu-linux
+status 0
+ir f24baeae02691579
+
+== build guide/guide-12-operators-and-conversions-L1493.kl x86_64-linux
+status 0
+ir 74b0022a89b9ed37
+
+== build guide/guide-12-operators-and-conversions-L156.kl klausscpu-linux
+status 0
+ir 272882cb1dae6284
+
+== build guide/guide-12-operators-and-conversions-L156.kl x86_64-linux
+status 0
+ir 69d314d38ff4db3a
+
+== build guide/guide-12-operators-and-conversions-L198.kl x86_64-linux
+status 1
+err| guide-12-operators-and-conversions-L198.kl:14:5: error: `+=` needs `M: ops.AddAssign`
+err| 14 |     m += M { v: 2 };
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `M` has `ops.Add`, but `a += b` is `ops.AddAssign`'s method, never `a = a + b` (Rust's rule)
+err|   = help: implement it: `impl ops.AddAssign for M`
+err| 1 error found
+
+== build guide/guide-12-operators-and-conversions-L230.kl klausscpu-linux
+status 0
+ir 0f87871ff6a822a3
+
+== build guide/guide-12-operators-and-conversions-L230.kl x86_64-linux
+status 0
+ir 981c52c114cabbe1
+
+== build guide/guide-12-operators-and-conversions-L267.kl klausscpu-linux
+status 0
+ir c0d046fd457c2e1f
+
+== build guide/guide-12-operators-and-conversions-L267.kl x86_64-linux
+status 0
+ir aa8647f0b92164ad
+
+== build guide/guide-12-operators-and-conversions-L27.kl klausscpu-linux
+status 0
+ir 302510445479e14d
+
+== build guide/guide-12-operators-and-conversions-L27.kl x86_64-linux
+status 0
+ir 38c681ffff1f30b3
+
+== build guide/guide-12-operators-and-conversions-L341.kl klausscpu-linux
+status 0
+ir a0047ea5f3e4cee5
+
+== build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux
+status 0
+ir 90a33c4c8edebf8b
+
+== build guide/guide-12-operators-and-conversions-L415.kl klausscpu-linux
+status 0
+ir 391cae713e5a1022
+
+== build guide/guide-12-operators-and-conversions-L415.kl x86_64-linux
+status 0
+ir d83649fd965a8f80
+
+== build guide/guide-12-operators-and-conversions-L454.kl klausscpu-linux
+status 0
+ir 962dd23c3d794afe
+
+== build guide/guide-12-operators-and-conversions-L454.kl x86_64-linux
+status 0
+ir 5b4db4bbf447c618
+
+== build guide/guide-12-operators-and-conversions-L503.kl klausscpu-linux
+status 0
+ir 00a05dbf1d1d1cf4
+
+== build guide/guide-12-operators-and-conversions-L503.kl x86_64-linux
+status 0
+ir 28c6e80f4032b70e
+
+== build guide/guide-12-operators-and-conversions-L583.kl klausscpu-linux
+status 0
+ir 1acd1008c25c4405
+
+== build guide/guide-12-operators-and-conversions-L583.kl x86_64-linux
+status 0
+ir cbea0e22ab42e463
+
+== build guide/guide-12-operators-and-conversions-L624.kl klausscpu-linux
+status 0
+ir c096b205f0a99899
+
+== build guide/guide-12-operators-and-conversions-L624.kl x86_64-linux
+status 0
+ir 18c43a2a77d37cdb
+
+== build guide/guide-12-operators-and-conversions-L673.kl klausscpu-linux
+status 0
+ir 7c111092591d8994
+
+== build guide/guide-12-operators-and-conversions-L673.kl x86_64-linux
+status 0
+ir 58109cacc4651ffe
+
+== build guide/guide-12-operators-and-conversions-L744.kl klausscpu-linux
+status 0
+ir 532f6fb4a879ffc6
+
+== build guide/guide-12-operators-and-conversions-L744.kl x86_64-linux
+status 0
+ir 62868d3e097b62d4
+
+== build guide/guide-12-operators-and-conversions-L770.kl x86_64-linux
+status 1
+err| guide-12-operators-and-conversions-L770.kl:5:9: error: cannot assign to `lim` while a read-only view of `lim` is in use
+err| 5 |         lim = v;
+err|   |         ^^^
+err| guide-12-operators-and-conversions-L770.kl:3:36: note: the view is taken here
+err| 3 |     let m = (0..6).filter(|x| *x > lim);
+err|   |                                    ^^^
+err| guide-12-operators-and-conversions-L770.kl:4:14: note: and used here, later
+err| 4 |     for v in m {
+err|   |              ^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== build guide/guide-12-operators-and-conversions-L810.kl klausscpu-linux
+status 0
+ir 406d929b9ec93855
+
+== build guide/guide-12-operators-and-conversions-L810.kl x86_64-linux
+status 0
+ir f50df7f628d6f837
+
+== build guide/guide-12-operators-and-conversions-L855.kl klausscpu-linux
+status 0
+ir 660affaafb4c9704
+
+== build guide/guide-12-operators-and-conversions-L855.kl x86_64-linux
+status 0
+ir 4dfc06f217e2c106
+
+== build guide/guide-12-operators-and-conversions-L881.kl klausscpu-linux
+status 0
+ir 544da6a32f42263c
+
+== build guide/guide-12-operators-and-conversions-L881.kl x86_64-linux
+status 0
+ir d711f417d91fc062
+
+== build guide/guide-12-operators-and-conversions-L911.kl klausscpu-linux
+status 0
+ir b7b0b3842299c006
+
+== build guide/guide-12-operators-and-conversions-L911.kl x86_64-linux
+status 0
+ir 4023faede3721624
+
+== build guide/guide-12-operators-and-conversions-L958.kl klausscpu-linux
+status 0
+ir 7b9051cc43ca1b57
+
+== build guide/guide-12-operators-and-conversions-L958.kl x86_64-linux
+status 0
+ir 564b33066980a4c5
+
+== build guide/guide-13-modules-L124/main.kl klausscpu-linux
+status 0
+ir 2930db0f1810ab08
+
+== build guide/guide-13-modules-L124/main.kl x86_64-linux
+status 0
+ir b0db44fa110bf026
+
+== build guide/guide-13-modules-L181/main.kl klausscpu-linux
+status 0
+ir 4970c4a4191ac6d0
+
+== build guide/guide-13-modules-L181/main.kl x86_64-linux
+status 0
+ir b62358b337bd3812
+
+== build guide/guide-13-modules-L267.kl klausscpu-linux
+status 0
+ir 82412d023e331af3
+
+== build guide/guide-13-modules-L267.kl x86_64-linux
+status 0
+ir a26b2cc6c0291f6d
+
+== build guide/guide-13-modules-L301.kl klausscpu-linux
+status 0
+ir 6d61f06cdbcb57bb
+
+== build guide/guide-13-modules-L301.kl x86_64-linux
+status 0
+ir 8a910fc867d203c5
+
+== build guide/guide-13-modules-L329.kl klausscpu-linux
+status 0
+ir 4f4f58701887a78e
+
+== build guide/guide-13-modules-L329.kl x86_64-linux
+status 0
+ir b45183617206da3c
+
+== build guide/guide-13-modules-L372.kl klausscpu-linux
+status 0
+ir 266114bc58c0de75
+
+== build guide/guide-13-modules-L372.kl x86_64-linux
+status 0
+ir c1f25807d132e11f
+
+== build guide/guide-13-modules-L40/main.kl klausscpu-linux
+status 0
+ir fb1df03c23199d39
+
+== build guide/guide-13-modules-L40/main.kl x86_64-linux
+status 0
+ir 79b07779c041e6b7
+
+== build guide/guide-13-modules-L456/main.kl klausscpu-linux
+status 0
+ir 45aaff0ac4c4062e
+
+== build guide/guide-13-modules-L456/main.kl x86_64-linux
+status 0
+ir f4788e066419f680
+
+== build guide/guide-13-modules-L485/main.kl x86_64-linux
+status 1
+err| guide-13-modules-L485/main.kl:4:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+err| 4 | impl shapes.Shape for geo.Point {
+err|   | ^^^^
+err|   = note: `shapes.Shape` is declared in module `shapes`, and geo.Point in module `geo`
+err|   = note: so no two modules can give a type the same trait, and combining modules never makes a conflict (Rust's orphan rule, with modules for crates)
+err| 1 error found
+
+== build guide/guide-13-modules-L560/main.kl klausscpu-linux
+status 0
+ir 9e8c47327d0459c3
+
+== build guide/guide-13-modules-L560/main.kl x86_64-linux
+status 0
+ir 8212941d2a4209a9
+
+== build guide/guide-13-modules-L94/main.kl x86_64-linux
+status 1
+err| guide-13-modules-L94/main.kl:4:17: error: the function `code` is private to module `vault`
+err| 4 |     print(vault.code(), "\n");
+err|   |                 ^^^^
+err| guide-13-modules-L94/vault.kl:1:4: note: `code` is declared here, without `pub`
+err| 1 | fn code() -> i64 { 42 }
+err|   |    ^^^^
+err|   = help: if other modules should use it, add `pub` in guide-13-modules-L94/vault.kl: `pub fn code`
+err| 1 error found
+
+== build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux
+status 0
+ir 8dfc085d9becf2e0
+
+== build guide/guide-14-programs-on-linux-L145.kl x86_64-linux
+status 0
+ir 14674af63c103a66
+
+== build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux
+status 0
+ir 07886d0e367d3c8d
+
+== build guide/guide-14-programs-on-linux-L201.kl x86_64-linux
+status 0
+ir bc35bbb29ced3e97
+
+== build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux
+status 0
+ir cb59ffbc77151acb
+
+== build guide/guide-14-programs-on-linux-L228.kl x86_64-linux
+status 0
+ir 4cc00b735d0b32b5
+
+== build guide/guide-14-programs-on-linux-L250.kl klausscpu-linux
+status 0
+ir 6048f8858a67934d
+
+== build guide/guide-14-programs-on-linux-L250.kl x86_64-linux
+status 0
+ir 32a617a2807c4d27
+
+== build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux
+status 0
+ir 4ebd2ec92c83187e
+
+== build guide/guide-14-programs-on-linux-L276.kl x86_64-linux
+status 0
+ir 6b3621f7715db910
+
+== build guide/guide-14-programs-on-linux-L312.kl x86_64-linux
+status 1
+err| guide-14-programs-on-linux-L312.kl:7:5: error: `f` is borrowed here after it was moved
+err| 7 |     f.write("second\n")?;
+err|   |     ^
+err| guide-14-programs-on-linux-L312.kl:6:5: note: `f` is moved here
+err| 6 |     f.close()?;
+err|   |     ^
+err|   = note: `f` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it. To use it without moving it, lend it (a function whose parameter is a `*os.File` borrows it), or give it a new value before using it again
+err| 1 error found
+
+== build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux
+status 0
+ir e2823946bead61fc
+
+== build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux
+status 0
+ir 20adfbadaea65966
+
+== build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux
+status 0
+ir 1e02af0db844bf8a
+
+== build guide/guide-14-programs-on-linux-L388.kl x86_64-linux
+status 0
+ir 89b9937c49bcbe90
+
+== build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux
+status 0
+ir 936bedc61fc3c887
+
+== build guide/guide-14-programs-on-linux-L43.kl x86_64-linux
+status 0
+ir 47e25fdd1adc86b5
+
+== build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux
+status 0
+ir d82e01d435b392ff
+
+== build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux
+status 0
+ir 0fbae176f1bed42d
+
+== build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux
+status 0
+ir b105952a25f08b42
+
+== build guide/guide-14-programs-on-linux-L524.kl x86_64-linux
+status 0
+ir fde0418981ecbf40
+
+== build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux
+status 0
+ir 9e46c6d3034a0452
+
+== build guide/guide-14-programs-on-linux-L8.kl x86_64-linux
+status 0
+ir b440a7f5b64c8d78
+
+== build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux
+status 0
+ir b782d051ced0418b
+
+== build guide/guide-14-programs-on-linux-L90.kl x86_64-linux
+status 0
+ir 64ab4921ae1af1e9
+
+== build guide/guide-15-testing-L19.kl klausscpu-linux
+status 0
+ir e97453c7d258537e
+
+== build guide/guide-15-testing-L19.kl x86_64-linux
+status 0
+ir cd5b03681636eecc
+
+== build guide/guide-15-testing-L52.kl klausscpu-linux
+status 0
+ir fa430b17ed871e1d
+
+== build guide/guide-15-testing-L52.kl x86_64-linux
+status 0
+ir 4ef4f0ac95e84efb
+
+== build guide/guide-15-testing-L86.kl klausscpu-linux
+status 0
+ir b78d0d6cfe888ace
+
+== build guide/guide-15-testing-L86.kl x86_64-linux
+status 0
+ir d70be4e26b89135c
+
+== build guide/guide-16-calling-c-L119/main.kl klausscpu-linux
+status 0
+ir fc98cc87ec833231
+
+== build guide/guide-16-calling-c-L119/main.kl klausscpu-none
+status 0
+ir 9117a17f0e2154f7
+
+== build guide/guide-16-calling-c-L119/main.kl x86_64-linux
+status 0
+ir c85f6db050b5851f
+
+== build guide/guide-16-calling-c-L15.kl klausscpu-linux
+status 0
+ir 8716c17eb6a044bb
+
+== build guide/guide-16-calling-c-L15.kl klausscpu-none
+status 0
+ir 99dc41c949f6cb55
+
+== build guide/guide-16-calling-c-L15.kl x86_64-linux
+status 0
+ir 0611e6add260ae49
+
+== build guide/guide-16-calling-c-L163.kl klausscpu-linux
+status 0
+ir b9f72d64eb3270bf
+
+== build guide/guide-16-calling-c-L163.kl x86_64-linux
+status 0
+ir 696709ebbf10683d
+
+== build guide/guide-16-calling-c-L229/main.kl klausscpu-linux
+status 0
+ir a43567126289a12b
+
+== build guide/guide-16-calling-c-L229/main.kl klausscpu-none
+status 0
+ir 4e07b4ccdffe5e91
+
+== build guide/guide-16-calling-c-L229/main.kl x86_64-linux
+status 0
+ir c0fb83f914aae401
+
+== build guide/guide-16-calling-c-L254.kl x86_64-linux
+status 1
+err| guide-16-calling-c-L254.kl:1:25: error: the extern fn `takes_text` can't pass str (parameter `s`) to or from C: a str has no C type: it is a pointer and a length, and isn't NUL-terminated
+err| 1 | extern fn takes_text(s: str);
+err|   |                         ^^^
+err|   = help: for a C string use `*const u8`: `let cs = c.string(s);` makes a NUL-terminated copy and `c.ptr(cs)` its pointer (`use c;`); or a pointer and a length
+err| guide-16-calling-c-L254.kl:2:27: error: the extern fn `takes_items` can't pass []i64 (parameter `xs`) to or from C: a slice ([]i64) has no C type: it is a pointer and a length
+err| 2 | extern fn takes_items(xs: []i64);
+err|   |                           ^^^^^
+err|   = help: pass a pointer to the first element and the length (`p: *const i64, n: u64`, called with `&xs[0], xs.len as u64`)
+err| guide-16-calling-c-L254.kl:3:26: error: the extern fn `takes_list` can't pass [dyn]i64 (parameter `xs`) to or from C: an owner ([dyn]i64) can't cross to C: C doesn't follow Kl's ownership
+err| 3 | extern fn takes_list(xs: [dyn]i64);
+err|   |                          ^^^^^^^^
+err|   = help: pass a pointer to its elements and their number (`&xs[0]`, `xs.len as u64`)
+err| guide-16-calling-c-L254.kl:4:23: error: the extern fn `takes_fn` can't pass fn(i64) -> i64 (parameter `f`) to or from C: a Kl function value (fn(i64) -> i64) can't cross to C: Kl functions don't use C's calling convention
+err| 4 | extern fn takes_fn(f: fn(i64) -> i64);
+err|   |                       ^^^^^^^^^^^^^^
+err|   = help: C can call a Kl function declared `export fn` by its name
+err| 4 errors found
+
+== build guide/guide-16-calling-c-L297/main.kl klausscpu-linux
+status 0
+ir e2a0b0cd7405ed47
+
+== build guide/guide-16-calling-c-L297/main.kl x86_64-linux
+status 0
+ir 30ba742f5b63b8d9
+
+== build guide/guide-16-calling-c-L374/main.kl klausscpu-linux
+status 0
+ir 964b44056d0e6eb1
+
+== build guide/guide-16-calling-c-L374/main.kl klausscpu-none
+status 0
+ir c0a39d5142a11fdf
+
+== build guide/guide-16-calling-c-L374/main.kl x86_64-linux
+status 0
+ir 284540e2c9371663
+
+== build guide/guide-16-calling-c-L411.kl x86_64-linux
+status 1
+err| guide-16-calling-c-L411.kl:5:13: error: using the field `i` of the union `Num` needs an `unsafe` block
+err| 5 |     print(x.i);
+err|   |             ^
+err|   = note: a union's fields share their bytes, so reading one (or pointing to it) may see another field's value; only writing one (`u.f = v`) is safe
+err|   = help: write the use inside `unsafe { ... }`, where knowing which field was written last is up to you
+err| 1 error found
+
+== build guide/guide-16-calling-c-L42.kl x86_64-linux
+status 1
+err| guide-16-calling-c-L42.kl:4:11: error: calling the C function `abs` needs an `unsafe` block
+err| 4 |     print(abs(-3), "\n");
+err|   |           ^^^
+err| guide-16-calling-c-L42.kl:1:11: note: it is declared `extern fn` here
+err| 1 | extern fn abs(x: i32) -> i32;
+err|   |           ^^^
+err|   = note: the compiler can't check what C code does with the pointers and memory it is given; write the call inside `unsafe { ... }`, where that is up to you
+err|   = help: `unsafe { abs(...) }`
+err| 1 error found
+
+== build guide/guide-16-calling-c-L468/main.kl klausscpu-linux
+status 0
+ir 22a21f6bdf77a7ee
+
+== build guide/guide-16-calling-c-L468/main.kl klausscpu-none
+status 0
+ir 1b01bf47fbeab1ba
+
+== build guide/guide-16-calling-c-L468/main.kl x86_64-linux
+status 0
+ir e4a6a20b55331768
+
+== build guide/guide-16-calling-c-L529.kl klausscpu-linux
+status 0
+ir f6f62ea70cc69187
+
+== build guide/guide-16-calling-c-L529.kl klausscpu-none
+status 0
+ir 2e0f3316bfeb6411
+
+== build guide/guide-16-calling-c-L529.kl x86_64-linux
+status 0
+ir a1622cc6daf03ea5
+
+== build guide/guide-16-calling-c-L573.kl klausscpu-linux
+status 0
+ir ededad6673b848ed
+
+== build guide/guide-16-calling-c-L573.kl klausscpu-none
+status 0
+ir 744865181814daf3
+
+== build guide/guide-16-calling-c-L573.kl x86_64-linux
+status 0
+ir f6f1bb1e9b0909fb
+
+== build guide/guide-16-calling-c-L621.kl klausscpu-linux
+status 0
+ir 14301e79a9ca32f5
+
+== build guide/guide-16-calling-c-L621.kl x86_64-linux
+status 0
+ir bccc1d863cdb7b2f
+
+== build guide/guide-16-calling-c-L663/main.kl klausscpu-linux
+status 0
+ir d8fd7ba27a117cc1
+
+== build guide/guide-16-calling-c-L663/main.kl klausscpu-none
+status 0
+ir c2ee1062f09f9493
+
+== build guide/guide-16-calling-c-L663/main.kl x86_64-linux
+status 0
+ir 96c54990cc3660b3
+
+== build guide/guide-16-calling-c-L742/main.kl klausscpu-linux
+status 0
+ir 96d3dfda9188dced
+
+== build guide/guide-16-calling-c-L742/main.kl klausscpu-none
+status 0
+ir 1fe71e17b74fe7e3
+
+== build guide/guide-16-calling-c-L742/main.kl x86_64-linux
+status 0
+ir bdd8c113266fa18f
+
+== build guide/guide-16-calling-c-L84/main.kl klausscpu-linux
+status 0
+ir d32ea0ef30742aa5
+
+== build guide/guide-16-calling-c-L84/main.kl klausscpu-none
+status 0
+ir a30592824d3851a7
+
+== build guide/guide-16-calling-c-L84/main.kl x86_64-linux
+status 0
+ir 2f60427d812ee477
+
+== build guide/guide-16-calling-c-L897/main.kl klausscpu-linux
+status 0
+ir f2fa0755a13b1f14
+
+== build guide/guide-16-calling-c-L897/main.kl x86_64-linux
+status 0
+ir 3ab8bcdb1cc26ed1
+
+== build guide/guide-17-talking-to-the-hardware-L115.kl klausscpu-linux
+status 0
+ir 7f1e8a05035378eb
+
+== build guide/guide-17-talking-to-the-hardware-L115.kl x86_64-linux
+status 0
+ir 307d1b740eb1babd
+
+== build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-linux
+status 0
+ir a78ca7da16da7a8b
+
+== build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-none
+status 0
+ir cf2cd8ce8f18c630
+
+== build guide/guide-17-talking-to-the-hardware-L12.kl x86_64-linux
+status 0
+ir e9cc4d25d03b3c21
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-linux
+status 0
+ir 4250469a51534122
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-none
+status 0
+ir 03a7955c8b6652ce
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl x86_64-linux
+status 0
+ir d5734df91c94ed74
+
+== build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-linux
+status 0
+ir 438f9b94cae54bc1
+
+== build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-none
+status 0
+ir b4b029b24ad0318d
+
+== build guide/guide-17-talking-to-the-hardware-L184.kl x86_64-linux
+status 0
+ir c4d6f9c955249917
+
+== build guide/guide-17-talking-to-the-hardware-L206.kl x86_64-linux
+status 0
+ir 68d4ea084fdf23fa
+
+== build guide/guide-17-talking-to-the-hardware-L290.kl x86_64-linux
+status 1
+err| guide-17-talking-to-the-hardware-L290.kl:4:5: error: `Board.switches` is read-only, so `Board.switches` can't be written
+err| 4 |     Board.switches = 1;
+err|   |     ^^^^^^^^^^^^^^
+err| guide-17-talking-to-the-hardware-L290.kl:5:13: error: `Uart.tx_data` is write-only, so `Uart.tx_data` can't be read
+err| 5 |     let x = Uart.tx_data;
+err|   |             ^^^^^^^^^^^^
+err| 2 errors found
+
+== build guide/guide-17-talking-to-the-hardware-L305.kl x86_64-linux
+status 1
+err| guide-17-talking-to-the-hardware-L305.kl:4:18: error: 16 is too wide for the 4-bit field `Rgb.led1.r` (0..=15, 0xF)
+err| 4 |     Rgb.led1.r = 16;
+err|   |                  ^^
+err| guide-17-talking-to-the-hardware-L305.kl:6:18: error: mismatched types: expected u16, found u8
+err| 6 |     Board.leds = small;
+err|   |                  ^^^^^
+err| 2 errors found
+
+== build guide/guide-17-talking-to-the-hardware-L321.kl x86_64-linux
+status 1
+err| guide-17-talking-to-the-hardware-L321.kl:4:11: error: device `Board` has no register `ledz`
+err| 4 |     Board.ledz = 1;
+err|   |           ^^^^
+err|   = note: its registers are: leds, switches
+err|   = help: did you mean `leds`?
+err| guide-17-talking-to-the-hardware-L321.kl:5:25: error: register `Uart.status` has no field `busy`
+err| 5 |     let b = Uart.status.busy;
+err|   |                         ^^^^
+err|   = note: its fields are: tx_busy, rx_empty, rx_full
+err| 2 errors found
+
+== build guide/guide-17-talking-to-the-hardware-L338.kl x86_64-linux
+status 1
+err| guide-17-talking-to-the-hardware-L338.kl:4:5: error: `Seg7.blank` is a trigger: any write acts and the value is ignored
+err| 4 |     Seg7.blank = 1;
+err|   |     ^^^^^^^^^^
+err|   = note: write `Seg7.blank.trigger();`
+err| 1 error found
+
+== build guide/guide-17-talking-to-the-hardware-L363.kl x86_64-linux
+status 0
+err| guide-17-talking-to-the-hardware-L363.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                                 ^^^^^^^^^
+err| guide-17-talking-to-the-hardware-L363.kl:6:16: note: the first read
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                ^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Fifo.data;`
+ir 47e79ba52a51fce0
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-linux
+status 0
+ir bcfb734acd4842e4
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-none
+status 0
+ir 7ca94c10edbdd48c
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl x86_64-linux
+status 0
+ir a8bd4fdf38b03af2
+
+== build guide/guide-17-talking-to-the-hardware-L425.kl
+status 1
+err| guide-17-talking-to-the-hardware-L425.kl:4:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 4 |     Uart.tx_data = 65;
+err|   |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| 1 error found
+
+== build guide/guide-17-talking-to-the-hardware-L446.kl x86_64-linux
+status 0
+ir 787aa37abd9d7663
+
+== build guide/guide-17-talking-to-the-hardware-L510.kl klausscpu-linux
+status 0
+ir 47479a06f7f58a5c
+
+== build guide/guide-17-talking-to-the-hardware-L510.kl x86_64-linux
+status 0
+ir cf119daaba7f1b0a
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-linux
+status 0
+ir ebe9009430018ca5
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-none
+status 0
+ir 340a278901ceb9d7
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl x86_64-linux
+status 0
+ir 21eff60d85c21eb7
+
+== build guide/guide-17-talking-to-the-hardware-L566.kl x86_64-linux
+status 1
+err| guide-17-talking-to-the-hardware-L566.kl:13:11: error: can't point to this u32: it is in the field `len` of the packed struct `Header`, which may be misaligned
+err| 13 |     bump(&h.len);
+err|    |           ^^^^^
+err|   = note: a pointer or slice to a u32 must be 4-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address
+err|   = help: copy it into a local first (`let v = x.len;`), and write it back with an assignment
+err| 1 error found
+
+== build guide/guide-17-talking-to-the-hardware-L598.kl klausscpu-linux
+status 0
+ir 0c5239d4cf31d602
+
+== build guide/guide-17-talking-to-the-hardware-L598.kl klausscpu-none
+status 0
+ir aefe3a7e8e844c52
+
+== build guide/guide-17-talking-to-the-hardware-L598.kl x86_64-linux
+status 0
+ir efa640bea594a6b0
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-linux
+status 0
+ir 52a05d212107d6fa
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-none
+status 0
+ir 1ed50e33336c6796
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl x86_64-linux
+status 0
+ir d8f529f3552e16ec
+
+== build guide/guide-17-talking-to-the-hardware-L702.kl
+status 1
+err| guide-17-talking-to-the-hardware-L702.kl:5:13: error: `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+err| 5 |     let v = cpu.mfsr(cpu.Sr.EVEC);
+err|   |             ^^^^^^^^
+err|   = note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+err|   = help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+err| 1 error found
+
+== build guide/guide-17-talking-to-the-hardware-L717.kl klausscpu-linux
+status 0
+ir a343b557ce0944d8
+
+== build guide/guide-17-talking-to-the-hardware-L717.kl klausscpu-none
+status 0
+ir 33ee58968d61b428
+
+== build guide/guide-17-talking-to-the-hardware-L717.kl x86_64-linux
+status 0
+ir 6087aaf4d8922eba
+
+== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-none
+status 0
+ir 5dab8bad1538f824
+
+== build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux
+status 0
+ir 84d85118a81bd2be
+
+== build guide/guide-17-talking-to-the-hardware-L774.kl klausscpu-none
+status 0
+ir 8de5ac9370468259
+
+== build guide/guide-17-talking-to-the-hardware-L774.kl x86_64-linux
+status 0
+ir 846abdd34d6d044c
+
+== build guide/guide-17-talking-to-the-hardware-L804.kl klausscpu-linux
+status 0
+ir a5ca9c17d473eb26
+
+== build guide/guide-17-talking-to-the-hardware-L804.kl x86_64-linux
+status 0
+ir 3036a094c92203b4
+
+== build guide/guide-18-bare-metal-L112.kl klausscpu-none
+status 0
+ir 4879924aa6ae52ca
+
+== build guide/guide-18-bare-metal-L112.kl x86_64-linux
+status 0
+ir 27b7a439608f4ea6
+
+== build guide/guide-18-bare-metal-L146.kl klausscpu-none
+status 0
+ir bbdad8e8cea89a45
+
+== build guide/guide-18-bare-metal-L8.kl klausscpu-none
+status 0
+ir f93c2e4fbfb7cbf1
+
+== build guide/guide-18-bare-metal-L8.kl x86_64-linux
+status 0
+ir 76bf35486762bdaa
+
+== build guide/guide-18-bare-metal-L85.kl klausscpu-none
+status 0
+ir deea85ec08ef6f42
+
+== build guide/guide-18-bare-metal-L85.kl x86_64-linux
+status 0
+ir cb9e0700c5ba8ff0
+
+== build guide/guide-19-interrupts-and-time-L137.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L137.kl:6:5: error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
+err| 6 |     count += 1;
+err|   |     ^^^^^
+err| guide-19-interrupts-and-time-L137.kl:10:16: note: the main program's use
+err| 10 |     wait until count > 3;
+err|    |                ^^^^^
+err| guide-19-interrupts-and-time-L137.kl:3:5: note: declare it `shared var count`, so that every access reads or writes memory
+err| 3 | var count: u32 = 0;
+err|   |     ^^^^^
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux
+status 0
+ir d27ea3c80fa7b82a
+
+== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none
+status 0
+ir c2247797f12b7dc5
+
+== build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux
+status 0
+ir 205c8a5b86431954
+
+== build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux
+status 0
+ir b10f04447256906f
+
+== build guide/guide-19-interrupts-and-time-L18.kl klausscpu-none
+status 0
+ir f536fcdfc412d6e9
+
+== build guide/guide-19-interrupts-and-time-L18.kl x86_64-linux
+status 0
+ir bf2e6fe36140615d
+
+== build guide/guide-19-interrupts-and-time-L241.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L241.kl:3:9: error: the `every` handler drops `s` when the function returns (a `String`), and that frees memory
+err| 3 | fn note(s: String) {
+err|   |         ^
+err| guide-19-interrupts-and-time-L241.kl:7:1: note: `note` is called from the `every` handler
+err| 7 | every 10 ms {
+err|   | ^^^^^^^^^^^
+err|   = note: the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc
+err|   = help: give the value up with `forget(...)`, or keep it out of the handler (a `shared` variable the main program empties)
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L260.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L260.kl:5:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+err| 5 |         let s = format(self.deg, " C");
+err|   |                 ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| guide-19-interrupts-and-time-L260.kl:12:1: note: `Temp.fmt` is called from the `every` handler
+err| 12 | every 10 ms {
+err|    | ^^^^^^^^^^^
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L284.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L284.kl:7:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| 7 |     append(&xs, 1);
+err|   |     ^^^^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| guide-19-interrupts-and-time-L284.kl:10:1: note: `note` is called from the `every` handler
+err| 10 | every 10 ms {
+err|    | ^^^^^^^^^^^
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L314.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L314.kl:3:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+err| 3 |     xs.push(1);
+err|   |     ^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| guide-19-interrupts-and-time-L314.kl:8:1: note: `note` is called from the `every` handler
+err| 8 | every 10 ms {
+err|   | ^^^^^^^^^^^
+err| guide-19-interrupts-and-time-L314.kl:4:5: error: `reserve` can't be used in an interrupt or `every` handler, or in code it calls
+err| 4 |     xs.reserve(4);
+err|   |     ^^^^^^^^^^^^^
+err|   = note: the heap isn't safe there: under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc
+err| guide-19-interrupts-and-time-L314.kl:8:1: note: `note` is called from the `every` handler
+err| 8 | every 10 ms {
+err|   | ^^^^^^^^^^^
+err| 2 errors found
+
+== build guide/guide-19-interrupts-and-time-L339.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L339.kl:9:1: error: the `every` handler reaches `append` (the heap) in `[dyn]i64.from_iter<Range<i64>>`, through a trait's operation
+err| 9 | every 10 ms {
+err|   | ^^^^^^^^^^^
+err| lib/prelude.kl:583:13: note: it is here
+err| 583 |             append(&v, x);
+err|     |             ^^^^^^^^^^^^^
+err|   = note: `[dyn]i64.from_iter<Range<i64>>` is called from `Range<i64>.collect<[dyn]i64>`
+err|   = note: `Range<i64>.collect<[dyn]i64>` is called from `gather`
+err|   = note: `gather` is called from `every`
+err|   = note: the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L370.kl klausscpu-linux
+status 0
+ir e8eb3eb229ef251b
+
+== build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux
+status 0
+ir d70bb1d6a457e8a5
+
+== build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux
+status 0
+ir 86bdd2279129b2a9
+
+== build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux
+status 0
+ir a0b0239b3559382b
+
+== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux
+status 0
+ir f5d39080adde9019
+
+== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-none
+status 0
+ir ebee28f059f89878
+
+== build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux
+status 0
+ir ff2071d2d3a11017
+
+== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux
+status 0
+ir 709ffeca7d6d866c
+
+== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-none
+status 0
+ir 8514b182c7dff528
+
+== build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux
+status 0
+ir 880d814459b595ba
+
+== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux
+status 0
+ir b3b4bfa139bdd939
+
+== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-none
+status 0
+ir b5d70791830ac91b
+
+== build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux
+status 0
+ir 212c1de6953657d3
+
+== build guide/guide-19-interrupts-and-time-L550.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L550.kl:3:5: error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
+err| 3 |     n.fetch_add(1);
+err|   |     ^
+err|   = note: atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to
+err|   = help: declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-linux
+status 0
+ir c484fe1263228aee
+
+== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-none
+status 0
+ir 37fc2c7ebb5dcbc5
+
+== build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux
+status 0
+ir 504e2a2a6b894098
+
+== build guide/guide-19-interrupts-and-time-L657.kl klausscpu-none
+status 0
+ir bedc93081c72f12e
+
+== build guide/guide-19-interrupts-and-time-L698.kl x86_64-linux
+status 1
+err| guide-19-interrupts-and-time-L698.kl:3:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 3 | interrupt Timer.tick {
+err|   | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build guide/guide-19-interrupts-and-time-L730.kl klausscpu-linux
+status 0
+ir cd17d9a209c7ade4
+
+== build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux
+status 0
+ir f1a5776330a4730a
+
+== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux
+status 0
+ir 59020469f8cb6cba
+
+== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-none
+status 0
+ir 3944120e8cc02cac
+
+== build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux
+status 0
+ir b0d74d981b2d4600
+
+== build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux
+status 0
+ir 86287e12d0e73834
+
+== build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux
+status 0
+ir 318e7a053006a70e
+
+== build guide/guide-19-interrupts-and-time-L833.kl
+status 1
+err| guide-19-interrupts-and-time-L833.kl:4:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| 4 |     let v = wait change Board.leds;
+err|   |                         ^^^^^^^^^^
+err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
+err|   = note: poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for
+err| 1 error found
+
+== build guide/guide-20-a-worked-project-L124.kl klausscpu-linux
+status 0
+ir f1cbf8a781429c60
+
+== build guide/guide-20-a-worked-project-L124.kl klausscpu-none
+status 0
+ir 07d4a4b65c011739
+
+== build guide/guide-20-a-worked-project-L124.kl x86_64-linux
+status 0
+ir d294ba811ba0212a
+
+== build guide/guide-20-a-worked-project-L31.kl klausscpu-linux
+status 0
+ir f704ad39f1cc82d7
+
+== build guide/guide-20-a-worked-project-L31.kl x86_64-linux
+status 0
+ir ab48f4f7f53afb95
+
+== build guide/guide-20-a-worked-project-L58.kl klausscpu-linux
+status 0
+ir 30dd091a623a474d
+
+== build guide/guide-20-a-worked-project-L58.kl klausscpu-none
+status 0
+ir f882fc2631aed9d4
+
+== build guide/guide-20-a-worked-project-L58.kl x86_64-linux
+status 0
+ir dd7ed7d0d2f31063
+
+== build guide/guide-21-reference-L10.kl klausscpu-linux
+status 0
+ir f8e3c8017442df97
+
+== build guide/guide-21-reference-L10.kl x86_64-linux
+status 0
+ir f5371fd9db587641
+
+== build guide/guide-21-reference-L1293.kl klausscpu-linux
+status 0
+ir cb1bc1c6423ea649
+
+== build guide/guide-21-reference-L1293.kl x86_64-linux
+status 0
+ir 192a54d09a2f385b
+
+== build guide/guide-21-reference-L1534.kl x86_64-linux
+status 1
+err| guide-21-reference-L1534.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| 8 |     let c = a + b;
+err|   |             ^^^^^
+err| guide-21-reference-L1534.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| 10 |     n = 2;
+err|    |     ^
+err| guide-21-reference-L1534.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| 9 |     let n = 1;
+err|   |         ^
+err| guide-21-reference-L1534.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| 11 |     let small: u8 = 256;
+err|    |                     ^^^
+err| guide-21-reference-L1534.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| 12 |     match n {
+err|    |     ^
+err|   = note: add arms for them, or a `_` arm
+err| guide-21-reference-L1534.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| 15 |     add(1);
+err|    |     ^^^^^^
+err| guide-21-reference-L1534.kl:3:4: note: the function is declared here
+err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
+err|   |    ^^^
+err| guide-21-reference-L1534.kl:16:11: error: unknown name `undefined_name`
+err| 16 |     print(undefined_name);
+err|    |           ^^^^^^^^^^^^^^
+err| guide-21-reference-L1534.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| 17 |     let r = &5;
+err|    |              ^
+err| guide-21-reference-L1534.kl:18:18: error: mismatched types: expected i32, found str
+err| 18 |     let s: i32 = "text";
+err|    |                  ^^^^^^
+err| guide-21-reference-L1534.kl:19:13: error: missing field `y` in `P` literal
+err| 19 |     let q = P { x: 1 };
+err|    |             ^^^^^^^^^^
+err| guide-21-reference-L1534.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| 20 |     let v = if n > 0 { 1 };
+err|    |                        ^
+err| guide-21-reference-L1534.kl:21:5: error: unknown function `nope`
+err| 21 |     nope();
+err|    |     ^^^^
+err| guide-21-reference-L1534.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| 22 |     let bad = 3 < 4 < 5;
+err|    |                     ^
+err| guide-21-reference-L1534.kl:23:13: error: unknown name `Dir`
+err| 23 |     let t = Dir.North;
+err|    |             ^^^
+err| guide-21-reference-L1534.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| 24 |     let u = "1" as bool;
+err|    |             ^^^^^^^^^^^
+err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
+err| guide-21-reference-L1534.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| 25 |     let w: [3]i64 = [1, 2];
+err|    |                     ^^^^^^
+err| 15 errors found
+
+== build guide/guide-22-editing-and-debugging-L551.kl klausscpu-linux
+status 0
+ir 33428e6ae716febb
+
+== build guide/guide-22-editing-and-debugging-L551.kl x86_64-linux
+status 0
+ir 23120047078e2d5d

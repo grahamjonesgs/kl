@@ -1,0 +1,1674 @@
+# Expected results (fmt-tests): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== fmt tests/fmt/010d9ec68bf16e7e.kl
+status 0
+out| trait X {
+out|     fn m<T>(self) -> T
+out|     where
+out|         T: Copy,
+out|         T: Clone;
+out| }
+
+== fmt tests/fmt/012d96667ebcd374.kl
+status 0
+out| fn f(t: (i64, str), u: (i64,)) -> (i64, (bool, str)) {
+out|     let (a, b) = t;
+out|     let Point { x, y: _, .. } = p;
+out|     (u.0, (true, b))
+out| }
+
+== fmt tests/fmt/020b1891f519796c.kl
+status 0
+out| // a
+out|
+out| // b
+
+== fmt tests/fmt/0240dd6fa4b3306c.kl
+status 0
+out| impl From<i16> for Fixed {
+out|     fn from(x: i16) -> Fixed { Fixed { bits: x as i32 << 16 } }
+out| }
+out| impl Iterator for Fib {
+out|     type Item = u64;
+out|     fn next(var self) -> Option<u64> { None }
+out| }
+out| impl Fixed {
+out|     pub let ONE: Fixed = Fixed { bits: 65536 };
+out| }
+
+== fmt tests/fmt/02ddc34d72a3980e.kl
+status 0
+out| fn f(r: Range<i64>) -> RangeInclusive<u8> {
+out|     0..=9
+out| }
+out| fn main() {
+out|     let r = 0..10;
+out|     let q = (a + 1)..=(b - 1);
+out|     let s: [2]Range<u8> = [1..2, 3..4];
+out|     for i in r.rev().step_by(2) {}
+out|     print(r.contains(3), q.len());
+out| }
+
+== fmt tests/fmt/05ad9cf1b5531cb9.kl
+status 0
+out| fn main() { let p = alloc([]i64, 4); let q = x as *raw u8; let r = alloc(Option<i64>); }
+
+== fmt tests/fmt/065fe6eb110e05d8.kl
+status 0
+out| extern let limit: i32;
+out| pub extern var counter: [4]i64;
+
+== fmt tests/fmt/071ceaba45b19f6b.kl
+status 0
+out| fn main() {
+out|     let x = 1.5e-3 * 2.0;
+out|     let y = -0.5;
+out|     let t = p.0.1;
+out| }
+
+== fmt tests/fmt/07288e227798ec53.kl
+status 0
+out| fn f(s: m.Stack<geo.Point>, p: *raw Stack<i64>) -> Option<Stack<Option<i64>>> { let n = x as i8 < 0; let q = r as *raw Stack<i64>; None }
+
+== fmt tests/fmt/07f3ac09fed50a4f.kl
+status 0
+out| fn main() {
+out|     /* one
+out|    two */
+out|     x();
+out| }
+
+== fmt tests/fmt/08d763655b05d3fc.kl
+status 0
+out| fn main() {
+out|     let a = 1;      // one
+out|     let bb = 2;     // two
+out|     x();  // one space more than needed
+out| }
+
+== fmt tests/fmt/08fa8e3556b6cc0e.kl
+status 0
+out| fn max<T: PartialOrd + Copy, U>(a: T) -> T { a }
+out| impl<T: Ord> Stack<T> { fn f(self) {} }
+
+== fmt tests/fmt/0aed69d6cfcbfb1f.kl
+status 0
+out| union Num { i: i64, f: f64 }
+out| pub union W { n: u32 }
+
+== fmt tests/fmt/0b3302a62f8982f1.kl
+status 0
+out| fn main() {
+out| }
+
+== fmt tests/fmt/0bdb911ceb41b332.kl
+status 0
+out| trait Tr<A, B = A>: Copy + ops.Add<Output = Self> {
+out|     type Item: Copy;
+out|     let C: i64 = 3;
+out| }
+out| fn g<T: Tr<i64, Item = u8>>(x: T) -> T.Item where T: Copy {
+out|     let y = <T as Tr<i64>>.C;
+out| }
+
+== fmt tests/fmt/0ee10f624816e668.kl
+status 0
+out| fn a() { // c
+out|     x();
+out| }
+
+== fmt tests/fmt/0f1984cfd5d6a984.kl
+status 0
+out| fn f(x: Option<Option<i64> >) -> Option<i64> { None }
+
+== fmt tests/fmt/1029263f2de97127.kl
+status 0
+out| fn main() {
+out|     let p: Pair<
+out|         i64,
+out|         bool,
+out|     > = Pair { a: g.<
+out|         i64,
+out|         u8,
+out|         bool,
+out|     >(1, 2, true), b: true };
+out| }
+
+== fmt tests/fmt/102eaa09998e1ac3.kl
+status 0
+out| fn f(a: i64,
+out|     b: i64)
+out|     -> i64 {
+out|     a + b
+out| }
+
+== fmt tests/fmt/105e3b866bba5bed.kl
+status 0
+out| fn main() { let w = { v }[{ v = b; 0 }..]; let u = &{ v }[0]; }
+
+== fmt tests/fmt/109936f16a5c690e.kl
+status 0
+out| fn c<T>(a: T) -> T
+out| where // why
+out|     T: Copy
+out| {
+out|     a
+out| }
+
+== fmt tests/fmt/131cc69bd90aadbe.kl
+status 0
+out| #[repr(C)] struct S { x: i64 }
+
+== fmt tests/fmt/13708cc8be56ffea.kl
+status 0
+out| test fn t() { assert_eq(1, 1); }
+out| extern fn strlen(s: *const u8) -> u64;
+out| export fn tick(n: i64) -> i64 { n }
+out| unsafe fn raw() {}
+
+== fmt tests/fmt/14795c0757b141ec.kl
+status 0
+out| fn main() {
+out|     if true {
+out|         // only a comment
+out|     }
+out|     if true { /* inline, empty */ }
+out|     if true {
+out|     } else // between else and its brace
+out|     {
+out|         print(1);
+out|     }
+out| }
+
+== fmt tests/fmt/14fa0c82df11d3d1.kl
+status 0
+out| struct Lexer<'a, T> { src: str }
+
+== fmt tests/fmt/16fca525b1556a97.kl
+status 0
+out| fn main() {}
+
+== fmt tests/fmt/175ae1b968f43f1e.kl
+status 0
+out| fn main() {
+out|     let s = "one  
+out|   two	
+out| ";
+out|     print(s);
+out| }
+
+== fmt tests/fmt/194fc6ef0a193f18.kl
+status 0
+out| fn a() { // c
+out|     x();
+out| }
+
+== fmt tests/fmt/196f64078b53028b.kl
+status 0
+out| fn main() {
+out|     let x = a +
+out|         b +
+out|         c;
+out|     while a &&
+out|         b {
+out|         x();
+out|     }
+out|     let p =
+out|         Point {
+out|             x: 1,
+out|         };
+out|     let y = foo()
+out|         .bar();
+out| }
+
+== fmt tests/fmt/19e0d4bc2043b788.kl
+status 0
+out| fn main() {
+out|     let n = size_of(H) + align_of((u8, u32)) + offset_of(H, a);
+out|     let a = &x as u64;
+out| }
+
+== fmt tests/fmt/1c7951329870d6c2.kl
+status 0
+out| fn main() {
+out|     print(a,
+out|         b);
+out|     let v = [
+out|         1, 2,
+out|         3,
+out|     ];
+out|     foo(bar(
+out|         x,
+out|     ),
+out|     );
+out| }
+
+== fmt tests/fmt/1d03f81fa4c7224c.kl
+status 0
+out| fn main() {
+out|     let x = 1; // one
+out|     /* a
+out|        b */
+out|     print("s
+out| t");
+out| }
+
+== fmt tests/fmt/1e5f60751d117df1.kl
+status 0
+out| fn d<T, U>(a: T) -> T
+out| where
+out|     T: ops.Add<U, Output = T> + Copy,
+out|     U: Copy
+out| {
+out|     a
+out| }
+
+== fmt tests/fmt/1e69242eae277a06.kl
+status 0
+out| fn main() {
+out|     let move = 3;
+out|     print(move | x, move || y);
+out| }
+
+== fmt tests/fmt/1e7c443d0b792305.kl
+status 0
+out| fn main() {
+out|     let x = 1;
+out| }
+
+== fmt tests/fmt/1f14922f5267217d.kl
+status 0
+out| enum Tok<'a> { W(str<'a>), N(i64) }
+
+== fmt tests/fmt/1f5c625d459fec38.kl
+status 0
+out| trait Tr<A, B = A>: Copy + ops.Add<Output = Self> {
+out|     type Item: Copy;
+out|     let C: i64 = 3;
+out| }
+out| fn g<T: Tr<i64, Item = u8>>(x: T) -> T.Item where T: Copy {
+out|     let y = <T as Tr<i64>>.C;
+out| }
+
+== fmt tests/fmt/227e1eb5b66b240a.kl
+status 0
+out| fn main() {
+out|     x();
+out| }
+
+== fmt tests/fmt/23cc8bcb20b17da7.kl
+status 0
+out| fn largest<I>(it: I) -> Option<I.Item>
+out| where
+out|     I: Iterator,
+out|     I.Item: Ord,
+out| {
+out|     None
+out| }
+out| impl<I> Iterator for Take<I>
+out| where
+out|     I: Iterator
+out| {
+out|     type Item = I.Item;
+out| }
+out| trait X {
+out|     fn m<T>(self) -> T
+out|     where
+out|         T: Copy;
+out| }
+
+== fmt tests/fmt/24dc18f2cf8e1a20.kl
+status 0
+out| struct L<'a /* the mark */> { s: str }
+
+== fmt tests/fmt/25206f08b87cd724.kl
+status 0
+out| fn main() { let a = 1; // one
+out|     let averyverylongname = 2;  // c
+out| }
+
+== fmt tests/fmt/2609af5f62753e8e.kl
+status 0
+out| pub trait Shape: Display + m.Named {
+out|     fn area(self) -> i64;
+out|     fn scale(var self, k: i64);
+out|     fn unit() -> Self;
+out|     fn fold<A: Copy>(self, a: A) -> A;
+out|     fn describe(self) -> String {
+out|         format(self.area())
+out|     }
+out| }
+out| trait Marker {}
+
+== fmt tests/fmt/261781a616dfdf51.kl
+status 0
+out| #[repr(C, packed(4))]
+out| struct P { a: u8 }
+
+== fmt tests/fmt/26e2781ab16d0994.kl
+status 0
+out| fn main() { let a = x >> 1; let b = x << 1; var c = 1; c >>= 1; c <<= 2; }
+
+== fmt tests/fmt/2b57df4636157591.kl
+status 0
+out| pub trait Add<Rhs = Self> {
+out|     type Output;
+out|     fn add(self: Self, rhs: Rhs) -> Self.Output;
+out| }
+out| trait Bounded {
+out|     let MIN: Self;
+out|     let BITS: u32 = 32;
+out| }
+
+== fmt tests/fmt/2de4b2fa2f50fcb5.kl
+status 0
+out| fn g(l: *const L<'_>, s: str<'_>, b: box dyn Show + 'static, p: *'a dyn Show, t: (str<'a>, str<'b>)) -> i64 { 0 }
+
+== fmt tests/fmt/2ea1592b0b454ef3.kl
+status 0
+out| fn q<'a, 'b: 'a, T>(x: *'a const i64, w: str<'b>) {}
+
+== fmt tests/fmt/2ff4df442cb3a4d1.kl
+status 0
+out| fn h<T>(x: T) -> T
+out| where
+out|     T: Copy,
+out| {
+out|     x
+out| }
+
+== fmt tests/fmt/331e8a32a3cededb.kl
+status 0
+out| fn g(l: *const L<'_>, s: str<'_>, b: box dyn Show + 'static, p: *'a dyn Show, t: (str<'a>, str<'b>)) -> i64 { 0 }
+
+== fmt tests/fmt/344223af9d0fbca8.kl
+status 0
+out| impl<'a> Show for L<'a> { fn show(self) -> i64 { 1 } }
+
+== fmt tests/fmt/355463d2db8c9b7f.kl
+status 0
+out| fn main() {}
+
+== fmt tests/fmt/35c1c4a0d2c4991d.kl
+status 0
+out| fn a() {
+out|     x();
+out|
+out|     y();
+out| }
+out|
+out| fn b() {}
+
+== fmt tests/fmt/3762edcf4d6b7fb4.kl
+status 0
+out| fn f<T, // c
+out|     U: Copy>(a: T) {}
+
+== fmt tests/fmt/38087ad5de45483d.kl
+status 0
+out| #[derive(PartialOrd, Ord)]
+out| pub enum E { A, B }
+
+== fmt tests/fmt/386f3a6d3de61394.kl
+status 0
+out| /// The answer.
+out| /* outer /* nested */ still */
+out| fn answer() -> i64 { 42 }
+
+== fmt tests/fmt/3b204fa73c210337.kl
+status 0
+out| struct dyn { x: i64 }
+out| fn f(d: *dyn) -> dyn where T: Copy { let dyn = 4; var v: [dyn]dyn = []; dyn { x: dyn } }
+
+== fmt tests/fmt/3ca845295cd582c4.kl
+status 0
+out| device D at 0x10 {
+out|     reg ctl : RW u16 @ 0x00 linux { speed: bits 1..0 as Speed }
+out| }
+
+== fmt tests/fmt/3e309f2a853c158f.kl
+status 0
+out| fn f<'a>(x: str<'a>) -> str<'a> {
+out|     'a: loop {
+out|         break 'a;
+out|     }
+out|     x
+out| }
+
+== fmt tests/fmt/3f5de735afcf2b51.kl
+status 0
+out| fn main() { for c in 'a'..'z' { print(c); } }
+
+== fmt tests/fmt/40dfa89e7c9fc8e7.kl
+status 0
+out| fn main() {
+out|     print("s
+out| t");
+out| }
+
+== fmt tests/fmt/4465d0260a5d5540.kl
+status 0
+out| impl<'a> Show for L<'a> { fn show(self) -> i64 { 1 } }
+
+== fmt tests/fmt/457bd6f89351d0d2.kl
+status 0
+out| fn total<I: Iterator<Item = u64>>(it: I) -> u64 { 0 }
+out| fn sum2<T: ops.Add<T, Output = T> + Copy>(a: T, b: T) -> T { a + b }
+out| fn f<T: Tr>(x: T) -> Option<<T as Tr>.Item> { None }
+out| fn g<T: X>() { let y = f.<<T as X>.Y>(); let z = <T as From<u16>>.from(3); }
+
+== fmt tests/fmt/4620b451e94a3252.kl
+status 0
+out| use m.{a, b};
+out| use n.{c};
+
+== fmt tests/fmt/46258e1ce9aaef49.kl
+status 0
+out| fn apply<F: Fn(i64) -> i64>(f: F, v: i64) -> i64 { f(v) }
+out| fn twice<F: FnMut()>(f: F) { var f = f; f(); f(); }
+out| fn once<F: FnOnce() -> String + Copy>(f: F) -> String
+out| where
+out|     F: FnMut(*const i64, *const i64) -> cmp.Ordering,
+out| {
+out|     f()
+out| }
+
+== fmt tests/fmt/476fccc779c09b16.kl
+status 0
+out| fn main() {
+out|     if x {
+out|         print("	");
+out|     }
+out| }
+
+== fmt tests/fmt/49165faa2dc2c135.kl
+status 0
+out| struct P { x: i64, y: i64 }
+out| fn main() { let p = P { x: 1, y: 2 }; let e = Empty {}; if p.x > 0 { p.y } else { 0 }; let v = { 3 }; }
+
+== fmt tests/fmt/4c7645e01a1113c8.kl
+status 0
+out| fn main() { let a = box (1 + 2); let b = box [1, 2]; }
+
+== fmt tests/fmt/4cb9c4002bd5859f.kl
+status 0
+out| fn main() {
+out|     let x = 1.5e-3 * 2.0;
+out|     let y = -0.5;
+out|     let t = p.0.1;
+out| }
+
+== fmt tests/fmt/4cdf7978c3a96624.kl
+status 0
+out| fn main() { let a = x >> 1; let b = x << 1; var c = 1; c >>= 1; c <<= 2; }
+
+== fmt tests/fmt/4cec2ef909c32b84.kl
+status 0
+out| fn main() {
+out|     match x {
+out|         1 => print("one"),
+out|         2 => { print("two") }
+out|         Shape.Circle(r) if r > 1 => {
+out|             print(r)
+out|         }
+out|         _ =>
+out|             print(0),
+out|     }
+out| }
+
+== fmt tests/fmt/4d8efed9109123ae.kl
+status 0
+out| fn g<
+out|     T: Ord + Copy,
+out|     U,
+out|     V,
+out| >(a: T, b: U, c: V) -> T {
+out|     a
+out| }
+out| struct Pair<
+out|     A,
+out|     B,
+out| > {
+out|     a: A,
+out|     b: B,
+out| }
+
+== fmt tests/fmt/4fa66fc3614e9241.kl
+status 0
+out| trait Shape: Display + Clone { fn area(self) -> i64; }
+out| impl<T: Shape> Shape for Stack<T> {}
+out| #[derive(PartialOrd, Ord)]
+out| enum E { A }
+
+== fmt tests/fmt/51d649f631e314b4.kl
+status 0
+out| #[test]
+out| fn main() {}
+
+== fmt tests/fmt/520bfc5b21d9bfa9.kl
+status 0
+out| fn main() { let f = |x: i64, y| x + 1; let g = move || { 1 }; let h = |(a, b), _| -> i64 { a }; }
+
+== fmt tests/fmt/54209775b6b60340.kl
+status 0
+out| shared var COUNT: i64 = 0;
+out| every 10 ms {
+out|     COUNT += 1;
+out| }
+out| interrupt Timer.tick {
+out|     critical { x(); }
+out| }
+
+== fmt tests/fmt/55404488eda64e7f.kl
+status 0
+out| fn sort<T: Ord + Copy>(xs: []T) {}
+out| fn pair<A, B>(a: A, b: B) -> (A, B) { (a, b) }
+out| struct Pair<A, B> { a: A, b: B }
+out| struct Idx<T> { i: i64 }
+
+== fmt tests/fmt/58616da666cd0e1a.kl
+status 0
+out| fn e<T>(x: T) -> T
+out| where
+out|     T: Copy
+out| {
+out|     x
+out| }
+
+== fmt tests/fmt/5a6230a89bce1eaf.kl
+status 0
+
+== fmt tests/fmt/5c6b1c7a950300b3.kl
+status 0
+out| impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }
+
+== fmt tests/fmt/5d97728c28e2f8d0.kl
+status 0
+out| fn main() { for i in 0..n {} for j in 0..=n - 1 {} let s = a[1..]; let t = a[..2]; let u = a[..]; }
+
+== fmt tests/fmt/5df3f1370f1cd151.kl
+status 0
+out| struct H { s: box dyn Shape, f: box dyn Fn(i64) -> bool, g: Option<box dyn FnMut()>, v: [dyn]box dyn shapes.Shape }
+out| fn f(x: *dyn Shape, y: *const dyn Iterator<Item = i64>, z: *dyn Sink<i64>) -> box dyn Fn() -> box dyn Fn() -> i64 { g }
+
+== fmt tests/fmt/5f31e2668444151e.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:3: error: expected `[` (an attribute is written `#[name]`), found `fn`
+err| 1 | # fn main() {}
+err|   |   ^^
+err| <stdin>:1:13: error: expected `fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`, found `{`
+err| 1 | # fn main() {}
+err|   |             ^
+err| 2 errors found
+
+== fmt tests/fmt/627897b63c09d29e.kl
+status 0
+out| fn main() { let union = Num { i: 1 }; let u = union; }
+
+== fmt tests/fmt/62eff454da474712.kl
+status 0
+out| #[unsafe(link_section = ".kl_dma")]
+out| var C: u8 = 0;
+out|
+out| unsafe fn f() {}
+
+== fmt tests/fmt/631509a392f96f09.kl
+status 0
+out| fn main() {
+out|     print("a\x0d
+out| b"); // c
+out| }
+
+== fmt tests/fmt/6316bbaf47a82f60.kl
+status 0
+out| fn main() {
+out|     let a = 1 /* one */ + /*two*/ 2;
+out|     foo(/* nothing */);
+out|     let b = [/* first */ 1, 2 /* last */];
+out| }
+
+== fmt tests/fmt/6470ee529b82d418.kl
+status 0
+out| extern let limit: i32;
+out| pub extern var counter: [4]i64;
+
+== fmt tests/fmt/647465f40fb1b6d0.kl
+status 0
+out| fn f() -> Result<(), str> { Ok(()) }
+
+== fmt tests/fmt/6727abef3f39d328.kl
+status 0
+out| fn main() {
+out|     if x {
+out|         print("	");
+out|     }
+out| }
+
+== fmt tests/fmt/68e1cda2c7601fcf.kl
+status 0
+out| impl<T> P<T>
+out| where
+out|     T: Copy
+out| {
+out|     fn get(self) -> T where T: PartialOrd { self.a }
+out| }
+
+== fmt tests/fmt/6990380a587934a6.kl
+status 0
+out| fn main() {
+out|     let a = 1 /* one */ + /*two*/ 2;
+out|     foo(/* nothing */);
+out|     let b = [/* first */ 1, 2 /* last */];
+out| }
+
+== fmt tests/fmt/6b16d4da7918654a.kl
+status 0
+out| fn main() {
+out|     if x {
+out|         y();
+out|     }
+out|     else {
+out|     }
+out| }
+
+== fmt tests/fmt/6b843e7343d46d5c.kl
+status 0
+out| fn main() {
+out|     let x = f(0 .0, t.0.1);
+out| }
+
+== fmt tests/fmt/6cc34c8a7fff865e.kl
+status 0
+out| #[repr(C)]
+out| union Num {
+out|     i: i64,
+out|     f: f64,
+out| }
+
+== fmt tests/fmt/7008b09009db4f49.kl
+status 0
+out| extern fn exit(code: i32) -> !;
+out| fn f() -> () {}
+
+== fmt tests/fmt/71604486ac2132b2.kl
+status 0
+out| #[derive(PartialOrd)]
+out| struct P { x: i64 }
+
+== fmt tests/fmt/719028ba4b7568c0.kl
+status 0
+out| fn main() { if a < b && c > d {} let n = x as i8 < 0; let o: Option<i64> = None; }
+
+== fmt tests/fmt/71d048ab4a7ff63e.kl
+status 0
+out| trait Conv<T, U = Self /* default */> {}
+
+== fmt tests/fmt/7242a70f42ddde62.kl
+status 0
+out| use m.{a, b};
+out| use n.{c};
+
+== fmt tests/fmt/725e7c997c8a0ce1.kl
+status 0
+out| struct S {
+out|     at: Range<u64>,
+out| }
+out|
+out| let R: Range<i64> = -5..5;
+out|
+out| fn main() {
+out|     var r = S { at: 0..n * 2 };
+out|     r.at.end = 3;
+out|     let big = i64.MIN..=i64.MAX;
+out|     let e = r.at == (0..3);
+out| }
+
+== fmt tests/fmt/733103ee985aa56f.kl
+status 0
+out| fn main() {
+out|     /* one
+out|    two */
+out|     x();
+out| }
+
+== fmt tests/fmt/748ca2031f10efe9.kl
+status 0
+out| struct F { a: u8 bits 3, _: u32 bits 0, b: bool bits 1 }
+
+== fmt tests/fmt/75360bbbc5640b21.kl
+status 0
+out| impl<T> P<T>
+out| where
+out|     T: Copy
+out| {
+out|     fn get(self) -> T where T: PartialOrd { self.a }
+out| }
+
+== fmt tests/fmt/77f4b8351ba39c15.kl
+status 0
+out| fn main() {
+out|     print("a\x0d
+out| b"); // c
+out| }
+
+== fmt tests/fmt/78da787e51a8fada.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:13: error: unterminated block comment
+err| 1 | fn main() { /* open }
+err|   |             ^^
+err| 1 error found
+
+== fmt tests/fmt/790f10f018a7e5ea.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:12: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 1 | fn main() {\x0d    print(1);\x0d}
+err|   |            ^
+err| 1 error found
+
+== fmt tests/fmt/7939637cd4828adf.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:11: error: expected `{`, found `}`
+err| 1 | fn main() } {
+err|   |           ^
+err| 1 error found
+
+== fmt tests/fmt/79a032c728e1767a.kl
+status 0
+out| fn f(x: Option<Option<i64> >) -> Option<i64> { None }
+
+== fmt tests/fmt/7bf4f1d85c11c39d.kl
+status 0
+out| device Dev at 0xF009_0000 {
+out|     reg data   : R u8 @ 0x00 consuming;   // aligned
+out|     reg status : R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }
+out|     reg kick   : W   @ 0x18 trigger;
+out|     interrupt tick = 0 ack Dev.status = 2;
+out| }
+
+== fmt tests/fmt/7d38954b4186ce73.kl
+status 0
+out| fn main() {
+out|     let a = 1_000.25E+10;
+out|     let b = 2.5.round() + f64.PI + 1e5;
+out|     for i in 0..2 {}
+out| }
+
+== fmt tests/fmt/7df02b438a054661.kl
+status 0
+out| fn f(a: i64,
+out|     b: i64)
+out|     -> i64 {
+out|     a + b
+out| }
+
+== fmt tests/fmt/7e7a448b4d411c62.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:21: error: expected an expression, found `;`
+err| 1 | fn main() { let x = ; }
+err|   |                     ^
+err| 1 error found
+
+== fmt tests/fmt/7f24e0bf430587bf.kl
+status 0
+out| fn main() {
+out|     match n {
+out|         1..=5 | 'a'..='z' => {}
+out|         i64.MIN..0 => {}
+out|         100.. => {}
+out|         x @ Some(_) => {}
+out|         y @ (1 | 2) => {}
+out|         _ => {}
+out|     }
+out| }
+
+== fmt tests/fmt/80346db4865f30e2.kl
+status 0
+out| fn f<'a: 'b + 'c, 'b, 'c, T: 'a + Ord>(x: *'a const T, y: []'b const i64, z: []'c i64, w: *'a i64) -> Option<str<'a>> { None }
+
+== fmt tests/fmt/81ad5956cefb7dd4.kl
+status 0
+out| fn main() {
+out|     'outer: loop { break 'outer; }
+out|     let c = 'a'; let n = '\n'; let q = '\'';
+out|     let s = "{ // not a comment } /* nor this */";
+out| }
+
+== fmt tests/fmt/838a833659b41eb4.kl
+status 0
+out| fn f(t: (i64, str), u: (i64,)) -> (i64, (bool, str)) {
+out|     let (a, b) = t;
+out|     let Point { x, y: _, .. } = p;
+out|     (u.0, (true, b))
+out| }
+
+== fmt tests/fmt/83a954048f2c882e.kl
+status 0
+out| fn e<T>(x: T) -> T
+out| where
+out|     T: Copy
+out| {
+out|     x
+out| }
+
+== fmt tests/fmt/84adec1e36ee4af7.kl
+status 0
+out| struct Lexer<'a, T> { src: str }
+
+== fmt tests/fmt/84ae09bf51cbc52e.kl
+status 0
+out| fn main() {
+out|     for i in (0..n).rev().step_by(2) {}
+out| }
+
+== fmt tests/fmt/84b6bf1d2b3d3365.kl
+status 0
+out| fn main() {
+out|     let f = |x: i64, y| x + 1;
+out|     let g = move || { count += 1; count };
+out|     let h = |(a, b), _| -> i64 { a + b };
+out|     let k = | | 3;
+out|     let m = || 3;
+out|     (0..3).for_each(|i| total += i);
+out|     let r = foo(|x| -x, &y);
+out|     break (|x| x);
+out| }
+
+== fmt tests/fmt/84de46133e5f1421.kl
+status 0
+out| fn h<T>(x: T) -> T
+out| where
+out|     T: Copy,
+out| {
+out|     x
+out| }
+
+== fmt tests/fmt/85dd99cb01c9cfa1.kl
+status 0
+out| fn main() { if !a || -b > 0 {} }
+
+== fmt tests/fmt/86f6377dccc32670.kl
+status 0
+out| fn f(a: *const u8, b: []const u8, c: [dyn]i64, d: [4]i64, e: *raw [4]u8, g: box T, h: [N * 2]u8) -> fn(i64) -> i64 { g }
+
+== fmt tests/fmt/87c5c364006c99d0.kl
+status 0
+out| fn main() {
+out|     for i in (0..n).rev().step_by(2) {}
+out| }
+
+== fmt tests/fmt/89ded30478c7a2ac.kl
+status 0
+out| #[derive(PartialOrd)]
+out| struct P { x: i64 }
+
+== fmt tests/fmt/8b6522b79bca1cdf.kl
+status 0
+out| fn main() {
+out|     match n {
+out|         1..=5 | 'a'..='z' => {}
+out|         i64.MIN..0 => {}
+out|         100.. => {}
+out|         x @ Some(_) => {}
+out|         y @ (1 | 2) => {}
+out|         _ => {}
+out|     }
+out| }
+
+== fmt tests/fmt/8bed33e694152438.kl
+status 0
+out| fn main() {
+out|     let n = size_of(H) + align_of((u8, u32)) + offset_of(H, a);
+out|     let a = &x as u64;
+out| }
+
+== fmt tests/fmt/8d3fc7a127878b24.kl
+status 0
+out| fn h() { 'outer: for i in 0..3 { 'inner: loop { break 'outer; } continue 'outer; } let c = 'a'; let v = 'b: { break 'b 5; }; }
+
+== fmt tests/fmt/8d8ebe2691a9e401.kl
+status 0
+out| enum Slot<T>: u8 { Empty, Full(T) }
+out| fn main() { max.<i64>(1, 2); Stack.<u8>.new(); }
+
+== fmt tests/fmt/9325f355bec94e29.kl
+status 0
+out| trait Shape: Display + Clone { fn area(self) -> i64; }
+out| impl<T: Shape> Shape for Stack<T> {}
+out| #[derive(PartialOrd, Ord)]
+out| enum E { A }
+
+== fmt tests/fmt/94b64ca19683485b.kl
+status 0
+out| fn main() { while 1 {} loop {} }
+
+== fmt tests/fmt/958688fdcca4656b.kl
+status 0
+out| fn main() { let f = |x: i64, y| x + 1; let g = move || { 1 }; let h = |(a, b), _| -> i64 { a }; }
+
+== fmt tests/fmt/9922bb377091920b.kl
+status 0
+out| fn main() { let f = |x| -x; let g = || -1; }
+
+== fmt tests/fmt/9939a5555edb8af6.kl
+status 0
+out| fn f<'a: 'b + 'c, 'b, 'c, T: 'a + Ord>(x: *'a const T, y: []'b const i64, z: []'c i64, w: *'a i64) -> Option<str<'a>> { None }
+
+== fmt tests/fmt/9c2b7fbab194bec3.kl
+status 0
+out| fn apply<F: Fn(i64, u8) -> i64>(f: F) {}
+
+== fmt tests/fmt/9c72814b506a1f91.kl
+status 0
+out| fn main() {
+out| }
+
+== fmt tests/fmt/9d420ed11ac979e8.kl
+status 0
+out| fn main() { let a = 1; // one
+out|     let averyverylongname = 2;  // c
+out| }
+
+== fmt tests/fmt/9ea9bdf8595cb3ec.kl
+status 0
+out| fn f(r: Range<i64>) -> RangeInclusive<u8> {
+out|     0..=9
+out| }
+out| fn main() {
+out|     let r = 0..10;
+out|     let q = (a + 1)..=(b - 1);
+out|     let s: [2]Range<u8> = [1..2, 3..4];
+out|     for i in r.rev().step_by(2) {}
+out|     print(r.contains(3), q.len());
+out| }
+
+== fmt tests/fmt/a0bc9c6653d54f6a.kl
+status 0
+out| test fn t() { assert_eq(1, 1); }
+out| extern fn strlen(s: *const u8) -> u64;
+out| export fn tick(n: i64) -> i64 { n }
+out| unsafe fn raw() {}
+
+== fmt tests/fmt/a618608f619be7d0.kl
+status 0
+out| extern fn printf(fmt: *const u8, ...) -> i32;
+out| extern fn f(n: i32, ...);
+
+== fmt tests/fmt/a61c8fafca8e4085.kl
+status 0
+out| #[repr(align(16))]
+out| pub struct D {
+out|     a: u32,
+out| }
+out|
+out| #[intrinsic]
+out| pub fn cycle() -> u64;
+
+== fmt tests/fmt/a63ba83ebfe1bfd6.kl
+status 0
+out| fn main() { for i in 0..n {} for j in 0..=n - 1 {} let s = a[1..]; let t = a[..2]; let u = a[..]; }
+
+== fmt tests/fmt/a746a370b06265d5.kl
+status 0
+out| impl Shape for Square {
+out|     fn area(self) -> i64 { self.side * self.side }
+out| }
+out| impl<T: Shape> Shape for Stack<T> {}
+out| impl<T> Shape for [dyn]T {}
+out| impl shapes.Shape for Point {}
+out| impl Eq for Money {}
+
+== fmt tests/fmt/a7a35887b23ecb32.kl
+status 0
+out| impl<A, B> Pair<A, B> {
+out|     fn map_a<C>(self: Self, f: fn(A) -> C) -> Pair<C, B> { Pair { a: f(self.a), b: self.b } }
+out| }
+
+== fmt tests/fmt/a7b971eefaba153c.kl
+status 0
+out| fn main() {
+out|     let (a, .., z) = t;
+out|     let (.., y) = t;
+out|     match o {
+out|         Some(..) => {}
+out|         E.V(x, ..) | E.W(.., -1) => {}
+out|         0 | ..=9 | ..-5 => {}
+out|         n @ 10..=u8.MAX => {}
+out|     }
+out| }
+
+== fmt tests/fmt/a82b49573c7bdd4d.kl
+status 0
+out| fn f(x: *dyn Shape) -> box dyn Fn(i64) -> bool { box |x| x > 0 }
+
+== fmt tests/fmt/a8ec497934dfe497.kl
+status 0
+out| fn main() {
+out|     let v = 'a: { break 'a 1; };
+out| }
+
+== fmt tests/fmt/a8f49771741cc2fe.kl
+status 0
+out| fn main() { print("a\x0db"); }
+
+== fmt tests/fmt/aa244faa9019a10f.kl
+status 0
+out| fn main() {}
+
+== fmt tests/fmt/aa245caa9019b726.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:11: error: unclosed `{`
+err| 1 | fn main() {
+err|   |           ^
+err| 1 error found
+
+== fmt tests/fmt/aa855d7a5bd46878.kl
+status 0
+out| fn main() {
+out|     if x {
+out|         y();
+out|     }
+out|     else {
+out|     }
+out| }
+
+== fmt tests/fmt/ac2c715f807351c5.kl
+status 0
+out| impl Point {
+out|     fn new(x: i64) -> Point { Point { x: x } }
+out|     pub fn len(self) -> i64 { self.x }
+out|     fn bump(var self) { self.x += 1; }
+out| }
+
+== fmt tests/fmt/ac69e1de84a6b0a8.kl
+status 0
+out| fn main() { let p = &x; let q = *p * 2; *p = a & b; let s = & &x; let t = **pp; }
+
+== fmt tests/fmt/ad9f635dd76d0df5.kl
+status 0
+out| #[repr(C)] #[derive(PartialOrd)]
+out| struct Q { x: i64 }
+
+== fmt tests/fmt/add0329e4eeb0e8e.kl
+status 0
+out| fn main() { let a = max.<i64>(1, 2); let f = max.<i64>; let b = util.max.<i64>(a, 1); var s = Stack.<i64>.new(); let t = Tree.<i64>.Leaf; let u = s.map_a.<String>(f); }
+
+== fmt tests/fmt/ae945f89ebacee4f.kl
+status 0
+out| fn main() {
+out|     x();
+out| }
+
+== fmt tests/fmt/b0cdd0f8acb980bb.kl
+status 0
+out| #[repr(C, packed(4))]
+out| struct P { a: u8 }
+
+== fmt tests/fmt/b0db334689195117.kl
+status 0
+out| fn apply<F: Fn(i64, u8) -> i64>(f: F) {}
+
+== fmt tests/fmt/b10c7a0cc32b526e.kl
+status 0
+out| enum Tok<'a> {
+out|     Word(str),
+out|     Num(i64),
+out| }
+
+== fmt tests/fmt/b2e0cc9061535573.kl
+status 0
+out| fn main() { let f = |x| -x; let g = || -1; }
+
+== fmt tests/fmt/b3b38c03c9d7c68b.kl
+status 0
+out| fn main() {
+out|     x();
+out|     // end
+out| }
+out| // out: 1 2 
+
+== fmt tests/fmt/b3b4733cf41bfda0.kl
+status 0
+out| #[repr(C, packed)]
+out| struct H { a: u8 }
+out| #[align(32)]
+out| #[unsafe(link_section = ".dma")]
+out| var B: [4]u8 = [0; 4];
+
+== fmt tests/fmt/b527e1c560af372b.kl
+status 0
+out| enum E { A = -1, B = 2 }
+out| fn main() { match x { -1 => 0, _ => 1 } }
+
+== fmt tests/fmt/b599314b5e6ccbb6.kl
+status 0
+out| fn main() {
+out| }
+
+== fmt tests/fmt/b6cb883fb83b5bb6.kl
+status 0
+out| enum Either<L, R> { Left(L), Right(R) }
+out| enum Slot<T>: u8 { Empty, Full(T) }
+out| impl<T> Stack<T> {}
+out| impl<T: Ord> Stack<T> {}
+
+== fmt tests/fmt/b70b07d8581bcd02.kl
+status 0
+out| fn main() { a = 1; // c
+out| }
+
+== fmt tests/fmt/b94e0f3ce1690c7c.kl
+status 0
+out| fn max<T: PartialOrd + Copy, U>(a: T) -> T { a }
+out| impl<T: Ord> Stack<T> { fn f(self) {} }
+
+== fmt tests/fmt/ba74557de621874a.kl
+status 0
+out| fn f(a: *const u8, b: []const u8, c: [dyn]i64, d: [4]i64, e: *raw [4]u8, g: box T, h: [N * 2]u8) -> fn(i64) -> i64 { g }
+
+== fmt tests/fmt/bbd5f8e953c7faaa.kl
+status 0
+out| // a
+out|
+out| // b
+
+== fmt tests/fmt/bed50a29f5cd6a80.kl
+status 0
+out| fn main() {
+out|     'outer: loop { break 'outer; }
+out|     let c = 'a'; let n = '\n'; let q = '\'';
+out|     let s = "{ // not a comment } /* nor this */";
+out| }
+
+== fmt tests/fmt/c191f05cda387357.kl
+status 0
+out| #[repr(C)] #[derive(PartialOrd)]
+out| struct Q { x: i64 }
+
+== fmt tests/fmt/c378766c196f1e5a.kl
+status 0
+out| fn h() { 'outer: for i in 0..3 { 'inner: loop { break 'outer; } continue 'outer; } let c = 'a'; let v = 'b: { break 'b 5; }; }
+
+== fmt tests/fmt/c6a00451068ddde8.kl
+status 0
+out| #[repr(C, packed)]
+out| struct H { a: u8 }
+out| #[align(32)]
+out| #[unsafe(link_section = ".dma")]
+out| var B: [4]u8 = [0; 4];
+
+== fmt tests/fmt/c6eebbc57fdd4b6a.kl
+status 0
+out| fn main() { let a = box (1 + 2); let b = box [1, 2]; }
+
+== fmt tests/fmt/c749791b79dbea5f.kl
+status 0
+out| fn d<T, U>(a: T) -> T
+out| where
+out|     T: ops.Add<U, Output = T> + Copy,
+out|     U: Copy
+out| {
+out|     a
+out| }
+
+== fmt tests/fmt/c7817759bdfddec8.kl
+status 0
+out| fn main() {
+out|     let x = f(0 .0, t.0.1);
+out| }
+
+== fmt tests/fmt/c7914d07f315d2b2.kl
+status 0
+out| fn main() {
+out|     let a = 1;      // one
+out|     let bb = 2;     // two
+out|     x();  // one space more than needed
+out| }
+
+== fmt tests/fmt/c7b40b95ed0847f5.kl
+status 0
+out| fn main() {
+out|     match o {
+out|         Some((1, "a") | (2, _)) => {}
+out|         Err(E.A | E.B) => {}
+out|         Point { x: 0, .. } => {}
+out|         _ => {}
+out|     }
+out|     for (k, v) in pairs {}
+out|     let t = (1,);
+out| }
+
+== fmt tests/fmt/cb0c2fcb14bd6fff.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:18: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 1 | fn main() {} // a\x0db
+err|   |                  ^
+err| 1 error found
+
+== fmt tests/fmt/cbe97af61ac1caa0.kl
+status 0
+out| extern fn printf(
+out|     fmt: *const u8,
+out|     ...
+out| ) -> i32;
+
+== fmt tests/fmt/cbf29ce484222325.kl
+status 0
+
+== fmt tests/fmt/cdceb3deeaabe060.kl
+status 0
+out| #[derive(PartialOrd, Ord,)]
+out| struct A { x: i64 }
+
+== fmt tests/fmt/ce142076d4dc6519.kl
+status 0
+out| fn main() { let a = -1; let b = a - 1; let c = a - -1; let d = -(a); let e = !b; let f = a * -b; }
+
+== fmt tests/fmt/d484c53386bb4d76.kl
+status 0
+out| extern fn printf(fmt: *const u8, ...) -> i32;
+out| extern fn f(n: i32, ...);
+
+== fmt tests/fmt/d4dfaf5dc7c7892a.kl
+status 0
+out| struct L<'a> { s: str }
+out| fn f<'a, 'b: 'a, T: 'a>(x: *'a const i64, y: []'b i64, w: str<'b>, l: *const L<'a>) -> *'a const i64 { x }
+
+== fmt tests/fmt/d86d9830cd8c30b1.kl
+status 0
+out| fn main() {
+out|     let Some(v) = f() else { return; };
+out|     if let Ok(x) = g() { print(x); }
+out|     while let Some(y) = h()? { print(y); }
+out|     defer free(p);
+out|     let r = wait change Board.switches within 5 ms else { 0 };
+out| }
+
+== fmt tests/fmt/d88ea383fd5cd2db.kl
+status 0
+out| fn main() {
+out|     x();
+out|     // end
+out| }
+out| // out: 1 2 
+
+== fmt tests/fmt/db9d48ec3cdd725b.kl
+status 0
+out| fn main() {
+out|     let x = a +
+out|         b +
+out|         c;
+out|     while a &&
+out|         b {
+out|         x();
+out|     }
+out|     let p =
+out|         Point {
+out|             x: 1,
+out|         };
+out|     let y = foo()
+out|         .bar();
+out| }
+
+== fmt tests/fmt/dc56b3170e3b029d.kl
+status 0
+out| enum Slot<T>: u8 { Empty, Full(T) }
+out| fn main() { max.<i64>(1, 2); Stack.<u8>.new(); }
+
+== fmt tests/fmt/dc9ac3554fdbf1a9.kl
+status 0
+out| #[derive(PartialOrd, Ord)]
+out| struct Version { major: u32, minor: u32 }
+out| #[derive(PartialOrd, Ord)]
+out| enum Level: u8 { Low, Mid, High }
+out| fn f<T: m.Shape + Ord>(x: T) {}
+
+== fmt tests/fmt/dc9d942058174c2a.kl
+status 0
+out| fn c<T>(a: T) -> T
+out| where // why
+out|     T: Copy
+out| {
+out|     a
+out| }
+
+== fmt tests/fmt/dd28716a5bceb227.kl
+status 0
+out| fn main() { if !a || -b > 0 {} }
+
+== fmt tests/fmt/dd54c7c4916b1c49.kl
+status 0
+out| fn main() { // after the brace
+out|     let a = 1; // trailing
+out|     // before the brace
+out| }
+
+== fmt tests/fmt/dd74ad3cca9b3b28.kl
+status 0
+out| fn long<'a, 'b: 'a>(
+out|     first: *'a const i64,
+out|     second: []'b const str,
+out| ) -> Option<*'a const i64> {
+out|     None
+out| }
+
+== fmt tests/fmt/de32b18bea416954.kl
+status 0
+out| fn f<T, // c
+out|     U: Copy>(a: T) {}
+
+== fmt tests/fmt/deebc2aaf9bf2cc9.kl
+status 0
+out| device Dev at 0xF009_0000 {
+out|     reg data   : R u8 @ 0x00 consuming;   // aligned
+out|     reg status : R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }
+out|     reg kick   : W   @ 0x18 trigger;
+out|     interrupt tick = 0 ack Dev.status = 2;
+out| }
+
+== fmt tests/fmt/e02dc7530819000f.kl
+status 0
+out| impl Point {
+out|     fn new(x: i64) -> Point { Point { x: x } }
+out|     pub fn len(self) -> i64 { self.x }
+out|     fn bump(var self) { self.x += 1; }
+out| }
+
+== fmt tests/fmt/e12f8dfc9cdc5385.kl
+status 0
+out| union Num { i: i64, f: f64 }
+out| pub union W { n: u32 }
+
+== fmt tests/fmt/e130aed16d9cb4b4.kl
+status 0
+out| fn main() // c
+out| {
+out| }
+
+== fmt tests/fmt/e28be4df002a44ad.kl
+status 0
+out| impl<'a> L<'a> {
+out|     fn get(self) -> str<'a> { self.s }
+out| }
+out| fn r(b: box dyn Show + 'static) {}
+
+== fmt tests/fmt/e3b59bd35910381d.kl
+status 0
+out| enum E { A = -1, B = 2 }
+out| fn main() { match x { -1 => 0, _ => 1 } }
+
+== fmt tests/fmt/e3d0ce16c760fc2a.kl
+status 0
+out| trait X {
+out|     fn m<T>(self) -> T
+out|     where
+out|         T: Copy,
+out|         T: Clone;
+out| }
+
+== fmt tests/fmt/e497c488adf20ecf.kl
+status 0
+out| fn main() {
+out|     let b = box 5;
+out|     let c = box (1 + 2);
+out|     let d = (box x).m();
+out|     let e = box |x| x + 1;
+out|     let f = box move || n;
+out|     let g = box x as box dyn Shape;
+out|     let h = -box 3;
+out|     let p = box Point { x: 1 };
+out|     let q = (box |x: i64| x + 1) as box dyn Fn(i64) -> i64;
+out| }
+
+== fmt tests/fmt/e4d44539e57c8f3b.kl
+status 0
+out| #[derive(Ord)] // the order of its fields
+out| struct V { a: i64 }
+
+== fmt tests/fmt/e5373e8bffbde3cb.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:2:1: error: a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF
+err| 2 | 
+err|   | ^
+err| 1 error found
+
+== fmt tests/fmt/e7de742793979d3a.kl
+status 0
+out| fn main() {
+out|     let (a, .., z) = t;
+out|     let (.., y) = t;
+out|     match o {
+out|         Some(..) => {}
+out|         E.V(x, ..) | E.W(.., -1) => {}
+out|         0 | ..=9 | ..-5 => {}
+out|         n @ 10..=u8.MAX => {}
+out|     }
+out| }
+
+== fmt tests/fmt/e8a105cad659a08d.kl
+status 0
+out| fn f(x: *dyn Shape) -> box dyn Fn(i64) -> bool { box |x| x > 0 }
+
+== fmt tests/fmt/e988ab419dad4ea8.kl
+status 0
+out| fn main() { let p = &x; let q = *p * 2; *p = a & b; let s = & &x; let t = **pp; }
+
+== fmt tests/fmt/e9ecb70da555607b.kl
+status 0
+out| fn main() { let a = -1; let b = a - 1; let c = a - -1; let d = -(a); let e = !b; let f = a * -b; }
+
+== fmt tests/fmt/ea90649b3797cbd3.kl
+status 0
+out| struct F {
+out|     a: u8 bits 3, // the mode
+out|     _: u32 bits 0,
+out|     level: i16 bits 9,
+out| }
+
+== fmt tests/fmt/ea9c6b967a2a1aa4.kl
+status 0
+out| fn main() { let union = Num { i: 1 }; let u = union; }
+
+== fmt tests/fmt/eb8ed19a090b8863.kl
+status 0
+out| fn main() { while 1 {} loop {} }
+
+== fmt tests/fmt/ee154e55a797aa02.kl
+status 0
+out| fn main() {
+out|     print(a,
+out|         b);
+out|     let v = [
+out|         1, 2,
+out|         3,
+out|     ];
+out|     foo(bar(
+out|         x,
+out|     ),
+out|     );
+out| }
+
+== fmt tests/fmt/ee17a3935d317396.kl
+status 0
+out| fn main() {
+out|     match x {
+out|         1 => print("one"),
+out|         2 => { print("two") }
+out|         Shape.Circle(r) if r > 1 => {
+out|             print(r)
+out|         }
+out|         _ =>
+out|             print(0),
+out|     }
+out| }
+
+== fmt tests/fmt/ee6fb61aa801c257.kl
+status 0
+out| struct Lexer<'a> {
+out|     src: str,
+out| }
+
+== fmt tests/fmt/ef240e54ce089f21.kl
+status 0
+out| fn q<'a, 'b: 'a, T>(x: *'a const i64, w: str<'b>) {}
+
+== fmt tests/fmt/f02ff2d910cc0870.kl
+status 0
+out| struct L<'a> { s: str<'a> }
+
+== fmt tests/fmt/f0828f3c9d42d812.kl
+status 0
+out| #[derive(PartialOrd, Ord,)]
+out| struct A { x: i64 }
+
+== fmt tests/fmt/f0f5d84726988c32.kl
+status 0
+out| fn f(x: Option<Option<i64>>) -> Result<Option<i64>, str> {
+out|     let y = 1 >> 2;
+out|     Ok(None)
+out| }
+
+== fmt tests/fmt/f28beb9ee08e720d.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:13: error: unterminated string literal
+err| 1 | fn main() { "open }
+err|   |             ^
+err| 1 error found
+
+== fmt tests/fmt/f3271c0a1aceaa92.kl
+status 0
+out| fn f() -> Result<(), str> { Ok(()) }
+
+== fmt tests/fmt/f474aac3803e2228.kl
+status 0
+out| fn main() { if a < b && c > d {} let n = x as i8 < 0; let o: Option<i64> = None; }
+
+== fmt tests/fmt/f5b8158c2ca4109a.kl
+status 0
+out| fn one<T>(a: T) -> T where T: Copy, T: Clone { a }
+
+== fmt tests/fmt/f5d261c7d772820f.kl
+status 0
+out| struct F { a: u8 bits 3, _: u32 bits 0, b: bool bits 1 }
+
+== fmt tests/fmt/f5f7b19dfb40a5f4.kl
+status 0
+out| fn main() { a = 1; // c
+out| }
+
+== fmt tests/fmt/f7842882806907f3.kl
+status 0
+out| #[derive(PartialOrd, Ord)]
+out| pub enum E { A, B }
+
+== fmt tests/fmt/f7c4dd68478e65d7.kl
+status 0
+out| impl<'a> L<'a> { fn get(self) -> str<'a> { self.s } }
+
+== fmt tests/fmt/f7d5de6cfd944078.kl
+status 0
+out| fn main() {
+out|     let x = 1;
+out|     print(1);
+out|     let y = 2;
+out|     print(2);
+out|     let z = 3;
+out| }
+
+== fmt tests/fmt/f83f7fa47be79c81.kl
+status 0
+out| fn main() {
+out|     xs.into_iter().for_each(|x| {
+out|         total += x;
+out|         print(x, "\n");
+out|     });
+out| }
+
+== fmt tests/fmt/f9311cb7baecc278.kl
+status 0
+out| struct L<'a> { s: str<'a> }
+
+== fmt tests/fmt/fa81a0693315825d.kl
+status 0
+out| enum Tok<'a> { W(str<'a>), N(i64) }
+
+== fmt tests/fmt/faf60e6f02fddd69.kl
+status 0
+out| fn a() {
+out|     x();
+out|
+out|     y();
+out| }
+out|
+out| fn b() {}
+
+== fmt tests/fmt/fc4ea4ccb795b230.kl
+status 0
+out| fn main() {
+out|     let p: Option<Pair<
+out|         i64,
+out|         bool,
+out|     >> = None;
+out| }
+
+== fmt tests/fmt/fcaf422e0c52765a.kl
+status 0
+out| trait Conv<T, U = Self /* default */> {}
+
+== fmt tests/fmt/fd9c91edeeb1ab9a.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:1:21: error: a character literal holds one byte (use a string for more)
+err| 1 | fn main() { let c = 'ab'; }
+err|   |                     ^^^^
+err| 1 error found
+
+== fmt tests/fmt/fde24ec642c739a8.kl
+status 0
+out| struct Window<'a, T> {
+out|     data: []const T, // the window
+out|     at: i64,
+out| }
+
+== fmt tests/fmt/fdfbd6d28d43be6f.kl
+status 0
+out| fn main() {
+out|     x();
+out|     {
+out|         y();
+out|     }
+out|     foo(
+out|         { 1 },
+out|         { 2 },
+out|     );
+out| }
+
+== fmt tests/fmt/ffac4d00b16d074f.kl
+status 0
+out| struct P { x: i64, y: i64 }
+out| fn main() { let p = P { x: 1, y: 2 }; let e = Empty {}; if p.x > 0 { p.y } else { 0 }; let v = { 3 }; }
+
+== fmt tests/fmt/ffef90d20115106e.kl
+status 0
+out| fn main() {
+out|     if let p @ (1, ..) = t {}
+out|     while let Some(k @ 0..10) = it.next() {}
+out|     let Some(v @ 1..) = o else { return; };
+out|     for (i, ..) in pairs {}
+out|     let (..) = t;
+out| }
+
+== fmt tests/fmt/fff2dd874b620481.kl
+status 0
+out| fn main() {
+out|     let v = 'a: { break 'a 1; };
+out| }

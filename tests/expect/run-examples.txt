@@ -1,0 +1,29 @@
+# Expected results (run-examples): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== run examples/display_art.kl
+exit 0
+
+== run examples/every_counter.kl
+exit 0
+
+== run examples/fixed_vs_f64.kl
+exit 0
+
+== run examples/leds_follow_switches.kl
+exit 0
+
+== run examples/reaction.kl
+exit 0
+
+== run examples/rgb_cycle.kl
+exit 0
+
+== run examples/seg7_counter.kl
+exit 0
+
+== run examples/sensor_maths.kl
+exit 0
+
+== run examples/uart_hello.kl
+exit 0

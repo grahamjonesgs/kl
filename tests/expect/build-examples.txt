@@ -1,0 +1,372 @@
+# Expected results (build-examples): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== build examples/atomic_ticks.kl klausscpu-linux
+status 1
+err| examples/atomic_ticks.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| examples/atomic_ticks.kl:19:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 19 |     Timer.period = 5_000;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| examples/atomic_ticks.kl:20:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 20 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| examples/atomic_ticks.kl:27:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 27 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build examples/atomic_ticks.kl klausscpu-none
+status 0
+
+== build examples/atomic_ticks.kl x86_64-linux
+status 1
+err| examples/atomic_ticks.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/atomic_ticks.kl x86_64-linux --checked
+status 1
+err| examples/atomic_ticks.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/atomic_ticks.kl x86_64-linux -g
+status 1
+err| examples/atomic_ticks.kl:13:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 13 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/display_art.kl klausscpu-linux
+status 0
+
+== build examples/display_art.kl klausscpu-none
+status 0
+
+== build examples/display_art.kl x86_64-linux
+status 0
+
+== build examples/display_art.kl x86_64-linux --checked
+status 0
+ir d613e6434d71ef8b
+
+== build examples/display_art.kl x86_64-linux -g
+status 0
+ir da5597b79bab13d6
+
+== build examples/display_demo.kl klausscpu-linux
+status 0
+
+== build examples/display_demo.kl klausscpu-none
+status 0
+
+== build examples/display_demo.kl x86_64-linux
+status 0
+
+== build examples/display_demo.kl x86_64-linux --checked
+status 0
+ir 6908e8251f2e0d8e
+
+== build examples/display_demo.kl x86_64-linux -g
+status 0
+ir 8450be46db6798b7
+
+== build examples/dyn_switches.kl klausscpu-linux
+status 0
+
+== build examples/dyn_switches.kl klausscpu-none
+status 0
+
+== build examples/dyn_switches.kl x86_64-linux
+status 0
+
+== build examples/dyn_switches.kl x86_64-linux --checked
+status 0
+ir 3e5a927e4761a6c9
+
+== build examples/dyn_switches.kl x86_64-linux -g
+status 0
+ir 9328f9f726008fce
+
+== build examples/every_counter.kl klausscpu-linux
+status 0
+
+== build examples/every_counter.kl klausscpu-none
+status 0
+
+== build examples/every_counter.kl x86_64-linux
+status 0
+
+== build examples/every_counter.kl x86_64-linux --checked
+status 0
+ir ba32ab9d0d73de52
+
+== build examples/every_counter.kl x86_64-linux -g
+status 0
+ir fe5ab7b52746550c
+
+== build examples/fixed_vs_f64.kl klausscpu-linux
+status 0
+
+== build examples/fixed_vs_f64.kl klausscpu-none
+status 0
+
+== build examples/fixed_vs_f64.kl x86_64-linux
+status 0
+
+== build examples/fixed_vs_f64.kl x86_64-linux --checked
+status 0
+ir 05cbbe9ceab3088f
+
+== build examples/fixed_vs_f64.kl x86_64-linux -g
+status 0
+ir f705b657e9603ec4
+
+== build examples/irq_blink.kl klausscpu-linux
+status 1
+err| examples/irq_blink.kl:15:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 15 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| examples/irq_blink.kl:25:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 25 |     Timer.period = 1_000_000;           // 100 MHz cycles: 10 ms
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| examples/irq_blink.kl:26:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 26 |     Timer.mask.timer = 1;               // the handler was installed before main
+err|    |     ^^^^^^^^^^^^^^^^
+err| examples/irq_blink.kl:32:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 32 |     Timer.mask.timer = 0;
+err|    |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build examples/irq_blink.kl klausscpu-none
+status 0
+
+== build examples/irq_blink.kl x86_64-linux
+status 1
+err| examples/irq_blink.kl:15:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 15 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/irq_blink.kl x86_64-linux --checked
+status 1
+err| examples/irq_blink.kl:15:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 15 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/irq_blink.kl x86_64-linux -g
+status 1
+err| examples/irq_blink.kl:15:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 15 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/irq_register_stress.kl klausscpu-linux
+status 1
+err| examples/irq_register_stress.kl:21:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 21 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| examples/irq_register_stress.kl:94:5: error: `Timer.period` (0xF00F0030) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 94 |     Timer.period = 2003;
+err|    |     ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| examples/irq_register_stress.kl:95:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 95 |     Timer.mask.timer = 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err| examples/irq_register_stress.kl:107:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 107 |     Timer.mask.timer = 0;
+err|     |     ^^^^^^^^^^^^^^^^
+err| 4 errors found
+
+== build examples/irq_register_stress.kl klausscpu-none
+status 0
+
+== build examples/irq_register_stress.kl x86_64-linux
+status 1
+err| examples/irq_register_stress.kl:21:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 21 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/irq_register_stress.kl x86_64-linux --checked
+status 1
+err| examples/irq_register_stress.kl:21:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 21 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/irq_register_stress.kl x86_64-linux -g
+status 1
+err| examples/irq_register_stress.kl:21:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+err| 21 | interrupt Timer.tick {
+err|    | ^^^^^^^^^^^^^^^^^^^^
+err|   = note: under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)
+err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
+err| 1 error found
+
+== build examples/leds_follow_switches.kl klausscpu-linux
+status 0
+
+== build examples/leds_follow_switches.kl klausscpu-none
+status 0
+
+== build examples/leds_follow_switches.kl x86_64-linux
+status 0
+
+== build examples/leds_follow_switches.kl x86_64-linux --checked
+status 0
+ir 04e1978a617fca30
+
+== build examples/leds_follow_switches.kl x86_64-linux -g
+status 0
+ir da9bc6df76dfa24f
+
+== build examples/reaction.kl klausscpu-linux
+status 0
+
+== build examples/reaction.kl klausscpu-none
+status 0
+
+== build examples/reaction.kl x86_64-linux
+status 0
+
+== build examples/reaction.kl x86_64-linux --checked
+status 0
+ir a42c48b041970f77
+
+== build examples/reaction.kl x86_64-linux -g
+status 0
+ir 10e355389f8efc8b
+
+== build examples/rgb_cycle.kl klausscpu-linux
+status 0
+
+== build examples/rgb_cycle.kl klausscpu-none
+status 0
+
+== build examples/rgb_cycle.kl x86_64-linux
+status 0
+
+== build examples/rgb_cycle.kl x86_64-linux --checked
+status 0
+ir 5ea7d7d81b1d58c6
+
+== build examples/rgb_cycle.kl x86_64-linux -g
+status 0
+ir 62faf1c174d38471
+
+== build examples/seg7_counter.kl klausscpu-linux
+status 0
+
+== build examples/seg7_counter.kl klausscpu-none
+status 0
+
+== build examples/seg7_counter.kl x86_64-linux
+status 0
+
+== build examples/seg7_counter.kl x86_64-linux --checked
+status 0
+ir b332e7f91eeedc17
+
+== build examples/seg7_counter.kl x86_64-linux -g
+status 0
+ir d6a87a72cca1860a
+
+== build examples/sensor_maths.kl klausscpu-linux
+status 0
+
+== build examples/sensor_maths.kl klausscpu-none
+status 0
+
+== build examples/sensor_maths.kl x86_64-linux
+status 0
+
+== build examples/sensor_maths.kl x86_64-linux --checked
+status 0
+ir 6420174e62d336f0
+
+== build examples/sensor_maths.kl x86_64-linux -g
+status 0
+ir 477562664ed8fd6b
+
+== build examples/switch_watch.kl klausscpu-linux
+status 0
+
+== build examples/switch_watch.kl klausscpu-none
+status 0
+
+== build examples/switch_watch.kl x86_64-linux
+status 0
+
+== build examples/switch_watch.kl x86_64-linux --checked
+status 0
+ir dbdfba94e9204699
+
+== build examples/switch_watch.kl x86_64-linux -g
+status 0
+ir ec5c72ee3508fa41
+
+== build examples/uart_hello.kl klausscpu-linux
+status 1
+err| examples/uart_hello.kl:8:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 8 |     uart.puts("hello from Kl, byte by byte\n");
+err|   |     ^^^^^^^^^
+err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
+err| 22 |     wait until !Uart.status.tx_busy;
+err|    |                 ^^^^^^^^^^^^^^^^^^^
+err|   = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| examples/uart_hello.kl:12:9: error: `uart.putc` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
+err| 12 |         uart.putc('0' + i as u8);
+err|    |         ^^^^^^^^^
+err| lib/uart.kl:22:17: note: module `uart` uses `Uart.status` here
+err| 22 |     wait until !Uart.status.tx_busy;
+err|    |                 ^^^^^^^^^^^^^^^^^^^
+err|   = help: build for bare metal (`--target klausscpu-none`)
+err| 2 errors found
+
+== build examples/uart_hello.kl klausscpu-none
+status 0
+
+== build examples/uart_hello.kl x86_64-linux
+status 0
+
+== build examples/uart_hello.kl x86_64-linux --checked
+status 0
+ir b0583dc60b6bd618
+
+== build examples/uart_hello.kl x86_64-linux -g
+status 0
+ir 2b737d1651d03f07

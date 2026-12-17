@@ -10194,6 +10194,176 @@ Gates on the merged tree (klc 034279a9, klk and klc-tools by build-tools.sh, sou
 | stages.py build `--every 16` | 327 programs x targets: IR identical 224, differ 0, B parts differ 0, WRONG 0, UNSOUND 0; refused by both 102 |
 | fixedpoint.sh `--quick --dumps` | holds; s2 peaks 119,724 / 118,264 KiB (ceiling 120,832); dumps B, C, D identical |
 
+## 70. SH6s-1: the corpus's expected results, checked without klc (2026-12-17)
+
+§60.1's SH6s, item 1 (items 2 and 3, the module headers and the pending machinery's removal, come
+later: they would conflict with sh6f1, kf10 and f2/f3 in flight). Branch `sh6s1` from main 94ec5d3.
+**No compiler change:** data, a tool and this text. Until now almost all of klk's testing was "run
+klc too and compare"; this stores what a user sees of the compiler on the repository's corpus, once,
+generated with klc while it is the reference, so that any compiler (klk after h2) can be checked
+against it with nothing else.
+
+### 70.1 What is stored
+
+klk/tools/expect.py runs a compiler over the corpus and compares with tests/expect/*.txt (and
+tests/ir.sums). It is standalone: it imports neither stages.py nor sh6.py (they are comparison
+tooling that h2 retires); the few pieces it needs (suite.rs's `parse_expect`, `kl_files` order,
+`run_test`, `checked_paths`, `klc_test_cli`, `klc_test_file`, `library_tests`, `fmt_repository`,
+`readme_programs`, tests/guide/mod.rs's `extract`; sh6.py's doc, doctest, fmt-scenario and cli case
+lists and its masks) are ported into it.
+
+| family | what | records | shard(s), size |
+|---|---|---|---|
+| build | `build FILE --emit-ll -o -`: status, all diagnostics, IR digest. tests/run, tests/hw, examples at the three targets as `ir_unchanged` builds them, and tests/run's and examples' `--checked` and `-g` IR at x86_64-linux; tests/fail as `fail_test`; the guide's programs (extracted as tests/guide/mod.rs does: the same 388 files, checked byte for byte against the suite's); tests/lsp and its sites, tests/debug (and `-g`), tests/shim, klk/tools/stage-edge, README.md's programs | 8,250 | build-{run,hw,examples,fail,guide,other}.txt, 3.0 MB |
+| run | x86_64-linux, -O0, as `run_test` (mock, switches, UART input, args, env, stdin, C files, C mains; a second run for `// merged:`): exit and all of stderr stored, the program's own lines checked; tests/checked/paths.kl, all its cases | 1,390 | run-{run,hw,examples,guide,checked}.txt, 0.1 MB |
+| test | tests/klctest (`klc_test_cli`'s commands, and each file plain, `--checked`, `--leak-check`; the four bare-metal ones on the emulator), the `// klc-test:` files of tests/run and the guide, lib/'s tests (a copy, a copy `--checked`, in place), tests/libtests (plain, `--checked`) | 77 | test.txt, test-baremetal.txt, 28 KB |
+| fmt | `fmt --stdin`: tests/fmt's 240 inputs (the output stored), every other .kl file and the guide's Kl fences (`same`, or the record where fmt refuses: tests/fail's syntax errors, tests/lsp/sites); `fmt_cli`'s 38 scenarios, each also with stdout and stderr merged (transcript and the tree left) | 3,882 | fmt-{tests,repo,cli}.txt, 0.4 MB |
+| doc | `doc --lib` (and `--private`, `--fragment`), the usage errors, long sums; `doc`, `--private` and `--fragment` of the sample, examples, tests/run and tests/lsp; `--fragment` of every tests/fail program; `doc --markdown` of tests/doc/md (digests) | 5,933 | doc.txt, doc-{programs,fail,md}.txt, 1.8 MB |
+| doctest | `test --doc`: `--lib`, every doc program with an example, the sample's and tests/doc/outcomes' options, stray files, a deep example: transcript, and the directory left unchanged | 23 | doctest.txt, 49 KB |
+| cli | build, run and test with each option and missing, bad or clashing values; the top level; KLC_HOST, KLC_CLANG, KLC_KLAUSSCPU_RUNTIME, KLAUSSCPU_LLVM_BIN (transcript and files made; executables as `binary`) | 231 | cli.txt, 79 KB |
+| | **in all** | **19,786** | **22 files, 5.4 MB** |
+
+Rules that keep it small and reviewable:
+- **IR digests, not IR.** tests/ir.sums is reused as it is: the plain IR of tests/run, tests/hw and
+  examples at the three targets, built exactly as suite.rs's `ir_unchanged` builds them, is checked
+  against it and not repeated in the records; `--update` rewrites it in suite.rs's order, byte for
+  byte what `KL_BLESS_IR=1 cargo test` writes. The first update added the 45 keys of 15 tests/run
+  programs added since the last bless (suite.rs only notes a missing key). The other IR (`--checked`
+  programs, `--checked` and `-g` at x86_64-linux, tests/debug's `-g`, tests/lsp, stage-edge, the
+  guide, README.md) is an `ir D` line in its build record (FNV-1a, this checkout's path masked; all
+  stable over the runs below).
+- **A run's stdout stays in the program.** tests/run programs already carry their exact stdout and
+  status (`// out:`, `// exit:`, `// mmio:`, `// merged:`, `// stderr:`); expect.py checks those as
+  run_test does (an `OWN` line when one fails) and stores only the status and the whole of stderr,
+  which the programs' lines only sample.
+- **Digests where text isn't reviewable:** `doc --markdown`'s HTML, doc trees (a line per file: path,
+  mode, links, sha256/16), any output over 16 KiB. The command-line usage, which ~150 cli errors
+  repeat after their message, is `{usage}` there and stored once (`cli --help`).
+- **Masks** (both when storing and when checking): this checkout's path `{repo}`, the run's working
+  directory `{tmp}`, a job's `{job}`, a program's `{scratch}`; times `T s` and /tmp paths in `test`,
+  `test --doc` and cli transcripts (sh6.py's `mask_times`); leak counts of the two programs whose
+  handlers allocate as they run, and the MMIO trace's address and ids in cpu_user/cpu_syscall
+  (sh6.py's `LEAK_VARY`, `TRACE_MASKS`). Copied inputs take the umask's mode (022, set by the tool),
+  not the checkout's.
+- **Layout:** one text file per family and directory (22 files), records sorted by key, `== KEY`
+  then field lines (`status`, `exit`, `err|`/`out|` line by line, `ir`, `tree|`, `same`, ...), a
+  blank line between records. One test's expectations: `grep -n tests/fail/x.kl tests/expect/*.txt`.
+  tests/expect/README describes the fields.
+
+**Size: 5.4 MB** in tests/expect (the largest: build-fail 2.1 MB of full diagnostics, doc-programs
+1.3 MB of tree digests); tests/ir.sums 0.2 MB as before. Under the brief's ~20 MB, so nothing was
+trimmed.
+
+### 70.2 The checker
+
+```
+klk/tools/expect.py [--compiler K] [--only build,run,...] [--match TEXT]... [--every N]
+                    [--update] [--twice] [--jobs N] [--list] [--tmp DIR]
+```
+- `--compiler` defaults to `$KLC`, else target/release/klc. klk is the `klc` of
+  klk/tools/build-tools.sh: `--kind klk` (found by itself from `klc-tools` beside it) sets `KLK_LIB`
+  to this tree's lib/ and reads the word `klk` as `klc` in its stderr (and in the cli family's
+  stdout, its usage), sh6.py's `named`/`named_all`: the one difference until klk takes klc's name at
+  the switch (SH6h), when the rule becomes a no-op.
+- Each difference is printed with the stored and the new record as a unified diff (`DIFF`), a key
+  with nothing stored as `NEW`, a stored key no job makes (a deleted test) as `STALE` on a whole run,
+  a program's own failing lines as `OWN`. Exit 0 iff none; 2 on a harness failure.
+- `--update` stores what the compiler gives (only the records run, with `--match`; stale keys are
+  dropped on a whole run). `--twice` runs every job twice and reports records that differ between
+  the runs (the stability check).
+- The four bare-metal `test` records (klctest on the emulator) are skipped, and said so, where
+  klausscc or the bare-metal kit isn't there.
+- Parallel (a thread per CPU, each job's processes in their own session, killed on a timeout;
+  outputs through files with RLIMIT_FSIZE 512 MB and a 4 GB address-space limit, as sh6.py's): the
+  tests/run programs that print without end (uart_poll, uart_shell) run with their `// uart-in:`
+  through the mock, as the suite runs them, and end.
+
+**Timings** (24 cores, 24 jobs at a time; whole corpus, 19,786 jobs):
+
+| run | wall |
+|---|---|
+| `--update --twice` with klc (every job twice: the stability check) | 171 s |
+| klc against the stored set | 130 s |
+| klk against the stored set | 103 s |
+| the mutant | 86 s |
+| `--every 10` (1,979 jobs), klc / klk | 12–23 s / 25 s |
+
+The machine was shared with other agents' cargo tests throughout. A single test: `--match NAME`,
+under a second.
+
+### 70.3 Who regenerates, and when
+
+- **The rule from now on:** a change that alters what users see (a diagnostic's words, a new test
+  file, a new library function's doc page, a usage text) runs `expect.py --update` with the compiler
+  that has the change, reviews `git diff tests/expect tests/ir.sums`, and commits the records with
+  the change. A new test file always needs it (its records are `NEW` until then). Until h2 the update
+  is made with klc (the reference) and `expect.py --compiler <klk>` must then pass too; after h2 with
+  klk.
+- **Branches in flight:** each branch regenerates on its own tree before it merges (its builder,
+  with its merge into main's current head), and the merge commit's tree must pass with klc and klk.
+  Conflicts in tests/expect/*.txt are not resolved by hand: take either side and rerun `--update` on
+  the merged tree. `--match` makes a small update cheap (seconds).
+  - **kf10** (klc bug fixes: a few diagnostics, klc's argument and stdout handling, some cli
+    messages): expect changes in build records and in cli.txt (the `cli --help` record and the cli
+    errors); kf10's builder regenerates at its merge. (z50, whose help text kf10 changes, is an SH5
+    probe, outside the stored corpus.)
+  - **sh6f1** (the language server): no stored family covers the server; it changes nothing here
+    unless it changes klk's diagnostics.
+  - **f2/f3**: as any branch.
+- **Not a gate yet:** the stored set is not in `cargo test` (the suite is unchanged); SH6s's later
+  items or h2 decide whether `expect.py` joins the merge gates. Until then the step that changes
+  output runs it.
+
+### 70.4 Gates
+
+Logs ~/.cache/kl-sh6s1-tmp/gates/. klk's `klc`/`klc-tools` by build-tools.sh from 94ec5d3 (tree
+clean) with this tree's release klc; the whole-corpus runs under ~/.cache/kl-oracle-full.lock.
+
+| gate | result |
+|---|---|
+| `expect.py --update --twice` with klc | 19,786 stored; 0 unstable (every record the same on both runs), 0 harness failures, 0 programs failing their own lines |
+| `expect.py` with klc (target/release/klc of 94ec5d3) | 19,786 checked, 0 differ, 0 stale, 0 harness failures; exit 0 |
+| `expect.py --compiler <klk's klc>` (`--kind klk`, found) | 19,786 checked, 0 differ, 0 stale, 0 harness failures; exit 0 |
+| the mutant: klk with check.kl's "non-exhaustive match: ... not covered" made "not handled" (built from a copy of the tree, then deleted; not committed) | 7 differ, exit 1: tests/fail/exhaustiveness.kl, guard_cover.kl, match_errors.kl, range_exhaustiveness.kl, and three of the guide's `fail` programs (guide-03 L484, guide-07 L592, guide-21 L1534); nothing else |
+| `cargo test --release` | unit tests 408 passed; tests/suite.rs 16,137 passed, 0 failed (with tests/ir.sums' 45 new keys; suite.rs unchanged) |
+
+While building it, two `--every 10` and `--every 7` samples of klk against klc's records found three
+harness faults, fixed before the gates: the `klk` → `klc` reading also rewrote the path
+klk/tools/stage-edge/; symbolic links' targets in the trees held the run's directory; a `-g`
+executable's digest held its directory. And the first whole update found tests/run/os_args.kl failing
+its own line (it looks for its name in `args[0]`): the executables are now named as the suite names
+them.
+
+### 70.5 Not covered (for h2's checklist)
+
+- **The language server.** SH6f/g's lsp forms (sh6.py lsp, lsp-live, fault, stress, replayed and
+  live sessions) still compare with klc; the stored set has no session transcripts. **h2's checklist
+  item:** store the sessions' replies (the `lsp --replay` outputs of tests/lsp/sessions and the
+  generated sessions) as expected results the same way before klc goes.
+- **Other things the stored set doesn't hold**, each still covered by cargo test's suite (klc) or the
+  sh5/sh6/stages forms (comparison with klc) until h2:
+  - runs other than x86_64-linux -O0: -O2, checked builds, `-g` executables (their IR digests are
+    stored at x86_64-linux), bare-metal runs on the emulator, klausscpu-linux executables (the
+    board's tests/board.sh);
+  - lldb sessions on tests/debug (the `-g` IR digests are stored);
+  - gen-board (its input is ../klaussCPU/MMIO_MAP.md, another repository) and lib/board.kl's
+    currency;
+  - the Linux backend's shim test (tests/shim: runtime, not compiler output; its program's build is
+    stored);
+  - the hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `--fixes`) and SH5's ownership forms over
+    the probes corpus (~/.cache/kl-sh5-corpus): comparison tooling, outside the repository;
+  - sh6.py's seeded mutants (fmt, markdown, gen-board) and properties (rename, idempotence);
+  - the suite's timing tests (deep chains, wide tuples, KF9's limits).
+
+### 70.6 Merged with main 6fc3279 (2026-12-17)
+
+Main (SH6f1, §68) was merged into sh6s1; the plan conflict was only the two appended sections, kept
+in number order (§68, then §70). `expect.py --compiler klc` on the merged tree: 19,800 jobs, 14 NEW
+and nothing else: the `fmt-repo` records of the klk files SH6f1 added (json.kl, lsp.kl, lsp_*.kl
+(11 files), super.kl). Explained by main; no DIFF, STALE or OWN. Regenerated with `--update` using
+klc (only tests/expect/fmt-repo.txt changed, +42 lines), commit 3d887f9. Then klc: 19,800 checked,
+0 differ; `--compiler <klk>` (build-tools.sh output of the merged tree): 19,800 checked, 0 differ.
+
 ## 71. SH6f2: the language server's hover and navigation in Kl (2026-12-17)
 
 SH6f2 is one of the two parallel steps that finish the server (§60.2): `textDocument/hover`,

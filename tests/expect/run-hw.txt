@@ -1,0 +1,96 @@
+# Expected results (run-hw): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== run tests/hw/cache_range_wrap.kl
+exit 0
+
+== run tests/hw/consuming_no_warning.kl
+exit 0
+
+== run tests/hw/consuming_warning.kl
+exit 0
+
+== run tests/hw/cpu_mock.kl
+exit 0
+
+== run tests/hw/cpu_tlb.kl
+exit 0
+
+== run tests/hw/dyn_switches.kl
+exit 0
+err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
+
+== run tests/hw/fields.kl
+exit 0
+
+== run tests/hw/linux_no_driver.kl
+exit 101
+err| panic at tests/hw/linux_no_driver.kl:7:5: can't write Board.leds (0xf0040000): there is no /dev/klausscpu-mmio (hardware access needs the board's Linux with the klausscpu-mmio driver)
+
+== run tests/hw/mock_devices.kl
+exit 0
+
+== run tests/hw/mock_old_rx.kl
+exit 0
+
+== run tests/hw/mock_uart_timing.kl
+exit 0
+
+== run tests/hw/mock_uart_two.kl
+exit 0
+
+== run tests/hw/mock_wait_forever.kl
+exit 102
+err| kl mmio mock: cpu.wait() with no interrupt to wake the CPU (INT_MASK's timer bit or INT_VEC0 is 0): it would wait forever on the board
+
+== run tests/hw/order.kl
+exit 0
+
+== run tests/hw/random_hardware.kl
+exit 0
+
+== run tests/hw/readback.kl
+exit 0
+
+== run tests/hw/shadowed.kl
+exit 0
+
+== run tests/hw/switch_watch.kl
+exit 0
+
+== run tests/hw/wait_change.kl
+exit 0
+
+== run tests/hw/wait_change_board.kl
+exit 0
+
+== run tests/hw/wait_change_critical_warning.kl
+exit 0
+
+== run tests/hw/wait_change_eintr.kl
+exit 0
+
+== run tests/hw/wait_change_eperm.kl
+exit 0
+
+== run tests/hw/wait_change_every.kl
+exit 0
+
+== run tests/hw/wait_change_mock_errors.kl
+exit 102
+err| kl mmio mock: bad KL_MMIO_MOCK wait= (want enotty or eperm)
+
+== run tests/hw/wait_change_poll.kl
+exit 0
+
+== run tests/hw/wait_change_precedence.kl
+exit 0
+
+== run tests/hw/wait_option.kl
+exit 0
+
+== run tests/hw/wait_trigger.kl
+exit 0
+
+== run tests/hw/whole_registers.kl
+exit 0
