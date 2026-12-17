@@ -1619,10 +1619,12 @@ fn read_input(opts: *const Options) -> Result<(String, String), String> {
         return Ok((format("<klc's libraries>"), lib_root()));
     }
     let Some(input) = opts.input else { return Err(format("no input file")) };
+    // (Read by the path given, named by its text with U+FFFD, as klc's: the module's name, KF12.)
+    let name = pipeline.text_arg(input[..]);
     match paths.read_module(input[..]) {
-        paths.Read.Missing => Err(format("klc: can't read ", input, ": no such file")),
-        paths.Read.Failed(e) => Err(format("klc: can't read ", input, ": ", e)),
-        paths.Read.Text(t) => Ok((format(input[..]), t)),
+        paths.Read.Missing => Err(format("klc: can't read ", name, ": no such file")),
+        paths.Read.Failed(e) => Err(format("klc: can't read ", name, ": ", e)),
+        paths.Read.Text(t) => Ok((name, t)),
     }
 }
 
