@@ -43,7 +43,7 @@ pub let CI_TYPE: i64 = 25;
 /// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
     let ctx = lsp_common.probe_context(a);
-    lsp_base.analyze(uri, t, target, a.open.clone(), ctx[..], a.program.clone(), false)
+    lsp_base.probe_analysis(uri, t, target, a.open.clone(), ctx[..], a.program.clone())
 }
 
 /// Where the line holding offset `at` of `t` starts.

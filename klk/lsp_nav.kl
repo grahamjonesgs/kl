@@ -158,7 +158,7 @@ pub fn implementation(a: *Analysis, uri: str, off: i64, target: str) -> Option<J
 }
 
 /// The item a `use m.{x}` entry of the document at `off` brings in (klc's rename `import_at`).
-fn import_at(a: *const Analysis, off: i64) -> Option<Use> {
+pub fn import_at(a: *const Analysis, off: i64) -> Option<Use> {
     if a.mm.imports.len == 0 {
         return None;
     }

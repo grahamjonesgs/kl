@@ -798,6 +798,13 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     a
 }
 
+/// An analysis that isn't a document's (klc's `analyze` called outside `with_analysis`): a probe
+/// of completion or signature help, rename's fresh analysis of the document, the programs a
+/// module's item is renamed in, and an edited program checked again (rename, quick fixes).
+pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
+    analyze(uri, text, target, open, context, program, false)
+}
+
 fn empty_module() -> ast.Module {
     ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [] }
 }

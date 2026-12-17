@@ -1,24 +1,2607 @@
-//! The language server's rename (klc's lsp_rename.rs; SH6g ports it). Until then:
-//! prepareRename finds no name (`null`) after analysing the document as klc does, and rename,
-//! which has no neutral answer, is answered -32601 (after the analyses klc's `fresh` makes).
+//! The language server's rename (klc's lsp_rename.rs, milestone L; ported in SH6g):
+//! `textDocument/prepareRename` and `textDocument/rename`.
+//!
+//! What is renamed is what the checker resolved: every use the index recorded of the definition
+//! under the cursor, its declaration, and the places the checker doesn't record (`impl T` of a
+//! renamed type, `use m.{x}` lists of a renamed module item). Each such span is a name as written
+//! (`x`, or `m.x` for another module's item), and only the identifier equal to the old name is
+//! replaced (the last, in `m.x`). Labels (`'outer`) come from the analysis' labels (lsp_base.kl
+//! finds them while the bodies are there), lifetimes from lsp_lifetimes.kl.
+//!
+//! A module's item is renamed in every program that uses its file (`programs_using`). Refused,
+//! with klc's messages: what isn't the program's own, `self`, `Self`, `main`, `extern fn` and
+//! `export fn`, modules, a program with syntax errors, a new name that isn't an identifier or is a
+//! keyword or built-in name, a new name that clashes (`clash`), a name in code klc didn't check
+//! (`unchecked_names`); and, as a last check, the program with the edits is analysed again: no
+//! more errors, every name referring to what it did (`verify_with`).
+//!
+//! The analyses this module makes besides the documents' (the fresh analysis of the document,
+//! the programs a module's item is renamed in, the edited program) are probes
+//! (`lsp_base.probe_analysis`), as klc's `analyze` outside `with_analysis` is.
+use os;
+use fs;
+use cmp;
+use paths;
+use dump;
+use unicode;
+use diag;
+use diag.{Span, Diags, Diag};
+use lexer;
+use lexer.{Tok, Token};
+use parser;
+use symtab.{Syms};
+use ast;
+use ast.{Item};
+use merge;
+use names;
+use types;
+use types.{Tys};
+use check;
+use hir;
+use ide;
+use ide.{Def, Use};
 use json;
-use json.{Json};
+use json.{Json, Obj};
+use lsp_base;
+use lsp_base.{Analysis, OpenRef, Lines};
+use lsp_common;
+use lsp_common.{contains, same, is_ident, def_at, def_span, def_name, idents_in, name_token, sort_dedup, show, trait_name, owner_name, local};
+use lsp_traits;
+use lsp_lifetimes;
+use lsp_lifetimes.{Lifetimes};
+use lsp_complete;
+use lsp_nav;
 use lsp_server;
 use lsp_server.{Server};
 
-/// `textDocument/prepareRename`: Ok(the answer), Err(a refusal's message, answered -32803), or
-/// None (not ported, answered -32601).
-pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
-    let uri = lsp_server.uri_of(p);
-    let _ = sv.analysed(uri[..]);
-    Some(Ok(Json.Null))
+// ---- names -----------------------------------------------------------------------------------
+
+/// What a rename renames (klc's `What`): a definition, a loop's label (its declaration, quote
+/// included, and the loop), or a lifetime (its declaration, quote included).
+pub enum What {
+    Def(Def),
+    Label(Span, Span),
+    Lifetime(Span),
 }
 
-/// `textDocument/rename`.
-pub fn rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
+/// The name under the cursor, renamable (klc's `Target`): the identifier (a label's or
+/// lifetime's without its quote) in the document.
+pub struct Target {
+    span: Span,
+    name: String,
+    what: What,
+}
+
+fn is_label(w: *const What) -> bool {
+    match *w {
+        What.Label(_, _) => true,
+        _ => false,
+    }
+}
+
+fn in_list(xs: []const str, n: str) -> bool {
+    for k in xs.iter() {
+        if *k == n {
+            return true;
+        }
+    }
+    false
+}
+
+fn builtin_func(n: str) -> bool {
+    in_list(names.BUILTIN_FUNCS[..], n)
+}
+
+/// The words a new name can't be (klc's `reserved`).
+fn reserved(name: str) -> bool {
+    in_list(lsp_complete.KEYWORDS[..], name) || in_list(lsp_complete.TYPES[..], name) || builtin_func(name) || in_list(lsp_complete.VARIANTS[..], name)
+        || name == "impl" || name == "extern" || name == "export" || name == "self" || name == "Self" || name == "main" || name == "eprint"
+}
+
+/// The tokens of a text as the lexer reads it on its own, and whether it reported nothing.
+struct Lexed {
+    toks: [dyn]Token,
+    sy: Syms,
+    clean: bool,
+}
+
+fn lex_alone(t: str) -> Lexed {
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(t, 0, &d, &sy);
+    Lexed { toks: toks, sy: sy, clean: d.list.len == 0 }
+}
+
+/// Is `name` an identifier the lexer reads as one name (klc's `identifier`)?
+fn identifier(name: str) -> bool {
+    let l = lex_alone(name);
+    if !l.clean || l.toks.len != 2 || name == "_" {
+        return false;
+    }
+    match l.toks[0].tok {
+        Tok.Ident(n) => l.sy.text(n) == name,
+        _ => false,
+    }
+}
+
+/// Is `name` one of the lexer's keywords (klc's `keyword`)?
+fn keyword(name: str) -> bool {
+    let l = lex_alone(name);
+    if !l.clean || l.toks.len != 2 || (l.toks[0].span.hi as i64) != name.len {
+        return false;
+    }
+    match l.toks[0].tok {
+        Tok.Ident(_) | Tok.Int(_) => return false,
+        _ => {}
+    }
+    for i in 0..name.len {
+        let b = name[i];
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is `'name` a label (klc's `label_word`)?
+fn label_word(name: str) -> bool {
+    let q = format("'", name);
+    let l = lex_alone(q[..]);
+    if !l.clean || l.toks.len != 2 || name.len == 0 {
+        return false;
+    }
+    match l.toks[0].tok {
+        Tok.Label(n) => l.sy.text(n) == name,
+        _ => false,
+    }
+}
+
+/// `FILE:LINE:COL` of a position, the file by its name only (klc's `place`).
+fn place(a: *const Analysis, pos: u32) -> String {
+    let loc = a.src.locate(pos);
+    format(lsp_base.last_part(a.src.files[loc.file].path[..]), ":", loc.line, ":", loc.col)
+}
+
+/// Is position `pos` in one of klc's libraries?
+fn builtin_at(a: *const Analysis, pos: u32) -> bool {
+    if a.mm.list.len == 0 {
+        return false;
+    }
+    let m = a.mm.at(pos as i64);
+    m >= 0 && m < a.mm.list.len && a.mm.list[m].builtin
+}
+
+fn kind_word(kind: str) -> str {
+    if kind == "param" { "parameter" } else { "local variable" }
+}
+
+/// A definition in words: "the local variable `x` (main.kl:3:9)" (klc's `words`).
+fn words(a: *const Analysis, def: *const Def) -> String {
+    let name = match def_name(a, def) {
+        Some(n) => n,
+        None => [],
+    };
+    let at = match def_span(a, def) {
+        Some(sp) => format(" (", place(a, sp.lo), ")"),
+        None => [],
+    };
+    match *def {
+        Def.Local(decl) => {
+            let l = local(a, decl);
+            let kind = if l >= 0 { format(a.index.locals[l].kind[..]) } else { [] };
+            if kind[..] == "param" {
+                return format("the parameter `", name, "`", at);
+            }
+            if kind[..] == "for" {
+                return format("the loop variable `", name, "`", at);
+            }
+            format("the local variable `", name, "`", at)
+        }
+        Def.Global(id) => {
+            if id >= 0 && id < a.index.globals.len && diag.contains(a.index.globals[id].name[..], "::") {
+                let s = hir.shown(a.index.globals[id].name[..]);
+                return format("the inherent constant `", diag.shown_key(s[..]), "`", at);
+            }
+            let shown = if id >= 0 && id < a.index.globals.len { a.index.globals[id].name.clone() } else { name.clone() };
+            format("the top-level variable `", shown, "`", at)
+        }
+        Def.Func(id) => {
+            if let Some(tf) = lsp_common.trait_fn(a, id) {
+                let tt = lsp_base.top(a);
+                let m = if tf.t >= 0 && tf.t < tt.traits.defs.len { tt.traits.defs[tf.t].methods[tf.mi].name.clone() } else { name.clone() };
+                return format("the method `", m, "` of trait `", trait_name(a, tf.t), "`", at);
+            }
+            let what = match a.index.funcs[id].method {
+                Some(m) => if m.recv.is_some() { "method" } else { "associated function" },
+                None => "function",
+            };
+            format("the ", what, " `", a.index.funcs[id].name, "`", at)
+        }
+        Def.Struct(id) => format("the struct `", lsp_base.end(a).structs[id].name, "`", at),
+        Def.Enum(id) => format("the enum `", lsp_base.end(a).enums[id].name, "`", at),
+        Def.Field(id, _) => format("the field `", name, "` of `", lsp_base.end(a).structs[id].name, "`", at),
+        Def.Variant(id, _) => format("the variant `", lsp_base.end(a).enums[id].name, ".", name, "`", at),
+        Def.Device(_) => format("the device `", name, "`", at),
+        Def.Reg(_) | Def.RegField(_, _) => format("the register `", name, "`", at),
+        Def.Builtin(b) => format("the built-in `", b, "`"),
+        Def.Param(_) => format("the type parameter `", name, "`", at),
+        Def.Trait(t) => format("the trait `", trait_name(a, t), "`", at),
+        Def.AssocType(t, _) => format("the associated type `", name, "` of trait `", trait_name(a, t), "`", at),
+        Def.AssocConst(t, _) => format("the associated constant `", name, "` of trait `", trait_name(a, t), "`", at),
+    }
+}
+
+/// A label's name, without its quote (klc's `label_name_span`).
+fn label_name_span(a: *const Analysis, sp: Span) -> Span {
+    let t = a.text();
+    let quoted = (sp.lo as i64) < t.len && t[sp.lo as i64] == '\'';
+    Span { lo: if quoted { sp.lo + 1 } else { sp.lo }, hi: sp.hi }
+}
+
+// ---- what is under the cursor ------------------------------------------------------------------
+
+/// The renamable name at `off` in the document: Ok(None) where there is nothing to rename,
+/// Err(why) where there is a name that can't be (klc's `target_at`).
+pub fn target_at(a: *const Analysis, off: i64) -> Result<Option<Target>, String> {
+    // A lifetime (milestone LT3a).
+    let lts = lsp_lifetimes.of(a);
+    let qi = lts.at(off);
+    if qi >= 0 && lsp_lifetimes.is_lifetime(lts.quotes[qi].kind) {
+        let n = format(lts.quotes[qi].name[..]);
+        if n[..] == "static" {
+            return Err(format("`'static` is Kl's own lifetime (of what lives as long as the program): it can't be renamed"));
+        }
+        if n[..] == "_" {
+            return Err(format("`'_` is an elided lifetime: it names nothing to rename"));
+        }
+        return match lts.quotes[qi].binder {
+            None => Err(format("`'", n, "` isn't declared here, so klc can't tell which lifetime it is: declare it first")),
+            Some(b) => Ok(Some(Target { span: label_name_span(a, lts.quotes[qi].span), name: n, what: What.Lifetime(lts.binders[b].decl) })),
+        };
+    }
+    for l in a.labels.iter() {
+        for u in l.uses.iter() {
+            if contains(*u, off) {
+                let span = label_name_span(a, *u);
+                return Ok(Some(Target { span: span, name: l.name.clone(), what: What.Label(l.decl, l.lp) }));
+            }
+        }
+    }
+    // The word under the cursor (or just before it).
+    let text = a.text();
+    let o = if off < text.len { off } else { text.len };
+    var lo = o;
+    var hi = o;
+    while lo > 0 && is_ident(text[lo - 1]) {
+        lo -= 1;
+    }
+    while hi < text.len && is_ident(text[hi]) {
+        hi += 1;
+    }
+    let word = format(text[lo..hi]);
+    if word[..] == "self" {
+        return Err(format("`self` is a method's receiver: it can't be renamed"));
+    }
+    if word[..] == "Self" {
+        return Err(format("`Self` names the type of its `impl` block: rename the type where it is declared"));
+    }
+    // An entry of `use m.{x}`: the item it brings in.
+    if let Some(u) = lsp_nav.import_at(a, o) {
+        let Some(name) = def_name(a, &u.def) else { return Ok(None) };
+        renamable(a, &u.def, name[..])?;
+        return Ok(Some(Target { span: u.span, name: name, what: What.Def(u.def.clone()) }));
+    }
+    let Some(found) = def_at(a, o) else {
+        if word.len > 0 && a.mm.list.len > 0 && a.mm.used(a.mm.at(lo), word[..]).is_some() {
+            return Err(module_refusal(word[..]));
+        }
+        return Ok(None);
+    };
+    let span = found.span;
+    let def = found.def.clone();
+    let Some(name) = def_name(a, &def) else { return Ok(None) };
+    // `let _ = ...` names nothing.
+    if name[..] == "_" {
+        return Ok(None);
+    }
+    let ids = idents_in(a, span);
+    // The identifier under the cursor: a qualified name's module is the module; elsewhere in it
+    // (the dot), the name (the last, in `m.x`).
+    for id in ids.iter() {
+        if !contains(id.span, o) {
+            continue;
+        }
+        let t = id.name[..];
+        if t == name[..] {
+            break;
+        }
+        if a.mm.list.len > 0 && a.mm.used(a.mm.at(span.lo as i64), t).is_some() {
+            return Err(module_refusal(t));
+        }
+        if t == "Self" {
+            return Err(format("`Self` names the type of its `impl` block: rename the type where it is declared"));
+        }
+        return Ok(None);
+    }
+    var k = ids.len - 1;
+    while k >= 0 && ids[k].name[..] != name[..] {
+        k -= 1;
+    }
+    if k < 0 {
+        return Ok(None);
+    }
+    let id_span = ids[k].span;
+    renamable(a, &def, name[..])?;
+    Ok(Some(Target { span: id_span, name: name, what: What.Def(def) }))
+}
+
+fn module_refusal(m: str) -> String {
+    format("`", m, "` is a module, named after its file `", m, ".kl`: renaming a module isn't supported (rename the file and its `use` declarations)")
+}
+
+/// Why `def` (named `name`) can't be renamed, if it can't (klc's `renamable`).
+fn renamable(a: *const Analysis, def: *const Def, name: str) -> Result<(), String> {
+    match *def {
+        Def.Builtin(b) => {
+            return Err(match names.builtin_variant(b[..]) {
+                Some(e) => format("`", b, "` is a variant of the built-in `", builtin_name(e), "`: it can't be renamed"),
+                None => format("`", b, "` is built into Kl: it can't be renamed"),
+            });
+        }
+        // A tuple's element (milestone Q): `.0` is its position; a range's `start` or `end`
+        // (milestone Q2).
+        Def.Field(id, _) => {
+            let te = lsp_base.end(a);
+            if id >= 0 && id < te.structs.len && te.structs[id].tuple {
+                return Err(format("`.", name, "` is an element of a tuple, named by its position: it can't be renamed"));
+            }
+            if id >= 0 && id < te.structs.len && te.structs[id].generic.is_some() {
+                return Err(format("`", name, "` is a field of the built-in `", te.structs[id].name, "`: it can't be renamed"));
+            }
+        }
+        Def.Variant(id, _) => {
+            if lsp_base.end(a).enums[id].generic.is_some() {
+                return Err(format("`", name, "` is a variant of the built-in `", if name == "Some" || name == "None" { "Option" } else { "Result" }, "`: it can't be renamed"));
+            }
+        }
+        Def.Device(_) | Def.Reg(_) | Def.RegField(_, _) => {
+            let in_lib = match def_span(a, def) {
+                Some(sp) => builtin_at(a, sp.lo),
+                None => false,
+            };
+            if in_lib {
+                return Err(format("`", name, "` is a device or register of klc's library (lib/board.kl, generated from the board's MMIO_MAP.md): it can't be renamed"));
+            }
+            return Err(format("`", name, "` is a device or register: renaming devices and registers isn't supported (handlers and `ack`s name them where klc doesn't keep track)"));
+        }
+        _ => {}
+    }
+    // A method of the prelude's traits, or of a trait of klc's library (milestone W's review):
+    // its name is the library's.
+    if let Def.Func(id) = *def {
+        if let Some(tf) = lsp_common.trait_fn(a, id) {
+            let tt = lsp_base.top(a);
+            if tf.t >= 0 && tf.t < tt.traits.defs.len && builtin_at(a, tt.traits.defs[tf.t].span.lo) {
+                return Err(format("`", name, "` is a method of ", if tf.t < 9 { "the prelude's " } else { "" }, "trait `", trait_name(a, tf.t), "`, which klc's library declares: it can't be renamed"));
+            }
+        }
+    }
+    let Some(decl) = def_span(a, def) else { return Err(format("klc can't find where `", name, "` is declared")) };
+    if a.mm.list.len > 0 {
+        let m = a.mm.at(decl.lo as i64);
+        if m >= 0 && m < a.mm.list.len && a.mm.list[m].builtin {
+            return Err(format("`", name, "` is part of klc's library (", a.mm.list[m].path, "), which can't be changed: it can't be renamed"));
+        }
+    }
+    if let Def.Func(id) = *def {
+        let f = &a.index.funcs[id];
+        let sym = names.c_symbol(f.name[..]);
+        match f.abi {
+            ast.FnAbi.Extern(_) => {
+                return Err(format("`", name, "` is an `extern fn`: its name is the C function's symbol (`", sym, "`), so renaming it would call another C function; rename it in the C code and in the declaration by hand"));
+            }
+            ast.FnAbi.Export(_) => {
+                return Err(format("`", name, "` is an `export fn`: C calls it by this name (its symbol `", sym, "`), so renaming it would break the C code that calls it; rename it in the C code and here by hand"));
+            }
+            _ => {}
+        }
+        if f.method.is_none() && f.name[..] == "main" {
+            return Err(format("`main` is where the program starts: it can't be renamed"));
+        }
+    }
+    // A C global (milestone Q2): its name is C's symbol, as an extern fn's.
+    if let Def.Global(id) = *def {
+        if id >= 0 && id < a.index.globals.len && a.index.globals[id].extern_ {
+            let g = &a.index.globals[id];
+            let sym = names.c_symbol(g.name[..]);
+            let word = if g.mutable { "var" } else { "let" };
+            return Err(format("`", name, "` is an `extern ", word, "`: its name is the C variable's symbol (`", sym, "`), so renaming it would name another C variable; rename it in the C code and in the declaration by hand"));
+        }
+    }
+    Ok(())
+}
+
+fn builtin_name(b: types.Builtin) -> str {
+    match b {
+        types.Builtin.Option => "Option",
+        types.Builtin.Result => "Result",
+    }
+}
+
+// ---- the edits -----------------------------------------------------------------------------------
+
+fn has_def(xs: []const Def, d: *const Def) -> bool {
+    for x in xs.iter() {
+        if ide.def_eq(x, d) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The use or declaration `k` of an analysis: its uses, then its declarations.
+fn use_at(a: *const Analysis, k: i64) -> *const Use {
+    if k < a.index.uses.len { &a.index.uses[k] } else { &a.decls[k - a.index.uses.len] }
+}
+
+fn n_uses(a: *const Analysis) -> i64 {
+    a.index.uses.len + a.decls.len
+}
+
+/// Where the name of `def` (named `name`) is written in the analysis' files: the identifiers to
+/// replace, sorted (klc's `occurrences`).
+fn occurrences(a: *const Analysis, def: *const Def, name: str) -> [dyn]Span {
+    var family: [dyn]Def = [];
+    let fam = lsp_traits.family(a, def);
+    for f in fam.iter() {
+        family.push(Def.Func(*f));
+    }
+    if family.len == 0 {
+        family.push(def.clone());
+    }
+    var spans: [dyn]Span = [];
+    for k in 0..n_uses(a) {
+        let u = use_at(a, k);
+        if has_def(family[..], &u.def) {
+            spans.push(u.span);
+        }
+    }
+    for d in family.iter() {
+        if let Some(sp) = def_span(a, d) {
+            spans.push(sp);
+        }
+    }
+    // `impl T`.
+    let ih = lsp_common.impl_headers(a, def);
+    for sp in ih.iter() {
+        spans.push(*sp);
+    }
+    // `use m.{x}` of a module's item.
+    if let Some(k) = lsp_common.item_key(a, def) {
+        if diag.contains(k[..], ".") {
+            let isp = lsp_common.import_spans(a, def);
+            for sp in isp.iter() {
+                spans.push(*sp);
+            }
+        }
+    }
+    var out: [dyn]Span = [];
+    for sp in spans.iter() {
+        if let Some(t) = name_token(a, *sp, name) {
+            out.push(t);
+        }
+    }
+    sort_dedup(out)
+}
+
+/// The file `k` of an analysis on disk (the document's path for 0), made canonical if it can be;
+/// None for klc's library (klc's `file_path`).
+fn file_path(a: *const Analysis, k: i64) -> Option<String> {
+    var p: String = [];
+    if k == 0 {
+        p = lsp_base.uri_to_path(a.uri[..]);
+    } else {
+        if k < 0 || k >= a.mm.list.len {
+            return None;
+        }
+        let Some(d) = a.mm.list[k].disk.clone() else { return None };
+        p = d;
+    }
+    match lsp_base.canonical(p[..]) {
+        Some(c) => Some(c),
+        None => Some(p),
+    }
+}
+
+/// One edit (klc's `Edit`): the file, the byte range in it, the new text; for a shorthand field
+/// of a struct pattern written out (`P { a }` to `P { aa: a }`), the length of the name before the
+/// colon (else -1).
+pub struct Edit {
+    path: String,
+    lo: i64,
+    hi: i64,
+    text: String,
+    label: i64,
+}
+
+fn edit_eq(x: *const Edit, y: *const Edit) -> bool {
+    x.path == y.path && x.lo == y.lo && x.hi == y.hi && x.text == y.text && x.label == y.label
+}
+
+fn has_span(xs: []const Span, sp: Span) -> bool {
+    for x in xs.iter() {
+        if same(*x, sp) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_field(d: *const Def) -> bool {
+    match *d {
+        Def.Field(_, _) => true,
+        _ => false,
+    }
+}
+
+fn is_local(d: *const Def) -> bool {
+    match *d {
+        Def.Local(_) => true,
+        _ => false,
+    }
+}
+
+/// The shorthand fields of struct patterns (`P { a }`): one span is both the field's use and the
+/// binding's declaration (klc's `shorthands`).
+fn shorthands(a: *const Analysis) -> [dyn]Span {
+    var fields: [dyn]Span = [];
+    for k in 0..n_uses(a) {
+        let u = use_at(a, k);
+        if is_field(&u.def) {
+            fields.push(u.span);
+        }
+    }
+    var out: [dyn]Span = [];
+    for k in 0..n_uses(a) {
+        let u = use_at(a, k);
+        if is_local(&u.def) && has_span(fields[..], u.span) {
+            out.push(u.span);
+        }
+    }
+    sort_dedup(out)
+}
+
+/// The edits replacing each of `spans` (in `a`'s files) by `new`; `old` the name they hold. A
+/// shorthand field (`P { a }`) is written out: renaming the field gives `P { new: a }`, renaming
+/// the binding `P { a: new }` (klc's `edits_of`). `kind`: 0 no definition (a label), 1 a field, 2 a
+/// local, 3 another definition.
+fn edits_of(a: *const Analysis, kind: i64, spans: []const Span, old: str, new: str) -> Result<[dyn]Edit, String> {
+    let short = if kind > 0 { shorthands(a) } else { [] };
+    var out: [dyn]Edit = [];
+    for sp in spans.iter() {
+        let k = lsp_common.mod_at(a, sp.lo as i64);
+        let fi = a.src.file_at(sp.lo);
+        let Some(path) = file_path(a, k) else {
+            return Err(format("klc would have to change its library (", a.src.files[fi].path, ") to rename this"));
+        };
+        let base = a.src.files[fi].base;
+        var text = format(new);
+        var label = -1;
+        if (kind == 1 || kind == 2) && has_span(short[..], *sp) {
+            if kind == 1 {
+                text = format(new, ": ", old);
+                label = new.len;
+            } else {
+                text = format(old, ": ", new);
+                label = old.len;
+            }
+        }
+        out.push(Edit { path: path, lo: sp.lo as i64 - base, hi: sp.hi as i64 - base, text: text, label: label });
+    }
+    Ok(out)
+}
+
+fn def_kind(d: *const Def) -> i64 {
+    if is_field(d) {
+        1
+    } else if is_local(d) {
+        2
+    } else {
+        3
+    }
+}
+
+// ---- clashes ---------------------------------------------------------------------------------------
+
+/// The local named `new` visible at `pos` that isn't `def` (klc's `visible_local`): its index, or -1.
+fn visible_local(a: *const Analysis, pos: u32, new: str, def: *const Def) -> i64 {
+    let vs = lsp_complete.visible_locals(a, pos as i64);
+    for k in vs.iter() {
+        let l = &a.index.locals[*k];
+        let d = Def.Local(l.decl);
+        if l.name[..] == new && !ide.def_eq(&d, def) {
+            return *k;
+        }
+    }
+    -1
+}
+
+/// Is the name at `sp` qualified (`m.x`): a name before a `.` before it (klc's `qualified`)?
+fn qualified(a: *const Analysis, sp: Span) -> bool {
+    let f = &a.src.files[a.src.file_at(sp.lo)];
+    let before = unicode.trim_end(f.text[..(sp.lo as i64 - f.base)]);
+    if before.len == 0 || before[before.len - 1] != '.' {
+        return false;
+    }
+    let b = unicode.trim_end(before[..before.len - 1]);
+    b.len > 0 && is_ident(b[b.len - 1])
+}
+
+/// What the name `new` already names where `pos` is (klc's `item_seen`).
+fn item_seen(a: *const Analysis, pos: u32, new: str) -> Option<String> {
+    if a.mm.list.len == 0 {
+        if builtin_func(new) {
+            return Some(format("the built-in `", new, "`"));
+        }
+        return None;
+    }
+    let m = a.mm.at(pos as i64);
+    let own = if m == 0 { format(new) } else { format(a.mm.list[m].name, ".", new) };
+    if let Some(it) = a.mm.item(&a.sy, own[..]) {
+        return Some(format("the ", merge.kind_name(it.kind), " `", new, "` (", place(a, it.span.lo), ")"));
+    }
+    if a.mm.has_key(&a.sy, own[..]) {
+        return Some(format("the item `", new, "`"));
+    }
+    if let Some(im) = a.mm.import(&a.sy, m, new) {
+        return Some(format("`", a.sy.text(im.key), "`, brought in as `", new, "` (", place(a, im.span.lo), ")"));
+    }
+    if builtin_func(new) {
+        return Some(format("the built-in `", new, "`"));
+    }
+    if a.mm.is_device(&a.sy, new) {
+        return Some(format("the device `", new, "`"));
+    }
+    if let Some(u) = a.mm.used(m, new) {
+        return Some(format("the module `", new, "` (`use ", new, ";` at ", place(a, u.span.lo), ")"));
+    }
+    None
+}
+
+fn same_param_of(x: types.ParamOf, y: types.ParamOf) -> bool {
+    match x {
+        types.ParamOf.Func(p) => match y {
+            types.ParamOf.Func(q) => p == q,
+            _ => false,
+        },
+        types.ParamOf.Struct(p) => match y {
+            types.ParamOf.Struct(q) => p == q,
+            _ => false,
+        },
+        types.ParamOf.Enum(p) => match y {
+            types.ParamOf.Enum(q) => p == q,
+            _ => false,
+        },
+        types.ParamOf.Impl(p) => match y {
+            types.ParamOf.Impl(q) => p.lo == q.lo && p.hi == q.hi,
+            _ => false,
+        },
+        types.ParamOf.Trait(p) => match y {
+            types.ParamOf.Trait(q) => p == q,
+            _ => false,
+        },
+        types.ParamOf.TraitImpl(p) => match y {
+            types.ParamOf.TraitImpl(q) => p == q,
+            _ => false,
+        },
+        types.ParamOf.TraitParam(p) => match y {
+            types.ParamOf.TraitParam(q) => p == q,
+            _ => false,
+        },
+        types.ParamOf.Projection(p) => match y {
+            types.ParamOf.Projection(q) => p == q,
+            _ => false,
+        },
+    }
+}
+
+/// A function of the owner `o` (a method or associated function) named `new`: its index, or -1.
+fn owner_fn(a: *const Analysis, o: i64, new: str) -> i64 {
+    for i in 0..a.index.funcs.len {
+        if let Some(gm) = a.index.funcs[i].method {
+            if gm.owner == o && gm.name[..] == new {
+                return i;
+            }
+        }
+    }
+    -1
+}
+
+fn struct_has_field(te: *const Tys, sid: i64, new: str) -> bool {
+    for f in te.structs[sid].fields.iter() {
+        if f.name[..] == new {
+            return true;
+        }
+    }
+    false
+}
+
+fn enum_has_variant(te: *const Tys, eid: i64, new: str) -> bool {
+    for v in te.enums[eid].variants.iter() {
+        if v.name[..] == new {
+            return true;
+        }
+    }
+    false
+}
+
+/// Why renaming `def` (written at `occ`) to `new` would clash with another name, if it would
+/// (klc's `clash`).
+fn clash(a: *Analysis, def: *const Def, new: str, occ: []const Span) -> Result<(), String> {
+    let what = words(a, def);
+    let pre = format("can't rename ", what, " to `", new, "`");
+    match *def {
+        Def.Local(decl) => {
+            for sp in occ.iter() {
+                let l = visible_local(a, sp.lo, new, def);
+                if l >= 0 {
+                    let how = if same(*sp, decl) { "would hide" } else { "is already" };
+                    return Err(format(pre, ": at ", place(a, sp.lo), ", `", new, "` ", how, " the ", kind_word(a.index.locals[l].kind[..]), " `", new, "` declared at ", place(a, a.index.locals[l].decl.lo)));
+                }
+            }
+            if let Some(it) = item_seen(a, decl.lo, new) {
+                return Err(format(pre, ": `", new, "` already names ", it, ", which a local variable of that name would hide"));
+            }
+        }
+        // An associated type or constant (milestone I, plan §28.10).
+        Def.AssocType(t, k) => return assoc_clash(a, t, k, true, new, pre[..]),
+        Def.AssocConst(t, k) => return assoc_clash(a, t, k, false, new, pre[..]),
+        Def.Func(id) => {
+            if let Some(tf) = lsp_common.trait_fn(a, id) {
+                return trait_method_clash(a, tf.t, tf.mi, new, pre[..]);
+            }
+            let mo = match a.index.funcs[id].method {
+                Some(m) => m.owner,
+                None => return item_clash(a, def, new, occ, pre[..]),
+            };
+            let owner = owner_name(a, mo);
+            let g = owner_fn(a, mo, new);
+            if g >= 0 {
+                return Err(format(pre, ": `", owner, "` already has a function `", new, "` (", place(a, a.index.funcs[g].span.lo), ")"));
+            }
+            let oid = names.owner_id(mo);
+            if !names.owner_is_enum(mo) && struct_has_field(lsp_base.end(a), oid, new) {
+                return Err(format(pre, ": `", owner, "` already has a field `", new, "`, so `x.", new, "` would mean two things"));
+            }
+            if names.owner_is_enum(mo) && enum_has_variant(lsp_base.end(a), oid, new) {
+                return Err(format(pre, ": `", owner, "` already has a variant `", new, "`, so `", owner, ".", new, "` would mean two things"));
+            }
+        }
+        Def.Field(sid, _) => {
+            let te = lsp_base.end(a);
+            if struct_has_field(te, sid, new) {
+                return Err(format(pre, ": struct `", te.structs[sid].name, "` already has a field `", new, "`"));
+            }
+            let g = owner_fn(a, names.owner_struct(sid), new);
+            if g >= 0 {
+                return Err(format(pre, ": `", te.structs[sid].name, "` already has a method `", new, "` (", place(a, a.index.funcs[g].span.lo), "), so `x.", new, "` would mean two things"));
+            }
+        }
+        Def.Variant(eid, _) => {
+            let te = lsp_base.end(a);
+            if enum_has_variant(te, eid, new) {
+                return Err(format(pre, ": enum `", te.enums[eid].name, "` already has a variant `", new, "`"));
+            }
+            let g = owner_fn(a, names.owner_enum(eid), new);
+            if g >= 0 {
+                return Err(format(pre, ": `", te.enums[eid].name, "` already has a function `", new, "` (", place(a, a.index.funcs[g].span.lo), "), so `", te.enums[eid].name, ".", new, "` would mean two things"));
+            }
+        }
+        // A type parameter (milestone U).
+        Def.Param(p) => {
+            let tt = lsp_base.top(a);
+            var sibs: [dyn]i64 = [];
+            for q in 0..tt.params.len {
+                if same_param_of(tt.params[q].of, tt.params[p].of) {
+                    sibs.push(q);
+                }
+            }
+            for f in a.index.funcs.iter() {
+                var has = false;
+                for g in f.generics.iter() {
+                    if *g == p {
+                        has = true;
+                    }
+                }
+                if has {
+                    for g in f.generics.iter() {
+                        sibs.push(*g);
+                    }
+                }
+            }
+            for q in sibs.iter() {
+                if tt.params[*q].name[..] == new {
+                    return Err(format(pre, ": its item already has a type parameter `", new, "` (", place(a, tt.params[*q].span.lo), ")"));
+                }
+            }
+            if names.bound_named(new).is_some() {
+                return Err(format(pre, ": `", new, "` is the name of a bound (a trait from milestone W on)"));
+            }
+            if types.IntTy.from_name(new).is_some() || new == "bool" || new == "f64" || new == "str" || new == "String" || new == "Option" || new == "Result" || new == "Range" || new == "RangeInclusive" || new == "Self" {
+                return Err(format(pre, ": `", new, "` is a built-in type"));
+            }
+            if let Some(it) = item_seen(a, tt.params[p].span.lo, new) {
+                return Err(format(pre, ": `", new, "` already names ", it));
+            }
+        }
+        _ => return item_clash(a, def, new, occ, pre[..]),
+    }
+    Ok(())
+}
+
+/// `clash` for an associated type (`is_type`) or constant: no other associated item, parameter or
+/// method of its trait so named; no constant clashing in an implementing type's names.
+fn assoc_clash(a: *Analysis, t: i64, k: i64, is_type: bool, new: str, pre: str) -> Result<(), String> {
+    let tname = trait_name(a, t);
+    let tt = lsp_base.top(a);
+    let td = &tt.traits.defs[t];
+    var other_type = false;
+    for j in 0..td.assoc.len {
+        if td.assoc[j].name[..] == new && !(is_type && j == k) {
+            other_type = true;
+        }
+    }
+    var other_const = false;
+    for j in 0..td.consts.len {
+        if td.consts[j].name[..] == new && !(!is_type && j == k) {
+            other_const = true;
+        }
+    }
+    if other_type || other_const {
+        return Err(format(pre, ": trait `", tname, "` already has an associated ", if other_type { "type" } else { "constant" }, " `", new, "`"));
+    }
+    for p in td.params.iter() {
+        if *p >= 0 && *p < tt.params.len && tt.params[*p].name[..] == new {
+            return Err(format(pre, ": trait `", tname, "` has a type parameter `", new, "`"));
+        }
+    }
+    for m in td.methods.iter() {
+        if m.name[..] == new {
+            return Err(format(pre, ": trait `", tname, "` has a method `", new, "`"));
+        }
+    }
+    if is_type {
+        return Ok(());
+    }
+    let n = lsp_base.top(a).traits.impls.len;
+    for i in 0..n {
+        if lsp_base.top(a).traits.impls[i].trait_ != t {
+            continue;
+        }
+        let ity = lsp_base.top(a).traits.impls[i].ty;
+        var owner: String = [];
+        var has_owner = false;
+        match a.tys.head_of(ity) {
+            Some(types.Head.Struct(sid)) => {
+                owner = lsp_base.end(a).structs[sid].name.clone();
+                has_owner = true;
+            }
+            Some(types.Head.Enum(eid)) => {
+                if enum_has_variant(lsp_base.end(a), eid, new) {
+                    return Err(format(pre, ": `", show(a, ity), "` has a variant `", new, "`"));
+                }
+                owner = lsp_base.end(a).enums[eid].name.clone();
+                has_owner = true;
+            }
+            _ => {}
+        }
+        if has_owner {
+            let key = format(owner, "::", new);
+            var found = false;
+            for g in a.index.globals.iter() {
+                if g.name == key {
+                    found = true;
+                }
+            }
+            if found {
+                return Err(format(pre, ": `", show(a, ity), "` has an inherent constant `", new, "`"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `clash` for a trait's method (milestone W's review): no other method of the trait so named,
+/// and in each implementing type no inherent method, field or variant of the name, nor another
+/// trait's method it has.
+fn trait_method_clash(a: *Analysis, t: i64, mi: i64, new: str, pre: str) -> Result<(), String> {
+    let tname = trait_name(a, t);
+    let nm = lsp_base.top(a).traits.defs[t].methods.len;
+    for k in 0..nm {
+        let m = &lsp_base.top(a).traits.defs[t].methods[k];
+        if k != mi && m.name[..] == new {
+            let fk = m.func;
+            let at = if fk >= 0 && fk < a.index.funcs.len { format(" (", place(a, a.index.funcs[fk].span.lo), ")") } else { [] };
+            return Err(format(pre, ": trait `", tname, "` already has a method `", new, "`", at));
+        }
+    }
+    let n = lsp_base.top(a).traits.impls.len;
+    for i in 0..n {
+        if lsp_base.top(a).traits.impls[i].trait_ != t {
+            continue;
+        }
+        let ity = lsp_base.top(a).traits.impls[i].ty;
+        let shown = show(a, ity);
+        if let Some(o) = check.owner_of(&a.tys, ity) {
+            let g = owner_fn(a, o, new);
+            if g >= 0 {
+                return Err(format(pre, ": `", shown, "` already has a function `", new, "` (", place(a, a.index.funcs[g].span.lo), "), which a call `x.", new, "()` would reach first"));
+            }
+            let oid = names.owner_id(o);
+            if !names.owner_is_enum(o) && struct_has_field(lsp_base.end(a), oid, new) {
+                return Err(format(pre, ": `", shown, "` has a field `", new, "`, so `x.", new, "` would mean two things"));
+            }
+            if names.owner_is_enum(o) && enum_has_variant(lsp_base.end(a), oid, new) {
+                return Err(format(pre, ": `", shown, "` has a variant `", new, "`, so `", shown, ".", new, "` would mean two things"));
+            }
+        }
+        let nt = lsp_base.top(a).traits.defs.len;
+        for k in 0..nt {
+            if k == t {
+                continue;
+            }
+            var has = false;
+            for m in lsp_base.top(a).traits.defs[k].methods.iter() {
+                if m.name[..] == new {
+                    has = true;
+                }
+            }
+            if has && a.tys.satisfies(ity, k, true).is_ok() {
+                return Err(format(pre, ": `", shown, "` also has trait `", trait_name(a, k), "`'s method `", new, "`, so `x.", new, "()` would be ambiguous"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `clash` for a module's item: a function, type or top-level variable.
+fn item_clash(a: *const Analysis, def: *const Def, new: str, occ: []const Span, pre: str) -> Result<(), String> {
+    let Some(decl) = def_span(a, def) else { return Ok(()) };
+    if a.mm.list.len == 0 {
+        return Ok(());
+    }
+    let m = a.mm.at(decl.lo as i64);
+    let full_key = match *def {
+        Def.Trait(t) => if t >= 0 && t < lsp_base.top(a).traits.defs.len { lsp_base.top(a).traits.defs[t].name.clone() } else { [] },
+        Def.Func(id) => a.index.funcs[id].name.clone(),
+        Def.Global(id) => a.index.globals[id].name.clone(),
+        Def.Struct(id) => lsp_base.end(a).structs[id].name.clone(),
+        Def.Enum(id) => lsp_base.end(a).enums[id].name.clone(),
+        _ => [],
+    };
+    // The modules that write it unqualified: its own, and those whose `use m.{x}` brings it in.
+    var seen_in: [dyn]i64 = [];
+    seen_in.push(m);
+    for j in 0..a.mm.imports.len {
+        for n in a.mm.imports[j].keys() {
+            let im = a.mm.imports[j].get(&n).unwrap();
+            if a.sy.text(im.key) == full_key[..] {
+                seen_in.push(j);
+                break;
+            }
+        }
+    }
+    seen_in.sort();
+    var prev = -1;
+    for j in seen_in.iter() {
+        if *j == prev {
+            continue;
+        }
+        prev = *j;
+        let in_j = if *j == 0 { format("the program's file") } else { format("module `", a.mm.list[*j].name, "`") };
+        let key = if *j == 0 { format(new) } else { format(a.mm.list[*j].name, ".", new) };
+        if a.mm.has_key(&a.sy, key[..]) {
+            var at: String = [];
+            var kind = "item";
+            if let Some(it) = a.mm.item(&a.sy, key[..]) {
+                at = format(" (", place(a, it.span.lo), ")");
+                kind = merge.kind_name(it.kind);
+            }
+            return Err(format(pre, ": ", in_j, " already has a ", kind, " `", new, "`", at));
+        }
+        if let Some(im) = a.mm.import(&a.sy, *j, new) {
+            return Err(format(pre, ": ", in_j, " already brings in `", a.sy.text(im.key), "` as `", new, "` (", place(a, im.span.lo), ")"));
+        }
+        if let Some(u) = a.mm.used(*j, new) {
+            return Err(format(pre, ": ", in_j, " uses a module `", new, "` (", place(a, u.span.lo), ")"));
+        }
+    }
+    if a.mm.is_device(&a.sy, new) {
+        return Err(format(pre, ": `", new, "` is a device, and devices are seen in every module"));
+    }
+    for sp in occ.iter() {
+        if qualified(a, *sp) {
+            continue;
+        }
+        let l = visible_local(a, sp.lo, new, def);
+        if l >= 0 {
+            return Err(format(pre, ": at ", place(a, sp.lo), ", the ", kind_word(a.index.locals[l].kind[..]), " `", new, "` (declared at ", place(a, a.index.locals[l].decl.lo), ") would hide it"));
+        }
+    }
+    Ok(())
+}
+
+// ---- names klc didn't check ------------------------------------------------------------------------
+
+/// The units of `wait change ... within T ms` in the bodies of the items of file `f` (klc's
+/// `syntax_spans` walks the bodies; the analysis keeps none, so the file is parsed again: the
+/// spans are the same, the file lexed at its base).
+fn within_units(f: *const diag.File, out: *[dyn]Span) {
+    if !diag.contains(f.text[..], "within") {
+        return;
+    }
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(f.text[..], f.base, &d, &sy);
+    var tree = ast.Ast.new();
+    let m = parser.parse(toks, &d, &sy, &tree);
+    for it in m.items.iter() {
+        match *it {
+            Item.Fn(fd) => units_block(&tree, fd.body, out),
+            Item.Interrupt(x) => units_block(&tree, x.body, out),
+            Item.Every(x) => units_block(&tree, x.body, out),
+            Item.Global(g) => units_expr(&tree, g.init, out),
+            _ => {}
+        }
+    }
+}
+
+fn units_block(tree: *const ast.Ast, b: i64, out: *[dyn]Span) {
+    if b < 0 || b >= tree.blocks.len {
+        return;
+    }
+    let blk = tree.blocks[b];
+    for i in 0..blk.stmts.len {
+        units_stmt(tree, tree.at(blk.stmts, i), out);
+    }
+    if let Some(t) = blk.tail {
+        units_expr(tree, t, out);
+    }
+}
+
+fn units_stmt(tree: *const ast.Ast, s: i64, out: *[dyn]Span) {
+    match tree.stmts[s] {
+        ast.Stmt.Let(_, _, _, init) => units_expr(tree, init, out),
+        ast.Stmt.Assign(_, place, value, _) => {
+            units_expr(tree, place, out);
+            units_expr(tree, value, out);
+        }
+        ast.Stmt.Defer(x) => units_stmt(tree, x, out),
+        ast.Stmt.WaitUntil(e, _) => units_expr(tree, e, out),
+        ast.Stmt.Expr(e, _) => units_expr(tree, e, out),
+        ast.Stmt.LetElse(_, _, _, init, els, _) => {
+            units_expr(tree, init, out);
+            if let Some(b) = els {
+                units_block(tree, b, out);
+            }
+        }
+    }
+}
+
+fn units_list(tree: *const ast.Ast, l: ast.List, out: *[dyn]Span) {
+    for i in 0..l.len {
+        units_expr(tree, tree.at(l, i), out);
+    }
+}
+
+fn units_opt(tree: *const ast.Ast, x: Option<i64>, out: *[dyn]Span) {
+    if let Some(y) = x {
+        units_expr(tree, y, out);
+    }
+}
+
+fn units_expr(tree: *const ast.Ast, id: i64, out: *[dyn]Span) {
+    let e = tree.exprs.at(id);
+    match e.kind {
+        ast.ExprKind.AddrOf(x) => units_expr(tree, x, out),
+        ast.ExprKind.Deref(x) => units_expr(tree, x, out),
+        ast.ExprKind.BoxNew(x) => units_expr(tree, x, out),
+        ast.ExprKind.Try(x) => units_expr(tree, x, out),
+        ast.ExprKind.Unary(_, x) => units_expr(tree, x, out),
+        ast.ExprKind.Cast(x, _) => units_expr(tree, x, out),
+        ast.ExprKind.Field(x, _) => units_expr(tree, x, out),
+        ast.ExprKind.TypeArgs(x, _) => units_expr(tree, x, out),
+        ast.ExprKind.Alloc(_, n) => units_opt(tree, n, out),
+        ast.ExprKind.StructLit(_, inits) => {
+            for i in 0..inits.len {
+                units_expr(tree, tree.field_inits[tree.at(inits, i)].value, out);
+            }
+        }
+        ast.ExprKind.ArrayLit(xs) => units_list(tree, xs, out),
+        ast.ExprKind.Tuple(xs) => units_list(tree, xs, out),
+        ast.ExprKind.ArrayRepeat(x, n) => {
+            units_expr(tree, x, out);
+            units_expr(tree, n, out);
+        }
+        ast.ExprKind.Binary(_, x, n) => {
+            units_expr(tree, x, out);
+            units_expr(tree, n, out);
+        }
+        ast.ExprKind.Index(x, n) => {
+            units_expr(tree, x, out);
+            units_expr(tree, n, out);
+        }
+        ast.ExprKind.Range(x, n, _) => {
+            units_expr(tree, x, out);
+            units_expr(tree, n, out);
+        }
+        ast.ExprKind.Call(f, args) => {
+            units_expr(tree, f, out);
+            units_list(tree, args, out);
+        }
+        ast.ExprKind.Slice(x, lo, hi, _) => {
+            units_expr(tree, x, out);
+            units_opt(tree, lo, out);
+            units_opt(tree, hi, out);
+        }
+        ast.ExprKind.If(c, then, els) => {
+            units_expr(tree, c, out);
+            units_block(tree, then, out);
+            units_opt(tree, els, out);
+        }
+        ast.ExprKind.IfLet(_, c, then, els) => {
+            units_expr(tree, c, out);
+            units_block(tree, then, out);
+            units_opt(tree, els, out);
+        }
+        ast.ExprKind.While(_, c, b) => {
+            units_expr(tree, c, out);
+            units_block(tree, b, out);
+        }
+        ast.ExprKind.WhileLet(_, _, c, b) => {
+            units_expr(tree, c, out);
+            units_block(tree, b, out);
+        }
+        ast.ExprKind.Loop(_, b) => units_block(tree, b, out),
+        ast.ExprKind.Block(b) => units_block(tree, b, out),
+        ast.ExprKind.Critical(b) => units_block(tree, b, out),
+        ast.ExprKind.Unsafe(b) => units_block(tree, b, out),
+        ast.ExprKind.LabeledBlock(_, b) => units_block(tree, b, out),
+        ast.ExprKind.For(fid) => {
+            let fe = tree.fors[fid];
+            match fe.iter {
+                ast.ForIter.Range(lo, hi, _, ops) => {
+                    units_expr(tree, lo, out);
+                    units_expr(tree, hi, out);
+                    for i in 0..ops.len {
+                        match tree.range_ops[tree.at(ops, i)] {
+                            ast.RangeOp.StepBy(k, _) => units_expr(tree, k, out),
+                            _ => {}
+                        }
+                    }
+                }
+                ast.ForIter.Each(x) => units_expr(tree, x, out),
+            }
+            units_block(tree, fe.body, out);
+        }
+        ast.ExprKind.Match(x, arms, _) => {
+            units_expr(tree, x, out);
+            for i in 0..arms.len {
+                let arm = tree.arms[tree.at(arms, i)];
+                units_opt(tree, arm.guard, out);
+                units_expr(tree, arm.body, out);
+            }
+        }
+        ast.ExprKind.Return(x) => units_opt(tree, x, out),
+        ast.ExprKind.Break(_, x) => units_opt(tree, x, out),
+        ast.ExprKind.Closure(cl) => units_expr(tree, tree.closures[cl].body, out),
+        ast.ExprKind.WaitChange(w) => {
+            let wc = tree.waits[w];
+            if let Some(wi) = wc.within {
+                out.push(wi.unit.span);
+            }
+            units_expr(tree, wc.reg, out);
+            units_opt(tree, wc.from, out);
+            if let Some(wi) = wc.within {
+                units_expr(tree, wi.time, out);
+                if let Some(b) = wi.els {
+                    units_block(tree, b, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The spans of names that are syntax, not uses klc records: the `use` declarations, `impl T`
+/// headers, devices, handlers' headers, the words `union` and `bits N` and an unnamed bitfield's
+/// `_`, and the units of `wait change ... within T ms` (klc's `syntax_spans`; the units of the
+/// files `want` holds, the only ones asked about).
+fn syntax_spans(a: *const Analysis, want: []const bool) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    for h in a.m.impls.iter() {
+        out.push(h.ty.span);
+    }
+    for k in 0..a.mm.list.len {
+        for u in a.mm.list[k].uses.iter() {
+            out.push(u.span);
+        }
+        if k < a.mm.imports.len {
+            for n in a.mm.imports[k].keys() {
+                out.push(a.mm.imports[k].get(&n).unwrap().span);
+            }
+        }
+    }
+    for it in a.m.items.iter() {
+        match *it {
+            Item.Device(d) => {
+                var sp = d.name.span.to(d.base.span);
+                for i in 0..d.regs.len {
+                    let r = a.tree.regs[a.tree.at(d.regs, i)];
+                    sp = sp.to(r.name.span).to(r.offset.span);
+                    for j in 0..r.modes.len {
+                        sp = sp.to(a.tree.reg_modes[a.tree.at(r.modes, j)].span);
+                    }
+                    for j in 0..r.attrs.len {
+                        sp = sp.to(a.tree.attrs[a.tree.at(r.attrs, j)].span);
+                    }
+                    for j in 0..r.fields.len {
+                        sp = sp.to(a.tree.reg_fields[a.tree.at(r.fields, j)].span);
+                    }
+                }
+                for i in 0..d.irqs.len {
+                    let q = a.tree.irqs[a.tree.at(d.irqs, i)];
+                    sp = sp.to(q.name.span).to(q.source.span);
+                    if let Some(ack) = q.ack {
+                        sp = sp.to(ack.dev.span).to(ack.reg.span).to(ack.v.span);
+                    }
+                }
+                out.push(sp);
+            }
+            Item.Interrupt(d) => out.push(d.span),
+            Item.Every(e) => out.push(e.span),
+            Item.Struct(sd) => {
+                if let Some(u) = sd.union {
+                    out.push(u);
+                }
+                for i in 0..sd.fields.len {
+                    let f = a.tree.fields[a.tree.at(sd.fields, i)];
+                    if let Some(b) = f.bits {
+                        out.push(b.span);
+                        if a.sy.text(f.name.name) == "_" {
+                            out.push(f.name.span);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for k in 0..a.src.files.len {
+        if k < want.len && want[k] {
+            within_units(&a.src.files[k], &out);
+        }
+    }
+    out
+}
+
+/// The safety net after the edits (klc's `unchecked_names`): every identifier `old` or `new` in
+/// the files of `a` must be one of the edits, or a name klc recorded (a use or declaration of
+/// anything, or syntax); else it is in code klc didn't check (after an error), and the rename is
+/// refused naming the place and the error.
+fn unchecked_names(a: *const Analysis, edits: []const Edit, old: str, new: str) -> Result<(), String> {
+    var covered: [dyn]Span = [];
+    for k in 0..n_uses(a) {
+        covered.push(use_at(a, k).span);
+    }
+    var want: [dyn]bool = [];
+    for k in 0..a.src.files.len {
+        let lib = k < a.mm.list.len && a.mm.list[k].builtin;
+        want.push(!lib && (diag.contains(a.src.files[k].text[..], old) || diag.contains(a.src.files[k].text[..], new)));
+    }
+    let syn = syntax_spans(a, want[..]);
+    for s in syn.iter() {
+        covered.push(*s);
+    }
+    for k in 0..a.src.files.len {
+        if !want[k] {
+            continue;
+        }
+        let f = &a.src.files[k];
+        let fp = file_path(a, k);
+        let has_path = fp.is_some();
+        let path = fp.unwrap_or([]);
+        var d = Diags.new();
+        var sy = Syms.new();
+        let toks = lexer.lex(f.text[..], f.base, &d, &sy);
+        for i in 0..toks.len {
+            let t = &toks[i];
+            let name = match t.tok {
+                Tok.Ident(n) => format(sy.text(n)),
+                _ => continue,
+            };
+            if (name[..] != old && name[..] != new) || in_list(lsp_complete.KEYWORDS[..], name[..]) {
+                continue;
+            }
+            // A word that is a keyword only where it stands (milestone W's review): `trait NAME`,
+            // `impl NAME`/`impl<`, `#[derive(`.
+            var contextual = false;
+            if name[..] == "trait" {
+                contextual = i + 1 < toks.len && is_ident_tok(toks[i + 1].tok);
+            } else if name[..] == "impl" {
+                contextual = i + 1 < toks.len && (is_ident_tok(toks[i + 1].tok) || is_lt(toks[i + 1].tok));
+            } else if name[..] == "derive" {
+                contextual = i >= 2 && is_lbracket(toks[i - 1].tok) && is_hash(toks[i - 2].tok);
+            }
+            if contextual {
+                continue;
+            }
+            let lo = t.span.lo as i64 - f.base;
+            let hi = t.span.hi as i64 - f.base;
+            var edited = false;
+            if has_path {
+                for e in edits.iter() {
+                    if e.path == path && e.lo <= lo && hi <= e.hi {
+                        edited = true;
+                        break;
+                    }
+                }
+            }
+            if edited {
+                continue;
+            }
+            // Recorded: a span holding the token (most are just the name).
+            var rec = false;
+            for s in covered.iter() {
+                if s.lo <= t.span.lo && t.span.hi <= s.hi {
+                    rec = true;
+                    break;
+                }
+            }
+            if rec {
+                continue;
+            }
+            let quoted = format("`", name, "`");
+            var unknown = false;
+            for x in a.diags.iter() {
+                if !x.warning && same(x.span, t.span) && starts(x.msg[..], "unknown ") && diag.contains(x.msg[..], quoted[..]) {
+                    unknown = true;
+                    break;
+                }
+            }
+            if unknown {
+                continue;
+            }
+            // The error that stopped the checker: the nearest one before it in the file, else
+            // the file's first, else any.
+            var why = -1;
+            var why_lo = -1;
+            for j in 0..a.diags.len {
+                let x = &a.diags[j];
+                if x.warning || !in_file(x, f) || x.span.lo > t.span.lo {
+                    continue;
+                }
+                // (max_by_key: the last of the greatest.)
+                if why < 0 || (x.span.lo as i64) >= why_lo {
+                    why = j;
+                    why_lo = x.span.lo as i64;
+                }
+            }
+            if why < 0 {
+                for j in 0..a.diags.len {
+                    if !a.diags[j].warning && in_file(&a.diags[j], f) {
+                        why = j;
+                        break;
+                    }
+                }
+            }
+            if why < 0 {
+                for j in 0..a.diags.len {
+                    if !a.diags[j].warning {
+                        why = j;
+                        break;
+                    }
+                }
+            }
+            let because = if why >= 0 {
+                format("isn't checked because of an error at ", place(a, a.diags[why].span.lo), " (", first_line(a.diags[why].msg[..]), ")")
+            } else {
+                format("is a name klc doesn't keep track of")
+            };
+            return Err(format("`", name, "` at ", place(a, t.span.lo), " ", because, ": klc can't tell what it names, so it can't rename safely; fix that first"));
+        }
+    }
+    Ok(())
+}
+
+fn in_file(x: *const Diag, f: *const diag.File) -> bool {
+    (x.span.lo as i64) >= f.base && (x.span.lo as i64) <= f.base + f.text.len
+}
+
+/// The first line of a message (Rust's `lines().next()`: without a `\r` before its `\n`).
+fn first_line(s: str) -> str {
+    var i = 0;
+    while i < s.len && s[i] != '\n' {
+        i += 1;
+    }
+    if i > 0 && i < s.len && s[i - 1] == '\r' {
+        return s[..i - 1];
+    }
+    s[..i]
+}
+
+fn starts(s: str, p: str) -> bool {
+    s.len >= p.len && s[..p.len] == p
+}
+
+fn is_ident_tok(t: Tok) -> bool {
+    match t {
+        Tok.Ident(_) => true,
+        _ => false,
+    }
+}
+
+fn is_lt(t: Tok) -> bool {
+    match t {
+        Tok.Lt => true,
+        _ => false,
+    }
+}
+
+fn is_lbracket(t: Tok) -> bool {
+    match t {
+        Tok.LBracket => true,
+        _ => false,
+    }
+}
+
+fn is_hash(t: Tok) -> bool {
+    match t {
+        Tok.Hash => true,
+        _ => false,
+    }
+}
+
+// ---- the check after the edits ---------------------------------------------------------------------
+
+/// One edit of a file as (lo, hi, the new text's length).
+pub struct Shift {
+    lo: i64,
+    hi: i64,
+    n: i64,
+}
+
+/// A file's old base, its new base and its edits, sorted.
+pub struct MapFile {
+    ob: i64,
+    nb: i64,
+    edits: [dyn]Shift,
+}
+
+/// Maps positions of an analysis' files through edits (klc's `Mapper`).
+pub struct Mapper {
+    files: [dyn]MapFile,
+}
+
+impl Mapper {
+    pub fn map(self, pos: u32) -> u32 {
+        let p = pos as i64;
+        var k = self.files.len - 1;
+        while k >= 0 && self.files[k].ob > p {
+            k -= 1;
+        }
+        if k < 0 {
+            return pos;
+        }
+        let r = p - self.files[k].ob;
+        let nb = self.files[k].nb;
+        var shift = 0;
+        for e in self.files[k].edits.iter() {
+            let d = e.n - (e.hi - e.lo);
+            if r >= e.hi {
+                shift += d;
+            } else if r > e.lo {
+                // Inside an edit: its end.
+                return (nb + e.hi + shift + d) as u32;
+            } else {
+                break;
+            }
+        }
+        (nb + r + shift) as u32
+    }
+
+    pub fn span(self, sp: Span) -> Span {
+        Span { lo: self.map(sp.lo), hi: self.map(sp.hi) }
+    }
+}
+
+/// The paths of analysis `a`'s files (`file_path` of each).
+fn paths_of(a: *const Analysis) -> [dyn]Option<String> {
+    var out: [dyn]Option<String> = [];
+    for k in 0..a.src.files.len {
+        out.push(file_path(a, k));
+    }
+    out
+}
+
+fn path_is(p: *const Option<String>, q: str) -> bool {
+    match *p {
+        Some(x) => x[..] == q,
+        None => false,
+    }
+}
+
+/// The texts of analysis `a`'s files with edits made, and the open documents to analyse them with
+/// (klc's `edited`).
+pub struct Edited {
+    texts: [dyn]String,
+    open: [dyn]OpenRef,
+}
+
+fn char_boundary(t: str, i: i64) -> bool {
+    i == 0 || i == t.len || (i > 0 && i < t.len && (t[i] & 0xc0) != 0x80)
+}
+
+fn edited(a: *const Analysis, edits: []const Edit) -> Result<Option<Edited>, String> {
+    let n = a.src.files.len;
+    let fps = paths_of(a);
+    var mine: [dyn]i64 = [];
+    for i in 0..edits.len {
+        for p in fps.iter() {
+            if path_is(p, edits[i].path[..]) {
+                mine.push(i);
+                break;
+            }
+        }
+    }
+    if mine.len == 0 {
+        return Ok(None);
+    }
+    // The new texts.
+    var texts: [dyn]String = [];
+    for k in 0..n {
+        var t = a.src.files[k].text.clone();
+        var es: [dyn]i64 = [];
+        for i in mine.iter() {
+            if path_is(&fps[k], edits[*i].path[..]) {
+                es.push(*i);
+            }
+        }
+        // (Stable, by the start, latest first.)
+        es.sort_by_key(|i| (0 - edits[*i].lo) * 4294967296 + *i);
+        for i in es.iter() {
+            let lo = edits[*i].lo;
+            let hi = edits[*i].hi;
+            if hi > t.len || lo > hi || !char_boundary(t[..], lo) || !char_boundary(t[..], hi) {
+                return Err(format("the edits don't fit the files (they changed meanwhile?)"));
+            }
+            t = format(t[..lo], edits[*i].text, t[hi..]);
+        }
+        texts.push(t);
+    }
+    var open = a.open.clone();
+    for k in 1..n {
+        let Some(p) = fps[k].clone() else { continue };
+        if texts[k] == a.src.files[k].text {
+            continue;
+        }
+        var found = false;
+        for i in 0..open.len {
+            if lsp_base.same_file(open[i].path[..], p[..]) {
+                open[i].text = texts[k].clone();
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            let (shown, _) = dump.lossy(p[..]);
+            open.push(OpenRef { path: p.clone(), uri: lsp_base.path_to_uri(shown[..]), text: texts[k].clone() });
+        }
+    }
+    Ok(Some(Edited { texts: texts, open: open }))
+}
+
+/// The map of positions from analysis `a` to `b`, its program analysed again with `edits` made;
+/// an error when the program's modules changed (klc's `mapper_to`).
+fn mapper_to(a: *const Analysis, b: *const Analysis, edits: []const Edit, rename: str) -> Result<Mapper, String> {
+    let n = a.src.files.len;
+    var differ = b.src.files.len != n;
+    if !differ {
+        for k in 0..n {
+            if b.src.files[k].path != a.src.files[k].path {
+                differ = true;
+            }
+        }
+    }
+    if differ {
+        return Err(format(rename, ": the program's modules would change"));
+    }
+    let fps = paths_of(a);
+    var files: [dyn]MapFile = [];
+    for k in 0..n {
+        var es: [dyn]Shift = [];
+        for e in edits.iter() {
+            if path_is(&fps[k], e.path[..]) {
+                es.push(Shift { lo: e.lo, hi: e.hi, n: e.text.len });
+            }
+        }
+        es.sort_by(|x: *const Shift, y: *const Shift| if x.lo != y.lo { x.lo.cmp(&y.lo) } else if x.hi != y.hi { x.hi.cmp(&y.hi) } else { x.n.cmp(&y.n) });
+        files.push(MapFile { ob: a.src.files[k].base, nb: b.src.files[k].base, edits: es });
+    }
+    Ok(Mapper { files: files })
+}
+
+/// The edited program analysed again (a probe: klc's `analyze` with the edited texts).
+fn analyse_edited(a: *const Analysis, e: Edited, target: str) -> Analysis {
+    let ctx = lsp_common.probe_context(a);
+    var ed = e;
+    let t0 = take(&ed.texts[0]);
+    lsp_base.probe_analysis(a.uri[..], t0, target, take(&ed.open), ctx[..], a.program.clone())
+}
+
+/// `{closure@file:line:col}` read as `{closure}` (klc's `fix_checks`' `norm`).
+fn norm_closures(m: str) -> String {
+    var out: String = [];
+    var rest = m;
+    loop {
+        let i = diag.find_from(rest, "{closure@", 0);
+        if i < 0 {
+            break;
+        }
+        append(&out, rest[..i], "{closure}");
+        let j = diag.find_from(rest, "}", i);
+        rest = if j < 0 { "" } else { rest[j + 1..] };
+    }
+    append(&out, rest);
+    out
+}
+
+/// Can a quick fix of LT3b be offered: the program with `edits` (in `a`'s position space) checks
+/// with no error but those it had, less `fixed` (klc's `fix_checks`)?
+pub fn fix_checks(a: *const Analysis, edits: []const diag.Edit, fixed: *const Diag, target: str) -> bool {
+    var es: [dyn]Edit = [];
+    for x in edits.iter() {
+        let k = lsp_common.mod_at(a, x.span.lo as i64);
+        let Some(path) = file_path(a, k) else { return false };
+        if k < 0 || k >= a.src.files.len {
+            return false;
+        }
+        let lo = x.span.lo as i64 - a.src.files[k].base;
+        let hi = x.span.hi as i64 - a.src.files[k].base;
+        if lo < 0 || hi < 0 {
+            return false;
+        }
+        es.push(Edit { path: path, lo: lo, hi: hi, text: x.text.clone(), label: -1 });
+    }
+    let e = match edited(a, es[..]) {
+        Ok(Some(e)) => e,
+        _ => return false,
+    };
+    let b = analyse_edited(a, e, target);
+    let mapper = match mapper_to(a, &b, es[..], "the fix") {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    var old_pos: [dyn]u32 = [];
+    var old_msg: [dyn]String = [];
+    for d in a.diags.iter() {
+        if d.warning || (same(d.span, fixed.span) && d.msg == fixed.msg) {
+            continue;
+        }
+        old_pos.push(mapper.map(d.span.lo));
+        old_msg.push(norm_closures(d.msg[..]));
+    }
+    for d in b.diags.iter() {
+        if d.warning {
+            continue;
+        }
+        let m = norm_closures(d.msg[..]);
+        var found = false;
+        for i in 0..old_pos.len {
+            if old_pos[i] == d.span.lo && old_msg[i] == m {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return false;
+        }
+    }
+    true
+}
+
+/// A use or declaration as compared after the edits: its span and its definition in Rust's
+/// `{:?}`.
+struct Key {
+    lo: u32,
+    hi: u32,
+    d: String,
+}
+
+fn key_less(x: *const Key, y: *const Key) -> cmp.Ordering {
+    if x.lo != y.lo {
+        return x.lo.cmp(&y.lo);
+    }
+    if x.hi != y.hi {
+        return x.hi.cmp(&y.hi);
+    }
+    x.d.cmp(&y.d)
+}
+
+fn key_eq(x: *const Key, y: *const Key) -> bool {
+    x.lo == y.lo && x.hi == y.hi && x.d == y.d
+}
+
+fn sorted_keys(v: [dyn]Key) -> [dyn]Key {
+    var w = v;
+    w.sort_by(|x: *const Key, y: *const Key| key_less(x, y));
+    var out: [dyn]Key = [];
+    for k in w.iter() {
+        if out.len > 0 && key_eq(&out[out.len - 1], k) {
+            continue;
+        }
+        out.push(Key { lo: k.lo, hi: k.hi, d: k.d.clone() });
+    }
+    out
+}
+
+fn has_key(xs: []const Key, k: *const Key) -> bool {
+    for x in xs.iter() {
+        if key_eq(x, k) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A shorthand field written out: the edit's span in `a`'s position space and the length of the
+/// name before the colon.
+struct LabelEdit {
+    sp: Span,
+    n: u32,
+}
+
+fn map_span(mapper: *const Mapper, labels: []const LabelEdit, sp: Span, field: bool) -> Span {
+    let m = mapper.span(sp);
+    for l in labels.iter() {
+        if same(l.sp, sp) {
+            if field {
+                return Span { lo: m.lo, hi: m.lo + l.n };
+            }
+            return Span { lo: m.lo + l.n + 2, hi: m.hi };
+        }
+    }
+    m
+}
+
+fn debug_of(d: *const Def) -> String {
+    var s: String = [];
+    ide.def_debug(&s, d);
+    s
+}
+
+/// The `{:?}` of `d` with a local's declaration mapped (klc's `map_def`).
+fn mapped_debug(mapper: *const Mapper, labels: []const LabelEdit, d: *const Def) -> String {
+    match *d {
+        Def.Local(sp) => {
+            let m = Def.Local(map_span(mapper, labels, sp, false));
+            debug_of(&m)
+        }
+        _ => debug_of(d),
+    }
+}
+
+fn text_at(x: *const Analysis, lo: u32, hi: u32) -> String {
+    let f = &x.src.files[x.src.file_at(lo)];
+    let l = lo as i64 - f.base;
+    var h = hi as i64 - f.base;
+    if h < 0 {
+        h = 0;
+    }
+    if l < 0 || l > h || h > f.text.len || !char_boundary(f.text[..], l) || !char_boundary(f.text[..], h) {
+        return [];
+    }
+    format(f.text[l..h])
+}
+
+/// The definition recorded at exactly (lo, hi) in `x` (klc's `find`).
+fn find_def(x: *const Analysis, lo: u32, hi: u32) -> Option<Def> {
+    for k in 0..n_uses(x) {
+        let u = use_at(x, k);
+        if u.span.lo == lo && u.span.hi == hi {
+            return Some(u.def.clone());
+        }
+    }
+    None
+}
+
+/// The definition of `a` whose use or declaration maps to exactly (lo, hi) (klc's `before`).
+fn def_before(a: *const Analysis, mapper: *const Mapper, labels: []const LabelEdit, lo: u32, hi: u32) -> Option<Def> {
+    for k in 0..n_uses(a) {
+        let u = use_at(a, k);
+        let m = map_span(mapper, labels, u.span, is_field(&u.def));
+        if m.lo == lo && m.hi == hi {
+            return Some(u.def.clone());
+        }
+    }
+    None
+}
+
+/// A verified edit: the new analysis and the map of positions to it.
+pub struct Verified {
+    b: Analysis,
+    mapper: Mapper,
+}
+
+/// Check the program of analysis `a` with `edits` made: no more errors, and every name refers to
+/// what it did (klc's `verify_with`; None when no edit is in `a`'s files). `rename`: for messages.
+fn verify_with(a: *const Analysis, edits: []const Edit, target: str, rename: str) -> Result<Option<Verified>, String> {
+    let Some(e) = edited(a, edits)? else { return Ok(None) };
+    var b = analyse_edited(a, e, target);
+    let mapper = mapper_to(a, &b, edits, rename)?;
+    let fps = paths_of(a);
+    // No new errors.
+    var ea = 0;
+    for d in a.diags.iter() {
+        if !d.warning {
+            ea += 1;
+        }
+    }
+    var eb = 0;
+    for d in b.diags.iter() {
+        if !d.warning {
+            eb += 1;
+        }
+    }
+    if eb > ea {
+        var pick = -1;
+        for j in 0..b.diags.len {
+            if b.diags[j].warning {
+                continue;
+            }
+            var old = false;
+            for x in a.diags.iter() {
+                if !x.warning && mapper.map(x.span.lo) == b.diags[j].span.lo && x.msg == b.diags[j].msg {
+                    old = true;
+                    break;
+                }
+            }
+            if !old {
+                pick = j;
+                break;
+            }
+        }
+        if pick < 0 {
+            for j in 0..b.diags.len {
+                if !b.diags[j].warning {
+                    pick = j;
+                    break;
+                }
+            }
+        }
+        let msg = if pick >= 0 { format(": ", b.diags[pick].msg, " at ", place(&b, b.diags[pick].span.lo)) } else { [] };
+        return Err(format(rename, " would make an error", msg));
+    }
+    // The same meaning. A shorthand field written out (`P { a }` to `P { aa: a }`): its field is
+    // now the name before the colon, its binding the one after.
+    var labels: [dyn]LabelEdit = [];
+    for x in edits.iter() {
+        var k = -1;
+        for j in 0..fps.len {
+            if path_is(&fps[j], x.path[..]) {
+                k = j;
+                break;
+            }
+        }
+        if k < 0 || x.label < 0 {
+            continue;
+        }
+        let base = a.src.files[k].base;
+        labels.push(LabelEdit { sp: Span { lo: (base + x.lo) as u32, hi: (base + x.hi) as u32 }, n: x.label as u32 });
+    }
+    var old: [dyn]Key = [];
+    for k in 0..n_uses(a) {
+        let u = use_at(a, k);
+        let sp = map_span(&mapper, labels[..], u.span, is_field(&u.def));
+        old.push(Key { lo: sp.lo, hi: sp.hi, d: mapped_debug(&mapper, labels[..], &u.def) });
+    }
+    var new: [dyn]Key = [];
+    for k in 0..n_uses(&b) {
+        let u = use_at(&b, k);
+        new.push(Key { lo: u.span.lo, hi: u.span.hi, d: debug_of(&u.def) });
+    }
+    let olds = sorted_keys(old);
+    let news = sorted_keys(new);
+    var equal = olds.len == news.len;
+    if equal {
+        for i in 0..olds.len {
+            if !key_eq(&olds[i], &news[i]) {
+                equal = false;
+                break;
+            }
+        }
+    }
+    if !equal {
+        for x in news.iter() {
+            if has_key(olds[..], x) {
+                continue;
+            }
+            let name = text_at(&b, x.lo, x.hi);
+            let now = match find_def(&b, x.lo, x.hi) {
+                Some(d) => words(&b, &d),
+                None => format("something else"),
+            };
+            let was = match def_before(a, &mapper, labels[..], x.lo, x.hi) {
+                Some(d) => words(a, &d),
+                None => format("nothing (an unknown name)"),
+            };
+            return Err(format(rename, " would change what `", name, "` at ", place(&b, x.lo), " refers to: it is ", was, ", and would be ", now));
+        }
+        for x in olds.iter() {
+            if has_key(news[..], x) {
+                continue;
+            }
+            let name = text_at(&b, x.lo, x.hi);
+            let was = match def_before(a, &mapper, labels[..], x.lo, x.hi) {
+                Some(d) => words(a, &d),
+                None => format("something"),
+            };
+            return Err(format(rename, " would change what `", name, "` at ", place(&b, x.lo), " refers to (it is ", was, ")"));
+        }
+    }
+    Ok(Some(Verified { b: b, mapper: mapper }))
+}
+
+// ---- the requests ----------------------------------------------------------------------------------
+
+/// A new analysis of the open document `uri` (klc's `fresh`: as `with_analysis` makes one, but a
+/// probe); None if it isn't open.
+fn fresh(sv: *Server, uri: str) -> Option<Analysis> {
+    let k = sv.find(uri);
+    if k < 0 {
+        return None;
+    }
+    let text = sv.docs[k].text.clone();
+    let (context, program) = sv.program_of(uri);
+    let open = sv.open_docs();
+    let t = sv.target.clone();
+    Some(lsp_base.probe_analysis(uri, text, t[..], open, context[..], program))
+}
+
+/// How many `.kl` files of a directory the rename of a module's item analyses at most (klc's
+/// `MAX_SCAN`).
+let MAX_SCAN: i64 = 400;
+
+/// Does `text` have the word `w` (klc's `has_word`)?
+fn has_word(text: str, w: str) -> bool {
+    if w.len == 0 {
+        return false;
+    }
+    var i = 0;
+    loop {
+        let j = diag.find_from(text, w, i);
+        if j < 0 {
+            return false;
+        }
+        let before_ok = j == 0 || !is_ident(text[j - 1]);
+        let after_ok = j + w.len >= text.len || !is_ident(text[j + w.len]);
+        if before_ok && after_ok {
+            return true;
+        }
+        // (Rust's `match_indices`: the matches don't overlap.)
+        i = j + w.len;
+    }
+}
+
+/// Does `text` lex and parse without an error (klc's `parses`)?
+fn parses(text: str) -> bool {
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(text, 0, &d, &sy);
+    var tree = ast.Ast.new();
+    let _ = parser.parse(toks, &d, &sy, &tree);
+    !d.has_errors()
+}
+
+/// A path's components (Rust's `Path` order compares them one by one).
+fn components(p: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    if p.len > 0 && p[0] == '/' {
+        out.push(format("/"));
+    }
+    var i = 0;
+    while i < p.len {
+        while i < p.len && p[i] == '/' {
+            i += 1;
+        }
+        let from = i;
+        while i < p.len && p[i] != '/' {
+            i += 1;
+        }
+        if i > from && (p[from..i] != "." || from == 0) {
+            out.push(format(p[from..i]));
+        }
+    }
+    out
+}
+
+fn path_cmp(x: str, y: str) -> cmp.Ordering {
+    let cx = components(x);
+    let cy = components(y);
+    var i = 0;
+    while i < cx.len && i < cy.len {
+        if cx[i] != cy[i] {
+            return cx[i].cmp(&cy[i]);
+        }
+        i += 1;
+    }
+    let n = cy.len;
+    cx.len.cmp(&n)
+}
+
+/// Does analysis `a` load the file `decl` as one of its modules?
+fn loads(a: *const Analysis, decl: str) -> bool {
+    for k in 1..a.mm.list.len {
+        if let Some(d) = a.mm.list[k].disk.clone() {
+            if lsp_base.same_file(d[..], decl) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The analyses that see the file `decl` (a module; klc's `programs_using`): every file with
+/// `fn main` in its directory (and every open document) whose program loads it, and the modules
+/// there that use it but no such program reaches, each analysed as a module. Refused: a directory
+/// of more than `MAX_SCAN` `.kl` files, and a file that mentions the module but can't be analysed
+/// or doesn't parse while not loading it.
+fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
+    let stem = format(paths.file_stem(decl).unwrap_or(""));
+    let (stem_shown, _) = dump.lossy(stem[..]);
+    let open = sv.open_docs();
+    var ps: [dyn]String = [];
+    let dir = format(paths.parent(decl).unwrap_or(""));
+    // (Rust's `read_dir("")` fails, and so does a path without a parent.)
+    if dir.len > 0 {
+        if let Ok(es) = fs.read_dir(dir[..]) {
+            for e in es.iter() {
+                let n = e.name[..];
+                var dot = n.len - 1;
+                while dot > 0 && n[dot] != '.' {
+                    dot -= 1;
+                }
+                if dot > 0 && n[dot + 1..] == "kl" {
+                    ps.push(paths.join(dir[..], n));
+                }
+            }
+        }
+    }
+    if ps.len > MAX_SCAN {
+        let (d, _) = dump.lossy(dir[..]);
+        return Err(format(d, " has more than ", MAX_SCAN, " .kl files: klc doesn't analyse them all to find what uses ", stem_shown, ".kl, so it won't rename its items (rename them by hand)"));
+    }
+    ps.sort_by(|x: *const String, y: *const String| path_cmp(x[..], y[..]));
+    for d in open.iter() {
+        var seen = false;
+        for p in ps.iter() {
+            if lsp_base.same_file(p[..], d.path[..]) {
+                seen = true;
+                break;
+            }
+        }
+        if !seen {
+            ps.push(d.path.clone());
+        }
+    }
+    let t = sv.target.clone();
+    var programs: [dyn]Analysis = [];
+    var mods: [dyn]Analysis = [];
+    for p in ps.iter() {
+        if lsp_base.same_file(p[..], decl) {
+            continue;
+        }
+        let (name, _) = dump.lossy(lsp_base.last_part(p[..]));
+        var uri: String = [];
+        var text: String = [];
+        var is_open = false;
+        for d in open.iter() {
+            if lsp_base.same_file(d.path[..], p[..]) {
+                uri = d.uri.clone();
+                text = d.text.clone();
+                is_open = true;
+                break;
+            }
+        }
+        if !is_open {
+            let c = match lsp_base.canonical(p[..]) {
+                Some(c) => c,
+                None => p.clone(),
+            };
+            let (cs, _) = dump.lossy(c[..]);
+            uri = lsp_base.path_to_uri(cs[..]);
+            match os.read_file(p[..]) {
+                Ok(bytes) => {
+                    if paths.valid_up_to(bytes[..]) != bytes.len {
+                        let (l, _) = dump.lossy(bytes[..]);
+                        if has_word(l[..], stem[..]) {
+                            return Err(format(name, " mentions `", stem_shown, "` but isn't UTF-8 text, so klc can't tell whether it uses ", stem_shown, ".kl: rename by hand"));
+                        }
+                        continue;
+                    }
+                    text = bytes;
+                }
+                Err(_) => continue,
+            }
+        }
+        let mentions = has_word(text[..], stem[..]);
+        let program = lsp_base.has_main(text[..]);
+        if !program && !mentions {
+            continue;
+        }
+        let none: [dyn]String = [];
+        let a = lsp_base.probe_analysis(uri[..], text.clone(), t[..], open.clone(), none[..], None);
+        for d in a.diags.iter() {
+            if starts(d.msg[..], "klc's checker failed") {
+                return Err(format("klc can't analyse ", name, " (an internal error), so it can't tell whether it uses ", stem_shown, ".kl: rename by hand, and please report it"));
+            }
+        }
+        if !loads(&a, decl) {
+            if mentions && !parses(text[..]) {
+                return Err(format(name, " mentions `", stem_shown, "` and has a syntax error, so klc can't tell whether it uses ", stem_shown, ".kl: fix it first"));
+            }
+            continue;
+        }
+        if program {
+            programs.push(a);
+        } else {
+            mods.push(a);
+        }
+    }
+    // A module some kept analysis loads is renamed there.
+    var keep: [dyn]bool = [];
+    for i in 0..mods.len {
+        let me = lsp_base.uri_to_path(mods[i].uri[..]);
+        var loaded = false;
+        for j in 0..programs.len {
+            if loads(&programs[j], me[..]) {
+                loaded = true;
+            }
+        }
+        for j in 0..mods.len {
+            if j != i && loads(&mods[j], me[..]) {
+                loaded = true;
+            }
+        }
+        keep.push(!loaded);
+    }
+    for i in 0..mods.len {
+        if keep[i] {
+            programs.push(take(&mods[i]));
+        }
+    }
+    Ok(programs)
+}
+
+/// `textDocument/prepareRename`: the name's range and text, null where nothing can be renamed, or
+/// an error saying why the name can't be (klc's `prepare_rename`).
+pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
     let uri = lsp_server.uri_of(p);
-    if sv.find(uri[..]) >= 0 {
-        let _ = sv.program_of(uri[..]);
+    let (line, col) = lsp_server.pos_of(p);
+    let k = sv.analysed(uri[..]);
+    if k < 0 {
+        return Some(Ok(Json.Null));
+    }
+    let a = sv.analysis_mut(k);
+    let off = a.lines.offset(a.text(), line, col);
+    match target_at(a, off) {
+        Ok(Some(t)) => Some(Ok(Obj.new().put("range", lsp_base.range(a, t.span)).put("placeholder", Json.Str(t.name)).done())),
+        Ok(None) => Some(Ok(Json.Null)),
+        Err(e) => Some(Err(e)),
+    }
+}
+
+/// `textDocument/rename`: a WorkspaceEdit (`changes`, by URI, or `documentChanges`), or an error
+/// saying why not (klc's `rename`).
+pub fn rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
+    Some(rename_in(sv, p))
+}
+
+fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
+    let uri = lsp_server.uri_of(p);
+    let (line, col) = lsp_server.pos_of(p);
+    var new = format(unicode.trim(p.str_at(["newName"][..]).unwrap_or("")));
+    let Some(doc) = fresh(sv, uri[..]) else { return Err(format("the document isn't open")) };
+    // The analyses renamed in: the document first (`an[0]`, used when `first` is 0), then the
+    // programs using its module.
+    var an: [dyn]Analysis = [];
+    an.push(doc);
+    let off = an[0].lines.offset(an[0].text(), line, col);
+    let Some(t) = target_at(&an[0], off)? else { return Err(format("there is no name here to rename")) };
+    let tw = &t.what;
+    if let What.Lifetime(decl) = *tw {
+        return rename_lifetime(sv, &an[0], decl, t.name[..], new[..]);
+    }
+    let label = is_label(&t.what);
+    if label && new.len > 0 && new[0] == '\'' {
+        new = format(new[1..]);
+    }
+    let shown_new = if label { format("'", new) } else { new.clone() };
+    if !label && (reserved(new[..]) || keyword(new[..])) {
+        return Err(format("`", new, "` is a keyword or a built-in name of Kl: pick another name"));
+    }
+    if !(if label { label_word(new[..]) } else { identifier(new[..]) }) {
+        return Err(format("`", shown_new, "` isn't a name: a name is letters, digits and `_`, not starting with a digit"));
+    }
+    if new == t.name {
+        if sv.doc_changes {
+            return Ok(Obj.new().put("documentChanges", json.empty_arr()).done());
+        }
+        return Ok(Obj.new().put("changes", Obj.new().done()).done());
+    }
+    // The programs to rename in: the document's, or those using the module the definition is in.
+    var first = 0;
+    if let What.Def(def) = *tw {
+        if !is_local(def) {
+            let Some(decl) = def_span(&an[0], def) else { return Err(format("klc can't find the declaration")) };
+            let k = lsp_common.mod_at(&an[0], decl.lo as i64);
+            let Some(decl_file) = file_path(&an[0], k) else { return Err(format("the declaration is in klc's library")) };
+            var doc_is_program = false;
+            for it in an[0].m.items.iter() {
+                if let Item.Fn(f) = *it {
+                    if f.method.is_none() && an[0].sy.text(f.name.name) == "main" {
+                        doc_is_program = true;
+                    }
+                }
+            }
+            if !(doc_is_program && k == 0) {
+                // The document itself, when the scan has it, from the scan (it reads the same open
+                // text).
+                var others = programs_using(sv, decl_file[..])?;
+                var scanned = false;
+                for x in others.iter() {
+                    if x.uri == an[0].uri {
+                        scanned = true;
+                    }
+                }
+                if !(!scanned && (doc_is_program || others.len == 0)) {
+                    first = 1;
+                }
+                for i in 0..others.len {
+                    an.push(take(&others[i]));
+                }
+            }
+        }
+    }
+    // The program must parse: what doesn't parse isn't searched.
+    for i in first..an.len {
+        for k in 0..an[i].src.files.len {
+            if k < an[i].mm.list.len && an[i].mm.list[k].builtin {
+                continue;
+            }
+            var d = Diags.new();
+            var sy = Syms.new();
+            let toks = lexer.lex(an[i].src.files[k].text[..], an[i].src.files[k].base, &d, &sy);
+            var tree = ast.Ast.new();
+            let _ = parser.parse(toks, &d, &sy, &tree);
+            for e in d.list.iter() {
+                if !e.warning {
+                    return Err(format(lsp_base.last_part(an[i].src.files[k].path[..]), " has a syntax error (", place(&an[i], e.span.lo), ": ", e.msg, "): fix it first, since what doesn't parse can't be searched for the name"));
+                }
+            }
+        }
+    }
+    let what = match *tw {
+        What.Def(d) => words(&an[0], d),
+        What.Label(_, _) => format("the label `'", t.name, "`"),
+        What.Lifetime(_) => format("the lifetime `'", t.name, "`"),
+    };
+    let rn = format("renaming ", what, " to `", shown_new, "`");
+    var all: [dyn]Edit = [];
+    for i in first..an.len {
+        var spans: [dyn]Span = [];
+        var kind = 0;
+        match *tw {
+            What.Label(decl, lp) => {
+                for l in an[i].labels.iter() {
+                    if !same(l.decl, decl) && l.name == new && (contains(lp, l.lp.lo as i64) || contains(l.lp, lp.lo as i64)) {
+                        return Err(format("can't rename the label `'", t.name, "` to `'", new, "`: the loop at ", place(&an[i], l.decl.lo), " inside or around it is labelled `'", new, "`"));
+                    }
+                }
+                for l in an[i].labels.iter() {
+                    if same(l.decl, decl) {
+                        for u in l.uses.iter() {
+                            spans.push(label_name_span(&an[i], *u));
+                        }
+                        break;
+                    }
+                }
+            }
+            What.Def(d0) => {
+                // The same definition in this analysis: by where it is declared.
+                var d: Def = (*d0).clone();
+                if i != 0 {
+                    match same_def(&an[0], d0, &an[i]) {
+                        Some(x) => d = x,
+                        None => return Err(format(rn, ": it isn't found in ", an[i].uri)),
+                    }
+                }
+                spans = occurrences(&an[i], &d, t.name[..]);
+                clash(&an[i], &d, new[..], spans[..])?;
+                kind = def_kind(&d);
+            }
+            What.Lifetime(_) => {}
+        }
+        let es = edits_of(&an[i], kind, spans[..], t.name[..], new[..])?;
+        for e in es.iter() {
+            var dup = false;
+            for x in all.iter() {
+                if edit_eq(x, e) {
+                    dup = true;
+                    break;
+                }
+            }
+            if !dup {
+                all.push(Edit { path: e.path.clone(), lo: e.lo, hi: e.hi, text: e.text.clone(), label: e.label });
+            }
+        }
+    }
+    if !label {
+        for i in first..an.len {
+            unchecked_names(&an[i], all[..], t.name[..], new[..])?;
+        }
+    }
+    let tg = sv.target.clone();
+    for i in first..an.len {
+        let _ = verify_with(&an[i], all[..], tg[..], rn[..])?;
+    }
+    edits_json(sv, all)
+}
+
+/// A rename's edits as a WorkspaceEdit: `changes` by URI, or `documentChanges` with each open
+/// document's version (klc's `edits_json`).
+fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
+    var all = all0;
+    all.sort_by(|x: *const Edit, y: *const Edit| if x.path != y.path { path_cmp(x.path[..], y.path[..]) } else { x.lo.cmp(&y.lo) });
+    let open = sv.open_docs();
+    var uris: [dyn]String = [];
+    var lists: [dyn][dyn]Json = [];
+    for e in all.iter() {
+        var uri: String = [];
+        var text: String = [];
+        var is_open = false;
+        for d in open.iter() {
+            if lsp_base.same_file(d.path[..], e.path[..]) {
+                uri = d.uri.clone();
+                text = d.text.clone();
+                is_open = true;
+                break;
+            }
+        }
+        if !is_open {
+            let (shown, _) = dump.lossy(e.path[..]);
+            uri = lsp_base.path_to_uri(shown[..]);
+            match os.read_file(e.path[..]) {
+                Ok(b) => {
+                    if paths.valid_up_to(b[..]) != b.len {
+                        return Err(format("can't read ", shown, ": stream did not contain valid UTF-8"));
+                    }
+                    text = b;
+                }
+                Err(x) => return Err(format("can't read ", shown, ": ", fs.io_text(x))),
+            }
+        }
+        let lines = Lines.new(text[..]);
+        let (l0, c0) = lines.pos(text[..], e.lo);
+        let (l1, c1) = lines.pos(text[..], e.hi);
+        let r = Obj.new().put("start", lsp_base.position(l0, c0)).put("end", lsp_base.position(l1, c1)).done();
+        let edit = Obj.new().put("range", r).put("newText", Json.Str(e.text.clone())).done();
+        var found = -1;
+        for i in 0..uris.len {
+            if uris[i] == uri {
+                found = i;
+                break;
+            }
+        }
+        if found >= 0 {
+            lists[found].push(edit);
+        } else {
+            uris.push(uri);
+            var v: [dyn]Json = [];
+            v.push(edit);
+            lists.push(v);
+        }
+    }
+    if sv.doc_changes {
+        // Each document with its version (null for a file that isn't open), so the client can
+        // refuse edits made for older text.
+        var list: [dyn]Json = [];
+        for i in 0..uris.len {
+            let k = sv.find(uris[i][..]);
+            var version = Json.Null;
+            if k >= 0 {
+                if let Some(v) = sv.docs[k].version {
+                    version = Json.Num(v);
+                }
+            }
+            let td = Obj.new().put("uri", Json.Str(uris[i].clone())).put("version", version).done();
+            list.push(Obj.new().put("textDocument", td).put("edits", Json.Arr(take(&lists[i]))).done());
+        }
+        return Ok(Obj.new().put("documentChanges", Json.Arr(list)).done());
+    }
+    var ch = Obj.new();
+    for i in 0..uris.len {
+        ch.add(uris[i][..], Json.Arr(take(&lists[i])));
+    }
+    Ok(Obj.new().put("changes", ch.done()).done())
+}
+
+/// Rename the lifetime declared at `decl` (milestone LT3a; klc's `rename_lifetime`): every quote
+/// it binds, in the document.
+fn rename_lifetime(sv: *Server, doc: *Analysis, decl: Span, old: str, new0: str) -> Result<Json, String> {
+    let new = if new0.len > 0 && new0[0] == '\'' { new0[1..] } else { new0 };
+    if new == "static" {
+        return Err(format("`'static` is Kl's own lifetime: pick another name"));
+    }
+    if new == "_" {
+        return Err(format("`'_` is the elided lifetime: pick a name"));
+    }
+    let first_ok = new.len > 0 && ((new[0] >= 'a' && new[0] <= 'z') || (new[0] >= 'A' && new[0] <= 'Z') || new[0] == '_');
+    if !label_word(new) || !first_ok {
+        return Err(format("`'", new, "` isn't a lifetime: a lifetime is `'` and a name (letters, digits and `_`, not starting with a digit)"));
+    }
+    if new == old {
+        return edits_json(sv, []);
+    }
+    if !parses(doc.text()) {
+        return Err(format("the document has a syntax error: fix it first, since what doesn't parse can't be searched for the lifetime"));
+    }
+    let lts = lsp_lifetimes.of(doc);
+    var b = -1;
+    for i in 0..lts.binders.len {
+        if same(lts.binders[i].decl, decl) {
+            b = i;
+            break;
+        }
+    }
+    if b < 0 {
+        return Err(format("klc can't find the lifetime's declaration"));
+    }
+    for i in 0..lts.binders.len {
+        if i != b && lts.binders[i].name[..] == new && scope_meets(lts.binders[b].scope[..], lts.binders[i].scope[..]) {
+            return Err(format("can't rename `'", old, "` to `'", new, "`: `'", new, "` is a lifetime declared at ", place(doc, lts.binders[i].decl.lo), ", which `'", old, "`'s uses would then mean"));
+        }
+    }
+    for q in lts.quotes.iter() {
+        if lsp_lifetimes.is_lifetime(q.kind) && q.name[..] == new && meets(lts.binders[b].scope[..], q.span) {
+            return Err(format("can't rename `'", old, "` to `'", new, "`: `'", new, "` is written at ", place(doc, q.span.lo), ", where `'", old, "` is in scope"));
+        }
+    }
+    let Some(path) = file_path(doc, 0) else { return Err(format("the document has no file")) };
+    var all: [dyn]Edit = [];
+    let ob = lts.of_binder(b);
+    for qi in ob.iter() {
+        let sp = lts.quotes[*qi].span;
+        all.push(Edit { path: path.clone(), lo: sp.lo as i64 + 1, hi: sp.hi as i64, text: format(new), label: -1 });
+    }
+    let rn = format("renaming the lifetime `'", old, "` to `'", new, "`");
+    let tg = sv.target.clone();
+    if let Some(v) = verify_with(doc, all[..], tg[..], rn[..])? {
+        // Every lifetime bound as before: the renamed ones by the renamed declaration, the others
+        // by theirs.
+        let nl = lsp_lifetimes.of(&v.b);
+        if count_lts(&nl) != count_lts(&lts) {
+            return Err(format(rn, ": klc would see another number of lifetimes"));
+        }
+        for q in lts.quotes.iter() {
+            if !lsp_lifetimes.is_lifetime(q.kind) {
+                continue;
+            }
+            let m = v.mapper.span(q.span);
+            // `was`: the mapped declaration binding it (or none); `now`: the same of the quote at
+            // `m` in the new text, if there is one.
+            var was_some = false;
+            var was = Span.new(0, 0);
+            if let Some(k) = q.binder {
+                was_some = true;
+                was = v.mapper.span(lts.binders[k].decl);
+            }
+            var same_now = false;
+            for x in nl.quotes.iter() {
+                if same(x.span, m) && lsp_lifetimes.is_lifetime(x.kind) {
+                    same_now = match x.binder {
+                        Some(k) => was_some && same(nl.binders[k].decl, was),
+                        None => !was_some,
+                    };
+                    break;
+                }
+            }
+            if !same_now {
+                return Err(format(rn, " would change which lifetime `'", q.name, "` at ", place(doc, q.span.lo), " is"));
+            }
+        }
+    }
+    edits_json(sv, all)
+}
+
+fn count_lts(l: *const Lifetimes) -> i64 {
+    var n = 0;
+    for q in l.quotes.iter() {
+        if lsp_lifetimes.is_lifetime(q.kind) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Does span `s` meet one of `scope`'s?
+fn meets(scope: []const Span, s: Span) -> bool {
+    for x in scope.iter() {
+        if x.lo < s.hi && s.lo < x.hi {
+            return true;
+        }
+    }
+    false
+}
+
+fn scope_meets(scope: []const Span, other: []const Span) -> bool {
+    for s in other.iter() {
+        if meets(scope, *s) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The variant of a definition, as a number (Rust's `mem::discriminant`).
+fn def_tag(d: *const Def) -> i64 {
+    match *d {
+        Def.Local(_) => 0,
+        Def.Global(_) => 1,
+        Def.Func(_) => 2,
+        Def.Struct(_) => 3,
+        Def.Field(_, _) => 4,
+        Def.Enum(_) => 5,
+        Def.Variant(_, _) => 6,
+        Def.Device(_) => 7,
+        Def.Reg(_) => 8,
+        Def.RegField(_, _) => 9,
+        Def.Builtin(_) => 10,
+        Def.Param(_) => 11,
+        Def.Trait(_) => 12,
+        Def.AssocType(_, _) => 13,
+        Def.AssocConst(_, _) => 14,
+    }
+}
+
+/// The definition of analysis `b` that is `def` of analysis `a` (the same declaration in the same
+/// file; klc's `same_def`).
+pub fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Option<Def> {
+    let Some(decl) = def_span(a, def) else { return None };
+    let k = lsp_common.mod_at(a, decl.lo as i64);
+    let Some(path) = file_path(a, k) else { return None };
+    var kb = -1;
+    for j in 0..b.src.files.len {
+        if let Some(q) = file_path(b, j) {
+            if lsp_base.same_file(q[..], path[..]) {
+                kb = j;
+                break;
+            }
+        }
+    }
+    if kb < 0 || k >= a.src.files.len {
+        return None;
+    }
+    let shift = b.src.files[kb].base - a.src.files[k].base;
+    let at = Span { lo: (decl.lo as i64 + shift) as u32, hi: (decl.hi as i64 + shift) as u32 };
+    let tag = def_tag(def);
+    for j in 0..n_uses(b) {
+        let u = use_at(b, j);
+        if let Some(sp) = def_span(b, &u.def) {
+            if same(sp, at) && def_tag(&u.def) == tag {
+                return Some(u.def.clone());
+            }
+        }
     }
     None
 }
