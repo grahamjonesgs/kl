@@ -583,7 +583,9 @@ violation looks like. The references name klk modules; the plans' wording is in 
     starts; from then on a checker fills `len_given` itself before it resolves a type (`give_lens`;
     the hook's own checker too, for a length met inside the one it is working out, as klc's
     `array_len` nests a FnChecker), and a bound's lengths as names reaches them
-    (`resolve_bound_ck`, names' `len_ask`). Relied on: names.kl `array_len` (reads `len_given`,
+    (`resolve_bound_ck`, names' `len_ask`); the index records made working a length out are kept
+    aside (`len_recs`, ide.kl `rec_cut`) and put back when names reads it (`rec_put`), where klc's
+    nested FnChecker makes them. Relied on: names.kl `array_len` (reads `len_given`,
     then the hook; a length neither gives is a klk bug: `internal error in klk: names array-len`,
     exit 70) and the checker proper, which takes `PRE`. A process that collects a
     second program must call `check.clear_pre` first (`klc doc`, `build_text`, `ide_begin`).

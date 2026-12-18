@@ -290,6 +290,10 @@ pub struct Names {
     /// `len_wanted`, in the order reached, and taken as an error.
     len_ask: bool,
     len_wanted: [dyn]i64,
+    /// The index's records the checker made working out a given length,
+    /// put back when `array_len` reads it (klc's nested FnChecker makes
+    /// them there, between the type's own records).
+    len_recs: collections.HashMap<i64, ide.Recs>,
     params_ok: bool,
     /// `impl_params`: by the `impl`'s type's position; None when refused.
     impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
@@ -544,6 +548,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         len_given: collections.HashMap.new(),
         len_ask: false,
         len_wanted: [],
+        len_recs: collections.HashMap.new(),
         params_ok: true,
         impl_params: collections.HashMap.new(),
         trait_ids: collections.HashMap.new(),
@@ -2011,6 +2016,11 @@ impl Names {
             }
             if let Some(r) = self.len_given.get(&e) {
                 let n = *r;
+                if self.rec.on {
+                    if let Some(c) = self.len_recs.remove(&e) {
+                        ide.rec_put(&self.rec, c);
+                    }
+                }
                 return if n < 0 { None } else { Some(n as u64) };
             }
             if let Some(h) = self.len_hook {

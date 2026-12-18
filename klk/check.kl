@@ -12198,10 +12198,18 @@ impl Ck {
                     continue;
                 }
             }
+            // (Its records go back into the index when names reads the
+            // length, where klc's nested FnChecker makes them.)
+            let rec = self.g.rec.on;
+            let at = ide.rec_mark(&self.g.rec);
             let v = match self.array_len_ck(e) {
                 Some(n) => n as i64,
                 None => -1,
             };
+            if rec {
+                let r = ide.rec_cut(&self.g.rec, at);
+                self.g.len_recs.insert(e, r);
+            }
             self.g.len_given.insert(e, v);
             given.push(e);
         }
@@ -12211,6 +12219,8 @@ impl Ck {
     fn take_lens(var self, given: []const i64) {
         for e in given {
             self.g.len_given.remove(&e);
+            // (Records of a length names didn't reach: klc made none.)
+            let _ = self.g.len_recs.remove(&e);
         }
     }
 
