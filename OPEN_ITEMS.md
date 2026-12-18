@@ -4262,6 +4262,20 @@ verdict is the same, only the text of a note changed.
   unitgold clean; fixed point 120,728 / 120,784 KiB (ceiling 131,072); VS Code harness 178/178.
 - **Next:** Graham's short trial of build/klc in VS Code (§60.2), then h2 (retire the Rust klc).
 
+### KF14 merged (2026-12-18; SELF_HOSTING_PLAN §78)
+
+- Valid `x.into()` calls are no longer refused after an earlier function's local assumptions, in klc
+  and klk (KF13's copied klc bug); five new tests (tests/run/kf14_*, tests/fail/kf14_*).
+- Review (~/.cache/kl-kf14-review/review.md): 0 BLOCKER, 0 MAJOR. Open from it:
+  - **klc slowness (MINOR 1):** klc's `local_param_copies` rebuilds its `children` map for each
+    method with its own bounds: perf/mixA_inplace.kl (8,000 functions + 2,000 default methods with
+    `where Self.A: From<U>`) takes klc 32 s, klk ~2 s. Older than KF14; a KF candidate.
+  - **A stale "doesn't convert" message** can still appear through an in-place bound's copies when a
+    sibling follows `fn conv(..) where Self.A: From<Self.B>` (probes b4/b4r); verdicts unchanged.
+  - **The sibling bound leak (§78.4) also goes through `Self` in trait default methods** (probes x3,
+    x4, a9, b9 in the review dir): a method's `where Self: Tr` is used by siblings' bodies and
+    demanded of their callers. A language-visible fix; decision for Graham after the switch.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
