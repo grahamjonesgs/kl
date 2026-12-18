@@ -369,7 +369,6 @@ pub struct OpenRef {
     text: String,
 }
 
-
 /// What one analysis of a document's text found (klc's lsp.rs `Analysis`). The method families
 /// of SH6f2/f3 add what they need (the recorded index, the tree) here and in `analyze`.
 pub struct Analysis {
