@@ -4288,6 +4288,16 @@ verdict is the same, only the text of a note changed.
     x4, a9, b9 in the review dir): a method's `where Self: Tr` is used by siblings' bodies and
     demanded of their callers. A language-visible fix; decision for Graham after the switch.
 
+## SH6s-3 merged (2026-12-18)
+
+The pending machinery is gone from klk (net about -2,266 lines in klk, -1,758 in the harness). The bridge's impossible-state guards and names' `array_len` now stop with "internal error in klk" (exit 70); `KLK_BRIDGE_FAULT` exercises them. The review found two live `Pend.Const` paths outside the corpus (lengths read through constants' types; computed lengths in qualified paths' trait arguments); both now follow klc (`len_hook` re-entrant, `resolve_bound_ck`), with klc's order of diagnostics and index records. Re-check: 74 old + 33 new probes equal to klc; merge. Plan §79.
+
+Open from this step:
+- The generated lsp session for klk/main.kl needs more than 10 GB in klc (klk under 4 GiB); the stored answers leave the whole-compiler sessions out.
+- A generated session (probe a8a0e2cbf5b0fce6, f08_mixed_elem_sibling.kl) overflows the stack in both servers, klc and klk alike; predates this step.
+- The SH5 cache's klc (7dbe4b3) is stale: `stages.py verdict` reports 75 harness failures on "no module" text; refresh with `sh5.py cache`.
+- `Done.func` stays an `Option` though every entry is `Some` (27 readers).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
