@@ -713,6 +713,92 @@ pub struct Impls {
     list: [dyn]i64,
 }
 
+/// A call of `view_targets` open (klc's `Frame`, KF3): the view structs
+/// its walk entered, those it cut (met on the stack), whether it used an
+/// answer kept only for an empty stack, and whether it is a view
+/// struct's.
+pub struct VtFrame {
+    entered: [dyn]u64,
+    cut: [dyn]u64,
+    pure_hit: bool,
+    vs: bool,
+}
+
+/// An answer `view_targets` kept (klc's memo entry, KF3): the targets;
+/// whether it holds wherever no view struct its walk entered is on the
+/// stack and every one it cut below its depth is (`kept`: those two
+/// sets), or only where the stack is empty.
+pub struct VtKept {
+    list: [dyn]i64,
+    kept: bool,
+    entered: [dyn]u64,
+    cut: [dyn]u64,
+}
+
+// ---- A set of small numbers (klc's `Bits`, KF3: `view_targets`' view
+// structs) ----
+
+fn bits_set(b: *[dyn]u64, i: i64) {
+    let w = i / 64;
+    while b.len <= w {
+        b.push(0);
+    }
+    b[w] = b[w] | ((1 as u64) << (i % 64) as u64);
+}
+
+fn bits_clear(b: *[dyn]u64, i: i64) {
+    let w = i / 64;
+    if w < b.len {
+        b[w] = b[w] & !((1 as u64) << (i % 64) as u64);
+    }
+}
+
+fn bits_has(b: []const u64, i: i64) -> bool {
+    let w = i / 64;
+    w < b.len && (b[w] & ((1 as u64) << (i % 64) as u64)) != 0
+}
+
+/// Do they share one?
+fn bits_meets(a: []const u64, o: []const u64) -> bool {
+    var i = 0;
+    while i < a.len && i < o.len {
+        if (a[i] & o[i]) != 0 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Is each of `a` in `o`?
+fn bits_within(a: []const u64, o: []const u64) -> bool {
+    for i in 0..a.len {
+        let ow = if i < o.len { o[i] } else { 0 as u64 };
+        if (a[i] & !ow) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Takes out of `a` those in `o`.
+fn bits_remove(a: *[dyn]u64, o: []const u64) {
+    var i = 0;
+    while i < a.len && i < o.len {
+        a[i] = a[i] & !o[i];
+        i += 1;
+    }
+}
+
+fn bits_or(a: *[dyn]u64, o: []const u64) {
+    while a.len < o.len {
+        a.push(0);
+    }
+    for i in 0..o.len {
+        a[i] = a[i] | o[i];
+    }
+}
+
 pub struct Traits {
     defs: [dyn]TraitDef,
     impls: [dyn]ImplDef,
@@ -816,12 +902,22 @@ pub struct Tys {
     /// depth, KF9's review).
     owns_busy_s: [dyn]bool,
     owns_busy_e: [dyn]bool,
+    /// `view_targets`' walk during its outermost call (klc's
+    /// `ViewTargets`, KF2 and KF3; ported by KF13): a frame for each call
+    /// open; the answers kept, each with the view structs its walk entered
+    /// and those it cut below its depth (or none kept: found with no view
+    /// struct on the stack, where only it holds); the view structs met,
+    /// numbered; the stack of view structs open (their numbers), and its
+    /// set.
+    vt_frames: [dyn]VtFrame,
+    vt_memo: collections.HashMap<i64, VtKept>,
+    vt_ids: collections.HashMap<i64, i64>,
     vt_stack: [dyn]i64,
-    /// `view_targets`' answers during its outermost call (KF2-1's
-    /// VT_MEMO): the calls open, and the answers.
-    vt_open: i64,
-    vt_memo: collections.HashMap<i64, Impls>,
-    vw_stack: [dyn]i64,
+    vt_on: [dyn]u64,
+    /// `view_writes`' walk (klc's `ViewWrites`, KF3; ported by KF13): the
+    /// types it met in the outermost call, and the calls open.
+    vw_seen: collections.HashSet<i64>,
+    vw_open: i64,
     /// The first later step a query needed, since it was last cleared.
     pend: Pend,
     /// `proj_param`'s index: (owner, bare instance, index) to the
@@ -872,10 +968,13 @@ impl Tys {
             lay_owns: collections.HashMap.new(),
             owns_busy_s: [],
             owns_busy_e: [],
-            vt_stack: [],
-            vt_open: 0,
+            vt_frames: [],
             vt_memo: collections.HashMap.new(),
-            vw_stack: [],
+            vt_ids: collections.HashMap.new(),
+            vt_stack: [],
+            vt_on: [],
+            vw_seen: collections.HashSet.new(),
+            vw_open: 0,
             pend: Pend.No,
             proj_ix: collections.HashMap.new(),
             proj_seen: 0,
@@ -931,10 +1030,13 @@ impl Tys {
             lay_owns: collections.HashMap.new(),
             owns_busy_s: [],
             owns_busy_e: [],
-            vt_stack: [],
-            vt_open: 0,
+            vt_frames: [],
             vt_memo: collections.HashMap.new(),
-            vw_stack: [],
+            vt_ids: collections.HashMap.new(),
+            vt_stack: [],
+            vt_on: [],
+            vw_seen: collections.HashSet.new(),
+            vw_open: 0,
             pend: self.pend,
             proj_ix: self.proj_ix.clone(),
             proj_seen: self.proj_seen,
@@ -2825,57 +2927,92 @@ impl Tys {
     }
 
     pub fn owns_heap(var self, t: i64) -> bool {
-        if self.is_owner(t) {
-            return true;
+        // (Each type that owns none is walked once, klc's KF3 (ported by
+        // KF13): `W<T> { a: T, b: T }` nested, `W<W<...>>`, was walked
+        // 2^depth times.)
+        var none: collections.HashSet<i64> = collections.HashSet.new();
+        self.owns_heap_in(t, &none)
+    }
+
+    fn owns_heap_in(var self, t: i64, none: *collections.HashSet<i64>) -> bool {
+        if none.contains(&t) {
+            return false;
         }
-        match self.ty(t) {
-            Type.Param(_) => self.owns(t),
-            Type.Array(e, _) => self.owns_heap(e),
-            Type.Struct(id) => {
-                for f in self.sfields(id) {
-                    if self.owns_heap(f) {
-                        return true;
+        let out = if self.is_owner(t) {
+            true
+        } else {
+            match self.ty(t) {
+                Type.Param(_) => self.owns(t),
+                Type.Array(e, _) => self.owns_heap_in(e, none),
+                Type.Struct(id) => {
+                    var any = false;
+                    for f in self.sfields(id) {
+                        if !any && self.owns_heap_in(f, none) {
+                            any = true;
+                        }
                     }
+                    any
                 }
-                false
-            }
-            Type.Tagged(id) => {
-                for f in self.all_vfields(id) {
-                    if self.owns_heap(f) {
-                        return true;
+                Type.Tagged(id) => {
+                    var any = false;
+                    for f in self.all_vfields(id) {
+                        if !any && self.owns_heap_in(f, none) {
+                            any = true;
+                        }
                     }
+                    any
                 }
-                false
+                _ => false,
             }
-            _ => false,
+        };
+        if !out {
+            none.insert(t);
         }
+        out
     }
 
     pub fn iterator_part(var self, t: i64) -> Option<i64> {
         if self.traits.lang.iterator.is_none() {
             return None;
         }
-        match self.ty(t) {
+        // (Each type that holds none is walked once, klc's KF3 (ported by
+        // KF13), as `owns_heap`: the walk is by value, which doesn't cycle,
+        // and the answer is the first part found in the same order.)
+        var none: collections.HashSet<i64> = collections.HashSet.new();
+        self.iterator_part_in(t, &none)
+    }
+
+    fn iterator_part_in(var self, t: i64, none: *collections.HashSet<i64>) -> Option<i64> {
+        if none.contains(&t) {
+            return None;
+        }
+        let out = match self.ty(t) {
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) if self.is_iterator(t) => Some(t),
-            Type.Array(e, _) => self.iterator_part(e),
+            Type.Array(e, _) => self.iterator_part_in(e, none),
             Type.Struct(id) => {
+                var found: Option<i64> = None;
                 for f in self.sfields(id) {
-                    if let Some(x) = self.iterator_part(f) {
-                        return Some(x);
+                    if found.is_none() {
+                        found = self.iterator_part_in(f, none);
                     }
                 }
-                None
+                found
             }
             Type.Tagged(id) => {
+                var found: Option<i64> = None;
                 for f in self.all_vfields(id) {
-                    if let Some(x) = self.iterator_part(f) {
-                        return Some(x);
+                    if found.is_none() {
+                        found = self.iterator_part_in(f, none);
                     }
                 }
-                None
+                found
             }
             _ => None,
+        };
+        if out.is_none() {
+            none.insert(t);
         }
+        out
     }
 
     pub fn moves_for_iterator(var self, t: i64) -> Option<String> {
@@ -2891,27 +3028,43 @@ impl Tys {
         if self.traits.impls.len == 0 {
             return None;
         }
-        match self.ty(t) {
+        // (Each type that holds none is walked once, klc's KF3 (ported by
+        // KF13), as `iterator_part`.)
+        var none: collections.HashSet<i64> = collections.HashSet.new();
+        self.drop_part_in(t, &none)
+    }
+
+    fn drop_part_in(var self, t: i64, none: *collections.HashSet<i64>) -> Option<i64> {
+        if none.contains(&t) {
+            return None;
+        }
+        let out = match self.ty(t) {
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) if self.has_drop(t) => Some(t),
-            Type.Array(e, _) => self.drop_part(e),
+            Type.Array(e, _) => self.drop_part_in(e, none),
             Type.Struct(id) => {
+                var found: Option<i64> = None;
                 for f in self.sfields(id) {
-                    if let Some(x) = self.drop_part(f) {
-                        return Some(x);
+                    if found.is_none() {
+                        found = self.drop_part_in(f, none);
                     }
                 }
-                None
+                found
             }
             Type.Tagged(id) => {
+                var found: Option<i64> = None;
                 for f in self.all_vfields(id) {
-                    if let Some(x) = self.drop_part(f) {
-                        return Some(x);
+                    if found.is_none() {
+                        found = self.drop_part_in(f, none);
                     }
                 }
-                None
+                found
             }
             _ => None,
+        };
+        if out.is_none() {
+            none.insert(t);
         }
+        out
     }
 
     pub fn moves_for_drop(var self, t: i64) -> Option<String> {
@@ -3219,42 +3372,106 @@ impl Tys {
     }
 
     pub fn view_targets(var self, t: i64) -> [dyn]i64 {
+        // (A type whose answer asks nothing further: answered here, with no
+        // memo and no frame, klc's KF3.)
+        if self.leaf_walk(t) {
+            return self.view_targets_in(t);
+        }
         let vs = (self.nodes[t].tag == Tg.Struct || self.nodes[t].tag == Tg.Tagged) && self.view_struct(t);
+        // (Each type's answer is kept for the rest of the outermost call,
+        // klc's KF2 and KF3 (ported by KF13): an answer found with no view
+        // struct on the stack holds wherever none is on it; any other
+        // wherever no view struct its walk entered is on the stack and every
+        // one it cut below its own depth is. `W<T> { a: T, b: T }` nested,
+        // `W<W<...>>`, was walked 2^depth times with the outer ones, view
+        // structs (LT2u's G4), on the stack. Dropped when the outermost call
+        // returns.)
         if vs {
-            for x in self.vt_stack.iter() {
-                if *x == t {
+            if let Some(i) = self.vt_ids.get(&t) {
+                let i = *i;
+                if bits_has(self.vt_on[..], i) {
+                    // (The cut: the walk that asked met one.)
+                    let n = self.vt_frames.len;
+                    if n > 0 {
+                        bits_set(&self.vt_frames[n - 1].cut, i);
+                    }
                     let e: [dyn]i64 = [];
                     return e;
                 }
             }
         }
-        // (Each type's answer is kept for the rest of the outermost call,
-        // KF2-1: an instance's arm asks `view_like` of each type argument
-        // and then walks its fields, which hold the same argument, so an
-        // adapter chain was walked 2^depth times. Kept only where no view
-        // struct is on the stack, so the answer is the type's own; dropped
-        // when the outermost call returns.)
-        let pure = self.vt_stack.len == 0;
-        if pure {
-            if let Some(v) = self.vt_memo.get(&t) {
-                return v.list.clone();
+        var hit: Option<VtKept> = None;
+        if let Some(m) = self.vt_memo.get(&t) {
+            let ok = if m.kept { !bits_meets(m.entered[..], self.vt_on[..]) && bits_within(m.cut[..], self.vt_on[..]) } else { self.vt_stack.len == 0 };
+            if ok {
+                hit = Some(VtKept { list: m.list.clone(), kept: m.kept, entered: m.entered.clone(), cut: m.cut.clone() });
             }
         }
-        self.vt_open += 1;
-        if vs {
-            self.vt_stack.push(t);
+        if let Some(m) = hit {
+            // (What the kept walk met, for the walk that asked.)
+            let n = self.vt_frames.len;
+            if n > 0 {
+                if m.kept {
+                    bits_or(&self.vt_frames[n - 1].entered, m.entered[..]);
+                    bits_or(&self.vt_frames[n - 1].cut, m.cut[..]);
+                } else {
+                    self.vt_frames[n - 1].pure_hit = true;
+                }
+            }
+            return m.list;
         }
+        let pure = self.vt_stack.len == 0;
+        var entered: [dyn]u64 = [];
+        if vs {
+            let n = self.vt_ids.len();
+            let i = match self.vt_ids.get(&t) {
+                Some(x) => *x,
+                None => n,
+            };
+            if i == n {
+                self.vt_ids.insert(t, n);
+            }
+            self.vt_stack.push(i);
+            bits_set(&self.vt_on, i);
+            bits_set(&entered, i);
+        }
+        self.vt_frames.push(VtFrame { entered: entered, cut: [], pure_hit: false, vs: vs });
         let out = self.view_targets_in(t);
-        if vs {
-            self.vt_stack.pop();
+        // (This call's frame; what its walk met goes to the walk that
+        // asked, if any; kept with what it entered and what it cut below
+        // its depth: those of its cuts it didn't enter itself.)
+        let n = self.vt_frames.len;
+        let f = self.vt_frames.pop().unwrap();
+        if n > 1 {
+            bits_or(&self.vt_frames[n - 2].entered, f.entered[..]);
+            bits_or(&self.vt_frames[n - 2].cut, f.cut[..]);
+            if f.pure_hit {
+                self.vt_frames[n - 2].pure_hit = true;
+            }
+            var cut = f.cut;
+            bits_remove(&cut, f.entered[..]);
+            if !f.pure_hit || pure {
+                self.vt_memo.insert(t, VtKept { list: out.clone(), kept: !f.pure_hit, entered: f.entered, cut: cut });
+            }
         }
-        self.vt_open -= 1;
-        if self.vt_open == 0 {
+        if f.vs {
+            if let Some(i) = self.vt_stack.pop() {
+                bits_clear(&self.vt_on, i);
+            }
+        }
+        if self.vt_frames.len == 0 {
             self.vt_memo.clear();
-        } else if pure {
-            self.vt_memo.insert(t, Impls { list: out.clone() });
+            self.vt_ids.clear();
+            self.vt_stack.clear();
+            self.vt_on.clear();
         }
         out
+    }
+
+    /// `leaf_walk`: does `view_targets`' or `view_writes`' answer for `t`
+    /// ask nothing further (klc's KF3): not a struct, an enum or an owner?
+    fn leaf_walk(self, t: i64) -> bool {
+        !(self.nodes[t].tag == Tg.Struct || self.nodes[t].tag == Tg.Tagged) && self.owner_elem(t).is_none()
     }
 
     fn push_targets(var self, out: *[dyn]i64, t: i64) {
@@ -3818,18 +4035,25 @@ impl Tys {
     }
 
     pub fn view_writes(var self, t: i64) -> bool {
-        let vs = (self.nodes[t].tag == Tg.Struct || self.nodes[t].tag == Tg.Tagged) && self.view_struct(t);
-        if vs {
-            for x in self.vw_stack.iter() {
-                if *x == t {
-                    return false;
-                }
-            }
-            self.vw_stack.push(t);
+        // (Each type is walked once in the outermost call, klc's KF3
+        // (ported by KF13): the answer is reachability, and a type met again
+        // answers `false`: on the path it is the cut, and done it answered
+        // `false`, as a `true` ends the walk. Dropped when the outermost
+        // call returns.)
+        if self.leaf_walk(t) {
+            return self.view_writes_in(t);
         }
+        if self.vw_open == 0 {
+            self.vw_seen.clear();
+        }
+        if !self.vw_seen.insert(t) {
+            return false;
+        }
+        self.vw_open += 1;
         let out = self.view_writes_in(t);
-        if vs {
-            self.vw_stack.pop();
+        self.vw_open -= 1;
+        if self.vw_open == 0 {
+            self.vw_seen.clear();
         }
         out
     }

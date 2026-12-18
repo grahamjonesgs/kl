@@ -11311,3 +11311,80 @@ Gates (sources at 064482c; `KLC=build/klc` etc. with the build of that commit):
 | `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; peak 120,560 / 121,992 KiB, under 131,072 |
 | VS Code unit tests (gjs: syntax, test-pure, test-tasks) | 102 + 13 passed (5 new: klCheckout, staleBuild) |
 | `sh6.py sites` | unchanged (klk/build.kl has no site) |
+
+## 77. KF13: two checker blow-ups in klk that klc had fixed (2026-12-18)
+
+Found once SH6h runs cargo's suite against the Kl `klc`: two suite cases time out at 30 s under
+klk, on main too. Branch `kf13` from main 2c6f0c5. Built by Opus. klc is unchanged: in both cases
+klc had already fixed the blow-up (milestone I, KF3), and klk had ported the code from before the
+fix, so klk now copies klc's complexity and its exact bookkeeping.
+
+**`gtraits: many generic functions bounded by an associated type`** (`many_projections`: 8,000
+`fn f{i}<C: G>(c: C) -> i64 { f{i+1}(c.up()) }`, `G` with `type Up: G`). Two scans of every type
+parameter of the program per call, quadratic in the number of generic functions (each function
+adds its own parameters and projection parameters):
+
+- `into_by_rule` (check.kl; asked at each method call on a type parameter, for Rust's
+  `U: From<T>` gives `T: Into<U>`) copied and scanned every parameter's bound instances and every
+  assumption. klc (check/traits.rs, milestone I) keeps `Globals.bound_args`: a set of (trait,
+  first argument) filled as the parameters and the assumptions grow, with the counts already
+  indexed. klk now keeps the same set and counts on `Names` (`bound_args`, `bound_args_params`,
+  `bound_args_assumed`) and indexes exactly as klc does. (klc's index is a watermark: an entry is
+  never removed, and a parameter replaced in place below the count, `push_local_bounds`, isn't
+  read again. klk copies that, so the answer is klc's wherever the two compilers' parameters and
+  assumptions grow alike, which the gates check; the old full scan agreed with it on the corpus,
+  and on 1,424 tests/run and tests/fail programs with conversions, `where`s, projections and
+  generic structs the new klk's IR and diagnostics are the old one's, byte for byte.)
+- `check_bounds` (check.kl; at each call of a generic function) scanned every parameter for the
+  projection parameters rooted at the callee's. klc (check/generic.rs) keeps
+  `Globals.proj_roots`: root to its projection parameters (not a method's own copies), filled as
+  the parameters grow, and visits the callee's in parameter order. klk keeps the same map
+  (`Names.proj_roots`, `proj_roots_params`) and visits them sorted, as klc's `BTreeSet`.
+
+**`types: generic instances nested deep in signatures compile quickly`** (`nested_instances`:
+`W<W<...<*const i64>...>>` 30 deep, 200 deep over `[0]*const i64`, `W3`, `WT`, `WO`, `E`, a self-
+holding `List` and a cycle of 30 view structs; and its `_moved` half). klk's `view_targets` had
+KF2-1's memo only (answers kept while no view struct is on the stack), and `view_writes`,
+`owns_heap`, `iterator_part` and `drop_part` walked each field: `W<T> { a: T, b: T }` is walked
+2^depth times, and as a generic instance holding a view it is a view struct (LT2u's G4), so
+KF2's memo never applied under it. klc fixed all five in KF3-1/KF3-fix-1 (types.rs); klk never
+ported them. Ported now, the same algorithm:
+
+- `view_targets`: klc's `ViewTargets` (frames with the view structs each walk entered and cut, a
+  memo whose answers hold wherever none entered is on the stack and every cut is, the view
+  structs numbered into bit sets, `leaf_walk`'s early answer with no frame). New Tys fields
+  `vt_frames`, `vt_memo` (`VtKept`), `vt_ids`, `vt_stack` (numbers now), `vt_on`; the `bits_*`
+  helpers are klc's `Bits`.
+- `view_writes`: each type walked once per outermost call (`vw_seen`, `vw_open`).
+- `owns_heap`, `iterator_part`, `drop_part`: a set of the types found to hold none, per call.
+
+**Same shape in klc, not luck.** After the port, klk and klc are both about cubic in a single
+`W<...>` chain's depth (depth 100 / 200 / 400 over `[0]*const i64`: klk 0.16 / 1.1 / 10.9 s, klc
+0.03 / 0.05 / 0.54 s): `closure_held`'s `plain` asks `view_like` (an outermost `view_targets`,
+linear) of each level, and is itself asked of each level. Both compilers share it; klk's constant
+is ~20x klc's (`sfields` copies, a `HashSet` per `holds_writable`/`pva_writable`). Not changed:
+the suite's 200 levels take klk 1.3 s, and nothing in the corpus nests so deep.
+
+**Timings** (release klc against klk built by build-tools.sh; `--emit-ll` unless noted):
+
+| case | klc | klk before | klk after |
+|---|---|---|---|
+| many_projections, 8,000 functions | 0.89 s | 175.6 s (2,000: 5.4 s) | 0.95 s (2,000: 0.16 s) |
+| nested_instances (`--emit-ll`) | 0.08 s | over 600 s (killed) | 1.30 s |
+| nested_instances, the suite's build to an executable | 1.09 s | – | 2.2–2.5 s, prints `1` |
+| nested_instances_moved (three use-after-move errors) | 0.01 s | – | 0.01 s, stderr equal |
+
+Output is byte-identical to klc's in each (IR; diagnostics of the moved half). The suite's own
+guards (20 s per case) stay as they are; suite.rs on main doesn't honour `KLC` (SH6h adds it), so
+the two cases were run by hand, from the repository root, as the suite runs them.
+
+**Gates** (binaries by build-tools.sh at 29b8071, tree clean):
+
+| gate | result |
+|---|---|
+| the two suite programs, klk against klc | IR identical, the moved half's diagnostics identical, within the suite's limits (table above) |
+| tests/run and tests/fail with conversions, `where`, projections or generic structs (1,424 files), klk before against after | IR and diagnostics identical, all 1,424 |
+| `stages.py build --every 16` | 328 programs x targets: IR identical 223, differ 0, WRONG 0, failed 0, UNSOUND 0 |
+| `sh6.py ide` / `fixes`, `--kind klk --every 10` | 673 / 1,022 jobs (59 fixes), 0 differ, 0 harness failures |
+| `fixedpoint.sh --quick --dumps` | holds; peaks 116,728 / 117,956 KiB (ceiling 120,832, not raised); dumps B, C, D identical |
+| `cargo test --release` | unit 411 passed (the lsp fuzz 3,785 s), kf10 4 passed; suite 16,141 passed, 0 failed (klc's, as on main) |

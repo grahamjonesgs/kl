@@ -22685,10 +22685,38 @@ impl Ck {
         }
         let os = self.g.os_module().is_some();
         // Its projection parameters' bounds (`where I.Item: Ord`).
+        // (Found by their roots, indexed as the parameters grow, klc's
+        // `proj_roots`: a scan of every parameter per call was quadratic
+        // in the number of generic functions; KF13.)
         let np = self.g.tys.params.len;
-        for q in 0..np {
+        for q in self.g.proj_roots_params..np {
             let types.ParamOf.Projection(root) = self.g.tys.params[q].of else { continue };
-            if self.g.tys.params[q].copy_of.is_some() || !i64_in(gens[..], root) || self.g.tys.params[q].written_insts.len == 0 {
+            if self.g.tys.params[q].copy_of.is_some() {
+                continue;
+            }
+            if let Some(v) = self.g.proj_roots.get_mut(&root) {
+                v.push(q);
+            } else {
+                var v: [dyn]i64 = [];
+                v.push(q);
+                self.g.proj_roots.insert(root, v);
+            }
+        }
+        self.g.proj_roots_params = np;
+        var qs: [dyn]i64 = [];
+        for r in gens.iter() {
+            if let Some(v) = self.g.proj_roots.get(r) {
+                for q in v.iter() {
+                    if !i64_in(qs[..], *q) {
+                        qs.push(*q);
+                    }
+                }
+            }
+        }
+        qs.sort();
+        for q in qs.iter() {
+            let q = *q;
+            if self.g.tys.params[q].written_insts.len == 0 {
                 continue;
             }
             let pq = self.g.tys.param(q);
@@ -26444,46 +26472,41 @@ impl Ck {
     /// assumption says `U: From<st>` (`TryFrom<st>`): Rust's blanket rule.
     fn into_by_rule(var self, st: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
+        // (Indexed as the parameters and assumptions grow, klc's
+        // `bound_args`, whose counts it keeps: a scan per call was
+        // quadratic in the number of generic functions; KF13.)
+        let np = self.g.tys.params.len;
+        for q in self.g.bound_args_params..np {
+            let ni = self.g.tys.params[q].insts.len;
+            for k in 0..ni {
+                let i = self.g.tys.params[q].insts[k];
+                let al = self.g.tys.elems(self.g.tys.inst_args(i));
+                if al.len > 0 {
+                    self.g.bound_args.insert(hir.IdPair { a: self.g.tys.inst_trait(i), b: al[0] });
+                }
+            }
+        }
+        let na = self.g.tys.traits.assumptions.len;
+        let from_a = if self.g.bound_args_assumed < na { self.g.bound_args_assumed } else { na };
+        for j in from_a..na {
+            let a = self.g.tys.traits.assumptions[j];
+            let al = self.g.tys.elems(self.g.tys.inst_args(a.inst));
+            if al.len > 0 {
+                self.g.bound_args.insert(hir.IdPair { a: self.g.tys.inst_trait(a.inst), b: al[0] });
+            }
+        }
+        self.g.bound_args_params = np;
+        self.g.bound_args_assumed = na;
         let l = self.g.tys.traits.lang;
-        var pairs: [dyn]Option<i64> = [];
-        pairs.push(l.from);
-        pairs.push(l.into);
-        pairs.push(l.try_from);
-        pairs.push(l.try_into);
-        var k = 0;
-        while k + 1 < pairs.len {
-            let (Some(from), Some(into)) = (pairs[k], pairs[k + 1]) else {
-                k += 2;
-                continue;
-            };
-            k += 2;
-            var found = false;
-            let np = self.g.tys.params.len;
-            for q in 0..np {
-                if found {
-                    break;
-                }
-                let insts = copy_i64s(self.g.tys.params[q].insts[..]);
-                for i in insts.iter() {
-                    if self.g.tys.inst_trait(*i) == from {
-                        let al = self.g.tys.elems(self.g.tys.inst_args(*i));
-                        if al.len > 0 && al[0] == st {
-                            found = true;
-                        }
-                    }
-                }
+        if let (Some(from), Some(into)) = (l.from, l.into) {
+            let key = hir.IdPair { a: from, b: st };
+            if self.g.bound_args.contains(&key) {
+                out.push(into);
             }
-            let na = self.g.tys.traits.assumptions.len;
-            for j in 0..na {
-                let a = self.g.tys.traits.assumptions[j];
-                if !found && self.g.tys.inst_trait(a.inst) == from {
-                    let al = self.g.tys.elems(self.g.tys.inst_args(a.inst));
-                    if al.len > 0 && al[0] == st {
-                        found = true;
-                    }
-                }
-            }
-            if found {
+        }
+        if let (Some(from), Some(into)) = (l.try_from, l.try_into) {
+            let key = hir.IdPair { a: from, b: st };
+            if self.g.bound_args.contains(&key) {
                 out.push(into);
             }
         }

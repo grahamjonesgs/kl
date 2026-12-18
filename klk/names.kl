@@ -292,6 +292,19 @@ pub struct Names {
     /// reads them, and the drops' holders the forms).
     f8_forms: collections.HashSet<IdPair>,
     f8_written: collections.HashSet<IdPair>,
+    /// `(trait, first argument)` of each type parameter's bound instances
+    /// and each assumption, for check.kl's `into_by_rule` (klc's
+    /// `Globals.bound_args`, KF13): indexed as the parameters and the
+    /// assumptions grow, up to these counts, as klc's are; a scan per call
+    /// was quadratic in the number of generic functions.
+    bound_args: collections.HashSet<IdPair>,
+    bound_args_params: i64,
+    bound_args_assumed: i64,
+    /// The projection parameters (not a method's own copies) by their
+    /// root, for check.kl's `check_bounds` (klc's `Globals.proj_roots`,
+    /// KF13): indexed as the parameters grow, up to this count.
+    proj_roots: collections.HashMap<i64, [dyn]i64>,
+    proj_roots_params: i64,
     f8_sig: bool,
     /// The calls accepted pending J's verdicts (callonly.rs's
     /// `Globals.obligations`), and V-a's (viewparams.rs's
@@ -544,6 +557,11 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         f8: false,
         f8_forms: collections.HashSet.new(),
         f8_written: collections.HashSet.new(),
+        bound_args: collections.HashSet.new(),
+        bound_args_params: 0,
+        bound_args_assumed: 0,
+        proj_roots: collections.HashMap.new(),
+        proj_roots_params: 0,
         obligations: [],
         view_obligations: [],
         f8_sig: false,
