@@ -1,6 +1,6 @@
 # bootstrap/SEED: the seeds of bootstrap/build.sh, oldest first (SH6h; SH6's design §6.1).
-# Each: its source commit (tagged seed-N when it is merged; h2 tags seed 1's: SELF_HOSTING_PLAN
-# §76.7), the previous seed (rust-klc: the Rust klc of the same commit), the LLVM (llvm-as) that
+# Each: its source commit (git tag seed-N, made when it is merged: SELF_HOSTING_PLAN §76.7, §85),
+# the previous seed (rust-klc: the Rust klc of the same commit, tag seed-1), the LLVM (llvm-as) that
 # made each bitcode: its version, and `llvm-as-T`, its --version's version and build lines and
 # the revision it embeds (bootstrap/build.sh's llvm_ver), the package of the host's, the
 # klausscpu-llvm checkout's commit, and for the first seed the Rust klc's rustc; the archive (both
@@ -16,7 +16,7 @@
 
 seed 1
 commit f921a912dc9fc2493bf1072f1cb766606237a3b9
-previous rust-klc (the Rust klc built from this commit's src/; h2 tags the commit seed-1)
+previous rust-klc (the Rust klc built from this commit's src/, git tag seed-1)
 llvm-x86_64-linux 21.1.8
 llvm-klausscpu-linux 23.0.0git
 llvm-as-x86_64-linux Ubuntu LLVM version 21.1.8; Optimized build

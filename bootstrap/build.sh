@@ -26,11 +26,15 @@
 # is rebuilt from its source commit and must be the seed's module:
 #   - by the previous seed: the commit's own bootstrap/build.sh (which holds the previous seed)
 #     gives IR_c, which must be the seed (at both targets);
-#   - the first seed's previous is the Rust klc of its own commit (`previous rust-klc`; the commit
-#     stays reachable after h2 removes src/*.rs, and h2 tags it `seed-1`): `cargo build --release`
-#     there (or --rust-klc KLC, a klc built from that commit's src/), whose --emit-ll at both
-#     targets must be the seed (the diverse check). The seed must also rebuild itself: the seed's
-#     own chain (this script's build) at that commit gives the seed again.
+#   - the first seed's previous is the Rust klc of its own commit (`previous rust-klc`), which
+#     the git tag `seed-1` names (h2 removed the Rust klc from the tree; the tag keeps its commit
+#     reachable): `cargo build --release` in a temporary worktree of the tag (or --rust-klc KLC, a
+#     klc already built in a checkout of the tag: `git worktree add DIR seed-1`, then
+#     `cargo build --release` in DIR and `--rust-klc DIR/target/release/klc`), whose --emit-ll at
+#     both targets must be the seed (the diverse check). The seed must also rebuild itself: the
+#     seed's own chain (this script's build) at that commit gives the seed again.
+#   - each seed N's tag `seed-N`, where this clone has it, must name the commit bootstrap/SEED
+#     gives (without the tag the commit is used, and a note says so: `git fetch --tags`).
 # "Is the seed" is decided through one LLVM per target (SELF_HOSTING_PLAN §76.7, the SH6h
 # review's M1): its llvm-dis of the committed bitcode and its llvm-as then llvm-dis of the rebuilt
 # IR must be the same text but for the `; ModuleID` line. Bitcode bytes carry the exact llvm-as
@@ -42,7 +46,8 @@
 #
 # Needs: xz, python3 (libpin.py's check, the sources' digest), /usr/bin/time, a host clang
 # (KLC_CLANG, else clang) that reads the x86_64 seed's bitcode (its LLVM no older than SEED's
-# `llvm-x86_64-linux`); for --verify-seed git and, per target, an LLVM's llvm-as and llvm-dis (the
+# `llvm-x86_64-linux`); for --verify-seed git, cargo (seed 1's Rust klc, built at the tag seed-1;
+# not with --rust-klc) and, per target, an LLVM's llvm-as and llvm-dis (the
 # same directory) that read that target's seed: x86_64-linux's beside the host clang, or
 # KLC_LLVM_AS_X86 (an llvm-as; llvm-dis beside it); klausscpu-linux's in
 # $KLAUSSCPU_LLVM_BIN (default ../klausscpu-llvm/build/bin), or KLC_LLVM_AS_KLAUSSCPU. Runs on
@@ -369,8 +374,22 @@ done
 if [ -n "$RUSTKLC" ]; then
     [ -x "$RUSTKLC" ] || die "--rust-klc: no klc at $RUSTKLC"
 elif [ "$(seed_field 1 previous | cut -d' ' -f1)" = rust-klc ]; then
-    command -v cargo > /dev/null || die "--verify-seed needs cargo for seed 1's Rust klc, or --rust-klc KLC"
+    command -v cargo > /dev/null || die "--verify-seed needs cargo to build seed 1's Rust klc at the tag seed-1, or --rust-klc KLC"
 fi
+
+# tag_of N COMMIT: is the tag seed-N, if this clone has it, SEED's commit for seed N?
+tag_of() {
+    local c
+    c=$(git -C "$REPO" rev-parse -q --verify "refs/tags/seed-$1^{commit}" 2>/dev/null)
+    if [ -z "$c" ]; then
+        echo "  (no tag seed-$1 in this clone: the commit is used; \`git fetch --tags\` gets it)"
+    elif [ "$c" = "$2" ]; then
+        echo "  the tag seed-$1 is this commit"
+    else
+        echo "  the tag seed-$1 is $c, not SEED's commit $2"
+        FAIL=1
+    fi
+}
 
 # 1. The newest seed rebuilds itself: this tree's bootstrap/ (the seed) at the seed's source
 #    commit gives the seed again, at both targets (c2's x86_64-linux and klausscpu-linux IR).
@@ -398,6 +417,7 @@ while [ "$n" -ge 1 ]; do
     commit=$(seed_field "$n" commit)
     prev=$(seed_field "$n" previous)
     echo "seed $n (source $commit) from its previous: $prev"
+    tag_of "$n" "$commit"
     D=$V/seed-$n
     mkdir -p "$D/ir"
     for t in $TARGETS; do seed_bc "$n" "$t" "$D" || FAIL=1; done
@@ -406,7 +426,7 @@ while [ "$n" -ge 1 ]; do
         T=$(tree_of "$commit") || die "can't check out $commit"
         K=$RUSTKLC
         if [ -z "$K" ]; then
-            echo "  cargo build --release in $T"
+            echo "  the Rust klc: cargo build --release in $T (the tag seed-1's tree)"
             (cd "$T" && cargo build --release -q) || die "cargo build --release failed in $T"
             K=$T/target/release/klc
         fi

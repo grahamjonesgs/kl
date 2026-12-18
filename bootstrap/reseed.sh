@@ -3,16 +3,16 @@
 #
 #   bootstrap/reseed.sh --with KLC
 #
-# KLC (the first seed: the Rust klc built from this commit, target/release/klc; later: build/klc,
-# which bootstrap/build.sh built from this tree) writes klk/main.kl's IR at x86_64-linux and
+# KLC (build/klc, which bootstrap/build.sh built from this tree; seed 1 was made with the Rust klc
+# of its own commit, git tag seed-1, before h2 removed it) writes klk/main.kl's IR at x86_64-linux and
 # klausscpu-linux (`build --emit-ll`, from the repository root). Each is turned into bitcode by its
 # LLVM's llvm-as (the host clang's for x86_64-linux, which the build's clang must read;
 # klausscpu-llvm's for klausscpu-linux, the board's clang); the two, x86_64-linux's first, are
 # compressed (xz -9e) together into bootstrap/klc-seed.bc.xz, runtime/klrt.c into
 # bootstrap/klrt.c.xz, and an entry is added to bootstrap/SEED: the source commit (HEAD, whose
-# klk/, lib/ and runtime/ must be committed), the previous seed (`rust-klc` for the first), the
+# klk/, lib/ and runtime/ must be committed), the previous seed (`seed N-1`), the
 # LLVMs (each llvm-as's version, its `llvm-as-T` line: build.sh's llvm_ver; the host's package;
-# the klausscpu-llvm checkout's commit), for the first seed rustc's version, the archive's sha256,
+# the klausscpu-llvm checkout's commit), the archive's sha256,
 # and each part's offset, size and sha256. Commit the result (the seed's source commit is then
 # its parent: `--verify-seed` checks it out there), and tag that source commit `seed-N` when it is
 # merged (SELF_HOSTING_PLAN §76.7: the audit needs it reachable for good).
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
 done
 die() { echo "reseed: $*" >&2; exit 1; }
 [ -n "$KLC" ] || die "--with KLC is needed"
-[ -z "$(git status --porcelain -- klk lib runtime src Cargo.toml Cargo.lock)" ] || die "klk/, lib/, runtime/, src/ or the Cargo files have changes: commit them first (the seed names its source commit)"
+[ -z "$(git status --porcelain -- klk lib runtime)" ] || die "klk/, lib/ or runtime/ have changes: commit them first (the seed names its source commit)"
 python3 klk/tools/libpin.py --check > /dev/null || die "klk/libtext.kl isn't current (klk/tools/libpin.py)"
 CLANG=${KLC_CLANG:-clang}
 AS_X86=${KLC_LLVM_AS_X86:-$(dirname "$(readlink -f "$(command -v "$CLANG")")")/llvm-as}
@@ -42,21 +42,13 @@ for a in "$AS_X86" "$AS_K"; do [ -x "$a" ] || die "no llvm-as at $a"; done
 W=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/kl-reseed.XXXXXX") || exit 2
 trap 'rm -rf "$W"' EXIT
 SEED=bootstrap/SEED
-mkdir -p bootstrap
-[ -f "$SEED" ] || printf '%s\n' "# bootstrap/SEED: the seeds of bootstrap/build.sh, oldest first (SH6h; SH6's design §6.1)." \
-    "# Each: its source commit (tagged seed-N when it is merged), the previous seed (rust-klc: the" \
-    "# Rust klc of the same commit), the LLVM (llvm-as) that made each bitcode: its version, and" \
-    "# \`llvm-as-T\`, its --version's version and build lines and the revision it embeds" \
-    "# (bootstrap/build.sh's llvm_ver), the package of the host's, the klausscpu-llvm checkout's" \
-    "# commit, and for the first seed the Rust klc's rustc; the archive (both targets' bitcode, one" \
-    "# xz stream) and its sha256, each part's offset, size and sha256 in the unpacked stream, and" \
-    "# the runtime's. Written by bootstrap/reseed.sh; checked by bootstrap/build.sh, and by" \
-    "# bootstrap/build.sh --verify-seed back to the Rust klc, which compares modules through" \
-    "# llvm-dis (any LLVM that reads the seed), not bitcode bytes." > "$SEED"
+# (The chain starts at seed 1, made with the Rust klc of its commit, git tag seed-1: there is no
+# Rust klc after h2 to make another first seed.)
+[ -f "$SEED" ] || die "no $SEED: the chain of seeds starts at seed 1 (git tag seed-1), in git"
 last=$(awk '$1 == "seed" { n = $2 } END { print n + 0 }' "$SEED")
 n=$((last + 1))
 prev="seed $last"
-[ "$last" = 0 ] && prev="rust-klc (the Rust klc built from this commit's src/; h2 tags the commit seed-1)"
+[ "$last" -ge 1 ] || die "$SEED has no seed: the chain starts at seed 1 (git tag seed-1)"
 # (Both targets' bitcode in one xz stream, x86_64-linux's first: the two are nearly the same
 # program, so the second costs little; apart, each would be ~11.7 MB.)
 declare -A FILE
@@ -108,7 +100,6 @@ KCOMMIT=$(git -C "$(dirname "$(readlink -f "$AS_K")")" rev-parse HEAD 2>/dev/nul
     package x86_64-linux "$AS_X86"
     package klausscpu-linux "$AS_K"
     echo "klausscpu-llvm $KCOMMIT"
-    [ "$last" = 0 ] && echo "rustc $(rustc --version 2>/dev/null || echo unknown)"
     echo "archive klc-seed.bc.xz $(sha256sum < bootstrap/klc-seed.bc.xz | cut -d' ' -f1)"
     echo "part-x86_64-linux ${FILE[x86_64-linux]}"
     echo "part-klausscpu-linux ${FILE[klausscpu-linux]}"
