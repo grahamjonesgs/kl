@@ -19,6 +19,15 @@ fn want(e: os.Error, text: str) {
     assert_eq(t[..], text);
 }
 
+/// Like `want`, but also accepts `alt`: libcs word some errors differently (glibc "No child
+/// processes", musl "No child process").
+fn want_either(e: os.Error, text: str, alt: str) {
+    let t = fs.io_text(e);
+    if t[..] != text {
+        assert_eq(t[..], alt);
+    }
+}
+
 /// Everything `fd` gives until its end.
 fn slurp(fd: i64) -> String {
     var s: String = [];
@@ -112,19 +121,22 @@ fn output_of(cmd: Command) -> (String, i64) {
 }
 
 test fn environment_as_getenv_sees_it() {
-    // The review of SH6a (M1): `sh` imports the variables in order, so a later duplicate would
-    // win there anyway; `printenv` and `env` read the environment as `getenv` does (the first
-    // entry of a name), so they see what the child really got. As Rust's `Command`: the last
-    // change of a name wins.
-    let a = output_of(Command.new("printenv").arg("KLV").env("KLV", "a").env("KLV", "b"));
+    // The review of SH6a (M1): the child must get one entry for each name, the last change
+    // winning, as Rust's `Command` does. `sh` (busybox's too, which has no `printenv`) says what
+    // it sees of KLV: `unset` when the variable isn't in its environment, nothing for an empty one;
+    // `env` lists the environment as the child really got it.
+    let a = output_of(sh("echo \"${KLV-unset}\"").env("KLV", "a").env("KLV", "b"));
     assert_eq(a.0[..], "b\n");
-    let b = output_of(Command.new("printenv").arg("KLV").env("KLV", "a").env_remove("KLV"));
-    assert_eq(b.0[..], "");
-    assert_eq(b.1, 1);
-    let c = output_of(Command.new("printenv").arg("KLV").env_remove("KLV").env("KLV", "c"));
+    let b = output_of(sh("echo \"${KLV-unset}\"").env("KLV", "a").env_remove("KLV"));
+    assert_eq(b.0[..], "unset\n");
+    assert_eq(b.1, 0);
+    let c = output_of(sh("echo \"${KLV-unset}\"").env_remove("KLV").env("KLV", "c"));
     assert_eq(c.0[..], "c\n");
-    let d = output_of(Command.new("printenv").arg("KLV").env("KLV", "a").env_remove("KLV").env("KLW", "w").env("KLV", "d"));
+    let d = output_of(sh("echo \"${KLV-unset}\"").env("KLV", "a").env_remove("KLV").env("KLW", "w").env("KLV", "d"));
     assert_eq(d.0[..], "d\n");
+    // Set to the empty string is not unset.
+    let z = output_of(sh("echo \"${KLV-unset}\"").env("KLV", "a").env("KLV", ""));
+    assert_eq(z.0[..], "\n");
     // One entry for each name, nothing else after `env_clear`: what `env` lists is all there is.
     let e = output_of(Command.new("env").env_clear().env("KLV", "a").env("KLW", "w").env("KLV", "e").env_remove("KLW"));
     assert_eq(e.0[..], "KLV=e\n");
@@ -136,7 +148,7 @@ test fn environment_as_getenv_sees_it() {
     // An inherited variable, set twice, appears once.
     let h = output_of(Command.new("sh").arg("-c").arg("env | grep -c '^HOME='").env("HOME", "/x").env("HOME", "/y"));
     assert_eq(h.0[..], "1\n");
-    let i = output_of(Command.new("printenv").arg("HOME").env("HOME", "/x").env("HOME", "/y"));
+    let i = output_of(sh("echo \"$HOME\"").env("HOME", "/x").env("HOME", "/y"));
     assert_eq(i.0[..], "/y\n");
 }
 
@@ -220,8 +232,8 @@ test fn wait_and_try_wait() -> Result<(), os.Error> {
     assert_eq(c.wait()?.signal(), Some(15));
     assert_eq(c.try_wait()?.unwrap().signal(), Some(15));
     c.kill(child.SIGKILL)?;
-    want(child.wait(c.pid).unwrap_err(), "No child processes (os error 10)");
-    want(child.try_wait(c.pid).unwrap_err(), "No child processes (os error 10)");
+    want_either(child.wait(c.pid).unwrap_err(), "No child processes (os error 10)", "No child process (os error 10)");
+    want_either(child.try_wait(c.pid).unwrap_err(), "No child processes (os error 10)", "No child process (os error 10)");
     var d = sh("exit 3").spawn()?;
     var got: Option<process.ExitStatus> = None;
     var tries = 0;
@@ -263,7 +275,7 @@ test fn kill_errors() {
         assert_eq(child.wait(pid).unwrap_err().code(), EINVAL);
         assert_eq(child.try_wait(pid).unwrap_err().code(), EINVAL);
     }
-    want(child.wait(2147483647).unwrap_err(), "No child processes (os error 10)");
+    want_either(child.wait(2147483647).unwrap_err(), "No child processes (os error 10)", "No child process (os error 10)");
 }
 
 test fn a_process_group_is_killed_whole() -> Result<(), os.Error> {
@@ -324,7 +336,7 @@ test fn without_a_group_the_child_shares_ours() -> Result<(), os.Error> {
 }
 
 test fn poll_waits_for_events() -> Result<(), os.Error> {
-    var a = sh("sleep 0.3; echo late").stdout(Stdio.Piped).spawn()?;
+    var a = sh("sleep 1; echo late").stdout(Stdio.Piped).spawn()?;
     var b = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
     var ps = [child.PollFd { fd: a.stdout as i32, events: child.POLLIN, revents: 0 }, child.PollFd { fd: b.stdout as i32, events: child.POLLIN, revents: 0 }];
     // Nothing yet: 0 at once, and 0 after the time.
