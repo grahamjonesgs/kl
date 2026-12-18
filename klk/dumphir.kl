@@ -1,4 +1,4 @@
-//! `klk dump-hir` text forms (ported from src/dump_hir.rs): what klc's hidden
+//! `klk dump-hir` text forms (ported from the Rust klc's dump_hir.rs): what klc's hidden
 //! `klc dump-hir` prints at each hook, for the oracle (klk/tools/oracle.py).
 //! Stage: tools (debug and oracle output of the names and check stages).
 //!

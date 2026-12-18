@@ -1,4 +1,4 @@
-//! `klc gen-board` (ported from klc's src/gen_board.rs): `klc-tools gen-board MMIO_MAP.md
+//! `klc gen-board` (ported from the Rust klc's gen_board.rs): `klc-tools gen-board MMIO_MAP.md
 //! OVERRIDES > board.kl` prints lib/board.kl's `device` declarations, from the register tables of
 //! klaussCPU's MMIO_MAP.md and the hand-written overrides (lib/board.overrides). Messages say
 //! `klc gen-board`, as klc's do. Stage: tools (gen-board). Entry point: `run`, called by tools.kl

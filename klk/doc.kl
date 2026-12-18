@@ -1,5 +1,5 @@
 //! `klc doc`'s model: reference pages from the doc comments of a program and its modules
-//! (ported from klc's src/doc.rs). Stage: tools (doc; `klc test --doc` reads its `Set` too). The pages' HTML is dochtml.kl's, the Markdown markdown.kl's, and the
+//! (ported from the Rust klc's doc.rs). Stage: tools (doc; `klc test --doc` reads its `Set` too). The pages' HTML is dochtml.kl's, the Markdown markdown.kl's, and the
 //! built-ins' texts docb.kl's (generated).
 //!
 //! Entry point: `collect_set(Options)` reads the program (or `--lib`: klc's libraries), and

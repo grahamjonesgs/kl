@@ -1,4 +1,4 @@
-//! `klc test --doc` (ported from klc's src/doc.rs doc tests and the part of main.rs that reads
+//! `klc test --doc` (ported from the Rust klc's doc.rs doc tests and the part of main.rs that reads
 //! its options): the Kl examples in the doc comments of a program, its modules or klc's
 //! libraries, each built as a program of its own and run. Stage: tools (test --doc).
 //!

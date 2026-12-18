@@ -1,4 +1,4 @@
-//! What the language server learns from the checker (ported from src/ide.rs):
+//! What the language server learns from the checker (ported from the Rust klc's ide.rs):
 //! which definition each name refers to, the type of each expression, where
 //! each local variable is visible, and the hover's extra lines. Stage: support
 //! (the checker writes the index; lsp_*.kl read it).

@@ -1,7 +1,7 @@
 //! Trait steps of the names stage: traits, impls, derives, bound instances.
 //!
 //! Stage: names (called from collect.kl's `collect`, between type collection and
-//! signature checking). Ported from src/names/traits.rs.
+//! signature checking). Ported from the Rust klc's names/traits.rs.
 //!
 //! Entry points, in the order collect.kl runs them: `collect_traits` (the trait
 //! table; the prelude's traits first), `collect_impls` and `impl_methods`

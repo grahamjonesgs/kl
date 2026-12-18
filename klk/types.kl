@@ -1,6 +1,6 @@
 //! Types: the type interner and the tables of the program's definitions.
 //!
-//! Stage: support, used by every stage from names on (src/types.rs, less the
+//! Stage: support, used by every stage from names on (the Rust klc's types.rs, less the
 //! lowering's layouts, as plain data).
 //!
 //! A type is a `Ty`, an `i64`: the id of a node in one interner (`Tys.nodes`),

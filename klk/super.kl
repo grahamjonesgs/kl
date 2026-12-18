@@ -1,4 +1,4 @@
-//! The language server's supervisor (`klc-tools lsp`; ported from klc's src/lsp.rs main loop).
+//! The language server's supervisor (`klc-tools lsp`; ported from the Rust klc's lsp.rs main loop).
 //! Stage: tools (lsp). Entry point: `run`, called by tools.kl `tools_main`.
 //!
 //! klc's server catches a panic in its checker or in a request (`catch_unwind`) and goes on;

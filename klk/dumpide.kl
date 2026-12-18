@@ -1,5 +1,5 @@
 //! `klk dump-ide` (hidden): the index ide.kl records, printed as klc's
-//! src/dump_hir/ide.rs prints it. Stage: driver, a hidden dump in both
+//! the Rust klc's dump_hir/ide.rs prints it. Stage: driver, a hidden dump in both
 //! programs (`klc dump-ide`, pipeline.kl `ide_cmd`); the oracle of sh6.py's
 //! `ide` form for the language server's data.
 //!

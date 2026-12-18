@@ -26,7 +26,7 @@
 //! hir (ids, `FnRegions`), regions, device, attrs, cdata, wide, dynobj.
 //! Used by: collect.kl, traits.kl, check.kl and every later stage that reads
 //! signatures (contexts, expand, lower, mono users, lsp_*, doc, genboard).
-//! Ported from src/names.rs and src/names/*.rs.
+//! Ported from the Rust klc's names.rs and names/*.rs.
 //!
 //! Invariants:
 //! - `Ty` ids come from one interner (types.kl); signatures hold ids only.

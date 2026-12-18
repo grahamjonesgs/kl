@@ -1,5 +1,5 @@
 //! The language server's session log, its replay's reader and the fault injection (from klc's
-//! src/lsp_log.rs; its header gives the log format). Stage: tools (lsp). Used by lsp.kl
+//! the Rust klc's lsp_log.rs; its header gives the log format). Stage: tools (lsp). Used by lsp.kl
 //! (`read`, for `lsp --replay FILE`), lsp_server.kl (`Log`, `Faults`), lsp_base.kl (`probe_start`,
 //! `probe_end`) and super.kl (`parse_usize`).
 //!

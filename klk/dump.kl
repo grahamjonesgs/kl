@@ -1,4 +1,4 @@
-//! `klk dump-ast` and shared dump helpers (ported from src/dump.rs). Stage:
+//! `klk dump-ast` and shared dump helpers (ported from the Rust klc's dump.rs). Stage:
 //! tools (the oracle's text forms of the front end).
 //!
 //! `klk dump-ast` prints the same text as klc's hidden `klc dump-ast`, which

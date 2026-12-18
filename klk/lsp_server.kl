@@ -1,4 +1,4 @@
-//! The language server's state and its core (from klc's src/lsp.rs `Server`): the open
+//! The language server's state and its core (from the Rust klc's lsp.rs `Server`): the open
 //! documents and their analyses, the notifications that change them, the diagnostics published
 //! after each batch, and the answers' framing. Stage: tools (lsp). Entry points: `Server`
 //! (`new`, `notification`, `analysed`, `publish_dirty`, `reply`, `error`, `notify`), `Doc`, and the

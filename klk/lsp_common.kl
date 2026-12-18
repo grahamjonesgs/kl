@@ -1,4 +1,4 @@
-//! The language server's shared helpers (from klc's src/lsp.rs from `import_spans` on, and the
+//! The language server's shared helpers (from the Rust klc's lsp.rs from `import_spans` on, and the
 //! parts of lsp_traits.rs and lsp_rename.rs that several method families use). Stage: tools
 //! (lsp), support for lsp_hover, lsp_nav, lsp_complete*, lsp_sig, lsp_rename, lsp_fix, lsp_iter,
 //! lsp_lifetimes, lsp_traits, lsp_qfix.

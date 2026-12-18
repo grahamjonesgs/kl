@@ -9,7 +9,7 @@
 //! `parts_too_large`, `reached`, the "can't work out a type" check,
 //! `unique_symbols` and `all_zero_warnings`. Before them, `may_grow` is
 //! recomputed with the automatic drops' edges (from the static edges, expand.kl;
-//! `static_may_grow`). Ported from src/mono.rs, mono_traits.rs and mono_dyn.rs.
+//! `static_may_grow`). Ported from the Rust klc's mono.rs, mono_traits.rs and mono_dyn.rs.
 //!
 //! Trait objects (`dyn_nodes`, vtables and their slots via dynobj.kl,
 //! `dyn_forward` for a closure call through a `dyn`, `name_dyn_enums`) are

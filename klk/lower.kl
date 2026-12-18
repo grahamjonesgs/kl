@@ -1,4 +1,4 @@
-//! Lowering to LLVM IR text (ported from src/lower.rs, lower/float.rs,
+//! Lowering to LLVM IR text (ported from the Rust klc's lower.rs, lower/float.rs,
 //! lower/print.rs, lower/traits.rs' helpers and cabi.rs's classifier). Stage:
 //! lower, after mono.kl (and its instance checks, instcheck.kl) and before
 //! build.kl, which hands the IR to clang.

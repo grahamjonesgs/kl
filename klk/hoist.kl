@@ -2,7 +2,7 @@
 //!
 //! Stage: ownership, hook B to C: `hoist_lends` runs first in drops.kl's and
 //! ownstage.kl's hook-B-to-C sequence, before regions are filled in (instreg.kl)
-//! and the graphs are built. Ported from src/hoist.rs.
+//! and the graphs are built. Ported from the Rust klc's hoist.rs.
 //!
 //! An `if`, `match` or block whose value is a view, and whose branches make an
 //! owner and lend it, would drop that owner at the end of its branch, before the

@@ -2,7 +2,7 @@
 //!
 //! Stage: support / pipeline interface. Everything from check.kl onward (drops,
 //! graphs, loans, mono, instcheck, lower) reads or rewrites these arenas.
-//! Ported from src/hir.rs.
+//! Ported from the Rust klc's hir.rs.
 //!
 //! Every node lives in an arena of `Hir` and is named by its index, so an
 //! expression's id and an arm's id are stable (tables for drops and mono are

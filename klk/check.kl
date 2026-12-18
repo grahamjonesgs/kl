@@ -23,7 +23,7 @@
 //! Used by: pipeline.kl (`front_rec`), main.kl, doc.kl, genboard.kl, lsp_*,
 //! dumphir.kl, and later stages that call its helpers (mono, instcheck, graph,
 //! loans, ownstage, viewparams, callonly, contexts).
-//! Ported from src/check.rs and src/check/*.rs.
+//! Ported from the Rust klc's check.rs and check/*.rs.
 //!
 //! Invariants:
 //! - Every expression, statement, block, arm and pattern is an index into the

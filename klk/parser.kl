@@ -1,4 +1,4 @@
-//! Recursive-descent parser: tokens to the syntax tree (ported from src/parser.rs).
+//! Recursive-descent parser: tokens to the syntax tree (ported from the Rust klc's parser.rs).
 //!
 //! Stage: front end, after the lexer. `parse(tokens, diags, table, tree)` appends
 //! a file's items to the arenas of `Ast` (ast.kl) and returns its `Module`.

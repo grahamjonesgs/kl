@@ -39,11 +39,11 @@ use lsp_common.{item, show, is_ident, doc_comment, builtin_doc, signature, varia
 use lsp_complete_traits;
 use lsp_complete_traits.{Toks, tokens, probe, label_of, has_label, push_new, item_obj, line_start, line_end, CI_FIELD, CI_VARIABLE, CI_INTERFACE, CI_MODULE, CI_PROPERTY, CI_ENUM, CI_KEYWORD, CI_ENUM_MEMBER, CI_CONSTANT, CI_STRUCT, CI_TYPE_PARAMETER, CI_TYPE};
 
-// The copied lists below, and klc's source for each (compare them there when klc changes):
-//   KEYWORDS: src/lsp.rs:432; TYPES: src/lsp.rs:437; VARIANTS: src/types.rs:3098 `BUILTIN_VARIANTS`;
-//   BOUNDS: src/types.rs:2113 `TraitId::ALL`'s first eight (`Bound::ALL`); SLICE_METHODS: src/jlib.rs:44;
-//   F64_CONSTS, F64_INT_CONSTS (and F64_INT_TYPES): src/check/float.rs:17 and :49 (klk's check.kl has its own
-//   copy of these two, ~16721).
+// The lists below were copied from the Rust klc (its files at the git tag seed-1):
+//   KEYWORDS: lsp.rs:432; TYPES: lsp.rs:437; VARIANTS: types.rs:3098 `BUILTIN_VARIANTS`;
+//   BOUNDS: types.rs:2113 `TraitId::ALL`'s first eight (`Bound::ALL`); SLICE_METHODS: jlib.rs:44;
+//   F64_CONSTS, F64_INT_CONSTS (and F64_INT_TYPES): check/float.rs:17 and :49 (check.kl has its own
+//   copy of these two, ~16721): a change to one is a change to both.
 pub let KEYWORDS: [39]str = [
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",

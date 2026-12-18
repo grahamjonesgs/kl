@@ -1,4 +1,4 @@
-//! `klc doc`'s HTML (ported from klc's src/doc_html.rs): a site of pages (an index, a page per
+//! `klc doc`'s HTML (ported from the Rust klc's doc_html.rs): a site of pages (an index, a page per
 //! module, the built-ins, each module's source), or one fragment for the guide's appendix.
 //! Stage: tools (doc).
 //!
@@ -10,7 +10,7 @@
 //!
 //! Every page is self-contained: its style sheet, script and the logo (a data URL) are in it. The
 //! constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) are dochtml_data.kl's, the logo's base64
-//! docb.kl's (both generated, klk/tools/gen_docb.py).
+//! docb.kl's (both generated from the Rust klc's doc_html.rs until h2; now the master copies).
 //!
 //! Kl's shape: Rust's `R` (the set, the fragment flag, the source URL) is passed as `set` and `c`
 //! (a `Ctx`), since a struct can't hold the view of the set; `Option<usize>` pages and modules

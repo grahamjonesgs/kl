@@ -1,4 +1,4 @@
-//! Source files, spans and diagnostics (ported from src/diag.rs).
+//! Source files, spans and diagnostics (ported from the Rust klc's diag.rs).
 //!
 //! Stage: support, used by every stage. Every phase reports problems as `Diag`s
 //! carrying a byte `Span` into the files of one compilation, which share one

@@ -1,4 +1,4 @@
-//! Call-only and result-only type parameters (ported from src/check/callonly.rs;
+//! Call-only and result-only type parameters (ported from the Rust klc's check/callonly.rs;
 //! milestone J, SH5b). Stage: check, run after every body is checked and
 //! before the ownership stages.
 //!

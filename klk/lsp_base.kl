@@ -1,4 +1,4 @@
-//! The language server's base (ported from klc's src/lsp.rs): an analysis of a document and what
+//! The language server's base (ported from the Rust klc's lsp.rs): an analysis of a document and what
 //! every method needs of it. Stage: tools (lsp). Entry points: `analyze` (a document's `Analysis`,
 //! as klc's `analyze` makes it) and `probe_analysis` (an analysis that isn't a document's: told
 //! to the supervisor, so that a crash in it is klc's caught panic); `Lines` (UTF-16 positions),

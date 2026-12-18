@@ -1,6 +1,6 @@
 //! Trait objects' types: what a `dyn` type is made of.
 //!
-//! Stage: names / mono support. Ported from src/dynobj.rs. Works at the level of
+//! Stage: names / mono support. Ported from the Rust klc's dynobj.rs. Works at the level of
 //! types only (no HIR): which traits may be `dyn`, the methods a call through one
 //! may mean, and the vtable layout.
 //!

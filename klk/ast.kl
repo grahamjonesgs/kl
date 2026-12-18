@@ -1,4 +1,4 @@
-//! Syntax tree: the arenas that hold a parsed program (ported from klc's src/ast.rs).
+//! Syntax tree: the arenas that hold a parsed program (ported from the Rust klc's ast.rs).
 //!
 //! Stage: front end, the data the parser produces and every later stage reads.
 //!

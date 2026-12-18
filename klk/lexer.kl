@@ -1,4 +1,4 @@
-//! The lexer: source text to tokens (ported from src/lexer.rs).
+//! The lexer: source text to tokens (ported from the Rust klc's lexer.rs).
 //!
 //! Stage: front end, first. `lex(source, base, diags, table)` returns the
 //! `[dyn]Token` of one file; `base` is the file's offset in the shared position

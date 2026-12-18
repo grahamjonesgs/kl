@@ -1,5 +1,5 @@
 //! The module loader: reads the program's files and its libraries (ported from
-//! src/modules.rs, `load_files`; `merge` is merge.kl's).
+//! the Rust klc's modules.rs, `load_files`; `merge` is merge.kl's).
 //!
 //! Stage: front end, after the parser's per-file work and before merge.kl.
 //! `load_files(env, src, diags, table, tree)` returns `Loaded`: each file lexed and

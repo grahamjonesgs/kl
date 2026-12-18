@@ -1,5 +1,5 @@
 //! The loan checker: borrow.rs's loans analysis, the core of the borrow check
-//! (ported from src/borrow.rs's loans part; milestones D, A, LH, TH, LT1, J
+//! (ported from the Rust klc's borrow.rs's loans part; milestones D, A, LH, TH, LT1, J
 //! and others). Stage: ownership, per function, over the graph graph.kl builds,
 //! after moves.kl and drops.kl.
 //!

@@ -1,4 +1,4 @@
-//! Type parameters that admit views (ported from src/check/viewparams.rs;
+//! Type parameters that admit views (ported from the Rust klc's check/viewparams.rs;
 //! milestone V-a, SH5b). Stage: check, run after every body is checked and
 //! after callonly.kl's `analyse`, before the ownership stages.
 //!

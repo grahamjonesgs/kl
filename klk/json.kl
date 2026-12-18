@@ -1,5 +1,5 @@
 //! A small JSON value, parser and printer, for the language server's JSON-RPC
-//! messages (ported from src/json.rs).
+//! messages (ported from the Rust klc's json.rs).
 //!
 //! Stage: tools (lsp). `Json` is the value (`Obj`, `Member`); `parse` reads text,
 //! `quote` and `push_char` write strings; `s`, `n`, `b` and `empty_arr` build values;

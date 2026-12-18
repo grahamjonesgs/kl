@@ -1,4 +1,4 @@
-//! Merging the modules into one tree (ported from src/modules.rs `merge`).
+//! Merging the modules into one tree (ported from the Rust klc's modules.rs `merge`).
 //!
 //! Stage: front end, after modules.kl, before names (collect.kl, names.kl).
 //! `merge(l, env, diags, table, tree)` takes the `Loaded` modules and returns

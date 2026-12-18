@@ -1,4 +1,4 @@
-//! Debug information for `klk build -g` (ported from src/debuginfo.rs): the
+//! Debug information for `klk build -g` (ported from the Rust klc's debuginfo.rs): the
 //! DWARF metadata of the IR. Stage: lower (a helper of lower.kl).
 //!
 //! `Di` is the metadata writer. lower.kl asks it for the nodes it needs (`file`,

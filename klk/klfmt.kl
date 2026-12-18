@@ -1,4 +1,4 @@
-//! `klc fmt`: Kl's formatter, gofmt's way (ported from klc's src/fmt.rs; the module is klfmt,
+//! `klc fmt`: Kl's formatter, gofmt's way (ported from the Rust klc's fmt.rs; the module is klfmt,
 //! since `fmt` is a library of klc's). Stage: tools (fmt, and the language server's
 //! formatting).
 //!

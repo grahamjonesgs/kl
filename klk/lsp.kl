@@ -1,4 +1,4 @@
-//! `klc lsp`: the Language Server Protocol server (ported from klc's src/lsp.rs). Stage: tools
+//! `klc lsp`: the Language Server Protocol server (ported from the Rust klc's lsp.rs). Stage: tools
 //! (lsp). `klc-tools lsp` is the supervisor (super.kl), which runs `klc-tools lsp --worker`, this
 //! module's `worker`; `klc-tools lsp --replay FILE` (`replay`) gives the server a session log
 //! (lsp_log.kl) on this process, as klc's replay does. tools.kl `tools_main` calls `run`.

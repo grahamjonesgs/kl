@@ -1049,7 +1049,7 @@ pub fn check_cmd(args: []const str) {
 pub let IDE_USAGE: str = "usage: klc dump-ide [--target TARGET] [--module] [--off] FILE\n";
 
 /// `klk dump-ide [--target T] [--module] [--off] FILE` (hidden, SH6e):
-/// klc's dump-ide (src/dump_hir/ide.rs), the oracle of the recorder and
+/// klc's dump-ide (the Rust klc's dump_hir/ide.rs), the oracle of the recorder and
 /// the fixes: the front end as the language server's analysis runs it
 /// (every library of J's loaded, `--module` a file without `fn main` as a
 /// module), the index recorded (not with `--off`), then the diagnostics
@@ -1422,7 +1422,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
         print(out);
     }
     if mode.ide {
-        // `klk dump-ide` (SH6e): as klc's src/dump_hir/ide.rs prints it.
+        // `klk dump-ide` (SH6e): as the Rust klc's dump_hir/ide.rs prints it.
         var o: String = [];
         append(&o, "file ", path, "\ntarget ", target, " module ", mode.module_ok, " record ", if mode.record { "on" } else { "off" }, "\n");
         if rec.on {

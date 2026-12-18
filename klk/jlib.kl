@@ -1,4 +1,4 @@
-//! The library regions the loader keeps or blanks (ported from src/jlib.rs; only the
+//! The library regions the loader keeps or blanks (ported from the Rust klc's jlib.rs; only the
 //! parts the module loader uses).
 //!
 //! Stage: front end (module loading). lib/prelude.kl and lib/iter.kl hold regions,
