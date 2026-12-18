@@ -11897,22 +11897,22 @@ All of it with the Rust klc (target/release/klc, the reference; src/ is the same
 | shard | records | bytes | what |
 |---|---|---|---|
 | lsp-sessions | 199 | 874,706 | tests/lsp/sessions, whole replies |
-| lsp-gen | 2,898 | 683,703 | generated sessions, digests |
-| lsp-compl | 373 | 57,023 | sh6_compl.py's five sets (stable mode), digests |
-| lsp-columns | 93 | 449,769 | the columns form's sessions, digests |
-| lsp-live | 481 | 135,309 | lsp-live's lockstep driver, digests |
-| lsp-fault | 595 | 194,230 | without a fault and under each spec; 113 klk-only specs (`same-as base`, skipped by klc) |
-| lsp-batch | 372 | 70,851 | regrouped batches; 86 klk-only specs |
+| lsp-gen | 2,909 | 686,215 | generated sessions, digests |
+| lsp-compl | 374 | 57,169 | sh6_compl.py's five sets (stable mode), digests |
+| lsp-columns | 89 | 486,952 | the columns form's sessions, digests |
+| lsp-live | 483 | 135,986 | lsp-live's lockstep driver, digests |
+| lsp-fault | 516 | 168,842 | without a fault and under each spec; klk-only specs `same-as base` (skipped by klc) |
+| lsp-batch | 339 | 61,968 | regrouped batches |
 | lsp-stress | 3 | 390 | the 5 MB didOpen |
 | frozen-probes | 36,914 | 1,608,946 | SH5's probes (outside corpus) |
-| frozen-ownmut | 10,603 | 815,841 | SH5m's mutants |
-| frozen-fmtmut | 3,417 | 197,145 | fmt mutants |
+| frozen-ownmut | 10,593 | 815,194 | SH5m's mutants |
+| frozen-fmtmut | 3,429 | 197,843 | fmt mutants |
 | frozen-mdmut | 1,166 | 51,501 | Markdown mutants |
 | frozen-genboard | 209 | 6,561 | gen-board, frozen inputs |
-| build-* (new records) | +5,468 (6,527 → 11,995) | +0.70 MB (0.79 → 1.49 MB) | `-g`, `--checked`, `test` IR |
+| build-* (new records) | +5,476 (6,537 → 12,013) | +0.70 MB (0.79 → 1.49 MB) | `-g`, `--checked`, `test` IR |
 | tests/genboard/ | 2 files | 147,577 | the frozen gen-board inputs |
 
-tests/expect/ grows from 7.4 MB to 13.3 MB (+5.9 MB); git compresses the digests poorly, the
+tests/expect/ grows from 7.4 MB to 13.3 MB (+5.8 MB, at 238e108); git compresses the digests poorly, the
 transcripts well. The stores took: lsp-* 3 + 7 + 2 + 1 min (klc, twice), frozen-* 100 min (twice;
 the probes most of it), expect.py's new build records 1 min.
 
@@ -11951,7 +11951,8 @@ the probes most of it), expect.py's new build records 1 min.
 - `stress`: the 5 MB didOpen during a publish, closed after 100, 300,000 and all bytes: status and
   the bytes read (with a fixed document URI, so the bytes don't depend on the run's directory).
 
-The generated families are **digests** (the full replies of the generated sessions are ~1 GB): a
+The generated families are **digests** (the full replies of the generated sessions are ~1 GB;
+completion replies without their module items, 81.4): a
 record holds the status, `msgs N D` (the count and the digest of all), `blk I D ...` (one digest
 per 16 messages, eight a line: a change shows which block), stderr (inline when short) and the
 library tree's digest. A difference prints the stored and new record and the **new messages of
@@ -12093,7 +12094,18 @@ the *first N* generated sessions by path digest, columns every Nth file by name,
 8th mutant by position for klausscpu-linux, so the new files moved other records (85 lsp records
 and 315 ownmut ones went stale and were replaced). All four now choose by a threshold on the
 path's or the mutant id's digest (0595336c), as gen, live and compl already did: a new file adds
-its own records and moves none. @@GATES4@@
+its own records and moves none.
+
+The same update changed 2,600 of the 2,898 gen records (and most compl, live, fault and batch
+ones) whose programs had not changed: a generated session completes at an import, and the reply
+lists the program's directory as modules, so each file added to tests/run or tests/fail changed
+every record there. A gate that churns like that would be `--update`d blind. The digest families
+now leave the completion items of kind 9 (`module (F.kl)`) out of what they digest (`no_modules`;
+the committed sessions, stored whole, keep them). Checked: two copies of the tree, one without
+the eleven files 238e108 added, give the same gen, compl, live and columns records for every
+program in both (2,898, 373, 481 and 89 records, 0 differ).
+
+@@GATES4@@
 
 ### 81.5 Gates
 

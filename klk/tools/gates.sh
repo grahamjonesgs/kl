@@ -10,6 +10,8 @@
 #               klc fails here, before anything is judged
 #   expect      klk/tools/expect.py --compiler K: the corpus's stored results (§70, §81)
 #   unitgold    klk/tools/unitgold.py --compiler K: the checker unit tests' golden dumps (§75)
+#   unittests   K test klk/main.kl and K test klk/tools.kl: klk's own `test fn`s (§81; the Fable
+#               review found no gate ran them)
 #   lspgold     klk/tools/lspgold.py --compiler K: the language server's stored answers (§81)
 #   frozen      klk/tools/frozen.py --compiler K: klc's answers on the probes, SH5m's mutants,
 #               fmt's, Markdown's and gen-board's mutants (§81; the probes where
@@ -23,9 +25,9 @@
 # --quick: expect, lspgold and frozen every 10th job, props every 4th, fixedpoint --quick.
 # Environment: GATES_CARGO (default `cargo`): the cargo command, e.g. a slot wrapper
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
-# Whole-corpus gates take long (on 24 cores: expect 5 min, lspgold 5, frozen 51 with the probes,
-# selfcheck 3, props 12, fixedpoint 4, the suite 11: 1.5 hours); run it under the machine's
-# heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each.
+# Whole-corpus gates take long (on 24 cores, a busy machine: expect 3-5 min, unittests 2, lspgold
+# 4-9, frozen 13-51 with the probes, selfcheck 3, props 11, fixedpoint 3, the suite 11: about an hour
+# to 1.5); run it under the machine's heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
@@ -115,6 +117,15 @@ fixedpoint() {
     klk/tools/fixedpoint.sh --klc "$K" --dumps "${q[@]}" --out "$WORK/fixedpoint"
 }
 
+unittests() {
+    local rc=0 f
+    for f in klk/main.kl klk/tools.kl; do
+        echo "-- $K test $f"
+        "$K" test "$f" || rc=1
+    done
+    return $rc
+}
+
 suite() {
     $CARGO test --release --manifest-path tests/Cargo.toml --no-fail-fast
 }
@@ -128,6 +139,7 @@ if want build-info && [ $FAIL != 0 ]; then
 fi
 gate expect python3 klk/tools/expect.py --compiler "$K" --every $EVERY --tmp "$WORK/expect"
 gate unitgold python3 klk/tools/unitgold.py --compiler "$K" --tmp "$WORK/unitgold"
+gate unittests unittests
 gate lspgold python3 klk/tools/lspgold.py --compiler "$K" --every $EVERY --tmp "$WORK/lspgold"
 gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen"
 gate selfcheck selfcheck

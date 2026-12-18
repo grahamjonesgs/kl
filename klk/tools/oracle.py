@@ -27,6 +27,13 @@ SH6s-3: klk's dumps have no pending lines, and one differs from klc's.)
 import argparse, concurrent.futures as cf, glob, os, random, re, resource, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 SEED = 20261208
 
 
@@ -434,7 +441,7 @@ def first_diff(a, b):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    ap.add_argument('--klc', default=default_klc())
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
     ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs,hir')

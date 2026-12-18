@@ -208,6 +208,11 @@ def make_data():
 
 
 def main():
+    if not os.path.exists(os.path.join(REPO, 'src/doc_builtins.rs')):
+        # (h2, SELF_HOSTING_PLAN §81: with src/*.rs gone the generated files are the master copies.)
+        print('gen_docb.py: no src/doc_builtins.rs (src/*.rs is gone since h2): klk/docb.kl (below its '
+              'generated line) and klk/dochtml_data.kl are the master copies now; edit them', file=sys.stderr)
+        sys.exit(0 if '--check' in sys.argv else 2)
     files = {'klk/docb.kl': make_docb(), 'klk/dochtml_data.kl': make_data()}
     bad = 0
     for p, t in files.items():

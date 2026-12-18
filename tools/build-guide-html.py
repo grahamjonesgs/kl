@@ -171,6 +171,12 @@ def klc_path():
     import os
     if os.environ.get("KLC"):
         return os.environ["KLC"]
+    if not (ROOT / "src").is_dir():
+        # (After h2, SELF_HOSTING_PLAN §81: the Kl klc, bootstrap/build.sh's.)
+        p = ROOT / "build" / "klc"
+        if not p.exists():
+            sys.exit("build-guide-html.py: no build/klc (run bootstrap/build.sh, or set KLC to a klc to use)")
+        return str(p)
     # A klc older than the libraries would document old ones: build it, and
     # stop if that fails rather than use a stale one.
     try:

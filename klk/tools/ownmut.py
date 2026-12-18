@@ -92,6 +92,13 @@ import stages  # noqa: E402
 import sh5  # noqa: E402
 
 REPO = stages.REPO
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 HOME = os.path.expanduser('~')
 TMP = os.path.join(HOME, '.cache/kl-sh5m-tmp')
 SEED = 5058
@@ -1553,7 +1560,7 @@ def main():
     s.add_argument('--out')
     s.add_argument('--per', type=int, default=PER)
     s = sub.add_parser('judge')
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klc', default=default_klc())
     s.add_argument('--klk', required=True)
     s.add_argument('--dir', default=os.path.join(TMP, f'mut-{SEED}'))
     s.add_argument('--jobs', type=int, default=12)
@@ -1561,19 +1568,19 @@ def main():
     s.add_argument('--every', type=int, default=1)
     s.add_argument('--out')
     s = sub.add_parser('gate')
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klc', default=default_klc())
     s.add_argument('--klk', required=True)
     s.add_argument('--jobs', type=int, default=12)
     s.add_argument('--linux-every', type=int, default=8)
     s = sub.add_parser('failtests')
     s.add_argument('--dir', default=os.path.join(TMP, f'mut-{SEED}'))
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klc', default=default_klc())
     s.add_argument('--cap', type=int, default=48)
     s.add_argument('--extra', action='append', default=[], help='a mutant to add (its id)')
     s.add_argument('--write', action='store_true')
     s = sub.add_parser('run')
     s.add_argument('--dir', default=os.path.join(TMP, f'mut-{SEED}'))
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klc', default=default_klc())
     s.add_argument('--jobs', type=int, default=12)
     a = ap.parse_args()
     if a.cmd == 'run':

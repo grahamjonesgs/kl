@@ -92,6 +92,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stages  # noqa: E402
 
 REPO = stages.REPO
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 HOME = os.path.expanduser('~')
 SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
 SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
@@ -3097,14 +3104,30 @@ def klk_reach(a, allowed_keys, lsp_hit=frozenset()):
     return bad
 
 
+def frozen_keys():
+    """The map's keys and klc FILE:LINE as sh6-sites.txt holds them: the master copy once src/*.rs
+    is gone (h2, SELF_HOSTING_PLAN §81: klc's sites are fixed from then on)."""
+    out = []
+    for ln in open(SITES):
+        if ln.startswith('#') or not ln.strip():
+            continue
+        parts = ln.rstrip('\n').split('\t')
+        out.append(('\t'.join(parts[:2]), parts[2]))
+    return out
+
+
 def form_sites(a):
-    sites = static_sites()
-    keyed = []
-    seen = {}
-    for kind, rel, line, fn in sites:
-        base = (kind, rel, fn)
-        seen[base] = seen.get(base, 0) + 1
-        keyed.append((site_key(kind, rel, fn, seen[base]), f'{rel}:{line}'))
+    if os.path.isdir(os.path.join(REPO, 'src')):
+        sites = static_sites()
+        keyed = []
+        seen = {}
+        for kind, rel, line, fn in sites:
+            base = (kind, rel, fn)
+            seen[base] = seen.get(base, 0) + 1
+            keyed.append((site_key(kind, rel, fn, seen[base]), f'{rel}:{line}'))
+    else:
+        # (After h2: the keys are the map's own; only klk's column is rescanned.)
+        keyed = frozen_keys()
     old = {}
     if os.path.exists(SITES):
         for ln in open(SITES):
@@ -3809,7 +3832,7 @@ FORMS = {'roles': form_roles, 'fmt': form_fmt, 'fmt-mut': form_fmt_mut, 'md': fo
 
 
 def add_args(s, name):
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klc', default=default_klc())
     s.add_argument('--new', help='the program judged (default: --klc)')
     s.add_argument('--kind', choices=['klc', 'klk'], default='klc', help="the new side's hidden interface (klk: `check --record`, KLK_LSP_FAULT)")
     s.add_argument('--every', type=int, default=1)

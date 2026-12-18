@@ -45,6 +45,13 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 PROGRAMS = os.path.join(REPO, 'tests/unit/programs.txt')
 EXPECT = os.path.join(REPO, 'tests/expect')
 
@@ -316,7 +323,7 @@ def main():
     s = sub.add_parser('import', help="the programs of a cargo test run's capture")
     s.add_argument('--capture', required=True)
     for s in (ap, sub.add_parser('check', help='judge a compiler (the default)')):
-        s.add_argument('--compiler', default=os.environ.get('KLC', os.path.join(REPO, 'target/release/klc')))
+        s.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
         s.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
         s.add_argument('--match', action='append', default=[])
         s.add_argument('--update', action='store_true')

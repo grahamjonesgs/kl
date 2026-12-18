@@ -53,6 +53,13 @@ import expect  # noqa: E402
 import sh6  # noqa: E402
 
 REPO = expect.REPO
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 EXPECT = expect.EXPECT
 FAMILIES = ['probes', 'ownmut', 'fmtmut', 'mdmut', 'genboard']
 GENBOARD = os.path.join(REPO, 'tests/genboard')
@@ -299,7 +306,7 @@ def write_shard(fam, recs):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--compiler', default=os.environ.get('KLC', os.path.join(REPO, 'target/release/klc')))
+    ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
     ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
     ap.add_argument('--only', default=','.join(FAMILIES))
     ap.add_argument('--match', action='append', default=[])

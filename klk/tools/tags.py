@@ -34,6 +34,13 @@ sys.dont_write_bytecode = True
 import oracle  # noqa: E402
 
 REPO = oracle.REPO
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 STEPS = ['a1', 'a2', 'const', 'b1', 'b2', 'c', 'd', 'SH4b']
 
 
@@ -817,7 +824,7 @@ def one(klc, f, forms):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    ap.add_argument('--klc', default=default_klc())
     ap.add_argument('--forms', default='sigs,fns')
     ap.add_argument('--only')
     ap.add_argument('--jobs', type=int, default=8)

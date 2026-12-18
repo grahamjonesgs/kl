@@ -5,7 +5,7 @@ reference) and checked against any compiler, klk included, with nothing else nee
 
   klk/tools/expect.py [--compiler K] [--only F,...] [--match TEXT] [--update] ...
 
-K is the compiler judged (default $KLC, else target/release/klc). klk is the `klc` that
+K is the compiler judged (default $KLC, else target/release/klc, else build/klc). klk is the `klc` that
 klk/tools/build-tools.sh builds (with `klc-tools` beside it): `--kind klk` (found by
 itself from `klc-tools`) sets KLK_LIB to this tree's lib/ and reads the word `klk` as
 `klc` in what klk writes on stderr (on stdout too for the command-line usage), the one
@@ -66,6 +66,13 @@ import threading
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def default_klc():
+    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
+    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
+    k = os.path.join(REPO, 'target/release/klc')
+    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
 EXPECT = os.path.join(REPO, 'tests/expect')
 IR_SUMS = os.path.join(REPO, 'tests/ir.sums')
 IR_SUMS_HEAD = "# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)"
@@ -1429,7 +1436,7 @@ def write_sums(order, sums):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--compiler', default=os.environ.get('KLC', os.path.join(REPO, 'target/release/klc')), help='the compiler judged (default $KLC, else target/release/klc)')
+    ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()), help='the compiler judged (default $KLC, else target/release/klc, else build/klc)')
     ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto', help='klk: KLK_LIB, and its name read as klc (auto: klk if klc-tools is beside the compiler)')
     ap.add_argument('--only', default=','.join(FAMILIES), help=f'the families run, comma-separated (default all: {",".join(FAMILIES)})')
     ap.add_argument('--match', action='append', default=[], help='only the records whose key contains TEXT (more than one: any)')
