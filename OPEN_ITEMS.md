@@ -8,6 +8,13 @@ chapter 18, "Known limitations". Update this file as items start and finish.
 Status words: **chosen** (agreed, not started), **in progress**, **done**
 (with the commit), **open** (not chosen yet), **won't do**.
 
+**Since h2 (SELF_HOSTING_PLAN §85) klk is the only klc**: the Rust klc (src/*.rs) was retired, and
+is kept only at the git tag seed-1. The merge gate is `klk/tools/gates.sh` with build/klc
+(klk/tools/README.md), in place of the comparisons with the Rust klc (cmp.py, the oracle, sh5.py,
+stages.py's and sh6.py's two-compiler forms) and of `cargo test` of the Rust package that the
+records below name. Items that were open in the Rust klc alone are closed by its retirement; the
+`src/*.rs` paths below are the Rust klc's, at the tag.
+
 ## 1. Chosen: the next milestones (Graham, 2026-11-23)
 
 Graham chose items 1–4 of the 2026-11-23 review of gaps: "Let's do all of
@@ -3413,6 +3420,8 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
 ### For a later klc fix stream: found by the self-hosting work
 
 Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not to klk.
+(Since h2 the klc is klk: an item below that only the Rust klc had is closed; one klk shares is
+klk's.)
 
 - *(Fixed in KF2, main 22c80ac: "Fixed during self-hosting (KF2)" below.)* klc's stack overflows
   on deep left spines and unguarded nestings (deep30000.kl, cm12000.kl, m12000.kl: the SH2b1 built
@@ -4717,7 +4726,7 @@ Open from the review (KF16b, minor): (done in KF16b, below as it was)
 - The VS Code extension restarting only on a rebuilt release klc: **done**
   in milestone Q (0.5.3: the newer of the checkout's release and debug klc,
   both watched).
-- **The debug build's `expr_inner` frame against the test thread's 2 MB**
+- **Won't do (the Rust klc retired at h2):** **The debug build's `expr_inner` frame against the test thread's 2 MB**
   (found by LT1p-c's full checks, 2026-12-07): `lsp::tests::
   fuzz_every_position` runs the checker on a test thread's 2 MB stack,
   not klc's `STACK`. On tests/run/gtraits_adapter_chain20 it nests 23
@@ -4788,4 +4797,5 @@ Open from the review (KF16b, minor): (done in KF16b, below as it was)
   changed after the prescan (or, since the SHM3 minor fixes, when a spilled
   run does not end in a line end), has never run in any gate; it is the
   pre-SHM3 code, unchanged. A forced run (an environment switch that makes
-  `same_heads` false, in one `stages.py build` form) would keep it honest.
+  `same_heads` false, in a gates.sh run or a fixedpoint.sh variant; `stages.py build`
+  went at h2) would keep it honest.

@@ -55,6 +55,10 @@ buildable after it.
 
 ## 3. Principles
 
+(Principles 1, 2 and 5's oracle held until h2. Since h2 (§85) the Rust klc is retired: the stored
+answers it gave (tests/expect) are the oracle, the merge gate is `klk/tools/gates.sh` with
+build/klc, and a stored answer changes only by a named update its reviewer reads (§81.6 item 4).)
+
 1. **The Rust klc is the oracle.** Every klk stage is judged against it on
    klc's own test suite: the same verdicts, the same IR (tests/ir.sums), and
    the same diagnostics where klk produces them. No stage merges on its own
@@ -195,7 +199,8 @@ estimates in lines of Kl, tests not counted.
 ### SH6: the tools and the switch (later, optional)
 - `klc fmt`, `klc doc`, `klc test` and the language server in Kl. Then the
   decision whether klk becomes klc: the Rust klc kept as the bootstrap
-  compiler (a pinned version that builds klk) or retired.
+  compiler (a pinned version that builds klk) or retired. **Retired** at h2 (§85): klk builds
+  itself from the seed (bootstrap/), and the Rust klc stays at the git tag seed-1.
 
 ## 5. Risks
 
