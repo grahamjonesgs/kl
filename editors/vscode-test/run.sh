@@ -6,7 +6,7 @@
 #      parser, tool lookup, task commands) with a fake file system;
 #   3. end to end: the extension activated against a stub vscode API with
 #      the real klc lsp (build/klc, the Kl klc: bootstrap/build.sh first;
-#      KL_E2E_KLC=target/debug/klc runs the Rust one), klc -g
+#      KL_E2E_KLC=PATH picks another klc), klc -g
 #      builds, klausscc's gdbserver and klausscpu-llvm's lldb and lldb-dap.
 # The board's Linux (scp, ssh, lldb-server) is not exercised.
 set -eu

@@ -18,7 +18,7 @@ The VS Code extension loads this for every Kl debug session. It shows
 - `f64` as Kl prints it inside a value (Rust's `{:?}`): the shortest text
   that reads back, `2.0`, `0.1`, `1e300`, `NaN`, `inf` (milestone N).
 
-klc's debug information (src/debuginfo.rs) describes `str` and slices as
+klc's debug information (klk/debuginfo.kl) describes `str` and slices as
 structs `{ ptr, len }`, `[dyn]T` and String as `{ ptr, len, cap }`, and a
 tagged union as `{ tag, payload }` with a union member per variant.
 """

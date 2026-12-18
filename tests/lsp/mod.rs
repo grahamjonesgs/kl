@@ -1752,7 +1752,7 @@ fn signature_help(s: &mut Session) -> Result<(), String> {
 }
 
 /// Quick fixes over the protocol (milestone L; each fix is applied and
-/// checked again in src/lsp_tests.rs): a code action of kind quickfix
+/// checked again by klk/tools/sh6.py's applyfix gate): a code action of kind quickfix
 /// with its diagnostic and edit, for a document and for a module's
 /// document; none outside the diagnostic's range.
 fn quick_fixes(s: &mut Session) -> Result<(), String> {

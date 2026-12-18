@@ -12,7 +12,7 @@ compiler can be checked with nothing but itself (klk without klc):
 
 `expect.py --help` lists the families and options. tests/ir.sums (the IR digests of
 tests/run, tests/hw and examples, suite.rs's ir_unchanged) is part of the set:
-expect.py checks it and an update rewrites it as `KL_BLESS_IR=1 cargo test` would.
+expect.py checks it and an update rewrites it as `KL_BLESS_IR=1` on the suite would.
 
 Files: FAMILY-GROUP.txt, records sorted by key, each
 

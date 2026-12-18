@@ -38,8 +38,8 @@ function which(cmd) {
 }
 
 // The kl checkout a klc lives in, when it is <kl>/build/klc (the Kl klc that
-// bootstrap/build.sh installs, 0.16.0; <kl>/lib/prelude.kl must be there, as
-// klc itself asks) or <kl>/target/<profile>/klc (the Rust klc, klc-rust).
+// bootstrap/build.sh installs; <kl>/lib/prelude.kl must be there, as klc
+// itself asks).
 function klCheckout(klc) {
   const found = which(klc);
   if (!found) return undefined;
@@ -49,13 +49,9 @@ function klCheckout(klc) {
   } catch (e) {
     return undefined;
   }
-  if (path.basename(path.dirname(real)) === 'build') {
-    const kl = path.dirname(path.dirname(real));
-    return fs.existsSync(path.join(kl, 'lib', 'prelude.kl')) ? kl : undefined;
-  }
-  const targetDir = path.dirname(path.dirname(real));
-  if (path.basename(targetDir) !== 'target') return undefined;
-  return path.dirname(targetDir);
+  if (path.basename(path.dirname(real)) !== 'build') return undefined;
+  const kl = path.dirname(path.dirname(real));
+  return fs.existsSync(path.join(kl, 'lib', 'prelude.kl')) ? kl : undefined;
 }
 
 // Why a Kl klc (<kl>/build/klc) is stale, if it is: its BUILD-INFO's `sources`
@@ -125,13 +121,10 @@ function toolPath(setting, klc, rel, name) {
 // The klc to run and the files to watch for a rebuild: {path, watch}.
 // With the default setting, `klc`, and no klc on PATH, it is the klc of the
 // checkout the extension was installed from (install-vscode.sh writes it to
-// kl-install.json). When that is <kl>/build/klc (the Kl klc, 0.16.0), it is
-// run and watched (bootstrap/build.sh replaces it, with klc-tools beside it).
-// When that is <kl>/target/<release|debug>/klc (the Rust klc), both
-// profiles count: the one that exists and has the newer mtime is chosen, and
-// both are watched (so a debug-only `cargo build` is noticed). Otherwise
-// (an explicit setting, a klc on PATH, any other kl-install.json) only that
-// one file is run and watched.
+// kl-install.json). That klc (<kl>/build/klc, which bootstrap/build.sh
+// replaces, with klc-tools beside it) is run and watched if it is executable.
+// Otherwise (an explicit setting, a klc on PATH) only that one file is run
+// and watched.
 function klcChoice(setting) {
   const p = expandHome(setting || 'klc');
   const plain = { path: p, watch: [which(p) || p] };
@@ -142,21 +135,6 @@ function klcChoice(setting) {
   } catch (e) { return plain; /* not installed by the script */ }
   if (!info || typeof info.klc !== 'string') return plain;
   const installed = info.klc;
-  const profileDir = path.dirname(installed);
-  const targetDir = path.dirname(profileDir);
-  if (path.basename(installed) === 'klc' && path.basename(targetDir) === 'target' &&
-      ['release', 'debug'].includes(path.basename(profileDir))) {
-    const files = ['release', 'debug'].map((prof) => path.join(targetDir, prof, 'klc'));
-    let best, bestTime = -Infinity;
-    for (const f of files) {
-      if (!isExecutable(f)) continue;
-      let t;
-      try { t = fs.statSync(f).mtimeMs; } catch (e) { continue; }
-      if (t === undefined) t = 0;
-      if (t > bestTime) { best = f; bestTime = t; }  // a tie keeps release
-    }
-    if (best) return { path: best, watch: files };
-  }
   if (isExecutable(installed)) return { path: installed, watch: [installed] };
   return plain;
 }

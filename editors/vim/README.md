@@ -26,8 +26,7 @@ formats the file; don't filter the buffer with `:%!klc fmt --stdin`, which
 writes nothing on a syntax error. The target (`x86_64-linux`, `klausscpu-linux` or `klausscpu-none`)
 goes in the initialization options. Not tested; adjust the klc path: the
 Kl klc that `bootstrap/build.sh` installs is `<kl>/build/klc` (with
-`klc-tools` beside it, which `klc lsp` runs); the Rust klc,
-`target/release/klc`, works the same until h2 retires it.
+`klc-tools` beside it, which `klc lsp` runs).
 
 Neovim (0.8 or later), in `~/.config/nvim/init.lua`:
 

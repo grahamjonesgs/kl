@@ -106,11 +106,13 @@ check('parseDiagnostics', U.parseDiagnostics(stderr), [
 // test fns for the code lenses (milestone P)
 check('testFns', U.testFns('fn a() {}\ntest fn one() {\n}\n  test  fn two_2() -> Result<(), E> {}\n// test fn no() {}\n/* \ntest fn hidden() {}\n*/\nlet test = 1;\ntest fn(x)\n'), [{ name: 'one', line: 1 }, { name: 'two_2', line: 3 }]);
 // tool finding with a virtual fs
-__vfs['/fake/bin/klc'] = { exec: true, link: '/src/kl/target/release/klc' };
-__vfs['/src/kl/target/release/klc'] = { exec: true };
+__vfs['/fake/bin/klc'] = { exec: true, link: '/src/kl/build/klc' };
+__vfs['/src/kl/build/klc'] = { exec: true };
 __vfs['/src/klausscpu-llvm/build/bin/lldb-dap'] = { exec: true };
 __vfs['/usr/bin/lldb-dap'] = { exec: true };
-check('klCheckout', [U.klCheckout('klc'), U.klCheckout('/src/kl/target/release/klc'), U.klCheckout('nope')], ['/src/kl', '/src/kl', undefined]);
+__vfs['/src/kl/lib/prelude.kl'] = { exec: false, text: 'x' };
+check('klCheckout', [U.klCheckout('klc'), U.klCheckout('/src/kl/build/klc'), U.klCheckout('nope')], ['/src/kl', '/src/kl', undefined]);
+check('klCheckout of a klc outside build/', U.klCheckout('/src/kl3/target/release/klc'), undefined);
 __vfs['/src/kl2/build/klc'] = { exec: true };
 check('klCheckout of build/klc without lib/prelude.kl', U.klCheckout('/src/kl2/build/klc'), undefined);
 __vfs['/src/kl2/lib/prelude.kl'] = { exec: false, text: 'x' };
@@ -125,40 +127,29 @@ __vfs['/src/kl2/build/BUILD-INFO'] = { exec: false, text: 'commit x\nsources 69f
 check('staleBuild of a current build', U.staleBuild('/src/kl2/build/klc'), undefined);
 __vfs['/src/kl2/lib/b.kl'] = { exec: false, text: '\u00e9\u00e9\n' };
 check('staleBuild after an edit of lib/', /^\/src\/kl2\/build\/klc was built from other sources .*sources 69f654c26fef6b641a1caee71196d77f, the tree's [0-9a-f]{32}\): .*bootstrap\/build.sh$/.test(U.staleBuild('/src/kl2/build/klc') || ''), true);
-check('staleBuild of the Rust klc', U.staleBuild('/src/kl/target/release/klc'), undefined);
+check('staleBuild of a klc outside build/', U.staleBuild('/src/kl3/target/release/klc'), undefined);
 check('toolPath sibling', U.toolPath('', 'klc', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/src/klausscpu-llvm/build/bin/lldb-dap', found: true, from: 'sibling' });
 check('toolPath PATH', U.toolPath('', 'nope', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/usr/bin/lldb-dap', found: true, from: 'PATH' });
 check('toolPath none', U.toolPath('', 'klc', 'klausscc/target/release/klausscc', 'klausscc'), { path: 'klausscc', found: false, from: 'PATH' });
 check('toolPath setting', U.toolPath('~/x/lldb-dap', 'klc', 'r', 'lldb-dap'), { path: '/home/u/x/lldb-dap', found: false, from: 'setting' });
 
-// the klc choice: kl-install.json at the newer of target/release|debug/klc
+// the klc choice: kl-install.json at <kl>/build/klc
 const choose = (setting, installKlc, path) => {
   process.env.KL_INSTALL_JSON = '/ext/kl-install.json';
   process.env.PATH = path === undefined ? '/nobin' : path;
   __vfs['/ext/kl-install.json'] = { exec: false, text: JSON.stringify({ klc: installKlc }) };
   return U.klcChoice(setting);
 };
-const REL = '/k/target/release/klc', DBG = '/k/target/debug/klc';
-const mk = (rel, dbg) => {
-  delete __vfs[REL]; delete __vfs[DBG];
-  if (rel !== undefined) __vfs[REL] = { exec: true, mtime: rel };
-  if (dbg !== undefined) __vfs[DBG] = { exec: true, mtime: dbg };
-};
-mk(200, 100); check('klcChoice release newer', choose('klc', REL), { path: REL, watch: [REL, DBG] });
-mk(100, 200); check('klcChoice debug newer', choose('klc', REL), { path: DBG, watch: [REL, DBG] });
-check('klcChoice debug newer, install says debug', choose('', DBG), { path: DBG, watch: [REL, DBG] });
-mk(undefined, 100); check('klcChoice only debug exists', choose('klc', REL), { path: DBG, watch: [REL, DBG] });
-mk(100, undefined); check('klcChoice only release exists', choose('klc', DBG), { path: REL, watch: [REL, DBG] });
-mk(undefined, undefined); check('klcChoice neither exists', choose('klc', REL), { path: 'klc', watch: ['klc'] });
-mk(100, 200); check('klcChoice explicit setting', choose('/x/klc', REL), { path: '/x/klc', watch: ['/x/klc'] });
-check('klcChoice klc on PATH', choose('klc', REL, '/fake/bin'), { path: 'klc', watch: ['/fake/bin/klc'] });
+__vfs['/x/klc'] = { exec: true, mtime: 1 };
+check('klcChoice explicit setting', choose('/x/klc', '/k/build/klc'), { path: '/x/klc', watch: ['/x/klc'] });
+check('klcChoice klc on PATH', choose('klc', '/k/build/klc', '/fake/bin'), { path: 'klc', watch: ['/fake/bin/klc'] });
+check('klcChoice install klc missing', choose('klc', '/k/build/klc'), { path: 'klc', watch: ['klc'] });
 __vfs['/k/build/klc'] = { exec: true, mtime: 1 };
-check('klcChoice install says build/klc (the Kl klc): it alone', choose('klc', '/k/build/klc'), { path: '/k/build/klc', watch: ['/k/build/klc'] });
+check('klcChoice install says build/klc: it alone', choose('klc', '/k/build/klc'), { path: '/k/build/klc', watch: ['/k/build/klc'] });
 __vfs['/other/klc'] = { exec: true, mtime: 1 };
 check('klcChoice install elsewhere', choose('klc', '/other/klc'), { path: '/other/klc', watch: ['/other/klc'] });
-__vfs['/k/target/profile/klc'] = { exec: true, mtime: 1 };
-check('klcChoice other profile dir', choose('klc', '/k/target/profile/klc'), { path: '/k/target/profile/klc', watch: ['/k/target/profile/klc'] });
-check('klcPath is the choice', (mk(100, 200), choose('klc', REL), U.klcPath('klc')), DBG);
+choose('klc', '/k/build/klc');
+check('klcPath is the choice', U.klcPath('klc'), '/k/build/klc');
 delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
 
 // ---- the grammar: a call with written type arguments (U's review, M7) ----

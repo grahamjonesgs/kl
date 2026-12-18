@@ -18,10 +18,10 @@ them (`ln -s $PWD/build/klc ~/bin/klc`): klc finds its tools and the KlaussCPU
 toolchain through its own path. klc carries its library inside it, so after
 changing `lib/` run `klk/tools/libpin.py` and `bootstrap/build.sh` again.
 
-The test suite, which also checks this guide, is a cargo project for now:
-`KLC=build/klc cargo test --release --test suite` runs it against your klc.
-(`cargo build --release` still builds the earlier klc, written in Rust, as
-`target/release/klc`, until it is retired.)
+The test suite, which also checks this guide, is a cargo project of its own
+(it builds no compiler): `cargo test --release --manifest-path tests/Cargo.toml`
+runs it against `build/klc`, or against another klc with `KLC=...`.
+`klk/tools/gates.sh` is the full merge gate.
 
 To build programs you need a clang. On the PC, `klc` uses `clang` from your
 PATH for x86_64 programs. For the board and for bare metal it uses the
@@ -121,7 +121,7 @@ A *target* says what the program will run on. There are three.
 Most of this guide works on all three. Where something is specific to one, it
 says so. Hardware code is the main case. The register accesses compile on every target, but on
 the PC they go to a mock register file and do nothing real. That is what makes
-the hardware examples in this guide runnable by `cargo test`.
+the hardware examples in this guide runnable by the test suite.
 
 Programs for the other two targets are cross-compiled on the PC. The ELF for
 bare metal is for the klausscc emulator or for loading onto the board
