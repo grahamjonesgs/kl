@@ -1,23 +1,42 @@
-//! Lowering to LLVM IR text (self-hosting SH3d): klc's src/lower.rs,
-//! lower/float.rs, lower/print.rs, lower/traits.rs' helpers and cabi.rs's
-//! classifier. `lower` takes a program as klc's lowering gets it (hook D:
-//! after mono and `unique_symbols`) and writes klc's IR for it, byte for
-//! byte: trait objects (`dyn`, the vtables and their shims, SH4b2),
-//! registers, atomics, `wait`, `critical`, intrinsics and handlers (SH4b1)
-//! too. `pending F<id> reached` is left for `klk build`'s stand-ins (a
-//! function the checker left pending, reached): nothing else pends here
-//! since SH4b2, and `pending helper` went with SH4b6.
+//! Lowering to LLVM IR text (ported from src/lower.rs, lower/float.rs,
+//! lower/print.rs, lower/traits.rs' helpers and cabi.rs's classifier). Stage:
+//! lower, after mono.kl (and its instance checks, instcheck.kl) and before
+//! build.kl, which hands the IR to clang.
 //!
-//! Conventions of the generated code are lower.rs's (its module doc):
-//! allocas in the entry block, scalars as SSA values, aggregates by
-//! address and `llvm.memcpy`, Kl functions `internal` and named `kl.NAME`,
-//! an aggregate argument a pointer to the caller's copy, an aggregate
-//! result through a hidden first pointer, integer arithmetic wrapping.
-//! Debug information (`-g`) and checked builds are SH3f's: neither is
-//! here.
+//! `lower_ir(p, src, target, mmio, test, stand_in, file, cg)` takes a program as
+//! mono leaves it (monomorphised, with the drop plans applied and symbols made
+//! unique) and writes the IR for it byte for byte as klc does: every function,
+//! the globals (string constants, panic locations), trait objects (`dyn`, the
+//! vtables and their shims), registers, atomics, `wait`, `critical`, intrinsics
+//! and interrupt handlers (with machine.kl's module-level pieces). `lower`
+//! returns the whole text; `lower_ir` returns an `Ir` (`head`, `globals`, `mid`,
+//! `funcs`, `tail`) whose functions can be spilled to a file as they are made
+//! (spill.kl) instead of held in memory, then written with `Ir.write_to`.
+//! `func_symbol(name)` is the symbol of a function (mono.kl uses it). `Codegen`
+//! says how the code is made: `checked` (a `--checked` build: memory accesses
+//! go through the runtime's `kl.rt.check`) and `debug` (`-g`: debuginfo.kl writes the DWARF metadata;
+//! `dir` is the directory the compilation runs in). `plain()` is neither.
 //!
-//! IR is written by variadic `append` (SH3's rule SH3D6: never `format`
-//! then `append`).
+//! Conventions of the generated code (lower.rs's module doc): allocas in the
+//! entry block, scalars as SSA values, aggregates by address and `llvm.memcpy`,
+//! Kl functions `internal` and named `kl.NAME`, an aggregate argument a pointer
+//! to the caller's copy, an aggregate result through a hidden first pointer,
+//! integer arithmetic wrapping.
+//!
+//! IR is written by variadic `append` (never `format` then `append`).
+//!
+//! A function the checker left pending and the lowering reaches gets a
+//! stand-in and `pending F<id> reached` on stderr (counted in `PENDED`;
+//! `klk build` then refuses); this machinery is being removed (branch sh6s3).
+//!
+//! Callers: pipeline.kl (`lower_ir`, `plain`, `PENDED`), main.kl (`klk stage
+//! lower`), mono.kl (`func_symbol`). Relies on: hir.kl `Program`, types.kl,
+//! cabi.kl (C classification), machine.kl, dynobj.kl, wide.kl (128-bit ints),
+//! debuginfo.kl, spill.kl, names.kl, dump.kl.
+//!
+//! Invariants: every drop plan, instance and region the lowering reads was
+//! written earlier (ownstage.kl `run_checked` applied the plans, mono.kl
+//! copied them to instances); a missing plan lowers as "no drop".
 
 use collections;
 use os;

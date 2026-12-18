@@ -1,11 +1,19 @@
 //! The symbol table: every name, label and string literal of a compilation is
-//! interned once and kept as an `i64` id (klc keeps `String`s; SD5). The words
-//! the parser tests are interned first, in the order of `WORDS`, so they have
-//! the fixed ids below (`Tok.Ident(W_PUB)` is the word `pub`).
+//! interned once and kept as an `i64` id (klc keeps `String`s).
+//!
+//! Stage: front end, used by every later stage. `Syms.new` interns the words the
+//! parser tests first, in the order of `WORDS`, so they have the fixed ids `W_*`
+//! below (`Tok.Ident(W_PUB)` is the word `pub`); `intern`, `find` and `text` map
+//! between text and id.
+//!
+//! Invariants: `WORDS` and the `W_*` constants must stay in step (a test checks it);
+//! the lexer interns and the parser compares by these ids, so any `Syms` must come
+//! from `Syms.new`.
 //!
 //! (Named `symtab`, not `syms`: a module's name can't also name a local or a
 //! function of a file that uses it, and `syms` is the natural parameter name:
 //! OPEN_ITEMS §1h, item 20.)
+//! Relies on: collections. Used by lexer.kl, parser.kl, merge.kl, names.kl and all the tools.
 use collections;
 
 pub let W_PUB: i64 = 0;

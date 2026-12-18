@@ -1,22 +1,27 @@
-//! lt2u.rs's `check_instances` (milestone LT2u, plan §38.37.2's G2; SH5h-1,
-//! SELF_HOSTING_PLAN §47): the instances of a program's templates given a
-//! plain view (`own_ids`, mono.kl's `lt2u_admitted`), checked as concrete
-//! code. Mono.kl gives their regions (G3) and calls, in klc's order:
+//! Instance checks: the ownership and view rules on monomorphized instances.
 //!
-//! - `shapes`: G4's marks on what the instances form; `Shapes` (G2a's
-//!   `formable` on every local and node, G2e's views of views, G2b's device
-//!   kinds, the closures' LD615 and LD619, G6′'s function values, LT2w's
-//!   `iter_mut()`); LD636 (an instance klc's library reaches may store only
-//!   through a lone `var self`); G8's arm 2 (`set_call`: a call into LT2's
-//!   set replays its admission, else is refused; admitted ones get fresh
-//!   call ids). None reads a loan.
-//! - where those found nothing, `own_borrow`: own.rs's run and the borrow
-//!   check on the instances (holders.kl's `own_run`, ownstage.kl's
-//!   `held_classes` and `check_run`): pass 1, the xpart set seeded with the
-//!   whole program's, R2's closure, the gates and pass 2 (SH5d, §49),
-//!   pending as run_checked pends (§47.2).
+//! Stage: after mono (hook C to D). A generic function whose type arguments give
+//! it a plain view (`own_ids`, mono.kl's `lt2u_admitted`) is also checked as
+//! concrete code. mono.kl makes the instances and their regions (instreg.kl) and
+//! calls these checks, chaining each error to where its instance was made.
 //!
-//! Mono.kl chains each error to where its instance was made.
+//! Entry points: `shapes` (marks on what the instances form: `formable` on
+//! every local and node, views of views, device kinds, closures, function
+//! values, `iter_mut()`; a call into the admitted set replays its admission or is
+//! refused; none of this reads a loan) and `own_borrow` (where `shapes` found
+//! nothing: the ownership run and borrow check on the instances, using
+//! holders.kl, ownstage.kl, drops.kl, moves.kl and graph.kl; pass 1 with the
+//! xpart set seeded with the whole program's, the closure, the gates, pass 2).
+//! Types: `Seed`/`seed_of` (state carried from the whole-program run), `Item`,
+//! `Inner`, `Bad` (a refusal and its instance chain), `identity`.
+//!
+//! Relies on: hir.kl, types.kl, check.kl, graph, holders, drops, ownstage, moves,
+//! text, diag. Used by: mono.kl (`run_seeded`/`run_handled`), pipeline.kl,
+//! main.kl, selfcheck.kl. Ported from lt2u.rs's `check_instances`.
+//!
+//! Invariants:
+//! - Needs the whole-program ownership run first: `Seed` carries its xpart set
+//!   and gates. Established in ownstage.kl (`run_checked`), relied on here.
 
 use collections;
 use diag.{Span, Diag};

@@ -1,21 +1,28 @@
-//! ide.rs: what the language server learns from the checker (SH6e): which
-//! definition each name refers to, the type of each expression, where each
-//! local variable is visible, and the hover's extra lines.
+//! What the language server learns from the checker (ported from src/ide.rs):
+//! which definition each name refers to, the type of each expression, where
+//! each local variable is visible, and the hover's extra lines. Stage: support
+//! (the checker writes the index; lsp_*.kl read it).
 //!
-//! The checker reports as it goes into an `Index` that `Names.rec` holds
-//! (klc's thread-local recorder). Recording is on only where the front end
-//! is asked to record (`CheckOptions.record`: `klk dump-ide`, `klk check
-//! --record`, the language server); every hook is written `if
-//! g.rec.on { ide.REPORT(&g.rec, ...) }`, so an ordinary compilation pays
-//! one test per hook. A report may compute, but it may change only the
-//! index (the rule of SH6's design §3.1, which the on/off form checks).
+//! The checker reports as it goes into an `Index` that `Names.rec` holds (klc's
+//! thread-local recorder). `Def` is what a name refers to; `Use`, `ExprRec`,
+//! `Local`, `InstRec`, `Verdict`/`ViewVerdict`, `Call`, `Sig` and the other
+//! records are the tables. The reporting functions (`use_`, `expr`, `local`,
+//! `note`, `inst`, `retype`, `verdicts`, `forget`, ...) are what check.kl,
+//! names.kl, expand.kl and pipeline.kl call.
+//! Recording is on only where the front end is asked to record
+//! (`CheckOptions.record`: `klk dump-ide`, `klk check --record`, the language
+//! server); every hook is written `if g.rec.on { ide.REPORT(&g.rec, ...) }`, so
+//! an ordinary compilation pays one test per hook. A report may compute, but it
+//! may change only the index (the on/off form checks this).
 //!
-//! Each record keeps where klc made it: klc's `#[track_caller]` gives a
-//! report its caller's line; Kl has no such thing, so each hook passes the
-//! site map's key as a literal (`"ide.use_/check.rs:call#1"`: KIND,
-//! klc's FILE:FUNCTION and the Kth such site in the function; see
-//! klk/tools/sh6-sites.txt), which `klk dump-ide` prints where klc prints
-//! its FILE:LINE.
+//! Each record keeps where klc made it: klc's `#[track_caller]` gives a report
+//! its caller's line; Kl has no such thing, so each hook passes the site map's
+//! key as a literal (`"ide.use_/check.rs:call#1"`: KIND, klc's FILE:FUNCTION and
+//! the Kth such site in the function; see klk/tools/sh6-sites.txt), which `klk
+//! dump-ide` (dumpide.kl) prints where klc prints its FILE:LINE.
+//!
+//! Callers of the data: dumpide.kl, lsp_*.kl (hover, completion, navigation,
+//! rename). Relies on: types.kl, hir.kl, device.kl, ast.kl, diag.kl.
 
 use diag.{Span};
 use diag;

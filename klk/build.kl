@@ -1,10 +1,21 @@
-//! driver.rs's build steps (SH3e2): from the program's IR to an executable,
-//! as `klc build` makes one: clang for the hosted targets (x86_64-linux on
-//! the PC, klausscpu-linux through klausscpu-runtime's `klausscpu-clang`
-//! wrapper), clang and ld.lld with klausscpu-runtime's start-up code and
-//! picolibc for bare metal (klausscpu-none), and `--lib`'s archive. The
-//! commands, their order, their options and the error messages are klc's
-//! (`klk:` for `klc:`).
+//! From IR to an executable (ported from driver.rs's build steps). Stage:
+//! build, the last step of `klk build`, after lower.kl.
+//!
+//! `link(opts, ir, klrt, process_, header)` writes the program's IR (an
+//! `lower.Ir`, from lower.kl) to a temporary directory and runs clang as `klc
+//! build` does: for the hosted targets (x86_64-linux on the PC, klausscpu-linux
+//! through klausscpu-runtime's `klausscpu-clang` wrapper) `hosted`; clang and
+//! ld.lld with klausscpu-runtime's start-up code and picolibc for bare metal
+//! (klausscpu-none) `baremetal`; and `--lib`'s archive and C header (`library`,
+//! `header_path`). `Opts` is the build's options (target, output, optimisation,
+//! libraries, `libdir`); `host`, `checkout` and the `repo`/`runtime_dir`/
+//! `llvm_bin` lookups find the toolchain and runtime checkouts. `Tmp` is the
+//! temporary directory, removed at the end. The commands, their order, their
+//! options and the error messages are klc's (`klk:` for `klc:`).
+//!
+//! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`). Relies on: lower.kl
+//! (`Ir`, whose `double` and `atomics` flags say which runtime pieces are
+//! needed), process.kl and fs.kl, paths.kl, dump.kl.
 use os;
 use process;
 use paths;

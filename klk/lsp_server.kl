@@ -1,12 +1,25 @@
-//! The language server's state and its core (klc's src/lsp.rs `Server`, ported in SH6f1): the
-//! open documents and their analyses, the notifications that change them, the diagnostics
-//! published after each batch, and the answers' framing.
+//! The language server's state and its core (from klc's src/lsp.rs `Server`): the open
+//! documents and their analyses, the notifications that change them, the diagnostics published
+//! after each batch, and the answers' framing. Stage: tools (lsp). Entry points: `Server`
+//! (`new`, `notification`, `analysed`, `publish_dirty`, `reply`, `error`, `notify`), `Doc`, and the
+//! helpers `failed_text`, `uri_of`, `pos_of`, `to_usize`.
 //!
 //! The server runs in a worker process under the supervisor (super.kl), or alone for a replay
-//! (`klc lsp --replay FILE`, lsp.kl). As a worker it tells the supervisor what it is doing on its
-//! control descriptor (`ctl`, fd 3; super.kl's header gives the protocol), and a fault
+//! (`klc lsp --replay FILE`, lsp.kl). As a worker it tells the supervisor what it is doing on
+//! its control descriptor (`ctl`, fd 3; super.kl's header gives the protocol), and a fault
 //! (`KLK_LSP_FAULT`, lsp_log.kl) kills it as a crash would; alone it answers a fault as klc does
-//! (klc's `catch_unwind`).
+//! (klc's `catch_unwind`). Used by lsp.kl, super.kl, lsp_fix.kl and lsp_rename.kl.
+//!
+//! Relies on: lsp_base.kl (`analyze`, `Analysis`), lsp_log.kl (`Log`, `Faults`), lsp_symbols.kl
+//! (`Server.new` sets pipeline.kl `LSP_FRONT_HOOK` to its `outline`), pipeline.kl, json.kl.
+//!
+//! Invariants:
+//!  - `Server.new` must run before the first analysis: it installs `LSP_FRONT_HOOK`, without
+//!    which no analysis has an outline or a captured module (established here, relied on in
+//!    lsp_base.kl `analyze`; see its header).
+//!  - The `S` line (`state_line`, told by lsp.kl's worker loop after each message, publish and
+//!    restore) says which documents are dirty, analysed or failed; the supervisor rebuilds a
+//!    restarted worker from it (established here and in lsp.kl, relied on in super.kl).
 use os;
 use child;
 use diag;

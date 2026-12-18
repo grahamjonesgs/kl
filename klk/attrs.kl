@@ -1,5 +1,17 @@
-//! attrs.rs: attributes (milestone H's `#[repr]`, Q's `link_section` and
-//! `align`, W's `derive`, X's `allow`).
+//! Attributes: `#[repr(...)]`, `#[link_section]`, `#[align]`, `#[derive]`, `#[allow]`
+//! (ported from names/attrs.rs).
+//!
+//! Stage: names (declaration collection). Reads attribute lists out of the Ast and
+//! checks them, reporting through `Diags`.
+//!
+//! Entry points: `struct_repr` (-> `Repr`: packed / align), `global_attrs`
+//! (-> `GlobalAttrs`: section, align; `reserved_section`, `nobits_section`),
+//! `fn_attrs` (the function attributes; true for an intrinsic), `derives`,
+//! `allow_zero`, `shown` (an attribute as written, for messages).
+//!
+//! Relies on: ast.kl (`Attr`, `AttrArg`), symtab.kl (`Syms`), diag.kl, wide.kl.
+//! Called from names.kl (struct, enum, global and fn collection); also by doc.kl,
+//! traits.kl and main.kl.
 
 use diag.{Diag, Diags, Span, starts_with};
 use ast.{Ast, Attr, AttrArg, Ident, List};

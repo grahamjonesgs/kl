@@ -1,11 +1,32 @@
-//! hir.rs: the typed tree, the checker's output and the lowering's input.
+//! HIR: the typed tree the checker produces and later stages consume.
+//!
+//! Stage: support / pipeline interface. Everything from check.kl onward (drops,
+//! graphs, loans, mono, instcheck, lower) reads or rewrites these arenas.
+//! Ported from src/hir.rs.
 //!
 //! Every node lives in an arena of `Hir` and is named by its index, so an
-//! expression's id and an arm's id are stable (klc keys its drop and mono
-//! tables by their addresses). A `Box<Expr>` is an expression id, a
-//! `Vec<Expr>` a `List` of ids in `Hir.ids`; types are `Ty` ids
-//! (types.kl). A drop `Plan` is a `i64` into an interned table, so two
-//! plans are equal exactly when their ids are (SH3's request §2).
+//! expression's id and an arm's id are stable (tables for drops and mono are
+//! keyed by these ids). A `Box<Expr>` is an expression id, a `Vec<Expr>` a `List`
+//! of ids in `Hir.ids`; types are `Ty` ids (types.kl). A drop `Plan` is an `i64`
+//! into an interned table (`DropPlans`), so two plans are equal exactly when
+//! their ids are.
+//!
+//! Main items: `Hir` (the arenas), `Expr`/`ExprKind`, `Stmt`, `Block`, `Arm`,
+//! `Pat`, `Local`, `Func`, `FnInst`, `FnSym`; `Program` (the whole program:
+//! `Hir`, `Tys`, the functions, globals, handlers, tests, vtables, instance
+//! regions and drop plans, admissions), `Global`, `Handler`, `Test`, `Vtable`,
+//! `SlotFn`; drop plans (`PlanTag`, `DropPlans`, `ScopeDrop`, `StmtDrop`,
+//! `ExitPlan`); atomic, float and register operations (`AtomicOp`, `FloatOp`,
+//! `RegAccess`, `RegWait`); `IdPair`, `FnRegions`, `ClosureAdmit`, `Admitted`.
+//!
+//! Relies on: types.kl, ast (operators, `List`), diag, device, hash.
+//! Used by: check.kl (builds it), then every later stage, hirio.kl (dumps).
+//!
+//! Invariants:
+//! - No stage may depend on arena or interner order: ids are only names.
+//!   Checked by hirio.kl's `--scramble` round trip.
+//! - A node that moves (hoist.kl, mono.kl) goes to a new id and its old id
+//!   holds what replaced it; tables keyed by id keep meaning.
 
 use collections;
 use hash;

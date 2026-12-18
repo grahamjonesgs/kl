@@ -1,7 +1,24 @@
-//! lt2u.rs's `fill_call_regions` and `inst_regions` (milestone LT2u, plan
-//! §38.37.2 G3, LD603, LD604; SH5a1): the regions of each instance a call
-//! or a function value with an `Own` admission names, before the graphs
-//! are built (borrow.rs's `call_regions` reads them).
+//! Regions of instances: `fill_call_regions` and `inst_regions`.
+//!
+//! Stage: ownership/borrow (between hook B and the graphs). For each call, or
+//! function value, whose callee has an `Own` admission, this computes the regions
+//! the callee instance names, so the borrow graphs can treat the call exactly
+//! (loans.kl's call-region handling reads them). Ported from src/lt2u.rs.
+//!
+//! Entry points: `fill_call_regions(p)` fills `Program.inst_regions` for every
+//! such call and returns how many instances it filled (`own_keys` lists the keys
+//! first); `inst_regions(p, fn, targs)` answers for one instance (also called by
+//! mono.kl for the instances it makes); `params_in_t` and `classes_t` are the
+//! helpers that find a type's parameters and region classes.
+//!
+//! Relies on: hir.kl (`Program`, `FnRegions`, `TOut`, the RET_* markers), types.
+//! Used by: drops.kl and ownstage.kl (right after `hoist_lends`, before the
+//! graphs), mono.kl (instances), check.kl, main.kl (the dump check).
+//!
+//! Invariants:
+//! - Runs after hoist.kl's `hoist_lends` (it reads the final tree) and before
+//!   any function's graph is built. Established in drops.kl/ownstage.kl, relied
+//!   on by graph.kl and loans.kl.
 
 use collections;
 use types.{Type, View, Sub};

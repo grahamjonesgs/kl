@@ -1,12 +1,21 @@
-//! plainargs.rs's `r9_walk` (SH5f, early; SH5e's in the SH5 design §4):
-//! R9's in-place walk (plan §38.29.12.3, LD232, LD243). In an admitted
-//! closure's body, each R9 parameter is only read in place: `*x`, `**x`, a
-//! field or an element through it, and what those give. Any other use (the
-//! parameter as a value, an address of anything reached through it, a
-//! binding by address from it) is refused, and so (W4, LD673) is a write
-//! through, a writable slice of, or a copy out of a writable item's view.
-//! A pass between hooks A and B (check.rs, after R9's closures are
-//! numbered: the bridge's); one error per closure, its first by span.
+//! R9 in-place walk (ported from plainargs.rs's `r9_walk`; milestone R9,
+//! SH5f). Stage: ownership, a pass over the bridged `Program`, run by
+//! pipeline.kl before `f8walk.walk` and the graphs (only when
+//! `p.admitted.closures` is not empty).
+//!
+//! In an admitted closure's body (a closure whose R9 parameters the checker
+//! admitted, `Program.admitted.closures`), each R9 parameter may only be read
+//! in place: `*x`, `**x`, a field or an element through it, and what those
+//! give. Any other use (the parameter as a value, an address of anything
+//! reached through it, a binding by address from it) is refused, and so is a
+//! write through, a writable slice of, or a copy out of a writable item's
+//! view (W4). One error per closure, the first by span.
+//!
+//! Entry point: `r9_walk(p, diags)`. The parameter numbering is
+//! `Program.admitted`'s, built by the bridge in pipeline.kl; the root of a place
+//! is found with holders.kl's `r9_root`, shared with the graph builder.
+//!
+//! Relies on: hir.kl `Program` and its arenas, types.kl, holders.kl, diag.kl.
 
 use diag.{Span, Diag, Diags};
 use types.{Type, View};

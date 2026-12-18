@@ -1,25 +1,39 @@
-//! SH5a2: loans.rs's core on the graph graph.kl builds (milestones D, A
-//! and LH): the loans, the state and its join, the fixpoint, liveness,
-//! `step_inner`'s base arms, `conflicts`, `report`, `drop_report`,
-//! `next_use`, `across_call`, `returned`, the two-phase reservations, the
-//! call's `apart` and `swap`'s; `run`'s choice of the errors to tell (KF5:
-//! an error about no loan carries `NO_LOAN`).
+//! The loan checker: borrow.rs's loans analysis, the core of the borrow check
+//! (ported from src/borrow.rs's loans part; milestones D, A, LH, TH, LT1, J
+//! and others). Stage: ownership, per function, over the graph graph.kl builds,
+//! after moves.kl and drops.kl.
 //!
-//! SH5b-2: milestone TH (plan §31): `State`'s facts (`apart`), the
-//! elements' loans (`eloans`), the taints and `inh`; `th_dead`,
-//! `parts_step`, `fire`; the checks of a tuple literal's views
-//! (`apart_elems`), a closure's captures (`apart_captures`, milestone J),
-//! an element assignment (`apart_elem_assign`) and a store inside a leaf
-//! (`leaf_store`, LT-S).
+//! A *loan* (`Loan`) is a borrow of a place that stays alive while a view made
+//! from it is live. `Loans.new(bd, drops_live)` then `Loans.run(bd, out)` runs a
+//! forward dataflow over the graph to a fixpoint: the state (`LState`: the live
+//! loans of each view variable, the elements' loans `eloans`, taints, the parts
+//! known apart `apart`, held copies) with its join, liveness of the view
+//! variables, `step_inner`'s arms for each event kind, then `conflicts` (a
+//! write, move or drop of a place a live loan covers) and `report`
+//! (`drop_report`, `next_use`, `across_call`, `returned`, the two-phase
+//! reservations, a call's `apart` and `swap`'s). Which errors to tell when
+//! several apply is `run`'s choice (an error about no loan carries `NO_LOAN`).
+//! The parts, by milestone:
+//!  - TH (plan section 31): `apart` facts, the elements' loans, taints and
+//!    `inh`; checks of a tuple literal's views (`apart_elems`), a closure's
+//!    captures (`apart_captures`), an element assignment (`apart_elem_assign`)
+//!    and a store inside a leaf (`leaf_store`);
+//!  - LT1, LT1b-2, LT1x: the regions (`placeholder`, `static_arg`,
+//!    `returned_lt`, `returned_by`), the split values (`split_loans`, `seed`,
+//!    `reseed`, `Records`) and the call of an xpart function (`merge`);
+//!  - LT1+: flows (`flow` transfer; the whole-program gates are flow.kl's);
+//!  - `classify`: the class of a held result (graph.kl's `ClassRec`), used by
+//!    ownstage.kl's `held_classes` without checking.
+//! Results out of `run`: the diagnostics, `cross` (a store accepted across a
+//! parameter's parts, which makes the function xpart) and `flows`.
 //!
-//! SH5d: milestones LT1, LT1b-2 and LT1x: the regions (`placeholder`,
-//! `static_arg`, `returned_lt`, `returned_by`), the split values
-//! (`split_loans`, `seed`, `reseed`, `rec`, a narrowed part, `Records`)
-//! and a call of an xpart function (`merge`).
+//! Callers: ownstage.kl only (`check_with_xf`, `check_run`, `held_classes`).
+//! `pend_group` / `classify_pend` and the `pend` field are leftovers of the
+//! staged port; this pending machinery is being removed (branch sh6s3).
 //!
-//! The later milestones' parts aren't here: a graph with one of their
-//! events (or data) pends on its group (`pend_group`), and klc's answer
-//! for it isn't compared.
+//! Relies on: graph.kl (`Bd`, `Ev`, `Paths`), moves.kl (path helpers, sorted
+//! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), holders.kl,
+//! hir.kl, types.kl.
 
 use collections;
 use diag.{Span, Diag};

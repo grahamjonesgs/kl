@@ -1,11 +1,23 @@
-//! Exhaustiveness and unreachable arms (klc's check/coverage.rs, milestone
-//! Q): usefulness over a pattern matrix (Maranget, 2007), with integer
-//! ranges split at their ends (Q2) and the step limit.
+//! Exhaustiveness and unreachable-arm checking for `match` and patterns.
 //!
-//! The patterns the algorithm sees are hash-consed nodes (`Cov.nodes`), so
-//! two equal patterns are one node and coverage.rs's comparisons of
-//! sub-problems (`tried`) compare node ids. The checker (check.kl) builds
-//! the nodes from its HIR patterns (`p_of`) and words the messages.
+//! Stage: check (a helper of check.kl). Ported from check/coverage.rs.
+//! Usefulness over a pattern matrix (Maranget, 2007), with integer ranges split
+//! at their ends and a step limit.
+//!
+//! Main items: `Cov` (the checker's state: the hash-consed pattern nodes, the
+//! sub-problem memo), its `ctor` and `wild` constructors, `PN` (a node), `Row`,
+//! `Ct` (a constructor: `ct_bool`, `ct_variant`, `ct_single`, `ct_range`),
+//! `covers` and `int_value`. The patterns the algorithm sees are nodes in
+//! `Cov.nodes`, so two equal patterns are one node and sub-problems compare
+//! node ids. check.kl builds the nodes from its HIR patterns (`p_of`) and words
+//! the messages.
+//!
+//! Relies on: types.kl, wide (128-bit integers for ranges), ovf, collections.
+//! Used by: check.kl only (`Ck.cov`).
+//!
+//! Invariants:
+//! - Nodes are interned: callers must build patterns through `Cov` only, so
+//!   equality of nodes is equality of patterns.
 
 use collections;
 use types.{Tys, Type, IntTy};

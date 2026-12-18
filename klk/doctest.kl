@@ -1,16 +1,25 @@
-//! `klc test --doc` (klc's src/doc.rs, doc tests, SH6d, and the part of main.rs that reads its
-//! options): the Kl examples in the doc comments of a program, its modules or klc's libraries,
-//! each built as a program of its own and run.
+//! `klc test --doc` (ported from klc's src/doc.rs doc tests and the part of main.rs that reads
+//! its options): the Kl examples in the doc comments of a program, its modules or klc's
+//! libraries, each built as a program of its own and run. Stage: tools (test --doc).
+//!
+//! Entry points: `wants_doc` (is this `test` command a `--doc` one) and `test_doc_main`, called by
+//! tools.kl `tools_main`; `doc_tests` gathers the examples (`DocTest`, `push_test`), `run_tests`
+//! builds and runs them, `TestOptions` are the options (`USAGE` is klc's usage text, which
+//! tools.kl also prints for an unknown `KLC_HOST`). It reads the program as doc.kl does, and
+//! builds each example with pipeline.kl `build_text`.
 //!
 //! An example is a fenced code block with no language or `kl` (`markdown.code_blocks`); `fn main`
 //! makes it a whole program, any other is the body of a `fn main` (`example_program`). As klc's,
-//! each example is built in memory (`pipeline.build_text`, klk's own front end, checks, lowering
+//! each example is built in memory (`pipeline.build_text`: klk's own front end, checks, lowering
 //! and clang, from the libraries the doc side read) as if it were `HOME/doctest_K.kl` (HOME: the
 //! directory of the file given, so that its `use` finds the file's modules, else a temporary
-//! directory), K its place among the examples chosen; nothing is written beside the file (the
-//! review's BLOCKER 1). The executables go in a private temporary directory. A build's failure is
-//! the build's messages. The built example runs as testrun.rs's `run_limited` runs a test (the
-//! `child` library; the lines are testrun.kl's own, copied here).
+//! directory), K its place among the examples chosen; nothing is written beside the file. The
+//! executables go in a private temporary directory. A build's failure is the build's messages.
+//! The built example runs as testrun.kl's `run_limited` runs a test (the `child` library; the
+//! lines are testrun.kl's own, copied here).
+//!
+//! Relies on: doc.kl and docb.kl (the examples and the prelude text), markdown.kl, modules.kl,
+//! pipeline.kl, docfs.kl, child/process/fs.
 use os;
 use diag.{Diags};
 use symtab.{Syms};

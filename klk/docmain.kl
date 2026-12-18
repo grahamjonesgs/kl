@@ -1,4 +1,9 @@
-//! `klc doc`'s command line (doc.rs `main`): the options, the pages written, the fragment.
+//! `klc doc`'s command line (ported from klc's doc.rs `main`): the options (`FILE.kl` or `--lib`,
+//! `-o DIR`, `--private`, `--fragment OUT`, `--source-url URL`), the pages written, the fragment.
+//! Stage: tools (doc). Entry point: `run`, called by tools.kl `tools_main`; `prelude_text`
+//! reads lib/prelude.kl from the library directory for dochtml.kl. Relies on doc.kl
+//! (`collect_set`), dochtml.kl (`site`, `fragment`), docfs.kl (`create_dir_all`) and markdown.kl;
+//! `klc doc` writes its files into the directory and leaves others alone.
 use os;
 use paths;
 use markdown;

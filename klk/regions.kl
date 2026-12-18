@@ -1,10 +1,22 @@
-//! names/regions.rs: the lifetimes a signature writes (milestones LT1-LT3),
-//! as SH2a1 takes them (design R1): `DeclLts` (the declarations'
-//! lifetimes and two-lifetime leaves), `check_items`, `of_fn` (each
-//! function's regions and their outlives relation), `around` and `f8_sig`.
-//! A label is an index into `FnRegions.names`; 0 is `'static`. A `DeclKey`
-//! is an owner code (`2 id` a struct, `2 id + 1` an enum). Trait items'
-//! lifetimes are SH2a2's (their functions are pending `a2`).
+//! The lifetimes a signature writes (ported from names/regions.rs).
+//!
+//! Stage: names (declaration collection). Resolves the lifetime names in struct,
+//! enum and function signatures into regions and their outlives relation, so the
+//! checker and the ownership stages can tell which inputs a returned view may borrow.
+//!
+//! Main items: `DeclLts` (the declarations' lifetimes and two-lifetime leaves),
+//! `check_items` (checks the declarations' lifetimes), `of_fn` (each function's
+//! regions, `FnRegions`, and their outlives relation), `around` (the lifetimes a
+//! function takes around its arguments), `f8_sig` and `writes_lifetimes`
+//! (signature shape tests), `written` (the lifetimes a type writes). A label is an
+//! index into `FnRegions.names`; 0 is `'static`. A `DeclKey` is an owner code
+//! (`2 id` a struct, `2 id + 1` an enum). Trait items' lifetimes are handled in traits.kl.
+//!
+//! Relies on: ast.kl, hir.kl (`FnRegions`, `Split`, `Leaf`), names.kl (`Names`),
+//! types.kl, parser.kl (type text), symtab.kl, diag.kl, collections.
+//! Called from collect.kl (`check_items`, `of_fn`, `around`, `f8_sig`), traits.kl,
+//! main.kl and lsp_lifetimes.kl. The regions it makes (`FnRegions`) are what
+//! loans.kl, lt2x.kl and the other ownership stages read.
 
 use collections;
 use diag.{Diag, Diags, Span, find_from};

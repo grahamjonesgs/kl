@@ -1,17 +1,33 @@
-//! Types: klc's src/types.rs (less `LlLayouts`, SH3's), as plain data.
+//! Types: the type interner and the tables of the program's definitions.
+//!
+//! Stage: support, used by every stage from names on (src/types.rs, less the
+//! lowering's layouts, as plain data).
 //!
 //! A type is a `Ty`, an `i64`: the id of a node in one interner (`Tys.nodes`),
 //! so two types are equal when their ids are. `Tys.ty(t)` reads a node back as
-//! a `Type`, types.rs's enum with ids where it has `Box<Type>`; `Tys.mk`
-//! makes one. Lists of types (`Vec<Type>`) are interned cons cells (`NIL`,
-//! `Tg.Cons`), and so are a trait instance (`TraitInst`), its bindings and a
-//! `dyn` type's traits (`DynTrait`): each is an id too, equal when equal.
+//! a `Type` (the enum with ids where Rust has `Box<Type>`); `Tys.mk` makes one.
+//! Lists of types are interned cons cells (`NIL`, `Tg.Cons`), and so are a trait
+//! instance (`TraitInst`), its bindings and a `dyn` type's traits (`DynTrait`):
+//! each is an id too, equal when equal.
 //!
-//! The tables (`Structs`, `Enums`, the type parameters, closures and traits)
-//! are `Tys`'s; every query takes the `Tys` (types.rs's `Defs`). Where
-//! types.rs asks a later step's code (gtraits, the checker), the port says
-//! so with `pend` (SH2's "pending", SELF_HOSTING_PLAN §10) and answers as
-//! types.rs would with no traits.
+//! The tables (`Structs`, `Enums`, type parameters, closures, traits, impls)
+//! are `Tys`'s and every query takes the `Tys` (`Defs` in Rust). Main items:
+//! `Tg` and `TyNode` (node tags), `Type`, `View`, `IntTy`, `Builtin`,
+//! `BuiltinStruct`, `StructDef`, `EnumDef`, `ClosureDef`, `ParamDef`, `TraitDef`,
+//! `ImplDef`, `TyInst`, `Head`, `Impls`, `LangTraits`, `Traits`, `Form`, `Pend`.
+//! Where the Rust code asks a later step (the checker, trait solving), the port
+//! answers as a trait-free program would and records a `Pend`; that machinery is
+//! being removed (branch sh6s3).
+//!
+//! Relies on: collections, hash, diag (`Span`), wide.
+//! Used by: nearly every module (names, collect, traits, check, hir, mono,
+//! lower, the ownership stages, lsp_*, doc).
+//!
+//! Invariants:
+//! - Type equality is id equality: every constructor goes through `Tys.mk`.
+//!   Relied on by every stage that keys tables or compares types by `Ty`.
+//! - Dump readers (hirio.kl) must not depend on interner order; ids are not
+//!   stable across runs, only the types' meaning is.
 use collections;
 use hash;
 use diag.{Span, shown_key};

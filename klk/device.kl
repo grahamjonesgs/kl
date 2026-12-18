@@ -1,6 +1,16 @@
-//! device.rs: memory-mapped devices (milestone K), their registers,
-//! fields and interrupts: the declarations (the checker's register
-//! accesses are SH2b's).
+//! Memory-mapped devices: their registers, fields and interrupts (ported from device.rs).
+//!
+//! Stage: names. `collect` turns the `device` declarations of the Ast into
+//! `Devices` (`DeviceDef`, `RegDef`, `FieldDef`, `IrqDef`): register widths and
+//! modes, field bit ranges, `as E` field enums (resolved by a callback from
+//! names.kl), interrupt sources and acks. `uint_for` maps a register width to its
+//! integer type; `hex_upper` prints a `Wide` as hex.
+//!
+//! Relies on: ast.kl (`DeviceDecl`, `RegDecl`), types.kl, wide.kl and ovf.kl
+//! (values are `Wide`), symtab.kl, diag.kl.
+//! Called from names.kl (`collect_devices`). The results (`Names.regs`,
+//! `Names.devices`) are read by check.kl and regcheck.kl (register accesses),
+//! hir.kl, hirio.kl, lower.kl (via the Hir) and the IDE modules.
 
 use diag.{Diag, Diags, Span, push_byte};
 use ast.{Ast, DeviceDecl, RegDecl, Mode, Ident, TypeKind};

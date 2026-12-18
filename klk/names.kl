@@ -1,7 +1,40 @@
-//! names.rs: the program's names and signatures (`collect`), and written
-//! types resolved (`resolve_in`); names/traits.rs's `Globals` methods
-//! (the steps themselves are traits.kl's), and names/dyntrait.rs's trait
-//! objects' types (SH4b3: `resolve_dyn`, `check_dyn`, `dyn_later`).
+//! Names stage: the program's items, signatures and written types.
+//!
+//! Stage: names (after the front end's merge, before the checker). `Names` is the
+//! program-wide table the later stages share: the merged tree, the symbols, the
+//! type tables (`Tys`), every function's and global's signature (`FnSig`,
+//! `GlobalSig`), the trait and impl tables, and the diagnostics the names stage
+//! raises. `new_names` builds it; collect.kl's `collect` fills it; check.kl
+//! takes it over (`Ck.g`) and keeps reading and growing it.
+//!
+//! Main items:
+//! - `Names` and its methods: `resolve_in` turns a written type (`ast` type
+//!   nodes, in a `Scope`) into a `Ty`, with the lifetime/view rules, bounds,
+//!   associated types and constants, lengths and the `Missing`/`Asserted` bound
+//!   records; the `Globals`-style methods the trait steps need (they live here
+//!   because `resolve_in` uses them; the steps themselves are traits.kl's).
+//! - Trait objects' types: `resolve_dyn`, `check_dyn` (object safety, using
+//!   dynobj.kl) and `dyn_pending`/`DynPend` (a `dyn` written before the trait
+//!   headers are known has its object-safety check done later).
+//! - Records for later stages: `Obligation`/`ViewObligation` (checked after
+//!   hook A), `Edge` (generic-type edges for expand.kl's expansive-cycle test),
+//!   `ProjStop`, `BRef`, `PendMixed`, and `pending`/`Pending` (items an
+//!   unfinished step leaves out; this machinery is being removed, branch sh6s3).
+//! - Small helpers other modules import: `bare`, `c_symbol`, `is_builtin_type`,
+//!   `is_prelude`, `drop_bound`, `rfind`, `owner_*`, `Scope`/`no_scope`.
+//!
+//! Relies on: diag, ast, symtab, merge (the merged tree), types (`Tys`, `Type`),
+//! hir (ids, `FnRegions`), regions, device, attrs, cdata, wide, dynobj.
+//! Used by: collect.kl, traits.kl, check.kl and every later stage that reads
+//! signatures (contexts, expand, lower, mono users, lsp_*, doc, genboard).
+//! Ported from src/names.rs and src/names/*.rs.
+//!
+//! Invariants:
+//! - `Ty` ids come from one interner (types.kl); signatures hold ids only.
+//!   Established by `resolve_in`, relied on by check.kl and mono.kl.
+//! - Items are resolved in a fixed order (collect.kl: types, traits, impls,
+//!   signatures); `resolve_in` must not need a trait fact that a later step
+//!   produces, hence `dyn_pending`.
 
 use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from, suggest};

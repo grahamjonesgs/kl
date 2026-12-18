@@ -1,20 +1,32 @@
-//! Recursive-descent parser: tokens to the syntax tree (klc's src/parser.rs).
+//! Recursive-descent parser: tokens to the syntax tree (ported from src/parser.rs).
 //!
-//! Errors are pushed to the diagnostics list and the failing rule returns
-//! `Err(())`. Statement and item rules then resynchronise (skip to the next
-//! `;`, `}` or item keyword), so a file with several mistakes reports
-//! several errors.
+//! Stage: front end, after the lexer. `parse(tokens, diags, table, tree)` appends
+//! a file's items to the arenas of `Ast` (ast.kl) and returns its `Module`.
+//! `parse_with_roles` also records each token's role (`Role`, for `klc fmt`, klfmt.kl);
+//! `parse` keeps none. `type_text` and `bound_text` print a type or bound as written;
+//! `move_scan` finds a `move` closure token; `set_height` / `MAX_HEIGHT` set the
+//! nesting limit (see Invariants).
+//!
+//! Errors are pushed to the diagnostics list and the failing rule returns `Err(())`.
+//! Statement and item rules then resynchronise (skip to the next `;`, `}` or item
+//! keyword), so a file with several mistakes reports several errors.
 //!
 //! Precedence, loosest first (as in Rust):
 //!   `..` `..=` (not chainable), `||`, `&&`, comparisons (not chainable),
 //!   `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, `as`, unary `- !`, postfix
 //!   (call, field, index). Inside `[ ]`, `a..b` is a slice's bounds.
 //!
-//! Kl's shape: the nodes go in the arenas of an `Ast` (ast.kl), which the
-//! parser owns while it runs, as it does the diagnostics and the symbol table
-//! (moved in and out by `parse`). The tokens' roles (`Role`, for `klc fmt`:
-//! klfmt.kl) are kept only by `parse_with_roles` (SH6b); `parse` keeps none,
-//! so the compiler's parse is as before.
+//! Shape: the nodes go in the arenas of an `Ast`, which the parser owns while it
+//! runs, as it does the diagnostics and the symbol table (moved in and out by `parse`).
+//!
+//! Invariants: the nesting height limit is set once at start-up by main.kl from
+//! `stacklimit.height_for` (klc's formula, sized to the stack klk got); the parser
+//! refuses deeper expressions exactly where klc does, and later recursive stages
+//! rely on that bound to stay within the stack. Word ids (`W_PUB`, ...) are
+//! symtab.kl's fixed ids, so the symbol table must be created by `Syms.new`.
+//!
+//! Relies on: lexer.kl, ast.kl, symtab.kl, diag.kl, wide.kl.
+//! Called from modules.kl (`load_files`); also the tools and regions.kl.
 use ast.{Ack, Arm, Ast, AttrArg, Attr, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
 use diag.{Diag, Diags, Span, edit1, edit2};
 use lexer.{Tok, Token};

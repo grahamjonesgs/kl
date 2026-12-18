@@ -1,13 +1,41 @@
-//! borrow.rs's `Builder`, whole (SH5a1): the control-flow graph of one
-//! function with every event kind, the view variables and the `Cfg`'s
-//! records, which drops.kl's analysis and SH5's loans read.
+//! The control-flow graph of one function with every event kind (ported from
+//! borrow.rs's `Builder`). Stage: ownership (the borrow checker's first
+//! step); every later ownership pass reads what is built here.
 //!
-//! klc keys temporaries, moves and owners by an expression's address; klk
-//! by its id. Variables, sites and locals are numbers, -1 for none.
+//! `Bd` (the builder) holds the `Program` for the stage and the graph of the
+//! function it was asked for: basic blocks (`BBlock`) of ordered events (`Ev`:
+//! moves, borrows, writes, drops, calls, flows, ...), the interned places
+//! (`Paths`, `Place`), the view variables (`VL` lists), the sites (moves,
+//! calls, temporaries, matches, loops) and side tables (`HeldWriteRec`,
+//! `FlowRec`, `CapRec`, `ElemRec`, `OverwriteRec`, ...), plus the builder's own
+//! errors (`Bd.errors`). `Bd.new(p)` then `Bd.build(f)` builds function `f`;
+//! `R_*`, `P_*`, `WK_*`, `DA_*`, `BF_*`, `MS_*` are the numeric codes of
+//! root kinds, projections, write kinds, drop sites, borrow flags and move
+//! sites. Variables, sites and locals are numbers, -1 for none; unlike klc,
+//! which keys temporaries, moves and owners by an expression's address, klk
+//! keys them by the expression's id.
 //!
-//! The arms of `expr_kind` are their own functions, called through a
-//! table (`Outlined`): an expression's recursion holds their frames at
-//! every level (stage-edge's chain6000 and deep6000 on klk's 8 MB stack).
+//! Callers: ownstage.kl (`run_checked`, held classes, the `klk stage own`
+//! dump), drops.kl (`run`), instcheck.kl (instances), and loans.kl / moves.kl /
+//! drops.kl / cfgdump.kl, which read the graph's fields only. They never read
+//! the builder's own state, only the graph's fields, the inputs (`p`, `f`,
+//! `classes`, `xpart`, `flowing`) and the build's status (`class_read`).
+//!
+//! The arms of `expr_kind` are their own functions, called through a table
+//! (`Outlined`): an expression's recursion would hold their frames at every
+//! level, which overflows klk's 8 MB stack on very deep bodies.
+//!
+//! Settings: `GQUIET` (no builder lines on stderr), `REC`/`NOTES` (record the
+//! hover notes for the language server), `SC_GRAPH` (the self-check hook). The
+//! builder's pending machinery (`pending`) is being removed (branch sh6s3).
+//!
+//! Invariants: the program has had `hoist.hoist_lends`, `drops.number_exits` and
+//! `instreg.fill_call_regions` applied and f8walk.kl / r9walk.kl run (all in
+//! ownstage.kl `run_checked`); the builder relies on those marks and on
+//! holders.kl's `holder_info`, `r9_root` and `param_f8`.
+//!
+//! Relies on: hir.kl (`Program`, expressions, patterns), types.kl, holders.kl,
+//! hoist.kl, check.kl, ast.kl.
 
 use collections;
 use hash;

@@ -1,10 +1,23 @@
-//! `klk dump-hir --sigs`: what `klc dump-hir --sigs` prints after
-//! names::collect (src/dump_hir.rs's `sigs`), item by item, for the
-//! oracle's `sigs` form (klk/tools/oracle.py). SH2a1 prints every item it
-//! collects; what it leaves to SH2a2 (traits) or to `const` (a
-//! non-literal array length) it lists as `pending REASON LABEL`, and the
-//! oracle doesn't compare those items. The trait tables (`traits`, the
-//! trait and impl ids, the bound references) are SH2a2's and not printed.
+//! `klk dump-hir` text forms (ported from src/dump_hir.rs): what klc's hidden
+//! `klc dump-hir` prints at each hook, for the oracle (klk/tools/oracle.py).
+//! Stage: tools (debug and oracle output of the names and check stages).
+//!
+//! `sigs` (`klk dump-hir --sigs`) prints, item by item, what `names::collect`
+//! gathered (structs, enums, traits, impls, functions, devices, layouts), with
+//! each item's site; an item klk leaves undone is listed as `pending REASON
+//! LABEL` (the oracle doesn't compare those; this is being removed, branch
+//! sh6s3). `hook_a` prints each checked function (hook A: the checker's result;
+//! `digest` gives a built-in module's functions as a digest), `items` the
+//! diagnostics pushed while each item was checked, and `layout_lines` the
+//! layouts. `Canon` makes the canonical type names; `regions_text`,
+//! `device_debug`, `reg_debug`, `head_debug`, `opt_debug`, `view_name`,
+//! `kind_name` and others write Rust-`Debug`-shaped text and are shared with
+//! hirio.kl, ownstage.kl and dumpide.kl.
+//!
+//! Callers: main.kl (`dump-hir`), collect.kl, check.kl, hirio.kl, ownstage.kl,
+//! dumpide.kl. Relies
+//! on: collect.kl (`Collected`), check.kl (`Ck`), names.kl, types.kl, hir.kl,
+//! device.kl, dump.kl.
 
 use collections;
 use diag.{Span};

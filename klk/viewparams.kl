@@ -1,20 +1,33 @@
-//! klc's src/check/viewparams.rs (milestone V-a, plan §32.4; SH5b): type
-//! parameters that admit views, worked out from the templates after every
-//! body is checked, as J's call-only verdicts are (callonly.kl), by a walk
-//! over every mention of the parameter and a greatest fixpoint over the
-//! items' relations; then the type arguments that were closure-held views
-//! (VA2) are checked against them (the obligations, §32.4.2).
+//! Type parameters that admit views (ported from src/check/viewparams.rs;
+//! milestone V-a, SH5b). Stage: check, run after every body is checked and
+//! after callonly.kl's `analyse`, before the ownership stages.
 //!
-//! A parameter `P` *admits views* when every mention of it is in a carrier
-//! position (`P`, `*P`, `*const P`, a tuple, `Option` or `Result` holding a
-//! carrier, an instance `S<.., X, ..>` with `X` a carrier at a position of
-//! `S` that admits views, a closure holding a carrier by value whose
-//! signature doesn't mention `P`) or inside a projection (rule 1'), and
-//! every value of a carrier type is only bound, assigned, written through a
-//! view, given to a callee's admitting parameter, put in a literal,
-//! captured, called, returned, read, viewed, matched or dropped (rule 2').
-//! The mixed rule for the instances is checked on the concrete types
-//! (`mixed_in`).
+//! A parameter `P` *admits views* when a view (a borrow) may be given as its
+//! type argument. It is worked out from the templates, as call-only verdicts
+//! are (callonly.kl), by a walk over every mention of the parameter and a
+//! greatest fixpoint over the items' relations:
+//!  - rule 1': every mention is in a carrier position (`P`, `*P`, `*const P`,
+//!    a tuple, `Option` or `Result` holding a carrier, an instance `S<.., X, ..>`
+//!    with `X` a carrier at a position of `S` that admits views, a closure
+//!    holding a carrier by value whose signature doesn't mention `P`) or inside
+//!    a projection;
+//!  - rule 2': every value of a carrier type is only bound, assigned, written
+//!    through a view, given to a callee's admitting parameter, put in a
+//!    literal, captured, called, returned, read, viewed, matched or dropped.
+//! The type arguments that were closure-held views are then checked against
+//! the verdicts (the obligations; `check_views` returns them for callonly.kl's
+//! `check_obligations` as `CheckOut`). The mixed rule for instances is checked
+//! on concrete types (`mixed_in`).
+//!
+//! Entry points: `check_views`, `mixed_in`, `verdicts_of` (the verdicts as
+//! `hir.ViewVerdicts`, for the language server's hover, with
+//! `closures_written`), `rule_instance_why`. Callers: pipeline.kl
+//! `checked_parts` (all but `rule_instance_why`) and mono.kl (`mixed_in` and
+//! `rule_instance_why` on instances only monomorphisation makes).
+//!
+//! Relies on: callonly.kl (`Bodies`, `SpanParam`, `JWhy` and helpers; the
+//! call-only verdicts, `jv`), check.kl's `Done` records, names.kl, types.kl,
+//! expand.kl.
 
 use diag.{Span, Diag, Diags, Note};
 use diag;

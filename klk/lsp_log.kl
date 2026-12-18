@@ -1,35 +1,42 @@
-//! The language server's session log, its replay's reader and the fault injection (klc's
-//! src/lsp_log.rs, ported in SH6f1; SH6's design section 2.1, 4-5).
+//! The language server's session log, its replay's reader and the fault injection (from klc's
+//! src/lsp_log.rs; its header gives the log format). Stage: tools (lsp). Used by lsp.kl
+//! (`read`, for `lsp --replay FILE`), lsp_server.kl (`Log`, `Faults`), lsp_base.kl (`probe_start`,
+//! `probe_end`) and super.kl (`parse_usize`).
 //!
-//! - `KLC_LSP_LOG=FILE` records a session as klc does (lsp_log.rs's header gives the format): each
-//!   message the server is given, each batch's end (`p`), each message it sends, `! panic` after
-//!   an event in which an analysis failed, `eof` and `exit C`. A directory (an existing one, or a
-//!   name ending in `/`) takes one log per server, `main.PID.K.log`. `KLC_LSP_LOG_MAX` (bytes,
-//!   default 64 MiB) ends a log with `truncated`. Under the supervisor (super.kl) each worker
-//!   writes its own log: with a directory each its own file, with a FILE a restarted worker
-//!   appends (`APPEND`: no header, a `name restart` line, the replayed session not logged again,
-//!   the size limit counted from the file's size), so the log of the worker that died is kept.
-//!   The appended log is a worker's debugging record, not the session as klc would log it (the
-//!   message the worker died in is logged twice).
-//! - `read`: a log's events, for `klc lsp --replay FILE` (lsp.kl).
-//! - `KLK_LSP_FAULT=SPEC[,SPEC...]`, klc's `KLC_LSP_FAULT` specs (`analysis:N`, `request:METHOD[:N]`,
-//!   `write:METHOD[:N]`), for the worker (`Faults`): `analysis:N` kills the worker in its Nth
-//!   document analysis, `request:` when the request starts, `write:` after it has written part of
-//!   the answer (the header and half the body). The counts go on across the worker's restarts: the
-//!   supervisor gives a new worker the counts so far. And klc's `crash:MARK` (hidden, SH6f1's
-//!   review fix-up): every document analysis of a text that contains MARK dies, as a checker
-//!   that really crashes on a document does (klc: its failed analysis); the worker dies in it
-//!   whenever it is made, while a restarted worker restores too, unless the supervisor poisoned
-//!   the document. klk's own, for the supervisor's tests (klc ignores them; under the supervisor
-//!   only): `restore:N` kills the worker in the Nth analysis made again in a restore,
-//!   `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before its `S`),
-//!   `published:N` after the Nth notification a publish writes (both judged against klc's
-//!   transcript without a fault); each counted across workers.
-//! - Probes (SH6g): `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes
-//!   that isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe
-//!   is the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
-//!   its number in the request; `q` its end), and the supervisor gives the request again with
-//!   that probe failed (`{"op":"probes","fail":[N...]}`): klc's answer with its caught panic.
+//!  - `KLC_LSP_LOG=FILE` records a session as klc does: each message the server is given, each
+//!    batch's end (`p`), each message it sends, `! panic` after an event in which an analysis
+//!    failed, `eof` and `exit C`. A directory (an existing one, or a name ending in `/`) takes one
+//!    log per server, `main.PID.K.log`. `KLC_LSP_LOG_MAX` (bytes, default 64 MiB) ends a log with
+//!    `truncated`. Under the supervisor (super.kl) each worker writes its own log: with a
+//!    directory each its own file, with a FILE a restarted worker appends (`APPEND`: no header, a
+//!    `name restart` line, the replayed session not logged again, the size limit counted from the
+//!    file's size), so the log of the worker that died is kept. The appended log is a worker's
+//!    debugging record, not the session as klc would log it (the message the worker died in is
+//!    logged twice).
+//!  - `read`: a log's events, for `klc lsp --replay FILE` (lsp.kl).
+//!  - `KLK_LSP_FAULT=SPEC[,SPEC...]`, klc's `KLC_LSP_FAULT` specs (`analysis:N`,
+//!    `request:METHOD[:N]`, `write:METHOD[:N]`), for the worker (`Faults`): `analysis:N` kills the
+//!    worker in its Nth document analysis, `request:` when the request starts, `write:` after it
+//!    has written part of the answer (the header and half the body). The counts go on across the
+//!    worker's restarts: the supervisor gives a new worker the counts so far. And klc's
+//!    `crash:MARK` (hidden): every document analysis of a text that contains MARK dies, as a
+//!    checker that really crashes on a document does (klc: its failed analysis); the worker dies
+//!    in it whenever it is made, while a restarted worker restores too, unless the supervisor
+//!    poisoned the document. klk's own, for the supervisor's tests (klc ignores them; under the
+//!    supervisor only): `restore:N` kills the worker in the Nth analysis made again in a
+//!    restore, `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before its
+//!    `S`), `published:N` after the Nth notification a publish writes (both judged against klc's
+//!    transcript without a fault); each counted across workers.
+//!  - Probes: `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes that
+//!    isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is
+//!    the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
+//!    its number in the request; `q` its end), and the supervisor gives the request again with
+//!    that probe failed (`{"op":"probes","fail":[N...]}`): klc's answer with its caught panic.
+//!
+//! Invariants:
+//!  - The probe numbering is per request: `probe_start` counts the probes of the request being
+//!    handled, and `Q N` on fd 3 gives the supervisor the number it later names in `fail`
+//!    (established here, relied on in super.kl and lsp_base.kl `probe_analysis`).
 use os;
 use c;
 use fs;

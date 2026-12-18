@@ -1,6 +1,12 @@
-//! The language server's navigation (klc's lsp.rs `definition`, `implementation`, `references`;
-//! SH6f2): where a name, operation, lifetime or label is declared, what implements it, and every
-//! place that refers to it.
+//! The language server's navigation (from klc's lsp.rs `definition`, `implementation`,
+//! `references`): where a name, operation, lifetime or label is declared, what implements it,
+//! and every place that refers to it. Stage: tools (lsp). Entry points: `definition`,
+//! `implementation`, `references` (called by lsp.kl), `import_at` (the `use` at an offset; used
+//! by lsp_rename.kl).
+//!
+//! Relies on: lsp_base.kl (`Analysis`, locations), lsp_common.kl, the index (ide.kl `Def`, `Use`),
+//! lsp_traits.kl (trait methods, operations), lsp_iter.kl (built-in iterator methods) and
+//! lsp_lifetimes.kl (lifetimes and labels).
 use diag;
 use diag.{Span};
 use ide;

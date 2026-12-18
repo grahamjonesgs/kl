@@ -1,10 +1,27 @@
-//! own.rs's `holder_info` (SH3b, the SH3 design's Revision 1 R1): which
-//! str holders of a function may hold strs that aren't static
-//! (`StaticStrs`, its fixpoint), for borrow.rs's `active` and its builder.
-//! Only the judgements, not the messages: each `why` is a bool here (its
-//! text never reaches the builder). The R9 parameters' and the F8 views'
-//! reads (`r9_root`, `through_f8`, f8walk.rs's `f8_value`) since SH5a1. The
-//! debug recheck's mode (`recheck`) only under `--self-check` (SH6i, `SC_OWNING`).
+//! Which str holders may hold non-static text (ported from own.rs's
+//! `StaticStrs` and `holder_info`, plus parts of plainargs.rs and f8walk.rs).
+//! Stage: ownership, before the graphs: graph.kl asks it as it builds, and the
+//! own-run is the first per-function check.
+//!
+//! A `str` kept in a field, an element or a global must be static (a literal, a
+//! constant, or a str read from another such place); other text needs a
+//! `String`. `StaticStrs` computes, by a fixpoint over a function's locals,
+//! which holder locals may hold strs that are not static (`HolderInfo`:
+//! `dynamic` locals, `dyn_exprs`, `nonstatic`), reading R9 parameters
+//! (`r9_root`) and F8 views (`through_f8`, `param_f8`, `ret_f8`, f8walk.kl's
+//! tests) as they hold. `holder_info` returns only the judgements (a bool
+//! each) for graph.kl; `own_run` also keeps the `why` texts and reports the
+//! errors ("can't store this str in ...") with notes and fixes. The debug
+//! recheck mode (`SC_OWNING`) is set only by `--self-check` (selfcheck.kl).
+//!
+//! Callers: graph.kl (`holder_info`, `pairs`, `param_f8`, `r9_root`),
+//! ownstage.kl and instcheck.kl (`own_run`), r9walk.kl (`r9_root`).
+//!
+//! Invariants: `Program.f8_locals`/`f8_fns` (f8walk.kl `walk`) and
+//! `Program.admitted.r9` (the bridge) are read here and must be filled first;
+//! established in pipeline.kl before `ownstage.run_checked`.
+//!
+//! Relies on: hir.kl `Program`, types.kl, lt2x.kl (`active_basic`), diag.kl.
 
 use collections;
 use types.{Type, View, CaptureMode, Sub};

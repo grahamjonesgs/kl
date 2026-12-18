@@ -1,11 +1,39 @@
-//! check.rs's `check`, to hook A (SH2b1: FnChecker's core). Each function
-//! body is checked by `Ck`, which owns names' `Names` (the tree, the
-//! symbols, the types), the diagnostics and the HIR arenas; the current
-//! function's state is `Fs` (klc's FnChecker fields). What a later step
-//! ports (patterns, `Option`, f64, globals: b2; generic and trait calls:
-//! c; closures, iterators: d; `dyn` and the machine: SH4b) makes the
-//! function pending (`pend`): its HIR is dropped, its diagnostics too, and
-//! `klk dump-hir` prints `fn ID "KEY" pending STEP`.
+//! The checker: each function body checked into HIR (hook A).
+//!
+//! Stage: check (after names, before the ownership stages). `check(c, diags,
+//! src)` takes names' `Collected` and returns a `Ck`, which owns the `Names`
+//! table, the diagnostics and the HIR arenas (`Ck.hir`, hir.kl); it checks the
+//! items (globals first, then each function and the item-level passes).
+//! The current function's state is `Fs`; `Frame`, `LoopCtx`, `LocalInfo`,
+//! `Partial`, `Dest`, `Access`, `Origin` and friends model places, borrows and
+//! control flow while one body is walked. Type inference, method and trait
+//! resolution, closures and iterators, `dyn` calls, registers and handler
+//! bodies, patterns (exhaustiveness via cover.kl) and the item-level passes
+//! (private-in-public, missing methods ...) are all here, as methods of `Ck`.
+//!
+//! Output: typed HIR per function (`hir.Func` bodies), with each call's
+//! resolution, obligations the ownership stages read (`Obligation` lists in
+//! `Names`), generic edges (expand.kl's `call_edges`/`trait_edges`) and the
+//! editor's records (`ide`). `check` is "hook A"; pipeline.kl then runs expand,
+//! hoist/drops/graph/loans/... (hook B to C), mono (C to D) and lower.
+//!
+//! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, cover.kl,
+//! expand.kl, dynobj.kl, wide, ovf, cabi, regcheck, uses, device, attrs, jlib,
+//! process, ide, dump.
+//! Used by: pipeline.kl (`check_file`), main.kl, doc.kl, genboard.kl, lsp_*,
+//! dumphir.kl, and later stages that call its helpers (mono, instcheck, graph,
+//! loans, ownstage, viewparams, callonly, contexts).
+//! Ported from src/check.rs and src/check/*.rs.
+//!
+//! A function the checker can't finish is `pend`ed: its HIR is dropped and
+//! pipeline.kl reports `pending STEP` for it. This machinery is being removed
+//! (branch sh6s3).
+//!
+//! Invariants:
+//! - Every expression, statement, block, arm and pattern is an index into the
+//!   `Hir` arenas and every type a `Ty` id; later stages key their tables by
+//!   these ids (hir.kl). Established here, relied on by all later stages.
+//! - Lengths are worked out by the checker itself (`give_lens`), not by names.
 
 use collections;
 use diag.{Diag, Diags, Span};

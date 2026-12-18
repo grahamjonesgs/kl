@@ -1,22 +1,41 @@
-//! `klk build` (SH3's pipeline join, SELF_HOSTING_PLAN §26): klk's own
-//! passes end to end on a source file: the front end and the checker (SH1,
-//! SH2), the program at hook B made from the checker's result (`bridge`),
-//! then the drops (SH3b), mono (SH3c) and the lowering (SH3d), to LLVM IR.
+//! The pipeline: klk's passes joined into the commands `klk build`, `test`, `run`, `check` and
+//! `dump-ide`, and the entry points the language server, `doc` and `test --doc` use.
+//! Stage: driver for the whole compiler; main.kl and the tools call it.
 //!
-//! What klk doesn't do yet is refused, never guessed: a function the
-//! checker left pending (its step: `b2`, `d`), a part of check.rs
-//! between hooks A and B that isn't ported (below), and anything a later
-//! stage leaves pending (`sh5-*`, mono's `sh2d-expansion`, the lowering's
-//! `stand-in`). Nothing is SH4b's since SH4b6. A refusal prints
-//! `klk build: pending STAGE REASON (N)` lines on stderr and exits 3, and
-//! no IR is written. Since SH5h-3 every check klc runs is run (SH5's
-//! ownership, borrowing and lifetime checks with the rest, as `klk check`
-//! runs them), and a pend anywhere refuses, as `klk check` judges it: no
-//! `--trust`, no superset of what klc accepts. `Program.admitted`
-//! (plainargs.rs's admissions, which the drops and the holders read):
-//! klk's checker records the admissions it makes (SH2c2c-1), and a checked
-//! call that would admit a plain view without a record is refused (`bridge
-//! sh5-admitted`).
+//! Order of the passes (`front_rec`, then `check_file` for a check or `compile_link` for a build):
+//! read; lexer and parser (ast.kl arenas); `modules.load_files`; `merge.merge`; `collect.collect`
+//! and `check.check` (names, then bodies, giving hir.kl's program); the AST dropped (`phase
+//! "ast"`); the checker's follow-ups (`checked_parts`: call-only, view parameters, obligations;
+//! then `contexts`, `expand`, `recviews`); `bridge` (the checker's result made into the
+//! `hir.Program`); `ownstage.run_checked` (ownership checks, the borrow check with graph,
+//! loans, holders, moves, f8walk and r9walk, then the drops: hoist, exits, plans, apply);
+//! `mono.run_handled` (with the instance checks, instcheck.kl); `lower.lower_ir` (LLVM IR text,
+//! spilled to a file function by function: spill.kl); `build.link` (clang). `klk check` stops
+//! before the lowering and judges the program. `KLK_PHASES=1` prints each stage's time and
+//! memory (`phase`).
+//!
+//! Main entry points: `build_cmd`, `test_cmd`, `run_prog_cmd`, `check_cmd`, `ide_cmd` (all
+//! main.kl and selfcheck.kl), `ide_begin`/`ide_end` (the module state of one analysis),
+//! `build_text` (doctest.kl: a program given as text, built in memory), `analyze_text` and
+//! `LSP_FRONT_HOOK` (lsp_base.kl and lsp_server.kl: one analysis of a document, with what the
+//! index recorded), `flowing_of` and `text_arg` (doc.kl). `testrun.run` runs the built tests
+//! (testrun.kl).
+//!
+//! A part klk can't judge is refused, never guessed: each stage records what it left pending in
+//! a `Why`, a refusal prints `klk build: pending STAGE REASON (N)` on stderr and exits 3, and no
+//! IR is written; `klk check` exits 3 the same way. All of klc's checks run (ownership,
+//! borrowing, lifetimes) and a pend anywhere refuses. This pending machinery, and the `--trust`
+//! flag (now only the message `trust_gone`), are being removed (branch sh6s3).
+//!
+//! Invariants:
+//!  - The AST is gone after `front_rec`'s `phase "ast"`: every later pass reads the HIR, or took
+//!    what it needs from the AST before then (`contexts.ast_marks`). Established in `front_rec`;
+//!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
+//!  - `Program.admitted` (the plain views a call may take, plainargs.rs's admissions) is recorded
+//!    by the checker and read by the drops and the holders; a checked call that would admit a
+//!    plain view without a record is refused (`bridge`, reason `sh5-admitted`).
+//!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
+//!    by `front_rec` and read by `check_file` for `klk check`'s per-pass keys.
 use jlib;
 use os;
 use collections;

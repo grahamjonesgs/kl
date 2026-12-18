@@ -1,9 +1,30 @@
-//! The language server's base (klc's src/lsp.rs, ported in SH6f1): an analysis of a document and
-//! what every method needs of it. UTF-16 positions (`Lines`), URIs and paths, the copies of klc's
-//! libraries an editor is shown, and the diagnostics a document's analysis gives (`diagnostics`).
+//! The language server's base (ported from klc's src/lsp.rs): an analysis of a document and what
+//! every method needs of it. Stage: tools (lsp). Entry points: `analyze` (a document's `Analysis`,
+//! as klc's `analyze` makes it) and `probe_analysis` (an analysis that isn't a document's: told
+//! to the supervisor, so that a crash in it is klc's caught panic); `Lines` (UTF-16 positions),
+//! URI and path helpers (`uri_to_path`, `path_to_uri`, `library_copy`: the copies of klc's
+//! libraries an editor is shown), `diagnostics`, and `position`, `range`, `location`.
+//!
+//! `Analysis` holds what one analysis found: the sources and modules, the diagnostics, the
+//! recorded index (ide.kl) and the type table at the end (`tys`; every type the index names is
+//! an id of it: `top` and `end` give the tables at `top_level` and at `enums`), the merged module
+//! with its tree and names (`m`, `mm`, `tree`, `sy`), the loop labels and the declarations.
 //!
 //! The method families (lsp_hover.kl, lsp_nav.kl, ...) `use` this module and lsp_server.kl; the
-//! server (lsp.kl) uses them all.
+//! server (lsp.kl) uses them all. This module calls pipeline.kl `analyze_text` (the passes with
+//! recording on) and sets modules.kl `READ_HOOK`, so that modules are read from the open
+//! documents first.
+//!
+//! Invariants:
+//!  - The merged module, tree and outline are captured while the front end has them: lsp_server.kl
+//!    `Server.new` sets pipeline.kl `LSP_FRONT_HOOK` to lsp_symbols.kl `outline`, which
+//!    `front_rec` calls after merge and before collect; `outline` calls `capture` here, filling
+//!    `FRONT` and `SYMBOLS`, which `analyze` takes. The tree has no function bodies'
+//!    expressions (the checker gives them back as it goes), so no method may expect a body in
+//!    it. Established in pipeline.kl `front_rec`, relied on in `analyze` and every method that
+//!    reads `a.m`, `a.tree` or `a.sy`.
+//!  - After a failed analysis (`failed`) every table is empty and the one diagnostic is `FAILED`;
+//!    every method must cope with empty `mods`, `index` and `tys` (established in `analyze`).
 use os;
 use c;
 use collections;

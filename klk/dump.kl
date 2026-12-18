@@ -1,6 +1,20 @@
-//! `klk dump-ast`: the same text as klc's hidden `klc dump-ast` (src/dump.rs),
-//! which prints each node as Rust's `{:?}` does. This file writes that text
-//! for klk's tokens, syntax tree, modules and diagnostics.
+//! `klk dump-ast` and shared dump helpers (ported from src/dump.rs). Stage:
+//! tools (the oracle's text forms of the front end).
+//!
+//! `klk dump-ast` prints the same text as klc's hidden `klc dump-ast`, which
+//! prints each node as Rust's `{:?}` does, so that klk/tools/oracle.sh can
+//! compare the two compilers line for line. This file writes that text for klk's
+//! tokens (`tokens`, `dtok`), parser roles (`roles`), syntax tree (`tree_lines`
+//! with a `Ctx`, `bound`), modules (`loaded`) and merged module (`merged`), and
+//! the diagnostics and their fixes (`diagnostics`, `fixes`). The small writers
+//! (`dstr`, `dbytes`, `dspan`, `escaped`, `lossy`, `fnv`, `hex16`, `binop_name`)
+//! mimic Rust's `Debug` output and are shared by dumphir.kl, dumpide.kl,
+//! cfgdump.kl, hirio.kl and the other dump forms.
+//!
+//! Callers: main.kl (`dump-ast`), dumphir.kl, dumpide.kl, cfgdump.kl, hirio.kl
+//! and other dump modules; lower.kl, debuginfo.kl and build.kl (`lossy`).
+//! Relies on: ast.kl, lexer.kl, parser.kl (`Role`), modules.kl, merge.kl,
+//! symtab.kl, diag.kl, debugesc.kl (generated tables for Rust's escaping).
 use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, LayoutOp, List, Mode, Module, NumSpan, PatKind, RangeOp, Recv, Stmt, TraitPart, TypeKind, UnOp, ViewKw};
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};

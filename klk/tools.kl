@@ -1,13 +1,25 @@
-//! `klc-tools` (SH6's design section 3.1): klc's tools as a second program that shares klk's front
-//! end, so the compiler (klk/main.kl) never loads a tool's module. klk's `klc fmt|doc|lsp|gen-board`
-//! and `klc test --doc` run it (main.kl `run_tools`), found beside klk's own executable, with the
-//! arguments as given. SH6b built `fmt` (klfmt.kl) and unicode.kl (Rust's char tables, for the
-//! tools' Unicode sites; its test runs with `klc test klk/tools.kl`); SH6d `doc` (also `doc
-//! --markdown`) and `test --doc` (docmain.kl, doctest.kl); SH6c `gen-board` (genboard.kl).
+//! `klc-tools`: the second program of the Kl compiler, holding klc's tools, so that the compiler
+//! (main.kl) never loads a tool's module. Stage: tools (it shares klk's front end).
 //!
-//! As Rust's runtime does for klc before `main` (`startup`): a closed descriptor 0, 1 or 2 is
-//! opened on /dev/null, and SIGPIPE is ignored (a write to a closed pipe is the error EPIPE, not a
-//! death). Run by klk (`KLC_TOOLS_PARENT`, klk's pid), it dies with klk (`tie_to_klk`).
+//! klk's main.kl `run_tools` starts it beside klk's executable for `fmt`, `doc`, `lsp`,
+//! `gen-board`, `test --doc` and any command given `--self-check`; `tools_main` dispatches:
+//! `klfmt.run` (klfmt.kl), `docmain.run` (docmain.kl), `lsp.run` for the hidden `lsp --replay`
+//! and `lsp --worker` and `super.run` (the supervisor, super.kl) for plain `lsp`,
+//! `doctest.test_doc_main` (doctest.kl), `genboard.run` (genboard.kl), and `selfcheck.compiler`
+//! for any other command (selfcheck.kl: the compiler's own command run with the debug checks
+//! installed). The module unicode.kl (Rust's char tables, for the tools' Unicode sites) is
+//! tested by `klc test klk/tools.kl`.
+//!
+//! Process setup, as Rust's runtime does for klc before `main` (`startup`): a closed descriptor
+//! 0, 1 or 2 is opened on /dev/null, and SIGPIPE is ignored (a write to a closed pipe is the
+//! error EPIPE, not a death). Run by klk (`KLC_TOOLS_PARENT`, klk's pid), it dies with klk
+//! (`tie_to_klk`); `same_version` refuses a klk built with another library
+//! (`KLC_TOOLS_VERSION`).
+//!
+//! Invariants:
+//!  - klk and klc-tools are built together: the library digest `modules.version()` must be equal
+//!    (set in main.kl `run_tools`, checked in `same_version`).
+//!  - `tools_main`'s commands equal main.kl `is_tool`'s (see main.kl).
 use os;
 use c;
 use child;

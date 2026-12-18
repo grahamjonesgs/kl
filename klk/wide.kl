@@ -1,10 +1,15 @@
-//! 128-bit integers, which Kl doesn't have (OPEN_ITEMS §1h, limit 19): klc's
-//! lexer keeps an integer literal's value in a `u128` (it reports more than 64
-//! bits, but after a bad digit the value is kept as read), and its parser
-//! negates one as an `i128` for patterns and enum tags. Only what the front
-//! end does with them is here: multiply by a radix and add a digit (checked),
-//! compare with u64's range, negate (two's complement, wrapping as klc's
-//! release build does) and print in decimal.
+//! 128-bit integers, which Kl doesn't have (OPEN_ITEMS §1h, limit 19).
+//!
+//! Stage: support (front end and names). `Wide` is a 128-bit value as two halves;
+//! signed or unsigned by how it is printed. klc's lexer keeps an integer literal's
+//! value in a `u128` (it reports more than 64 bits, but after a bad digit the value
+//! is kept as read), and its parser negates one as an `i128` for patterns and enum
+//! tags. Only what those need is here: multiply by a radix and add a digit
+//! (checked), compare with u64's range, negate (two's complement, wrapping as klc's
+//! release build does), and print in decimal. `lt`, `min`, `max`, `add`, `mul_cap`,
+//! `round_up`, `div_ceil_pow2` and the like serve layout sizes in names and lowering.
+//!
+//! Used by lexer.kl, parser.kl, ast.kl, ovf.kl, device.kl, cdata.kl, names.kl, check.kl.
 
 /// A 128-bit integer as two halves; signed or unsigned by how it is printed.
 pub struct Wide {

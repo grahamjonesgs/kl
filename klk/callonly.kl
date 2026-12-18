@@ -1,23 +1,37 @@
-//! klc's src/check/callonly.rs (milestone J, plan §30.5.5, §30.5.9; SH5b):
-//! call-only and result-only type parameters, worked out from the templates
-//! after every body is checked, by a walk over every mention of the
+//! Call-only and result-only type parameters (ported from src/check/callonly.rs;
+//! milestone J, SH5b). Stage: check, run after every body is checked and
+//! before the ownership stages.
+//!
+//! A generic function's parameter `F` with an `Fn`-family bound is *call-only*
+//! when closures given for it may hold views (borrows) that never escape the
+//! callee; a parameter `R` is *result-only* when its values are only results.
+//! Both are worked out from the templates, by a walk over every mention of the
 //! parameter (in a type, written or inferred) and a fixpoint over the calls
-//! between functions; then the calls that gave a view closure (or a view of
-//! one) to an `Fn`-bounded parameter, or `()` to a result parameter, are
-//! checked against it (`check_obligations`).
+//! between functions:
+//!  - rule 1: `F` is the whole type of parameters (or `*F`, `*const F`) and
+//!    nowhere else in the signature;
+//!  - rule 2: in the body every value of a type mentioning `F` is `F`, `*F`,
+//!    `*const F` or a closure capturing one, and is only called, bound to a
+//!    local, given to another call-only parameter, captured, or dropped;
+//!  - rule 3: a trait method decides for every `impl` of it, which must keep
+//!    it (`impls_keep`).
+//! The calls that gave a view closure (or a view of one) to an `Fn`-bounded
+//! parameter, or `()` to a result parameter, are then checked against the
+//! verdicts (`check_obligations`).
 //!
-//! A parameter `F` with an `Fn`-family bound is *call-only* when it is the
-//! whole type of parameters (or `*F`, `*const F`) and nowhere else in the
-//! signature (rule 1), and in the body every value of a type mentioning `F`
-//! is `F`, `*F`, `*const F` or a closure capturing one, only called, bound
-//! to a local, given to another call-only parameter, captured, or left to
-//! be dropped (rule 2). A parameter `R` is *result-only* when its values
-//! are only results. A trait's method decides for every `impl` of it, which
-//! must keep it (rule 3, `impls_keep`).
+//! Entry points (all called from pipeline.kl `checked_parts`): `analyse` (the
+//! verdicts, keyed by `(function, parameter)`, as `hir.Verdicts`), `impls_keep`,
+//! `check_obligations`. viewparams.kl reuses `Bodies`, `SpanParam`, `JWhy` and
+//! small helpers from here, and its `check_views` runs between `impls_keep` and
+//! `check_obligations`. The verdicts reach mono.kl through `Program.verdicts`.
 //!
-//! klk's shape (the SH5 design §3): the checker's records are read in
-//! place (`Names`, the HIR's arenas, the checked functions); the verdicts
-//! are keyed by `(function, parameter)`.
+//! Relies on: check.kl's `Done` records (the checked functions, read in place),
+//! names.kl's `Names` (signatures, impls, trait methods), expand.kl's
+//! instances, types.kl and hir.kl's arenas.
+//!
+//! Invariants: the pass runs only when no function is pending (no body missing);
+//! established in pipeline.kl `checked_parts`, relied on here (a missing body
+//! could change a verdict).
 
 use diag.{Span, Diag, Diags, Note};
 use diag;

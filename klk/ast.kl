@@ -1,16 +1,25 @@
-//! The syntax tree: klc's src/ast.rs, as arenas of plain data.
+//! Syntax tree: the arenas that hold a parsed program (ported from klc's src/ast.rs).
 //!
-//! Every `Expr`, `Stmt`, `Pattern`, `TypeExpr` and `Block` is a node of an
-//! arena in `Ast`, named by its index (an `i64`); so is every element of a
-//! list (`Vec<T>` in ast.rs), and each list is a `List`, a run of node ids in
-//! the shared pool `Ast.ids`. A `Box<T>` is the id of the `T`. Names and
-//! literal bytes are symbols (symtab.kl). Nothing in a node owns memory, so
-//! a node copies as a value, and one `Ast` holds every module of a program
-//! (the files share one position space).
+//! Stage: front end, the data the parser produces and every later stage reads.
 //!
-//! Kl's shape: tuple variants where ast.rs has struct variants (dump.kl
-//! prints them with ast.rs's field names); `Wide` for ast.rs's u128 and
-//! i128.
+//! Every `Expr`, `Stmt`, `Pattern`, `TypeExpr` and `Block` is a node of an arena
+//! in `Ast`, named by its index (an `i64`); so is every element of a list, and
+//! each list is a `List`, a run of node ids in the shared pool `Ast.ids`. A
+//! `Box<T>` is the id of the `T`. Names and literal bytes are symbols
+//! (symtab.kl). Nothing in a node owns memory, so a node copies as a value, and
+//! one `Ast` holds every module of a program (the files share one position space).
+//!
+//! Main items: `Ast` (the arenas and the push helpers), `Item`, `FnDecl`,
+//! `StructDecl`, `EnumDecl`, `TraitDecl`, `ImplDecl`, `DeviceDecl`, `TypeKind`,
+//! `ExprKind`, `PatKind`, `Stmt`, `Module`; `Ast.clone_expr` and its kin copy a
+//! subtree (used by the later desugarings).
+//!
+//! Shape: tuple variants where ast.rs has struct variants (dump.kl prints them
+//! with ast.rs's field names); `Wide` for ast.rs's u128 and i128.
+//!
+//! Relies on: diag.kl (`Span`), symtab.kl (symbol ids), wide.kl.
+//! Built by parser.kl; read by modules.kl, merge.kl, collect.kl, names.kl, check.kl
+//! and the tools (klfmt, doc, lsp).
 use diag.{Span};
 use wide.{Wide};
 use collections;

@@ -1,7 +1,15 @@
-//! The language server's completion on trait code (SH6f3; klc's lsp_traits.rs, its completion
+//! The language server's completion on trait code (from klc's lsp_traits.rs, its completion
 //! parts: `trait_name_completion`, `without_line`, `missing_methods`, `inherent_consts`,
-//! `assoc_items`), and what lsp_complete.kl shares with them: the probes (an analysis of the
-//! document's text changed), the tokens before the cursor and completion items with more members.
+//! `assoc_items`), and what lsp_complete.kl shares with them. Stage: tools (lsp).
+//!
+//! Entry points: `probe` (an analysis of the document's text changed so that it parses, made
+//! through `lsp_base.probe_analysis`), `tokens` and `Toks` (the tokens before the cursor), the
+//! text helpers `line_start`, `line_end`, `without_line`, the completion item builders
+//! (`item_obj`, `push_new`, `label_of`, `has_label`, `same_label`, the `CI_*` kinds) and the trait
+//! completions `trait_name_completion`, `missing_methods`, `inherent_consts`, `assoc_items`.
+//! Called by lsp_complete.kl and lsp_sig.kl (which also uses `probe` and `tokens`).
+//!
+//! Relies on: lsp_base.kl, lsp_common.kl, lexer.kl, ide.kl, types.kl, dynobj.kl, docb.kl.
 use diag;
 use diag.{Span, Diags};
 use symtab.{Syms};

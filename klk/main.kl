@@ -1,11 +1,33 @@
-//! klk: the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): `klk build`,
-//! `klk test` and `klk check` give what klc gives (pipeline.kl), and klc's
-//! hidden dumps are its oracles: `klk dump-ast` and `klk dump-hir --sigs`
-//! print what `klc dump-ast` and `klc dump-hir --sigs` print
-//! (klk/tools/oracle.sh); `klk dump-hir --raw --from-dump X` reads klc's raw
-//! dump into klk's program and prints it back (hirio.kl), and `klk stage
-//! ... --from-dump X` runs a pass on one. The usage (`klk --help`) is
-//! pipeline.kl's `USAGE`.
+//! klk, the Kl compiler written in Kl: the executable's entry point and command dispatch.
+//! Stage: driver (it runs no pass itself except the dump commands below).
+//!
+//! `main` starts `klk_main` on a thread with a large stack (stacklimit.kl, which also sets the
+//! parser's nesting limit). `klk_main` refuses an unknown `KLC_HOST`, then dispatches on the first
+//! argument:
+//!  - `build`, `test`, `run`, `check`, `dump-ide` go to pipeline.kl (`build_cmd`, `test_cmd`,
+//!    `run_prog_cmd`, `check_cmd`, `ide_cmd`), which runs the passes; `--help-klk` prints its
+//!    `KLK_USAGE`, and `USAGE` (klc's) is the usage `klk --help` prints;
+//!  - `dump-ast` (tokens, modules, merged module) and `dump-hir` (`--sigs`, `--layouts`,
+//!    `--digest-builtin`) run the front end and collect/check here (lexer, parser, modules,
+//!    merge, collect, check; dumphir.kl prints the table); they print what klc's hidden dumps
+//!    print, which is how klk/tools/oracle.sh compares the two compilers;
+//!  - `dump-hir --raw --from-dump X` reads klc's raw dump of a program (hirio.kl) and prints it
+//!    back, and `klk stage drops|mono|lower|own --from-dump X` runs one later pass (drops, mono,
+//!    lower, ownstage) on such a dump: the oracle harness's way to test a pass alone;
+//!  - `fmt`, `doc`, `lsp`, `gen-board`, `test --doc` and any command with `--self-check`
+//!    (`is_tool`) are run by `run_tools`: it starts `klc-tools` (tools.kl, a second program built
+//!    from the same front end) beside this executable with the same arguments and standard streams,
+//!    so that the compiler never loads a tool's module. The child dies with klk
+//!    (`KLC_TOOLS_PARENT`), and a child killed by a signal kills klk the same way.
+//!
+//! Relies on: pipeline.kl (everything that builds or checks), the front end and collect/check for
+//! the dumps, hirio/drops/mono/lower/ownstage/instcheck for `stage`, modules.kl `version`
+//! (`KLC_TOOLS_VERSION`, which klc-tools compares with its own library digest).
+//!
+//! Invariants:
+//!  - `is_tool` and tools.kl `tools_main` must name the same commands: a command `is_tool` sends
+//!    that `tools_main` doesn't know ends in `klc-tools: not built yet` (established in main.kl
+//!    `is_tool`, relied on in tools.kl `tools_main`).
 use os;
 use child;
 use fs;

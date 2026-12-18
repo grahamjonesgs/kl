@@ -1,15 +1,20 @@
-//! `klc lsp`: the Language Server Protocol server (klc's src/lsp.rs, ported in SH6f1; SH6's
-//! design section 3.2). `klc-tools lsp` is the supervisor (super.kl), which runs `klc-tools lsp
-//! --worker`, this module's server; `klc-tools lsp --replay FILE` gives the server a session log
-//! (lsp_log.kl) on this process, as klc's replay does.
+//! `klc lsp`: the Language Server Protocol server (ported from klc's src/lsp.rs). Stage: tools
+//! (lsp). `klc-tools lsp` is the supervisor (super.kl), which runs `klc-tools lsp --worker`, this
+//! module's `worker`; `klc-tools lsp --replay FILE` (`replay`) gives the server a session log
+//! (lsp_log.kl) on this process, as klc's replay does. tools.kl `tools_main` calls `run`.
 //!
-//! The request dispatch (`handle_message`): the methods that need no analysis are here
-//! (`initialize`, `shutdown`, the notifications, formatting); each family of the others is a
-//! module of its own, which SH6f2, f3 and g port: lsp_hover.kl, lsp_nav.kl (definition,
-//! implementation, references), lsp_complete.kl, lsp_symbols.kl (document and workspace
-//! symbols), lsp_tokens.kl (semantic tokens), lsp_sig.kl (signature help), lsp_rename.kl
-//! (prepareRename, rename) and lsp_fix.kl (code actions). A family's function returns None for a
-//! method it doesn't answer yet: answered -32601, as an unknown method is.
+//! The request dispatch (`handle_message`, `request`): the methods that need no analysis are
+//! here (`initialize` with its capabilities, `shutdown`, the notifications, formatting through
+//! klfmt.kl, workspace symbols); each family of the others is a module of its own: lsp_hover.kl,
+//! lsp_nav.kl (definition, implementation, references), lsp_complete.kl, lsp_symbols.kl (document
+//! and workspace symbols), lsp_tokens.kl (semantic tokens), lsp_sig.kl (signature help),
+//! lsp_rename.kl (prepareRename, rename) and lsp_fix.kl (code actions). A family's function
+//! returns None for a method it doesn't answer: answered -32601, as an unknown method is
+//! (`unsupported`).
+//!
+//! Relies on: lsp_server.kl (`Server`: documents, analyses, replies), lsp_base.kl (`Analysis`),
+//! lsp_log.kl (log, replay), json.kl, klfmt.kl and the families above. Its server state and
+//! fault hooks are told to the supervisor over fd 3 (see super.kl for the protocol).
 use os;
 use fs;
 use child;

@@ -1,17 +1,30 @@
-//! `klc doc` and `klc test --doc` (klc's src/doc.rs, SH6d): reference pages from the doc comments of
-//! a program and its modules, and the examples in them built and run. The pages' HTML is
-//! dochtml.kl's (doc_html.rs), the Markdown markdown.kl's (markdown.rs), and the built-ins' texts
-//! docb.kl's (doc_builtins.rs, generated).
+//! `klc doc`'s model: reference pages from the doc comments of a program and its modules
+//! (ported from klc's src/doc.rs). Stage: tools (doc, and the language server's built-ins text
+//! through docb.kl). The pages' HTML is dochtml.kl's, the Markdown markdown.kl's, and the
+//! built-ins' texts docb.kl's (generated).
 //!
-//! The program is parsed and its modules found, as klc's front end does (modules.kl, merge.kl);
-//! signatures are shown as written. Only three things ask the checker: an item's "Automatic"
-//! traits (types.kl `satisfies`), a trait's `dyn` note (dynobj.kl), and a function's closure notes
-//! (the call-only, result-only and view parameters, the store effect), from a program checked whole
-//! (`closure_notes`).
+//! Entry point: `collect_set(Options)` reads the program (or `--lib`: klc's libraries), and
+//! returns a `Set` of `Page`s, each a module with its `Item`s (`Kind`), `Member`s, `Doc`s,
+//! signatures as `Piece`s (text with a class and an optional `Link`), and, for devices, `Device`,
+//! `Reg`, `RegField` and `Irq`. `libdir` is the library directory. docmain.kl (the command line),
+//! dochtml.kl (rendering) and doctest.kl (the examples) read the `Set`; pipeline.kl's `text_arg`
+//! and `flowing_of` are used for file names and for the closure notes.
 //!
-//! Kl's shape (the same pages as klc's, byte for byte): a `Piece`'s class is a static str; a link's
-//! page is an index into `Set.pages`, -1 for the built-ins page; the lookup tables are `StrMap`s;
-//! u128 values (register offsets, device bases) are `Wide`s.
+//! The program is parsed and its modules found as the compiler's front end does (modules.kl,
+//! merge.kl); signatures are shown as written. Only three things ask the checker: an item's
+//! "Automatic" traits (types.kl `satisfies`), a trait's `dyn` note (dynobj.kl), and a function's
+//! closure notes (the call-only, result-only and view parameters, the store effect), from a
+//! program checked whole (`closure_notes`: collect.kl, names.kl, check.kl, callonly.kl,
+//! viewparams.kl).
+//!
+//! Kl's shape (the same pages as klc's, byte for byte): a `Piece`'s class is a static str; a
+//! link's page is an index into `Set.pages`, -1 for the built-ins page; the lookup tables are
+//! `StrMap`s; u128 values (register offsets, device bases) are `Wide`s.
+//!
+//! Invariants:
+//!  - A `Link.page` is an index into `Set.pages` (-1: the built-ins page), fixed when
+//!    `collect_set` returns (established there, relied on in dochtml.kl to make hrefs): a `Set`
+//!    must not be reordered after it is built.
 use os;
 use diag.{Span};
 use wide.{Wide};

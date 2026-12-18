@@ -1,17 +1,23 @@
-//! `klk build`'s spill file (SH4-4; its review's MAJOR 1 and MINORs 1–2):
-//! where the functions' IR goes as it is made (lower.kl's `Ir`).
+//! `klk build`'s spill file: where the functions' IR goes as it is made (lower.kl's
+//! `Ir`), and klk's standard-output helpers.
 //!
-//! The file is made with a name of its own (`.klk-spill-PID-XXXXXX`, the
-//! last six random, created exclusively by mkostemps, mode 0600), so two
-//! builds never share one and no user's file is overwritten or removed,
-//! and it is unlinked at once: klk keeps only the descriptor, writes at
-//! its end and reads it back with `pread`. So nothing is left behind on
-//! any exit, a kill (SIGKILL too), SIGPIPE or a timeout included: the
-//! kernel frees the space when the descriptor closes. (Only a kill between
-//! the two calls, microseconds apart, could leave the file.)
+//! Stage: build support. The file is made with a name of its own
+//! (`.klk-spill-PID-XXXXXX`, the last six random, created exclusively by mkostemps,
+//! mode 0600), so two builds never share one and no user's file is overwritten or
+//! removed, and it is unlinked at once: klk keeps only the descriptor, writes at its
+//! end and reads it back with `pread`. So nothing is left behind on any exit, a kill
+//! (SIGKILL too), SIGPIPE or a timeout included: the kernel frees the space when the
+//! descriptor closes. (Only a kill between the two calls, microseconds apart, could
+//! leave the file.)
 //!
-//! Where: `choose` (klk's `--spill-dir`, the output's directory, $TMPDIR,
-//! the current directory).
+//! Main items: `File`, `none` (no spill: IR stays in memory), `create`, `choose` (the
+//! directory: klk's `--spill-dir`, the output's directory, $TMPDIR, the current
+//! directory), `give_back` (returns freed pages to the OS); `put`, `out`, `say` and
+//! `to_stdout` write a command's output (a failed write, as to a closed pipe,
+//! ends klk with exit 1).
+//!
+//! Relies on: os, c, process, child. Called from lower.kl (`Ir`), pipeline.kl, main.kl
+//! and the tools.
 use os;
 use c;
 use process;

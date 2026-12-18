@@ -1,12 +1,23 @@
-//! The lexer: source text to tokens (klc's src/lexer.rs).
+//! The lexer: source text to tokens (ported from src/lexer.rs).
 //!
-//! Hand-written. On a bad character or a malformed literal it reports an
-//! error and keeps going, so one typo doesn't hide later problems.
+//! Stage: front end, first. `lex(source, base, diags, table)` returns the
+//! `[dyn]Token` of one file; `base` is the file's offset in the shared position
+//! space, so every `Span` is a byte offset in the whole compilation.
 //!
-//! Kl's shape: names, labels and string literals are symbol ids (symtab.kl);
-//! an integer literal's value is a `Wide` (Kl has no u128); the lexer owns
-//! the diagnostics and the symbol table while it runs (moved in and out by
-//! `lex`), holding only the text as a view.
+//! Hand-written. On a bad character or a malformed literal it reports an error and
+//! keeps going, so one typo doesn't hide later problems.
+//!
+//! Main items: `Tok` (token kinds), `Token`, `lex`, `describe` and `text_of` (a token
+//! for messages), `utf8_len`.
+//!
+//! Shape: names, labels and string literals are symbol ids (symtab.kl); an integer
+//! literal's value is a `Wide` (Kl has no u128); the lexer owns the diagnostics and
+//! the symbol table while it runs (moved in and out by `lex`), holding only the text
+//! as a view.
+//!
+//! Relies on: diag.kl, symtab.kl, wide.kl, text.
+//! Called from modules.kl (`load_files`), jlib.kl (`tokens_names` takes its output),
+//! and the tools (klfmt, doc, lsp_*).
 use diag.{Diag, Diags, Span};
 use symtab.{Syms};
 use wide.{Wide};

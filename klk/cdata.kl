@@ -1,5 +1,13 @@
-//! cdata.rs: C's data layouts (milestone Q2): bitfields, unions, and
-//! packed structs without bitfields.
+//! C data layouts: bitfields, unions and packed structs (ported from cdata.rs).
+//!
+//! Stage: names (struct collection). `bit_width` checks a bitfield's width against
+//! its type, `union_fields` checks a `union`'s fields, `packed_bits` checks a
+//! packed struct that has no bitfields. All report through `Diags`; the layout
+//! itself is stored in the `Tys` struct table by the caller.
+//!
+//! Relies on: ast.kl (`FieldDecl`, `StructDecl`), types.kl (`Tys`), symtab.kl,
+//! wide.kl (widths are `Wide`), diag.kl.
+//! Called from names.kl (struct collection) and main.kl.
 
 use diag.{Diag, Diags, Span};
 use ast.{Ast, FieldDecl, StructDecl};

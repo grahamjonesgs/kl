@@ -1,11 +1,21 @@
-//! The library regions the loader keeps or blanks: klc's src/jlib.rs (the
+//! The library regions the loader keeps or blanks (ported from src/jlib.rs; only the
 //! parts the module loader uses).
 //!
-//! lib/prelude.kl and lib/iter.kl hold regions, `//# closures` (milestone
-//! J's), `//# collect` (E's) and `//# views` (V's), each to `//# end`. A
-//! region is loaded whole when a file of the program names one of its names
-//! (an identifier token), else blanked: its bytes replaced by spaces, line
-//! ends kept, so positions don't move.
+//! Stage: front end (module loading). lib/prelude.kl and lib/iter.kl hold regions,
+//! `//# closures`, `//# collect` and `//# views`, each to `//# end`. A region is
+//! loaded whole when a file of the program names one of its names (an identifier
+//! token), else blanked: its bytes replaced by spaces, line ends kept, so positions
+//! don't move. `tokens_names` finds which regions a file's tokens want (`Want`),
+//! `blank` blanks the others, `file_regions` lists the regions' spans, and
+//! `iter_method` / `ITER_METHODS` / `V_METHODS` name the iterator methods the regions
+//! define (check.kl uses them to recognise iterator calls). `ALL` is a global
+//! switch (pipeline.kl sets it for the IDE) that keeps every region.
+//!
+//! Invariants: blanking preserves byte offsets and line ends; established here, relied
+//! on by every diagnostic and span (they index the original file text).
+//!
+//! Relies on: lexer.kl, diag.kl, symtab.kl. Called from modules.kl, pipeline.kl, check.kl,
+//! doc.kl and hirio.kl.
 use diag.{File, Span};
 use lexer.{Tok, Token};
 use symtab.{Syms};

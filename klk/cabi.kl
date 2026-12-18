@@ -1,7 +1,17 @@
-//! cabi.rs's checker half (milestone Q): which types may cross to C, the
-//! names C may not take, the runtime's libc and libm names, and C's
-//! notion of the same type. (`classify`, `scalar_ll`, `vararg_ext` are the
-//! lowering's: SH3.)
+//! The checker's half of the C ABI rules (ported from cabi.rs).
+//!
+//! Stage: names and check. Decides which types may cross to C (`problem`, by
+//! `Pos`: parameter or result), which symbol names C code may not be given
+//! (`reserved`), the runtime's libc and libm name lists (`runtime_libc`,
+//! `process_libc`, `process_runtime`, `f64_libm`, `f64_runtime`, `c_variadic`;
+//! `in_list` tests one), and whether two Kl types are the same type in C
+//! (`same_c_type`, for repeated `extern` declarations).
+//!
+//! The lowering's half (`classify`, `scalar_ll`, `vararg_ext`) is in lower.kl.
+//!
+//! Relies on: types.kl (`Tys`), hir.kl (`shown`), diag.kl string helpers.
+//! Called from collect.kl (extern/export signatures and names), check.kl (calls
+//! through C pointers), lower.kl (`in_list`, `f64_libm`) and cheader.kl.
 
 use diag.{starts_with, contains, find_from};
 use types.{Tys, Type, View};

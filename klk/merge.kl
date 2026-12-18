@@ -1,16 +1,27 @@
-//! Merging the modules: klc's src/modules.rs `merge` (self-hosting SH2a0),
-//! `Modules` and its lookups, `module_clashes`, `check_ref` and the
-//! `Rewriter` of qualified names.
+//! Merging the modules into one tree (ported from src/modules.rs `merge`).
 //!
-//! The modules' items become one tree, each named by its key (`f` in the
-//! program's file, `m.f` in module `m`; a method `Type::f`, a trait impl's
-//! `impl#N::f`); `use m.{a}` lists are resolved into each module's imports;
-//! and every qualified name `m.x` in a type, a pattern, a struct literal or an
-//! expression is checked and replaced by its key.
+//! Stage: front end, after modules.kl, before names (collect.kl, names.kl).
+//! `merge(l, env, diags, table, tree)` takes the `Loaded` modules and returns
+//! `Merged`: `Modules` (the item table and its lookups), `module_clashes`,
+//! `check_ref`, and the `Rewriter` of qualified names.
 //!
-//! Kl's shape: names are symbols (symtab.kl), so `Modules`' tables are keyed by
-//! the key's symbol, and the imports are a table per module beside `list`
-//! (modules.rs keeps them in `ModInfo`). The tree is rewritten in its arenas.
+//! The modules' items become one tree, each named by its key (`f` in the program's
+//! file, `m.f` in module `m`; a method `Type::f`, a trait impl's `impl#N::f`);
+//! `use m.{a}` lists are resolved into each module's imports; and every qualified
+//! name `m.x` in a type, a pattern, a struct literal or an expression is checked and
+//! replaced by its key. Also here: `Kind`, `ItemMeta`, `Import`, `Used`, `internal`
+//! (is a name one of the loader's `$` names), `item_pos`.
+//!
+//! Shape: names are symbols (symtab.kl), so `Modules`' tables are keyed by the key's
+//! symbol, and the imports are a table per module beside `list` (modules.rs keeps
+//! them in `ModInfo`). The tree is rewritten in its arenas.
+//!
+//! Invariants: after `merge`, no qualified `m.x` path remains in the Ast and every
+//! item is reachable by its key; established here, relied on by collect.kl, names.kl
+//! and check.kl (they look names up by key only).
+//!
+//! Relies on: modules.kl, ast.kl, paths.kl, symtab.kl, diag.kl.
+//! Called from pipeline.kl, and the tools (doc, lsp, genboard).
 use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
 use diag.{Diag, Diags, Span};
 use modules.{Env, Loaded, ModInfo};

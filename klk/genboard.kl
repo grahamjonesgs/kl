@@ -1,12 +1,23 @@
-//! gen-board (SH6c): klc's src/gen_board.rs in Kl. `klc-tools gen-board
-//! MMIO_MAP.md OVERRIDES > board.kl` prints what `klc gen-board` prints: lib/board.kl's
-//! `device` declarations, from the register tables of klaussCPU's MMIO_MAP.md and the
-//! hand-written overrides (lib/board.overrides). Messages say `klc gen-board`, as klc's do.
+//! `klc gen-board` (ported from klc's src/gen_board.rs): `klc-tools gen-board MMIO_MAP.md
+//! OVERRIDES > board.kl` prints lib/board.kl's `device` declarations, from the register tables of
+//! klaussCPU's MMIO_MAP.md and the hand-written overrides (lib/board.overrides). Messages say
+//! `klc gen-board`, as klc's do. Stage: tools (gen-board). Entry point: `run`, called by tools.kl
+//! `tools_main`.
 //!
-//! The result is compiled before it is printed, as klc does: klk's front end and checker run
-//! on `use board; fn main() {}` with the generated text as the library `board` (the embedded
-//! library with board.kl replaced in memory: modules.kl `BOARD_GIVEN`). Rust's text rules are kept: `lines`, `trim` and `split_whitespace` use
-//! Unicode white space, `{:<60}` pads by characters, numbers parse as `u32` does.
+//! The result is compiled before it is printed, as klc does: klk's front end and checker run on
+//! `use board; fn main() {}` with the generated text as the library `board` (the embedded library
+//! with board.kl replaced in memory: modules.kl `BOARD_GIVEN`; then modules, merge, collect and
+//! check). Rust's text rules are kept: `lines`, `trim` and `split_whitespace` use Unicode white
+//! space, `{:<60}` pads by characters, numbers parse as `u32` does.
+//!
+//! Relies on: the front end (lexer, modules, merge) and collect/check for the compile test, and
+//! paths/fs/process for the input files.
+//!
+//! Invariants:
+//!  - While `check_board` runs, `modules.BOARD_GIVEN` and `BOARD_TEXT` make every lookup of the
+//!    library `board` (`lib_file`) return the generated text; they are set and cleared around
+//!    that one check (established in genboard.kl `check_board`, relied on in modules.kl
+//!    `lib_file`), so nothing else may load modules inside it.
 use os;
 use paths;
 use fs;

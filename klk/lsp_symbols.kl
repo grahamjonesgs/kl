@@ -1,10 +1,22 @@
-//! The language server's symbols: the document's outline (klc's lsp.rs `symbols`, ported in
-//! SH6f1 for the stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`,
-//! SH6f2).
+//! The language server's symbols: the document's outline (from klc's lsp.rs `symbols`, for the
+//! stress form's `documentSymbol`) and the workspace's symbols (`workspace_items`). Stage: tools
+//! (lsp). Entry points: `document_symbols` and `workspace_items` (called by lsp.kl),
+//! `outline` (the front-end hook).
 //!
 //! The outline is made while the analysis has the merged module (pipeline.kl's
 //! `LSP_FRONT_HOOK`, before the checker): `outline` leaves it in `lsp_base.SYMBOLS` for the
-//! analysis, which keeps it (`Analysis.symbols`). A failed analysis has none.
+//! analysis, which keeps it (`Analysis.symbols`). A failed analysis has none. `outline` also
+//! calls `lsp_base.capture`, which keeps the merged module, tree and names for the other
+//! methods.
+//!
+//! Relies on: lsp_base.kl (`Analysis`, `capture`), ast.kl, merge.kl, parser.kl, hir.kl, json.kl.
+//! Called through the hook installed by lsp_server.kl `Server.new`; `document_symbols` and
+//! `workspace_items` by lsp.kl.
+//!
+//! Invariants:
+//!  - `outline` runs only inside the language server (the hook is None elsewhere) and before
+//!    the checker, on the unchecked tree: it must not read the checker's results (established in
+//!    pipeline.kl `front_rec`, relied on here).
 use diag;
 use diag.{Span};
 use ast;

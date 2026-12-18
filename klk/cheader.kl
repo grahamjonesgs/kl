@@ -1,6 +1,11 @@
-//! cheader.rs (SH3e2): the C header of a library for C (`klk build --lib`,
-//! milestone Q2): the prototypes of its `export fn`s, in the C types
-//! cabi.rs says they cross as, and the definitions of the structs they use.
+//! The C header of a library for C (`klk build --lib`): ported from cheader.rs.
+//!
+//! Stage: build (output). `header(p, path)` writes the prototypes of the program's
+//! `export fn`s, in the C types cabi.kl says they cross as, and the definitions
+//! of the structs they use.
+//!
+//! Relies on: hir.kl (`Program`), names.kl, types.kl, cabi.kl, ast.kl.
+//! Called from pipeline.kl (`compile_link`, when a library is built).
 use ast;
 use cabi;
 use diag;

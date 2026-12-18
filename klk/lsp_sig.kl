@@ -1,18 +1,22 @@
-//! The language server's signature help (SH6g; klc's lsp_sig.rs): `textDocument/signatureHelp`.
+//! The language server's signature help (from klc's lsp_sig.rs): `textDocument/signatureHelp`.
+//! Stage: tools (lsp). Entry points: `signature_help` (called by lsp.kl) and `in_header`.
 //!
-//! The call around the cursor is found in the document's tokens, so it works on text that doesn't
-//! parse yet: going back from the cursor, the first call's `(` not closed before it (a `{` or `;`
-//! first means the cursor isn't in a call's arguments; grouping parentheses and an array are inside
-//! one of them), and the commas at its level before the cursor give the active parameter. The
-//! callee is the name (or expression) just before the `(`: what the checker recorded there, in the
-//! document's analysis or, when that item didn't parse, in a probe whose call is closed after its
-//! `(` (the rest of the line, or of the item, left out; lsp_complete_traits.kl `probe`). Functions,
-//! methods (the receiver not a parameter when called on a value), associated functions, `extern
-//! fn`s, enum variants, values of function type, and the built-ins (with their fixed shapes;
-//! `print`, `format` and `os.eprint` take any values, shown as `values...`, which stays the active
-//! parameter).
+//! The call around the cursor is found in the document's tokens, so it works on text that
+//! doesn't parse yet: going back from the cursor, the first call's `(` not closed before it (a
+//! `{` or `;` first means the cursor isn't in a call's arguments; grouping parentheses and an
+//! array are inside one of them), and the commas at its level before the cursor give the active
+//! parameter. The callee is the name (or expression) just before the `(`: what the checker
+//! recorded there, in the document's analysis or, when that item didn't parse, in a probe whose
+//! call is closed after its `(` (the rest of the line, or of the item, left out;
+//! lsp_complete_traits.kl `probe`). Functions, methods (the receiver not a parameter when
+//! called on a value), associated functions, `extern fn`s, enum variants, values of function
+//! type, and the built-ins (with their fixed shapes; `print`, `format` and `os.eprint` take any
+//! values, shown as `values...`, which stays the active parameter).
 //!
 //! Every type is an id of its own analysis' table: a probe's signatures are made with the probe.
+//!
+//! Relies on: lsp_base.kl, lsp_common.kl (`show`, `doc_comment`, `generics_text`),
+//! lsp_complete_traits.kl (`tokens`, `probe`), lsp_iter.kl, docb.kl (built-ins), ide.kl, names.kl.
 use diag;
 use diag.{Span};
 use lexer;

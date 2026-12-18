@@ -1,5 +1,11 @@
-//! `klc fmt`: Kl's formatter, gofmt's way (klc's src/fmt.rs, ported in SH6b;
-//! the module is klfmt, since `fmt` is a library of klc's).
+//! `klc fmt`: Kl's formatter, gofmt's way (ported from klc's src/fmt.rs; the module is klfmt,
+//! since `fmt` is a library of klc's). Stage: tools (fmt, and the language server's
+//! formatting).
+//!
+//! Entry points: `run` (`klc fmt ARGS`, the exit status; called by tools.kl `tools_main`),
+//! `format_text` and `format_with` (a text formatted, or `FmtError`), `uses_crlf`, and the line
+//! diff helpers `Lines`, `hunks`, `range_hunks`, `unified_diff` (lsp.kl's formatting reply uses
+//! them to send minimal edits).
 //!
 //! The formatter works on tokens, never on the syntax tree: it re-emits the
 //! lexer's tokens, each spelt exactly as written, with canonical spaces
@@ -35,6 +41,9 @@
 //! columns count characters as bytes that aren't UTF-8 continuation bytes
 //! (the text is UTF-8, checked before); a text's lines are their start
 //! offsets (`line_starts`), not views.
+//!
+//! Relies on: lexer.kl (tokens and comments), parser.kl (`Role`, and only to refuse a file with
+//! syntax errors), dump.kl (lossy path text), paths/fs/process for the files `run` formats.
 use os;
 use child;
 use fs;

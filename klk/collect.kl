@@ -1,9 +1,29 @@
-//! names.rs's `collect`, as SH2a1 takes it: every step that needs no
-//! trait (design R1). The trait steps (traits, `impl`s, derives, bound
-//! instances, `dyn` dispatch, `impl` signatures) are SH2a2's: what they
-//! would decide is pending `a2` (`Names.pending`), and so is every item
-//! whose signature reaches one. A non-literal array length is pending
-//! `const`.
+//! Names stage driver: `collect` builds the program's names and signatures.
+//!
+//! Stage: names (front end's merged tree -> `Collected` -> check.kl). It is the
+//! sequence of steps that decides what every item is: structs, enums, aliases,
+//! constants, globals, function signatures and regions, then (calling traits.kl)
+//! traits, impls, derives, bound instances, `dyn` dispatch and impl signatures.
+//!
+//! Entry points: `collect(...)` returns `Collected { g: Names, regions }`, the
+//! names table (names.kl's `Names`) and each function's declared regions
+//! (`FnRegions`, regions.kl's `DeclLts`). Also here: the refusals that need
+//! only the item (an `extern fn` can't be generic, array lengths, C ABI types
+//! via cabi.kl).
+//!
+//! Relies on: names.kl (the `Names` table and `resolve_in`), traits.kl (each
+//! trait step, run in a fixed order with `clear_ctx` between steps), types.kl,
+//! ast, merge, symtab, regions, cabi, hir.
+//! Used by: pipeline.kl (`check_file`), check.kl (`check` takes a `Collected`),
+//! doc.kl, genboard.kl, dumphir.kl and main.kl (names dumps).
+//! Ported from names.rs's `collect`.
+//!
+//! Invariants:
+//! - The step order in `collect` is load-bearing: traits.kl's later steps read
+//!   what earlier ones set (`g.tys.traits.lang` before `bound_instances`;
+//!   `dispatch` after the impl heads). Established here, relied on in traits.kl.
+//! - A non-literal array length is left for the checker, which works lengths out
+//!   itself (check.kl `give_lens`); `len_hook` is cleared when hook A starts.
 
 use collections;
 use diag.{Diag, Diags, Span, find_from, starts_with};

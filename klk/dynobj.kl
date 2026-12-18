@@ -1,9 +1,24 @@
-//! dynobj.rs (milestone Y, plan §36): what a dyn type is made of, at the
-//! level of types. The vtable slots and a slot method's substitution
-//! (SH4b2, read by monomorphization and the lowering); which traits may
-//! be `dyn` and the methods a call through one may mean (SH4b3, read by
-//! names and the checker). `closed`, `binding` and `has_trait` are
-//! types.kl's `dyn_closed`, `dyn_binding` and `dyn_has_trait`.
+//! Trait objects' types: what a `dyn` type is made of.
+//!
+//! Stage: names / mono support. Ported from src/dynobj.rs. Works at the level of
+//! types only (no HIR): which traits may be `dyn`, the methods a call through one
+//! may mean, and the vtable layout.
+//!
+//! Entry points: `slots(tys, dt)` (the vtable's slots, `Slot`) and `slot_map`,
+//! `has_slot`; `trait_refusal` (`Refusal`: why a trait can't be made into an
+//! object), `unbound` (`Unbound`: associated types left unbound), `mentions`,
+//! `all_traits` (a trait and its supertraits), `methods_named` (`Named`) and
+//! `not_dispatchable`, `refused_prelude`. The slot method's substitution is read
+//! by mono.kl and lower.kl. `closed`, `binding` and `has_trait` are types.kl's
+//! `dyn_closed`, `dyn_binding` and `dyn_has_trait`.
+//!
+//! Relies on: types.kl (`Tys`, `Dispatch`, `Sub`), diag, hir.
+//! Used by: names.kl (`check_dyn`, `resolve_dyn`), check.kl, contexts.kl,
+//! mono.kl, lower.kl, doc.kl, lsp_complete*.
+//!
+//! Invariants:
+//! - The slot order `slots` returns is the vtable's layout: mono.kl builds the
+//!   vtables and lower.kl indexes them by it. Both must call `slots`.
 use types.{Tys, Dispatch, Sub, Tg, Type};
 use types;
 use diag.{Span};

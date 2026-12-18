@@ -1,15 +1,29 @@
-//! The language server's shared helpers (SH6f2; klc's src/lsp.rs from `import_spans` on, the parts
-//! of lsp_traits.rs and lsp_rename.rs that several method families use): what is under the cursor
-//! (`def_at`, `smallest_expr`), types and definitions as the hovers show them (`show`,
-//! `signature`, `doc_comment`, `generics_text`, `bounds_text`, `inst_text`, `trait_decl`), where
-//! a definition is (`def_span`, `import_spans`, `impl_headers`), a type's functions and a trait's
-//! as completion items (`type_functions`, `trait_items`), the traits code sees (`traits_seen`) and
-//! the `impl` or trait around a place in the text (`enclosing_impl`, `enclosing_trait`).
+//! The language server's shared helpers (from klc's src/lsp.rs from `import_spans` on, and the
+//! parts of lsp_traits.rs and lsp_rename.rs that several method families use). Stage: tools
+//! (lsp), support for lsp_hover, lsp_nav, lsp_complete*, lsp_sig, lsp_rename, lsp_fix, lsp_iter,
+//! lsp_lifetimes, lsp_traits, lsp_qfix.
 //!
-//! The index's tables are klc's `Index`'s: the functions, globals and devices as recorded, the
-//! parameters and traits as at `top_level` (`lsp_base.top`), the structs and enums as at `enums`
-//! (`lsp_base.end`); every type is an id of the analysis' end table (`Analysis.tys`), which names
-//! (and makes) them: so the helpers that show a type take the analysis writable.
+//! What is under the cursor (`def_at`, `smallest_expr`), types and definitions as the hovers show
+//! them (`show`, `signature`, `doc_comment`, `generics_text`, `bounds_text`, `inst_text`,
+//! `trait_decl`), where a definition is (`def_span`, `import_spans`, `impl_headers`), a type's
+//! functions and a trait's as completion items (`type_functions`, `trait_items`), the traits code
+//! sees (`traits_seen`), and the `impl` or trait around a place in the text (`enclosing_impl`,
+//! `enclosing_trait`). Also text helpers (`is_ident`, `contains`, `join`, `same`, `sort_dedup`)
+//! and the built-ins' hover text (`builtin_doc`, from docb.kl).
+//!
+//! The index's tables are klc's `Index`'s (ide.kl): the functions, globals and devices as
+//! recorded, the parameters and traits as at `top_level` (`lsp_base.top`), the structs and enums
+//! as at `enums` (`lsp_base.end`); every type is an id of the analysis' end table
+//! (`Analysis.tys`), which names (and makes) them: so the helpers that show a type take the
+//! analysis writable.
+//!
+//! Relies on: lsp_base.kl, ide.kl, types.kl, names.kl, device.kl, hir.kl, docb.kl,
+//! json.kl.
+//!
+//! Invariants:
+//!  - A type id is valid only with the table that made it: `show` and `signature` must be given
+//!    the same `Analysis` (a probe's own, not the document's) that holds the id (established in
+//!    lsp_base.kl `analyze`, relied on in every family; see lsp_complete.kl).
 use diag;
 use diag.{Span, Diags};
 use ast;
