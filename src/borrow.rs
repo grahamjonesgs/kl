@@ -3836,6 +3836,10 @@ impl<'a> Builder<'a> {
     fn r9_read(&mut self, e: &'a hir::Expr, p: LocalId, is_view: bool) -> Option<Var> {
         let mut x = e;
         loop {
+            // (KF12: the holder-typed nodes walked through are covered, X7's audit.)
+            if cfg!(debug_assertions) {
+                self.seen_holders.insert(x as *const hir::Expr as usize);
+            }
             match &x.kind {
                 H::Index(b, i) => {
                     self.expr(i, Mode::Value);

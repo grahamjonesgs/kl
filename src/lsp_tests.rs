@@ -1403,6 +1403,32 @@ fn rename_requests_odd_places() {
 }
 
 #[test]
+fn open_documents_in_order_of_their_uris() {
+    // KF11 (the SH6g review's MINOR 1): the open documents are taken in
+    // order of their URIs, not in `docs`' HashMap order. Opened out of
+    // order, six documents outside util's directory mention it and don't
+    // parse: the first by URI is named.
+    let mut h = Harness::new(Target::X86_64Linux);
+    let (uu, util) = ("file:///kl-kf11/util.kl", "pub fn helper() -> i64 {\n    41\n}\n");
+    h.open(uu, util);
+    for i in [3, 1, 5, 0, 4, 2] {
+        h.open(&format!("file:///kl-kf11-{i}/x{i}.kl"), "// uses util\nfn f( {\n");
+    }
+    let r = rename_in(&mut h, uu, util, "helper", 0, "assist");
+    assert!(r.as_ref().is_err_and(|m| m.starts_with("x0.kl mentions `util` and has a syntax error")), "{r:?}");
+    // One file open under two URIs (`.` in a path is no component): a
+    // program's module is read from the first by URI, `./util.kl`.
+    let (mu, main) = ("file:///kl-kf11/main.kl", "use util;\n\nfn main() {\n    let x: i64 = util.helper();\n    print(x);\n}\n");
+    h.open(mu, main);
+    h.open("file:///kl-kf11/./util.kl", "pub fn helper() -> bool {\n    true\n}\n");
+    let d = Json::Arr(h.diagnostics(mu)).to_string();
+    assert!(d.contains("bool"), "{d}");
+    h.close("file:///kl-kf11/./util.kl");
+    let d = h.diagnostics(mu);
+    assert!(d.is_empty(), "{d:?}");
+}
+
+#[test]
 fn same_def_maps_each_definition() {
     // On klc's own stack, as the language server runs (main.rs `STACK`):
     // with KL_RENAME_ALL=1 it takes every tests/run file, and

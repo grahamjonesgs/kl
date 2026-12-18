@@ -61,7 +61,15 @@ pub fn failed_text(method: str) -> String {
 impl Server {
     pub fn new(ctl: i64) -> Server {
         pipeline.LSP_FRONT_HOOK = Some(lsp_symbols.outline);
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: Faults.from_env(), ctl: ctl, replaying: false, restoring: false, poisoned: [] }
+        let faults = Faults.from_env();
+        lsp_log.PROBES.ctl = ctl;
+        lsp_log.PROBES.specs = [];
+        for s in faults.specs.iter() {
+            if s.kind == lsp_log.F_PROBE {
+                lsp_log.PROBES.specs.push(s.n);
+            }
+        }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying
@@ -265,12 +273,7 @@ impl Server {
             let (context, program) = self.program_of(uri);
             // (program_of may have analysed others, never opened or closed one.)
             k = self.find(uri);
-            var open: [dyn]OpenRef = [];
-            var texts: [dyn]String = [];
-            for d in self.docs.iter() {
-                open.push(OpenRef { path: lsp_base.uri_to_path(d.uri[..]), uri: d.uri.clone() });
-                texts.push(d.text.clone());
-            }
+            let open = self.open_docs();
             var failed = false;
             // (The URI JSON-quoted: a client's URI may hold a line end.)
             let quoted = Json.Str(format(uri)).text();
@@ -314,7 +317,7 @@ impl Server {
                 failed = true;
                 self.panicked();
             }
-            let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, texts, context[..], program, failed);
+            let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed);
             self.docs[k].analysis = Some(a);
             self.tell("a\n");
         }
@@ -336,6 +339,18 @@ impl Server {
             Some(a) => a,
             None => panic("lsp_server: a document's analysis read before it was made"),
         }
+    }
+
+    /// The open documents (klc's `open_docs`): each one's path, URI and text, in order of their
+    /// URIs (KF11: klc's are a HashMap's, now sorted; the order picks which program's failure a
+    /// rename reports, and which text wins for a file open under two URIs).
+    pub fn open_docs(self) -> [dyn]OpenRef {
+        var open: [dyn]OpenRef = [];
+        for d in self.docs.iter() {
+            open.push(OpenRef { path: lsp_base.uri_to_path(d.uri[..]), uri: d.uri.clone(), text: d.text.clone() });
+        }
+        open.sort_by(|x: *const OpenRef, y: *const OpenRef| x.uri.cmp(&y.uri));
+        open
     }
 
     /// The open program (a document with `fn main`) that uses the document `uri` as a module, if

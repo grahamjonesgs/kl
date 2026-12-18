@@ -1,12 +1,1138 @@
-//! The language server's signature help (klc's lsp_sig.rs; SH6g ports it). Until then: none
-//! (`null`, klc's answer outside a call).
+//! The language server's signature help (SH6g; klc's lsp_sig.rs): `textDocument/signatureHelp`.
+//!
+//! The call around the cursor is found in the document's tokens, so it works on text that doesn't
+//! parse yet: going back from the cursor, the first call's `(` not closed before it (a `{` or `;`
+//! first means the cursor isn't in a call's arguments; grouping parentheses and an array are inside
+//! one of them), and the commas at its level before the cursor give the active parameter. The
+//! callee is the name (or expression) just before the `(`: what the checker recorded there, in the
+//! document's analysis or, when that item didn't parse, in a probe whose call is closed after its
+//! `(` (the rest of the line, or of the item, left out; lsp_complete_traits.kl `probe`). Functions,
+//! methods (the receiver not a parameter when called on a value), associated functions, `extern
+//! fn`s, enum variants, values of function type, and the built-ins (with their fixed shapes;
+//! `print`, `format` and `os.eprint` take any values, shown as `values...`, which stays the active
+//! parameter).
+//!
+//! Every type is an id of its own analysis' table: a probe's signatures are made with the probe.
+use diag;
+use diag.{Span};
+use lexer;
+use lexer.{Tok, Token};
+use ast;
+use ide;
+use ide.{Def, Sig, Use};
+use types;
+use types.{Tys, Type, Sub};
+use names;
+use docb;
+use text;
+use unicode;
 use json;
-use json.{Json};
+use json.{Json, Obj};
 use lsp_base;
 use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{show, doc_comment, builtin_doc, generics_text, recv_written, join};
+use lsp_complete_traits;
+use lsp_complete_traits.{Toks, tokens, probe};
+use lsp_iter;
 
-/// `textDocument/signatureHelp` (None: not ported, answered -32601).
-pub fn signature_help(a: *Analysis, uri: str, off: i64, target: str) -> Option<Json> {
-    let _ = (a, uri, off, target);
-    Some(Json.Null)
+/// A parameter's place in a signature's label (UTF-16 offsets).
+struct PSpan {
+    lo: i64,
+    hi: i64,
+}
+
+/// One signature: its label, each parameter's place in it, its documentation, and from which
+/// parameter on the rest repeat (`values...`).
+struct SigInfo {
+    label: String,
+    params: [dyn]PSpan,
+    doc: String,
+    variadic: Option<i64>,
+}
+
+/// Build a signature: `head` (`fn f(`), the parameters, `tail` (`) -> T`).
+fn build(head: str, params: []const String, tail: str, doc: String, variadic: Option<i64>) -> SigInfo {
+    var label = format(head);
+    var spans: [dyn]PSpan = [];
+    for i in 0..params.len {
+        if i > 0 {
+            append(&label, ", ");
+        }
+        let lo = lsp_base.utf16_len(label[..]);
+        append(&label, params[i]);
+        spans.push(PSpan { lo: lo, hi: lsp_base.utf16_len(label[..]) });
+    }
+    append(&label, tail);
+    SigInfo { label: label, params: spans, doc: doc, variadic: variadic }
+}
+
+/// `build` of parameters written as `str`s.
+fn one(doc: str, head: str, ps: []const str, tail: str, variadic: Option<i64>) -> SigInfo {
+    var v: [dyn]String = [];
+    for p in ps.iter() {
+        v.push(format(*p));
+    }
+    build(head, v[..], tail, format(doc), variadic)
+}
+
+/// `build` without parameters.
+fn none_(doc: str, head: str, tail: str) -> SigInfo {
+    let v: [dyn]String = [];
+    build(head, v[..], tail, format(doc), None)
+}
+
+fn one_sig(s: SigInfo) -> [dyn]SigInfo {
+    var v: [dyn]SigInfo = [];
+    v.push(s);
+    v
+}
+
+fn two_sigs(s: SigInfo, t: SigInfo) -> [dyn]SigInfo {
+    var v: [dyn]SigInfo = [];
+    v.push(s);
+    v.push(t);
+    v
+}
+
+/// The built-ins' shapes.
+fn builtin_sigs(name: str) -> [dyn]SigInfo {
+    let ds = builtin_doc(name);
+    let d = ds[..];
+    match name {
+        "print" => one_sig(one(d, "print(", ["values..."][..], ")", Some(0))),
+        "format" => one_sig(one(d, "format(", ["values..."][..], ") -> String", Some(0))),
+        "eprint" => one_sig(one(d, "os.eprint(", ["values..."][..], ")", Some(0))),
+        "assert" => two_sigs(one(d, "assert(", ["condition: bool"][..], ")", None), one(d, "assert(", ["condition: bool", "message: str"][..], ")", None)),
+        "assert_eq" => one_sig(one(d, "assert_eq(", ["left: T", "right: T"][..], ")", None)),
+        "assert_ne" => one_sig(one(d, "assert_ne(", ["left: T", "right: T"][..], ")", None)),
+        "alloc" => two_sigs(one(d, "alloc(", ["T"][..], ") -> box T", None), one(d, "alloc(", ["[]T", "n: i64"][..], ") -> box []T", None)),
+        "free" => one_sig(one(d, "free(", ["x: box T | box []T | [dyn]T | String"][..], ")", None)),
+        "forget" => one_sig(one(d, "forget(", ["x: T"][..], ")", None)),
+        "append" => one_sig(one(d, "append(", ["xs: *[dyn]T | *String", "values..."][..], ")", Some(1))),
+        "panic" => one_sig(one(d, "panic(", ["message: str"][..], ") -> !", None)),
+        "take" => one_sig(one(d, "take(", ["p: *T"][..], ") -> T", None)),
+        "swap" => one_sig(one(d, "swap(", ["a: *T", "b: *T"][..], ")", None)),
+        "clone" => one_sig(one(d, "clone(", ["x: T"][..], ") -> T", None)),
+        "trigger" => one_sig(none_(d, "trigger(", ")")),
+        "Some" => one_sig(one(d, "Some(", ["value: T"][..], ") -> Option<T>", None)),
+        "Ok" => one_sig(one(d, "Ok(", ["value: T"][..], ") -> Result<T, E>", None)),
+        "Err" => one_sig(one(d, "Err(", ["error: E"][..], ") -> Result<T, E>", None)),
+        "is_some" | "is_none" | "is_ok" | "is_err" => {
+            let h = format(name, "(");
+            one_sig(none_(d, h[..], ") -> bool"))
+        }
+        "unwrap" => one_sig(none_(d, "unwrap(", ") -> T")),
+        "unwrap_err" => one_sig(none_(d, "unwrap_err(", ") -> E")),
+        "expect" => one_sig(one(d, "expect(", ["message: str"][..], ") -> T", None)),
+        "unwrap_or" => one_sig(one(d, "unwrap_or(", ["default: T"][..], ") -> T", None)),
+        // The atomic operations (milestone H), with and without an ordering (milestone Q2).
+        "load" => two_sigs(none_(d, "load(", ") -> T"), one(d, "load(", ["order: Ordering"][..], ") -> T", None)),
+        "store" => two_sigs(one(d, "store(", ["v: T"][..], ")", None), one(d, "store(", ["v: T", "order: Ordering"][..], ")", None)),
+        "compare_exchange" => two_sigs(
+            one(d, "compare_exchange(", ["current: T", "new: T"][..], ") -> Result<T, T>", None),
+            one(d, "compare_exchange(", ["current: T", "new: T", "success: Ordering", "failure: Ordering"][..], ") -> Result<T, T>", None),
+        ),
+        "fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or" | "fetch_xor" | "fetch_max" | "fetch_min" | "fetch_nand" => {
+            let h = format(name, "(");
+            two_sigs(one(d, h[..], ["v: T"][..], ") -> T", None), one(d, h[..], ["v: T", "order: Ordering"][..], ") -> T", None))
+        }
+        // A range's methods (milestone Q2).
+        "Range.contains" => one_sig(one(d, "contains(", ["x: T"][..], ") -> bool", None)),
+        "Range.is_empty" => one_sig(none_(d, "is_empty(", ") -> bool")),
+        "Range.len" => one_sig(none_(d, "len(", ") -> u64")),
+        "RangeInclusive.start" => one_sig(none_(d, "start(", ") -> T")),
+        "RangeInclusive.end" => one_sig(none_(d, "end(", ") -> T")),
+        // Milestone J-b's (the tools review's MINOR 3): from klc doc's table, each `Fn`-bounded
+        // parameter shown as its bound.
+        _ => {
+            let Some(l) = docb.lsp(name) else { return [] };
+            let Some(m) = method_sig(l.sig[..]) else { return [] };
+            one_sig(build(m.head[..], m.params[..], m.tail[..], format(d), None))
+        }
+    }
+}
+
+/// `subst` when there is something to substitute (klc's `sub`).
+fn sub(a: *Analysis, t: i64, map: []const Sub) -> i64 {
+    if map.len == 0 {
+        return t;
+    }
+    a.tys.subst(t, map)
+}
+
+/// The strongest `Fn` bound among a type parameter's bounds `insts` with arguments (the last of
+/// the strongest, Rust's `max_by_key`): its index in `insts`, or -1.
+fn strongest_fn(a: *const Analysis, insts: []const i64) -> i64 {
+    let l = lsp_base.top(a).traits.lang;
+    var best = -1;
+    var bk = 0;
+    for k in 0..insts.len {
+        let Some(fk) = l.fn_kind(a.tys.inst_trait(insts[k])) else { continue };
+        if a.tys.first(a.tys.inst_args(insts[k])).is_none() {
+            continue;
+        }
+        if best < 0 || fk as i64 >= bk {
+            best = k;
+            bk = fk as i64;
+        }
+    }
+    best
+}
+
+/// The `FnOnce` bound among `insts` with arguments `args`: its `Output` binding (klc's `out`:
+/// the first such bound's, if it has one).
+fn fn_once_out(a: *const Analysis, insts: []const i64, args: i64) -> Option<i64> {
+    let l = lsp_base.top(a).traits.lang;
+    for i in insts.iter() {
+        if Some(a.tys.inst_trait(*i)) == l.fn_once && a.tys.first(a.tys.inst_args(*i)) == Some(args) {
+            let bs = a.tys.binds_of(*i);
+            for b in bs.iter() {
+                if b.a == 0 {
+                    return Some(b.b);
+                }
+            }
+            return None;
+        }
+    }
+    None
+}
+
+/// A parameter of an `Fn`-bounded type parameter shows its bound, with what is known
+/// substituted (`f: FnMut(i64) -> B` for `Iterator.map` on a range: plan §30.9, milestone J-b's
+/// tools review MINOR 3).
+fn fn_bound(a: *Analysis, t: i64, map: []const Sub) -> Option<String> {
+    let Type.Param(p) = a.tys.ty(t) else { return None };
+    if p < 0 || p >= lsp_base.top(a).params.len {
+        return None;
+    }
+    let insts = lsp_base.top(a).params[p].insts.clone();
+    let best = strongest_fn(a, insts[..]);
+    if best < 0 {
+        return None;
+    }
+    let lang = lsp_base.top(a).traits.lang;
+    let k = lang.fn_kind(a.tys.inst_trait(insts[best])).unwrap();
+    let args = a.tys.first(a.tys.inst_args(insts[best])).unwrap();
+    let sargs = sub(a, args, map);
+    let Some(ps) = a.tys.fn_args(sargs) else { return None };
+    var out: Option<i64> = None;
+    if let Some(r) = fn_once_out(a, insts[..], args) {
+        out = Some(sub(a, r, map));
+    }
+    var shown: [dyn]String = [];
+    for x in ps.iter() {
+        shown.push(show(a, *x));
+    }
+    if let Some(r) = out {
+        if r != types.UNIT {
+            let rs = show(a, r);
+            return Some(format(k.name(), "(", join(shown[..], ", "), ") -> ", rs));
+        }
+    }
+    Some(format(k.name(), "(", join(shown[..], ", "), ")"))
+}
+
+/// A function's signature; `on_value`: called as `x.f(...)`, so its receiver isn't a parameter.
+///
+/// `map`: types to substitute for its type parameters (milestone I: a generic trait's method
+/// with `Self` and the trait's arguments known, `fn add(self: V2<i64>, rhs: V2<i64>) -> V2<i64>`).
+fn func_sig(a: *Analysis, f: Sig, on_value: bool, map: []const Sub) -> SigInfo {
+    // A method's receiver (milestone R; a trait's, W).
+    var recv: Option<ast.Recv> = None;
+    if let Some(m) = f.method {
+        recv = m.recv;
+    }
+    if recv.is_none() {
+        recv = f.recv;
+    }
+    let abi = match f.abi {
+        ast.FnAbi.Extern(_) => "extern ",
+        ast.FnAbi.Export(_) => "export ",
+        _ => "",
+    };
+    let uns = if f.unsafe_ { "unsafe " } else { "" };
+    // Its own type parameters and bounds (milestone U).
+    let ig = if f.impl_generics < f.generics.len { f.impl_generics } else { f.generics.len };
+    let gens = generics_text(a, f.generics[ig..]);
+    var head = format(uns, abi, "fn ", f.name, gens, "(");
+    var params: [dyn]String = [];
+    for i in 0..f.params.len {
+        let n = if i < f.param_names.len { f.param_names[i].clone() } else { format("_") };
+        let ts = match fn_bound(a, f.params[i], map) {
+            Some(b) => b,
+            None => {
+                let st = sub(a, f.params[i], map);
+                show(a, st)
+            }
+        };
+        params.push(format(n, ": ", ts));
+    }
+    if let Some(r) = recv {
+        if on_value && params.len > 0 {
+            var rest: [dyn]String = [];
+            for i in 1..params.len {
+                rest.push(params[i].clone());
+            }
+            params = rest;
+            append(&head, recv_written(r));
+            if params.len > 0 {
+                append(&head, ", ");
+            }
+        }
+    }
+    // A C variadic function's `...` (milestone Q2) stays the active parameter for every value
+    // after the named ones.
+    var variadic: Option<i64> = None;
+    if f.variadic {
+        variadic = Some(params.len);
+        params.push(format("..."));
+    }
+    var tail = format(")");
+    if f.ret != types.UNIT {
+        let rt = sub(a, f.ret, map);
+        tail = format(") -> ", show(a, rt));
+    }
+    var doc = doc_comment(a, f.span);
+    match f.abi {
+        ast.FnAbi.Extern(_) => {
+            let note = format("C function `", names.c_symbol(f.name[..]), "`: calls need `unsafe`");
+            doc = if doc.len == 0 { note } else { format(doc, "\n\n", note) };
+        }
+        _ => {}
+    }
+    build(head[..], params[..], tail[..], doc, variadic)
+}
+
+/// A function value's signature: `name: Fn(` (or `Fn(`), its parameters, and `)` or `) -> R`
+/// (the result shown unless it is `()`).
+fn value_sig(a: *Analysis, name: str, kind: str, ps: []const i64, out: Option<i64>) -> SigInfo {
+    var params: [dyn]String = [];
+    for t in ps.iter() {
+        params.push(show(a, *t));
+    }
+    var tail = format(")");
+    if let Some(r) = out {
+        if r != types.UNIT {
+            tail = format(") -> ", show(a, r));
+        }
+    }
+    let head = if name.len == 0 { format(kind, "(") } else { format(name, ": ", kind, "(") };
+    build(head[..], params[..], tail[..], [], None)
+}
+
+/// A value of function type `fn(A, B) -> R`, called by `name`.
+fn fn_type_sig(a: *Analysis, name: str, t: i64) -> Option<SigInfo> {
+    // A closure (milestone J, plan §30.9): its parameters, by its kind.
+    if let Some(cs) = a.tys.closure_sig(t) {
+        let ps = a.tys.elems(cs.params);
+        return Some(value_sig(a, name, cs.kind.name(), ps[..], Some(cs.ret)));
+    }
+    // A value of an `Fn`-bounded type parameter (or a view of one): its bound's arguments and
+    // result (milestone J, the tools review's NIT 2).
+    let inner = match a.tys.ty(t) {
+        Type.Ptr(x, _) => x,
+        _ => t,
+    };
+    if let Type.Param(p) = a.tys.ty(inner) {
+        if p >= 0 && p < lsp_base.top(a).params.len {
+            let insts = lsp_base.top(a).params[p].insts.clone();
+            let best = strongest_fn(a, insts[..]);
+            if best < 0 {
+                return None;
+            }
+            let lang = lsp_base.top(a).traits.lang;
+            let k = lang.fn_kind(a.tys.inst_trait(insts[best])).unwrap();
+            let args = a.tys.first(a.tys.inst_args(insts[best])).unwrap();
+            let Some(ps) = a.tys.fn_args(args) else { return None };
+            let out = fn_once_out(a, insts[..], args);
+            return Some(value_sig(a, name, k.name(), ps[..], out));
+        }
+    }
+    // A trait object of an `Fn` trait (milestone Y, plan §36.11; the built review's tools MINOR
+    // 1): the parameters and result of its type.
+    if let Type.DynPtr(dt, _) = a.tys.ty(inner) {
+        let Some(k) = a.tys.dyn_fn_kind(dt) else { return None };
+        let insts = a.tys.dyn_insts(dt);
+        let Some(first) = a.tys.first(a.tys.inst_args(insts[0])) else { return None };
+        let Some(ps) = a.tys.fn_args(first) else { return None };
+        let lang = lsp_base.top(a).traits.lang;
+        var out: Option<i64> = None;
+        for i in insts.iter() {
+            if Some(a.tys.inst_trait(*i)) == lang.fn_once {
+                let bs = a.tys.binds_of(*i);
+                if bs.len > 0 {
+                    out = Some(bs[0].b);
+                }
+                break;
+            }
+        }
+        return Some(value_sig(a, name, k.name(), ps[..], out));
+    }
+    let Type.Fn(pl, ret) = a.tys.ty(t) else { return None };
+    let ps = a.tys.elems(pl);
+    Some(value_sig(a, name, "fn", ps[..], Some(ret)))
+}
+
+// ---- the call around the cursor ----------------------------------------------------------------
+
+// Token kinds the scans look at.
+let K_OTHER: i64 = 0;
+let K_LPAREN: i64 = 1;
+let K_LBRACKET: i64 = 2;
+let K_LBRACE: i64 = 3;
+let K_RPAREN: i64 = 4;
+let K_RBRACKET: i64 = 5;
+let K_RBRACE: i64 = 6;
+let K_SEMI: i64 = 7;
+let K_COMMA: i64 = 8;
+let K_PIPE: i64 = 9;
+let K_GT: i64 = 10;
+let K_SHR: i64 = 11;
+let K_LT: i64 = 12;
+let K_DOT: i64 = 13;
+let K_FN: i64 = 14;
+let K_IDENT: i64 = 15;
+
+fn kind(toks: []const Token, i: i64) -> i64 {
+    match toks[i].tok {
+        Tok.LParen => K_LPAREN,
+        Tok.LBracket => K_LBRACKET,
+        Tok.LBrace => K_LBRACE,
+        Tok.RParen => K_RPAREN,
+        Tok.RBracket => K_RBRACKET,
+        Tok.RBrace => K_RBRACE,
+        Tok.Semi => K_SEMI,
+        Tok.Comma => K_COMMA,
+        Tok.Pipe => K_PIPE,
+        Tok.Gt => K_GT,
+        Tok.Shr => K_SHR,
+        Tok.Lt => K_LT,
+        Tok.Dot => K_DOT,
+        Tok.Fn => K_FN,
+        Tok.Ident(_) => K_IDENT,
+        _ => K_OTHER,
+    }
+}
+
+fn is_close(k: i64) -> bool {
+    k == K_RPAREN || k == K_RBRACKET || k == K_RBRACE
+}
+
+fn is_open(k: i64) -> bool {
+    k == K_LPAREN || k == K_LBRACKET || k == K_LBRACE
+}
+
+/// The call around the cursor (klc's `call_at`'s result): the index of its `(` in the tokens, the
+/// number of commas at its level before the cursor (in the argument the cursor's grouping
+/// parentheses or array are), and the closers of the brackets around the call that its statement
+/// leaves open (`)` or `]`, innermost first, concatenated).
+struct CallAt {
+    open: i64,
+    commas: i64,
+    closers: String,
+}
+
+fn call_at(tk: *const Toks, off: i64) -> Option<CallAt> {
+    let toks = tk.toks[..];
+    var before = 0;
+    while before < toks.len && (toks[before].span.hi as i64) <= off {
+        before += 1;
+    }
+    var depth = 0;
+    var commas = 0;
+    var open = -1;
+    var i = before - 1;
+    while i >= 0 {
+        let k = kind(toks, i);
+        if is_close(k) {
+            depth += 1;
+        } else if is_open(k) && depth > 0 {
+            depth -= 1;
+        } else if k == K_LPAREN && is_call(toks, i) {
+            open = i;
+            break;
+        } else if k == K_LPAREN || k == K_LBRACKET {
+            // In parentheses that group, or an array, inside a call's arguments: that argument
+            // of the call outside.
+            commas = 0;
+        } else if k == K_LBRACE {
+            return None;
+        } else if k == K_SEMI && depth == 0 {
+            return None;
+        } else if k == K_COMMA && depth == 0 {
+            commas += 1;
+        }
+        i -= 1;
+    }
+    if open < 0 {
+        return None;
+    }
+    // The commas again, forwards, leaving out a closure's parameters' (`fold(0, |acc, x| ...)`:
+    // two arguments, milestone J-b's tools review MINOR 3): `|` where an argument starts opens
+    // them, the next closes.
+    if commas > 0 {
+        commas = 0;
+        var depth2 = 0;
+        var params = false;
+        for j in open + 1..before {
+            let k = kind(toks, j);
+            let pk = kind(toks, j - 1);
+            if k == K_PIPE && params {
+                params = false;
+            } else if k == K_PIPE && ((depth2 == 0 && (pk == K_LPAREN || pk == K_COMMA)) || tk.word(j - 1) == "move") {
+                params = true;
+            } else if params {
+                // In a closure's parameters.
+            } else if is_open(k) {
+                depth2 += 1;
+            } else if is_close(k) {
+                depth2 -= 1;
+            } else if k == K_COMMA && depth2 == 0 {
+                commas += 1;
+            }
+        }
+    }
+    // The brackets around it, up to its statement's start.
+    var closers: String = [];
+    var depth3 = 0;
+    var j = open - 1;
+    while j >= 0 {
+        let k = kind(toks, j);
+        if is_close(k) {
+            depth3 += 1;
+        } else if is_open(k) && depth3 > 0 {
+            depth3 -= 1;
+        } else if k == K_LPAREN {
+            append(&closers, ")");
+        } else if k == K_LBRACKET {
+            append(&closers, "]");
+        } else if k == K_LBRACE {
+            break;
+        } else if k == K_SEMI && depth3 == 0 {
+            break;
+        }
+        j -= 1;
+    }
+    Some(CallAt { open: open, commas: commas, closers: closers })
+}
+
+/// Is the `(` at `i` a call's: after a name (not a declaration's, `fn f(`), or after `)` or `]`
+/// (a function value's)?
+fn is_call(toks: []const Token, i: i64) -> bool {
+    if i < 1 {
+        return false;
+    }
+    let k = kind(toks, i - 1);
+    if k == K_IDENT {
+        return !(i >= 2 && kind(toks, i - 2) == K_FN);
+    }
+    if k == K_RPAREN || k == K_RBRACKET {
+        return true;
+    }
+    // `f.<T>(`: type arguments written (milestone U's review, M3).
+    if k == K_GT || k == K_SHR {
+        return type_args_dot(toks, i) >= 0;
+    }
+    false
+}
+
+/// For the `(` at `i` after `.<...>`: the index of that `.` (-1: none), so that the callee's
+/// name is the token before it, as it is before a `(`.
+fn type_args_dot(toks: []const Token, i: i64) -> i64 {
+    var depth = 0;
+    var j = i - 1;
+    while j >= 0 {
+        let k = kind(toks, j);
+        if k == K_GT {
+            depth += 1;
+        } else if k == K_SHR {
+            depth += 2;
+        } else if k == K_LT {
+            depth -= 1;
+            if depth == 0 {
+                if j >= 2 && kind(toks, j - 1) == K_DOT && kind(toks, j - 2) == K_IDENT {
+                    return j - 1;
+                }
+                return -1;
+            }
+        } else if k == K_SEMI || k == K_LBRACE || k == K_RBRACE {
+            return -1;
+        }
+        if depth < 0 {
+            return -1;
+        }
+        j -= 1;
+    }
+    -1
+}
+
+/// Where the callee's tokens end for the call whose `(` is at `i`: `i`, or the `.` of `.<...>`
+/// before it.
+fn callee_open(toks: []const Token, i: i64) -> i64 {
+    let d = type_args_dot(toks, i);
+    if d >= 0 { d } else { i }
+}
+
+/// The lines that start an item (klc's `STARTS`).
+let STARTS: [17]str = ["fn ", "pub ", "struct ", "enum ", "impl ", "use ", "extern ", "export ", "unsafe ", "test ", "device ", "let ", "var ", "shared ", "interrupt ", "every ", "///"];
+
+/// Where the first `\n` at or after `at` is (or the text's end).
+fn eol_from(t: str, at: i64) -> i64 {
+    var i = at;
+    while i < t.len && t[i] != '\n' {
+        i += 1;
+    }
+    i
+}
+
+/// Probes of the text with the call at `open` closed, so that its item parses: the rest of the
+/// line left out, or the rest of the item.
+fn probes(t: str, toks: []const Token, open: i64, off: i64, closers: str) -> [dyn]String {
+    let at = toks[open].span.hi as i64;
+    // In a `for`'s (or `if`'s, `while`'s, `match`'s) header the probe gives it a body (the tools
+    // review of I-b, MINOR 2: `for x in it.take(`).
+    let end = if in_header(t[..at]) { " {}" } else { ";" };
+    let close = format(")", closers, end);
+    let eol = eol_from(t, off);
+    var out: [dyn]String = [];
+    out.push(format(t[..at], close, t[eol..]));
+    // The braces open at the cursor, closed; then the next item.
+    var braces = 0;
+    var k = 0;
+    while k < toks.len && (toks[k].span.hi as i64) <= at {
+        let kk = kind(toks, k);
+        if kk == K_LBRACE {
+            braces += 1;
+        } else if kk == K_RBRACE && braces > 0 {
+            braces -= 1;
+        }
+        k += 1;
+    }
+    var next = t.len;
+    var i = eol;
+    while i < t.len {
+        let line_end = eol_from(t, i + 1);
+        let line = t[i + 1..line_end];
+        var starts = false;
+        for s in STARTS.iter() {
+            if text.starts_with(line, *s) {
+                starts = true;
+            }
+        }
+        if starts {
+            next = i + 1;
+            break;
+        }
+        i = line_end;
+    }
+    var p = format(t[..at], close);
+    for _ in 0..braces {
+        append(&p, "}");
+    }
+    append(&p, "\n", t[next..]);
+    out.push(p);
+    out
+}
+
+/// Is the end of `before` in the header of a `for`, `while`, `if` or `match` begun on its line
+/// (`for x in it.take(3).`): a probe completing it there must give it a body, not end a
+/// statement.
+pub fn in_header(before: str) -> bool {
+    var ls = before.len;
+    while ls > 0 && before[ls - 1] != '\n' {
+        ls -= 1;
+    }
+    var line = unicode.trim_start(before[ls..]);
+    if line.len > 0 && line[0] == '}' {
+        line = unicode.trim_start(line[1..]);
+    }
+    if text.starts_with(line, "else ") {
+        line = line[5..];
+    }
+    let kw = text.starts_with(line, "for ") || text.starts_with(line, "while ") || text.starts_with(line, "if ") || text.starts_with(line, "match ");
+    var opens = 0;
+    var closes = 0;
+    for k in 0..line.len {
+        if line[k] == '{' {
+            opens += 1;
+        } else if line[k] == '}' {
+            closes += 1;
+        }
+    }
+    kw && opens == closes
+}
+
+// ---- the callee ---------------------------------------------------------------------------------
+
+/// What the callee ending at `end` is, in analysis `a`: a definition recorded there (the
+/// smallest, the first of those; not a struct, an enum or a device).
+fn callee_def(a: *const Analysis, end: i64) -> Option<Use> {
+    var best = -1;
+    var blen = 0;
+    for k in 0..a.index.uses.len {
+        let u = &a.index.uses[k];
+        if (u.span.hi as i64) != end || !a.in_main(u.span.lo) {
+            continue;
+        }
+        let skip = match u.def {
+            Def.Struct(_) | Def.Enum(_) | Def.Device(_) => true,
+            _ => false,
+        };
+        if skip {
+            continue;
+        }
+        let len = u.span.hi as i64 - u.span.lo as i64;
+        if best < 0 || len < blen {
+            best = k;
+            blen = len;
+        }
+    }
+    if best < 0 {
+        return None;
+    }
+    Some(Use { span: a.index.uses[best].span, def: a.index.uses[best].def.clone() })
+}
+
+/// The type of the largest expression ending at `hi` (the last of those, Rust's `max_by_key`),
+/// of function type if `fns`.
+fn largest_ending(a: *const Analysis, hi: i64, fns: bool) -> Option<i64> {
+    var best: Option<i64> = None;
+    var blen = 0;
+    for x in a.index.exprs.iter() {
+        if (x.span.hi as i64) != hi {
+            continue;
+        }
+        if fns {
+            let is_fn = match a.tys.ty(x.ty) {
+                Type.Fn(_, _) => true,
+                _ => false,
+            };
+            if !is_fn {
+                continue;
+            }
+        }
+        let len = x.span.hi as i64 - x.span.lo as i64;
+        if best.is_none() || len >= blen {
+            best = Some(x.ty);
+            blen = len;
+        }
+    }
+    best
+}
+
+/// The type arguments the use at `sp` gives the first `known` of `f`'s type parameters, but
+/// errors and a parameter given itself (milestone I, plan §28.10).
+fn known_map(a: *const Analysis, f: *const Sig, sp: Span, known: i64) -> [dyn]Sub {
+    var map: [dyn]Sub = [];
+    let kn = if known < f.generics.len { known } else { f.generics.len };
+    for r in a.index.insts.iter() {
+        if r.span.lo != sp.lo || r.span.hi != sp.hi {
+            continue;
+        }
+        for pt in r.targs.iter() {
+            var mine = false;
+            for g in 0..kn {
+                if f.generics[g] == pt.p {
+                    mine = true;
+                }
+            }
+            if !mine || a.tys.contains_error(pt.t) {
+                continue;
+            }
+            let itself = match a.tys.ty(pt.t) {
+                Type.Param(q) => q == pt.p,
+                _ => false,
+            };
+            if itself {
+                continue;
+            }
+            map.push(Sub { p: pt.p, t: pt.t });
+        }
+        break;
+    }
+    map
+}
+
+/// The signatures of the callee ending at `end` (its tokens before the `(` are those before
+/// `open`), in analysis `a`.
+fn sigs_in(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option<[dyn]SigInfo> {
+    let toks = tk.toks[..];
+    let Some(u) = callee_def(a, end) else { return sigs_unrecorded(a, tk, open, end) };
+    let sp = u.span;
+    let lo = sp.lo as i64;
+    let hi = sp.hi as i64;
+    let name = if lo <= hi && hi <= a.text().len { format(a.text()[lo..hi]) } else { format("") };
+    match u.def {
+        Def.Func(id) => {
+            if id < 0 || id >= a.index.funcs.len {
+                return None;
+            }
+            let f = a.index.funcs[id].clone();
+            // `x.f(...)` on a value, unless `x` is a type (`T.f(...)`).
+            var on_value = false;
+            if open >= 3 && kind(toks, open - 2) == K_DOT {
+                let base_end = toks[open - 3].span.hi as i64;
+                var is_type = tk.word(open - 3) == "Self";
+                if !is_type {
+                    for x in a.index.uses.iter() {
+                        if (x.span.hi as i64) == base_end {
+                            match x.def {
+                                Def.Struct(_) | Def.Enum(_) => {
+                                    is_type = true;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                on_value = !is_type;
+            }
+            // A trait's declaration (milestone I, plan §28.10): `Self` and the trait's arguments
+            // the checker knows here. (A generic `impl`'s method: the `impl`'s parameters.)
+            var known = 0;
+            var impl_of = -1;
+            if let Some(tf) = f.trait_fn {
+                if tf.decl {
+                    if tf.a >= 0 && tf.a < lsp_base.top(a).traits.defs.len {
+                        known = 1 + lsp_base.top(a).traits.defs[tf.a].params.len;
+                    }
+                } else {
+                    known = f.impl_generics;
+                    impl_of = tf.a;
+                }
+            }
+            var map: [dyn]Sub = [];
+            if known > 0 {
+                map = known_map(a, &f, sp, known);
+            }
+            // A generic `impl`'s method called on a value: its parameters from the value's type.
+            if map.len == 0 && impl_of >= 0 && open >= 3 && kind(toks, open - 2) == K_DOT {
+                if impl_of < lsp_base.top(a).traits.impls.len && lsp_base.top(a).traits.impls[impl_of].params.len > 0 {
+                    let base_end = toks[open - 3].span.hi as i64;
+                    if let Some(t0) = largest_ending(a, base_end, false) {
+                        let t = match a.tys.ty(t0) {
+                            Type.Ptr(x, _) => x,
+                            _ => t0,
+                        };
+                        map = a.tys.impl_map(impl_of, t);
+                    }
+                }
+            }
+            var has_recv = f.recv.is_some();
+            if let Some(m) = f.method.clone() {
+                if m.recv.is_some() {
+                    has_recv = true;
+                }
+            }
+            Some(one_sig(func_sig(a, f, on_value && has_recv, map[..])))
+        }
+        // A borrowing iterator's built-in method (milestone LT3b, H1): the call's instance.
+        Def.Builtin(b) => match lsp_iter.builtin_result(a, sp, b[..]) {
+            Some(ty) => {
+                let v: [dyn]String = [];
+                let head = format(b, "(");
+                let tail = format(") -> ", show(a, ty));
+                Some(one_sig(build(head[..], v[..], tail[..], builtin_doc(b[..]), None)))
+            }
+            None => Some(builtin_sigs(b[..])),
+        },
+        Def.Variant(eid, i) => {
+            if eid < 0 || eid >= lsp_base.end(a).enums.len || i < 0 || i >= lsp_base.end(a).enums[eid].variants.len {
+                return None;
+            }
+            let ename = lsp_base.end(a).enums[eid].name.clone();
+            let v = lsp_base.end(a).enums[eid].variants[i].clone();
+            var ps: [dyn]String = [];
+            let fs = a.tys.elems(v.fields);
+            for t in fs.iter() {
+                ps.push(show(a, *t));
+            }
+            let doc = if eid < a.index.enum_spans.len { doc_comment(a, a.index.enum_spans[eid]) } else { format("") };
+            let et = a.tys.enum_ty(eid);
+            let head = format(ename, ".", v.name, "(");
+            let tail = format(") -> ", show(a, et));
+            Some(one_sig(build(head[..], ps[..], tail[..], doc, None)))
+        }
+        Def.Local(decl) => {
+            let li = lsp_common.local(a, decl);
+            if li < 0 {
+                return None;
+            }
+            let t = a.index.locals[li].ty;
+            let Some(s) = fn_type_sig(a, name[..], t) else { return None };
+            Some(one_sig(s))
+        }
+        Def.Global(id) => {
+            if id < 0 || id >= a.index.globals.len {
+                return None;
+            }
+            let Some(t) = a.index.globals[id].ty else { return None };
+            let Some(s) = fn_type_sig(a, name[..], t) else { return None };
+            Some(one_sig(s))
+        }
+        _ => None,
+    }
+}
+
+/// `sigs_in` when nothing is recorded at the callee: a built-in that records no use
+/// (`alloc(...)`), by its name, or an expression of function type (`fs[0](...)`).
+fn sigs_unrecorded(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option<[dyn]SigInfo> {
+    let toks = tk.toks[..];
+    if open >= 1 && kind(toks, open - 1) == K_IDENT {
+        let n = format(tk.word(open - 1));
+        var listed = false;
+        for b in names.BUILTIN_FUNCS.iter() {
+            if *b == n[..] {
+                listed = true;
+            }
+        }
+        if listed && !(open >= 2 && kind(toks, open - 2) == K_DOT) {
+            return Some(builtin_sigs(n[..]));
+        }
+    }
+    let Some(t) = largest_ending(a, end, true) else { return None };
+    let Some(s) = fn_type_sig(a, "", t) else { return None };
+    Some(one_sig(s))
+}
+
+/// `textDocument/signatureHelp` (klc's `signature_help`): the signatures of the call around the
+/// cursor, or `null`.
+pub fn signature_help(a: *Analysis, uri: str, off0: i64, target: str) -> Option<Json> {
+    let t = format(a.text());
+    let off = if off0 < t.len { off0 } else { t.len };
+    let tk = tokens(t[..]);
+    let toks = tk.toks[..];
+    // Not inside a string, a character or a comment.
+    for x in toks.iter() {
+        if (x.span.lo as i64) < off && off < (x.span.hi as i64) {
+            let quoted = match x.tok {
+                Tok.Str(_) | Tok.Char(_) => true,
+                _ => false,
+            };
+            if quoted {
+                return Some(Json.Null);
+            }
+        }
+    }
+    var prev = 0;
+    var k = 0;
+    while k < toks.len && (toks[k].span.hi as i64) <= off {
+        prev = toks[k].span.hi as i64;
+        k += 1;
+    }
+    let gap = t[prev..off];
+    if text.contains(gap, "//") || text.contains(gap, "/*") {
+        return Some(Json.Null);
+    }
+    let Some(c) = call_at(&tk, off) else { return Some(Json.Null) };
+    // The callee: what ends just before the `(` (`is_call`).
+    let co = callee_open(toks, c.open);
+    let end = toks[co - 1].span.hi as i64;
+    var sigs = sigs_in(a, &tk, co, end);
+    if sigs.is_none() {
+        let ps = probes(t[..], toks, c.open, off, c.closers[..]);
+        let open_lo = toks[c.open].span.lo;
+        for pt in ps.iter() {
+            var p = probe(a, uri, pt.clone(), target);
+            let ptk = tokens(p.text());
+            var popen = -1;
+            for j in 0..ptk.toks.len {
+                if ptk.toks[j].span.lo == open_lo && kind(ptk.toks[..], j) == K_LPAREN {
+                    popen = j;
+                    break;
+                }
+            }
+            if popen < 0 {
+                continue;
+            }
+            sigs = sigs_in(&p, &ptk, callee_open(ptk.toks[..], popen), end);
+            if sigs.is_some() {
+                break;
+            }
+        }
+    }
+    let Some(sigs) = sigs else { return Some(Json.Null) };
+    if sigs.len == 0 {
+        return Some(Json.Null);
+    }
+    // The signature: the first with enough parameters.
+    var active_sig = sigs.len - 1;
+    for j in 0..sigs.len {
+        if sigs[j].variadic.is_some() || sigs[j].params.len > c.commas {
+            active_sig = j;
+            break;
+        }
+    }
+    var active = c.commas;
+    if sigs[active_sig].variadic.is_some() {
+        let np = sigs[active_sig].params.len;
+        let last = if np > 0 { np - 1 } else { 0 };
+        active = if c.commas < last { c.commas } else { last };
+    }
+    var list: [dyn]Json = [];
+    for x in sigs.iter() {
+        var params: [dyn]Json = [];
+        for sp in x.params.iter() {
+            var lr: [dyn]Json = [];
+            lr.push(json.n(sp.lo));
+            lr.push(json.n(sp.hi));
+            params.push(Obj.new().put("label", Json.Arr(lr)).done());
+        }
+        var o = Obj.new().put("label", Json.Str(x.label.clone())).put("parameters", Json.Arr(params));
+        if x.doc.len > 0 {
+            o.add("documentation", Obj.new().put("kind", json.s("markdown")).put("value", Json.Str(x.doc.clone())).done());
+        }
+        list.push(o.done());
+    }
+    Some(Obj.new().put("signatures", Json.Arr(list)).put("activeSignature", json.n(active_sig)).put("activeParameter", json.n(active)).done())
+}
+
+// ---- klc doc's table ----------------------------------------------------------------------------
+
+/// A method's call shape (klc's `method_sig`'s result).
+struct MethodSig {
+    head: String,
+    params: [dyn]String,
+    tail: String,
+}
+
+/// `method_sig`'s `split`: the parts of `s` at its top-level commas, trimmed (an empty last part
+/// left out).
+fn split_top(s: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var from = 0;
+    var depth = 0;
+    for i in 0..s.len {
+        let c = s[i];
+        if c == '(' || c == '<' || c == '[' {
+            depth += 1;
+        } else if c == ')' || c == ']' {
+            depth -= 1;
+        } else if c == '>' && !(i > from && s[i - 1] == '-') {
+            depth -= 1;
+        } else if c == ',' && depth == 0 {
+            out.push(format(unicode.trim(s[from..i])));
+            from = i + 1;
+        }
+    }
+    let last = unicode.trim(s[from..]);
+    if last.len > 0 {
+        out.push(format(last));
+    }
+    out
+}
+
+/// The first `c` in `s` (-1: none).
+fn find_byte(s: str, c: u8) -> i64 {
+    for i in 0..s.len {
+        if s[i] == c {
+            return i;
+        }
+    }
+    -1
+}
+
+/// A method's call shape from its signature in klc doc's table (`fn map<U, F: FnOnce(T) -> U>(self:
+/// Self, f: F) -> Option<U>`, or `xs.sort_by(f: ...)   (also ...)`): `map(`, its parameters but
+/// the receiver (an `Fn`-bounded one as its bound: `f: FnOnce(T) -> U`), and `) -> Option<U>`.
+/// None if it has no parentheses.
+fn method_sig(sig0: str) -> Option<MethodSig> {
+    let cut = diag.find_from(sig0, "   (", 0);
+    let sig = if cut >= 0 { sig0[..cut] } else { sig0 };
+    let s = if text.starts_with(sig, "fn ") { sig[3..] } else { sig };
+    // The name, after a receiver (`xs.`), before generics or `(`.
+    var start = -1;
+    for i in 0..s.len {
+        if s[i] == '<' || s[i] == '(' {
+            start = i;
+            break;
+        }
+    }
+    if start < 0 {
+        return None;
+    }
+    var ns = start;
+    while ns > 0 && s[ns - 1] != '.' {
+        ns -= 1;
+    }
+    let name = format(s[ns..start]);
+    var rest = s[start..];
+    var bn: [dyn]String = [];
+    var bb: [dyn]String = [];
+    if rest.len > 0 && rest[0] == '<' {
+        var depth = 0;
+        var e = 0;
+        for i in 0..rest.len {
+            let c = rest[i];
+            if c == '<' || c == '(' {
+                depth += 1;
+            } else if c == ')' {
+                depth -= 1;
+            } else if c == '>' && !(i > 0 && rest[i - 1] == '-') {
+                depth -= 1;
+                if depth == 0 {
+                    e = i;
+                    break;
+                }
+            }
+        }
+        if e < 1 {
+            return None;
+        }
+        let gs = split_top(rest[1..e]);
+        for g in gs.iter() {
+            let colon = find_byte(g[..], ':');
+            if colon >= 0 {
+                bn.push(format(unicode.trim(g[..colon])));
+                bb.push(format(unicode.trim(g[colon + 1..])));
+            }
+        }
+        rest = rest[e + 1..];
+    }
+    let open = find_byte(rest, '(');
+    if open < 0 {
+        return None;
+    }
+    var depth = 0;
+    var close = -1;
+    for i in open..rest.len {
+        if rest[i] == '(' {
+            depth += 1;
+        } else if rest[i] == ')' {
+            depth -= 1;
+            if depth == 0 {
+                close = i;
+                break;
+            }
+        }
+    }
+    if close < 0 {
+        return None;
+    }
+    var params: [dyn]String = [];
+    let parts = split_top(rest[open + 1..close]);
+    for p in parts.iter() {
+        if text.starts_with(p[..], "self") {
+            continue;
+        }
+        let colon = find_byte(p[..], ':');
+        if colon < 0 {
+            params.push(p.clone());
+            continue;
+        }
+        let ty = unicode.trim(p[colon + 1..]);
+        var shown: Option<String> = None;
+        for k in 0..bn.len {
+            if bn[k][..] == ty && text.starts_with(bb[k][..], "Fn") {
+                shown = Some(format(unicode.trim(p[..colon]), ": ", bb[k]));
+                break;
+            }
+        }
+        match shown {
+            Some(x) => params.push(x),
+            None => params.push(p.clone()),
+        }
+    }
+    Some(MethodSig { head: format(name, "("), params: params, tail: format(unicode.trim_end(rest[close..])) })
 }

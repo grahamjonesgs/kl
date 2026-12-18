@@ -1,0 +1,10 @@
+// KF12: a str read through a closure's R9 parameter `(**x)[0]` and pushed to a holder local: sound (the
+// str is static), and X7's coverage audit (klc's debug build, `--self-check`) must see the node.
+fn main() {
+    var v: [dyn][2]str = [];
+    v.push(["b", "a"]);
+    let n = v.iter().filter(|x| { var ws: [dyn]str = []; ws.push((**x)[0]); ws.len > 1 }).count();
+    print(n, "\n");
+}
+
+// out: 0

@@ -1396,6 +1396,10 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     var cls = Classes.new();
     if run_b {
         cls = held_classes(&bd);
+        // (`--self-check`, SH6i: borrow.rs's `elision_agrees`.)
+        if let Some(h) = hir.SC_AT {
+            h(&bd.p, 2, hir.NO_IDS[..]);
+        }
     }
     bd.classes = cls.m.clone();
     bd.xpart = collections.HashSet.new();
@@ -1503,6 +1507,10 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 var r = FnRun { ds: [], why: format(""), flows: false };
                 var cross = false;
                 check_run(&bd, &cls, &fd, &r, &cross);
+                // (`--self-check`, LD156: pass 2 finds no cross-part store pass 1 didn't.)
+                if diag.SELF_CHECK && cross && (xp_at(&xp, f) < 0 || xp[xp_at(&xp, f)].w != -1) {
+                    diag.sc_fail("LT1x: pass 2 found a cross-part store pass 1 didn't");
+                }
                 if r.flows && moves.s_insert(&flowing, f) {
                     bd.flowing.insert(f);
                 }

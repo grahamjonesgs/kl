@@ -7349,7 +7349,12 @@ impl Ck {
                 let none: [dyn]String = [];
                 self.args_into(ps, l, what, None, span, "", none[..], 0)
             }
-            CallArgs.Hir(v) => Some(v),
+            CallArgs.Hir(v) => {
+                if diag.SELF_CHECK && v.len != ps.len {
+                    diag.sc_fail("check: a call's checked arguments aren't its parameters (closures.rs `call_args`)");
+                }
+                Some(v)
+            }
         }
     }
 
@@ -12927,6 +12932,7 @@ impl Ck {
         if i64_in(self.const_pre[..], k) {
             return;
         }
+        let depth = self.const_pre.len;
         var stack: [dyn](i64, bool) = [];
         stack.push((k, false));
         while let Some((x, done)) = stack.pop() {
@@ -12948,6 +12954,9 @@ impl Ck {
                     stack.push((*d, false));
                 }
             }
+        }
+        if diag.SELF_CHECK && self.const_pre.len != depth {
+            diag.sc_fail("check: `const_deps_first` left its path deeper or shallower than it found it");
         }
     }
 

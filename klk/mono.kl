@@ -61,14 +61,14 @@ let INSTANCE_COST: i64 = 8;
 // ---- the persistent map of the recursion budget (mono.rs `PMap`) -------------------
 
 /// A node of a 16-way trie: kids are node ids, -1 for none.
-struct PNode {
+pub struct PNode {
     kids: [16]i64,
     val: i64,
 }
 
 /// What made an instance: `at` (a function, or `-1 - g` for top-level
 /// variable `g`'s value) and the call.
-struct MadeBy {
+pub struct MadeBy {
     at: i64,
     span: Span,
 }
@@ -76,14 +76,18 @@ struct MadeBy {
 /// An instance made or reached (milestone LT2, mono.rs `reach`): by
 /// function `by` (-1: a top-level variable's value), whether by an
 /// admitted call.
-struct Reach {
+pub struct Reach {
     by: i64,
     to: i64,
     adm: bool,
 }
 
 /// `instantiate`'s state.
-struct Mono {
+/// `klc --self-check` (SH6i; selfcheck.kl `mono_recheck`): mono.rs's debug recheck of the instances
+/// made from `first` (LT2u's admitted ones given) and `recheck_drops`. None but in klc-tools.
+pub var SC_MONO: Option<fn(*Mono, i64, []const i64)> = None;
+
+pub struct Mono {
     p: Program,
     diags: Diags,
     /// (template, type argument list) to the instance.
@@ -1662,6 +1666,10 @@ impl Mono {
                 let b = self.p.hir.block(sl, Some(call), ty);
                 return self.ex(ExprKind.Block(b), ty, span);
             }
+            // (`--self-check`: a closure body's receiver against its kind.)
+            if diag.SELF_CHECK && takes >= 0 && types.view_of(takes) != (if kind == FnKind.Fn { View.Const } else { View.Mut }) {
+                diag.sc_fail("a closure body's receiver against its kind");
+            }
             var r = recv;
             if takes < 0 {
                 if k != FnKind.Once {
@@ -3037,7 +3045,7 @@ struct Panic {
 // ---- the walk (mono.rs `instantiate`, `calls_in`) ----------------------------------
 
 /// A type an automatic drop drops, and where (drops.rs `dropped_types`).
-struct Dropped {
+pub struct Dropped {
     ty: i64,
     span: Span,
 }
@@ -3065,7 +3073,7 @@ impl Mono {
     }
 
     /// drops.rs `dropped_types` (`emitted`'s types and places).
-    fn dropped_types(self, f: i64) -> [dyn]Dropped {
+    pub fn dropped_types(self, f: i64) -> [dyn]Dropped {
         var out: [dyn]Dropped = [];
         let fu = &self.p.funcs[f];
         for sd in fu.param_drops.iter() {
@@ -3920,6 +3928,12 @@ impl Mono {
         n0 = self.diags.list.len;
         self.mixed_in_instances(first);
         self.range("mixed_inst", n0);
+        // (`--self-check`, SH6i: mono.rs's debug recheck and `recheck_drops`.)
+        if let Some(h) = SC_MONO {
+            if !self.diags.has_errors() {
+                h(self, first, admitted.as_slice());
+            }
+        }
     }
 
     /// `klk stage mono`'s record of a pass's diagnostics, as klc's `--sh5`
@@ -4697,7 +4711,7 @@ fn components(out: [][dyn]i64) -> [dyn]i64 {
 // ---- trait objects (SH4b2: mono_dyn.rs) -------------------------------------------
 
 /// The slots called through a dyn type, in the order first called.
-struct Called {
+pub struct Called {
     dt: i64,
     ks: [dyn]i64,
 }

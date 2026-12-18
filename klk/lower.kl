@@ -9238,7 +9238,11 @@ impl Lw {
                 }
             }
             ExprKind.StructLit(nums, vals) => self.struct_bytes(e.ty, nums, vals, out, at, false),
-            _ => {}
+            _ => {
+                if diag.SELF_CHECK {
+                    diag.sc_fail("a union's constant holds plain data");
+                }
+            }
         }
     }
 
@@ -11500,6 +11504,10 @@ impl Lw {
             self.leaves(t, 0, &ls);
             sse0 = sse_class(ls[..], 0);
             sse1 = sse_class(ls[..], 1);
+        }
+        // (`--self-check`: Kl has no 16-byte-aligned type, so never clang's i128.)
+        if diag.SELF_CHECK && !self.x86() && size > 8 && self.p.tys.size_align(t).align > 8 {
+            diag.sc_fail("cabi: a struct passed directly is aligned past 8 bytes");
         }
         self.direct_parts(size, sse0, sse1)
     }

@@ -1,0 +1,793 @@
+//! The quick fixes only the language server makes, beside the checker's (SH6g): klc's
+//! lsp_lifetimes.rs `name_it_fix` and `setter_fix` (milestones LT3a and LT1+) and lsp_iter.rs's
+//! `collect_strings`, `deref_twice`, `holder_param` and `holder_result` (milestones LT3b and
+//! LT2x). Each gives its edits unchecked; lsp_fix.kl offers those klc offers only when the program
+//! then checks (`lsp_rename.fix_checks`). Each carries its site key (`lspfix/...`), as the
+//! checker's fixes do.
+use unicode;
+use diag;
+use diag.{Span, Diag, Edit};
+use ast;
+use ast.{Item, FnDecl, TypeKind};
+use hir;
+use types;
+use types.{Type, View};
+use lsp_base;
+use lsp_base.{Analysis};
+use lsp_common;
+use lsp_lifetimes;
+use lsp_lifetimes.{Pos};
+
+/// A fix as the server offers it (klc's `Offer`): a title and edits (in the analysis' position
+/// space); `site`, the key of the place that made it.
+pub struct Offer {
+    title: String,
+    edits: [dyn]Edit,
+    site: String,
+}
+
+// ---- strings, as Rust's str methods -------------------------------------------------------------
+
+fn find(s: str, n: str) -> i64 {
+    diag.find_from(s, n, 0)
+}
+
+/// Where `n` last is in `s`, or -1 (Rust's `rfind`).
+fn rfind(s: str, n: str) -> i64 {
+    var i = s.len - n.len;
+    while i >= 0 {
+        if s[i..i + n.len] == n {
+            return i;
+        }
+        i -= 1;
+    }
+    -1
+}
+
+fn starts(s: str, p: str) -> bool {
+    s.len >= p.len && s[..p.len] == p
+}
+
+fn ends(s: str, p: str) -> bool {
+    s.len >= p.len && s[s.len - p.len..] == p
+}
+
+fn boundary(t: str, i: i64) -> bool {
+    i == 0 || i == t.len || (i > 0 && i < t.len && (t[i] & 0xc0) != 0x80)
+}
+
+/// `t[lo..hi]` if it is one (Rust's `str::get`).
+fn get(t: str, lo: i64, hi: i64) -> Option<str> {
+    if lo < 0 || lo > hi || hi > t.len || !boundary(t, lo) || !boundary(t, hi) {
+        return None;
+    }
+    Some(t[lo..hi])
+}
+
+/// What follows the first `sep` in `s`, and what precedes it (Rust's `split_once`): the index of
+/// `sep`, or -1.
+fn split_at(s: str, sep: str) -> i64 {
+    find(s, sep)
+}
+
+fn ins(at: u32, text: String) -> Edit {
+    Edit { span: Span { lo: at, hi: at }, text: text }
+}
+
+fn lt_edit(e: lsp_lifetimes.Edit) -> Edit {
+    Edit { span: e.span, text: e.text }
+}
+
+/// The text of span `sp` (in the analysis' position space; klc's `text_of`).
+fn text_of(a: *const Analysis, sp: Span) -> Option<String> {
+    let f = &a.src.files[a.src.file_at(sp.lo)];
+    let lo = sp.lo as i64 - f.base;
+    let hi = sp.hi as i64 - f.base;
+    if lo < 0 || hi < 0 {
+        return None;
+    }
+    match get(f.text[..], lo, hi) {
+        Some(t) => Some(format(t)),
+        None => None,
+    }
+}
+
+// ---- the declarations ---------------------------------------------------------------------------
+
+/// The function whose body holds span `sp`.
+fn fn_around(a: *const Analysis, sp: Span) -> Option<FnDecl> {
+    for it in a.m.items.iter() {
+        if let Item.Fn(f) = *it {
+            let b = a.tree.blocks[f.body].span;
+            if b.lo <= sp.lo && sp.hi <= b.hi {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+/// The names of the lifetimes in scope at position `pos`: the binders whose scope holds it.
+fn names_around(lts: *const lsp_lifetimes.Lifetimes, pos: u32) -> [dyn]String {
+    var out: [dyn]String = [];
+    for b in lts.binders.iter() {
+        for s in b.scope.iter() {
+            if s.lo <= pos && pos < s.hi {
+                out.push(b.name.clone());
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn has_name(xs: []const String, n: str) -> bool {
+    for x in xs.iter() {
+        if x[..] == n {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first of `a` to `z` that isn't in `used`.
+fn free_name(used: []const String) -> Option<String> {
+    let az = "abcdefghijklmnopqrstuvwxyz";
+    for i in 0..26 {
+        let n = format(az[i..i + 1]);
+        if !has_name(used, n[..]) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// The positions of a type as written whose lifetime isn't (`positions`, less those written).
+fn unwritten(a: *const Analysis, te: i64, top_held: bool) -> [dyn]Pos {
+    var out: [dyn]Pos = [];
+    let all = lsp_lifetimes.positions(a, te, top_held);
+    for p in all.iter() {
+        if p.written.is_none() {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// The edit that declares lifetime `lt` on `fd` (klc's `lt2x_declare`, and `name_it_fixes`'
+/// `decl`).
+fn declare(a: *const Analysis, fd: *const FnDecl, lt: str) -> Edit {
+    if fd.lifetimes.len > 0 {
+        let l = a.tree.lifetimes[a.tree.at(fd.lifetimes, 0)];
+        return ins(l.name.span.lo, format("'", lt, ", "));
+    }
+    if fd.generics.len > 0 {
+        let g = a.tree.generics[a.tree.at(fd.generics, 0)];
+        return ins(g.span.lo, format("'", lt, ", "));
+    }
+    ins(fd.name.span.hi, format("<'", lt, ">"))
+}
+
+fn has_recv(fd: *const FnDecl) -> bool {
+    match fd.method {
+        Some(m) => m.recv.is_some(),
+        None => false,
+    }
+}
+
+// ---- the quick fix "name the lifetime" (klc's lsp_lifetimes.rs) ------------------------------------
+
+/// The quick fix of the one-input error that names the parameters it could view (E2's help,
+/// LD139): declare `'a` and write it at every view position of those parameters and of the result
+/// (klc's `name_it_fix`).
+pub fn name_it_fix(a: *Analysis, d: *const Diag) -> [dyn]Offer {
+    match name_it_fixes(a, d) {
+        Some(v) => v,
+        None => [],
+    }
+}
+
+/// A parameter's positions, and whether it is a view of a view struct.
+struct ParamPos {
+    ps: [dyn]Pos,
+    th: bool,
+}
+
+fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
+    var helped = false;
+    for h in d.helps.iter() {
+        if starts(h[..], "or name the lifetime the result lives for") {
+            helped = true;
+        }
+    }
+    if !helped || !a.in_main(d.span.lo) {
+        return None;
+    }
+    let msg = d.msg[..];
+    let i = split_at(msg, "view parameters it could view (");
+    if i < 0 {
+        return None;
+    }
+    let rest = msg[i + 31..];
+    let j = split_at(rest, "):");
+    if j < 0 {
+        return None;
+    }
+    let list = rest[..j];
+    var cands: [dyn]String = [];
+    var from = 0;
+    loop {
+        let k = diag.find_from(list, ", ", from);
+        let part = if k < 0 { list[from..] } else { list[from..k] };
+        // (Rust's `trim_matches('`')`.)
+        var lo = 0;
+        var hi = part.len;
+        while lo < hi && part[lo] == '`' {
+            lo += 1;
+        }
+        while hi > lo && part[hi - 1] == '`' {
+            hi -= 1;
+        }
+        cands.push(format(part[lo..hi]));
+        if k < 0 {
+            break;
+        }
+        from = k + 2;
+    }
+    var found: Option<FnDecl> = None;
+    for it in a.m.items.iter() {
+        if let Item.Fn(f) = *it {
+            if let Some(r) = f.ret {
+                let rs = a.tree.types[r].span;
+                if rs.lo == d.span.lo && rs.hi == d.span.hi {
+                    found = Some(f);
+                    break;
+                }
+            }
+        }
+    }
+    let Some(fd) = found else { return None };
+    var sig = -1;
+    for k in 0..a.index.funcs.len {
+        let sp = a.index.funcs[k].span;
+        if sp.lo == fd.name.span.lo && sp.hi == fd.name.span.hi {
+            sig = k;
+            break;
+        }
+    }
+    if sig < 0 {
+        return None;
+    }
+    // A name no lifetime around it has.
+    let lts = lsp_lifetimes.of(a);
+    let around = names_around(&lts, fd.name.span.lo);
+    let Some(name) = free_name(around[..]) else { return None };
+    // Each candidate's positions, and whether it is a view of a view struct.
+    var params: [dyn]ParamPos = [];
+    let recv = has_recv(&fd);
+    for k in 0..fd.params.len {
+        let p = a.tree.params[a.tree.at(fd.params, k)];
+        if !has_name(cands[..], a.sy.text(p.name.name)) {
+            continue;
+        }
+        // A receiver's type isn't written: no fix.
+        if k == 0 && recv {
+            return None;
+        }
+        if k >= a.index.funcs[sig].params.len {
+            return None;
+        }
+        let pt = a.index.funcs[sig].params[k];
+        let is_view = match a.tree.types[p.ty].kind {
+            TypeKind.Ptr(_, _) => true,
+            TypeKind.Slice(_, _) => true,
+            _ => false,
+        };
+        var top_held = false;
+        if is_view {
+            // (klc's `Index::defs` has no F8 forms.)
+            let f8 = a.tys.f8;
+            a.tys.f8 = false;
+            top_held = a.tys.viewed_struct(pt).is_some();
+            a.tys.f8 = f8;
+        }
+        params.push(ParamPos { ps: unwritten(a, p.ty, top_held), th: top_held });
+    }
+    let Some(rt) = fd.ret else { return None };
+    var rets: [dyn]Edit = [];
+    let rps = unwritten(a, rt, false);
+    for x in rps.iter() {
+        rets.push(lt_edit(x.edit(name[..])));
+    }
+    var all_empty = true;
+    for pp in params.iter() {
+        if pp.ps.len > 0 {
+            all_empty = false;
+        }
+    }
+    if rets.len == 0 || all_empty {
+        return None;
+    }
+    let decl = declare(a, &fd, name[..]);
+    let title = format("name the lifetime the result lives for (`'", name, "`)");
+    var any_th = false;
+    for pp in params.iter() {
+        if pp.th {
+            any_th = true;
+        }
+    }
+    var out: [dyn]Offer = [];
+    if any_th {
+        // The held form first: it lets the struct change while the result lives, as `src_of` in
+        // the guide does.
+        out.push(Offer { title: format(title, ", on what the view structs hold"), edits: name_it_edits(params[..], rets[..], &decl, name[..], true), site: format("lspfix/lsp_lifetimes.rs:name_it_fixes#1") });
+        out.push(Offer { title: format(title, ", on the views of the structs too"), edits: name_it_edits(params[..], rets[..], &decl, name[..], false), site: format("lspfix/lsp_lifetimes.rs:name_it_fixes#2") });
+    } else {
+        out.push(Offer { title: title, edits: name_it_edits(params[..], rets[..], &decl, name[..], false), site: format("lspfix/lsp_lifetimes.rs:name_it_fixes#3") });
+    }
+    Some(out)
+}
+
+/// The edits: `held_only` writes a view of a view struct's lifetime on what it holds only
+/// (`*const Lexer<'a>`, LT3a2 m5), else on every view position (LD139's help, `*'a const
+/// Lexer<'a>`).
+fn name_it_edits(params: []const ParamPos, rets: []const Edit, decl: *const Edit, name: str, held_only: bool) -> [dyn]Edit {
+    var out: [dyn]Edit = [];
+    for pp in params.iter() {
+        for x in pp.ps.iter() {
+            if !(held_only && pp.th) || x.held {
+                out.push(lt_edit(x.edit(name)));
+            }
+        }
+    }
+    for r in rets.iter() {
+        out.push(r.clone());
+    }
+    out.push(decl.clone());
+    out
+}
+
+/// T3 (milestone LT1+, plan §38.35, LD525): on main's "can't store `t` in `self.f`" where `t` is
+/// a parameter whose type has a view with no written lifetime, name it with a lifetime in scope
+/// (`t: str` → `t: str<'a>`), making the function a setter. The edits for each lifetime,
+/// unchecked (klc's `setter_fix`).
+pub fn setter_fix(a: *const Analysis, d: *const Diag) -> [dyn]Offer {
+    match setter_fixes(a, d) {
+        Some(v) => v,
+        None => [],
+    }
+}
+
+fn setter_fixes(a: *const Analysis, d: *const Diag) -> Option<[dyn]Offer> {
+    let msg = d.msg[..];
+    if !starts(msg, "can't store `") || !diag.contains(msg, "may only take views of what it holds") || !a.in_main(d.span.lo) {
+        return None;
+    }
+    let rest = msg[13..];
+    let i = split_at(rest, "` in `");
+    if i < 0 {
+        return None;
+    }
+    let stored = rest[..i];
+    let Some(fd) = fn_around(a, d.span) else { return None };
+    let recv = has_recv(&fd);
+    var k = -1;
+    for j in 0..fd.params.len {
+        let p = a.tree.params[a.tree.at(fd.params, j)];
+        if a.sy.text(p.name.name) == stored {
+            k = j;
+            break;
+        }
+    }
+    if k < 0 || (k == 0 && recv) {
+        return None;
+    }
+    let p = a.tree.params[a.tree.at(fd.params, k)];
+    let ps = unwritten(a, p.ty, false);
+    if ps.len == 0 {
+        return None;
+    }
+    // The lifetimes in scope at the function: its own and its `impl`'s (a struct's, named or not).
+    let lts = lsp_lifetimes.of(a);
+    let all = names_around(&lts, fd.name.span.lo);
+    var names: [dyn]String = [];
+    for n in all.iter() {
+        // (Rust's `dedup`: the same name twice in a row.)
+        if names.len > 0 && names[names.len - 1] == *n {
+            continue;
+        }
+        names.push(n.clone());
+    }
+    if names.len == 0 {
+        names.push(format("a"));
+    }
+    var out: [dyn]Offer = [];
+    for n in names.iter() {
+        var edits: [dyn]Edit = [];
+        for x in ps.iter() {
+            edits.push(lt_edit(x.edit(n[..])));
+        }
+        out.push(Offer { title: format("name `", stored, "`'s lifetime `'", n, "`: the function stores it (a setter)"), edits: edits, site: format("lspfix/lsp_lifetimes.rs:setter_fixes#1") });
+    }
+    Some(out)
+}
+
+// ---- LT3b's and LT2x's quick fixes (klc's lsp_iter.rs) ---------------------------------------------
+
+/// Does `t` start with a character that is alphanumeric or `_`?
+fn word_char_first(t: str) -> bool {
+    if t.len == 0 {
+        return false;
+    }
+    if t[0] == '_' {
+        return true;
+    }
+    unicode.is_alphanumeric(unicode.char_at(t, 0))
+}
+
+/// `[dyn]String` for each `[dyn]str` of the file's text in lo..hi (`collect_strings`' `retype`).
+fn retype(f: *const diag.File, lo: i64, hi: i64, edits: *[dyn]Edit) {
+    let text = f.text[lo..hi];
+    var from = 0;
+    loop {
+        let k = diag.find_from(text, "[dyn]str", from);
+        if k < 0 {
+            break;
+        }
+        let end = k + 8;
+        // (The type ends there: not `[dyn]str_x`.)
+        if !word_char_first(text[end..]) {
+            edits.push(Edit { span: Span { lo: (f.base + lo + k) as u32, hi: (f.base + lo + end) as u32 }, text: format("[dyn]String") });
+        }
+        from = end;
+    }
+}
+
+/// The `let` or `var` annotation just before the call at `lo` (in file `f`), on its line: its
+/// text's range in the file, or (-1, -1).
+fn annotation(f: *const diag.File, lo: i64) -> (i64, i64) {
+    let t = f.text[..];
+    let nl = rfind(t[..lo], "\n");
+    let line_start = if nl < 0 { 0 } else { nl + 1 };
+    let before = t[line_start..lo];
+    let bt = unicode.trim_end(before);
+    if !ends(bt, "=") {
+        return (-1, -1);
+    }
+    let body_len = bt.len - 1;
+    // (The last `let` or `var` before the call: not another statement's on the line, the built
+    // review's NIT 6.)
+    let l = rfind(before, "let ");
+    let v = rfind(before, "var ");
+    let ind = if l > v { l } else { v };
+    if ind < 0 {
+        return (-1, -1);
+    }
+    let pre = unicode.trim_end(before[..ind]);
+    if pre.len > 0 && !ends(pre, ";") && !ends(pre, "{") {
+        return (-1, -1);
+    }
+    let after_kw = before[ind + 4..];
+    let colon = find(after_kw, ":");
+    if colon < 0 {
+        return (-1, -1);
+    }
+    let raw_lo = line_start + ind + 4 + colon + 1;
+    let raw_hi = line_start + body_len;
+    let Some(raw) = get(t, raw_lo, raw_hi) else { return (-1, -1) };
+    let lead = raw.len - unicode.trim_start(raw).len;
+    (raw_lo + lead, raw_lo + lead + unicode.trim(raw).len)
+}
+
+/// QF1 (LD458): "collect `String`s (`.map(|s| format(s))`)" on R3′'s error at a `collect` into a
+/// written `[dyn]str` or a `partition`: `.map(|s| format(s))` before the method, and `[dyn]String`
+/// for each `[dyn]str` of the written target. The edits, unchecked (klc's `collect_strings`).
+fn collect_strings(a: *const Analysis, d: *const Diag) -> Option<Offer> {
+    let collect = starts(d.msg[..], "the method `Iterator.collect` would put views in `[dyn]str`");
+    let partition = starts(d.msg[..], "the method `Iterator.partition` would put views in `[dyn]str`");
+    if !(collect || partition) || !a.in_main(d.span.lo) {
+        return None;
+    }
+    let f = &a.src.files[a.src.file_at(d.span.lo)];
+    let lo = d.span.lo as i64 - f.base;
+    let hi = d.span.hi as i64 - f.base;
+    if lo < 0 || hi < 0 {
+        return None;
+    }
+    let Some(call) = get(f.text[..], lo, hi) else { return None };
+    // The method's arguments: the last `(...)` of the call.
+    if !ends(call, ")") {
+        return None;
+    }
+    var depth = 0;
+    var open = -1;
+    var i = call.len - 1;
+    while i >= 0 {
+        let c = call[i];
+        if c == ')' {
+            depth += 1;
+        } else if c == '(' {
+            depth -= 1;
+            if depth == 0 {
+                open = i;
+                break;
+            }
+        }
+        i -= 1;
+    }
+    if open < 0 {
+        return None;
+    }
+    let head = unicode.trim_end(call[..open]);
+    // `collect`, `collect.<..>` or `partition`, after its `.`.
+    var name_at = -1;
+    var turbofish = -1;
+    if partition {
+        if !ends(head, "partition") {
+            return None;
+        }
+        name_at = head.len - 9;
+    } else if ends(head, "collect") {
+        name_at = head.len - 7;
+    } else {
+        let k = rfind(head, "collect.<");
+        if k < 0 {
+            return None;
+        }
+        name_at = k;
+        turbofish = k + 9;
+    }
+    let bd = unicode.trim_end(call[..name_at]);
+    if !ends(bd, ".") {
+        return None;
+    }
+    let dot = bd.len - 1;
+    let at = (f.base + lo + dot) as u32;
+    var edits: [dyn]Edit = [];
+    edits.push(ins(at, format(".map(|s| format(s))")));
+    let (a_lo, a_hi) = annotation(f, lo);
+    if collect {
+        if turbofish >= 0 {
+            // `collect.<[dyn]str>()`.
+            let tf = head[turbofish..];
+            let te = unicode.trim_end(tf);
+            if !ends(te, ">") || unicode.trim(te[..te.len - 1]) != "[dyn]str" {
+                return None;
+            }
+            let tf_lo = lo + name_at + 9;
+            retype(f, tf_lo, tf_lo + tf.len, &edits);
+        } else if a_lo >= 0 && f.text[a_lo..a_hi] == "[dyn]str" {
+            // `let x: [dyn]str = ...collect()`.
+            retype(f, a_lo, a_hi, &edits);
+        } else {
+            return None;
+        }
+    } else if a_lo >= 0 {
+        // `partition`: its target follows the items; a written one too.
+        retype(f, a_lo, a_hi, &edits);
+    }
+    Some(Offer { title: format("collect `String`s (`.map(|s| format(s))`)"), edits: edits, site: format("lspfix/lsp_iter.rs:collect_strings#1") })
+}
+
+/// Is `t` a view (`*const` or `*`) of something, and of what?
+fn view_of(a: *const Analysis, t: i64) -> Option<i64> {
+    match a.tys.ty(t) {
+        Type.Ptr(e, View.Const | View.Mut) => Some(e),
+        _ => None,
+    }
+}
+
+/// QF2 (LD459): `(*w).len` for main's "type *const str has no field `len`" where the receiver `w`
+/// is a view of a view whose target has the field (a struct's field, a tuple's element, `len` of a
+/// `str`, a slice or a `[dyn]`). The edits, unchecked (klc's `deref_twice`).
+fn deref_twice(a: *const Analysis, d: *const Diag) -> Option<Offer> {
+    let msg = d.msg[..];
+    if !starts(msg, "type *") {
+        return None;
+    }
+    let rest = msg[6..];
+    let i = split_at(rest, " has no field `");
+    if i < 0 {
+        return None;
+    }
+    let fl = rest[i + 15..];
+    if !ends(fl, "`") {
+        return None;
+    }
+    let field = fl[..fl.len - 1];
+    if !a.in_main(d.span.lo) {
+        return None;
+    }
+    // The receiver: the smallest expression ending at the `.` before the field's name.
+    let f = &a.src.files[a.src.file_at(d.span.lo)];
+    let lo = d.span.lo as i64 - f.base;
+    if lo < 0 {
+        return None;
+    }
+    let b = unicode.trim_end(f.text[..lo]);
+    if !ends(b, ".") {
+        return None;
+    }
+    let dot = (f.base + unicode.trim_end(b[..b.len - 1]).len) as u32;
+    var best = -1;
+    for k in 0..a.index.exprs.len {
+        let sp = a.index.exprs[k].span;
+        if sp.hi == dot && sp.lo < dot {
+            if best < 0 || sp.hi - sp.lo < a.index.exprs[best].span.hi - a.index.exprs[best].span.lo {
+                best = k;
+            }
+        }
+    }
+    if best < 0 {
+        return None;
+    }
+    let rsp = a.index.exprs[best].span;
+    let Some(inner) = view_of(a, a.index.exprs[best].ty) else { return None };
+    let Some(x) = view_of(a, inner) else { return None };
+    let has = match a.tys.ty(x) {
+        Type.Struct(id) => {
+            let te = lsp_base.end(a);
+            var h = false;
+            if id >= 0 && id < te.structs.len {
+                for fd in te.structs[id].fields.iter() {
+                    if fd.name[..] == field {
+                        h = true;
+                    }
+                }
+            }
+            h
+        }
+        Type.Str | Type.String | Type.Slice(_, _) | Type.Dyn(_) => field == "len",
+        _ => false,
+    };
+    if !has {
+        return None;
+    }
+    let Some(recv) = text_of(a, rsp) else { return None };
+    var edits: [dyn]Edit = [];
+    edits.push(ins(rsp.lo, format("(*")));
+    edits.push(ins(rsp.hi, format(")")));
+    Some(Offer { title: format("read through both views: `(*", recv, ").", field, "`"), edits: edits, site: format("lspfix/lsp_iter.rs:deref_twice#1") })
+}
+
+/// Milestone LT2x (plan §38.36, LD569): a free function's declaration by its name, and a lifetime
+/// name none of its own takes (klc's `lt2x_fn`).
+fn lt2x_fn(a: *const Analysis, name: str) -> Option<(FnDecl, String)> {
+    var found: Option<FnDecl> = None;
+    for it in a.m.items.iter() {
+        if let Item.Fn(f) = *it {
+            if f.generics.len == 0 && f.method.is_none() && hir.shown_msg(a.sy.text(f.name.name)) == name {
+                found = Some(f);
+                break;
+            }
+        }
+    }
+    let Some(fd) = found else { return None };
+    if !a.in_main(fd.name.span.lo) {
+        return None;
+    }
+    var used: [dyn]String = [];
+    for i in 0..fd.lifetimes.len {
+        used.push(format(a.sy.text(a.tree.lifetimes[a.tree.at(fd.lifetimes, i)].name.name)));
+    }
+    let Some(lt) = free_name(used[..]) else { return None };
+    Some((fd, lt))
+}
+
+/// The edit that writes `+ 'lt` on the `box dyn Tr` written `te` (its bound unwritten, or `'_`);
+/// None for another type (klc's `lt2x_bound`).
+fn lt2x_bound(a: *const Analysis, te: i64, lt: str) -> Option<Edit> {
+    let inner = match a.tree.types[te].kind {
+        TypeKind.Box(i) => i,
+        _ => return None,
+    };
+    let it = a.tree.types[inner];
+    match it.kind {
+        TypeKind.Object(_) => {}
+        _ => return None,
+    }
+    if it.lts.len == 0 {
+        return Some(ins(it.span.hi, format(" + '", lt)));
+    }
+    let l = a.tree.idents[a.tree.at(it.lts, 0)];
+    if a.sy.text(l.name) != "_" {
+        return None;
+    }
+    let Some(t) = text_of(a, l.span) else { return None };
+    Some(Edit { span: l.span, text: if starts(t[..], "'") { format("'", lt) } else { format(lt) } })
+}
+
+/// QF1/QF3 (LD569): "write `+ 'a` on `keep`'s parameter `b`" on X7's message for a holder given to
+/// a `box dyn Tr` (or `+ '_`) parameter of the program's own function (klc's `holder_param`).
+fn holder_param(a: *const Analysis, d: *const Diag) -> Option<Offer> {
+    let msg = d.msg[..];
+    let i = split_at(msg, " may hold views, and it is given to `");
+    if i < 0 {
+        return None;
+    }
+    let rest = msg[i + 37..];
+    let j = split_at(rest, "`'s parameter `");
+    if j < 0 {
+        return None;
+    }
+    let fname = rest[..j];
+    let rest2 = rest[j + 15..];
+    let k = split_at(rest2, "`");
+    if k < 0 {
+        return None;
+    }
+    let pname = rest2[..k];
+    if !starts(rest2[k + 1..], ", which is `box dyn") {
+        return None;
+    }
+    let Some((fd, lt)) = lt2x_fn(a, fname) else { return None };
+    var pty = -1;
+    for q in 0..fd.params.len {
+        let p = a.tree.params[a.tree.at(fd.params, q)];
+        if a.sy.text(p.name.name) == pname {
+            pty = p.ty;
+            break;
+        }
+    }
+    if pty < 0 {
+        return None;
+    }
+    let Some(bound) = lt2x_bound(a, pty, lt[..]) else { return None };
+    var edits: [dyn]Edit = [];
+    edits.push(bound);
+    edits.push(declare(a, &fd, lt[..]));
+    Some(Offer { title: format("write `+ '", lt, "` on `", fname, "`'s parameter `", pname, "`"), edits: edits, site: format("lspfix/lsp_iter.rs:holder_param#1") })
+}
+
+/// QF2 (LD569): "return `box dyn Tr + 'a`" on YD30's error at a function whose result is a `box
+/// dyn Tr` (or `+ '_`) and whose one parameter with an unwritten lifetime gives it (klc's
+/// `holder_result`).
+fn holder_result(a: *const Analysis, d: *const Diag) -> Option<Offer> {
+    if !(starts(d.msg[..], "a `box dyn ") && ends(d.msg[..], ": it is or holds a view")) {
+        return None;
+    }
+    let Some(f0) = fn_around(a, d.span) else { return None };
+    let shown = hir.shown_msg(a.sy.text(f0.name.name));
+    let Some((fd, lt)) = lt2x_fn(a, shown[..]) else { return None };
+    let Some(rt) = fd.ret else { return None };
+    let Some(bound) = lt2x_bound(a, rt, lt[..]) else { return None };
+    var cands: [dyn][dyn]Edit = [];
+    for q in 0..fd.params.len {
+        let p = a.tree.params[a.tree.at(fd.params, q)];
+        var e: [dyn]Edit = [];
+        let pps = unwritten(a, p.ty, false);
+        for x in pps.iter() {
+            e.push(lt_edit(x.edit(lt[..])));
+        }
+        if e.len > 0 {
+            cands.push(e);
+        }
+    }
+    if cands.len != 1 {
+        return None;
+    }
+    var edits = take(&cands[0]);
+    edits.push(bound);
+    edits.push(declare(a, &fd, lt[..]));
+    Some(Offer { title: format("return `box dyn .. + '", lt, "`, with `'", lt, "` on the parameter it holds views of"), edits: edits, site: format("lspfix/lsp_iter.rs:holder_result#1") })
+}
+
+/// LT3b's quick fixes (and LT2x's QF1–QF3) for diagnostic `d`, unchecked: the caller offers each
+/// only when the program with its edits checks with no error but those it had, less `d` (klc's
+/// lsp_iter.rs `fixes`, before its filter).
+pub fn iter_fixes(a: *const Analysis, d: *const Diag) -> [dyn]Offer {
+    var out: [dyn]Offer = [];
+    if let Some(o) = collect_strings(a, d) {
+        out.push(o);
+    }
+    if let Some(o) = deref_twice(a, d) {
+        out.push(o);
+    }
+    if let Some(o) = holder_param(a, d) {
+        out.push(o);
+    }
+    if let Some(o) = holder_result(a, d) {
+        out.push(o);
+    }
+    out
+}

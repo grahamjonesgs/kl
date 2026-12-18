@@ -39,24 +39,11 @@ pub let CI_TYPE: i64 = 25;
 
 // ---- probes ----------------------------------------------------------------------------------
 
-/// The open documents' texts when the request came (lsp.kl sets them before a completion): a
-/// probe reads the modules among them as klc's `analyze` reads `a.open`'s texts. (Every change
-/// of a document drops every analysis, so they are the texts the analysis saw.)
-pub var OPEN_TEXTS: [dyn]String = [];
-
 /// An analysis of the document as `a`'s, with text `t` (klc's `analyze(uri, &t, target,
 /// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
     let ctx = lsp_common.probe_context(a);
-    var texts: [dyn]String = [];
-    for i in 0..OPEN_TEXTS.len {
-        texts.push(format(OPEN_TEXTS[i][..]));
-    }
-    var open: [dyn]OpenRef = [];
-    for o in a.open.iter() {
-        open.push(OpenRef { path: o.path.clone(), uri: o.uri.clone() });
-    }
-    lsp_base.analyze(uri, t, target, open, texts, ctx[..], a.program.clone(), false)
+    lsp_base.probe_analysis(uri, t, target, a.open.clone(), ctx[..], a.program.clone())
 }
 
 /// Where the line holding offset `at` of `t` starts.

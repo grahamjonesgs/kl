@@ -3,8 +3,8 @@
 //! (`StaticStrs`, its fixpoint), for borrow.rs's `active` and its builder.
 //! Only the judgements, not the messages: each `why` is a bool here (its
 //! text never reaches the builder). The R9 parameters' and the F8 views'
-//! reads (`r9_root`, `through_f8`, f8walk.rs's `f8_value`) since SH5a1. Not
-//! ported: the debug recheck (`recheck`).
+//! reads (`r9_root`, `through_f8`, f8walk.rs's `f8_value`) since SH5a1. The
+//! debug recheck's mode (`recheck`) only under `--self-check` (SH6i, `SC_OWNING`).
 
 use collections;
 use types.{Type, View, CaptureMode, Sub};
@@ -15,6 +15,11 @@ use diag;
 use text;
 use hir;
 use lt2x;
+
+/// `klc --self-check`'s recheck mode (SH6i; mono.rs's debug recheck, own.rs's `recheck`): set by
+/// selfcheck.kl while it rechecks the instances, None otherwise. Is a function klc's owning
+/// iterators' `next` (whose strs are static there, LT3b's G)?
+pub var SC_OWNING: Option<fn(*const Program, i64) -> bool> = None;
 
 /// `own::HolderInfo`: the dynamic str holder locals, and the expressions
 /// (by span) judged dynamic or non-static.
@@ -184,6 +189,15 @@ impl<'a> Ss<'a> {
 
     /// `with_mode`: the parameters, the F8 forms' locals and the strs a
     /// `match` binds.
+    /// The recheck's `owning_iter_next` (`SC_OWNING`): in every function `own_run` judges, in an
+    /// instance only in `holder_info` (borrow.rs's `f.inst.is_some()`).
+    fn owning(self, g: i64) -> bool {
+        match SC_OWNING {
+            Some(h) => (self.texts || self.p.funcs[self.f].inst.is_some()) && h(self.p, g),
+            None => false,
+        }
+    }
+
     fn init(var self) {
         let f = self.f;
         let n = self.p.funcs[f].locals.len;
@@ -248,6 +262,11 @@ impl<'a> Ss<'a> {
             }
             match self.p.hir.exprs[e].kind {
                 ExprKind.Match(s, arms) => {
+                    if let ExprKind.Call(g, _, _, _) = self.p.hir.exprs[s].kind {
+                        if self.owning(g) {
+                            continue;
+                        }
+                    }
                     let st = self.ety(s);
                     for a in self.p.hir.items(arms) {
                         for q in self.p.hir.items(self.p.hir.arms[a].pats) {
@@ -634,6 +653,9 @@ impl<'a> Ss<'a> {
             ExprKind.Call(g, targs, args, c) => {
                 if self.p.admitted.call(c) {
                     return true;
+                }
+                if self.owning(g) {
+                    return false;
                 }
                 let xs = self.p.hir.items(args);
                 let tas = self.p.tys.elems(targs);
@@ -1153,6 +1175,9 @@ impl<'a> Ss<'a> {
             ExprKind.Call(g, targs, args, c) => {
                 if self.p.admitted.call(c) {
                     return Some(WhyT { what: format("what `", self.p.msg_name(g), "` returns (a view through klc's library)"), at: None });
+                }
+                if self.owning(g) {
+                    return None;
                 }
                 let xs = self.p.hir.items(args);
                 let tas = self.p.tys.elems(targs);

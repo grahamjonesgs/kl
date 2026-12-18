@@ -1,0 +1,270 @@
+# Expected results (unit-lts_tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
+# tests/unit/programs.txt).
+
+== unit lts_tests/audit_list.1.kl
+status 0
+dump D 1091 c32f59d0184dfbe5
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Tr::n" params [0] ret i64 span 81-82 end 95-96 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @83-87 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "shapes" params [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] ret () span 102-108 end 389-390 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"] own [[1], [2], [3], [4], [5], [6], [7], [], [], [], [8], [9], [10], [12], [14], [15]] held [[], [], [], [], [], [], [], [], [], [], [], [], [11], [13], [], []] ret NotView out ["1111111111111111", "0100000000000000", "0010000000000000", "0001000000000000", "0000100000000000", "0000010000000000", "0000001000000000", "0000000100000000", "0000000010000000", "0000000001000000", "0000000000100000", "0000000000110000", "0000000000001000", "0000000000001100", "0000000000000010", "0000000000000001"] split [None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None] ret_split None t_out [] obj [None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] held [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] any_obj false
+hir|   inst - sym - param_drops [(L0 temp false (end W exits [])) (L2 temp false (end W exits [])) (L3 temp false (end W exits [])) (L4 temp false (end W exits [])) (L5 temp false (end W exits [])) (L6 temp false (end W exits [])) (L7 temp false (end W exits [])) (L9 temp false (end W exits [])) (L10 temp false (end W exits [])) (L11 temp false (end W exits [])) (L15 temp false (end W exits []))]
+hir|   local L0 "dyn_s" [dyn]S0 @109-114 true
+hir|   local L1 "arr_s" [2]S0 @124-129 true
+hir|   local L2 "box_s" *own S0 @137-142 true
+hir|   local L3 "dyn_ptr" [dyn]*mut [dyn]i64 @151-158 true
+hir|   local L4 "dyn_dyn" [dyn][dyn]S0 @176-183 true
+hir|   local L5 "opt_o" T7 @198-203 true
+hir|   local L6 "tup_o" S24 @216-221 true
+hir|   local L7 "dyn_str" [dyn]str @233-240 true
+hir|   local L8 "arr_str" [2]str @252-259 true
+hir|   local L9 "box_dyn" *own dyn R9<; > + [] @269-276 true
+hir|   local L10 "dyn_obj" [dyn]*const dyn R9<; > + [] @290-297 true
+hir|   local L11 "dyn_tup" [dyn]S25 @319-326 true
+hir|   local L12 "p_dyn" *mut [dyn]S0 @345-350 true
+hir|   local L13 "sl" []const S0 @361-363 true
+hir|   local L14 "s" S0 @376-377 true
+hir|   local L15 "o" S1 @382-383 true
+hir|   body :() @389-390 drops []
+hir| fn 2 "main" params [] ret () span 394-398 end 402-403 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @402-403 drops []
+hir| reached 91 [1, 2]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lts_tests/leaf_stores.1.kl
+status 1
+err| leaf_stores.1.kl:7:10: error: cannot move `src` while a read-only view of `src[..]` is in use
+err| 7 |     drop(src);
+err|   |          ^^^
+err| leaf_stores.1.kl:6:16: note: the view is taken here
+err| 6 |     all[0].f = src[..];
+err|   |                ^^^^^^^
+err| leaf_stores.1.kl:8:11: note: and used here, later
+err| 8 |     print(all[0].f, "\n");
+err|   |           ^^^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found
+
+== unit lts_tests/leaf_stores.2.kl
+status 1
+err| leaf_stores.2.kl:5:23: error: mismatched types: expected [dyn]i64, found [1]i64
+err| 5 |     let z: [dyn]i64 = [9];
+err|   |                       ^^^
+err| 1 error found
+
+== unit lts_tests/leaf_stores.3.kl
+status 0
+dump D 1060 3799123ba4059573
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "main" params [] ret () span 3-7 end 129-130 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" i64 @20-21 false
+hir|   local L1 "ps" [dyn]*const i64 @35-37 false
+hir|   body :() @129-130 drops [1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Int :i64 @24-25 1)]
+hir|   [let L1 (EmptyGrowable :[dyn]*const i64 @57-59)]
+hir|   [expr (Append :() @65-76 (AddrOf :*mut [dyn]*const i64 @65-67 (Local :[dyn]*const i64 @65-67 L1)) (AddrOf :*const i64 @73-75 (Local :i64 @74-75 L0)))]
+hir|   [expr (Append :() @82-93 (AddrOf :*mut [dyn]*const i64 @82-84 (Local :[dyn]*const i64 @82-84 L1)) (AddrOf :*const i64 @90-92 (Local :i64 @91-92 L0)))]
+hir|   [expr (Print :() @99-127 Out (Binary :i64 @105-120 Add (Deref :i64 @105-111 (Index :*const i64 @106-111 (Local :[dyn]*const i64 @106-108 L1) (Int :i64 @109-110 0))) (Deref :i64 @114-120 (Index :*const i64 @115-120 (Local :[dyn]*const i64 @115-117 L1) (Int :i64 @118-119 1)))) (Str :str @122-126 "\n"))]
+hir| reached 89 [0]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lts_tests/leaf_stores.4.kl
+status 0
+dump D 1857 5f132c73c31690d4
+hir| marks lt2u structs [] enums [] j_lazy ["E3", "E9", "E10", "E11", "E12", "E13", "E14", "E15", "E22", "E32", "E33", "E34", "E35", "E36", "E37", "E45", "E46", "E47", "E48", "E49"] promoted []
+hir| fn 0 "put" params [0] ret () span 27-30 end 69-70 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1]] held [[2]] ret NotView out ["111", "010", "011"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "v" *mut [dyn]S0 @31-32 true
+hir|   body :() @69-70 drops []
+hir|   [expr (Append :() @45-67 (AddrOf :*mut [dyn]S0 @45-46 (Deref :[dyn]S0 @45-46 (Local :*mut [dyn]S0 @45-46 L0))) (StructLit :S0 @52-66 .0 (Str :str @59-64 "lit")))]
+hir| fn 1 "main" params [] ret () span 74-78 end 150-151 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "all" [dyn]S0 @91-94 false
+hir|   body :() @150-151 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]S0 @105-107)]
+hir|   [expr (Call :() @113-122 F0 <> c1 (AddrOf :*mut [dyn]S0 @117-121 (Local :[dyn]S0 @118-121 L0)))]
+hir|   [expr (Print :() @128-148 Out (Len :i64 @134-141 (Local :[dyn]S0 @134-137 L0)) (Str :str @143-147 "\n"))]
+hir| reached 134 [0, 1]
+hir| own_wheres ["P217 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P217 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 119
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lts_tests/leaf_stores.5.kl
+status 1
+err| leaf_stores.5.kl:8:16: error: this would give `h` two views of `a`, and one of them is writable
+err| 8 |     h.v[0].r = &h.v[0].p[0];
+err|   |                ^^^^^^^^^^^^
+err| leaf_stores.5.kl:7:22: note: `h` already holds a view of `a`, taken here
+err| 7 |     h.v.push(S2 { p: &a, r: &z[0] });
+err|   |                      ^^
+err|   = note: the views an owner holds are one holder: whatever is given it, or a view of one of its elements, may write through one view while it reads through another
+err|   = help: store a view of another place, or keep the two views in different variables
+err| 1 error found
+
+== unit lts_tests/leaf_stores.6.kl
+status 1
+err| leaf_stores.6.kl:5:13: error: cannot take a writable view of `x` while a view of `x` is in use
+err| 5 |     ps.push(&x);
+err|   |             ^^
+err| leaf_stores.6.kl:4:13: note: the view is taken here
+err| 4 |     ps.push(&x);
+err|   |             ^^
+err| leaf_stores.6.kl:5:5: note: and used here, later
+err| 5 |     ps.push(&x);
+err|   |     ^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== unit lts_tests/leaf_stores.7.kl
+status 1
+err| leaf_stores.7.kl:2:35: error: can't store `s` in `*v` through `v`: through a view, a `[dyn]S` may only take static values
+err| 2 | fn put(v: *[dyn]S, s: S) { v.push(s); }
+err|   |                                   ^
+err|   = note: the views `*v` holds are what whoever lent `v` knows of; a view stored through `v` would outlive what it views without them knowing (a setter's value must live as long as what it is stored in: name its lifetime as the owner's, `x: S<'a>`)
+err|   = help: store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere: name its lifetime as the owner's, `x: S<'a>`)
+err| 1 error found
+
+== unit lts_tests/rule_1_and_2.1.kl
+status 1
+err| rule_1_and_2.1.kl:2:5: error: the top-level variable `G` can't be a `[dyn]S`: it holds views, so it lives only where views live
+err| 2 | let G: [dyn]S = [];
+err|   |     ^
+err|   = note: an owner holding views is a view itself: it lives only in parameters, local variables, temporaries and marked structs' fields, so the compiler can check that none outlives what it views
+err|   = help: keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views
+err| 1 error found
+
+== unit lts_tests/rule_1_and_2.2.kl
+status 1
+err| rule_1_and_2.2.kl:5:13: error: an array's elements can't be a {closure@rule_1_and_2.2.kl:3:13}: it holds a view, so it is a view itself
+err| 5 |     let v = [c, c];
+err|   |             ^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err|   = help: store an `Option` of an index or of an owner instead (`Option<i64>`, `Option<String>`)
+err| 1 error found
+
+== unit lts_tests/rule_1_and_2.3.kl
+status 1
+err| rule_1_and_2.3.kl:3:19: error: `alloc` can't make an `S`: a view has no zero value
+err| 3 |     let b = alloc(S);
+err|   |                   ^
+err|   = note: `alloc` gives zeroed memory, and a view (a `str`, a `*T`, a slice) or a value holding one has no zero value that views anything
+err|   = help: make a `S` value first, then box it (`box x`)
+err| 1 error found
+
+== unit lts_tests/rule_1_and_2.4.kl
+status 1
+err| rule_1_and_2.4.kl:2:15: error: the field `H.v` can't be a `[dyn]S`: it holds views, so it lives only where views live
+err| 2 | struct H { v: [dyn]S }
+err|   |               ^^^^^^
+err|   = note: an owner holding views is a view itself: it lives only in parameters, local variables, temporaries and marked structs' fields, so the compiler can check that none outlives what it views
+err|   = help: keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views
+err|   = help: to hold views, mark the struct: `struct H<'a> { .. }`
+err| 1 error found
+
+== unit lts_tests/rule_1_and_2.5.kl
+status 1
+err| rule_1_and_2.5.kl:3:17: error: a raw pointer can't point to a `[dyn]S`: it holds views, which a raw pointer would let outlive what they view
+err| 3 |     let r: *raw [dyn]S = null;
+err|   |                 ^^^^^^
+err|   = note: a view struct lives only in locals, parameters and temporaries, where the compiler checks that its views don't outlive what they view
+err|   = help: keep indexes into the text, or a String, in what the raw pointer points to
+err| 1 error found
+
+== unit lts_tests/swaps.1.kl
+status 1
+err| swaps.1.kl:3:27: error: `swap` through `w.all`, a view of a view-holding `[dyn]S`, would move its views between holders
+err| 3 | fn f(w: *W, x: *S) { swap(&w.all[0], x); }
+err|   |                           ^^^^^^^^^
+err|   = note: whoever lent the view knows only the views it lent; a swap through it would give them views they don't know of (Kl doesn't follow an owner's views swapped through a view yet)
+err|   = help: swap where the owner is a local, or assign through the view only static values
+err| 1 error found
+
+== unit lts_tests/swaps.2.kl
+status 0
+dump D 1075 2385c394609254f0
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "g" params [0] ret () span 61-62 end 137-138 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[1]] held [[2]] ret NotView out ["111", "010", "011"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "pw" *mut S1 @63-65 true
+hir|   local L1 "x" S0 @81-82 false
+hir|   body :() @137-138 drops []
+hir|   [let L1 (Field :S0 @85-89 .0 (Deref :S1 @85-87 (Local :*mut S1 @85-87 L0)))]
+hir|   [expr (Swap :() @95-110 (AddrOf :*mut S0 @100-105 (Field :S0 @101-105 .0 (Deref :S1 @101-103 (Local :*mut S1 @101-103 L0)))) (AddrOf :*mut S0 @107-109 (Local :S0 @108-109 L1)))]
+hir|   [expr (Print :() @116-135 Out (Index :i64 @122-128 (Deref :[dyn]i64 @122-125 (Field :*mut [dyn]i64 @122-125 .0 (Local :S0 @122-123 L1))) (Int :i64 @126-127 0)) (Str :str @130-134 "\n"))]
+hir| fn 1 "main" params [] ret () span 142-146 end 286-287 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "a" [dyn]i64 @159-160 false
+hir|   local L1 "b" [dyn]i64 @196-197 false
+hir|   local L2 "w" S1 @233-234 false
+hir|   body :() @286-287 drops [0:(L0 temp false (end W exits [])) 2:(L1 temp false (end W exits []))]
+hir|   [let L0 (EmptyGrowable :[dyn]i64 @173-175)]
+hir|   [expr (Append :() @177-186 (AddrOf :*mut [dyn]i64 @177-178 (Local :[dyn]i64 @177-178 L0)) (Int :i64 @184-185 1))]
+hir|   [let L1 (EmptyGrowable :[dyn]i64 @210-212)]
+hir|   [expr (Append :() @214-223 (AddrOf :*mut [dyn]i64 @214-215 (Local :[dyn]i64 @214-215 L1)) (Int :i64 @221-222 2))]
+hir|   [let L2 (StructLit :S1 @237-273 .0 (StructLit :S0 @244-255 .0 (AddrOf :*mut [dyn]i64 @251-253 (Local :[dyn]i64 @252-253 L0))) .1 (StructLit :S0 @260-271 .0 (AddrOf :*mut [dyn]i64 @267-269 (Local :[dyn]i64 @268-269 L1))))]
+hir|   [expr (Call :() @279-284 F0 <> c1 (AddrOf :*mut S1 @281-283 (Local :S1 @282-283 L2)))]
+hir| reached 90 [0, 1]
+hir| own_wheres ["P118 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P118 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 38
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit lts_tests/swaps.3.kl
+status 1
+err| swaps.3.kl:8:10: error: cannot move `x` while a view of `x` is in use
+err| 8 |     drop(x);
+err|   |          ^
+err| swaps.3.kl:5:12: note: the view is taken here
+err| 5 |     a.push(&x);
+err|   |            ^^
+err| swaps.3.kl:9:11: note: and used here, later
+err| 9 |     print(b.len, "\n");
+err|   |           ^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== unit lts_tests/swaps.4.kl
+status 1
+err| swaps.4.kl:8:10: error: cannot move `src` while a read-only view of `src[..]` is in use
+err| 8 |     drop(src);
+err|   |          ^^^
+err| swaps.4.kl:5:19: note: the view is taken here
+err| 5 |     a.push(S { f: src[..] });
+err|   |                   ^^^^^^^
+err| swaps.4.kl:9:11: note: and used here, later
+err| 9 |     print(b[0].f, "\n");
+err|   |           ^^^^^^
+err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+err| 1 error found

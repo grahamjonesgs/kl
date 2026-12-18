@@ -7,6 +7,9 @@
 //! `Diag.fixes` (SH6e): the language server's quick fixes, never rendered;
 //! each fix names its site, klc's (`KIND/FILE:FUNCTION#K`, the key of
 //! klk/tools/sh6-sites.txt), as klc's `#[track_caller]` gives it its line.
+//!
+//! `SELF_CHECK` and `sc_fail` (SH6i): `klc --self-check`, klc's debug-only checks (selfcheck.kl).
+use os;
 
 /// A half-open byte range `lo..hi` in the position space of all files.
 pub struct Span {
@@ -661,4 +664,15 @@ test fn suggestions() {
     assert_eq(suggest("i46", c2[..]).unwrap_or(format("-")), "i64");
     let c3: [1]String = [format("zzzzzz")];
     assert(suggest("abc", c3[..]).is_none());
+}
+
+/// `klc --self-check` is on (SH6i, hidden): klc's debug build's checks run. klk's `klc` hands the
+/// command to `klc-tools`, which sets this and installs selfcheck.kl's hooks; in klk's `klc` it is
+/// never set, and each check is one load and branch.
+pub var SELF_CHECK: bool = false;
+
+/// A self-check failed (a compiler bug): `self-check: WHAT` on stderr, exit 70.
+pub fn sc_fail(what: str) -> ! {
+    os.eprint("self-check: ", what, "\n");
+    os.exit(70)
 }

@@ -1,0 +1,281 @@
+# Expected results (unit-dynobj_tests): klk/tools/unitgold.py writes this file (--update) and checks it;
+# SELF_HOSTING_PLAN.md §75 says what each record holds (the checker unit tests' programs,
+# tests/unit/programs.txt).
+
+== unit dynobj_tests/fn_rows.1.kl
+status 0
+dump D 1074 6c31d56da7d3efb8
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Shape::a" params [0] ret i64 span 17-18 end 31-32 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @19-23 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "f" params [0, 1, 2, 3, 4, 5, 6] ret () span 38-39 end 202-203 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1", "2"] own [[], [], [], [1], [2], [], []] held [[], [], [], [], [], [], []] ret NotView out ["111", "010", "001"] split [None, None, None, None, None, None, None] ret_split None t_out [] obj [None, None, None, None, None, None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false, false, false, false, false, false] held [false, false, false, false, false, false, false] any_obj false
+hir|   inst - sym - param_drops [(L0 temp false (end W exits [])) (L1 temp false (end W exits [])) (L2 temp false (end W exits [])) (L5 temp false (end W exits [])) (L6 temp false (end W exits []))]
+hir|   local L0 "a" *own dyn R17<S22; > + [R15<S22; 0=()>] @40-41 true
+hir|   local L1 "b" *own dyn R16<S22; > + [R15<S22; 0=()>] @60-61 true
+hir|   local L2 "c" *own dyn R15<S22; 0=()> + [] @83-84 true
+hir|   local L3 "d" *mut dyn R16<S22; > + [R15<S22; 0=()>] @107-108 true
+hir|   local L4 "e" *const dyn R17<S22; > + [R15<S22; 0=()>] @127-128 true
+hir|   local L5 "g" *own dyn R14<; 0=i64> + [] @150-151 true
+hir|   local L6 "h" *own dyn R9<; > + [] @183-184 true
+hir|   body :() @202-203 drops []
+hir| fn 2 "main" params [] ret () span 207-211 end 215-216 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @215-216 drops []
+hir| reached 91 [1, 2]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit dynobj_tests/lazy_slots.1.kl
+status 0
+dump D 1131 5d97a9122f93ab29
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "T::a" params [0] ret i64 span 13-14 end 27-28 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @15-19 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "T::b" params [0] ret i64 span 32-33 end 46-47 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @34-38 true
+hir|   body :() @0-0 drops []
+hir| fn 2 "T::c" params [0] ret i64 span 51-52 end 65-66 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @53-57 true
+hir|   body :() @0-0 drops []
+hir| fn 3 "impl#93::a" params [0] ret i64 span 111-112 end 130-131 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::T<S>.a\"" "T<S>.a" param_drops []
+hir|   local L0 "self" *const S0 @113-117 true
+hir|   body :i64 @130-131 drops []
+hir|   tail (Int :i64 @128-129 1)
+hir| fn 4 "impl#93::b" params [0] ret i64 span 135-136 end 154-155 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F1
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::T<S>.b\"" "T<S>.b" param_drops []
+hir|   local L0 "self" *const S0 @137-141 true
+hir|   body :i64 @154-155 drops []
+hir|   tail (Int :i64 @152-153 2)
+hir| fn 5 "impl#93::c" params [0] ret i64 span 159-160 end 178-179 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F2
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::T<S>.c\"" "T<S>.c" param_drops []
+hir|   local L0 "self" *const S0 @161-165 true
+hir|   body :i64 @178-179 drops []
+hir|   tail (Int :i64 @176-177 3)
+hir| fn 6 "impl#182::a" params [0] ret i64 span 200-201 end 219-220 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::T<R>.a\"" "T<R>.a" param_drops []
+hir|   local L0 "self" *const S1 @202-206 true
+hir|   body :i64 @219-220 drops []
+hir|   tail (Int :i64 @217-218 4)
+hir| fn 7 "impl#182::b" params [0] ret i64 span 224-225 end 243-244 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F1
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::T<R>.b\"" "T<R>.b" param_drops []
+hir|   local L0 "self" *const S1 @226-230 true
+hir|   body :i64 @243-244 drops []
+hir|   tail (Int :i64 @241-242 5)
+hir| fn 8 "impl#182::c" params [0] ret i64 span 248-249 end 267-268 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F2
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::T<R>.c\"" "T<R>.c" param_drops []
+hir|   local L0 "self" *const S1 @250-254 true
+hir|   body :i64 @267-268 drops []
+hir|   tail (Int :i64 @265-266 6)
+hir| fn 9 "call_b" params [0] ret i64 span 274-280 end 313-314 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" *const dyn R9<; > + [] @281-282 true
+hir|   body :i64 @313-314 drops []
+hir|   tail (DynCall :i64 @307-312 F1 1 c1 (Local :*const dyn R9<; > + [] @307-308 L0))
+hir| fn 10 "main" params [] ret () span 318-322 end 424-425 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "s" *own dyn R9<; > + [] @331-332 false
+hir|   local L1 "r" *own dyn R9<; > + [] @385-386 false
+hir|   body :() @424-425 drops [0:(L0 temp false (end W exits [])) 2:(L1 temp false (end W exits []))]
+hir|   [let L0 (Unsize :*own dyn R9<; > + [] @346-354 (BoxNew :*own S0 @346-354 (StructLit :S0 @350-354)))]
+hir|   [expr (Print :() @356-379 Out (DynCall :i64 @362-367 F0 0 c2 (Retype :*const dyn R9<; > + [] @362-363 (Local :*own dyn R9<; > + [] @362-363 L0))) (Call :i64 @369-378 F9 <> c3 (Retype :*const dyn R9<; > + [] @376-377 (Local :*own dyn R9<; > + [] @376-377 L0))))]
+hir|   [let L1 (Unsize :*own dyn R9<; > + [] @400-408 (BoxNew :*own S1 @400-408 (StructLit :S1 @404-408)))]
+hir|   [expr (Print :() @410-422 Out (DynCall :i64 @416-421 F0 0 c4 (Retype :*const dyn R9<; > + [] @416-417 (Local :*own dyn R9<; > + [] @416-417 L1))))]
+hir| reached 99 [3, 4, 6, 7, 9, 10]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 41
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit dynobj_tests/names_in_the_ir.1.kl
+status 0
+dump D 1097 e9ad995d24ef730c
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "Shape::area" params [0] ret i64 span 21-25 end 38-39 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @26-30 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "Shape::take" params [0] ret i64 span 47-51 end 70-71 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" P21 @52-56 true
+hir|   body :() @0-0 drops []
+hir| fn 2 "impl#100::area" params [0] ret i64 span 127-131 end 166-167 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F0
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym "\"kl::Shape<Sq>.area\"" "Shape<Sq>.area" param_drops []
+hir|   local L0 "self" *const S0 @132-136 true
+hir|   body :i64 @166-167 drops []
+hir|   tail (Field :i64 @155-161 .0 (Deref :S0 @155-159 (Local :*const S0 @155-159 L0)))
+hir| fn 3 "impl#100::take" params [0] ret i64 span 175-179 end 220-221 abi Kl variadic false tparams [] impl_tparams 0 trait_decl F1
+hir|   inst - sym "\"kl::Shape<Sq>.take\"" "Shape<Sq>.take" param_drops []
+hir|   local L0 "self" S0 @180-184 true
+hir|   body :i64 @220-221 drops []
+hir|   tail (Field :i64 @209-215 .0 (Local :S0 @209-213 L0))
+hir| fn 4 "main" params [] ret () span 227-231 end 374-375 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @244-245 false
+hir|   local L1 "f" *own dyn R17<S30; > + [R15<S30; 0=i64>] @288-289 false
+hir|   body :() @374-375 drops [1:(L1 temp false (end W exits []))]
+hir|   [let L0 (Unsize :*own dyn R9<; > + [] @263-278 (BoxNew :*own S0 @263-278 (StructLit :S0 @267-278 .0 (Int :i64 @275-276 2))))]
+hir|   [let L1 (Unsize :*own dyn R17<S30; > + [R15<S30; 0=i64>] @316-329 (BoxNew :*own S31 @316-329 (StructLit :S31 @320-329)))]
+hir|   [expr (Print :() @335-372 Out (DynCall :i64 @341-349 F0 0 c1 (Retype :*const dyn R9<; > + [] @341-342 (Local :*own dyn R9<; > + [] @341-342 L0))) (DynCall :i64 @351-355 F41 2 c0 (Retype :*const dyn R17<S30; > + [R15<S30; 0=i64>] @351-355 (Local :*own dyn R17<S30; > + [R15<S30; 0=i64>] @351-352 L1)) (Int :i64 @353-354 1)) (DynCall :i64 @357-365 F1 1 c3 (Local :*own dyn R9<; > + [] @357-358 L0)) (Str :str @367-371 "\n"))]
+hir| fn 93 "main.{closure#0}" params [0] ret i64 span 320-323 end 328-329 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym "\"kl.main.{closure#0}\"" "main.{closure#0}" param_drops []
+hir|   local L0 "x" i64 @321-322 true
+hir|   body :i64 @328-329 drops []
+hir|   tail (Binary :i64 @324-329 Add (Local :i64 @324-325 L0) (Int :i64 @328-329 1))
+hir| reached 94 [2, 3, 4, 93]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 40
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit dynobj_tests/object_safety_rules.1.kl
+status 1
+err| object_safety_rules.1.kl:2:9: error: `T` can't be a `dyn` type: it has the constant `N`, which a trait object can't provide (it has no receiver to find the type by)
+err| 2 | fn f(x: *const dyn T) {}
+err|   |         ^^^^^^^^^^^^
+err| object_safety_rules.1.kl:1:15: note: declared here
+err| 1 | trait T { let N: i64; }
+err|   |               ^
+err| 1 error found
+
+== unit dynobj_tests/object_safety_rules.2.kl
+status 1
+err| object_safety_rules.2.kl:1:9: error: `Clone` can't be a `dyn` type: `clone` returns `Self`, which a trait object can't give
+err| 1 | fn f(x: *const dyn Clone) {}
+err|   |         ^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== unit dynobj_tests/object_safety_rules.3.kl
+status 1
+err| object_safety_rules.3.kl:1:9: error: `Iterator` needs `Item` here: `dyn Iterator<Item = T>`
+err| 1 | fn f(x: *const dyn Iterator) {}
+err|   |         ^^^^^^^^^^^^^^^^^^^
+err|   = note: a trait object's methods must have the same signature for every type behind it, so it says what each associated type is
+err| 1 error found
+
+== unit dynobj_tests/object_safety_rules.4.kl
+status 1
+err| object_safety_rules.4.kl:2:20: error: `C` can't be a `dyn` type here: write the argument `R`: its default is `Self`, which a `dyn` type can't name
+err| 2 | fn f(x: *const dyn C) {}
+err|   |                    ^
+err|   = help: write it: `dyn C<TYPE>`
+err| 1 error found
+
+== unit dynobj_tests/object_safety_rules.5.kl
+status 0
+dump D 1062 68ff423d8dcbd7f5
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "main" params [] ret () span 42-46 end 80-81 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "b" *own dyn R9<; > + [] @55-56 false
+hir|   body :() @80-81 drops [0:(L0 temp false (end W exits []))]
+hir|   [let L0 (Unsize :*own dyn R9<; > + [] @70-78 (BoxNew :*own S0 @70-78 (StructLit :S0 @74-78)))]
+hir| reached 89 [0]
+hir| own_wheres ["P119 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P119 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+
+== unit dynobj_tests/slots_and_dispatch.1.kl
+status 0
+dump D 1120 5ad0694e684aa830
+hir| marks lt2u structs [] enums [] j_lazy [] promoted []
+hir| fn 0 "A::a" params [0] ret i64 span 13-14 end 27-28 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @15-19 true
+hir|   body :() @0-0 drops []
+hir| fn 1 "A::g" params [0, 1] ret () span 32-33 end 48-49 abi Intrinsic variadic false tparams [P21, P102] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1], []] held [[], []] ret NotView out ["11", "01"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @37-41 true
+hir|   local L1 "t" P102 @43-44 true
+hir|   body :() @0-0 drops []
+hir| fn 2 "A::new" params [] ret P21 span 53-56 end 66-67 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @0-0 drops []
+hir| fn 3 "A::same" params [0, 1] ret bool span 71-75 end 105-106 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1", "2"] own [[1], [2]] held [[], []] ret NotView out ["111", "010", "001"] split [None, None] ret_split None t_out [] obj [None, None] obj_ret None ret_f8 [] sources [] all_static own [false, false] held [false, false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P21 @76-80 true
+hir|   local L1 "o" *const P21 @82-83 true
+hir|   body :() @0-0 drops []
+hir| fn 4 "A::v" params [0] ret i64 span 110-111 end 130-131 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" P21 @112-116 true
+hir|   body :() @0-0 drops []
+hir| fn 5 "A::w" params [0] ret () span 135-136 end 146-147 abi Intrinsic variadic false tparams [P21] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *mut P21 @141-145 true
+hir|   body :() @0-0 drops []
+hir| fn 6 "B::b" params [0] ret () span 166-167 end 173-174 abi Intrinsic variadic false tparams [P22] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P22 @168-172 true
+hir|   body :() @0-0 drops []
+hir| fn 7 "C::c" params [0] ret () span 193-194 end 200-201 abi Intrinsic variadic false tparams [P23] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P23 @195-199 true
+hir|   body :() @0-0 drops []
+hir| fn 8 "D::d" params [0] ret () span 224-225 end 231-232 abi Intrinsic variadic false tparams [P24] impl_tparams 1 trait_decl -
+hir|   regions trait_fn true by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "self" *const P24 @226-230 true
+hir|   body :() @0-0 drops []
+hir| fn 9 "f" params [0] ret () span 238-239 end 258-259 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   regions trait_fn false by_regions false names ["static", "1"] own [[1]] held [[]] ret NotView out ["11", "01"] split [None] ret_split None t_out [] obj [None] obj_ret None ret_f8 [] sources [] all_static own [false] held [false] any_obj false
+hir|   inst - sym - param_drops []
+hir|   local L0 "x" *const dyn R12<; > + [] @240-241 true
+hir|   body :() @258-259 drops []
+hir| fn 10 "main" params [] ret () span 263-267 end 271-272 abi Kl variadic false tparams [] impl_tparams 0 trait_decl -
+hir|   inst - sym - param_drops []
+hir|   body :() @271-272 drops []
+hir| reached 99 [9, 10]
+hir| own_wheres ["P123 \"`$prelude.Iterator.max`'s `where Self.Item: Ord`\"", "P123 \"`$prelude.Iterator.min`'s `where Self.Item: Ord`\""]
+hir| proj_stops []
+hir| lost_at []
+hir| index_calls []
+hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls []
+hir| own_instances [] inst_regions 0
+hir| last_call_id 37
+hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []

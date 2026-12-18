@@ -1,14 +1,563 @@
-//! The language server's quick fixes (klc's lsp_fix.rs `code_actions`; SH6g ports `actions_in`).
-//! The request's shape is klc's: a kind filter, the document's analysis and its program's. Until
-//! then: no fixes (`[]`, klc's answer where no diagnostic has one).
+//! The language server's quick fixes (klc's lsp_fix.rs, milestone L; ported in SH6g):
+//! `textDocument/codeAction` of kind `quickfix`.
+//!
+//! Most fixes come with the diagnostics: the checker attaches a `Fix` (diag.kl) where the change is
+//! a precise text edit. Two need what only the language server knows, the files: `use m;` for a
+//! module that isn't used yet (one of klc's libraries or a file next to this one), and `pub` added
+//! to another module's item; and lsp_qfix.kl's are the server's own (lifetimes, LT3b's and LT2x's),
+//! some offered only when the program with their edits checks (`lsp_rename.fix_checks`, a probe).
+//! A fix is offered for each diagnostic shown on the document whose range meets the request's,
+//! wherever it was found (the document's own analysis or its program's), and its edits may change
+//! other files (never klc's library).
+use process;
+use paths;
+use unicode;
+use diag;
+use diag.{Span, Diags, Diag, Edit};
+use lexer;
+use symtab.{Syms};
+use modules;
+use types;
+use types.{Type};
 use json;
-use json.{Json};
+use json.{Json, Obj};
 use lsp_base;
 use lsp_base.{Analysis};
+use lsp_common;
+use lsp_common.{is_ident};
+use lsp_qfix;
+use lsp_qfix.{Offer};
+use lsp_rename;
 use lsp_server;
 use lsp_server.{Server};
 
-/// `textDocument/codeAction`.
+/// An LSP position: (line, character).
+struct LC {
+    line: f64,
+    ch: f64,
+}
+
+/// Is an LSP position before another (klc's `before`)?
+fn before(x: LC, y: LC) -> bool {
+    x.line < y.line || (x.line == y.line && x.ch < y.ch)
+}
+
+fn line_char(j: Option<*const Json>) -> LC {
+    match j {
+        Some(x) => LC { line: x.num_at(["line"][..]).unwrap_or(0.0), ch: x.num_at(["character"][..]).unwrap_or(0.0) },
+        None => LC { line: 0.0, ch: 0.0 },
+    }
+}
+
+fn starts(s: str, p: str) -> bool {
+    s.len >= p.len && s[..p.len] == p
+}
+
+fn ends(s: str, p: str) -> bool {
+    s.len >= p.len && s[s.len - p.len..] == p
+}
+
+/// Where `n` last is in `s`, or -1.
+fn rfind(s: str, n: str) -> i64 {
+    var i = s.len - n.len;
+    while i >= 0 {
+        if s[i..i + n.len] == n {
+            return i;
+        }
+        i -= 1;
+    }
+    -1
+}
+
+fn boundary(t: str, i: i64) -> bool {
+    i == 0 || i == t.len || (i > 0 && i < t.len && (t[i] & 0xc0) != 0x80)
+}
+
+fn is_builtin(a: *const Analysis, k: i64) -> bool {
+    k >= 0 && k < a.mm.list.len && a.mm.list[k].builtin
+}
+
+/// The start of the line holding byte `i` of `t`.
+fn line_start(t: str, i: i64) -> i64 {
+    let k = rfind(t[..i], "\n");
+    if k < 0 { 0 } else { k + 1 }
+}
+
+fn clamp(x: i64, len: i64) -> i64 {
+    if x < 0 {
+        0
+    } else if x > len {
+        len
+    } else {
+        x
+    }
+}
+
+/// Where `use m;` goes in file `k`: just after its last `use`'s `;`, else above its first item
+/// (and the item's doc comment) when that line holds only the item, else at the first token
+/// (never inside a comment); the text to insert (klc's `use_insertion`).
+fn use_insertion(a: *const Analysis, k: i64, m: str) -> Option<Edit> {
+    if k < 0 || k >= a.mm.list.len || k >= a.src.files.len {
+        return None;
+    }
+    var last: i64 = -1;
+    for u in a.mm.list[k].uses.iter() {
+        if u.span.hi as i64 > last {
+            last = u.span.hi as i64;
+        }
+    }
+    if last >= 0 {
+        return Some(Edit { span: Span { lo: last as u32, hi: last as u32 }, text: format("\nuse ", m, ";") });
+    }
+    let f = &a.src.files[k];
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(f.text[..], 0, &d, &sy);
+    let first = if toks.len > 0 { toks[0].span.lo as i64 } else { 0 };
+    var line = line_start(f.text[..], first);
+    if unicode.trim(f.text[line..first]).len > 0 {
+        // A comment ends on the first item's line: at the token.
+        let at = (f.base + first) as u32;
+        return Some(Edit { span: Span { lo: at, hi: at }, text: format("use ", m, ";\n\n") });
+    }
+    // Above the first item's doc comment.
+    while line > 0 {
+        let prev = line_start(f.text[..], line - 1);
+        let l = f.text[prev..line];
+        if !starts(unicode.trim_start(l), "///") || diag.contains(l, "/*") || diag.contains(l, "*/") {
+            break;
+        }
+        line = prev;
+    }
+    let at = (f.base + line) as u32;
+    Some(Edit { span: Span { lo: at, hi: at }, text: format("use ", m, ";\n\n") })
+}
+
+/// Does `m` name a local, parameter or item of file `k` (so `m.x` there isn't a module's item, and
+/// `use m;` would clash; klc's `names_something`)?
+fn names_something(a: *const Analysis, k: i64, m: str) -> bool {
+    for l in a.index.locals.iter() {
+        if l.name[..] == m && lsp_common.mod_at(a, l.decl.lo as i64) == k {
+            return true;
+        }
+    }
+    if k < 0 || k >= a.mm.list.len {
+        return a.mm.is_device(&a.sy, m);
+    }
+    let own = if k == 0 { format(m) } else { format(a.mm.list[k].name, ".", m) };
+    if a.mm.has_key(&a.sy, own[..]) {
+        return true;
+    }
+    if k < a.mm.imports.len && a.mm.import(&a.sy, k, m).is_some() {
+        return true;
+    }
+    a.mm.is_device(&a.sy, m)
+}
+
+/// Is `m.kl` a file in `dir`?
+fn file_in(dir: *const Option<String>, m: str) -> bool {
+    match *dir {
+        Some(d) => {
+            let n = format(m, ".kl");
+            let p = paths.join(d[..], n[..]);
+            process.is_file(p[..])
+        }
+        None => false,
+    }
+}
+
+/// Can a program in `dir` `use` a module `m`: one of klc's libraries, or `m.kl` there (klc's
+/// `module_exists`)?
+fn module_exists(dir: *const Option<String>, m: str) -> bool {
+    for n in modules.LIBRARY_NAMES.iter() {
+        if *n == m {
+            return true;
+        }
+    }
+    file_in(dir, m)
+}
+
+/// The directory of file `k` of the analysis (klc's `dir_of`).
+fn dir_of(a: *const Analysis, k: i64) -> Option<String> {
+    var p: String = [];
+    if k == 0 {
+        p = lsp_base.uri_to_path(a.uri[..]);
+    } else {
+        if k < 0 || k >= a.mm.list.len {
+            return None;
+        }
+        let Some(d) = a.mm.list[k].disk.clone() else { return None };
+        p = d;
+    }
+    match paths.parent(p[..]) {
+        Some(x) => Some(format(x)),
+        None => None,
+    }
+}
+
+/// Are the words before an item's name only those that may follow a `pub`?
+fn words_ok(s: str) -> bool {
+    var i = 0;
+    while i < s.len {
+        let w = unicode.ws_at(s, i);
+        if w > 0 {
+            i += w;
+            continue;
+        }
+        let from = i;
+        while i < s.len && unicode.ws_at(s, i) == 0 {
+            i += 1;
+        }
+        let x = s[from..i];
+        if !(x == "fn" || x == "struct" || x == "enum" || x == "let" || x == "var" || x == "shared" || x == "unsafe" || x == "extern" || x == "export" || x == "test") {
+            return false;
+        }
+    }
+    true
+}
+
+/// The fixes of diagnostic `d` of analysis `a` (klc's `offers`).
+fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
+    var out: [dyn]Offer = [];
+    for fx in d.fixes.iter() {
+        out.push(Offer { title: fx.title.clone(), edits: fx.edits.clone(), site: fx.site.clone() });
+    }
+    let k = lsp_common.mod_at(a, d.span.lo as i64);
+    let fi = a.src.file_at(d.span.lo);
+    // `use m;`: an unknown name `m` before a `.`, or a type `m.T` of a module this file doesn't
+    // use.
+    var wanted: Option<String> = None;
+    let msg = d.msg[..];
+    if starts(msg, "unknown name `") && msg.len >= 15 && ends(msg, "`") {
+        let m = msg[14..msg.len - 1];
+        let rel = clamp(d.span.hi as i64 - a.src.files[fi].base, a.src.files[fi].text.len);
+        if starts(unicode.trim_start(a.src.files[fi].text[rel..]), ".") {
+            wanted = Some(format(m));
+        }
+    } else {
+        for h in d.helps.iter() {
+            if starts(h[..], "to use module `") {
+                let r = h[15..];
+                let j = diag.find_from(r, "`", 0);
+                if j >= 0 {
+                    wanted = Some(format(r[..j]));
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(m) = wanted {
+        let dir = dir_of(a, k);
+        // Milestone I (plan §28.3.9): `use ops;` only where it reaches klc's library, not the
+        // program's own `ops.kl` hiding it.
+        let lib_shadow = (m[..] == "ops" || m[..] == "num" || m[..] == "iter") && file_in(&dir, m[..]);
+        if !is_builtin(a, k) && a.mm.used(k, m[..]).is_none() && !names_something(a, k, m[..]) && module_exists(&dir, m[..]) && !lib_shadow {
+            if let Some(e) = use_insertion(a, k, m[..]) {
+                var es: [dyn]Edit = [];
+                es.push(e);
+                out.push(Offer { title: format("add `use ", m, ";`"), edits: es, site: format("lspfix/lsp_fix.rs:offers#1") });
+            }
+        }
+    }
+    // `pub` on another module's item.
+    var helped = false;
+    for h in d.helps.iter() {
+        if starts(h[..], "if other modules should use it, add `pub`") {
+            helped = true;
+        }
+    }
+    var decl_some = false;
+    var decl = Span.new(0, 0);
+    if helped {
+        for nt in d.notes.iter() {
+            if let Some(sp) = nt.span {
+                if ends(nt.msg[..], "without `pub`") {
+                    decl = sp;
+                    decl_some = true;
+                    break;
+                }
+            }
+        }
+    }
+    if decl_some {
+        let dk = lsp_common.mod_at(a, decl.lo as i64);
+        let dfi = a.src.file_at(decl.lo);
+        let dbase = a.src.files[dfi].base;
+        let dt = a.src.files[dfi].text[..];
+        let r = clamp(decl.lo as i64 - dbase, dt.len);
+        let ls = line_start(dt, r);
+        let seg = dt[ls..r];
+        let start = ls + (seg.len - unicode.trim_start(seg).len);
+        if words_ok(dt[start..r]) && !is_builtin(a, dk) && !shows_private_type(a, decl) {
+            let at = (dbase + start) as u32;
+            var nh = decl.hi as i64 - dbase;
+            if nh < 0 {
+                nh = 0;
+            }
+            let name = if r <= nh && nh <= dt.len && boundary(dt, r) && boundary(dt, nh) { format(dt[r..nh]) } else { format("it") };
+            var es: [dyn]Edit = [];
+            es.push(Edit { span: Span { lo: at, hi: at }, text: format("pub ") });
+            out.push(Offer { title: format("make `", name, "` `pub`"), edits: es, site: format("lspfix/lsp_fix.rs:offers#2") });
+        }
+    }
+    // "name the lifetime the result lives for" (milestone LT3a, E2's help).
+    let ni = lsp_qfix.name_it_fix(a, d);
+    for o in ni.iter() {
+        out.push(o.clone());
+    }
+    // "name `t`'s lifetime" (milestone LT1+, T3), offered only when the program then checks.
+    let sf = lsp_qfix.setter_fix(a, d);
+    for o in sf.iter() {
+        if lsp_rename.fix_checks(a, o.edits[..], d, target) {
+            out.push(o.clone());
+        }
+    }
+    // LT2's quick fixes (milestone LT3b): "collect `String`s", `(*w).len`; and LT2x's.
+    let itf = lsp_qfix.iter_fixes(a, d);
+    for o in itf.iter() {
+        if lsp_rename.fix_checks(a, o.edits[..], d, target) {
+            out.push(o.clone());
+        }
+    }
+    out
+}
+
+/// Does the item declared at `decl` show a type of its module that isn't `pub` (in a function's
+/// parameters or result, a struct's fields, an enum's variants, a variable's type)? Then `pub`
+/// alone would be an error (the review's r06): no fix is offered (klc's `shows_private_type`).
+fn shows_private_type(a: *const Analysis, decl: Span) -> bool {
+    let te = lsp_base.end(a);
+    var tys: [dyn]i64 = [];
+    var done = false;
+    for f in a.index.funcs.iter() {
+        if f.span.lo == decl.lo && f.span.hi == decl.hi {
+            for p in f.params.iter() {
+                tys.push(*p);
+            }
+            tys.push(f.ret);
+            done = true;
+            break;
+        }
+    }
+    if !done {
+        for id in 0..a.index.struct_spans.len {
+            let sp = a.index.struct_spans[id];
+            if sp.lo == decl.lo && sp.hi == decl.hi {
+                if id < te.structs.len {
+                    for fd in te.structs[id].fields.iter() {
+                        tys.push(fd.ty);
+                    }
+                }
+                done = true;
+                break;
+            }
+        }
+    }
+    if !done {
+        for id in 0..a.index.enum_spans.len {
+            let sp = a.index.enum_spans[id];
+            if sp.lo == decl.lo && sp.hi == decl.hi {
+                if id < te.enums.len {
+                    for v in te.enums[id].variants.iter() {
+                        let fs = te.elems(v.fields);
+                        for t in fs.iter() {
+                            tys.push(*t);
+                        }
+                    }
+                }
+                done = true;
+                break;
+            }
+        }
+    }
+    if !done {
+        for g in a.index.globals.iter() {
+            if g.span.lo == decl.lo && g.span.hi == decl.hi {
+                if let Some(t) = g.ty {
+                    tys.push(t);
+                }
+                break;
+            }
+        }
+    }
+    var named: [dyn]String = [];
+    var seen: [dyn]i64 = [];
+    for t in tys.iter() {
+        walk_named(a, *t, &named, &seen);
+    }
+    let m = lsp_common.mod_at(a, decl.lo as i64);
+    for k in named.iter() {
+        if let Some(it) = a.mm.item(&a.sy, k[..]) {
+            if it.module == m && !it.public {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn walk_named(a: *const Analysis, t: i64, named: *[dyn]String, seen: *[dyn]i64) {
+    let te = lsp_base.end(a);
+    match a.tys.ty(t) {
+        Type.Array(e, _) => walk_named(a, e, named, seen),
+        Type.Slice(e, _) => walk_named(a, e, named, seen),
+        Type.Ptr(e, _) => walk_named(a, e, named, seen),
+        Type.Dyn(e) => walk_named(a, e, named, seen),
+        Type.Fn(ps, r) => {
+            let xs = a.tys.elems(ps);
+            for p in xs.iter() {
+                walk_named(a, *p, named, seen);
+            }
+            walk_named(a, r, named, seen);
+        }
+        Type.Struct(id) => {
+            if id >= 0 && id < te.structs.len {
+                named.push(te.structs[id].name.clone());
+            }
+        }
+        Type.Enum(_) | Type.Tagged(_) => {
+            let id = match a.tys.ty(t) {
+                Type.Enum(x) => x,
+                Type.Tagged(x) => x,
+                _ => -1,
+            };
+            if id < 0 || id >= te.enums.len {
+                return;
+            }
+            match te.enums[id].generic {
+                // `Option<S>`: its arguments.
+                Some(g) => {
+                    var was = false;
+                    for x in seen.iter() {
+                        if *x == id {
+                            was = true;
+                        }
+                    }
+                    if !was {
+                        seen.push(id);
+                        let xs = te.elems(g.args);
+                        for x in xs.iter() {
+                            walk_named(a, *x, named, seen);
+                        }
+                    }
+                }
+                None => named.push(te.enums[id].name.clone()),
+            }
+        }
+        _ => {}
+    }
+}
+
+/// An edit of a fix as a TextEdit, with its URI; a deletion of a word takes the blanks after it
+/// (klc's `text_edit`).
+fn text_edit(a: *const Analysis, sp0: Span, text: str) -> (String, Json) {
+    var sp = sp0;
+    if text.len == 0 {
+        let fi = a.src.file_at(sp0.lo);
+        let base = a.src.files[fi].base;
+        let ft = a.src.files[fi].text[..];
+        let rel_hi = clamp(sp.hi as i64 - base, ft.len);
+        let rel_lo = if (sp.lo as i64) < base { 0 } else { sp.lo as i64 - base };
+        var word_ok = rel_lo < rel_hi && boundary(ft, rel_lo) && boundary(ft, rel_hi);
+        if word_ok {
+            for i in rel_lo..rel_hi {
+                if !is_ident(ft[i]) {
+                    word_ok = false;
+                }
+            }
+        }
+        if word_ok {
+            var blanks = 0;
+            while rel_hi + blanks < ft.len && (ft[rel_hi + blanks] == ' ' || ft[rel_hi + blanks] == '\t') {
+                blanks += 1;
+            }
+            sp.hi += blanks as u32;
+        }
+    }
+    (lsp_base.file_uri(a, sp.lo), Obj.new().put("range", lsp_base.range(a, sp)).put("newText", json.s(text)).done())
+}
+
+/// The quick fixes of analysis `a` for the diagnostics shown on `uri` whose range meets (start,
+/// end) (klc's `actions_in`).
+fn actions_in(a: *Analysis, uri: str, start: LC, end: LC, target: str, out: *[dyn]Json) {
+    var order: [dyn]i64 = [];
+    for i in 0..a.diags.len {
+        order.push(i);
+    }
+    // (Stable: by the start, then the list's order.)
+    order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
+    for i in order.iter() {
+        let d = a.diags[*i].clone();
+        let shown = lsp_base.diagnostic(a, &d);
+        if shown.on[..] != uri {
+            continue;
+        }
+        let ds = line_char(shown.d.at(["range", "start"][..]));
+        let de = line_char(shown.d.at(["range", "end"][..]));
+        if before(de, start) || before(end, ds) {
+            continue;
+        }
+        let os = offers(a, &d, target);
+        for o in os.iter() {
+            // Never klc's library.
+            var lib = o.edits.len == 0;
+            for e in o.edits.iter() {
+                if is_builtin(a, lsp_common.mod_at(a, e.span.lo as i64)) {
+                    lib = true;
+                }
+            }
+            if lib {
+                continue;
+            }
+            var uris: [dyn]String = [];
+            var lists: [dyn][dyn]Json = [];
+            for e in o.edits.iter() {
+                let (u, j) = text_edit(a, e.span, e.text[..]);
+                var found = -1;
+                for x in 0..uris.len {
+                    if uris[x] == u {
+                        found = x;
+                        break;
+                    }
+                }
+                if found >= 0 {
+                    lists[found].push(j);
+                } else {
+                    uris.push(u);
+                    var v: [dyn]Json = [];
+                    v.push(j);
+                    lists.push(v);
+                }
+            }
+            var ch = Obj.new();
+            for x in 0..uris.len {
+                ch.add(uris[x][..], Json.Arr(take(&lists[x])));
+            }
+            let edit = ch.done();
+            let et = edit.text();
+            var dup = false;
+            for x in out.iter() {
+                if x.str_at(["title"][..]) == Some(o.title[..]) {
+                    if let Some(xe) = x.at(["edit", "changes"][..]) {
+                        if xe.text() == et {
+                            dup = true;
+                        }
+                    }
+                }
+            }
+            if dup {
+                continue;
+            }
+            var ds_list: [dyn]Json = [];
+            ds_list.push(shown.d.clone());
+            let action = Obj.new().put("title", json.s(o.title[..])).put("kind", json.s("quickfix")).put("diagnostics", Json.Arr(ds_list)).put("edit", Obj.new().put("changes", edit).done()).done();
+            out.push(action);
+        }
+    }
+}
+
+/// `textDocument/codeAction`: the quick fixes of the diagnostics in the range, from the
+/// document's analysis and its program's.
 pub fn code_actions(sv: *Server, p: *const Json) -> Json {
     let uri = lsp_server.uri_of(p);
     if let Some(only) = p.get("context") {
@@ -30,23 +579,21 @@ pub fn code_actions(sv: *Server, p: *const Json) -> Json {
             }
         }
     }
+    let start = line_char(p.at(["range", "start"][..]));
+    let end = line_char(p.at(["range", "end"][..]));
+    let target = sv.target.clone();
     var out: [dyn]Json = [];
     let k = sv.analysed(uri[..]);
     if k < 0 {
         return Json.Arr(out);
     }
-    actions_in(sv.analysis_of(k), uri[..], &out);
+    actions_in(sv.analysis_mut(k), uri[..], start, end, target[..], &out);
     let prog = sv.analysis_of(k).program.clone();
     if let Some(pu) = prog {
         let j = sv.analysed(pu[..]);
         if j >= 0 {
-            actions_in(sv.analysis_of(j), uri[..], &out);
+            actions_in(sv.analysis_mut(j), uri[..], start, end, target[..], &out);
         }
     }
     Json.Arr(out)
-}
-
-/// The code actions of analysis `a`'s diagnostics shown on `uri` (SH6g).
-fn actions_in(a: *const Analysis, uri: str, out: *[dyn]Json) {
-    let _ = (a, uri, out);
 }

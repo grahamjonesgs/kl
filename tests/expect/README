@@ -1,0 +1,56 @@
+tests/expect: the corpus's expected results (SELF_HOSTING_PLAN.md §70, SH6s-1)
+
+What a user sees of a Kl compiler on this repository's programs, stored so that a
+compiler can be checked with nothing but itself (klk without klc):
+
+    klk/tools/expect.py --compiler K          check K (klc, or klk's `klc`)
+    klk/tools/expect.py --compiler K --update store what K gives (a deliberate change)
+    klk/tools/expect.py --match tests/fail/x  one test's records only
+
+`expect.py --help` lists the families and options. tests/ir.sums (the IR digests of
+tests/run, tests/hw and examples, suite.rs's ir_unchanged) is part of the set:
+expect.py checks it and `--update` rewrites it as `KL_BLESS_IR=1 cargo test` would.
+
+Files: FAMILY-GROUP.txt, records sorted by key, each
+
+    == KEY
+    FIELD LINES
+
+To find one test's expectations: `grep -n 'tests/fail/x.kl' tests/expect/*.txt`.
+The keys are the family, the file and what varies (target, options):
+
+    build FILE [TARGET] [-g|--checked]   `build FILE --emit-ll -o -`
+    run FILE                             built for x86_64-linux at -O0 and run
+    test FILE ARGS                       `test` (from the file's directory)
+    fmt FILE                             `fmt --stdin` with the file's text
+    fmt SCENARIO N ARGS                  fmt's command line on a tree of files
+    doc ..., doc --markdown FILE         `doc` trees, fragments, usage
+    test --doc ...                       `test --doc` transcripts
+    cli ARGS                             the command line, usage and errors
+
+Field lines:
+
+    status N               the compiler's exit status (`timeout`; -N: signal N)
+    exit N                 a program's exit status (128 + N: signal N)
+    build N, link N        a run's build (or C link) failed with N
+    err| TEXT, out| TEXT   stderr / stdout, line by line (control characters \xNN;
+                           `err\ no newline at end` after a last line without one)
+    err# N bytes sha256 D  an output over 16 KiB (or doc --markdown's): its digest
+    ir D                   the IR's FNV-1a digest (tests/ir.sums' for the
+                           programs it holds)
+    tree| PATH KIND ...    a file left in the scenario's directory: mode, links,
+                           the contents' sha256 (16 digits)
+    same                   fmt: the file is formatted already (output = input)
+    dir unchanged          test --doc left its directory as it was
+    case N ...             tests/checked/paths.kl, case N
+
+A run's stdout is not stored: tests/run programs carry it exactly in their own
+`// out:` lines (and `// exit:`, `// mmio:`, `// merged:`, `// stderr:`), which
+expect.py checks as tests/suite.rs does. This checkout's path is written {repo}, the
+run's working directory {tmp}, a job's own {job}, a program's scratch directory
+{scratch}; times (`0.12 s`) are `T s`.
+
+Who updates: a change that alters what users see (a diagnostic's words, a new test
+file, a new library function's doc page) runs `expect.py --update` with the compiler
+that has the change, reviews `git diff tests/expect tests/ir.sums`, and commits the
+records with the change. A new test file always needs it (its records are new).

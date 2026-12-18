@@ -1,0 +1,2868 @@
+# Expected results (build-other): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== build README.md/readme_1177.kl x86_64-linux
+status 0
+ir 042b2531a6e8a2e6
+
+== build README.md/readme_1792.kl x86_64-linux
+status 0
+ir 420b172a266622bd
+
+== build README.md/readme_1871.kl x86_64-linux
+status 0
+ir 9c9e2e454640c252
+
+== build README.md/readme_1950.kl x86_64-linux
+status 0
+ir 499dd6fd9d0df3c7
+
+== build README.md/readme_2029.kl x86_64-linux
+status 0
+ir 5ecf4e6687dabf76
+
+== build README.md/readme_2099.kl klausscpu-none
+status 0
+ir bb47714db1fb808f
+
+== build README.md/readme_2181.kl x86_64-linux
+status 0
+ir 9116403e44bfa04c
+
+== build README.md/readme_2244.kl x86_64-linux
+status 0
+ir 7b1507eab2280cb0
+
+== build README.md/readme_2293.kl x86_64-linux
+status 0
+ir 8f7abb549fa09034
+
+== build README.md/readme_2340.kl x86_64-linux
+status 0
+ir 8f3e36f4b17d700d
+
+== build README.md/readme_2397.kl x86_64-linux
+status 0
+ir 902450fa57d97ae0
+
+== build README.md/readme_2585.kl x86_64-linux
+status 0
+ir 62196c2658679d6e
+
+== build README.md/readme_2665.kl x86_64-linux
+status 0
+ir 70731866a7b5e688
+
+== build README.md/readme_2800.kl x86_64-linux
+status 0
+ir 24112fa79c657685
+
+== build README.md/readme_2901.kl x86_64-linux
+status 0
+ir ba72839a94df3681
+
+== build README.md/readme_551.kl x86_64-linux
+status 0
+ir a7e0384533278e9f
+
+== build README.md/readme_71.kl x86_64-linux
+status 0
+ir 2fb81e811eb92941
+
+== build README.md/readme_953.kl klausscpu-none
+status 0
+ir 00a5810dbd4481dc
+
+== build README.md/readme_981.kl x86_64-linux
+status 0
+ir 89042b0bc6374129
+
+== build klk/tools/stage-edge/chain16384.kl x86_64-linux
+status 0
+ir 5601ae30edea7292
+
+== build klk/tools/stage-edge/chain6000.kl x86_64-linux
+status 0
+ir eb42a1460565d6c9
+
+== build klk/tools/stage-edge/d2_abi_mix.kl klausscpu-linux
+status 0
+ir 54480256730168f7
+
+== build klk/tools/stage-edge/d2_abi_mix.kl klausscpu-none
+status 0
+ir 53bdb6732fa80355
+
+== build klk/tools/stage-edge/d2_abi_mix.kl x86_64-linux
+status 0
+ir 455011aff4ba3926
+
+== build klk/tools/stage-edge/d2_dyn_mix.kl klausscpu-linux
+status 0
+ir 180cece9336fbc6c
+
+== build klk/tools/stage-edge/d2_dyn_mix.kl klausscpu-none
+status 0
+ir 4a593f689507a2f0
+
+== build klk/tools/stage-edge/d2_dyn_mix.kl x86_64-linux
+status 0
+ir 3af6b12631c45942
+
+== build klk/tools/stage-edge/d2_helpers.kl klausscpu-linux
+status 0
+ir fefe3d991343a8c6
+
+== build klk/tools/stage-edge/d2_helpers.kl klausscpu-none
+status 0
+ir e7ea74804ead7d7e
+
+== build klk/tools/stage-edge/d2_helpers.kl x86_64-linux
+status 0
+ir fa8238ede2004554
+
+== build klk/tools/stage-edge/d2_helpers2.kl klausscpu-linux
+status 0
+ir 919b161f9f132639
+
+== build klk/tools/stage-edge/d2_helpers2.kl klausscpu-none
+status 0
+ir 3789687c965bcfbf
+
+== build klk/tools/stage-edge/d2_helpers2.kl x86_64-linux
+status 0
+ir 47b858c279146177
+
+== build klk/tools/stage-edge/d2_lists.kl klausscpu-linux
+status 0
+ir 1c26b34abefbeaef
+
+== build klk/tools/stage-edge/d2_lists.kl klausscpu-none
+status 0
+ir 41ae0d3493c38621
+
+== build klk/tools/stage-edge/d2_lists.kl x86_64-linux
+status 0
+ir c6abac4c9c470cf5
+
+== build klk/tools/stage-edge/d2_varargs.kl klausscpu-linux
+status 0
+ir f65e2f157f23d05a
+
+== build klk/tools/stage-edge/d2_varargs.kl klausscpu-none
+status 0
+ir 0986eb2a50c67ff6
+
+== build klk/tools/stage-edge/d2_varargs.kl x86_64-linux
+status 0
+ir 8baefc4e391eb3de
+
+== build klk/tools/stage-edge/deep16384.kl x86_64-linux
+status 0
+ir f257e72c654988c5
+
+== build klk/tools/stage-edge/deep6000.kl x86_64-linux
+status 0
+ir 92669fd1a16b264c
+
+== build klk/tools/stage-edge/erased.kl klausscpu-linux
+status 0
+ir a2245786ed7da95b
+
+== build klk/tools/stage-edge/erased.kl x86_64-linux
+status 0
+ir d2f3e548089ac539
+
+== build klk/tools/stage-edge/match510.kl x86_64-linux
+status 0
+ir fabd3c905f668e87
+
+== build klk/tools/stage-edge/nmatch509.kl x86_64-linux
+status 0
+ir c252044078ed3711
+
+== build klk/tools/stage-edge/nmatch_blocks509.kl x86_64-linux
+status 0
+ir c806904cc9696116
+
+== build klk/tools/stage-edge/sh3b_bound_empty.kl klausscpu-linux
+status 0
+ir 65c5a988b7e3b556
+
+== build klk/tools/stage-edge/sh3b_bound_empty.kl klausscpu-none
+status 0
+ir 6a49196000e1f646
+
+== build klk/tools/stage-edge/sh3b_bound_empty.kl x86_64-linux
+status 0
+ir 8b44dbb758c7365c
+
+== build klk/tools/stage-edge/sh3b_defer_merge.kl klausscpu-linux
+status 0
+ir 982bfaabcff571b5
+
+== build klk/tools/stage-edge/sh3b_defer_merge.kl klausscpu-none
+status 0
+ir 1b97914b705e3983
+
+== build klk/tools/stage-edge/sh3b_defer_merge.kl x86_64-linux
+status 0
+ir 99d79dfd001b4aab
+
+== build klk/tools/stage-edge/sh3b_loop_str_holder.kl klausscpu-linux
+status 0
+ir 8583133941f5766a
+
+== build klk/tools/stage-edge/sh3b_loop_str_holder.kl klausscpu-none
+status 0
+ir a15ce0ddd070eb26
+
+== build klk/tools/stage-edge/sh3b_loop_str_holder.kl x86_64-linux
+status 0
+ir c90117cfa820c35c
+
+== build klk/tools/stage-edge/sh3b_rv_exits.kl klausscpu-linux
+status 0
+ir 197ff3438cda7f5e
+
+== build klk/tools/stage-edge/sh3b_rv_exits.kl klausscpu-none
+status 0
+ir be57d87b45033dfa
+
+== build klk/tools/stage-edge/sh3b_rv_exits.kl x86_64-linux
+status 0
+ir ca0c6b49c7aa20f8
+
+== build klk/tools/stage-edge/sh3b_rv_frames.kl klausscpu-linux
+status 0
+ir 8874ace78bcfdfd0
+
+== build klk/tools/stage-edge/sh3b_rv_frames.kl klausscpu-none
+status 0
+ir 3fb39f6009eff098
+
+== build klk/tools/stage-edge/sh3b_rv_frames.kl x86_64-linux
+status 0
+ir 25c41e8c6a5a7a0a
+
+== build klk/tools/stage-edge/sh3b_rv_take.kl klausscpu-linux
+status 0
+ir 846d51ef7f2ebd2b
+
+== build klk/tools/stage-edge/sh3b_rv_take.kl klausscpu-none
+status 0
+ir 997dcd9f2a0c050d
+
+== build klk/tools/stage-edge/sh3b_rv_take.kl x86_64-linux
+status 0
+ir 4b8f623d90b34619
+
+== build klk/tools/stage-edge/sh3b_rv_temps.kl klausscpu-linux
+status 0
+ir dc58614042481864
+
+== build klk/tools/stage-edge/sh3b_rv_temps.kl klausscpu-none
+status 0
+ir d796cbf6722e2194
+
+== build klk/tools/stage-edge/sh3b_rv_temps.kl x86_64-linux
+status 0
+ir 58abedea3292ef7e
+
+== build klk/tools/stage-edge/sh3c_assoc_generic.kl klausscpu-linux
+status 0
+ir 660c688a6394d03f
+
+== build klk/tools/stage-edge/sh3c_assoc_generic.kl klausscpu-none
+status 0
+ir ef64b24e0d833a11
+
+== build klk/tools/stage-edge/sh3c_assoc_generic.kl x86_64-linux
+status 0
+ir b8de1646bc31b925
+
+== build klk/tools/stage-edge/sh3c_const_panic.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_const_panic.kl:43:5: error: the constant `Nil.D` divides by zero
+err| 43 |     T.D
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `Nil`, this is `Nil.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:43:5: error: the constant `W<Nil>.D` divides by zero
+err| 43 |     T.D
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `W<Nil>`, this is `W<Nil>.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:47:5: error: the constant `Two.R` divides by zero
+err| 47 |     T.R
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:12:18: note: its value for `Two`
+err| 12 |     let R: i64 = Self.A % ZERO;
+err|    |                  ^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:47:5: error: the constant `W<Two>.R` divides by zero
+err| 47 |     T.R
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:12:18: note: its value for `W<Two>`
+err| 12 |     let R: i64 = Self.A % ZERO;
+err|    |                  ^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:51:5: error: the constant `W<Nil>.E` divides by zero
+err| 51 |     T.E
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `W<Nil>`, this is `W<Nil>.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err|   = note: worked out through `W<Nil>.E`, `W<Nil>.D`
+err| 5 errors found
+
+== build klk/tools/stage-edge/sh3c_const_panic.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_const_panic.kl:43:5: error: the constant `Nil.D` divides by zero
+err| 43 |     T.D
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `Nil`, this is `Nil.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:43:5: error: the constant `W<Nil>.D` divides by zero
+err| 43 |     T.D
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `W<Nil>`, this is `W<Nil>.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:47:5: error: the constant `Two.R` divides by zero
+err| 47 |     T.R
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:12:18: note: its value for `Two`
+err| 12 |     let R: i64 = Self.A % ZERO;
+err|    |                  ^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:47:5: error: the constant `W<Two>.R` divides by zero
+err| 47 |     T.R
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:12:18: note: its value for `W<Two>`
+err| 12 |     let R: i64 = Self.A % ZERO;
+err|    |                  ^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:51:5: error: the constant `W<Nil>.E` divides by zero
+err| 51 |     T.E
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `W<Nil>`, this is `W<Nil>.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err|   = note: worked out through `W<Nil>.E`, `W<Nil>.D`
+err| 5 errors found
+
+== build klk/tools/stage-edge/sh3c_const_panic.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_const_panic.kl:43:5: error: the constant `Nil.D` divides by zero
+err| 43 |     T.D
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `Nil`, this is `Nil.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:43:5: error: the constant `W<Nil>.D` divides by zero
+err| 43 |     T.D
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `W<Nil>`, this is `W<Nil>.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:47:5: error: the constant `Two.R` divides by zero
+err| 47 |     T.R
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:12:18: note: its value for `Two`
+err| 12 |     let R: i64 = Self.A % ZERO;
+err|    |                  ^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:47:5: error: the constant `W<Two>.R` divides by zero
+err| 47 |     T.R
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:12:18: note: its value for `W<Two>`
+err| 12 |     let R: i64 = Self.A % ZERO;
+err|    |                  ^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:51:5: error: the constant `W<Nil>.E` divides by zero
+err| 51 |     T.E
+err|    |     ^^^
+err| klk/tools/stage-edge/sh3c_const_panic.kl:11:24: note: for `W<Nil>`, this is `W<Nil>.A`, which is 0
+err| 11 |     let D: i64 = 100 / Self.A;
+err|    |                        ^^^^^^
+err|   = note: worked out through `W<Nil>.E`, `W<Nil>.D`
+err| 5 errors found
+
+== build klk/tools/stage-edge/sh3c_fx_dynhelper.kl klausscpu-linux
+status 0
+ir e6246ffc523c697d
+
+== build klk/tools/stage-edge/sh3c_fx_dynhelper.kl klausscpu-none
+status 0
+ir 9c5b6b5fba8cd0f7
+
+== build klk/tools/stage-edge/sh3c_fx_dynhelper.kl x86_64-linux
+status 0
+ir 540cc7ebacbadc2f
+
+== build klk/tools/stage-edge/sh3c_large_local.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_large_local.kl:8:9: error: `a` would be Option<[1048576][1048576]i64> here, which is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 8 |     let a: Option<[1048576]T> = None;
+err|   |         ^
+err|   = note: in the instance `holds<[1048576]i64>`
+err| klk/tools/stage-edge/sh3c_large_local.kl:35:31: note: `holds<[1048576]i64>` is made here, in `main`
+err| 35 |     print(holds.<i64>(), " ", holds.<[1048576]i64>(), "\n");
+err|    |                               ^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_large_local.kl:13:13: error: `size_of` of [65536][1048576][1048576]i64 here: the type is too large (576460752303423488 bytes; the limit is 1 TiB)
+err| 13 |     let n = size_of([65536]T);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: in the instance `makes<[1048576][1048576]i64>`
+err| klk/tools/stage-edge/sh3c_large_local.kl:36:31: note: `makes<[1048576][1048576]i64>` is made here, in `main`
+err| 36 |     print(makes.<i64>(), " ", makes.<[1048576][1048576]i64>(), "\n");
+err|    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_large_local.kl:27:13: error: `a` would be Option<[1048576][1048576]i64> here, which is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 27 |         let a: Option<[1048576]T> = None;
+err|    |             ^
+err|   = note: in the instance `Holds<W<[1048576]i64>>.holds`
+err| klk/tools/stage-edge/sh3c_large_local.kl:34:11: note: `W<[1048576]i64>.holds` is made here, in `main`
+err| 34 |     print(w.holds(), "\n");
+err|    |           ^^^^^^^^^
+err| 3 errors found
+
+== build klk/tools/stage-edge/sh3c_large_local.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_large_local.kl:8:9: error: `a` would be Option<[1048576][1048576]i64> here, which is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 8 |     let a: Option<[1048576]T> = None;
+err|   |         ^
+err|   = note: in the instance `holds<[1048576]i64>`
+err| klk/tools/stage-edge/sh3c_large_local.kl:35:31: note: `holds<[1048576]i64>` is made here, in `main`
+err| 35 |     print(holds.<i64>(), " ", holds.<[1048576]i64>(), "\n");
+err|    |                               ^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_large_local.kl:13:13: error: `size_of` of [65536][1048576][1048576]i64 here: the type is too large (576460752303423488 bytes; the limit is 1 TiB)
+err| 13 |     let n = size_of([65536]T);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: in the instance `makes<[1048576][1048576]i64>`
+err| klk/tools/stage-edge/sh3c_large_local.kl:36:31: note: `makes<[1048576][1048576]i64>` is made here, in `main`
+err| 36 |     print(makes.<i64>(), " ", makes.<[1048576][1048576]i64>(), "\n");
+err|    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_large_local.kl:27:13: error: `a` would be Option<[1048576][1048576]i64> here, which is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 27 |         let a: Option<[1048576]T> = None;
+err|    |             ^
+err|   = note: in the instance `Holds<W<[1048576]i64>>.holds`
+err| klk/tools/stage-edge/sh3c_large_local.kl:34:11: note: `W<[1048576]i64>.holds` is made here, in `main`
+err| 34 |     print(w.holds(), "\n");
+err|    |           ^^^^^^^^^
+err| 3 errors found
+
+== build klk/tools/stage-edge/sh3c_large_local.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_large_local.kl:8:9: error: `a` would be Option<[1048576][1048576]i64> here, which is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 8 |     let a: Option<[1048576]T> = None;
+err|   |         ^
+err|   = note: in the instance `holds<[1048576]i64>`
+err| klk/tools/stage-edge/sh3c_large_local.kl:35:31: note: `holds<[1048576]i64>` is made here, in `main`
+err| 35 |     print(holds.<i64>(), " ", holds.<[1048576]i64>(), "\n");
+err|    |                               ^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_large_local.kl:13:13: error: `size_of` of [65536][1048576][1048576]i64 here: the type is too large (576460752303423488 bytes; the limit is 1 TiB)
+err| 13 |     let n = size_of([65536]T);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: in the instance `makes<[1048576][1048576]i64>`
+err| klk/tools/stage-edge/sh3c_large_local.kl:36:31: note: `makes<[1048576][1048576]i64>` is made here, in `main`
+err| 36 |     print(makes.<i64>(), " ", makes.<[1048576][1048576]i64>(), "\n");
+err|    |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_large_local.kl:27:13: error: `a` would be Option<[1048576][1048576]i64> here, which is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 27 |         let a: Option<[1048576]T> = None;
+err|    |             ^
+err|   = note: in the instance `Holds<W<[1048576]i64>>.holds`
+err| klk/tools/stage-edge/sh3c_large_local.kl:34:11: note: `W<[1048576]i64>.holds` is made here, in `main`
+err| 34 |     print(w.holds(), "\n");
+err|    |           ^^^^^^^^^
+err| 3 errors found
+
+== build klk/tools/stage-edge/sh3c_rv_bigdrop100.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `W<T>.drop`)
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err|   = note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<W<W<V<V<W<V<W<i64>>>>>>>>>.drop` is made here, in `W<W<W<V<V<W<V<W<i64>>>>>>>>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:108:13: note: `W<W<W<V<V<W<V<W<i64>>>>>>>>.drop` is made here, in `W<W<V<V<W<V<W<i64>>>>>>>.drop`
+err| 108 |         let a: W<W<T>> = W { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:108:13: note: `W<W<V<V<W<V<W<i64>>>>>>>.drop` is made here, in `W<V<V<W<V<W<i64>>>>>>.drop`
+err| 108 |         let a: W<W<T>> = W { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: note: `W<V<V<W<V<W<i64>>>>>>.drop` is made here, in `V<V<W<V<W<i64>>>>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:79: note: `V<V<W<V<W<i64>>>>>.drop` is made here, in `V<W<V<W<i64>>>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                                               ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<V<W<i64>>>>.drop` is made here, in `W<V<W<i64>>>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: note: `W<V<W<i64>>>.drop` is made here, in `V<W<i64>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<i64>>.drop` is made here, in `W<i64>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:113:17: note: `W<i64>.drop` is made here, in `main`
+err| 113 | fn main() { let w: W<i64> = W { x: [] }; print(1, "\n"); }
+err|     |                 ^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_bigdrop100.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `W<T>.drop`)
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err|   = note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<W<W<V<V<W<V<W<i64>>>>>>>>>.drop` is made here, in `W<W<W<V<V<W<V<W<i64>>>>>>>>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:108:13: note: `W<W<W<V<V<W<V<W<i64>>>>>>>>.drop` is made here, in `W<W<V<V<W<V<W<i64>>>>>>>.drop`
+err| 108 |         let a: W<W<T>> = W { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:108:13: note: `W<W<V<V<W<V<W<i64>>>>>>>.drop` is made here, in `W<V<V<W<V<W<i64>>>>>>.drop`
+err| 108 |         let a: W<W<T>> = W { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: note: `W<V<V<W<V<W<i64>>>>>>.drop` is made here, in `V<V<W<V<W<i64>>>>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:79: note: `V<V<W<V<W<i64>>>>>.drop` is made here, in `V<W<V<W<i64>>>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                                               ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<V<W<i64>>>>.drop` is made here, in `W<V<W<i64>>>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: note: `W<V<W<i64>>>.drop` is made here, in `V<W<i64>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<i64>>.drop` is made here, in `W<i64>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:113:17: note: `W<i64>.drop` is made here, in `main`
+err| 113 | fn main() { let w: W<i64> = W { x: [] }; print(1, "\n"); }
+err|     |                 ^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_bigdrop100.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `W<T>.drop`)
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err|   = note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<W<W<V<V<W<V<W<i64>>>>>>>>>.drop` is made here, in `W<W<W<V<V<W<V<W<i64>>>>>>>>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:108:13: note: `W<W<W<V<V<W<V<W<i64>>>>>>>>.drop` is made here, in `W<W<V<V<W<V<W<i64>>>>>>>.drop`
+err| 108 |         let a: W<W<T>> = W { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:108:13: note: `W<W<V<V<W<V<W<i64>>>>>>>.drop` is made here, in `W<V<V<W<V<W<i64>>>>>>.drop`
+err| 108 |         let a: W<W<T>> = W { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: note: `W<V<V<W<V<W<i64>>>>>>.drop` is made here, in `V<V<W<V<W<i64>>>>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:79: note: `V<V<W<V<W<i64>>>>>.drop` is made here, in `V<W<V<W<i64>>>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                                               ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<V<W<i64>>>>.drop` is made here, in `W<V<W<i64>>>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:112:49: note: `W<V<W<i64>>>.drop` is made here, in `V<W<i64>>.drop`
+err| 112 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|     |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:109:13: note: `V<W<i64>>.drop` is made here, in `W<i64>.drop`
+err| 109 |         let b: V<W<T>> = V { x: [] };
+err|     |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop100.kl:113:17: note: `W<i64>.drop` is made here, in `main`
+err| 113 | fn main() { let w: W<i64> = W { x: [] }; print(1, "\n"); }
+err|     |                 ^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_bigdrop20.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `W<T>.drop`)
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err|   = note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>>.drop` is made here, in `W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:28:13: note: `W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>.drop` is made here, in `W<V<W<V<W<V<V<V<W<i64>>>>>>>>>.drop`
+err| 28 |         let a: W<W<T>> = W { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<W<V<W<V<V<V<W<i64>>>>>>>>>.drop` is made here, in `V<W<V<W<V<V<V<W<i64>>>>>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<V<W<V<V<V<W<i64>>>>>>>>.drop` is made here, in `W<V<W<V<V<V<W<i64>>>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<W<V<V<V<W<i64>>>>>>>.drop` is made here, in `V<W<V<V<V<W<i64>>>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<V<V<V<W<i64>>>>>>.drop` is made here, in `W<V<V<V<W<i64>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<V<V<W<i64>>>>>.drop` is made here, in `V<V<V<W<i64>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:79: note: `V<V<V<W<i64>>>>.drop` is made here, in `V<V<W<i64>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                                               ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:79: note: `V<V<W<i64>>>.drop` is made here, in `V<W<i64>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                                               ^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_bigdrop20.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `W<T>.drop`)
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err|   = note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>>.drop` is made here, in `W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:28:13: note: `W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>.drop` is made here, in `W<V<W<V<W<V<V<V<W<i64>>>>>>>>>.drop`
+err| 28 |         let a: W<W<T>> = W { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<W<V<W<V<V<V<W<i64>>>>>>>>>.drop` is made here, in `V<W<V<W<V<V<V<W<i64>>>>>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<V<W<V<V<V<W<i64>>>>>>>>.drop` is made here, in `W<V<W<V<V<V<W<i64>>>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<W<V<V<V<W<i64>>>>>>>.drop` is made here, in `V<W<V<V<V<W<i64>>>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<V<V<V<W<i64>>>>>>.drop` is made here, in `W<V<V<V<W<i64>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<V<V<W<i64>>>>>.drop` is made here, in `V<V<V<W<i64>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:79: note: `V<V<V<W<i64>>>>.drop` is made here, in `V<V<W<i64>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                                               ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:79: note: `V<V<W<i64>>>.drop` is made here, in `V<W<i64>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                                               ^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_bigdrop20.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: error: this call would make too many instances of recursion whose types change: more than 400000 cost units (here of `W<T>.drop`)
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err|   = note: klc makes at most 400000 cost units (expressions, plus 8 per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>>.drop` is made here, in `W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:28:13: note: `W<W<V<W<V<W<V<V<V<W<i64>>>>>>>>>>.drop` is made here, in `W<V<W<V<W<V<V<V<W<i64>>>>>>>>>.drop`
+err| 28 |         let a: W<W<T>> = W { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<W<V<W<V<V<V<W<i64>>>>>>>>>.drop` is made here, in `V<W<V<W<V<V<V<W<i64>>>>>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<V<W<V<V<V<W<i64>>>>>>>>.drop` is made here, in `W<V<W<V<V<V<W<i64>>>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<W<V<V<V<W<i64>>>>>>>.drop` is made here, in `V<W<V<V<V<W<i64>>>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:29:13: note: `V<W<V<V<V<W<i64>>>>>>.drop` is made here, in `W<V<V<V<W<i64>>>>>.drop`
+err| 29 |         let b: V<W<T>> = V { x: [] };
+err|    |             ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:49: note: `W<V<V<V<W<i64>>>>>.drop` is made here, in `V<V<V<W<i64>>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                 ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:79: note: `V<V<V<W<i64>>>>.drop` is made here, in `V<V<W<i64>>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                                               ^
+err| klk/tools/stage-edge/sh3c_rv_bigdrop20.kl:32:79: note: `V<V<W<i64>>>.drop` is made here, in `V<W<i64>>.drop`
+err| 32 | impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+err|    |                                                                               ^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_depth128.kl klausscpu-linux
+status 0
+ir 381e5e60e1a9b868
+
+== build klk/tools/stage-edge/sh3c_rv_depth128.kl klausscpu-none
+status 0
+ir d076c0a02823dfc4
+
+== build klk/tools/stage-edge/sh3c_rv_depth128.kl x86_64-linux
+status 0
+ir ead05d328623985e
+
+== build klk/tools/stage-edge/sh3c_rv_depth129.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: error: this call would make an instance of `walk` 128 calls of it deep in a recursion whose types change
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err|   = note: a function may be instantiated 128 calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S128>` is made here, in `walk<S127>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S127>` is made here, in `walk<S126>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S126>` is made here, in `walk<S125>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S125>` is made here, in `walk<S124>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S124>` is made here, in `walk<S123>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S123>` is made here, in `walk<S122>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S122>` is made here, in `walk<S121>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S121>` is made here, in `walk<S120>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S120>` is made here, in `walk<S119>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_depth129.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: error: this call would make an instance of `walk` 128 calls of it deep in a recursion whose types change
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err|   = note: a function may be instantiated 128 calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S128>` is made here, in `walk<S127>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S127>` is made here, in `walk<S126>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S126>` is made here, in `walk<S125>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S125>` is made here, in `walk<S124>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S124>` is made here, in `walk<S123>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S123>` is made here, in `walk<S122>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S122>` is made here, in `walk<S121>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S121>` is made here, in `walk<S120>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S120>` is made here, in `walk<S119>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_depth129.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: error: this call would make an instance of `walk` 128 calls of it deep in a recursion whose types change
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err|   = note: a function may be instantiated 128 calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S128>` is made here, in `walk<S127>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S127>` is made here, in `walk<S126>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S126>` is made here, in `walk<S125>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S125>` is made here, in `walk<S124>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S124>` is made here, in `walk<S123>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S123>` is made here, in `walk<S122>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S122>` is made here, in `walk<S121>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S121>` is made here, in `walk<S120>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_depth129.kl:795:5: note: `walk<S120>` is made here, in `walk<S119>`
+err| 795 |     walk.<T.N>(d + 1)
+err|     |     ^^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_large.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_large.kl:16:9: error: type Inner<i64> is too large (1099511627784 bytes; the limit is 1 TiB)
+err| 16 |     let h: Holder<T> = Holder { v: [], n: 3 };
+err|    |         ^
+err|   = note: a type is limited to 1 TiB wherever it is named: behind a pointer, a slice or a `[dyn]` too
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_large.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_rv_large.kl:16:9: error: type Inner<i64> is too large (1099511627784 bytes; the limit is 1 TiB)
+err| 16 |     let h: Holder<T> = Holder { v: [], n: 3 };
+err|    |         ^
+err|   = note: a type is limited to 1 TiB wherever it is named: behind a pointer, a slice or a `[dyn]` too
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_large.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_large.kl:16:9: error: type Inner<i64> is too large (1099511627784 bytes; the limit is 1 TiB)
+err| 16 |     let h: Holder<T> = Holder { v: [], n: 3 };
+err|    |         ^
+err|   = note: a type is limited to 1 TiB wherever it is named: behind a pointer, a slice or a `[dyn]` too
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_large_value.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:6:5: error: a value of type Option<[1048576][1048576]i64> here is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 6 |     None
+err|   |     ^^^^
+err|   = note: in the instance `none<[1048576][1048576]i64>`
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:10:13: note: `none<[1048576][1048576]i64>` is made here, in `probe<[1048576]i64>`
+err| 10 |     let a = none.<[1048576]T>().is_none();
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:17:11: note: `probe<[1048576]i64>` is made here, in `main`
+err| 17 |     print(probe.<[1048576]i64>(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:10:13: error: a value of type Option<[1048576][1048576]i64> here is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 10 |     let a = none.<[1048576]T>().is_none();
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err|   = note: in the instance `probe<[1048576]i64>`
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:17:11: note: `probe<[1048576]i64>` is made here, in `main`
+err| 17 |     print(probe.<[1048576]i64>(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| 2 errors found
+
+== build klk/tools/stage-edge/sh3c_rv_large_value.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:6:5: error: a value of type Option<[1048576][1048576]i64> here is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 6 |     None
+err|   |     ^^^^
+err|   = note: in the instance `none<[1048576][1048576]i64>`
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:10:13: note: `none<[1048576][1048576]i64>` is made here, in `probe<[1048576]i64>`
+err| 10 |     let a = none.<[1048576]T>().is_none();
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:17:11: note: `probe<[1048576]i64>` is made here, in `main`
+err| 17 |     print(probe.<[1048576]i64>(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:10:13: error: a value of type Option<[1048576][1048576]i64> here is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 10 |     let a = none.<[1048576]T>().is_none();
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err|   = note: in the instance `probe<[1048576]i64>`
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:17:11: note: `probe<[1048576]i64>` is made here, in `main`
+err| 17 |     print(probe.<[1048576]i64>(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| 2 errors found
+
+== build klk/tools/stage-edge/sh3c_rv_large_value.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:6:5: error: a value of type Option<[1048576][1048576]i64> here is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 6 |     None
+err|   |     ^^^^
+err|   = note: in the instance `none<[1048576][1048576]i64>`
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:10:13: note: `none<[1048576][1048576]i64>` is made here, in `probe<[1048576]i64>`
+err| 10 |     let a = none.<[1048576]T>().is_none();
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:17:11: note: `probe<[1048576]i64>` is made here, in `main`
+err| 17 |     print(probe.<[1048576]i64>(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:10:13: error: a value of type Option<[1048576][1048576]i64> here is too large (8796093022216 bytes; the limit is 1 TiB)
+err| 10 |     let a = none.<[1048576]T>().is_none();
+err|    |             ^^^^^^^^^^^^^^^^^^^
+err|   = note: in the instance `probe<[1048576]i64>`
+err| klk/tools/stage-edge/sh3c_rv_large_value.kl:17:11: note: `probe<[1048576]i64>` is made here, in `main`
+err| 17 |     print(probe.<[1048576]i64>(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^
+err| 2 errors found
+
+== build klk/tools/stage-edge/sh3c_rv_nest32.kl klausscpu-linux
+status 0
+ir bfcd13c5d16e9f61
+
+== build klk/tools/stage-edge/sh3c_rv_nest32.kl klausscpu-none
+status 0
+ir 0c7b2277d85ceb4f
+
+== build klk/tools/stage-edge/sh3c_rv_nest32.kl x86_64-linux
+status 0
+ir d06201b001ae2faf
+
+== build klk/tools/stage-edge/sh3c_rv_nest33.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_nest33.kl:17:11: error: this call would make an instance of `deep` with a type argument nested too deeply (`W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<i64>>>>>>>>>>>...`)
+err| 17 |     print(deep(x), "\n");
+err|    |           ^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_nest33.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3c_rv_nest33.kl:17:11: error: this call would make an instance of `deep` with a type argument nested too deeply (`W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<i64>>>>>>>>>>>...`)
+err| 17 |     print(deep(x), "\n");
+err|    |           ^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_nest33.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3c_rv_nest33.kl:17:11: error: this call would make an instance of `deep` with a type argument nested too deeply (`W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<i64>>>>>>>>>>>...`)
+err| 17 |     print(deep(x), "\n");
+err|    |           ^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3c_rv_offset.kl klausscpu-linux
+status 0
+ir 4c26444197ef197d
+
+== build klk/tools/stage-edge/sh3c_rv_offset.kl klausscpu-none
+status 0
+ir 3eef1848aadc2e1b
+
+== build klk/tools/stage-edge/sh3c_rv_offset.kl x86_64-linux
+status 0
+ir 6346d91e406c64b3
+
+== build klk/tools/stage-edge/sh3c_rv_order.kl klausscpu-linux
+status 0
+err| klk/tools/stage-edge/sh3c_rv_order.kl:108:13: warning: this `Guard<Pt<i64>>` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 108 |     let g = Guard { tag: Pt { x: 1, y: 2 }, n: 0 };
+err|     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_order.kl:30:1: note: `Guard<Pt<i64>>` has a `Drop`, which then wouldn't run (when its `tag` is 0)
+err| 30 | impl<T> Drop for Guard<T> {
+err|    | ^
+err|   = help: give `Guard<Pt<i64>>` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard<Pt<i64>>` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 98bf6537f84cb3c0
+
+== build klk/tools/stage-edge/sh3c_rv_order.kl klausscpu-none
+status 0
+err| klk/tools/stage-edge/sh3c_rv_order.kl:108:13: warning: this `Guard<Pt<i64>>` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 108 |     let g = Guard { tag: Pt { x: 1, y: 2 }, n: 0 };
+err|     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_order.kl:30:1: note: `Guard<Pt<i64>>` has a `Drop`, which then wouldn't run (when its `tag` is 0)
+err| 30 | impl<T> Drop for Guard<T> {
+err|    | ^
+err|   = help: give `Guard<Pt<i64>>` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard<Pt<i64>>` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir f735f673e0f70cbc
+
+== build klk/tools/stage-edge/sh3c_rv_order.kl x86_64-linux
+status 0
+err| klk/tools/stage-edge/sh3c_rv_order.kl:108:13: warning: this `Guard<Pt<i64>>` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 108 |     let g = Guard { tag: Pt { x: 1, y: 2 }, n: 0 };
+err|     |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| klk/tools/stage-edge/sh3c_rv_order.kl:30:1: note: `Guard<Pt<i64>>` has a `Drop`, which then wouldn't run (when its `tag` is 0)
+err| 30 | impl<T> Drop for Guard<T> {
+err|    | ^
+err|   = help: give `Guard<Pt<i64>>` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard<Pt<i64>>` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 1dfbe448845543b6
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_both.kl klausscpu-linux
+status 0
+ir c9f04a8fdea548f3
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_both.kl klausscpu-none
+status 0
+ir 05df3c404e48da35
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_both.kl x86_64-linux
+status 0
+ir 733eadccf6505981
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_slot.kl klausscpu-linux
+status 0
+ir fff5b2a2c49abce2
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_slot.kl klausscpu-none
+status 0
+ir 1446cd87d1f8092e
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_slot.kl x86_64-linux
+status 0
+ir 5530db20f96c3744
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_slot_nodyn.kl klausscpu-linux
+status 0
+ir 973bdd049bbbf93e
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_slot_nodyn.kl klausscpu-none
+status 0
+ir e8ae6c0ee95a22d2
+
+== build klk/tools/stage-edge/sh3e1_dynhelper_slot_nodyn.kl x86_64-linux
+status 0
+ir 594517bf27aac640
+
+== build klk/tools/stage-edge/sh3e1_global_pending.kl klausscpu-linux
+status 0
+ir f1620b5fdf415c9a
+
+== build klk/tools/stage-edge/sh3e1_global_pending.kl klausscpu-none
+status 0
+ir 33ce1f2c3e3c8e82
+
+== build klk/tools/stage-edge/sh3e1_global_pending.kl x86_64-linux
+status 0
+ir 6f38a68f2c0e3260
+
+== build klk/tools/stage-edge/sh3e1_main_owner_err.kl klausscpu-linux
+status 0
+ir 3fe6f30eb9eece63
+
+== build klk/tools/stage-edge/sh3e1_main_owner_err.kl klausscpu-none
+status 0
+ir cdf9379b27e5cfc8
+
+== build klk/tools/stage-edge/sh3e1_main_owner_err.kl x86_64-linux
+status 0
+ir 695e58e0e671d0b9
+
+== build klk/tools/stage-edge/sh3e2_assoc_fnref_view.kl klausscpu-linux
+status 0
+ir 25b84dd99f73c64a
+
+== build klk/tools/stage-edge/sh3e2_assoc_fnref_view.kl klausscpu-none
+status 0
+ir 4b0992381c39a252
+
+== build klk/tools/stage-edge/sh3e2_assoc_fnref_view.kl x86_64-linux
+status 0
+ir b923cc57df665180
+
+== build klk/tools/stage-edge/sh3e2_cfiles/main.kl klausscpu-linux
+status 0
+ir 76a55cfa5f8db1b5
+
+== build klk/tools/stage-edge/sh3e2_cfiles/main.kl klausscpu-none
+status 0
+ir 40ff76b12454b043
+
+== build klk/tools/stage-edge/sh3e2_cfiles/main.kl x86_64-linux
+status 0
+ir 72ed14e9cff8a863
+
+== build klk/tools/stage-edge/sh3e2_lib_generic.kl klausscpu-linux
+status 1
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:14:23: error: the export fn `pair_sum` can't pass *const Pair<i32> (parameter `p`) to or from C: C would read what it points to, and Pair<i32> is an instance of the generic struct `Pair`, which has no C name
+err| 14 | export fn pair_sum(p: *const Pair<i32>) -> i32 {
+err|    |                       ^^^^^^^^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name; or pass a raw pointer (`*raw Pair<i32>`), which C sees as an opaque pointer
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:18:23: error: the export fn `holder_n` can't pass *const Holder (parameter `h`) to or from C: C would read what it points to, and struct `Holder` has no C layout: its field `p` is Pair<i32>, and Pair<i32> is an instance of the generic struct `Pair`, which has no C name
+err| 18 | export fn holder_n(h: *const Holder) -> u8 {
+err|    |                       ^^^^^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name; or pass a raw pointer (`*raw Holder`), which C sees as an opaque pointer
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:22:32: error: the export fn `make_wide` can't return Pair<i64> across C: Pair<i64> is an instance of the generic struct `Pair`, which has no C name
+err| 22 | export fn make_wide(x: i64) -> Pair<i64> {
+err|    |                                ^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name
+err| 3 errors found
+
+== build klk/tools/stage-edge/sh3e2_lib_generic.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:14:23: error: the export fn `pair_sum` can't pass *const Pair<i32> (parameter `p`) to or from C: C would read what it points to, and Pair<i32> is an instance of the generic struct `Pair`, which has no C name
+err| 14 | export fn pair_sum(p: *const Pair<i32>) -> i32 {
+err|    |                       ^^^^^^^^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name; or pass a raw pointer (`*raw Pair<i32>`), which C sees as an opaque pointer
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:18:23: error: the export fn `holder_n` can't pass *const Holder (parameter `h`) to or from C: C would read what it points to, and struct `Holder` has no C layout: its field `p` is Pair<i32>, and Pair<i32> is an instance of the generic struct `Pair`, which has no C name
+err| 18 | export fn holder_n(h: *const Holder) -> u8 {
+err|    |                       ^^^^^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name; or pass a raw pointer (`*raw Holder`), which C sees as an opaque pointer
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:22:32: error: the export fn `make_wide` can't return Pair<i64> across C: Pair<i64> is an instance of the generic struct `Pair`, which has no C name
+err| 22 | export fn make_wide(x: i64) -> Pair<i64> {
+err|    |                                ^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name
+err| 3 errors found
+
+== build klk/tools/stage-edge/sh3e2_lib_generic.kl x86_64-linux
+status 1
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:14:23: error: the export fn `pair_sum` can't pass *const Pair<i32> (parameter `p`) to or from C: C would read what it points to, and Pair<i32> is an instance of the generic struct `Pair`, which has no C name
+err| 14 | export fn pair_sum(p: *const Pair<i32>) -> i32 {
+err|    |                       ^^^^^^^^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name; or pass a raw pointer (`*raw Pair<i32>`), which C sees as an opaque pointer
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:18:23: error: the export fn `holder_n` can't pass *const Holder (parameter `h`) to or from C: C would read what it points to, and struct `Holder` has no C layout: its field `p` is Pair<i32>, and Pair<i32> is an instance of the generic struct `Pair`, which has no C name
+err| 18 | export fn holder_n(h: *const Holder) -> u8 {
+err|    |                       ^^^^^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name; or pass a raw pointer (`*raw Holder`), which C sees as an opaque pointer
+err| klk/tools/stage-edge/sh3e2_lib_generic.kl:22:32: error: the export fn `make_wide` can't return Pair<i64> across C: Pair<i64> is an instance of the generic struct `Pair`, which has no C name
+err| 22 | export fn make_wide(x: i64) -> Pair<i64> {
+err|    |                                ^^^^^^^^^
+err|   = help: declare a non-generic struct with the same fields: C sees it by its name
+err| 3 errors found
+
+== build klk/tools/stage-edge/sh3e2_lib_mix.kl klausscpu-linux
+status 0
+ir cf2a6846f9173cdc
+
+== build klk/tools/stage-edge/sh3e2_lib_mix.kl x86_64-linux
+status 0
+ir 13b3968988b12452
+
+== build klk/tools/stage-edge/sh3e2_lib_é.kl klausscpu-linux
+status 0
+ir ad11ded58da22853
+
+== build klk/tools/stage-edge/sh3e2_lib_é.kl x86_64-linux
+status 0
+ir 6206bc85287bbf49
+
+== build klk/tools/stage-edge/sh3e2_opt_l.kl klausscpu-linux
+status 0
+ir 42252a7ef2d86274
+
+== build klk/tools/stage-edge/sh3e2_opt_l.kl klausscpu-none
+status 0
+ir 57a152eea49889b4
+
+== build klk/tools/stage-edge/sh3e2_opt_l.kl x86_64-linux
+status 0
+ir 2d11378812c61536
+
+== build klk/tools/stage-edge/sh3e2_opt_lm_joined.kl klausscpu-linux
+status 0
+ir 3b166ed7315c0055
+
+== build klk/tools/stage-edge/sh3e2_opt_lm_joined.kl x86_64-linux
+status 0
+ir 680ac6edfb4e5787
+
+== build klk/tools/stage-edge/sh3e2_test_bare.kl klausscpu-linux
+status 0
+ir cbc9d78d4a115e37
+
+== build klk/tools/stage-edge/sh3e2_test_bare.kl klausscpu-none
+status 0
+ir 09a54dc09ae91029
+
+== build klk/tools/stage-edge/sh3e2_test_bare.kl x86_64-linux
+status 0
+ir 3812cdebdfcd9fed
+
+== build klk/tools/stage-edge/sh3e2_test_outcomes.kl klausscpu-linux
+status 0
+ir 48f18eabe01ef50e
+
+== build klk/tools/stage-edge/sh3e2_test_outcomes.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3e2_test_outcomes.kl:5:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 5 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3e2_test_outcomes.kl x86_64-linux
+status 0
+ir 79d956c7ce259bdc
+
+== build klk/tools/stage-edge/sh3e2_test_stdin.kl klausscpu-linux
+status 0
+ir 154eec9327a41133
+
+== build klk/tools/stage-edge/sh3e2_test_stdin.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3e2_test_stdin.kl:3:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 3 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3e2_test_stdin.kl x86_64-linux
+status 0
+ir 212fbf62f8bc8149
+
+== build klk/tools/stage-edge/sh3e2_test_wrapper.kl klausscpu-linux
+status 0
+ir 9891a94e8109181c
+
+== build klk/tools/stage-edge/sh3e2_test_wrapper.kl klausscpu-none
+status 1
+err| klk/tools/stage-edge/sh3e2_test_wrapper.kl:2:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+err| 2 | use os;
+err|   | ^^^^^^^
+err|   = note: on bare metal there is no operating system: no arguments, files, environment or exit status
+err|   = help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`
+err| 1 error found
+
+== build klk/tools/stage-edge/sh3e2_test_wrapper.kl x86_64-linux
+status 0
+ir 19c3c732d3fdfa82
+
+== build klk/tools/stage-edge/sh4b6_kg_standin_d.kl klausscpu-linux
+status 0
+ir c2321857fd150da6
+
+== build klk/tools/stage-edge/sh4b6_kg_standin_d.kl klausscpu-none
+status 0
+ir ad6501b04c89cbee
+
+== build klk/tools/stage-edge/sh4b6_kg_standin_d.kl x86_64-linux
+status 0
+ir 21ba1eee78d59c64
+
+== build klk/tools/stage-edge/sh4b_d1_slots.kl klausscpu-linux
+status 0
+ir bca29637e4d4dcd2
+
+== build klk/tools/stage-edge/sh4b_d1_slots.kl klausscpu-none
+status 0
+ir d57e866ef916a1ca
+
+== build klk/tools/stage-edge/sh4b_d1_slots.kl x86_64-linux
+status 0
+ir 472ce9df5baa74f8
+
+== build klk/tools/stage-edge/sh4b_d2_closures.kl klausscpu-linux
+status 0
+ir be9c2ed8de8a8cbb
+
+== build klk/tools/stage-edge/sh4b_d2_closures.kl klausscpu-none
+status 0
+ir df2a035f2ef7112d
+
+== build klk/tools/stage-edge/sh4b_d2_closures.kl x86_64-linux
+status 0
+ir b3fcd4ff3adf2739
+
+== build klk/tools/stage-edge/sh4b_d5_dyn_names.kl klausscpu-linux
+status 0
+ir 1b23261588bef9ed
+
+== build klk/tools/stage-edge/sh4b_d5_dyn_names.kl klausscpu-none
+status 0
+ir c4c2220c53ef17d7
+
+== build klk/tools/stage-edge/sh4b_d5_dyn_names.kl x86_64-linux
+status 0
+ir a78bd99fb8a9513f
+
+== build klk/tools/stage-edge/sh4b_d6_vt_collide/main.kl klausscpu-linux
+status 0
+ir 93befcff495e3120
+
+== build klk/tools/stage-edge/sh4b_d6_vt_collide/main.kl klausscpu-none
+status 0
+ir 7aeaa303e46fd630
+
+== build klk/tools/stage-edge/sh4b_d6_vt_collide/main.kl x86_64-linux
+status 0
+ir 7f16859ab213f6aa
+
+== build klk/tools/stage-edge/sh4b_kg_standin.kl klausscpu-linux
+status 0
+ir 4f8107d24790577e
+
+== build klk/tools/stage-edge/sh4b_kg_standin.kl klausscpu-none
+status 0
+ir 61f93b97c35f5436
+
+== build klk/tools/stage-edge/sh4b_kg_standin.kl x86_64-linux
+status 0
+ir 8a4a4808d1d83284
+
+== build klk/tools/stage-edge/sh4b_m1_irq_many.kl klausscpu-none
+status 0
+ir df9a51172a4037a1
+
+== build klk/tools/stage-edge/sh4b_m2_wait_atomic.kl klausscpu-linux
+status 0
+ir 79269c3fbf72190e
+
+== build klk/tools/stage-edge/sh4b_m2_wait_atomic.kl klausscpu-none
+status 0
+ir 7695718d26d44f2b
+
+== build klk/tools/stage-edge/sh4b_m2_wait_atomic.kl x86_64-linux
+status 0
+ir 70d7875efa1976e4
+
+== build klk/tools/stage-edge/trait_args.kl klausscpu-linux
+status 0
+ir 4f2ada91d769a01d
+
+== build klk/tools/stage-edge/trait_args.kl x86_64-linux
+status 0
+ir 34ac3457cb7fd26b
+
+== build tests/debug/autodrop/main.kl klausscpu-linux
+status 0
+ir 51aadc3da5124255
+
+== build tests/debug/autodrop/main.kl klausscpu-linux -g
+status 0
+ir 3eada6829eaa2218
+
+== build tests/debug/autodrop/main.kl klausscpu-none
+status 0
+ir 49a9bdf98de10cc7
+
+== build tests/debug/autodrop/main.kl klausscpu-none -g
+status 0
+ir 06f429b0ce862588
+
+== build tests/debug/autodrop/main.kl x86_64-linux
+status 0
+ir 6080d76fda1df807
+
+== build tests/debug/autodrop/main.kl x86_64-linux -g
+status 0
+ir 23e503bfc08df7de
+
+== build tests/debug/closures/main.kl klausscpu-linux
+status 0
+ir 68f00767d5dcea61
+
+== build tests/debug/closures/main.kl klausscpu-linux -g
+status 0
+ir 1bce957c7fd3c537
+
+== build tests/debug/closures/main.kl klausscpu-none
+status 0
+ir 0d4265caa3b03d8f
+
+== build tests/debug/closures/main.kl klausscpu-none -g
+status 0
+ir 6e6cb0d27b011512
+
+== build tests/debug/closures/main.kl x86_64-linux
+status 0
+ir 9731b02bec704d6f
+
+== build tests/debug/closures/main.kl x86_64-linux -g
+status 0
+ir 7a8509debb6f9275
+
+== build tests/debug/closures_generic/main.kl klausscpu-linux
+status 0
+ir 401ad57c75725be8
+
+== build tests/debug/closures_generic/main.kl klausscpu-linux -g
+status 0
+ir dd8c9b4e7393a2d2
+
+== build tests/debug/closures_generic/main.kl klausscpu-none
+status 0
+ir d8ca084045f4fa90
+
+== build tests/debug/closures_generic/main.kl klausscpu-none -g
+status 0
+ir 8cf7d5ce834bc973
+
+== build tests/debug/closures_generic/main.kl x86_64-linux
+status 0
+ir 334bf34187f427e2
+
+== build tests/debug/closures_generic/main.kl x86_64-linux -g
+status 0
+ir ec101db2203f3e70
+
+== build tests/debug/closures_lib/main.kl klausscpu-linux
+status 0
+ir 50d6ba92b0606609
+
+== build tests/debug/closures_lib/main.kl klausscpu-linux -g
+status 0
+ir 65bb330de2e2b550
+
+== build tests/debug/closures_lib/main.kl klausscpu-none
+status 0
+ir dd4884449188c953
+
+== build tests/debug/closures_lib/main.kl klausscpu-none -g
+status 0
+ir 319ceaa2cd562274
+
+== build tests/debug/closures_lib/main.kl x86_64-linux
+status 0
+ir f9d4633c61933d6b
+
+== build tests/debug/closures_lib/main.kl x86_64-linux -g
+status 0
+ir 63e04dc1bf4d1326
+
+== build tests/debug/collect/main.kl klausscpu-linux
+status 0
+ir 20369d4303801db9
+
+== build tests/debug/collect/main.kl klausscpu-linux -g
+status 0
+ir 1e738e0e3a295540
+
+== build tests/debug/collect/main.kl klausscpu-none
+status 0
+ir 58433aeea29b1967
+
+== build tests/debug/collect/main.kl klausscpu-none -g
+status 0
+ir 8986c40b7746948c
+
+== build tests/debug/collect/main.kl x86_64-linux
+status 0
+ir cd8a78e0eef05d8f
+
+== build tests/debug/collect/main.kl x86_64-linux -g
+status 0
+ir 80d60354da6ea89a
+
+== build tests/debug/dyn/main.kl klausscpu-linux
+status 0
+ir 412a7243aa35e3c1
+
+== build tests/debug/dyn/main.kl klausscpu-linux -g
+status 0
+ir 9422f80c507a75a4
+
+== build tests/debug/dyn/main.kl klausscpu-none
+status 0
+ir a776ca42e0ffecef
+
+== build tests/debug/dyn/main.kl klausscpu-none -g
+status 0
+ir 6146e0ee77465ad9
+
+== build tests/debug/dyn/main.kl x86_64-linux
+status 0
+ir 4f06149f0292418f
+
+== build tests/debug/dyn/main.kl x86_64-linux -g
+status 0
+ir 1b3b38982afde5ee
+
+== build tests/debug/entry/main.kl klausscpu-linux
+status 0
+ir f152f17c7a49a0ef
+
+== build tests/debug/entry/main.kl klausscpu-linux -g
+status 0
+ir 127c97f33a36c821
+
+== build tests/debug/entry/main.kl klausscpu-none
+status 0
+ir 41a21ff46378ad9d
+
+== build tests/debug/entry/main.kl klausscpu-none -g
+status 0
+ir 784cd8e2c7438d95
+
+== build tests/debug/entry/main.kl x86_64-linux
+status 0
+ir 683e91200bccd8b1
+
+== build tests/debug/entry/main.kl x86_64-linux -g
+status 0
+ir b8bb37aa9b28e067
+
+== build tests/debug/every/main.kl klausscpu-linux
+status 0
+ir 24332551261f466d
+
+== build tests/debug/every/main.kl klausscpu-linux -g
+status 0
+ir ec0c3a793e2233d4
+
+== build tests/debug/every/main.kl klausscpu-none
+status 0
+ir 0be94d756655435d
+
+== build tests/debug/every/main.kl klausscpu-none -g
+status 0
+ir 379f31b7ae1094ad
+
+== build tests/debug/every/main.kl x86_64-linux
+status 0
+ir 90777542f315915f
+
+== build tests/debug/every/main.kl x86_64-linux -g
+status 0
+ir 8a08d36272de33c6
+
+== build tests/debug/ffi/main.kl klausscpu-linux
+status 0
+ir 7d69a00c51038a8b
+
+== build tests/debug/ffi/main.kl klausscpu-linux -g
+status 0
+ir 1cc02a19eb8af957
+
+== build tests/debug/ffi/main.kl klausscpu-none
+status 0
+ir 9332515d6adb98ad
+
+== build tests/debug/ffi/main.kl klausscpu-none -g
+status 0
+ir fc1ad95e3db79a89
+
+== build tests/debug/ffi/main.kl x86_64-linux
+status 0
+ir cbda677cb6154875
+
+== build tests/debug/ffi/main.kl x86_64-linux -g
+status 0
+ir d46e0f21de3bfc59
+
+== build tests/debug/float/main.kl klausscpu-linux
+status 0
+ir 71b6b921155ba904
+
+== build tests/debug/float/main.kl klausscpu-linux -g
+status 0
+ir bdea0a3936d86b5e
+
+== build tests/debug/float/main.kl klausscpu-none
+status 0
+ir 6c47c03e1fb75f00
+
+== build tests/debug/float/main.kl klausscpu-none -g
+status 0
+ir 0315ca8a76edd0fb
+
+== build tests/debug/float/main.kl x86_64-linux
+status 0
+ir 3b210a672674e2da
+
+== build tests/debug/float/main.kl x86_64-linux -g
+status 0
+ir 259d7a3bbcf532d8
+
+== build tests/debug/generics/main.kl klausscpu-linux
+status 0
+ir 3d86df48363549d4
+
+== build tests/debug/generics/main.kl klausscpu-linux -g
+status 0
+ir aad800267e2f560e
+
+== build tests/debug/generics/main.kl klausscpu-none
+status 0
+ir 1d82f7f16e8db360
+
+== build tests/debug/generics/main.kl klausscpu-none -g
+status 0
+ir a71f04b2f57bdab7
+
+== build tests/debug/generics/main.kl x86_64-linux
+status 0
+ir f271cc743145cdb2
+
+== build tests/debug/generics/main.kl x86_64-linux -g
+status 0
+ir 0d4733794af0c240
+
+== build tests/debug/gtraits/main.kl klausscpu-linux
+status 0
+ir c5079c10d0479a41
+
+== build tests/debug/gtraits/main.kl klausscpu-linux -g
+status 0
+ir 453e6bfd129db12b
+
+== build tests/debug/gtraits/main.kl klausscpu-none
+status 0
+ir ef972106478df51f
+
+== build tests/debug/gtraits/main.kl klausscpu-none -g
+status 0
+ir 20881861585ec44f
+
+== build tests/debug/gtraits/main.kl x86_64-linux
+status 0
+ir 78c6d41bd83baac7
+
+== build tests/debug/gtraits/main.kl x86_64-linux -g
+status 0
+ir e7386cc5d02df91d
+
+== build tests/debug/iter/main.kl klausscpu-linux
+status 0
+ir 89b0630000205663
+
+== build tests/debug/iter/main.kl klausscpu-linux -g
+status 0
+ir d91b998513599a94
+
+== build tests/debug/iter/main.kl klausscpu-none
+status 0
+ir 06872b0ff1ee8315
+
+== build tests/debug/iter/main.kl klausscpu-none -g
+status 0
+ir 915e02e199d01751
+
+== build tests/debug/iter/main.kl x86_64-linux
+status 0
+ir 229a78450dbc0081
+
+== build tests/debug/iter/main.kl x86_64-linux -g
+status 0
+ir 9c08c8b1f0fd300a
+
+== build tests/debug/locals.kl klausscpu-linux
+status 0
+ir e30915ab9f05b3ad
+
+== build tests/debug/locals.kl klausscpu-linux -g
+status 0
+ir 313fd0e6b23a1953
+
+== build tests/debug/locals.kl klausscpu-none
+status 0
+ir 2371fef643c5aa9f
+
+== build tests/debug/locals.kl klausscpu-none -g
+status 0
+ir bcf4632d48206fcb
+
+== build tests/debug/locals.kl x86_64-linux
+status 0
+ir 36a459fa896320e7
+
+== build tests/debug/locals.kl x86_64-linux -g
+status 0
+ir 9f054f1c6ea7a129
+
+== build tests/debug/methods/main.kl klausscpu-linux
+status 0
+ir 8e7d687375da5e2d
+
+== build tests/debug/methods/main.kl klausscpu-linux -g
+status 0
+ir 39bc5a04158df4d4
+
+== build tests/debug/methods/main.kl klausscpu-none
+status 0
+ir b3e3bac07fe2fab3
+
+== build tests/debug/methods/main.kl klausscpu-none -g
+status 0
+ir 933f34682722bce7
+
+== build tests/debug/methods/main.kl x86_64-linux
+status 0
+ir 1cd64c27615e5fc3
+
+== build tests/debug/methods/main.kl x86_64-linux -g
+status 0
+ir f08d0a6bbbf8075a
+
+== build tests/debug/modules/main.kl klausscpu-linux
+status 0
+ir 52cc82bd01fa9bd0
+
+== build tests/debug/modules/main.kl klausscpu-linux -g
+status 0
+ir 4ff461a9c1ea1d2d
+
+== build tests/debug/modules/main.kl klausscpu-none
+status 0
+ir 22cc746eca5bf51c
+
+== build tests/debug/modules/main.kl klausscpu-none -g
+status 0
+ir 62e2b0809379d365
+
+== build tests/debug/modules/main.kl x86_64-linux
+status 0
+ir dec304fd67178d16
+
+== build tests/debug/modules/main.kl x86_64-linux -g
+status 0
+ir b7a38c7edcc801cb
+
+== build tests/debug/option/main.kl klausscpu-linux
+status 0
+ir 01733e6d428ded4e
+
+== build tests/debug/option/main.kl klausscpu-linux -g
+status 0
+ir 3dff3683a0e6c3bc
+
+== build tests/debug/option/main.kl klausscpu-none
+status 0
+ir 1cc2dd6563614a0e
+
+== build tests/debug/option/main.kl klausscpu-none -g
+status 0
+ir 7123e3fb4686baec
+
+== build tests/debug/option/main.kl x86_64-linux
+status 0
+ir 7df5a38fdef71264
+
+== build tests/debug/option/main.kl x86_64-linux -g
+status 0
+ir 862cecffeb9bbfaa
+
+== build tests/debug/packed/main.kl klausscpu-linux
+status 0
+ir 178f930a71bba094
+
+== build tests/debug/packed/main.kl klausscpu-linux -g
+status 0
+ir 3998e1ae8c41b15b
+
+== build tests/debug/packed/main.kl klausscpu-none
+status 0
+ir 459181939ff75a84
+
+== build tests/debug/packed/main.kl klausscpu-none -g
+status 0
+ir ce9d71b29f6b5f67
+
+== build tests/debug/packed/main.kl x86_64-linux
+status 0
+ir 2d173cba009b4c1e
+
+== build tests/debug/packed/main.kl x86_64-linux -g
+status 0
+ir 7a08eae9b772e261
+
+== build tests/debug/patterns/main.kl klausscpu-linux
+status 0
+ir 6a0730c267b21688
+
+== build tests/debug/patterns/main.kl klausscpu-linux -g
+status 0
+ir 65ee7173cdd5bea0
+
+== build tests/debug/patterns/main.kl klausscpu-none
+status 0
+ir 0a79d1c9c2561b14
+
+== build tests/debug/patterns/main.kl klausscpu-none -g
+status 0
+ir 9f4586cfb654ee2e
+
+== build tests/debug/patterns/main.kl x86_64-linux
+status 0
+ir 553cdae4a05230ae
+
+== build tests/debug/patterns/main.kl x86_64-linux -g
+status 0
+ir d6771474ecb9a0be
+
+== build tests/debug/range/main.kl klausscpu-linux
+status 0
+ir 2ee9028cf464ec47
+
+== build tests/debug/range/main.kl klausscpu-linux -g
+status 0
+ir e6e7ba38b41b209a
+
+== build tests/debug/range/main.kl klausscpu-none
+status 0
+ir bd0eba598ee32a95
+
+== build tests/debug/range/main.kl klausscpu-none -g
+status 0
+ir e8c93f676b4e29ee
+
+== build tests/debug/range/main.kl x86_64-linux
+status 0
+ir 9e3cecfd52976681
+
+== build tests/debug/range/main.kl x86_64-linux -g
+status 0
+ir 8c8e688b241c67a8
+
+== build tests/debug/traits/main.kl klausscpu-linux
+status 0
+ir 5b9098bbecff246d
+
+== build tests/debug/traits/main.kl klausscpu-linux -g
+status 0
+ir 48d2401e06dcf7d8
+
+== build tests/debug/traits/main.kl klausscpu-none
+status 0
+ir d99a4b69a60d3a2f
+
+== build tests/debug/traits/main.kl klausscpu-none -g
+status 0
+ir 0c085af80c1c7531
+
+== build tests/debug/traits/main.kl x86_64-linux
+status 0
+ir a3a8da8a6bef160f
+
+== build tests/debug/traits/main.kl x86_64-linux -g
+status 0
+ir f117c6990e2a24c6
+
+== build tests/debug/traits_review_d/main.kl klausscpu-linux
+status 0
+err| tests/debug/traits_review_d/main.kl:44:10: warning: this `Holder` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 44 |     drop(Holder { name: format("h") });
+err|    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/debug/traits_review_d/main.kl:12:1: note: `Holder` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 12 | impl Drop for Holder {
+err|    | ^
+err|   = help: give `Holder` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Holder` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir fa1e07e30a44903f
+
+== build tests/debug/traits_review_d/main.kl klausscpu-linux -g
+status 0
+err| tests/debug/traits_review_d/main.kl:44:10: warning: this `Holder` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 44 |     drop(Holder { name: format("h") });
+err|    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/debug/traits_review_d/main.kl:12:1: note: `Holder` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 12 | impl Drop for Holder {
+err|    | ^
+err|   = help: give `Holder` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Holder` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 3dbc4c5841ffb4fd
+
+== build tests/debug/traits_review_d/main.kl klausscpu-none
+status 0
+err| tests/debug/traits_review_d/main.kl:44:10: warning: this `Holder` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 44 |     drop(Holder { name: format("h") });
+err|    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/debug/traits_review_d/main.kl:12:1: note: `Holder` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 12 | impl Drop for Holder {
+err|    | ^
+err|   = help: give `Holder` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Holder` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 34531d8078d30461
+
+== build tests/debug/traits_review_d/main.kl klausscpu-none -g
+status 0
+err| tests/debug/traits_review_d/main.kl:44:10: warning: this `Holder` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 44 |     drop(Holder { name: format("h") });
+err|    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/debug/traits_review_d/main.kl:12:1: note: `Holder` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 12 | impl Drop for Holder {
+err|    | ^
+err|   = help: give `Holder` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Holder` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 2b6ebaeb230ac456
+
+== build tests/debug/traits_review_d/main.kl x86_64-linux
+status 0
+err| tests/debug/traits_review_d/main.kl:44:10: warning: this `Holder` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 44 |     drop(Holder { name: format("h") });
+err|    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/debug/traits_review_d/main.kl:12:1: note: `Holder` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 12 | impl Drop for Holder {
+err|    | ^
+err|   = help: give `Holder` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Holder` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 57c61823cbc52a65
+
+== build tests/debug/traits_review_d/main.kl x86_64-linux -g
+status 0
+err| tests/debug/traits_review_d/main.kl:44:10: warning: this `Holder` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 44 |     drop(Holder { name: format("h") });
+err|    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/debug/traits_review_d/main.kl:12:1: note: `Holder` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 12 | impl Drop for Holder {
+err|    | ^
+err|   = help: give `Holder` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Holder` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir cba52affca158be7
+
+== build tests/debug/tuple/main.kl klausscpu-linux
+status 0
+ir 870b3351dd17a2e5
+
+== build tests/debug/tuple/main.kl klausscpu-linux -g
+status 0
+ir a00aa26f05f0b627
+
+== build tests/debug/tuple/main.kl klausscpu-none
+status 0
+ir 3dc586d0fd808e53
+
+== build tests/debug/tuple/main.kl klausscpu-none -g
+status 0
+ir f72c88bdacdeba50
+
+== build tests/debug/tuple/main.kl x86_64-linux
+status 0
+ir 66f947a7ecd9f253
+
+== build tests/debug/tuple/main.kl x86_64-linux -g
+status 0
+ir 805a3edf0dc12f5d
+
+== build tests/debug/unions/main.kl klausscpu-linux
+status 0
+ir 90606722c18dfefd
+
+== build tests/debug/unions/main.kl klausscpu-linux -g
+status 0
+ir be151e9ef4325758
+
+== build tests/debug/unions/main.kl klausscpu-none
+status 0
+ir fd1d87184a021d03
+
+== build tests/debug/unions/main.kl klausscpu-none -g
+status 0
+ir 28b0e631cb199d36
+
+== build tests/debug/unions/main.kl x86_64-linux
+status 0
+ir 716b992471841feb
+
+== build tests/debug/unions/main.kl x86_64-linux -g
+status 0
+ir c6540060ab69a03e
+
+== build tests/debug/viewstructs/main.kl klausscpu-linux
+status 0
+ir 67847f4b63d7c5e7
+
+== build tests/debug/viewstructs/main.kl klausscpu-linux -g
+status 0
+ir 465d8dee8ac1aa9e
+
+== build tests/debug/viewstructs/main.kl klausscpu-none
+status 0
+ir ca6c562f0d71508d
+
+== build tests/debug/viewstructs/main.kl klausscpu-none -g
+status 0
+ir eb575501f17d6680
+
+== build tests/debug/viewstructs/main.kl x86_64-linux
+status 0
+ir 05194457f4c248a9
+
+== build tests/debug/viewstructs/main.kl x86_64-linux -g
+status 0
+ir 2449cf30aaca4efc
+
+== build tests/lsp/closures/main.kl klausscpu-linux
+status 0
+ir 05630b91aa70684c
+
+== build tests/lsp/closures/main.kl klausscpu-none
+status 0
+ir 014b35b85e18bcc0
+
+== build tests/lsp/closures/main.kl x86_64-linux
+status 0
+ir 280857550a797d42
+
+== build tests/lsp/closures_lib/main.kl klausscpu-linux
+status 0
+ir 48c2d77b2fc35725
+
+== build tests/lsp/closures_lib/main.kl klausscpu-none
+status 0
+ir d5dc92e51b3294db
+
+== build tests/lsp/closures_lib/main.kl x86_64-linux
+status 0
+ir 7dadc95b85de3853
+
+== build tests/lsp/collect/main.kl klausscpu-linux
+status 0
+ir 595e29e3d8a11e3c
+
+== build tests/lsp/collect/main.kl klausscpu-none
+status 0
+ir 1710a872a4268534
+
+== build tests/lsp/collect/main.kl x86_64-linux
+status 0
+ir bfd531c8ea7307c6
+
+== build tests/lsp/escape_fixes.kl klausscpu-linux
+status 0
+err| tests/lsp/escape_fixes.kl:19:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 19 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:18:23: note: the raw pointer is made here
+err| 18 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:28:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 28 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:24:23: note: the raw pointer is made here
+err| 24 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:35:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 35 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:33:23: note: the raw pointer is made here
+err| 33 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:44:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 44 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:39:23: note: the raw pointer is made here
+err| 39 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:53:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 53 |         return 1;
+err|    |         ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:56:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 56 |         return buf.len;
+err|    |         ^^^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:59:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 59 |         return v.len;
+err|    |         ^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:70:14: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 70 |         0 => return 1,
+err|    |              ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:68:23: note: the raw pointer is made here
+err| 68 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:85:13: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 85 |             continue;
+err|    |             ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:83:27: note: the raw pointer is made here
+err| 83 |         unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:88:13: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 88 |             break;
+err|    |             ^^^^^
+err| tests/lsp/escape_fixes.kl:83:27: note: the raw pointer is made here
+err| 83 |         unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:96:13: warning: `lb` is dropped here, freeing the memory a raw pointer was made from
+err| 96 |             break lb.len;
+err|    |             ^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:94:27: note: the raw pointer is made here
+err| 94 |         unsafe { keep_ptr(&lb[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(lb)`; if nothing does, say so with `drop(lb)` before this point
+err| tests/lsp/escape_fixes.kl:108:1: warning: `t` is dropped here, running its `Drop`, and a raw pointer was made from it
+err| 108 | }
+err|     | ^
+err| tests/lsp/escape_fixes.kl:106:13: note: the raw pointer is made here
+err| 106 |     let p = &t as *raw Tok;
+err|     |             ^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this and needs `t` not dropped, keep its `Drop` from running with `forget(t)`; if nothing does, say so with `drop(t)` before this point
+ir 98f28eec21f5e7c3
+
+== build tests/lsp/escape_fixes.kl klausscpu-none
+status 0
+err| tests/lsp/escape_fixes.kl:19:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 19 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:18:23: note: the raw pointer is made here
+err| 18 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:28:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 28 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:24:23: note: the raw pointer is made here
+err| 24 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:35:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 35 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:33:23: note: the raw pointer is made here
+err| 33 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:44:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 44 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:39:23: note: the raw pointer is made here
+err| 39 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:53:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 53 |         return 1;
+err|    |         ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:56:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 56 |         return buf.len;
+err|    |         ^^^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:59:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 59 |         return v.len;
+err|    |         ^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:70:14: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 70 |         0 => return 1,
+err|    |              ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:68:23: note: the raw pointer is made here
+err| 68 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:85:13: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 85 |             continue;
+err|    |             ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:83:27: note: the raw pointer is made here
+err| 83 |         unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:88:13: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 88 |             break;
+err|    |             ^^^^^
+err| tests/lsp/escape_fixes.kl:83:27: note: the raw pointer is made here
+err| 83 |         unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:96:13: warning: `lb` is dropped here, freeing the memory a raw pointer was made from
+err| 96 |             break lb.len;
+err|    |             ^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:94:27: note: the raw pointer is made here
+err| 94 |         unsafe { keep_ptr(&lb[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(lb)`; if nothing does, say so with `drop(lb)` before this point
+err| tests/lsp/escape_fixes.kl:108:1: warning: `t` is dropped here, running its `Drop`, and a raw pointer was made from it
+err| 108 | }
+err|     | ^
+err| tests/lsp/escape_fixes.kl:106:13: note: the raw pointer is made here
+err| 106 |     let p = &t as *raw Tok;
+err|     |             ^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this and needs `t` not dropped, keep its `Drop` from running with `forget(t)`; if nothing does, say so with `drop(t)` before this point
+ir 4a60ee206dfc9431
+
+== build tests/lsp/escape_fixes.kl x86_64-linux
+status 0
+err| tests/lsp/escape_fixes.kl:19:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 19 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:18:23: note: the raw pointer is made here
+err| 18 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:28:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 28 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:24:23: note: the raw pointer is made here
+err| 24 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:35:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 35 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:33:23: note: the raw pointer is made here
+err| 33 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:44:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 44 | }
+err|    | ^
+err| tests/lsp/escape_fixes.kl:39:23: note: the raw pointer is made here
+err| 39 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:53:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 53 |         return 1;
+err|    |         ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:56:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 56 |         return buf.len;
+err|    |         ^^^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:59:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 59 |         return v.len;
+err|    |         ^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:50:23: note: the raw pointer is made here
+err| 50 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:70:14: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 70 |         0 => return 1,
+err|    |              ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:68:23: note: the raw pointer is made here
+err| 68 |     unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                       ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:85:13: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 85 |             continue;
+err|    |             ^^^^^^^^
+err| tests/lsp/escape_fixes.kl:83:27: note: the raw pointer is made here
+err| 83 |         unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:88:13: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 88 |             break;
+err|    |             ^^^^^
+err| tests/lsp/escape_fixes.kl:83:27: note: the raw pointer is made here
+err| 83 |         unsafe { keep_ptr(&buf[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err| tests/lsp/escape_fixes.kl:96:13: warning: `lb` is dropped here, freeing the memory a raw pointer was made from
+err| 96 |             break lb.len;
+err|    |             ^^^^^^^^^^^^
+err| tests/lsp/escape_fixes.kl:94:27: note: the raw pointer is made here
+err| 94 |         unsafe { keep_ptr(&lb[0] as *raw u8); }
+err|    |                           ^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(lb)`; if nothing does, say so with `drop(lb)` before this point
+err| tests/lsp/escape_fixes.kl:108:1: warning: `t` is dropped here, running its `Drop`, and a raw pointer was made from it
+err| 108 | }
+err|     | ^
+err| tests/lsp/escape_fixes.kl:106:13: note: the raw pointer is made here
+err| 106 |     let p = &t as *raw Tok;
+err|     |             ^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this and needs `t` not dropped, keep its `Drop` from running with `forget(t)`; if nothing does, say so with `drop(t)` before this point
+ir ae8df4f82d6f2865
+
+== build tests/lsp/fixes_x/main.kl klausscpu-linux
+status 0
+ir d6d9903670d0326f
+
+== build tests/lsp/fixes_x/main.kl klausscpu-none
+status 0
+ir 7d05c02b04ac3215
+
+== build tests/lsp/fixes_x/main.kl x86_64-linux
+status 0
+ir c52234f603825bd9
+
+== build tests/lsp/generics/main.kl klausscpu-linux
+status 0
+ir e52dc03f34ada84e
+
+== build tests/lsp/generics/main.kl klausscpu-none
+status 0
+ir ed995b385d940d82
+
+== build tests/lsp/generics/main.kl x86_64-linux
+status 0
+ir db7b0ed1a8ac69c0
+
+== build tests/lsp/generics_instance/main.kl klausscpu-linux
+status 1
+err| tests/lsp/generics_instance/util.kl:2:5: error: `size_of` of [300]u8 here is 300, out of range for u8 (0..=255)
+err| 2 |     size_of(T)
+err|   |     ^^^^^^^^^^
+err|   = note: `size_of`, `align_of` and `offset_of` take the integer type the context gives them, as a literal does; only the instance knows the value
+err|   = note: in the instance `util.fill<[300]u8>`
+err| tests/lsp/generics_instance/main.kl:3:11: note: `util.fill<[300]u8>` is made here, in `main`
+err| 3 |     print(util.fill.<[300]u8>(), "\n");
+err|   |           ^^^^^^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== build tests/lsp/generics_instance/main.kl klausscpu-none
+status 1
+err| tests/lsp/generics_instance/util.kl:2:5: error: `size_of` of [300]u8 here is 300, out of range for u8 (0..=255)
+err| 2 |     size_of(T)
+err|   |     ^^^^^^^^^^
+err|   = note: `size_of`, `align_of` and `offset_of` take the integer type the context gives them, as a literal does; only the instance knows the value
+err|   = note: in the instance `util.fill<[300]u8>`
+err| tests/lsp/generics_instance/main.kl:3:11: note: `util.fill<[300]u8>` is made here, in `main`
+err| 3 |     print(util.fill.<[300]u8>(), "\n");
+err|   |           ^^^^^^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== build tests/lsp/generics_instance/main.kl x86_64-linux
+status 1
+err| tests/lsp/generics_instance/util.kl:2:5: error: `size_of` of [300]u8 here is 300, out of range for u8 (0..=255)
+err| 2 |     size_of(T)
+err|   |     ^^^^^^^^^^
+err|   = note: `size_of`, `align_of` and `offset_of` take the integer type the context gives them, as a literal does; only the instance knows the value
+err|   = note: in the instance `util.fill<[300]u8>`
+err| tests/lsp/generics_instance/main.kl:3:11: note: `util.fill<[300]u8>` is made here, in `main`
+err| 3 |     print(util.fill.<[300]u8>(), "\n");
+err|   |           ^^^^^^^^^^^^^^^^^^^^^
+err| 1 error found
+
+== build tests/lsp/generics_review/main.kl klausscpu-linux
+status 0
+ir 1cfcdb495db43f40
+
+== build tests/lsp/generics_review/main.kl klausscpu-none
+status 0
+ir 5888265f8d25838c
+
+== build tests/lsp/generics_review/main.kl x86_64-linux
+status 0
+ir 47f4d2478b4d58b6
+
+== build tests/lsp/gtraits/main.kl klausscpu-linux
+status 0
+ir c21a2281beb2fd8d
+
+== build tests/lsp/gtraits/main.kl klausscpu-none
+status 0
+ir 368686aae62f197b
+
+== build tests/lsp/gtraits/main.kl x86_64-linux
+status 0
+ir e6a0adbb6aecdddb
+
+== build tests/lsp/methods/main.kl klausscpu-linux
+status 0
+ir 441c7d2e83a7d703
+
+== build tests/lsp/methods/main.kl klausscpu-none
+status 0
+ir 066e9b46565bbc35
+
+== build tests/lsp/methods/main.kl x86_64-linux
+status 0
+ir f934559d8da9e959
+
+== build tests/lsp/mods/main.kl klausscpu-linux
+status 0
+ir 84db535c9f7e74b9
+
+== build tests/lsp/mods/main.kl klausscpu-none
+status 0
+ir 875dcc684498e23b
+
+== build tests/lsp/mods/main.kl x86_64-linux
+status 0
+ir 06d798cb52fdf543
+
+== build tests/lsp/rename/main.kl klausscpu-linux
+status 0
+ir ab74864795156377
+
+== build tests/lsp/rename/main.kl klausscpu-none
+status 0
+ir 9800582bf99b3f25
+
+== build tests/lsp/rename/main.kl x86_64-linux
+status 0
+ir 2a28ac3ea0d23b51
+
+== build tests/lsp/sample.kl klausscpu-linux
+status 0
+ir 4c7c3d4c5da2bb97
+
+== build tests/lsp/sample.kl klausscpu-none
+status 0
+ir 9f8057d350fdf7cf
+
+== build tests/lsp/sample.kl x86_64-linux
+status 0
+ir d86a75daac5a0205
+
+== build tests/lsp/sites/assoc.kl x86_64-linux
+status 1
+err| tests/lsp/sites/assoc.kl:9:24: error: `T` has no associated type `Iten`
+err| 9 | fn q<T: Tr>(x: T) -> T.Iten { x }
+err|   |                        ^^^^
+err|   = note: its bounds give it `Item`
+err|   = help: did you mean `Item`?
+err| tests/lsp/sites/assoc.kl:10:12: error: `Tr` has no associated type `Iten`
+err| 10 | fn r<T: Tr<Iten = i64>>(x: T) {}
+err|    |            ^^^^
+err|   = note: its associated types are: `Item`
+err|   = help: did you mean `Item`?
+err| tests/lsp/sites/assoc.kl:11:30: error: a `where` bound must mention the item's type parameters
+err| 11 | fn w<T>(x: T) where T: Copy, i64: Copy {}
+err|    |                              ^^^^^^^^^
+err|   = note: `i64` holds none, so the bound would be true or false for every use
+err| tests/lsp/sites/assoc.kl:13:13: error: `S.K` could be `Two`'s or `One`'s: say which
+err| 13 |     print(S.K);
+err|    |             ^
+err|   = help: write `<S as Two>.K` or `<S as One>.K`
+err| 4 errors found
+
+== build tests/lsp/sites/attrs.kl x86_64-linux
+status 1
+err| tests/lsp/sites/attrs.kl:3:9: error: unknown lint `all_zero_drp`
+err| 3 | #[allow(all_zero_drp)]
+err|   |         ^^^^^^^^^^^^
+err|   = note: klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be "not live")
+err|   = help: did you mean `all_zero_drop`?
+err| tests/lsp/sites/attrs.kl:5:10: error: `Clne` can't be derived
+err| 5 | #[derive(Clne)]
+err|   |          ^^^^
+err|   = note: `#[derive]` takes `PartialOrd` and `Ord` (generated), and `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug` (checked)
+err|   = help: did you mean `Clone`?
+err| tests/lsp/sites/attrs.kl:7:3: error: unknown attribute `inlin` on a function
+err| 7 | #[inlin]
+err|   |   ^^^^^
+err|   = note: Kl's functions take no attributes
+err| tests/lsp/sites/attrs.kl:9:3: error: unknown attribute `used` on a top-level variable
+err| 9 | #[used]
+err|   |   ^^^^
+err|   = note: a top-level variable takes #[unsafe(link_section = "NAME")], #[align(N)]
+err| 4 errors found
+
+== build tests/lsp/sites/fields.kl x86_64-linux
+status 1
+err| tests/lsp/sites/fields.kl:3:9: error: unknown lint `all_zero_drp`
+err| 3 | #[allow(all_zero_drp)]
+err|   |         ^^^^^^^^^^^^
+err|   = note: klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be "not live")
+err|   = help: did you mean `all_zero_drop`?
+err| tests/lsp/sites/fields.kl:5:1: error: an attribute must come before a struct, a top-level variable or a function
+err| 5 | #[derve(Clone)]
+err|   | ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable
+err| tests/lsp/sites/fields.kl:8:13: error: missing field `name` in `Point` literal
+err| 8 |     let p = Point { nme: 1, y: 2 };
+err|   |             ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/lsp/sites/fields.kl:8:21: error: struct `Point` has no field `nme`
+err| 8 |     let p = Point { nme: 1, y: 2 };
+err|   |                     ^^^
+err|   = help: did you mean `name`?
+err| tests/lsp/sites/fields.kl:9:13: error: struct `Point` has no field `nmae`
+err| 9 |     print(p.nmae);
+err|   |             ^^^^
+err|   = note: its fields are: name, y
+err|   = help: did you mean `name`?
+err| tests/lsp/sites/fields.kl:10:13: error: unknown struct `Pont`
+err| 10 |     let q = Pont { name: 1, y: 2 };
+err|    |             ^^^^
+err|   = help: did you mean `Point`?
+err| tests/lsp/sites/fields.kl:11:15: error: this pattern doesn't name the field `name` of `Point`
+err| 11 |     match p { Point { nam, y } => print(y) }
+err|    |               ^^^^^^^^^^^^^^^^
+err|   = help: name each field, or end the pattern with `..` to ignore the others
+err| tests/lsp/sites/fields.kl:11:23: error: struct `Point` has no field `nam`
+err| 11 |     match p { Point { nam, y } => print(y) }
+err|    |                       ^^^
+err|   = help: did you mean `name`?
+err| tests/lsp/sites/fields.kl:12:15: error: unknown struct `Pont`
+err| 12 |     match q { Pont { name, y } => print(y) }
+err|    |               ^^^^
+err|   = help: did you mean `Point`?
+err| tests/lsp/sites/fields.kl:13:14: error: expected an expression, found `const`
+err| 13 |     let r = *const p;
+err|    |              ^^^^^
+err| tests/lsp/sites/fields.kl:14:11: error: unknown name `r`
+err| 14 |     print(r.nmae);
+err|    |           ^
+err| tests/lsp/sites/fields.kl:15:17: error: unknown enum `F`
+err| 15 |     match E.A { F.A => print(1), _ => print(2) }
+err|    |                 ^
+err| tests/lsp/sites/fields.kl:16:12: error: unknown type `Ee`
+err| 16 |     let e: Ee = E.A;
+err|    |            ^^
+err| 13 errors found
+
+== build tests/lsp/sites/fixes.kl x86_64-linux
+status 1
+err| tests/lsp/sites/fixes.kl:10:36: error: `V` isn't `Copy`, which `need` needs of `T`
+err| 10 | fn pass<V: Tr<i64>>(x: V) -> i64 { need(x) }
+err|    |                                    ^^^^^^^
+err| tests/lsp/sites/fixes.kl:9:12: note: the bound is here
+err| 9 | fn need<T: Copy + Tr<i64>>(x: T) -> i64 { x.go() }
+err|   |            ^^^^
+err|   = help: add the bound: `fn pass<V: Tr<i64> + Copy>`
+err| tests/lsp/sites/fixes.kl:20:36: error: `go` requires `I.A: Copy`, which `Go.go` doesn't
+err| 20 |     fn go(self: Self) -> i64 where I.A: Copy, I.A: Clone {
+err|    |                                    ^^^^^^^^^
+err| tests/lsp/sites/fixes.kl:16:8: note: the trait's method is declared here
+err| 16 |     fn go(self: Self) -> i64;
+err|    |        ^^
+err|   = note: a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)
+err|   = help: remove it from the `where`, put it on the trait's method (`Go.go`'s `where`, for every `impl`), or put `I.A: Copy` on the `impl` (`impl<...> Go for ... where I.A: Copy`), which then is for the types that have it
+err| tests/lsp/sites/fixes.kl:20:47: error: `go` requires `I.A: Clone`, which `Go.go` doesn't
+err| 20 |     fn go(self: Self) -> i64 where I.A: Copy, I.A: Clone {
+err|    |                                               ^^^^^^^^^^
+err| tests/lsp/sites/fixes.kl:16:8: note: the trait's method is declared here
+err| 16 |     fn go(self: Self) -> i64;
+err|    |        ^^
+err|   = note: a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)
+err|   = help: remove it from the `where`, put it on the trait's method (`Go.go`'s `where`, for every `impl`), or put `I.A: Clone` on the `impl` (`impl<...> Go for ... where I.A: Clone`), which then is for the types that have it
+err| tests/lsp/sites/fixes.kl:27:21: error: `T.Item` could be `A`'s or `B`'s: say which
+err| 27 |     let y: Option<T.Item> = None;
+err|    |                     ^^^^
+err|   = help: write `<T as A>.Item` or `<T as B>.Item`
+err| tests/lsp/sites/fixes.kl:31:11: error: calling the unsafe fn `raw` needs an `unsafe` block
+err| 31 |     print(raw(1));
+err|    |           ^^^
+err| tests/lsp/sites/fixes.kl:29:11: note: it is declared `unsafe fn` here
+err| 29 | unsafe fn raw<T>(x: T) -> T { x }
+err|    |           ^^^
+err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+err|   = help: `unsafe { raw(...) }`
+err| tests/lsp/sites/fixes.kl:33:17: error: a `box` keeps this closure, and it views `s`: `move` it, or keep the state in the closure
+err| 33 |     let b = box || s.len;
+err|    |                 ^^^^^^^^
+err|   = note: a `box` is an owner and may go anywhere an owner goes; a closure that views a variable can't outlive it
+err|   = help: a `move` closure keeps its own copies; or pass the closure to a generic `F: Fn() -> i64`, or as a `*dyn Fn() -> i64` view
+err| 6 errors found
+
+== build tests/lsp/sites/impl_items.kl x86_64-linux
+status 1
+err| tests/lsp/sites/impl_items.kl:5:5: error: an associated constant is written `let NAME: T`, Kl's constant, not `const`
+err| 5 |     const SIDES: i64;
+err|   |     ^^^^^
+err|   = note: in Kl `const` only makes a view read-only (`*const T`); a constant is a `let`
+err| tests/lsp/sites/impl_items.kl:6:19: error: expected a type, found `&`
+err| 6 |     fn area(self: &Self) -> i64;
+err|   |                   ^
+err| tests/lsp/sites/impl_items.kl:9:6: error: `impl Shape` is missing the associated type `Unit`
+err| 9 | impl Shape for Sq {
+err|   |      ^^^^^
+err| tests/lsp/sites/impl_items.kl:3:7: note: trait `Shape` is declared here
+err| 3 | trait Shape {
+err|   |       ^^^^^
+err|   = help: give it its value: `type Unit = ...;`
+err| tests/lsp/sites/impl_items.kl:9:6: error: `impl Shape` is missing the constant `SIDES`
+err| 9 | impl Shape for Sq {
+err|   |      ^^^^^
+err| tests/lsp/sites/impl_items.kl:3:7: note: trait `Shape` is declared here
+err| 3 | trait Shape {
+err|   |       ^^^^^
+err|   = help: give it its value: `let SIDES: ... = ...;`
+err| tests/lsp/sites/impl_items.kl:10:10: error: `Unt` isn't an associated type of trait `Shape`
+err| 10 |     type Unt = i64;
+err|    |          ^^^
+err|   = note: its associated types are: `Unit`
+err|   = help: did you mean `Unit`?
+err| tests/lsp/sites/impl_items.kl:11:5: error: an associated constant is written `let NAME: T`, Kl's constant, not `const`
+err| 11 |     const SIDE: i64 = 4;
+err|    |     ^^^^^
+err|   = note: in Kl `const` only makes a view read-only (`*const T`); a constant is a `let`
+err| tests/lsp/sites/impl_items.kl:11:11: error: `SIDE` isn't an associated constant of trait `Shape`
+err| 11 |     const SIDE: i64 = 4;
+err|    |           ^^^^
+err|   = note: its constants are: `SIDES`
+err|   = help: did you mean `SIDES`?
+err| tests/lsp/sites/impl_items.kl:12:18: error: expected a type, found `&`
+err| 12 |     fn are(self: &Self) -> i64 { self.s * self.s }
+err|    |                  ^
+err| tests/lsp/sites/impl_items.kl:14:9: error: unknown bound `Shap`
+err| 14 | fn g<T: Shap>(x: T) {}
+err|    |         ^^^^
+err|   = note: a bound is a trait: one of the prelude's (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`) or one this file declares or brings in
+err|   = help: did you mean `Shape`?
+err| tests/lsp/sites/impl_items.kl:15:27: error: `T` has no associated type `Unt`
+err| 15 | fn h<T: Shape>(x: T) -> T.Unt { x }
+err|    |                           ^^^
+err|   = note: its bounds give it `Unit`
+err|   = help: did you mean `Unit`?
+err| tests/lsp/sites/impl_items.kl:18:17: error: trait `Shape` has no method `aera`
+err| 18 |     print(Shape.aera(&s));
+err|    |                 ^^^^
+err|   = note: `Shape` has no methods
+err| tests/lsp/sites/impl_items.kl:19:13: error: struct `Sq` has no method `aera`
+err| 19 |     print(s.aera());
+err|    |             ^^^^
+err|   = note: its fields are: s
+err| tests/lsp/sites/impl_items.kl:20:16: error: `Sq` has no function `are`
+err| 20 |     let f = Sq.are;
+err|    |                ^^^
+err|   = note: `Sq` is a type: `Sq.f` names one of its functions, declared in `impl Sq { ... }`
+err| 13 errors found
+
+== build tests/lsp/sites/methods.kl x86_64-linux
+status 1
+err| tests/lsp/sites/methods.kl:18:37: error: `T.K` could be `Two`'s or `One`'s: say which
+err| 18 | fn z<T: One + Two>(x: T) -> i64 { T.K }
+err|    |                                     ^
+err|   = help: write `<T as Two>.K` or `<T as One>.K`
+err| tests/lsp/sites/methods.kl:20:17: error: `T` isn't `Copy`, which `f` needs: `T` has no bounds
+err| 20 | fn g<T>(x: T) { f(x) }
+err|    |                 ^^^^
+err| tests/lsp/sites/methods.kl:19:9: note: the bound is here
+err| 19 | fn f<T: Copy>(x: T) {}
+err|    |         ^^^^
+err|   = help: add the bound: `fn g<T: Copy>`
+err| tests/lsp/sites/methods.kl:22:13: error: unknown type `Pointt`
+err| 22 | fn takes(x: Pointt) {}
+err|    |             ^^^^^^
+err| tests/lsp/sites/methods.kl:24:21: error: enum `Color` has no method `labl`
+err| 24 |     print(Color.Red.labl());
+err|    |                     ^^^^
+err|   = note: its methods are: label
+err|   = help: did you mean `label`?
+err| tests/lsp/sites/methods.kl:25:17: error: `Pnt` has no function `sze`
+err| 25 |     let s = Pnt.sze;
+err|    |                 ^^^
+err|   = note: its functions are: danger, size
+err|   = help: did you mean `size`?
+err| tests/lsp/sites/methods.kl:26:15: error: calling the unsafe fn `Pnt.danger` needs an `unsafe` block
+err| 26 |     print(Pnt.danger());
+err|    |               ^^^^^^
+err| tests/lsp/sites/methods.kl:12:15: note: it is declared `unsafe fn` here
+err| 12 |     unsafe fn danger() -> i64 { 1 }
+err|    |               ^^^^^^
+err|   = note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it
+err|   = help: `unsafe { Pnt.danger(...) }`
+err| tests/lsp/sites/methods.kl:28:15: error: module `cmp` has no item `mx`
+err| 28 |     print(cmp.mx(1, 2));
+err|    |               ^^
+err|   = note: its `pub` items are: `Ordering`, `max`, `min`
+err| tests/lsp/sites/methods.kl:29:23: error: unknown enum `Colr`
+err| 29 |     match Color.Red { Colr.Red => print(1), _ => print(2) }
+err|    |                       ^^^^
+err|   = help: did you mean `Color`?
+err| tests/lsp/sites/methods.kl:32:47: error: a `box` keeps this iter.Map<Range<i64>, {closure@methods.kl:31:24}, i64>, and it holds a closure that views `k`: `move` the closure
+err| 32 |     let b: box dyn Iterator<Item = i64> = box m;
+err|    |                                               ^
+err|   = note: a `box` is an owner and may go anywhere an owner goes; an adapter holding a view closure can't outlive what it views
+err| 9 errors found
+
+== build tests/lsp/sites/modules.kl x86_64-linux
+status 1
+err| tests/lsp/sites/modules.kl:8:27: error: `T.Item` could be `A`'s or `B`'s: say which
+err| 8 | fn z<T: A + B>(x: T) -> T.Item { x }
+err|   |                           ^^^^
+err|   = help: write `<T as A>.Item` or `<T as B>.Item`
+err| tests/lsp/sites/modules.kl:10:24: error: `T` isn't `Copy`, which `f` needs: `T` has the bounds `Clone`
+err| 10 | fn g<T: Clone>(x: T) { f(x) }
+err|    |                        ^^^^
+err| tests/lsp/sites/modules.kl:9:9: note: the bound is here
+err| 9 | fn f<T: Copy>(x: T) {}
+err|   |         ^^^^
+err|   = help: add the bound: `fn g<T: Clone + Copy>`
+err| tests/lsp/sites/modules.kl:11:9: error: `Opt` needs its type argument: `Opt<T>`
+err| 11 | fn o(v: Opt) {}
+err|    |         ^^^
+err|   = note: `Opt` is generic: each use of it names the type it holds
+err| tests/lsp/sites/modules.kl:12:13: error: unknown type `Pntt`
+err| 12 | fn takes(x: Pntt) {}
+err|    |             ^^^^
+err|   = help: did you mean `Pnt`?
+err| tests/lsp/sites/modules.kl:14:15: error: module `cmp` has no item `maxx`
+err| 14 |     print(cmp.maxx(1, 2));
+err|    |               ^^^^
+err|   = note: its `pub` items are: `Ordering`, `max`, `min`
+err|   = help: did you mean `cmp.max`?
+err| tests/lsp/sites/modules.kl:16:17: error: a `box` keeps this iter.Map<Range<i64>, {closure@modules.kl:16:28}, i64>, and it holds a closure that views `k`: `move` the closure
+err| 16 |     let b = box (0..3).map(|i| i + k);
+err|    |                 ^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `box` is an owner and may go anywhere an owner goes; an adapter holding a view closure can't outlive what it views
+err| 6 errors found
+
+== build tests/lsp/sites/names.kl x86_64-linux
+status 1
+err| tests/lsp/sites/names.kl:3:3: error: unknown attribute `alig` on a top-level variable
+err| 3 | #[alig(8)]
+err|   |   ^^^^
+err|   = note: a top-level variable takes #[unsafe(link_section = "NAME")], #[align(N)]
+err|   = help: did you mean `align`?
+err| tests/lsp/sites/names.kl:11:8: error: `aera` isn't a method of trait `Shape`
+err| 11 |     fn aera(self) -> i64 { 2 }
+err|    |        ^^^^
+err|   = note: its methods are: area
+err|   = note: a trait's `impl` holds only the trait's methods; write other functions in an `impl` of the type itself, or outside
+err|   = help: did you mean `area`?
+err| tests/lsp/sites/names.kl:15:11: error: a `Formatter` has no method `wrte`
+err| 15 |         f.wrte(self.name);
+err|    |           ^^^^
+err|   = note: its methods are: write (values as `print` shows them), write_debug (as inside another value: Rust's `{:?}`)
+err|   = help: did you mean `write`?
+err| tests/lsp/sites/names.kl:18:13: error: unknown type `Pp`
+err| 18 | fn takes(x: Pp) {}
+err|    |             ^^
+err| tests/lsp/sites/names.kl:21:24: error: struct `P` has no field `nme`
+err| 21 |     print(offset_of(P, nme));
+err|    |                        ^^^
+err|   = note: its fields are: name
+err|   = help: did you mean `name`?
+err| tests/lsp/sites/names.kl:22:15: error: `P` has no function `aera`
+err| 22 |     let f = P.aera;
+err|    |               ^^^^
+err|   = note: `P` is a type: `P.f` names one of its functions, declared in `impl P { ... }`
+err| tests/lsp/sites/names.kl:23:5: error: unknown function `prnt`
+err| 23 |     prnt(1);
+err|    |     ^^^^
+err|   = help: did you mean `print`?
+err| tests/lsp/sites/names.kl:24:15: error: i64 has no associated item `MXA`
+err| 24 |     print(i64.MXA);
+err|    |               ^^^
+err|   = note: an integer type's associated constants are `MIN` and `MAX`
+err|   = help: did you mean `MAX`?
+err| tests/lsp/sites/names.kl:25:24: error: trait `Shape` has no function `aera`
+err| 25 |     print(<P as Shape>.aera(p));
+err|    |                        ^^^^
+err| tests/lsp/sites/names.kl:26:17: error: trait `Shape` has no method `aera`
+err| 26 |     print(Shape.aera(p));
+err|    |                 ^^^^
+err|   = note: its methods are: area
+err|   = help: did you mean `area`?
+err| 10 errors found
+
+== build tests/lsp/sites/near_methods.kl x86_64-linux
+status 1
+err| tests/lsp/sites/near_methods.kl:39:13: error: struct `P` has no method `gte`
+err| 39 |     print(p.gte());
+err|    |             ^^^
+err|   = note: its methods are: get; its fields are: x
+err|   = help: did you mean `get`?
+err| tests/lsp/sites/near_methods.kl:40:13: error: struct `P` has no field `y`
+err| 40 |     print(p.y);
+err|    |             ^
+err|   = note: its fields are: x
+err| tests/lsp/sites/near_methods.kl:42:13: error: enum `E` has no method `cod`
+err| 42 |     print(e.cod());
+err|    |             ^^^
+err|   = note: its methods are: code
+err|   = help: did you mean `code`?
+err| tests/lsp/sites/near_methods.kl:44:13: error: enum `T` has no method `cod`
+err| 44 |     print(t.cod());
+err|    |             ^^^
+err|   = note: its methods are: code
+err|   = help: did you mean `code`?
+err| tests/lsp/sites/near_methods.kl:45:15: error: struct `P` has no field `gte`
+err| 45 |     let f = p.gte;
+err|    |               ^^^
+err|   = note: its fields are: x
+err| 5 errors found
+
+== build tests/lsp/sites/parse.kl x86_64-linux
+status 1
+err| tests/lsp/sites/parse.kl:3:6: error: `'static` is no lifetime parameter: it is always there, and needs no declaring
+err| 3 | fn a<'static>(x: i64) {}
+err|   |      ^^^^^^^
+err| tests/lsp/sites/parse.kl:4:6: error: `'_` can't be declared: name the lifetime (`'a`)
+err| 4 | fn b<'_>(x: i64) {}
+err|   |      ^^
+err| tests/lsp/sites/parse.kl:5:9: error: lifetimes come before type parameters: move `'a` first
+err| 5 | fn c<T, 'a>(x: str<'a>) {}
+err|   |         ^^
+err| tests/lsp/sites/parse.kl:7:5: error: a trait's items take no `pub`: they are as visible as their trait
+err| 7 |     pub fn f(self);
+err|   |     ^^^
+err| tests/lsp/sites/parse.kl:9:19: error: a `box` owns what it points at: it has no lifetime (`'a`)
+err| 9 | struct B { x: box 'a i64 }
+err|   |                   ^^
+err| tests/lsp/sites/parse.kl:10:23: error: `'b` isn't declared: this declaration's lifetime is `'a`
+err| 10 | struct C<'a> { x: str<'b> }
+err|    |                       ^^
+err| tests/lsp/sites/parse.kl:11:9: error: the union `U` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds
+err| 11 | union U<'a> { a: str<'a>, b: i64 }
+err|    |         ^^
+err|   = note: keep indexes or owners in the union
+err| tests/lsp/sites/parse.kl:11:18: error: the union `U` can't hold the field `a` of type str: a str or slice can't be in a union
+err| 11 | union U<'a> { a: str<'a>, b: i64 }
+err|    |                  ^^^^^^^
+err|   = note: a union's fields share their bytes, so they hold plain data: integers, f64, bools, C-like enums, raw pointers, and arrays, structs and unions of those
+err| tests/lsp/sites/parse.kl:12:8: error: `M` is marked `<'a>` but holds no view: remove `'a`
+err| 12 | enum M<'a> { A(i64), B }
+err|    |        ^^
+err|   = note: the mark says that the enum's `str` values (or its view values) may view what it doesn't own; this one has none
+err| 9 errors found
+
+== build tests/lsp/sites/qualified.kl x86_64-linux
+status 1
+err| tests/lsp/sites/qualified.kl:4:6: error: `impl Display` is missing the method `fmt`
+err| 4 | impl Display for S {
+err|   |      ^^^^^^^
+err| lib/prelude.kl:119:11: note: trait `Display` is declared here
+err| 119 | pub trait Display {
+err|     |           ^^^^^^^
+err|   = help: implement the missing method
+err| tests/lsp/sites/qualified.kl:5:18: error: expected a type, found `&`
+err| 5 |     fn fmt(self: &Self, f: &mut Formatter) {
+err|   |                  ^
+err| tests/lsp/sites/qualified.kl:10:32: error: trait `Tr` has no associated type `Iten`
+err| 10 | fn q<T: Tr>(x: T) -> <T as Tr>.Iten { x }
+err|    |                                ^^^^
+err|   = note: its associated types are: `Item`
+err|   = help: did you mean `Item`?
+err| 3 errors found
+
+== build tests/lsp/traits/main.kl klausscpu-linux
+status 0
+ir 208a4feac056315b
+
+== build tests/lsp/traits/main.kl klausscpu-none
+status 0
+ir 7842bb433f61d331
+
+== build tests/lsp/traits/main.kl x86_64-linux
+status 0
+ir df4a796fea223d35
+
+== build tests/lsp/traits_review_c/main.kl klausscpu-linux
+status 0
+ir c52ac8df8779d0c5
+
+== build tests/lsp/traits_review_c/main.kl klausscpu-none
+status 0
+ir f90805aa91df4d4b
+
+== build tests/lsp/traits_review_c/main.kl x86_64-linux
+status 0
+ir 2528ce6959b2ca1b
+
+== build tests/lsp/traits_review_c_cmp/main.kl klausscpu-linux
+status 0
+ir a28dec7d9ce8a38d
+
+== build tests/lsp/traits_review_c_cmp/main.kl klausscpu-none
+status 0
+ir e41574eeccd98dcf
+
+== build tests/lsp/traits_review_c_cmp/main.kl x86_64-linux
+status 0
+ir 57ae4359171d7a2f
+
+== build tests/lsp/viewadapters/main.kl klausscpu-linux
+status 0
+ir 2b717c5ccc859dcb
+
+== build tests/lsp/viewadapters/main.kl klausscpu-none
+status 0
+ir aec2b89649c0a981
+
+== build tests/lsp/viewadapters/main.kl x86_64-linux
+status 0
+ir d52c9ed4955799e5
+
+== build tests/lsp/viewstructs/main.kl klausscpu-linux
+status 0
+ir 2522cbcfd7050f71
+
+== build tests/lsp/viewstructs/main.kl klausscpu-none
+status 0
+ir a6fa2a9f64e40373
+
+== build tests/lsp/viewstructs/main.kl x86_64-linux
+status 0
+ir 38871bfba3c0a16b
+
+== build tests/lsp/xpart/main.kl klausscpu-linux
+status 0
+ir 95c3cdb1b21401e7
+
+== build tests/lsp/xpart/main.kl klausscpu-none
+status 0
+ir 3785633a3d301bcd
+
+== build tests/lsp/xpart/main.kl x86_64-linux
+status 0
+ir 0144d76a7075c759
+
+== build tests/shim/linux_wait.kl klausscpu-linux
+status 0
+ir 23f833ddf6b7b922
+
+== build tests/shim/linux_wait.kl klausscpu-none
+status 0
+ir 555e450b432d63e6
+
+== build tests/shim/linux_wait.kl x86_64-linux
+status 0
+ir c6af226e142ca38c

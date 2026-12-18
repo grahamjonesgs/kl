@@ -317,7 +317,7 @@ pub fn def_span(a: *const Analysis, def: *const Def) -> Option<Span> {
 }
 
 /// The key of the item `def` names, for its `use m.{x}` entries (klc's `import_spans`' key).
-fn item_key(a: *const Analysis, def: *const Def) -> Option<String> {
+pub fn item_key(a: *const Analysis, def: *const Def) -> Option<String> {
     let ix = &a.index;
     let tt = lsp_base.top(a);
     let te = lsp_base.end(a);
