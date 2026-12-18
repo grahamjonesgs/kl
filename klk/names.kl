@@ -13,7 +13,7 @@ use ast;
 use symtab.{Syms};
 use merge.{Modules};
 use merge;
-use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Pend, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
+use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
 use cdata;
 use types;
 use dynobj;
@@ -173,14 +173,6 @@ pub struct ProjStop {
     limit: i64,
 }
 
-/// An item klk left for a later step: its dump label and why.
-pub struct Pending {
-    label: String,
-    why: Pend,
-    /// Not of klc's libraries.
-    own: bool,
-}
-
 /// names.rs's `Globals`: owns the tree, the symbols and the modules while
 /// it collects.
 /// callonly.rs `Obligation` (milestone J): a call that gave an
@@ -316,12 +308,6 @@ pub struct Names {
     /// `call_id`'s count: the last call id given (0: none yet; klc's
     /// `CallId(0)` is none).
     call_ids: i64,
-    /// Items left pending, in order.
-    pending: [dyn]Pending,
-    /// The item a trait step is at: what a pending answer there makes
-    /// pending (its label and span; an empty label: none).
-    ctx_label: String,
-    ctx_at: Span,
     /// `lt_leaves`' keys: the structs and enums (owner codes) declaring
     /// two lifetimes (names/regions).
     lt_two: collections.HashSet<i64>,
@@ -477,37 +463,6 @@ impl Names {
         }
         false
     }
-
-    /// Mark the item `label` pending for `why` (the first reason kept).
-    /// Is an item of the program's own (not of klc's libraries) pending?
-    pub fn any_own_pending(self) -> bool {
-        for p in self.pending.iter() {
-            if p.own {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// An item (`label`, at `at`) SH2a1 leaves pending (`why`).
-    /// A trait step's item is pending (`ctx_label`), if it set one.
-    pub fn pend_ctx(var self, why: Pend) {
-        if self.ctx_label.len > 0 {
-            let l = self.ctx_label.clone();
-            self.pend(l, why, self.ctx_at);
-        }
-    }
-
-    pub fn pend(var self, label: String, why: Pend, at: Span) {
-        for p in self.pending.iter() {
-            if p.label == label {
-                return;
-            }
-        }
-        let m = self.mods.at(at.lo as i64);
-        let own = m >= self.mods.list.len || !self.mods.list[m].builtin;
-        self.pending.push(Pending { label: label, why: why, own: own });
-    }
 }
 
 // ---- collect, step 1: the items' names -----------------------------------------
@@ -567,9 +522,6 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         f8_sig: false,
         lib_callee: false,
         call_ids: 0,
-        pending: [],
-        ctx_label: [],
-        ctx_at: Span.new(0, 0),
         lt_two: collections.HashSet.new(),
         lt_leaves: collections.HashMap.new(),
         no_lt_help: false,
@@ -1004,8 +956,7 @@ impl Names {
         }
     }
 
-    /// `collect`'s second loop: the functions and methods. A trait's or an
-    /// `impl`'s method is SH2a2's: pending.
+    /// `collect`'s second loop: the functions and methods.
     pub fn collect_fns(var self, diags: *Diags) {
         for idx in 0..self.m.items.len {
             let Item.Fn(f) = self.m.items[idx] else { continue };
@@ -1974,7 +1925,8 @@ impl Names {
         false
     }
 
-    /// `array_len` at collection: a literal length, else pending (`const`).
+    /// `array_len` at collection: a literal length, else the checker's
+    /// (`len_hook`, `len_given`).
     pub fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
         let x = self.tree.exprs.at(e);
         var v: Option<Wide> = None;
@@ -2016,8 +1968,9 @@ impl Names {
             if let Some(h) = self.len_hook {
                 return h(self, e, diags);
             }
-            self.tys.pending(Pend.Const);
-            self.pend_ctx(Pend.Const);
+            // (Within `len_hook`'s own checker, a length the checker
+            // didn't give: a type in a length's expression, which only a
+            // refused cast holds.)
             return None;
         };
         if ovf.negative(w) {
@@ -2598,8 +2551,7 @@ impl Names {
         t
     }
 
-    /// `resolve_in`: a written type, in scope `sc`. A non-literal array
-    /// length is pending `const`.
+    /// `resolve_in`: a written type, in scope `sc`.
     pub fn resolve_in(var self, te_id: i64, sc: Scope, diags: *Diags) -> i64 {
         let te = self.tree.types[te_id];
         let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };

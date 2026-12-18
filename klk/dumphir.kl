@@ -1,16 +1,14 @@
 //! `klk dump-hir --sigs`: what `klc dump-hir --sigs` prints after
 //! names::collect (src/dump_hir.rs's `sigs`), item by item, for the
-//! oracle's `sigs` form (klk/tools/oracle.py). SH2a1 prints every item it
-//! collects; what it leaves to SH2a2 (traits) or to `const` (a
-//! non-literal array length) it lists as `pending REASON LABEL`, and the
-//! oracle doesn't compare those items. The trait tables (`traits`, the
-//! trait and impl ids, the bound references) are SH2a2's and not printed.
+//! oracle's `sigs` form (klk/tools/oracle.py): every item collected. The
+//! trait tables (`traits`, the trait and impl ids, the bound references)
+//! are not printed.
 
 use collections;
 use diag.{Span};
 use diag;
 use ast.{FnAbi, Recv};
-use types.{Tys, Type, View, IntTy, ParamOf, Pend, Builtin};
+use types.{Tys, Type, View, IntTy, ParamOf, Builtin};
 use types;
 use wide.{Wide};
 use hir.{MainErr, FnRegions};
@@ -475,13 +473,6 @@ pub fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
         append(o, " }");
     }
     append(o, "] }");
-}
-
-fn pend_name(p: Pend) -> str {
-    match p {
-        Pend.No => "-",
-        Pend.Const => "const",
-    }
 }
 
 fn sorted_lines(o: *String, xs: *[dyn]String) {
@@ -981,9 +972,6 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         append(o, "module ");
         dump.dstr(o, m.name[..]);
         append(o, " ", m.base, if m.builtin { " lib" } else { " own" }, "\n");
-    }
-    for p in g.pending.iter() {
-        append(o, "pending ", pend_name(p.why), if p.own { " own " } else { " lib " }, p.label, "\n");
     }
 }
 
@@ -1908,7 +1896,7 @@ fn pr_func(o: *String, c: PrCtx, regions: []const FnRegions, id: i64, f: *const 
 }
 
 /// Hook A: each function (a built-in module's as its digest with
-/// `--digest-builtin`; one klk leaves for a later step as `pending STEP`).
+/// `--digest-builtin`).
 pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
     let g = &ck.g;
     var fns: [dyn]String = [];
@@ -1962,19 +1950,11 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
                     append(o, t);
                 }
             }
-            None => {
-                append(o, "fn ", d.id, " ");
-                dump.dstr(o, cn.fname(d.id)[..]);
-                append(o, " pending ", d.pend, "\n");
-            }
+            None => {}
         }
     }
     // The top-level variables (`Pr::global`).
     for k in 0..ck.globals_out.len {
-        if ck.gpend[k].len > 0 {
-            append(o, "global ", k, " pending ", ck.gpend[k], "\n");
-            continue;
-        }
         match ck.globals_out[k] {
             Some(gl) => {
                 append(o, "global ", k, " ");

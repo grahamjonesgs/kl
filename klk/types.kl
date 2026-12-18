@@ -8,10 +8,7 @@
 //! `dyn` type's traits (`DynTrait`): each is an id too, equal when equal.
 //!
 //! The tables (`Structs`, `Enums`, the type parameters, closures and traits)
-//! are `Tys`'s; every query takes the `Tys` (types.rs's `Defs`). Where
-//! types.rs asks a later step's code (gtraits, the checker), the port says
-//! so with `pend` (SH2's "pending", SELF_HOSTING_PLAN §10) and answers as
-//! types.rs would with no traits.
+//! are `Tys`'s; every query takes the `Tys` (types.rs's `Defs`).
 use collections;
 use hash;
 use diag.{Span, shown_key};
@@ -810,22 +807,6 @@ pub struct Traits {
     lang: LangTraits,
 }
 
-/// What a query of a later step's code left undone (SH2's "pending").
-pub enum Pend {
-    No,
-    /// A value names asks the checker for (SH2b2): a non-literal length.
-    Const,
-}
-
-impl Pend {
-    pub fn name(self: Self) -> str {
-        match self {
-            Pend.No => "-",
-            Pend.Const => "const",
-        }
-    }
-}
-
 pub enum Form {
     Shown,
     Symbol,
@@ -918,8 +899,6 @@ pub struct Tys {
     /// types it met in the outermost call, and the calls open.
     vw_seen: collections.HashSet<i64>,
     vw_open: i64,
-    /// The first later step a query needed, since it was last cleared.
-    pend: Pend,
     /// `proj_param`'s index: (owner, bare instance, index) to the
     /// projection parameter, and how many parameters it has seen.
     proj_ix: collections.HashMap<i64, i64>,
@@ -975,7 +954,6 @@ impl Tys {
             vt_on: [],
             vw_seen: collections.HashSet.new(),
             vw_open: 0,
-            pend: Pend.No,
             proj_ix: collections.HashMap.new(),
             proj_seen: 0,
             rule_hits: None,
@@ -1037,17 +1015,9 @@ impl Tys {
             vt_on: [],
             vw_seen: collections.HashSet.new(),
             vw_open: 0,
-            pend: self.pend,
             proj_ix: self.proj_ix.clone(),
             proj_seen: self.proj_seen,
             rule_hits: None,
-        }
-    }
-
-    /// Note that a query needed a later step (the first one is kept).
-    pub fn pending(var self, p: Pend) {
-        if self.pend == Pend.No {
-            self.pend = p;
         }
     }
 

@@ -1342,26 +1342,13 @@ fn has_ev(bd: *const Bd, fl: bool) -> bool {
 /// `held_value_gates` pend whole on its group. LT1+'s flow passes and F6's
 /// gates follow (SH5f2, `flow_passes`), with the xpart set, as klc's: R2
 /// for an unknown `flows` likewise (§51.3 decision 2).
-pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, apply: bool) -> Program {
+pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
     drops.number_exits(&q);
     *regions = *regions + instreg.fill_call_regions(&q);
-    var run_b = borrow && whole.len == 0;
-    if run_b && borrow_whole.len > 0 {
-        run_b = false;
-        c.borrow_pend = format(borrow_whole);
-        c.gates_pend = format(borrow_whole);
-        c.items_pend = format(borrow_whole);
-    }
-    if whole.len > 0 {
-        c.own_pend = format(whole);
-        if borrow {
-            c.borrow_pend = format(whole);
-            c.gates_pend = format(whole);
-            c.items_pend = format(whole);
-        }
-    } else {
+    var run_b = borrow;
+    {
         for k in 0..q.funcs.len {
             if q.funcs[k].bodiless() {
                 continue;
