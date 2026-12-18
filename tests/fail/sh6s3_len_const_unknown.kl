@@ -1,0 +1,15 @@
+// SH6s-3's review, BLOCKER 1 (path A; SELF_HOSTING_PLAN §79.6): the length
+// in a constant's declared type names nothing, and a struct's length reads
+// the constant: the error is reported once, where the constant is declared
+// (klk accepted the program before the fix).
+// error: unknown name `K2`
+
+let A: [K2 + 1]u8 = [0, 0, 0];
+
+struct S {
+    a: [A.len]u8,
+}
+
+fn main() {
+    print(1);
+}

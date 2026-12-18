@@ -3491,13 +3491,18 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   parameter copies (`local_param_copies`) are made for projections, not for the `impl`'s
   parameters themselves, and it refuses sibling bodies that lean on the bound today. For a KF
   stream, in both compilers.
-- **klk misses klc's cast error inside a struct field's array length** (found by SH6s-3,
-  SELF_HOSTING_PLAN §79.3; a klk difference, not klc's): `let K: i64 = 2; struct S { a: [([0u8;
-  K + 1] as [K + 1]u8).len]u8 }` gets klc's "cannot cast [3]i64 to [3]u8" and "invalid digit for a
-  base 10 literal" (2 errors), klk's second only. names.kl's `array_len` meets the cast's type in
-  a length its `len_hook` checker didn't give (until SH6s-3 it pended `Const` there; now it gives
-  no length), so the cast is never checked. The same before and after SH6s-3. Not in the corpus;
-  for a KF stream.
+- **Fixed (SH6s-3's review fix-ups, SELF_HOSTING_PLAN §79.6): klk missed klc's cast error
+  inside a struct field's array length** (found by SH6s-3, §79.3; a klk difference, not klc's):
+  `let K: i64 = 2; struct S { a: [([0u8; K + 1] as [K + 1]u8).len]u8 }` got klc's "cannot cast
+  [3]i64 to [3]u8" and "invalid digit for a base 10 literal" (2 errors), klk's second only.
+  names.kl's `array_len` met the cast's type in a length its `len_hook` checker didn't give. This
+  entry said the difference was "the same before and after SH6s-3"; that held for this exact
+  shape only. Before SH6s-3 klk pended `Const` there whenever the error didn't stop it first (exit
+  3: `let A: [K + 1]u8 = ..; struct S { a: [(A as [K + 1]u8).len]u8 }`); after, the length was
+  silently `{error}`, so `klk check` accepted such programs and `klk build` ended in the
+  lowering's internal error (the review's n7, a1). The review's BLOCKER 1, path A, was the same
+  cause. Fixed: `len_hook`'s checker works such a length out itself (check.kl `give_lens`), as
+  klc nests a FnChecker; klk now gives klc's errors (tests/fail/sh6s3_len_const_cast.kl).
 
 ### Fixed during self-hosting (KF1)
 

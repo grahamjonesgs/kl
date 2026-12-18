@@ -118,7 +118,8 @@
 //! debugger, `debug`; `ir.sums`; `klctest`; `klc fmt`; `klc doc`;
 //! `checked/paths.kl`)
 //! run when NAME is part of that key (`cargo test -- lsp`), and the
-//! remaining few only without a NAME.
+//! remaining few only without a NAME. With `$KLC` another klc (klk), `bridge`
+//! runs klk's bridge guards through its hidden `KLK_BRIDGE_FAULT`.
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
@@ -1325,6 +1326,40 @@ fn dump_ast_cli() -> Result<(), String> {
     let o = klc(&["dump-ast", dir.join("missing.kl").to_str().unwrap()]);
     if o.status.code() != Some(1) || !show(&o.stdout).starts_with("error: klc: can't read ") {
         return Err(format!("a missing file: {}", show(&o.stdout)));
+    }
+    Ok(())
+}
+
+/// klk's bridge guards (SH6s-3's review, MAJOR 2; SELF_HOSTING_PLAN §79.6): a state only a klk
+/// bug makes stops `klc build` and `klc test` (and klk's hidden `check`) with an internal error,
+/// exit 70. No program is known to reach one, so the hidden `KLK_BRIDGE_FAULT=REASON` makes the
+/// bridge report REASON as a guard would. (The editor: tests/lsp `bridge_fault`.)
+fn bridge_fault() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/bridge-fault");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let prog = dir.join("p.kl");
+    std::fs::write(&prog, "fn main() {\n    print(1, \"\\n\");\n}\n\ntest fn t() {\n    assert(1 + 1 == 2);\n}\n").unwrap();
+    let p = prog.to_str().unwrap();
+    let exe = dir.join("p");
+    let e = exe.to_str().unwrap();
+    // (Without the fault the program builds, checks and passes its test.)
+    for args in [vec!["build", p, "--target", "x86_64-linux", "-o", e], vec!["check", p, "--target", "x86_64-linux"], vec!["test", p]] {
+        let o = Command::new(KLC).args(&args).current_dir(&dir).env_remove("KLK_BRIDGE_FAULT").output().expect("can't run klc");
+        if !o.status.success() {
+            return Err(format!("{args:?} without the fault: {:?}\n{}", o.status.code(), show(&o.stderr)));
+        }
+    }
+    for (reason, args) in [
+        ("error-type", vec!["build", p, "--target", "x86_64-linux", "-o", e]),
+        ("unchecked-function", vec!["check", p, "--target", "x86_64-linux"]),
+        ("test-missing", vec!["test", p]),
+    ] {
+        let o = Command::new(KLC).args(&args).current_dir(&dir).env("KLK_BRIDGE_FAULT", reason).output().expect("can't run klc");
+        let want = format!("error: internal error in klk: bridge {reason} (please report this)\n");
+        if o.status.code() != Some(70) || show(&o.stderr) != want {
+            return Err(format!("{args:?} with KLK_BRIDGE_FAULT={reason}: status {:?}, stderr\n{}\nwanted 70 and\n{want}", o.status.code(), show(&o.stderr)));
+        }
     }
     Ok(())
 }
@@ -2746,6 +2781,11 @@ fn main() {
     }
     if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
+    }
+    // (klk's own hidden hook, `KLK_BRIDGE_FAULT`: no klc counterpart.)
+    if !rust_klc() && filter.as_ref().is_none_or(|f| "bridge".contains(f.as_str())) {
+        jobs.push(("klk's bridge guards (KLK_BRIDGE_FAULT): build, check, test exit 70".into(), Box::new(bridge_fault)));
+        jobs.push(("klk's bridge guards (KLK_BRIDGE_FAULT): the editor goes on".into(), Box::new(lsp::bridge_fault)));
     }
     if filter.as_ref().is_none_or(|f| "ir.sums".contains(f.as_str())) {
         jobs.push(("the IR without --checked is unchanged (tests/ir.sums)".into(), Box::new(ir_unchanged)));

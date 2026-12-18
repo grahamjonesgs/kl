@@ -1,0 +1,62 @@
+// SH6s-3's review, BLOCKER 1 (path A; SELF_HOSTING_PLAN §79.6): a struct's
+// or enum's array length reads a top-level constant whose own declared type
+// has a computed length. The layouts' lengths are worked out first, by the
+// names step's checker (`len_hook`), which meets the constant's type there:
+// klc's `array_len` nests a FnChecker, and klk's checker works the inner
+// length out itself (`give_lens`). Before the fix klk gave the constant an
+// `{error}` type with nothing reported: valid programs were refused, or
+// ended in an internal error.
+let K: i64 = 2;
+let A: [K + 1]u8 = [0, 0, 0];
+// (Declared after the struct that reads it, as before.)
+struct Later { a: [B.len]u8 }
+let B: [K * 2]i32 = [0, 0, 0, 0];
+// (A constant whose type reads another such constant.)
+let C: [A.len * 2]i64 = [1, 2, 3, 4, 5, 6];
+let STR: [K + 1]u8 = [65, 66, 67];
+
+struct S { a: [A.len]u8 }
+struct T { a: [A.len + 1]u8 }
+struct U { a: [STR.len]u8, b: [STR.len * 2]u8 }
+struct V { a: [C.len]u8 }
+struct W<X> { a: [A.len]X }
+struct P<X> { v: X }
+enum E { X([A.len]u8), Y }
+
+var G: S = S { a: [7, 8, 9] };
+
+fn f(p: P<[A.len]u8>) -> i64 {
+    p.v.len
+}
+
+fn main() {
+    let s = S { a: [1, 2, 3] };
+    print(s.a.len, " ", s.a[2], "\n");
+    let t = T { a: [0, 0, 0, 4] };
+    print(t.a.len, " ", t.a[3], "\n");
+    let l = Later { a: [1, 2, 3, 4] };
+    print(l.a[3], " ", B.len, "\n");
+    var u = U { a: [1, 2, 3], b: [0, 0, 0, 0, 0, 0] };
+    u.b[5] = u.a[2];
+    print(u.b[5], " ", STR[1], "\n");
+    let v = V { a: [0, 0, 0, 0, 0, 6] };
+    print(v.a[5], " ", C[5], "\n");
+    let wv: [3]i32 = [1, 2, 3];
+    let w = W { a: wv };
+    print(w.a[1], "\n");
+    let e = E.X([1, 2, 3]);
+    match e {
+        E.X(x) => print(x.len, "\n"),
+        E.Y => print(0, "\n"),
+    }
+    print(f(P { v: [1, 2, 3] }), " ", A.len, " ", G.a[2], "\n");
+}
+
+// out: 3 3
+// out: 4 4
+// out: 4 4
+// out: 3 66
+// out: 6 6
+// out: 2
+// out: 3
+// out: 3 3 9

@@ -167,7 +167,9 @@ the lowering's own): `sh5-admitted` (a call or function value with a plain-view 
 argument and no admission record, invariant 8), `unchecked-function` and `unchecked-global` (an
 item the checker gave no result), `error-type` (an error type in a signature or a local with no
 error reported) and `test-missing`. `klk check` stops at once; `klc build` and `klc test` after the
-walks of views; the editor's analysis reports it as an error diagnostic and runs no later pass.
+walks of views; the editor's analysis stops at the bridge and is the one klc gives when its checker
+panics (lsp_base.kl `FAILED` at 0:0, no index), and the server goes on. `KLK_BRIDGE_FAULT=REASON`
+(hidden) makes the bridge report REASON, for the tests of these paths.
 (Until SH6s-3 the checker could leave a function "pending", and every later stage had a matching
 pending path, refusing with exit 3; that machinery is gone, and these guards are what is left of
 it.)
@@ -577,9 +579,13 @@ violation looks like. The references name klk modules; the plans' wording is in 
     Established: during collect, names.kl `array_len` calls `g.len_hook`, which the caller of
     `collect.collect` sets to `check.len_hook` (pipeline.kl, main.kl, doc.kl, genboard.kl). That
     hook runs a checker of its own and leaves its typed tree and constants in `check.PRE` for the
-    next `new_ck`. `check.check` clears `g.len_hook` as it starts, and from then on the checker
-    fills `len_given` itself (`give_lens`). Relied on: names.kl `array_len` (reads `len_given`, then
-    the hook, else gives no length) and the checker proper, which takes `PRE`. A process that collects a
+    next `new_ck`. The hook's checker clears `g.len_hook` while it runs, and `check.check` as it
+    starts; from then on a checker fills `len_given` itself before it resolves a type (`give_lens`;
+    the hook's own checker too, for a length met inside the one it is working out, as klc's
+    `array_len` nests a FnChecker), and a bound's lengths as names reaches them
+    (`resolve_bound_ck`, names' `len_ask`). Relied on: names.kl `array_len` (reads `len_given`,
+    then the hook; a length neither gives is a klk bug: `internal error in klk: names array-len`,
+    exit 70) and the checker proper, which takes `PRE`. A process that collects a
     second program must call `check.clear_pre` first (`klc doc`, `build_text`, `ide_begin`).
 
 28. **The AST is freed once the checker is done; later stages hold no AST ids.**

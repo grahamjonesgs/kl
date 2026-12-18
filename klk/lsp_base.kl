@@ -824,6 +824,12 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         Some(j) => j,
         None => json.empty_arr(),
     };
+    if r.failed {
+        // (The bridge's internal error: klc's failed analysis, as above.)
+        drop(take(&FRONT));
+        let t = r.src.files[0].text.clone();
+        return analyze(uri, t, target, open, context, program, true);
+    }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
         Some(f) => Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
@@ -843,6 +849,10 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
 pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, context: []const String, program: Option<String>) -> Analysis {
     let failed = lsp_log.probe_start();
     let a = analyze(uri, text, target, open, context, program, failed);
+    // (The bridge's internal error: klc's failed analysis, its panic caught.)
+    if a.failed && !failed {
+        lsp_log.PROBES.panicked = true;
+    }
     lsp_log.probe_end();
     a
 }

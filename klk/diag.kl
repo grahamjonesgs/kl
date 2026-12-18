@@ -678,6 +678,15 @@ test fn suggestions() {
 /// never set, and each check is one load and branch.
 pub var SELF_CHECK: bool = false;
 
+/// A state only a klk bug makes, met where there is no way to go on (names' `array_len`):
+/// `error: internal error in klk: WHAT (please report this)` on stderr, exit 70, as the bridge's
+/// and the lowering's internal errors. In the editor's worker it is a crash: the supervisor gives
+/// klc's failed analysis.
+pub fn internal_error(what: str) -> ! {
+    os.eprint("error: internal error in klk: ", what, " (please report this)\n");
+    os.exit(70)
+}
+
 /// A self-check failed (a compiler bug): `self-check: WHAT` on stderr, exit 70.
 pub fn sc_fail(what: str) -> ! {
     os.eprint("self-check: ", what, "\n");

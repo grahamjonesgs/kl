@@ -25278,6 +25278,62 @@ tree| out/sh5g_static_placeholder_beside.html file 644 n1 e8415883333d6936
 tree| out/sh5g_static_placeholder_beside.kl.html file 644 n1 128debbb0c6aabb0
 tree| prog/sh5g_static_placeholder_beside.kl file 644 n1 73ee30a7e5f7d292
 
+== doc tests/run/sh6s3_len_const_type.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 2a705fc5c1766235
+tree| out/index.html file 644 n1 bd19514d98206935
+tree| out/sh6s3_len_const_type.html file 644 n1 9c3fd0f3f7567b9e
+tree| out/sh6s3_len_const_type.kl.html file 644 n1 e554872f22cc215a
+tree| prog/sh6s3_len_const_type.kl file 644 n1 80526b053c0d7aef
+
+== doc tests/run/sh6s3_len_const_type.kl --fragment
+status 0
+tree| frag.html file 644 n1 e9380cd561c15e3b
+tree| prog dir 755
+tree| prog/sh6s3_len_const_type.kl file 644 n1 80526b053c0d7aef
+
+== doc tests/run/sh6s3_len_const_type.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 16 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 111faa2141ddb692
+tree| out/index.html file 644 n1 287c6dcbb4debf9c
+tree| out/sh6s3_len_const_type.html file 644 n1 59598b4ca63c039c
+tree| out/sh6s3_len_const_type.kl.html file 644 n1 f6fc900cf22a78e8
+tree| prog/sh6s3_len_const_type.kl file 644 n1 80526b053c0d7aef
+
+== doc tests/run/sh6s3_qualified_len.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 bd0643dd50c45f39
+tree| out/index.html file 644 n1 a80bf53f4d03fa6a
+tree| out/sh6s3_qualified_len.html file 644 n1 453c57b64c4dae32
+tree| out/sh6s3_qualified_len.kl.html file 644 n1 f68299999065f0a9
+tree| prog/sh6s3_qualified_len.kl file 644 n1 7fa614486c066563
+
+== doc tests/run/sh6s3_qualified_len.kl --fragment
+status 0
+tree| frag.html file 644 n1 b617cda3963ded1c
+tree| prog dir 755
+tree| prog/sh6s3_qualified_len.kl file 644 n1 7fa614486c066563
+
+== doc tests/run/sh6s3_qualified_len.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 7 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 18a3ebbcc08463d3
+tree| out/index.html file 644 n1 54177de1db0ddcc8
+tree| out/sh6s3_qualified_len.html file 644 n1 29ae877fdc5d20b9
+tree| out/sh6s3_qualified_len.kl.html file 644 n1 819cadd14b7a1047
+tree| prog/sh6s3_qualified_len.kl file 644 n1 7fa614486c066563
+
 == doc tests/run/sieve.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

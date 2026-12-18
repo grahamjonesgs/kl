@@ -26,7 +26,8 @@
 //! only a klk bug makes (a function or global the checker gave no result, an error type no error
 //! explains, a plain-view admission without its record, a missing test): `bridge_bugs`, `error:
 //! internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's own
-//! (`klk check` at once; the editor's analysis as an error diagnostic). `--trust` is gone (only
+//! (`klk check` at once; the editor's analysis as klc's failed one, lsp_base.kl `FAILED`;
+//! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is gone (only
 //! the message `trust_gone`); `--keep-going` is accepted and does nothing.
 //!
 //! Invariants:
@@ -243,16 +244,20 @@ fn bridge(ck: check.Ck) -> Bridged {
     // The functions, by id (klc sorts them so that `Call(id)` indexes).
     var by: [dyn]Option<Func> = [];
     var pnames: [dyn]String = [];
+    // (The functions refused for an error type: checked, so not missing.)
+    var errty: [dyn]bool = [];
     for d in c.funcs.iter() {
         while by.len <= d.id {
             by.push(None);
             pnames.push([]);
+            errty.push(false);
         }
         // (An error type in a signature or a local's type, with no error
         // reported, is klk's fault: fail closed.)
         if let Some(f) = d.func {
             if has_error(&p.tys, f) {
                 bugs.push(format("error-type"));
+                errty[d.id] = true;
             } else {
                 by[d.id] = Some(f.clone());
             }
@@ -261,19 +266,23 @@ fn bridge(ck: check.Ck) -> Bridged {
     }
     let nf = g.funcs.len;
     var missing = by.len < nf;
+    var unchecked = by.len < nf;
     var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), bugs: [], rec: take(&g.rec) };
     for k in 0..by.len {
         match by[k] {
             Some(f) => p.funcs.push(f.clone()),
             None => {
                 missing = true;
+                if !errty[k] {
+                    unchecked = true;
+                }
                 // (A placeholder keeps the ids klc's.)
                 let f = stand_in(&g, &p, k, pnames[k].clone());
                 p.funcs.push(f);
             }
         }
     }
-    if missing {
+    if unchecked {
         bugs.push(format("unchecked-function"));
     }
     // klc's admissions (plainargs.rs; `Program.admitted`, which the drops
@@ -442,6 +451,14 @@ fn bridge(ck: check.Ck) -> Bridged {
     p.assoc_values = take(&c.assoc_out);
     if !missing {
         p = mono.static_may_grow(p);
+    }
+    // `KLK_BRIDGE_FAULT=REASON` (hidden, for the tests: SH6s-3's review,
+    // MAJOR 2): the bridge reports REASON as if a guard had failed, so the
+    // internal error's paths (build, check, test, the editor) are run.
+    if let Some(f) = os.getenv("KLK_BRIDGE_FAULT") {
+        if f.len > 0 {
+            bugs.push(format(f));
+        }
     }
     out.prog = p;
     out.bugs = bugs;
@@ -2519,6 +2536,9 @@ pub struct Analyzed {
     /// The type table at the end (the checker's, the bridge's or mono's, whole): the index's
     /// types are its ids (SH6f2's methods name them). Empty if nothing was checked.
     tys: [dyn]types.Tys,
+    /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is the one
+    /// klc gives when its checker panics (lsp_base.kl `FAILED`, no index).
+    failed: bool,
 }
 
 /// The language server's analysis of `text` (the document at `path`), as
@@ -2556,10 +2576,14 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
     if !front_refused {
         var b = bridge(ck);
         rec = take(&b.rec);
-        // (A state only a klk bug makes: the editor's analysis says so and
-        // stops before the later passes, rather than ending the server.)
-        for x in b.bugs.iter() {
-            ds.push(diag.Diag.error(diag.Span.new(0, 0), format("internal error in klk: bridge ", x, " (please report this)")));
+        // (A state only a klk bug makes: the analysis is klc's failed one,
+        // as if its checker had panicked (klc's `catch_unwind`): it ends
+        // here, and lsp_base.kl `analyze` gives `FAILED` with no index;
+        // the server goes on.)
+        if b.bugs.len > 0 {
+            drop(b);
+            ide_end(run);
+            return Analyzed { src: csrc, diags: ds, mods: mods, index: ide.Index.new(false, false), tys: [], failed: true };
         }
         var p = b.prog;
         p.verdicts = ckd.vd;
@@ -2635,5 +2659,5 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
         drop(ck);
     }
     ide_end(run);
-    Analyzed { src: csrc, diags: ds, mods: mods, index: rec, tys: fin }
+    Analyzed { src: csrc, diags: ds, mods: mods, index: rec, tys: fin, failed: false }
 }

@@ -1,0 +1,31 @@
+// SH6s-3's review, BLOCKER 1 (path A; SELF_HOSTING_PLAN §79.6): an array cast
+// inside a struct field's length, its type with a computed length. klk's
+// layout checker left that type's length unworked out (`{error}`, nothing
+// reported) and missed klc's cast errors: `klk check` accepted the program
+// (OPEN_ITEMS' KF candidate of SH6s-3, closed by the fix).
+// error: cannot cast [3]u8 to [3]u8
+// error: cannot cast [3]u8 to [4]u8
+// error: cannot cast [3]i64 to [3]u8
+
+let K: i64 = 2;
+let A: [K + 1]u8 = [0, 0, 0];
+
+struct S {
+    a: [(A as [K + 1]u8).len]u8,
+}
+
+struct R {
+    b: [(A as [K + 2]u8).len]u8,
+}
+
+struct Q {
+    c: [([0; K + 1] as [K + 1]u8).len]u8,
+}
+
+struct G<T> {
+    d: [(A as [3]u8).len]T,
+}
+
+fn main() {
+    print(1);
+}

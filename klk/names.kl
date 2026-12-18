@@ -285,6 +285,11 @@ pub struct Names {
     /// The lengths the checker has worked out for the type it resolves:
     /// an expression id -> the length, or -1 (an error, reported).
     len_given: collections.HashMap<i64, i64>,
+    /// The checker asks which lengths a bound's resolution reaches
+    /// (check.kl `resolve_bound_ck`): a length not given is put in
+    /// `len_wanted`, in the order reached, and taken as an error.
+    len_ask: bool,
+    len_wanted: [dyn]i64,
     params_ok: bool,
     /// `impl_params`: by the `impl`'s type's position; None when refused.
     impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
@@ -537,6 +542,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         len_hook: None,
         src: diag.Source.new(),
         len_given: collections.HashMap.new(),
+        len_ask: false,
+        len_wanted: [],
         params_ok: true,
         impl_params: collections.HashMap.new(),
         trait_ids: collections.HashMap.new(),
@@ -2009,10 +2016,16 @@ impl Names {
             if let Some(h) = self.len_hook {
                 return h(self, e, diags);
             }
-            // (Within `len_hook`'s own checker, a length the checker
-            // didn't give: a type in a length's expression, which only a
-            // refused cast holds.)
-            return None;
+            if self.len_ask {
+                self.len_wanted.push(e);
+                return None;
+            }
+            // (`len_hook` is None in a checker, which gives every length
+            // it resolves first (check.kl `give_lens`), `len_hook`'s own
+            // included: a length met here is a klk bug. It fails closed,
+            // as the bridge's guards do: an `{error}` type with nothing
+            // reported would let a program through, or refuse it wrongly.)
+            diag.internal_error("names array-len")
         };
         if ovf.negative(w) {
             var s: String = [];

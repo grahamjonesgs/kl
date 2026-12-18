@@ -1094,7 +1094,9 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
 /// names' `len_hook`: a non-literal array length met while the names are
 /// collected, checked and folded by a checker of its own (klc's
 /// `Globals::array_len` makes a FnChecker), whose tree and constants are
-/// kept for the checker proper (`PRE`).
+/// kept for the checker proper (`PRE`). A length met again inside it (a
+/// constant's declared type, a cast's type) that checker works out itself
+/// (`give_lens`), as klc nests another FnChecker.
 pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
     var ck = new_ck(take(g), take(diags), diag.Source.new(), []);
     ck.g.len_hook = None;
@@ -12173,14 +12175,28 @@ impl Ck {
 
     /// Work out the non-literal lengths `lens` for names' `array_len`
     /// (`len_given`), in order; the ones given here, to take back.
+    ///
+    /// Before the layouts are known this checker is `len_hook`'s, met
+    /// again from inside a length it is working out: a constant whose
+    /// declared type has a computed length (`let A: [K + 1]u8`, read by
+    /// `struct S { a: [A.len]u8 }`), or a type in a length's expression
+    /// (a cast). klc's `Globals::array_len` makes a nested FnChecker
+    /// there; this checker works the length out itself (`array_len_ck`
+    /// keeps its own function state aside), so `len_hook` is re-entrant.
+    /// A length that can't be computed before the layouts (`length_ok`)
+    /// is left to names' `array_len`, which reports it, as klc's does
+    /// before it makes the FnChecker.
     fn give_lens(var self, lens: []const i64) -> [dyn]i64 {
         var given: [dyn]i64 = [];
-        if !self.g.layouts_ready {
-            return given;
-        }
         for e in lens {
             if self.literal_len(e) || self.g.len_given.get(&e).is_some() {
                 continue;
+            }
+            if !self.g.layouts_ready {
+                var seen: [dyn]i64 = [];
+                if self.g.length_ok(e, &seen).is_err() {
+                    continue;
+                }
             }
             let v = match self.array_len_ck(e) {
                 Some(n) => n as i64,
@@ -27352,10 +27368,18 @@ impl Ck {
         }
         let sc = self.ck_scope();
         var quiet = Diags.new();
+        // (klc's quiet `resolve_in` works its lengths out with its own
+        // FnChecker, their errors as quiet as the rest.)
+        var lens: [dyn]i64 = [];
+        self.array_lens(t, &lens);
+        let kept = take(&self.diags);
+        let given = self.give_lens(lens[..]);
+        self.diags = kept;
         let ty = self.g.resolve_in(t, sc, &quiet);
+        self.take_lens(given[..]);
         var k = 0;
         if !self.g.tys.contains_error(ty) {
-            if let Some(r) = self.g.resolve_bound(b, ty, sc, &quiet) {
+            if let Some(r) = self.resolve_bound_ck(b, ty, sc, true) {
                 let n0 = self.q_name(ns, 0);
                 let f0 = format(self.text(n0.name));
                 if let Some(da) = self.g.tys.assoc_named(r.inst, f0[..], ty) {
@@ -27385,6 +27409,67 @@ impl Ck {
         if k + 1 < ns.len { k } else { -1 }
     }
 
+    /// `resolve_bound` from the checker, the non-literal array lengths in
+    /// the bound's arguments given (`give_lens`) as klc's names reach
+    /// them: klc's `array_len` makes a FnChecker as each argument is
+    /// resolved, and a bound's resolution stops at its first refused
+    /// argument, so a later length isn't worked out (nor its errors
+    /// reported). The lengths are asked for by a resolution that reports
+    /// nothing and records no index (names' `len_ask`), given in the order
+    /// asked, and asked for again until none is left; then the bound is
+    /// resolved. `quiet`: nothing is reported, the lengths' errors included
+    /// (`qualified_split`'s question).
+    fn resolve_bound_ck(var self, b: ast.BoundRef, ty: i64, sc: names.Scope, quiet: bool) -> Option<names.Resolved> {
+        var lens: [dyn]i64 = [];
+        self.bound_ref_lens(b, &lens);
+        var any = false;
+        for e in lens.iter() {
+            if !self.literal_len(*e) {
+                any = true;
+            }
+        }
+        var kept = Diags.new();
+        if quiet {
+            kept = take(&self.diags);
+        }
+        var given: [dyn]i64 = [];
+        while any {
+            let rec_on = self.g.rec.on;
+            self.g.rec.on = false;
+            self.g.len_ask = true;
+            var q = Diags.new();
+            let _ = self.g.resolve_bound(b, ty, sc, &q);
+            self.g.len_ask = false;
+            self.g.rec.on = rec_on;
+            let want = take(&self.g.len_wanted);
+            let more = self.give_lens(want[..]);
+            if more.len == 0 {
+                break;
+            }
+            for e in more.iter() {
+                given.push(*e);
+            }
+        }
+        let r = self.g.resolve_bound(b, ty, sc, &self.diags);
+        self.take_lens(given[..]);
+        if quiet {
+            self.diags = kept;
+        }
+        r
+    }
+
+    /// The array lengths written in the arguments and bindings of the
+    /// bound `b` (`bound_lens`, for a bound the caller holds).
+    fn bound_ref_lens(self, b: ast.BoundRef, out: *[dyn]i64) {
+        for i in 0..b.args.len {
+            self.array_lens(self.g.tree.ids[b.args.start + i], out);
+        }
+        for i in 0..b.bindings.len {
+            let bd = &self.g.tree.bindings[self.g.tree.ids[b.bindings.start + i]];
+            self.array_lens(bd.ty, out);
+        }
+    }
+
     /// `qualified_parts`: the type, the trait instance (checked: the type
     /// has it), and the type the names before the last reach.
     fn qualified_parts(var self, t: i64, b: ast.BoundRef, ns: ast.List, span: Span) -> Option<(i64, i64, i64)> {
@@ -27393,7 +27478,7 @@ impl Ck {
             return None;
         }
         let sc = self.ck_scope();
-        let rr = self.g.resolve_bound(b, ty, sc, &self.diags);
+        let rr = self.resolve_bound_ck(b, ty, sc, false);
         let Some(r) = rr else { return None };
         let inst = r.inst;
         let tr = self.g.tys.inst_trait(inst);

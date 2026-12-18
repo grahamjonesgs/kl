@@ -1,0 +1,17 @@
+// SH6s-3's review, BLOCKER 1 (path A; SELF_HOSTING_PLAN §79.6): a struct's
+// array length reads a constant whose declared type has a computed length,
+// and the constant's value doesn't fit that type. klk gave the constant an
+// `{error}` type with nothing reported, so `klk check` accepted the program
+// (and `klk build` ended in an internal error); klc's error, from both.
+// error: mismatched types: expected [3]u8, found [2]u8
+
+let K: i64 = 2;
+let A: [K + 1]u8 = [0, 0];
+
+struct S {
+    a: [A.len]u8,
+}
+
+fn main() {
+    print(1);
+}

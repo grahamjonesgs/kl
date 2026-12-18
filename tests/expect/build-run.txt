@@ -14841,6 +14841,40 @@ ir b7ffe0af67a67bea
 status 0
 ir ed236ea04f95f827
 
+== build tests/run/sh6s3_len_const_type.kl klausscpu-linux
+status 0
+
+== build tests/run/sh6s3_len_const_type.kl klausscpu-none
+status 0
+
+== build tests/run/sh6s3_len_const_type.kl x86_64-linux
+status 0
+
+== build tests/run/sh6s3_len_const_type.kl x86_64-linux --checked
+status 0
+ir 67cd57eb3d6f47e5
+
+== build tests/run/sh6s3_len_const_type.kl x86_64-linux -g
+status 0
+ir 33cdd3e1641c7c6c
+
+== build tests/run/sh6s3_qualified_len.kl klausscpu-linux
+status 0
+
+== build tests/run/sh6s3_qualified_len.kl klausscpu-none
+status 0
+
+== build tests/run/sh6s3_qualified_len.kl x86_64-linux
+status 0
+
+== build tests/run/sh6s3_qualified_len.kl x86_64-linux --checked
+status 0
+ir 6b3f6a90916f3a13
+
+== build tests/run/sh6s3_qualified_len.kl x86_64-linux -g
+status 0
+ir 12ad2ae63b36c080
+
 == build tests/run/sieve.kl klausscpu-linux
 status 0
 
