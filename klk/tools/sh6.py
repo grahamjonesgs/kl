@@ -3154,7 +3154,8 @@ def form_sites(a):
             for key, at in keyed:
                 f.write(f'{key}\t{at}\t{old.get(key, "-")}\n')
         kinds = {}
-        for kind, *_ in sites:
+        for key, _ in keyed:
+            kind = key.split('\t')[0]
             kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
         print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))}); '
               f'klk has {sum(1 for v in old.values() if v != "-")}')

@@ -12005,8 +12005,22 @@ tests, caught by a stand-in clang (sh6.py's `test_ir`).
 | the suite's timing tests (deep chains, wide tuples, ...) | **covered** | they are in tests/suite.rs, which runs against `$KLC` |
 | KF9's limits (src/kf9_tests.rs) | **moved** | into the suite (`kf9: long struct chains and long matches compile quickly`): both compilers 0.07–0.8 s, limit 20 s |
 | sh6.py onoff | **covered** | klk against itself (`check --record` against `check`) already |
-| sh6.py sites, nochange, roles, ide, fixes | **dropped** | klc-side counts and dumps; `sites` keeps its static map |
+| sh6.py nochange, roles, ide, fixes; `sites --count` | **dropped** | klc-side counts and dumps; `sites` itself stays (below) |
 | src/*_tests.rs (411 unit tests) | **as decided** (design §7 decision 4) | checker tests: unitgold.py; lsp/doc/fmt tests: their inputs are tests/lsp/sessions (now stored whole), tests/doc/md, tests/fmt; the assertions themselves are lost |
+| klk's own unit tests (`klc test klk/main.kl`, `klc test klk/tools.kl`) | **new gate** | the Fable review (~/.cache/kl-fable2/review.md §3.1): no gate ran them, and tools.kl fails one stale test (doctest.kl:1113, `seconds("1e305")`, stale since the 2^64 cap; KF16 fixes it); gates.sh `unittests` |
+
+**Things that still read src/ or the Rust klc** (the Fable review §5.3), each decided so that
+nothing breaks when src/*.rs goes (81.4's rehearsal runs with src/ moved aside):
+
+| what | decision | reason |
+|---|---|---|
+| gen_docb.py (klk/docb.kl and klk/dochtml_data.kl from src/doc_builtins.rs, src/doc_html.rs) | **freeze the output**: from h2 the Kl files are the master copies | the generator only transcribes Rust literals into Kl; without src/ it says so and exits (2; `--check` 0) instead of failing on a missing file |
+| klk/tools/unicode_tables.rs, esc_ranges.rs, unicode_check.sh (klk/unicode.kl, klk/debugesc.kl from rustc's char tables) | **keep** | they live in klk/tools, not src/, and need only rustc, which stays a dev dependency for the suite (§76.5); unicode_check.sh's default compiler now falls back to build/klc |
+| `sh6.py sites` (the site map from src/*.rs) | **move the input**: sh6-sites.txt is its own master copy | without src/ the keys and klc FILE:LINE come from the map (`frozen_keys`; identical to the src/ scan today, 286 keys) and only klk's column is rescanned; klc's sites can't move once src/ is fixed |
+| the defaults `target/release/klc` (expect, unitgold, lspgold, frozen, stages, ownmut, tags, oracle, sh6; build-tools.sh, unicode_check.sh, oracle.sh) | **fall back** to build/klc when there is no target/release/klc | `default_klc()`; kind `auto` already reads klc-tools beside it as klk |
+| tools/build-guide-html.py (`cargo build --release`, then target/release/klc) | **fall back** | without src/ it uses build/klc (or says to run bootstrap/build.sh) |
+| oracle.py's coverage report, sh5.py's fn_map, tags.py's file table (src/*.rs) | **drop** at h2 | comparison and history forms (81.6 item 3) |
+| `bootstrap/build.sh --verify-seed` | **keep** (by design) | it rebuilds seed 1 from the tag `seed-1` with cargo (§76.7) |
 
 ### 81.3 The suite without src/
 
@@ -12111,27 +12125,30 @@ program in both (2,898, 373, 481 and 89 records, 0 differ).
 
 | gate | result |
 |---|---|
-| every new expectation passes with klc | lspgold 5,014 jobs 0 differ; frozen: stored `--twice`, 0 unstable (50,934 jobs, plus genboard/mdmut 1,375 checked 0 differ); expect.py's 5,468 new build records stored `--twice`, 0 unstable, no old record changed |
-| ... and with klk | lspgold 0 differ, unitgold 0 differ (in the klc-free run); frozen and expect: @@KLK@@ |
+| every new expectation passes with klc | every family stored `--twice` with klc, 0 unstable; then checked with klc: expect.py 25,346 jobs 0 differ, unitgold 0 differ, lspgold 5,014 0 differ (before the merge); after the merge and the stable selections, the updates `--twice` again, 0 unstable; expect.py's new build records changed no old record |
+| ... and with klk | klc-free runs: expect 25,401 jobs 0 differ, unitgold 0 differ, lspgold 4,912 0 differ, frozen 52,311 0 differ (gates3, gates4 at the merged tree) |
 | the runner end to end without the Rust klc | @@E2E@@ |
-| `expect.py` with klc / with klk: 0 differ | klc: 25,346 jobs, 0 differ, 0 fail their own lines; klk: @@KLKEXP@@ |
-| the suite builds without src/ | the tests/ package builds and runs with src/ out of reach (it names no file of src/; no `cargo build` of the compiler) |
+| `expect.py` with klc / with klk: 0 differ | klc: 25,346 jobs, 0 differ, 0 fail their own lines (after expect.py's last change); klk: 25,346 and, merged, 25,401 jobs, 0 differ, 0 fail their own lines |
+| the suite builds without src/ | the tests/ package builds in a copy of the tree with no src/ (with and without the root Cargo.toml) and runs with build/klc |
 | the root package unchanged | `cargo test --release --no-run` builds; kf9 test 6 passed with both compilers, kf10 4 passed with build/klc |
-| no compiler change | klk/*.kl and src/*.rs as at d75bff9 (BUILD-INFO `sources` current) |
+| no compiler change | klk/*.kl and src/*.rs as on main (d75bff9, then 238e108); BUILD-INFO `sources` current |
 
 ### 81.6 What h2 itself must still do
 
 1. Tag f921a91 `seed-1` (§76.7 n5), then remove src/*.rs (src/kf9_tests.rs's two tests are in the
    suite now) and the root Cargo.toml's package (or move tests/Cargo.toml up as the one package);
    `CARGO_BIN_EXE_klc`'s fallback then goes unused.
-2. Make build/klc the default compiler of expect.py, unitgold.py, lspgold.py, frozen.py, stages.py,
-   sh6.py and sh5.py (`target/release/klc` today; fixedpoint.sh falls back already), and drop
-   unitgold.py's klc branch (`dump-hir --raw`).
+2. Nothing for the defaults (they fall back to build/klc already, 81.2); drop unitgold.py's klc
+   branch (`dump-hir --raw`) and gen_docb.py (the Kl files are the master copies), and the
+   `default_klc()` fallbacks can become plain build/klc. KF16 (the stale doctest.kl assertion)
+   must be in before the `unittests` gate can pass.
 3. Retire the comparison forms (stages.py's and sh6.py's two-compiler forms, sh5.py's own/views/
    verdict, ownmut.py judge) or keep only their generators; keep sh6.py sessions, props and the
    drivers lspgold.py imports, stages.py selfcheck and corpus.
-4. From then on stored answers are updated with klk (`--update`, §70.3's rule), each difference
-   judged by its reviewer: a change of the frozen answers needs a recorded reason.
+4. The compiler a merge is gated on is the Kl klc (gates.sh), so a stored answer changes only by
+   an update that its reviewer reads: lspgold.py and frozen.py print the new messages and diagnostics
+   of each difference for that. From then on stored answers are updated with klk (`--update`, §70.3's rule), each difference
+   judged: a change of the frozen answers needs a recorded reason.
 5. The design's moves (klk/ → src/, klk/tools → tools/selfhost/) when wanted: the tools find the
    checkout three directories up, which tools/selfhost/ keeps.
 6. Docs: README's "Self-hosting ... not started", the guide's chapters 0 and 22, the merge gates
