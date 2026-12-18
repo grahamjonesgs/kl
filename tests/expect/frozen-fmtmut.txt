@@ -538,6 +538,12 @@ tests/fail/irq_sources.kl	s 1	o -	e 1602f7245446
 tests/fail/irq_x86.kl	s 1	o -	e 184e25133cf1
 tests/fail/kf10_z50_give_them.kl	s 1	o -	e cccf8f6de889
 tests/fail/kf14_into_assumption_out_of_scope.kl	s 0	o b7ec4badfe5a	e -
+tests/fail/kf15_owner_elem_declared_first.kl	s 1	o -	e 740d795e76d4
+tests/fail/kf15_owner_elem_declared_later.kl	s 1	o -	e 9abd664069fe
+tests/fail/kf15_owner_elem_mutual_first.kl	s 0	o 66a79b004183	e -
+tests/fail/kf15_owner_elem_mutual_later.kl	s 0	o d6cb05dc6a80	e -
+tests/fail/kf15_owner_elem_of_itself_view_instance.kl	s 1	o -	e 0714d70734ee
+tests/fail/kf15_owner_elem_two_fields.kl	s 0	o f67b28c195c2	e -
 tests/fail/kf7_held_class_source.kl	s 1	o -	e e9ed7aff15d9
 tests/fail/kf8b_collect_blanked_library.kl	s 0	o acef8b1131fc	e -
 tests/fail/kf9_containment_order.kl	s 1	o -	e 73f9bbfa5410
@@ -2286,6 +2292,10 @@ tests/lsp/sites/attrs.kl	s 1	o -	e 52b3c4bedc3b
 tests/lsp/sites/fields.kl	s 1	o -	e 6198784c389b
 tests/lsp/sites/fixes.kl	s 0	o 1fc7a284edf3	e -
 tests/lsp/sites/impl_items.kl	s 1	o -	e d5f0b3eda5bf
+tests/lsp/sites/kf16_bounds.kl	s 1	o -	e 9e759727c916
+tests/lsp/sites/kf16_closure.kl	s 1	o -	e 278ac9ca03a9
+tests/lsp/sites/kf16_copy.kl	s 0	o a12a759f0605	e -
+tests/lsp/sites/kf16_lifetimes.kl	s 1	o -	e a782a6b1f3b3
 tests/lsp/sites/methods.kl	s 1	o -	e 8b50e6495031
 tests/lsp/sites/modules.kl	s 0	o fbf3c69148a9	e -
 tests/lsp/sites/names.kl	s 1	o -	e d2c98970f470
@@ -2638,6 +2648,8 @@ tests/run/kf14_into_after_local_assumptions.kl	s 1	o -	e d6da70246c46
 tests/run/kf14_into_default_method_assumption.kl	s 0	o e123985f78e8	e -
 tests/run/kf14_into_local_projection_bound.kl	s 1	o -	e 96b8ed8073f3
 tests/run/kf14_into_other_impl.kl	s 0	o 8af5652729fe	e -
+tests/run/kf15_view_struct_between_owner.kl	s 1	o -	e 83c84b009876
+tests/run/kf15_view_struct_owns_views_of_itself.kl	s 1	o -	e c1fb82fe03a4
 tests/run/kf7_held_class_source.kl	s 0	o 76086508ea96	e -
 tests/run/labeled_blocks.kl	s 1	o -	e 66896deaa87c
 tests/run/labels.kl	s 1	o -	e fe17dde34e7e

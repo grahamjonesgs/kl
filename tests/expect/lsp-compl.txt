@@ -2060,6 +2060,12 @@ msgs 20 b0d0cd8733c643a1
 blk 0 b82e0ce0367e 8827f4a2fdf1
 tree 0 e3b0c44298fc1c14
 
+== compl uninoeol_tests_lsp_sites_kf16_lifetimes.kl
+status 0
+msgs 25 59008dc828637551
+blk 0 fd119b545c63 e4ab11450b4d
+tree 0 e3b0c44298fc1c14
+
 == compl uninoeol_tests_run_bools.kl
 status 0
 msgs 17 1ef583b84668d005

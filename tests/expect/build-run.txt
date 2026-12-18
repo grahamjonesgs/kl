@@ -10990,6 +10990,72 @@ ir 3768ba8f3a770e19
 status 0
 ir b73f57e47348de07
 
+== build tests/run/kf15_view_struct_between_owner.kl klausscpu-linux
+status 0
+
+== build tests/run/kf15_view_struct_between_owner.kl klausscpu-linux --checked
+status 0
+ir 070810b79a5a41d6
+
+== build tests/run/kf15_view_struct_between_owner.kl klausscpu-linux -g
+status 0
+ir 8fd6e776b4859846
+
+== build tests/run/kf15_view_struct_between_owner.kl klausscpu-none
+status 0
+
+== build tests/run/kf15_view_struct_between_owner.kl klausscpu-none -g
+status 0
+ir 821c953f7ea5cb2a
+
+== build tests/run/kf15_view_struct_between_owner.kl x86_64-linux
+status 0
+
+== build tests/run/kf15_view_struct_between_owner.kl x86_64-linux --checked
+status 0
+ir bf00b8780d0e069c
+
+== build tests/run/kf15_view_struct_between_owner.kl x86_64-linux -g
+status 0
+ir d1b84c8dbe004ebc
+
+== build tests/run/kf15_view_struct_between_owner.kl x86_64-linux -g --checked
+status 0
+ir 904cc366f51a2504
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl klausscpu-linux
+status 0
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl klausscpu-linux --checked
+status 0
+ir 06e6a5d61f3b8ec8
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl klausscpu-linux -g
+status 0
+ir 015ab71b991c0db9
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl klausscpu-none
+status 0
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl klausscpu-none -g
+status 0
+ir e9bc6e40fc031b5a
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl x86_64-linux
+status 0
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl x86_64-linux --checked
+status 0
+ir d1635b5f9cd21d66
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl x86_64-linux -g
+status 0
+ir 3056d48acae4d2e3
+
+== build tests/run/kf15_view_struct_owns_views_of_itself.kl x86_64-linux -g --checked
+status 0
+ir 6c81d5f46597a8bc
+
 == build tests/run/kf7_held_class_source.kl klausscpu-linux
 status 0
 

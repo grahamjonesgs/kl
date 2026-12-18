@@ -24,6 +24,9 @@
 #   selfcheck   stages.py selfcheck --klk K --guide DIR (--probes 10 where the corpus is): klc's
 #               debug checks, ported (§75)
 #   props       sh6.py sessions, then sh6.py props --klc /nonexistent --new K --kind klk (§75.4)
+#   applyfix    sh6.py applyfix --klc K --kind klk: every quick fix the server offers on the
+#               repository's files applied and the file checked again (KF16, §83.2; the known
+#               exceptions in applyfix-known.txt)
 #   fixedpoint  klk/tools/fixedpoint.sh --klc K --dumps (stage 1 built by K; --quick with --quick)
 #   suite       KLC=K cargo test --release --manifest-path tests/Cargo.toml: tests/suite.rs and
 #               tests/kf10.rs, as a package of their own that builds no compiler (§81). The
@@ -124,6 +127,10 @@ selfcheck() {
     python3 klk/tools/stages.py selfcheck --klk "$K" --guide "$WORK/guide" --jobs "$(nproc)" "${pr[@]}"
 }
 
+applyfix() {
+    python3 klk/tools/sh6.py applyfix --klc "$K" --kind klk --tmp "$WORK/applyfix" --jobs 12
+}
+
 fixedpoint() {
     local q=()
     [ $QUICK = 1 ] && q=(--quick)
@@ -187,6 +194,7 @@ gate lspgold python3 klk/tools/lspgold.py --compiler "$K" --every $EVERY --tmp "
 gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen" "${FROZEN_ARGS[@]}"
 gate selfcheck selfcheck
 gate props props
+gate applyfix applyfix
 gate fixedpoint fixedpoint
 gate suite suite
 [ -f "$WORK/suite.skips" ] && NOTES+=("WARNING: the suite: $(cat "$WORK/suite.skips")")
