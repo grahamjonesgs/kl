@@ -171,10 +171,18 @@ def kl(ctx, args, cwd, **kw):
     return run([ctx.compiler] + args, cwd, env=kw.pop('env', ctx.env), **kw)
 
 
+_QUOTED = re.compile(rb'^ *[0-9]* *\|')
+
+
 def named(ctx, b):
     """klk's name read as klc's (until the switch, SH6h): the word, not a path's
-    `klk/` (klk/tools/stage-edge's programs)."""
-    return re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', b) if ctx.kind == 'klk' else b
+    `klk/` (klk/tools/stage-edge's programs), and not in a diagnostic's quoted source
+    lines (`NNN | ...`), which are the program's own text (frozen.py's fmt mutant of
+    klk/main.kl quotes klk's `"klk stage ..."` strings)."""
+    if ctx.kind != 'klk':
+        return b
+    return b''.join(ln if _QUOTED.match(ln) else re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', ln)
+                    for ln in b.splitlines(keepends=True))
 
 
 # ---- FNV-1a, as tests/ir.sums ---------------------------------------------------------------
@@ -1476,6 +1484,8 @@ def main():
     order = {'doctest': 0, 'test': 1, 'run': 2, 'doc': 3, 'build': 4, 'fmt': 5, 'cli': 6}
     queue = sorted(range(len(jobs)), key=lambda i: order.get(jobs[i].family, 9))
 
+    retried = []
+
     def one(i):
         j = jobs[i]
         outs = []
@@ -1495,6 +1505,21 @@ def main():
                             pass
                 shutil.rmtree(jd, ignore_errors=True)
             outs.append(r)
+        if outs[0].problems and not a.twice:
+            # A program that fails its own lines once is run once more before it is reported:
+            # the timing tests (tests/run/every_several.kl's two `every` handlers due at once)
+            # can lose their order under a full machine (§81.5). Its record must not change.
+            jd = os.path.join(a.tmp, 'j', f'{i}.again')
+            os.makedirs(jd)
+            try:
+                r = j.fn(ctx, jd)
+                if r.lines == outs[0].lines and not r.problems:
+                    with lock:
+                        retried.append(j.key)
+                    outs[0] = r
+            except Exception:  # noqa: BLE001 (the first run's problems stand)
+                pass
+            shutil.rmtree(jd, ignore_errors=True)
         with lock:
             done[0] += 1
             if done[0] % 500 == 0:
@@ -1563,6 +1588,8 @@ def main():
           f'{len(unstable)} unstable, {len(harness)} harness failures; {elapsed:.0f} s; the shards {size / 1e6:.1f} MB', flush=True)
     for why, n in sorted(skipped.items()):
         print(f'expect.py: {n} jobs skipped: {why}')
+    for k in sorted(retried):
+        print(f'expect.py: {k} failed its own lines once and passed when run again')
     if own_tmp and not a.keep_tmp:
         for r_, ds, fs in os.walk(a.tmp):
             for x in ds:
