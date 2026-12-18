@@ -9,8 +9,8 @@ compiler, `klc`, is written in Kl itself (klk/, SELF_HOSTING_PLAN.md) and
 emits LLVM IR text; clang (the KlaussCPU fork of LLVM for the board, the
 host clang for x86_64) turns that into an executable linked with a small C
 runtime. It is built from a committed seed with no Rust
-(`bootstrap/build.sh`, below). The first klc, in Rust (src/), stays beside
-it as the reference, `klc-rust`, until it is retired.
+(`bootstrap/build.sh`, below). The first klc, in Rust, was retired at h2;
+the git tag `seed-1` names its last commit.
 
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md);
 everything not yet done is tracked in [OPEN_ITEMS.md](OPEN_ITEMS.md).
@@ -131,7 +131,7 @@ fixed point), and the second is installed as `build/klc`, with the tools
 Both embed the libraries and the runtime (klk/libtext.kl, made by
 klk/tools/libpin.py from lib/ and runtime/klrt.c): after changing either,
 run `klk/tools/libpin.py` and build again. Until then build/klc has the
-old library: `KLC=build/klc cargo test` and the VS Code extension's log
+old library: the test suite, `klk/tools/gates.sh` and the VS Code extension's log
 warn when build/BUILD-INFO names other sources than the tree's. A klc in `<repo>/build/` finds
 the checkouts beside the repository by its own path (klausscpu-runtime,
 klausscpu-llvm/build/bin, klausscc, below); one anywhere else uses the
@@ -143,18 +143,54 @@ those variables.
 
 - `bootstrap/build.sh --verify-seed` checks the seed: rebuilt from its
   source commit by the previous seed's compiler (the first seed: by the Rust
-  klc of that commit), it must be the committed module at both targets, as
+  klc of its commit, at the git tag `seed-1`), it must be the committed module at both targets, as
   one LLVM's llvm-dis shows the two (so a newer LLVM than the seed's still
   verifies it; SEED records the exact llvm-as builds, rustc and the
   klausscpu-llvm commit); and the seed's own chain rebuilds it. `bootstrap/reseed.sh
   --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
   the next re-seeds and may use it).
-- **The Rust klc** (`klc-rust`): `cargo build --release` gives
-  `target/release/klc`, the reference the self-hosting gates compare with
-  (klk/tools/sh6.py, stages.py), until h2 retires it. `cargo test --release`
-  runs the unit tests and the suite against it; `KLC=build/klc cargo test
-  --release --test suite` runs the suite against the Kl klc.
+- **The Rust klc** was retired at h2: `src/*.rs` and the root `Cargo.toml`
+  are gone. The git tag `seed-1` names its last commit (f921a91), where the
+  seed's audit chain starts. To check the seed against it, run
+  `bootstrap/build.sh --verify-seed`: it builds the Rust klc in a temporary
+  worktree of that tag, or takes `--rust-klc KLC`, a klc built with
+  `cargo build --release` in a checkout of the tag.
+
+**Testing.** `klk/tools/gates.sh` is the merge gate. It runs, with
+`build/klc` and `build/klc-tools` alone: the stored answers (below), klk's
+own `test fn`s, the language server's stored answers, the frozen probes and
+mutants, the debug checks, the fixed point and the suite. `--quick` thins
+the corpus gates; `--only` and `--skip` pick gates; `--klc K` tests another
+klc. It takes about an hour on a busy machine. The suite alone (tests/suite.rs,
+which also checks the guide and README.md; package `kl-suite`, the only Rust
+package left, which builds no compiler) runs against `build/klc`, or against
+another klc with `KLC`:
+
+```
+cargo test --release --manifest-path tests/Cargo.toml
+KLC=/path/to/klc cargo test --release --manifest-path tests/Cargo.toml --test suite -- NAME
+```
+
+**Stored answers** (tests/expect; tests/expect/README says what each file
+holds). klc's answers on the repository's programs are stored as text, so a
+compiler is checked with nothing but itself. klk/tools/expect.py, unitgold.py,
+lspgold.py and frozen.py share the options of klk/tools/gold.py:
+
+- `--compiler K` checks K against the stored answers.
+- `--update KEY...` stores what K gives for exactly those records, each
+  change printed first. Use it after a change meant to alter an answer, once
+  the printed differences have been read: it can store nothing else.
+- `--update-all` stores the run's new records only (narrow the run with
+  `--only` and `--match`). It is refused when a stored record would change
+  or go, or when more than `--max-changes` (50) are new, unless `--force`.
+  A blanket update can't bless a regression nobody read, so prefer
+  `--update KEY`.
+- `--against K0` takes a previous build's klc (main's, or the merge base's
+  `build/klc`). Each job that differs is run again with K0 and with K in
+  full mode, where the records keep the text they otherwise digest (the IR,
+  the formatted output, the server's messages), and the two are shown as
+  one unified diff: the change itself, not its digest.
 
 Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
@@ -734,7 +770,7 @@ klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
   `trigger`, `shadowed`, `linux` and fields. Every register it names must
   be in its table, so a change to the map that breaks it is caught. The
   output is compiled before it is printed.
-- `cargo test` checks that lib/board.kl is what the generator makes of
+- The suite checks that lib/board.kl is what the generator makes of
   the current map, and that its `linux` registers are exactly the
   driver's whitelist, with the same directions.
 
@@ -1133,7 +1169,7 @@ can't be given to user space), so on klausscpu-linux and x86_64 an
   - The body would preserve R4–R7 and R15 itself (the C ABI); the entry
     saves them too, for ten instructions, so nothing depends on it.
   - The evidence is examples/irq_register_stress.kl, run on the emulator
-    at -O0 and -O2 by `cargo test`. The main program does register-heavy
+    at -O0 and -O2 by the suite. The main program does register-heavy
     arithmetic (fourteen values live in a loop, with compares and
     branches: at -O2 it uses every register r0–r15) while a timer
     interrupt arrives every 2003 cycles (on the emulator about 19 000
@@ -1531,9 +1567,9 @@ run-time matter (`--leak-check`), as do null and bounds.
   safe; following one, converting it back (`r as *const T`, `r as box T`)
   and `free` need `unsafe`, inside which everything else is checked as
   usual. `--checked` still checks such code at run time.
-- **How.** src/own.rs (static strs), src/borrow.rs (a control flow graph
+- **How.** klk/holders.kl (static strs), klk/graph.kl (a control flow graph
   per function from the typed tree, with deferred statements at every way
-  out of their block; the move dataflow), src/loans.rs (loans, liveness,
+  out of their block), klk/moves.kl (the move dataflow), klk/loans.kl (loans, liveness,
   conflicts, the one-input rule's body check). Messages point at the use,
   the move or the loan, and where the view is used later, with a help line.
   The IR of programs whose source didn't change is byte-identical.
@@ -1608,7 +1644,7 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   `kl.g.`, `kl.rt.` names), and the debug information names the function
   `shapes.area` (no linkage name), which is what lldb's `bt` and
   `breakpoint set --name` use. A panic in a module gives its file.
-- **How**: src/modules.rs loads the files, merges their items into one
+- **How**: klk/modules.kl loads the files, klk/merge.kl merges their items into one
   syntax tree under their keys, checks `use` lists and every qualified
   name (`m.x` is rewritten to the name `m.x`), and leaves the unqualified
   names, which locals can shadow, to the checker, which asks
@@ -1666,7 +1702,7 @@ fn main() {                                  // klc run main.kl helpers.c
   `extern fn` may take a built-in function's name (called only qualified,
   from other modules): `c.free` is C's free; in its own module a plain
   call of that name is an error.
-- **Types that cross** (src/cabi.rs `problem`): `i8`..`u64` as
+- **Types that cross** (klk/cabi.kl): `i8`..`u64` as
   `int8_t`..`uint64_t`, `bool` as C's `bool`, a C-like enum as its tag's
   integer, `*T`/`*const T` when T crosses, `*raw T` for any T (opaque to C),
   and structs whose fields all cross (arrays inside them too). The others
@@ -1680,7 +1716,7 @@ fn main() {                                  // klc run main.kl helpers.c
   C struct with the same fields: in order, naturally aligned, padded at the
   end to its alignment. tests/run/ffi_layout has C measure Kl's sizes and
   offsets on Kl's own values, on all three targets.
-- **The C ABI** (src/cabi.rs, from clang's own lowering; `klc --emit-ll`
+- **The C ABI** (klk/cabi.kl, from clang's own lowering; `klc --emit-ll`
   shows the declarations): narrow integers are `signext`/`zeroext` (bool
   `zeroext`; KlaussCPU sign-extends every 32-bit one). x86_64: a struct up
   to 16 bytes goes in one or two integer registers (as `iN` parts), or
@@ -2168,7 +2204,7 @@ fn main() {
 - **Layout**: `size_of(T)`, `align_of(T)`, `offset_of(T, field)`:
   compile-time integers taking the context's type, as literals do (in
   constants and array lengths; not in a struct's own field types).
-  Attributes in Rust's syntax (a `#` token, ast::Attr, src/attrs.rs):
+  Attributes in Rust's syntax (a `#` token, ast.kl's Attr, klk/attrs.kl):
   `#[repr(C)]` (every struct has it), `#[repr(packed)]`,
   `#[repr(align(N))]` on structs, `#[align(N)]` and `#[unsafe(link_section
   = ".x")]` on top-level variables (not in the toolchain's sections:
@@ -2243,7 +2279,7 @@ fn main() {
   powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum
   copysign to_degrees to_radians is_nan is_finite is_infinite
   is_sign_negative is_sign_positive to_bits`) and `f64.from_bits`, as
-  `hir::ExprKind::FloatOp` (src/check/float.rs, src/lower/float.rs);
+  `hir::ExprKind::FloatOp` (klk/check.kl, klk/lower.kl);
   `f64.PI`, `f64.INFINITY`, `f64.NAN`, `f64.MAX`, ...; `u8.MAX`, `i64.MIN`.
   The exactly rounded ones give the same bits everywhere (LLVM's
   intrinsics; `min`, `max`, `clamp`, `signum` and `powi` written out); the
@@ -2257,7 +2293,7 @@ fn main() {
   checked against Rust's on 1.4 million values; `display.float` for the
   7-segment display.
 - **C**: f64 is `double`, alone and in structs (x86-64's SSE eightbytes in
-  src/cabi.rs). DWARF: a typedef `f64` of `double`; kl_lldb.py shows it as
+  klk/cabi.kl). DWARF: a typedef `f64` of `double`; kl_lldb.py shows it as
   Kl prints it.
 - **The toolchain**: on KlaussCPU each operation is a call of compiler-rt's
   soft-float routines (`__adddf3`, ...): bare metal links the builtins
@@ -2520,7 +2556,7 @@ fn main() {                                    // klc run main.kl helpers.c
 - **A Kl library for C**: `klc build --lib FILE.kl [FILE.c...] [-o
   libNAME.a]` writes a static archive (the program's object, Kl's runtime
   and the C files' objects; `llvm-ar`, `KLC_AR` overrides) and the C header
-  `NAME.h` beside it (src/cheader.rs: the `export fn`s' prototypes and the
+  `NAME.h` beside it (klk/cheader.kl: the `export fn`s' prototypes and the
   structs they use, `char *` for a pointer to `u8`, packed and aligned
   structs with their attributes). No `fn main` (an error), no `every` or
   `interrupt`; a constructor (`@llvm.global_ctors`) runs `kl_rt_init`
@@ -2658,7 +2694,7 @@ fn main() {
 - **Bounds**: `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`,
   `Debug`, `Display`, each required for its operation on a `T` (`==` needs
   `PartialEq`, `print` `Display`, using a `T` twice `Copy`); which types
-  have each is the operation's own check (src/check/ops.rs, shared by the
+  have each is the operation's own check (klk/traits.kl, shared by the
   operation and the bound), and `klc doc`'s built-ins page describes them.
   A missing bound is an error at the operation, with a quick fix adding
   it; a call whose types lack one, an error at the call with the reason
@@ -3106,7 +3142,7 @@ every closure type its type holds (Rust's lifetimes in the type). Hover and
 say which parameters admit views. The guide's chapters 6, 10, 12
 and 21; tests/run/viewadapters_*.kl (with the design's probes' Rust
 twins), tests/fail/viewadapters_*.kl, tests/lsp/viewadapters,
-check/viewparams_tests.rs; a generated corpus against rustc (plan §32).
+klk/viewparams.kl's tests; a generated corpus against rustc (plan §32).
 
 ### Tuples of views (TH)
 
@@ -3237,7 +3273,7 @@ objects' methods. The guide's chapters 6, 7, 10, 11, 12, 16, 19, 21 and
 22; tests/run/dyn_*.kl (with Rust twins), tests/fail/dyn_*.kl,
 tests/hw/dyn_switches.kl and examples/dyn_switches.kl (a callback table of
 switch handlers, the board demo), tests/hw/dyn_irq.kl, dyn_cycles.kl,
-tests/debug/dyn, src/dynobj_tests.rs; a generated corpus against rustc.
+tests/debug/dyn, the suite's tests; a generated corpus against rustc.
 
 ### View structs (V-b1)
 
@@ -3263,7 +3299,7 @@ views; `klc doc` shows the mark and a "view struct" badge. The guide's
 chapters 5, 6, 8, 12 and 21; tests/run/viewstructs_*.kl and
 tests/fail/viewstructs_*.kl (the design's probes, with their Rust twins'
 verdicts), tests/lsp/viewstructs, tests/debug/viewstructs,
-src/viewstructs_tests.rs; a generated corpus against rustc (plan §37.28).
+the suite's tests; a generated corpus against rustc (plan §37.28).
 Borrowing iterators in generic code (`xs.iter()`, V-b2) are not yet.
 
 ### Named lifetimes (LT1)
@@ -3321,7 +3357,7 @@ klc and klc-tools for the board's Linux (static executables) into OUTDIR
 (default `build/board`) with the PC's Kl klc (`build/klc`; `KLC`
 overrides): `klc build --target klausscpu-linux klk/main.kl` and
 `klk/tools.kl`, linked by klausscpu-runtime's `linux/rustc/klausscpu-clang`.
-No Rust is needed (SH6h; before it, cargo cross-built the Rust klc). Copy
+No Rust is needed (SH6h; before it, cargo cross-built the Rust klc, now retired). Copy
 both files into one directory on the board's PATH: `klc fmt`, `doc`, `lsp`,
 `gen-board` and `test --doc` run klc-tools from klc's directory.
 
@@ -3390,7 +3426,7 @@ the types. With `-g` the default optimisation level is `-O0`; `-g -O2`
 works too (variables are then "not available" where their values aren't
 live). Without `-g` the IR is exactly what it was (tests/ir.sums).
 
-How Kl's types look to the debugger (src/debuginfo.rs; the debugger reads
+How Kl's types look to the debugger (klk/debuginfo.kl; the debugger reads
 them as C types): integers, `bool` and pointers by their Kl names
 (`i64`, `*Point`, `box Node`); `str`, slices and `box []T` as structs
 `{ ptr, len }`; `[dyn]T` and String as `{ ptr, len, cap }`; structs and
@@ -3441,7 +3477,7 @@ klc fmt --diff PATH...         show it as a unified diff; exit 1 if anything wou
 klc fmt --stdin                standard input to standard output
 ```
 
-- **Safety**: it works on tokens (src/fmt.rs): the lexer's tokens are
+- **Safety**: it works on tokens (klk/klfmt.kl): the lexer's tokens are
   written again, each spelt as it was, with canonical white space; the
   parser only refuses a file with syntax errors (left alone, errors
   shown) and tells a few tokens apart (a prefix `-`, type arguments'
@@ -3459,13 +3495,12 @@ klc fmt --stdin                standard input to standard output
 - **Editors**: the language server answers `textDocument/formatting` and
   `rangeFormatting`, so VS Code's Format Document, Format Selection and
   `editor.formatOnSave` work (extension 0.4.0).
-- **The repository is formatted**: `cargo test` checks every .kl file and
+- **The repository is formatted**: the suite checks every .kl file and
   every Kl fence of the guide with `klc fmt --check` (tests/suite.rs
   `fmt_repository`).
-- Tests: src/fmt_tests.rs (tricky inputs; every .kl file and guide fence
-  idempotent with its tokens kept; a fuzzer of mutated inputs,
-  `KL_FMT_FUZZ=N` and `KL_FMT_FUZZ_SEED=S` for more); tests/suite.rs
-  `fmt_cli` (the command line); tests/lsp (`formatting`);
+- Tests: tests/suite.rs (the fmt jobs: tricky inputs, every .kl file and
+  guide fence, `fmt_cli`, the command line), the stored answers in
+  tests/expect (fmt's own and its mutants'); tests/lsp (`formatting`);
   editors/vscode-test (Format Document and Selection);
   tests/board-native.sh (the board's klc).
 
@@ -3501,10 +3536,11 @@ klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl ex
   body of one; a module's gets `use MODULE;`) and runs it: it passes if it
   exits with 0. `kl no_run` is only built; `kl fragment` (or `ignore`) and
   other languages aren't compiled.
-- The built-ins' descriptions are a table in klc (src/doc_builtins.rs).
+- The built-ins' descriptions are a table in klc (klk/docb.kl).
 - `tools/build-guide-html.py` adds `klc doc --lib --fragment` to the guide
   as appendix D, "Library reference".
-- Tests: src/doc_tests.rs (Markdown's edge cases and escaping, the
+- Tests: tests/suite.rs and the stored answers in tests/expect (Markdown's
+  edge cases and escaping, the
   colouring, every library item documented and every library example
   checked, every link of the library pages), tests/doc/mod.rs (the sample
   program tests/doc/sample: items, anchors, links, --private, the
@@ -3517,7 +3553,7 @@ klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl ex
 editors (editors/vscode starts it; any LSP client can). Every change of a
 document runs klc's whole front end on its text, the ownership and borrow
 checks included (about 3 ms for 1000 lines in a release build), with
-src/ide.rs recording what the checker resolves. It gives:
+klk/ide.kl recording what the checker resolves. It gives:
 - diagnostics on open, change and save: klc's errors and warnings, a
   note with a place as relatedInformation, one without appended to the
   message (`= note: ...`);
@@ -3525,7 +3561,7 @@ src/ide.rs recording what the checker resolves. It gives:
   a struct, enum or variant, and for registers the access mode, value
   width, address and attributes from the device declaration (fields with
   their bits and types); for a built-in, its signature and description
-  from klc doc's table (src/doc_builtins.rs, milestone G); else the type
+  from klc doc's table (klk/docb.kl, milestone G); else the type
   of the expression under the cursor;
 - go to definition and find references for functions, structs, fields,
   enums, variants, locals, constants, devices, registers and register
@@ -3550,7 +3586,7 @@ src/ide.rs recording what the checker resolves. It gives:
   the edits `klc fmt` makes, one per changed run of lines (a range: the
   runs touching its lines, if those alone keep the document's tokens);
   none for a document with syntax errors;
-- rename (L, src/lsp_rename.rs): `textDocument/prepareRename` (the name's
+- rename (L, klk/lsp_rename.kl): `textDocument/prepareRename` (the name's
   range and text, null off a name, an error saying why a name can't be
   renamed) and `textDocument/rename`, a WorkspaceEdit (`changes` by URI)
   over every file of the program, files that aren't open included, and
@@ -3573,16 +3609,16 @@ src/ide.rs recording what the checker resolves. It gives:
   checker didn't look (after an error), named with that error. Then the
   program with the edits is checked again: no new error, and every name
   (an unknown one too) must refer to what it did;
-- signature help (L, src/lsp_sig.rs): inside a call's parentheses
+- signature help (L, klk/lsp_sig.kl): inside a call's parentheses
   (triggered by `(` and `,`), the signature, the active parameter and the
   `///` doc comment; the call is found in the tokens and the callee in the
   analysis, or in a probe with the call closed when the line doesn't
   parse. Functions, methods (the receiver not a parameter on `x.f(`),
   associated and extern fns, function values, variants, the built-ins
   (`print`, `format`, `os.eprint` as `values...`);
-- quick fixes (L, src/lsp_fix.rs): `textDocument/codeAction`, kind
+- quick fixes (L, klk/lsp_fix.kl): `textDocument/codeAction`, kind
   `quickfix`, for the diagnostics in the range: the fixes the checker
-  attaches (diag.rs `Fix`: `unsafe { }` around a call, `let` to `var`,
+  attaches (klk/diag.kl `Fix`: `unsafe { }` around a call, `let` to `var`,
   `Option.` left out, `shared` added or removed, an unneeded `unsafe` or
   `export` removed, "did you mean", `m.x` for a module's item) and two the
   server makes (`use m;` for a module that exists, `pub` on another
@@ -3609,14 +3645,11 @@ Positions are UTF-16, as LSP's default. The target decides some checks
 only): `initializationOptions: {"target": "klausscpu-linux"}`, or
 `workspace/didChangeConfiguration` with `{"settings": {"kl": {"target":
 ...}}}`; the default is x86_64-linux. tests/lsp/mod.rs drives a scripted
-session over the protocol in `cargo test`. src/lsp_tests.rs tests rename,
-signature help and quick fixes in process: every renamable name of a
-sample of programs renamed to a fresh one compiles to the same IR
-(`KL_RENAME_ALL=1`: every program of tests/run, tests/hw and examples),
-each quick fix applied and checked again, and the four requests fuzzed at
-every position of every file of tests/run (`KL_FUZZ_STEP=N` asks at every
-Nth; 1 in a release build, 5 in a debug one) and on broken text
-(`KL_FUZZ_BROKEN=N` rounds).
+session over the protocol in the suite. The server's answers to the
+sessions of tests/lsp, and to generated sessions, are stored (tests/expect/lsp-*.txt,
+checked by klk/tools/lspgold.py); the gates' `props` and `applyfix` (klk/tools/sh6.py)
+check renames, and apply every quick fix the server offers to the
+repository's files and check the result again.
 
 ## Diagnostics
 
@@ -3634,46 +3667,40 @@ prog.kl:4:13: error: mismatched types for `+`: i32 and i64 (convert one with `as
 
 ## Compiler layout
 
+klk/ARCHITECTURE.md says how the modules fit and where to start; each module's
+first lines say what it does. In short:
+
 ```
-src/main.rs     command line
-src/driver.rs   runs the phases, then clang with the runtime
-src/diag.rs     source positions and diagnostics
-src/lexer.rs    source text -> tokens
-src/parser.rs   tokens -> syntax tree (recursive descent)
-src/ast.rs      the syntax tree
-src/modules.rs  modules: finding and loading the files `use` names, merging their
-                items under their keys, `pub`, `use m.{a}`, qualified names
-src/names.rs    top-level name resolution: structs, enums, devices, function signatures,
-                the methods of each type (R); type parameters, templates and instances (U)
-src/device.rs   device declarations: registers, access modes, fields
-src/check.rs    type checking and local name resolution: ast -> hir; the constant
-                evaluator (top-level `let`s, array lengths)
-src/check/      the checker's parts: option.rs (Option, Result, let-else; O), assert.rs (P),
-                coverage.rs (exhaustiveness by usefulness), convert.rs (`as` to enums and
-                bool), ranges.rs (`for` patterns, stepped ranges), tuples.rs (tuples,
-                labelled blocks; Q), float.rs (f64's methods and constants; N),
-                generic.rs (generic calls, inference, bounds; U), ops.rs (the shared
-                predicates of the operations and the bounds; U)
-src/mono.rs     monomorphization: instances of generic code, what a build reaches (U)
-src/own.rs      the static-str rule (D)
-src/borrow.rs   the ownership checker's control flow graph, and moves (D)
-src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
-src/types.rs    Kl's types, their layouts (and LLVM's: packed and explicit structs, H)
-src/attrs.rs    attributes: #[repr(...)], #[align(N)], #[unsafe(link_section)], #[intrinsic] (H)
-src/cabi.rs     C interop: the types that cross to C, the targets' C calling conventions
-src/hir.rs      the typed tree
-src/lower.rs    hir -> LLVM IR text (lower/print.rs printing, P; lower/float.rs f64's methods, N)
-src/debuginfo.rs  the DWARF metadata of `-g` builds
-src/lsp.rs      klc lsp: the language server
-src/lsp_rename.rs, src/lsp_sig.rs, src/lsp_fix.rs  its rename, signature help and quick fixes (L)
-src/ide.rs      what the checker tells the language server (uses, types, scopes)
-src/json.rs     JSON for the language server
-src/target.rs   triples, data layouts, how registers are reached, the host
-src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
-src/doc.rs      klc doc and klc test --doc: the documented items (G)
-src/doc_html.rs klc doc's pages and the guide's fragment
-src/doc_builtins.rs  the built-ins' descriptions
-src/markdown.rs doc comments' Markdown, and Kl's colouring in HTML
+klk/main.kl      klc's command line: build, run, test, check and the hidden dumps
+klk/tools.kl     klc-tools' command line: fmt, doc, test --doc, gen-board, lsp
+klk/pipeline.kl  runs the stages in order (the one place the commands are made of passes)
+klk/diag.kl      source positions and diagnostics
+klk/lexer.kl     source text -> tokens
+klk/parser.kl    tokens -> syntax tree (recursive descent); klk/ast.kl the tree
+klk/modules.kl   modules: finding and loading the files `use` names; klk/merge.kl merges
+                 their items under their keys, `pub`, `use m.{a}`, qualified names
+klk/collect.kl   top-level names: structs, enums, devices, function signatures, the
+                 methods of each type (R); klk/names.kl the tables, klk/traits.kl type
+                 parameters, traits and instances (U), klk/device.kl device
+                 declarations, klk/attrs.kl attributes, klk/cabi.kl, cdata.kl C interop
+klk/check.kl     type checking and local name resolution: ast -> hir; the constant
+                 evaluator; cover.kl (exhaustiveness), expand.kl, regcheck.kl and others
+klk/hir.kl       the typed tree
+klk/mono.kl      monomorphization: instances of generic code, what a build reaches (U)
+klk/holders.kl   the static-str rule (D); graph.kl the control flow graph; moves.kl
+                 moves; loans.kl loans of views: liveness, conflicts (D); drops.kl, flow.kl
+klk/types.kl     Kl's types and their layouts (packed and explicit structs, H)
+klk/lower.kl     hir -> LLVM IR text (machine.kl handlers and starts, debuginfo.kl `-g`,
+                 cheader.kl `--lib` headers); the targets' triples and data layouts
+klk/build.kl     runs clang and ld.lld with the runtime; the `--lib` archive
+klk/klfmt.kl     klc fmt
+klk/doc.kl       klc doc and klc test --doc: the documented items (G); dochtml.kl its
+                 pages, docb.kl the built-ins' descriptions, markdown.kl comments' Markdown
+klk/genboard.kl  klc gen-board: lib/board.kl from MMIO_MAP.md
+klk/lsp.kl       klc lsp: the language server (lsp_*.kl: rename, signature help, quick
+                 fixes and the rest; super.kl the supervisor); ide.kl what the checker
+                 tells it (uses, types, scopes); json.kl JSON
+klk/libtext.kl   the embedded libraries and runtime (made by klk/tools/libpin.py)
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends (the mock's devices, H), the cache operations (H), f64
@@ -3737,9 +3764,9 @@ bodies from the table `@kl.every.bodies` (milestone Q2).
   to it); the guide's `kl module=NAME` blocks become such directories.
 - `// klc-test: NAME.kl`: the file is tests, run with `klc test NAME.kl`;
   `// out:` is klc test's output (milestone P). `tests/klctest` holds
-  samples for `klc test` itself, and `cargo test` also runs `klc test` on
+  samples for `klc test` itself, and the suite also runs `klc test` on
   each library with tests.
-- `docs/guide/*.md`: the user guide. `cargo test` compiles (and runs, where
+- `docs/guide/*.md`: the user guide. The suite compiles (and runs, where
   that means something) every code block in it: see `tests/guide/mod.rs` for the
   info-string grammar, and docs/guide/README.md.
 - A program may run for at most 60 s (a `wait until` that never ends would
@@ -3749,7 +3776,7 @@ bodies from the table `@kl.every.bodies` (milestone Q2).
   Files and fences with syntax errors (tests/fail, `kl fail`) are left as
   they are; `kl fragment` fences aren't checked.
 
-`cargo test` builds and runs every program for x86_64 at -O0 and -O2 (the
+The suite builds and runs every program for x86_64 at -O0 and -O2 (the
 hardware ones against the mock), checks every fail test, builds every
 program for klausscpu-linux when the KlaussCPU clang is present
 (`KL_SKIP_KLAUSSCPU=1` skips that), and runs every program bare metal on the
@@ -3757,7 +3784,7 @@ klausscc emulator at -O0 and -O2 when klausscc
 (`../klausscc/target/release/klausscc`, or `KLC_KLAUSSCC`) and the
 bare-metal toolchain are there (`KL_SKIP_BAREMETAL=1` skips that), comparing
 the UART output and the emulator's log of LED, 7-segment and RGB writes
-(`--board-io-log`). `cargo test -- NAME` selects tests by file name.
+(`--board-io-log`). `cargo test --release --manifest-path tests/Cargo.toml -- NAME` selects tests by file name.
 
 Every x86_64 program also runs as a checked build (`--checked`, at -O0 and
 -O2) and must behave the same (only the leak report may be added on
@@ -3767,9 +3794,9 @@ checked access path on freed memory (x86_64 and the emulator). And
 `tests/ir.sums` records a hash of the IR of each program in tests/run,
 tests/hw and examples for each target: the IR without `--checked` must
 not change (after an intended change of the code generator,
-`KL_BLESS_IR=1 cargo test -- ir.sums` rewrites the file).
+`KL_BLESS_IR=1 cargo test --release --manifest-path tests/Cargo.toml -- ir.sums` rewrites the file; klk/tools/expect.py checks it too and `--update KEY` rewrites it).
 
-Debug information (tests/debug/mod.rs; `cargo test -- debug`, with
+Debug information (tests/debug/mod.rs; `cargo test --release --manifest-path tests/Cargo.toml -- debug`, with
 klausscpu-llvm's build/bin or `KLAUSSCPU_LLVM_BIN`): every program also
 runs as a `-g` build at -O0 and -O2 on x86_64, behaving the same, and
 `llvm-dwarfdump --verify` accepts it (GNU ld's merging of a debug string
@@ -3784,8 +3811,7 @@ without the formatters).
 `tests/board.sh [DIR]` builds the run tests for the board (at -O2 and -O0)
 into `DIR` (default `target/kl-board`) with a manifest of the expected
 results and a `check.sh` to run there. It and tests/board-baremetal.sh build
-with `KLC` if set, else build/klc when bootstrap/build.sh has made it, else
-the Rust klc (`cargo build`, target/debug/klc):
+with `KLC` if set, else build/klc (made by bootstrap/build.sh):
 
 ```
 tests/board.sh

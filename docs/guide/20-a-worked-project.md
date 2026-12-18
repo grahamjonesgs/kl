@@ -278,7 +278,7 @@ every 250 ms {
 ```
 
 Put that before `main`, and `Rgb.led2 = 0;` at the end of `main`. The complete
-program is `examples/reaction.kl`, which `cargo test` also builds for the
+program is `examples/reaction.kl`, which the test suite also builds for the
 PC, the board's Linux and bare metal, and runs on the PC and the emulator.
 
 Two things make it safe:

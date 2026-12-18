@@ -60,12 +60,12 @@
         "kl.klcPath": {
           "type": "string",
           "default": "klc",
-          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). Runs the language server (`klc lsp`) and the builds. When it is `<kl>/build/klc` (the Kl klc `bootstrap/build.sh` installs) or `<kl>/target/<profile>/klc` (the Rust klc), `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
+          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). Runs the language server (`klc lsp`) and the builds. When it is `<kl>/build/klc` (the Kl klc `bootstrap/build.sh` installs), `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
         },
         "kl.restartOnKlcChange": {
           "type": "boolean",
           "default": true,
-          "description": "Restart the language server when the klc binary changes (after a cargo build), so it checks with the new compiler."
+          "description": "Restart the language server when the klc binary changes (after `bootstrap/build.sh`), so it checks with the new compiler."
         },
         "kl.target": {
           "type": "string",

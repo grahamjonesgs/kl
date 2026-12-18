@@ -12,11 +12,9 @@ no npm, no build step.
   the klc binary changes (`bootstrap/build.sh` installing a new
   `build/klc`), the server restarts on the new one within a few seconds
   (`kl.restartOnKlcChange`). With the default `kl.klcPath`, the klc is the
-  checkout's `build/klc`, the Kl klc (0.16.0; see "The Kl klc" below). For
-  the Rust klc (`klc-rust`, until h2), when the klc recorded at install is
-  `target/release/klc` or `target/debug/klc`, the newer of the two runs and
-  both are watched, so a debug-only `cargo build` is noticed too (0.5.3;
-  the output channel says which was chosen).
+  checkout's `build/klc`, the Kl klc (see "The Kl klc" below). (Until h2,
+  when the klc recorded at install was the Rust klc's `target/release/klc` or
+  `target/debug/klc`, the newer of the two ran and both were watched: 0.5.3.)
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
   one layout: the guide's chapter 22). A file with syntax errors isn't
@@ -144,9 +142,7 @@ no npm, no build step.
   checkout's `build/` (SELF_HOSTING_PLAN §76). `install-vscode.sh` records
   `build/klc` when it is there; the server runs it and restarts when it is
   rebuilt (`klc lsp` runs `klc-tools` beside it). A klc in `<kl>/build/`
-  finds `lldb-dap` and `klausscc` in the checkouts beside `<kl>`, as one in
-  `<kl>/target/<profile>/` does. The Rust klc (`target/release/klc`) still
-  works the same, for comparison. Since 0.16.1 the output channel warns,
+  finds `lldb-dap` and `klausscc` in the checkouts beside `<kl>`. Since 0.16.1 the output channel warns,
   when the server starts, if `build/klc` is stale: its `BUILD-INFO` names
   other sources than the checkout's `klk/`, `lib/` and `runtime/klrt.c`
   (klc embeds its library, so an edit of `lib/` needs `bootstrap/build.sh`
@@ -222,7 +218,7 @@ For debugging, also install the **LLDB DAP** extension
 
 | Setting | Default | |
 |---|---|---|
-| `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (recorded in `kl-install.json` in the installed copy: `build/klc` if `bootstrap/build.sh` made it, which is run and watched for restarts; when that is `target/release/klc` or `target/debug/klc`, the newer of the two existing builds is used, and both are watched). An explicit setting runs and watches only that file. |
+| `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (recorded in `kl-install.json` in the installed copy: `build/klc` if `bootstrap/build.sh` made it, which is run and watched for restarts). An explicit setting runs and watches only that file. |
 | `kl.restartOnKlcChange` | `true` | Restart the language server when the klc binary changes. |
 | `kl.target` | `x86_64-linux` | The target for checking, building, running, debugging. |
 | `kl.buildArgs` | `[]` | More klc arguments for every build (Build, Run, Run on board, Debug): the program's C files, relative to its folder, and libraries (`["helpers.c", "-l", "m"]`). Set it for the program's folder. |

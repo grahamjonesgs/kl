@@ -70,7 +70,7 @@ Each chapter introduces a few ideas, code first, then the explanation, and
 ends with two or three exercises. The exercises come with hints and no
 solutions: write the program and run it.
 
-**Every complete code block in this guide is compiled by `cargo test`**, and
+**Every complete code block in this guide is compiled by the test suite**, and
 run where that means something, so the examples match the compiler. The
 blocks are written like this:
 
@@ -97,8 +97,7 @@ top of `tests/guide/mod.rs`.
 
 - `klc` means the compiler. If you built it from source (`bootstrap/build.sh`,
   which needs only xz and clang) and haven't put it on your PATH, read `klc` as
-  `build/klc`. (The Rust klc, `cargo build --release`'s `target/release/klc`,
-  gives the same results; it is kept for comparison until it is retired.)
+  `build/klc`.
 - "The board" means the KlaussCPU on the Nexys A7 running Linux.
 - Integers are 64-bit unless a type says otherwise, and arithmetic wraps. The
   one floating-point type is `f64` (chapter 2), software floating point on

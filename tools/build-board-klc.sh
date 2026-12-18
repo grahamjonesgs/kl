@@ -27,8 +27,7 @@
 #
 # Needs the PC's Kl klc: KLC (default build/klc, which bootstrap/build.sh
 # makes), with klausscpu-runtime's clang wrapper beside the checkout (or
-# KLC_KLAUSSCPU_CLANG) for the link. The Rust klc (target/release/klc) can be
-# given as KLC too: the IR is the same.
+# KLC_KLAUSSCPU_CLANG) for the link.
 #   KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout for the kit
 #                     (default ../klausscpu-runtime)
 set -eu
@@ -53,7 +52,7 @@ for pair in "main.kl klc" "tools.kl klc-tools"; do
 done
 
 # The bare-metal kit: the files klc's bare-metal build reads from a
-# klausscpu-runtime checkout (src/driver.rs, build_baremetal).
+# klausscpu-runtime checkout (klk/build.kl).
 if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
 	W=$(mktemp -d)
 	trap 'rm -rf "$W"' EXIT

@@ -2,12 +2,12 @@
 """build-guide-html.py [OUT.html]: the user guide (docs/guide/*.md) as one
 self-contained web page: a chapter sidebar, Kl syntax colouring, and the test
 labels of each example (from its fenced block's info string, the same one
-`cargo test` reads; see tests/guide/mod.rs).  Default OUT: target/guide.html.
+the test suite reads; see tests/guide/mod.rs).  Default OUT: target/guide.html.
 After the chapters come appendices (EXTRAS): the design plan and the VS Code
 extension's README, whose code blocks are shown without test labels; then the
 library reference, which `klc doc --lib --fragment` writes (milestone G).
-The klc used is $KLC if set, else the repository's target/release/klc, built
-first with `cargo build --release` (a failed build stops the script).
+The klc used is $KLC if set, else the repository's build/klc (made by
+bootstrap/build.sh; the script stops if it is missing).
 
 Needs Python-Markdown.  Publish the result as a page, or open it in a browser.
 """
@@ -167,28 +167,13 @@ REPO_URL = "https://github.com/grahamjonesgs/kl/blob/main/"
 
 def klc_path():
     """The klc that writes the library reference: $KLC, else this
-    repository's release build (brought up to date), else its debug build."""
+    repository's build/klc (bootstrap/build.sh's)."""
     import os
     if os.environ.get("KLC"):
         return os.environ["KLC"]
-    if not (ROOT / "src").is_dir():
-        # (After h2, SELF_HOSTING_PLAN §81: the Kl klc, bootstrap/build.sh's.)
-        p = ROOT / "build" / "klc"
-        if not p.exists():
-            sys.exit("build-guide-html.py: no build/klc (run bootstrap/build.sh, or set KLC to a klc to use)")
-        return str(p)
-    # A klc older than the libraries would document old ones: build it, and
-    # stop if that fails rather than use a stale one.
-    try:
-        subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
-    except OSError as e:
-        sys.exit(f"build-guide-html.py: can't run cargo to build klc ({e}); set KLC to a klc to use")
-    except subprocess.CalledProcessError as e:
-        sys.exit(f"build-guide-html.py: `cargo build --release` failed (status {e.returncode}); "
-                 "fix the build, or set KLC to a klc to use")
-    p = ROOT / "target" / "release" / "klc"
+    p = ROOT / "build" / "klc"
     if not p.exists():
-        sys.exit("build-guide-html.py: cargo built no target/release/klc (set KLC to a klc to use)")
+        sys.exit("build-guide-html.py: no build/klc (run bootstrap/build.sh, or set KLC to a klc to use)")
     return str(p)
 
 
@@ -226,7 +211,7 @@ def main():
         _, sec = chapter_html(0, p, None, pre=f"x{letter}", tested=False,
                               base="" if parent == "." else parent)
         note = (f'<p class="appendix-note">Appendix {letter}: <code>{html.escape(rel)}</code> from the kl '
-                f'repository, as it stands; its code is not tested by <code>cargo test</code>.</p>')
+                f'repository, as it stands; its code is not tested by the test suite.</p>')
         extras.append((letter, nav_title, sec.replace(">", ">" + note, 1)))
     extras.append(("D", "Library reference", library_reference("D")))
     nav += '<li class="navsep" aria-hidden="true"></li>' + "".join(
@@ -359,7 +344,7 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
     <p class="brand"><img src="{{LOGO}}" alt=""><span>K<b>l</b> guide</span></p>
     <p class="sub">A Rust-like language for the KlaussCPU board</p>
     <ol id="nav">{{NAV}}</ol>
-    <p class="rev">from kl {{REV}}<br>every complete example<br>is run by <code>cargo test</code></p>
+    <p class="rev">from kl {{REV}}<br>every complete example<br>is run by the test suite</p>
   </aside>
   <main>
     <details class="mobilenav"><summary><img src="{{LOGO}}" alt="">Kl guide: chapters</summary><ol>{{NAV}}</ol></details>

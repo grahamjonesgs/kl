@@ -258,12 +258,9 @@ class KlLanguageClient {
   }
 
   // Restart the server when the klc binary changes (bootstrap/build.sh
-  // installing a new build/klc, or a cargo build of the Rust klc), so it
-  // never runs a stale compiler. FILES are the binaries to watch: just the
-  // klc that runs (build/klc), or both target/release/klc and target/debug/klc when
-  // that is how klc was found (util.klcChoice; the restart then runs
-  // whichever is newer). It polls each file's size, mtime and inode, and
-  // restarts once a change has held still for one poll (the build has
+  // installing a new build/klc), so it never runs a stale compiler. FILES
+  // are the binaries to watch: just the klc that runs (util.klcChoice). It
+  // polls each file's size, mtime and inode, and restarts once a change has held still for one poll (the build has
   // finished writing it). A file that is missing (not built yet, or
   // mid-build) keeps its last stamp and counts as changed when it appears.
   // kl.restartOnKlcChange turns it off.

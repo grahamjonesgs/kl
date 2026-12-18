@@ -29,7 +29,7 @@
 #   scp -r OUTDIR root@board:/data/kl-board
 #   ssh root@board 'sh /data/kl-board/check.sh'      # or: check.sh NAME...
 #
-# The expected results come from the same comment lines that cargo test
+# The expected results come from the same comment lines that the suite
 # reads (// out:, // exit:, // stderr:, // args:, // env:, // stdin...,
 # // merged:; see tests/suite.rs). tests/board-io.py (python3, on the PC)
 # writes the arguments and standard input as tests/suite.rs reads them.
@@ -83,7 +83,7 @@ REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 	echo "# NAME EXPECTED-EXIT (stdout in NAME.out, stderr substrings in NAME.stderr)"
 } > "$OUT/MANIFEST"
 
-# Build from tests/ so panic messages name run/NAME.kl, as under cargo test.
+# Build from tests/ so panic messages name run/NAME.kl, as under the suite.
 cd "$ROOT/tests"
 n=0
 # A directory with a main.kl is one program of several modules.

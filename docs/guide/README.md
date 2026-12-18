@@ -31,7 +31,7 @@ test`.
 
 ## How the examples are tested
 
-`cargo test` extracts every fenced code block from these files (see
+The test suite (`cargo test --release --manifest-path tests/Cargo.toml`) extracts every fenced code block from these files (see
 `tests/guide/mod.rs`) and runs it through the same machinery as the rest of
 the test suite. The info string of a block says what to check:
 

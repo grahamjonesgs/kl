@@ -14,7 +14,7 @@
 #   klausscc -i OUTDIR/NAME.elf -s -m        # load over the UART and watch it
 # then compare what it prints with NAME.uart, and look at the board.
 #
-# cargo test runs the same programs on the klausscc emulator.
+# The suite runs the same programs on the klausscc emulator.
 #
 # KL_CHECKED=1 builds them with klc --checked instead (default OUTDIR
 # target/kl-board-baremetal-checked): each should print the same, and
