@@ -23,8 +23,8 @@
 # --quick: expect, lspgold and frozen every 10th job, props every 4th, fixedpoint --quick.
 # Environment: GATES_CARGO (default `cargo`): the cargo command, e.g. a slot wrapper
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
-# Whole-corpus gates take long (expect ~2 min, lspgold ~6 min, frozen ~30 min with the probes,
-# selfcheck ~3 min, props ~5 min, the suite ~15 min on 24 cores); run it under the machine's
+# Whole-corpus gates take long (on 24 cores: expect 5 min, lspgold 5, frozen 51 with the probes,
+# selfcheck 3, props 12, fixedpoint 4, the suite 11: 1.5 hours); run it under the machine's
 # heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
