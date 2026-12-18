@@ -1,0 +1,14 @@
+# Expected results (lsp-stress): klk/tools/lspgold.py writes this file (--update) and checks it;
+# its docstring and SELF_HOSTING_PLAN.md §81 say what each record holds.
+
+== stress close after 100 bytes
+status 1
+read 100 da6b34d16652c4da
+
+== stress close after 300000 bytes
+status 1
+read 299996 9984cccfe63a117d
+
+== stress close after 67108864 bytes
+status 1
+read 5857696 630abfaf03e43457

@@ -5,9 +5,25 @@
 status 0
 ir 213ae1bfcdc6a518
 
+== build guide/guide-00-introduction-L27.kl klausscpu-linux --checked
+status 0
+ir 7912c437df7edbc0
+
+== build guide/guide-00-introduction-L27.kl klausscpu-linux -g
+status 0
+ir e707e430d73f2c78
+
 == build guide/guide-00-introduction-L27.kl x86_64-linux
 status 0
 ir 5d9655a0cec46196
+
+== build guide/guide-00-introduction-L27.kl x86_64-linux --checked
+status 0
+ir 6fba3485fcaf34fe
+
+== build guide/guide-00-introduction-L27.kl x86_64-linux -g
+status 0
+ir 8be6213609e1c526
 
 == build guide/guide-00-introduction-L42.kl x86_64-linux
 status 1
@@ -27,65 +43,193 @@ err| 1 error found
 status 0
 ir cfb1784aeadac5b2
 
+== build guide/guide-01-getting-started-L34.kl klausscpu-linux --checked
+status 0
+ir ace9cf13180d91c2
+
+== build guide/guide-01-getting-started-L34.kl klausscpu-linux -g
+status 0
+ir 3cd6474a316c2ce7
+
 == build guide/guide-01-getting-started-L34.kl x86_64-linux
 status 0
 ir fa444c9e8bfd2110
+
+== build guide/guide-01-getting-started-L34.kl x86_64-linux --checked
+status 0
+ir 344ec0c054c0b56c
+
+== build guide/guide-01-getting-started-L34.kl x86_64-linux -g
+status 0
+ir 9cb1e8542fffae65
 
 == build guide/guide-01-getting-started-L58.kl klausscpu-linux
 status 0
 ir 2fb4fb7e1ce72af6
 
+== build guide/guide-01-getting-started-L58.kl klausscpu-linux --checked
+status 0
+ir 6ea09e0e3bb2243a
+
+== build guide/guide-01-getting-started-L58.kl klausscpu-linux -g
+status 0
+ir 6a1c1ad06289c56d
+
 == build guide/guide-01-getting-started-L58.kl x86_64-linux
 status 0
 ir bd999e7c6761f808
+
+== build guide/guide-01-getting-started-L58.kl x86_64-linux --checked
+status 0
+ir e25e57bdb7093f7c
+
+== build guide/guide-01-getting-started-L58.kl x86_64-linux -g
+status 0
+ir 60ea911ed5d3fbab
 
 == build guide/guide-01-getting-started-L74.kl klausscpu-linux
 status 0
 ir 3df646ec19ba9ab8
 
+== build guide/guide-01-getting-started-L74.kl klausscpu-linux --checked
+status 0
+ir eff3eb7282dc4c5a
+
+== build guide/guide-01-getting-started-L74.kl klausscpu-linux -g
+status 0
+ir bd7887b6188c6bfc
+
 == build guide/guide-01-getting-started-L74.kl x86_64-linux
 status 0
 ir 2306318f45a4492e
+
+== build guide/guide-01-getting-started-L74.kl x86_64-linux --checked
+status 0
+ir 49a41a9a7046f298
+
+== build guide/guide-01-getting-started-L74.kl x86_64-linux -g
+status 0
+ir 87dfb51e45165272
 
 == build guide/guide-02-values-and-types-L108.kl klausscpu-linux
 status 0
 ir 80e4aa08f7dd2467
 
+== build guide/guide-02-values-and-types-L108.kl klausscpu-linux --checked
+status 0
+ir abac3d6150159571
+
+== build guide/guide-02-values-and-types-L108.kl klausscpu-linux -g
+status 0
+ir 99ae8ceeac03cc05
+
 == build guide/guide-02-values-and-types-L108.kl x86_64-linux
 status 0
 ir 527000505a481495
+
+== build guide/guide-02-values-and-types-L108.kl x86_64-linux --checked
+status 0
+ir c461a0efdf2e4a7f
+
+== build guide/guide-02-values-and-types-L108.kl x86_64-linux -g
+status 0
+ir 649d995690f6aac3
 
 == build guide/guide-02-values-and-types-L142.kl klausscpu-linux
 status 0
 ir f09e3342e173bfdb
 
+== build guide/guide-02-values-and-types-L142.kl klausscpu-linux --checked
+status 0
+ir 03219f33ad29c9d0
+
+== build guide/guide-02-values-and-types-L142.kl klausscpu-linux -g
+status 0
+ir 1af6196f2f2d19c3
+
 == build guide/guide-02-values-and-types-L142.kl x86_64-linux
 status 0
 ir befc3de6a221b221
+
+== build guide/guide-02-values-and-types-L142.kl x86_64-linux --checked
+status 0
+ir 09ce182e941b543a
+
+== build guide/guide-02-values-and-types-L142.kl x86_64-linux -g
+status 0
+ir 560e468456e432d5
 
 == build guide/guide-02-values-and-types-L166.kl klausscpu-linux
 status 0
 ir 6f02b567dfbf6f00
 
+== build guide/guide-02-values-and-types-L166.kl klausscpu-linux --checked
+status 0
+ir a288dbb8c9c708bb
+
+== build guide/guide-02-values-and-types-L166.kl klausscpu-linux -g
+status 0
+ir d7b24e5e11dcdd3d
+
 == build guide/guide-02-values-and-types-L166.kl x86_64-linux
 status 0
 ir eb0a78e2279cba82
+
+== build guide/guide-02-values-and-types-L166.kl x86_64-linux --checked
+status 0
+ir ce782cbd05323a91
+
+== build guide/guide-02-values-and-types-L166.kl x86_64-linux -g
+status 0
+ir 0d6145bddd9ce42b
 
 == build guide/guide-02-values-and-types-L188.kl klausscpu-linux
 status 0
 ir 32f75b29cdf78391
 
+== build guide/guide-02-values-and-types-L188.kl klausscpu-linux --checked
+status 0
+ir cd77a2e00b1ad140
+
+== build guide/guide-02-values-and-types-L188.kl klausscpu-linux -g
+status 0
+ir 4f13ae1830bb28fd
+
 == build guide/guide-02-values-and-types-L188.kl x86_64-linux
 status 0
 ir 23cc0b151d640b4f
+
+== build guide/guide-02-values-and-types-L188.kl x86_64-linux --checked
+status 0
+ir 9567c3314cb9b292
+
+== build guide/guide-02-values-and-types-L188.kl x86_64-linux -g
+status 0
+ir c6b7cd6d1b06b28b
 
 == build guide/guide-02-values-and-types-L212.kl klausscpu-linux
 status 0
 ir 7857a7def4c9b488
 
+== build guide/guide-02-values-and-types-L212.kl klausscpu-linux --checked
+status 0
+ir c03e69ba0e770f95
+
+== build guide/guide-02-values-and-types-L212.kl klausscpu-linux -g
+status 0
+ir e8cf6fe5af99224e
+
 == build guide/guide-02-values-and-types-L212.kl x86_64-linux
 status 0
 ir 2e5f59cf61afbc02
+
+== build guide/guide-02-values-and-types-L212.kl x86_64-linux --checked
+status 0
+ir 61045d54cd84f04b
+
+== build guide/guide-02-values-and-types-L212.kl x86_64-linux -g
+status 0
+ir f856383c48078b10
 
 == build guide/guide-02-values-and-types-L236.kl x86_64-linux
 status 1
@@ -100,9 +244,25 @@ err| 1 error found
 status 0
 ir 7eba128ede9ba427
 
+== build guide/guide-02-values-and-types-L259.kl klausscpu-linux --checked
+status 0
+ir 5292d416253fde9c
+
+== build guide/guide-02-values-and-types-L259.kl klausscpu-linux -g
+status 0
+ir 460edfb6cfe4dc43
+
 == build guide/guide-02-values-and-types-L259.kl x86_64-linux
 status 0
 ir 03301195d9d9d91d
+
+== build guide/guide-02-values-and-types-L259.kl x86_64-linux --checked
+status 0
+ir 3a9e0b780991937e
+
+== build guide/guide-02-values-and-types-L259.kl x86_64-linux -g
+status 0
+ir 68792d6d1732321d
 
 == build guide/guide-02-values-and-types-L26.kl x86_64-linux
 status 1
@@ -115,17 +275,49 @@ err| 1 error found
 status 0
 ir af8ff7fa3bf1232b
 
+== build guide/guide-02-values-and-types-L294.kl klausscpu-linux --checked
+status 0
+ir ed97aea41ea4668b
+
+== build guide/guide-02-values-and-types-L294.kl klausscpu-linux -g
+status 0
+ir d654265942fdfd8b
+
 == build guide/guide-02-values-and-types-L294.kl x86_64-linux
 status 0
 ir 69c21fdd01f4e1ad
+
+== build guide/guide-02-values-and-types-L294.kl x86_64-linux --checked
+status 0
+ir 92cc5836cf962349
+
+== build guide/guide-02-values-and-types-L294.kl x86_64-linux -g
+status 0
+ir 2c5c39bd05a288fd
 
 == build guide/guide-02-values-and-types-L360.kl klausscpu-linux
 status 0
 ir 0b6f0cfab4f5d232
 
+== build guide/guide-02-values-and-types-L360.kl klausscpu-linux --checked
+status 0
+ir b24004fce3f624a9
+
+== build guide/guide-02-values-and-types-L360.kl klausscpu-linux -g
+status 0
+ir 1879fedda412fbbd
+
 == build guide/guide-02-values-and-types-L360.kl x86_64-linux
 status 0
 ir 65113889a81d8c64
+
+== build guide/guide-02-values-and-types-L360.kl x86_64-linux --checked
+status 0
+ir 9ec88a3bfb99d853
+
+== build guide/guide-02-values-and-types-L360.kl x86_64-linux -g
+status 0
+ir 5d6118c89f46a523
 
 == build guide/guide-02-values-and-types-L379.kl x86_64-linux
 status 1
@@ -141,33 +333,97 @@ err| 1 error found
 status 0
 ir c53cf2546730955e
 
+== build guide/guide-02-values-and-types-L39.kl klausscpu-linux --checked
+status 0
+ir 091736db3e2c16d0
+
+== build guide/guide-02-values-and-types-L39.kl klausscpu-linux -g
+status 0
+ir a6948d36f587309d
+
 == build guide/guide-02-values-and-types-L39.kl x86_64-linux
 status 0
 ir 24a02e0fef2711dc
+
+== build guide/guide-02-values-and-types-L39.kl x86_64-linux --checked
+status 0
+ir b5e27368e3e590de
+
+== build guide/guide-02-values-and-types-L39.kl x86_64-linux -g
+status 0
+ir 59265fee7d09b78b
 
 == build guide/guide-02-values-and-types-L399.kl klausscpu-linux
 status 0
 ir 87deaf75dc2cca69
 
+== build guide/guide-02-values-and-types-L399.kl klausscpu-linux --checked
+status 0
+ir 8d8f6d8ed529ef67
+
+== build guide/guide-02-values-and-types-L399.kl klausscpu-linux -g
+status 0
+ir 3d004f0ae1504b63
+
 == build guide/guide-02-values-and-types-L399.kl x86_64-linux
 status 0
 ir d50ad8bf433c63e7
+
+== build guide/guide-02-values-and-types-L399.kl x86_64-linux --checked
+status 0
+ir 2a8032b39494b89d
+
+== build guide/guide-02-values-and-types-L399.kl x86_64-linux -g
+status 0
+ir 66ad052f52fc9289
 
 == build guide/guide-02-values-and-types-L439.kl klausscpu-linux
 status 0
 ir 44947ad17e522c95
 
+== build guide/guide-02-values-and-types-L439.kl klausscpu-linux --checked
+status 0
+ir edc5441eea5bb229
+
+== build guide/guide-02-values-and-types-L439.kl klausscpu-linux -g
+status 0
+ir a52d97a383228dd8
+
 == build guide/guide-02-values-and-types-L439.kl x86_64-linux
 status 0
 ir 3aa10c93c17018ef
+
+== build guide/guide-02-values-and-types-L439.kl x86_64-linux --checked
+status 0
+ir b36ad19ecd40db4b
+
+== build guide/guide-02-values-and-types-L439.kl x86_64-linux -g
+status 0
+ir ef7c0b9c0147d8d2
 
 == build guide/guide-02-values-and-types-L469.kl klausscpu-linux
 status 0
 ir 7c783616c7f47ee6
 
+== build guide/guide-02-values-and-types-L469.kl klausscpu-linux --checked
+status 0
+ir b5b42f61b519fad6
+
+== build guide/guide-02-values-and-types-L469.kl klausscpu-linux -g
+status 0
+ir cab1951c37534ce9
+
 == build guide/guide-02-values-and-types-L469.kl x86_64-linux
 status 0
 ir d3a5ea3bcb794afc
+
+== build guide/guide-02-values-and-types-L469.kl x86_64-linux --checked
+status 0
+ir 1312164557a5c410
+
+== build guide/guide-02-values-and-types-L469.kl x86_64-linux -g
+status 0
+ir 3f5b709304bb957b
 
 == build guide/guide-02-values-and-types-L497.kl x86_64-linux
 status 1
@@ -181,9 +437,25 @@ err| 1 error found
 status 0
 ir d18de6662d2e529c
 
+== build guide/guide-02-values-and-types-L5.kl klausscpu-linux --checked
+status 0
+ir bf1e7c173c00a82d
+
+== build guide/guide-02-values-and-types-L5.kl klausscpu-linux -g
+status 0
+ir 89cdc13fa652be02
+
 == build guide/guide-02-values-and-types-L5.kl x86_64-linux
 status 0
 ir 45ea74aff423528e
+
+== build guide/guide-02-values-and-types-L5.kl x86_64-linux --checked
+status 0
+ir b617ee1b0bc92b47
+
+== build guide/guide-02-values-and-types-L5.kl x86_64-linux -g
+status 0
+ir 0b2e50a3fc9283d4
 
 == build guide/guide-02-values-and-types-L511.kl x86_64-linux
 status 1
@@ -199,17 +471,49 @@ err| 1 error found
 status 0
 ir dc50c0ae4e17f686
 
+== build guide/guide-02-values-and-types-L530.kl klausscpu-linux --checked
+status 0
+ir 48a86e9d232aaf46
+
+== build guide/guide-02-values-and-types-L530.kl klausscpu-linux -g
+status 0
+ir 8e1eab53f910dfa0
+
 == build guide/guide-02-values-and-types-L530.kl x86_64-linux
 status 0
 ir a4df49f98e8c9948
+
+== build guide/guide-02-values-and-types-L530.kl x86_64-linux --checked
+status 0
+ir 9c26aa38d138d278
+
+== build guide/guide-02-values-and-types-L530.kl x86_64-linux -g
+status 0
+ir 39aa2826de71c8fa
 
 == build guide/guide-02-values-and-types-L54.kl klausscpu-linux
 status 0
 ir 1d5debf88191fb0a
 
+== build guide/guide-02-values-and-types-L54.kl klausscpu-linux --checked
+status 0
+ir 4e06c7b6954bc768
+
+== build guide/guide-02-values-and-types-L54.kl klausscpu-linux -g
+status 0
+ir e3ae45ff37ab78a9
+
 == build guide/guide-02-values-and-types-L54.kl x86_64-linux
 status 0
 ir 3d4da53cc7c16940
+
+== build guide/guide-02-values-and-types-L54.kl x86_64-linux --checked
+status 0
+ir 2ba6eab0ed9f15ba
+
+== build guide/guide-02-values-and-types-L54.kl x86_64-linux -g
+status 0
+ir fb02dba9f916a92f
 
 == build guide/guide-02-values-and-types-L68.kl x86_64-linux
 status 1
@@ -222,9 +526,25 @@ err| 1 error found
 status 0
 ir 081628e4e2dc7e92
 
+== build guide/guide-02-values-and-types-L83.kl klausscpu-linux --checked
+status 0
+ir c5277484e1e18a35
+
+== build guide/guide-02-values-and-types-L83.kl klausscpu-linux -g
+status 0
+ir ca5577d6b27e73e0
+
 == build guide/guide-02-values-and-types-L83.kl x86_64-linux
 status 0
 ir 2ce2644a09704a38
+
+== build guide/guide-02-values-and-types-L83.kl x86_64-linux --checked
+status 0
+ir 0fb9d87adc901de7
+
+== build guide/guide-02-values-and-types-L83.kl x86_64-linux -g
+status 0
+ir bdb4799a01f89066
 
 == build guide/guide-03-control-flow-L105.kl x86_64-linux
 status 1
@@ -242,25 +562,73 @@ err| 2 errors found
 status 0
 ir d795cd0e40069264
 
+== build guide/guide-03-control-flow-L133.kl klausscpu-linux --checked
+status 0
+ir 0fddf7aac47ccdf5
+
+== build guide/guide-03-control-flow-L133.kl klausscpu-linux -g
+status 0
+ir 6b78ea94af45a6ee
+
 == build guide/guide-03-control-flow-L133.kl x86_64-linux
 status 0
 ir 6225d11d09cd688e
+
+== build guide/guide-03-control-flow-L133.kl x86_64-linux --checked
+status 0
+ir 427a4cbb12b32ca7
+
+== build guide/guide-03-control-flow-L133.kl x86_64-linux -g
+status 0
+ir 1676c247e4f25f6c
 
 == build guide/guide-03-control-flow-L172.kl klausscpu-linux
 status 0
 ir 5be5d159f3af7081
 
+== build guide/guide-03-control-flow-L172.kl klausscpu-linux --checked
+status 0
+ir d791e5cb6a7d6647
+
+== build guide/guide-03-control-flow-L172.kl klausscpu-linux -g
+status 0
+ir b3428a80db74649a
+
 == build guide/guide-03-control-flow-L172.kl x86_64-linux
 status 0
 ir fc9230b125c7feab
+
+== build guide/guide-03-control-flow-L172.kl x86_64-linux --checked
+status 0
+ir 2b0fcedda445c429
+
+== build guide/guide-03-control-flow-L172.kl x86_64-linux -g
+status 0
+ir 96542e5c7501010c
 
 == build guide/guide-03-control-flow-L197.kl klausscpu-linux
 status 0
 ir 08cf077fcc9f4863
 
+== build guide/guide-03-control-flow-L197.kl klausscpu-linux --checked
+status 0
+ir 1f72990ecfb3b362
+
+== build guide/guide-03-control-flow-L197.kl klausscpu-linux -g
+status 0
+ir a99035a31a5c3fdd
+
 == build guide/guide-03-control-flow-L197.kl x86_64-linux
 status 0
 ir 28cd675a6731a2a5
+
+== build guide/guide-03-control-flow-L197.kl x86_64-linux --checked
+status 0
+ir 6e6b9efbd3f4d184
+
+== build guide/guide-03-control-flow-L197.kl x86_64-linux -g
+status 0
+ir e66f01f81c9da84b
 
 == build guide/guide-03-control-flow-L233.kl x86_64-linux
 status 1
@@ -278,9 +646,25 @@ err| 2 errors found
 status 0
 ir c893746c34a3f372
 
+== build guide/guide-03-control-flow-L251.kl klausscpu-linux --checked
+status 0
+ir f9721afb0c23d2f9
+
+== build guide/guide-03-control-flow-L251.kl klausscpu-linux -g
+status 0
+ir da843c47bd0c3958
+
 == build guide/guide-03-control-flow-L251.kl x86_64-linux
 status 0
 ir 74169be6b8cf8738
+
+== build guide/guide-03-control-flow-L251.kl x86_64-linux --checked
+status 0
+ir b3d6630bbe896c97
+
+== build guide/guide-03-control-flow-L251.kl x86_64-linux -g
+status 0
+ir 78c3815d359e82ba
 
 == build guide/guide-03-control-flow-L27.kl x86_64-linux
 status 1
@@ -293,49 +677,145 @@ err| 1 error found
 status 0
 ir 838c60defd7bb6d1
 
+== build guide/guide-03-control-flow-L289.kl klausscpu-linux --checked
+status 0
+ir 183a930237b9b497
+
+== build guide/guide-03-control-flow-L289.kl klausscpu-linux -g
+status 0
+ir 2463f8f830a3eb3b
+
 == build guide/guide-03-control-flow-L289.kl x86_64-linux
 status 0
 ir 08fb34c492d5b8bb
+
+== build guide/guide-03-control-flow-L289.kl x86_64-linux --checked
+status 0
+ir 1847e1185ae32ae1
+
+== build guide/guide-03-control-flow-L289.kl x86_64-linux -g
+status 0
+ir 646920a19f64a5cd
 
 == build guide/guide-03-control-flow-L329.kl klausscpu-linux
 status 0
 ir ed6774550ac6320b
 
+== build guide/guide-03-control-flow-L329.kl klausscpu-linux --checked
+status 0
+ir 66b126465d837c0b
+
+== build guide/guide-03-control-flow-L329.kl klausscpu-linux -g
+status 0
+ir 1a9ccd5776f32991
+
 == build guide/guide-03-control-flow-L329.kl x86_64-linux
 status 0
 ir f6c08a5ac25bd0d1
+
+== build guide/guide-03-control-flow-L329.kl x86_64-linux --checked
+status 0
+ir 65caf339bb1c7bfd
+
+== build guide/guide-03-control-flow-L329.kl x86_64-linux -g
+status 0
+ir f4438074f4540cd3
 
 == build guide/guide-03-control-flow-L369.kl klausscpu-linux
 status 0
 ir 3403862f29808b6a
 
+== build guide/guide-03-control-flow-L369.kl klausscpu-linux --checked
+status 0
+ir 171d827bd33755cc
+
+== build guide/guide-03-control-flow-L369.kl klausscpu-linux -g
+status 0
+ir 17e05ba8da468005
+
 == build guide/guide-03-control-flow-L369.kl x86_64-linux
 status 0
 ir a58af3c533048cb8
+
+== build guide/guide-03-control-flow-L369.kl x86_64-linux --checked
+status 0
+ir 3b73ca8c3fc70a56
+
+== build guide/guide-03-control-flow-L369.kl x86_64-linux -g
+status 0
+ir 9ca6862907083663
 
 == build guide/guide-03-control-flow-L39.kl klausscpu-linux
 status 0
 ir ee578d12d2018267
 
+== build guide/guide-03-control-flow-L39.kl klausscpu-linux --checked
+status 0
+ir 6c4db03721552884
+
+== build guide/guide-03-control-flow-L39.kl klausscpu-linux -g
+status 0
+ir 621d79cd951a2852
+
 == build guide/guide-03-control-flow-L39.kl x86_64-linux
 status 0
 ir b851c51bbf0a93e9
+
+== build guide/guide-03-control-flow-L39.kl x86_64-linux --checked
+status 0
+ir c40b51c488b875da
+
+== build guide/guide-03-control-flow-L39.kl x86_64-linux -g
+status 0
+ir 3d959b8213febb98
 
 == build guide/guide-03-control-flow-L419.kl klausscpu-linux
 status 0
 ir d54ef3e98b9a2e34
 
+== build guide/guide-03-control-flow-L419.kl klausscpu-linux --checked
+status 0
+ir ebf33fac0f6a2f2f
+
+== build guide/guide-03-control-flow-L419.kl klausscpu-linux -g
+status 0
+ir 1af62c2104589d8b
+
 == build guide/guide-03-control-flow-L419.kl x86_64-linux
 status 0
 ir b919ed8bdcf3d056
+
+== build guide/guide-03-control-flow-L419.kl x86_64-linux --checked
+status 0
+ir 3af825df56588ad9
+
+== build guide/guide-03-control-flow-L419.kl x86_64-linux -g
+status 0
+ir acd2ef8ae525053d
 
 == build guide/guide-03-control-flow-L444.kl klausscpu-linux
 status 0
 ir cb13f6ec65348816
 
+== build guide/guide-03-control-flow-L444.kl klausscpu-linux --checked
+status 0
+ir 592b4ecea5854925
+
+== build guide/guide-03-control-flow-L444.kl klausscpu-linux -g
+status 0
+ir 4b24b4a51ab7f7be
+
 == build guide/guide-03-control-flow-L444.kl x86_64-linux
 status 0
 ir 966fd42661caabf0
+
+== build guide/guide-03-control-flow-L444.kl x86_64-linux --checked
+status 0
+ir 91f5013545996a13
+
+== build guide/guide-03-control-flow-L444.kl x86_64-linux -g
+status 0
+ir 83aef496d32842d0
 
 == build guide/guide-03-control-flow-L484.kl x86_64-linux
 status 1
@@ -349,57 +829,169 @@ err| 1 error found
 status 0
 ir cbef78acbd5f21ed
 
+== build guide/guide-03-control-flow-L5.kl klausscpu-linux --checked
+status 0
+ir 0c41762239340fef
+
+== build guide/guide-03-control-flow-L5.kl klausscpu-linux -g
+status 0
+ir 8ace0679e34c1431
+
 == build guide/guide-03-control-flow-L5.kl x86_64-linux
 status 0
 ir d4a82f9b9e7cc6e3
+
+== build guide/guide-03-control-flow-L5.kl x86_64-linux --checked
+status 0
+ir 9b2b414b4da3bd81
+
+== build guide/guide-03-control-flow-L5.kl x86_64-linux -g
+status 0
+ir c6f4f04a103e7cb3
 
 == build guide/guide-03-control-flow-L505.kl klausscpu-linux
 status 0
 ir ceefe2033462ef6e
 
+== build guide/guide-03-control-flow-L505.kl klausscpu-linux --checked
+status 0
+ir 3f65b31f038c6a34
+
+== build guide/guide-03-control-flow-L505.kl klausscpu-linux -g
+status 0
+ir a3db22368ff08bc2
+
 == build guide/guide-03-control-flow-L505.kl x86_64-linux
 status 0
 ir f461def8db2af860
+
+== build guide/guide-03-control-flow-L505.kl x86_64-linux --checked
+status 0
+ir 6c0f9dbc3fb5eebe
+
+== build guide/guide-03-control-flow-L505.kl x86_64-linux -g
+status 0
+ir 544bce0264f7bd04
 
 == build guide/guide-03-control-flow-L537.kl klausscpu-linux
 status 0
 ir 3cec4da92e1048c4
 
+== build guide/guide-03-control-flow-L537.kl klausscpu-linux --checked
+status 0
+ir efe699133b8d37a0
+
+== build guide/guide-03-control-flow-L537.kl klausscpu-linux -g
+status 0
+ir e902aacca6ed3c34
+
 == build guide/guide-03-control-flow-L537.kl x86_64-linux
 status 0
 ir 1784045dae725ea6
+
+== build guide/guide-03-control-flow-L537.kl x86_64-linux --checked
+status 0
+ir 5c85c9416423fa4e
+
+== build guide/guide-03-control-flow-L537.kl x86_64-linux -g
+status 0
+ir 2cb784cc2eef2816
 
 == build guide/guide-03-control-flow-L74.kl klausscpu-linux
 status 0
 ir 6c187ba3ce5fa794
 
+== build guide/guide-03-control-flow-L74.kl klausscpu-linux --checked
+status 0
+ir ff7a9c3eaf27db3b
+
+== build guide/guide-03-control-flow-L74.kl klausscpu-linux -g
+status 0
+ir 771e3f8be7a24fcd
+
 == build guide/guide-03-control-flow-L74.kl x86_64-linux
 status 0
 ir 097f24e2a90f1bc2
+
+== build guide/guide-03-control-flow-L74.kl x86_64-linux --checked
+status 0
+ir 01b84c20cbf1a045
+
+== build guide/guide-03-control-flow-L74.kl x86_64-linux -g
+status 0
+ir 792eefd5bd56dce3
 
 == build guide/guide-04-functions-L111.kl klausscpu-linux
 status 0
 ir 92e7d2ee03a92ac2
 
+== build guide/guide-04-functions-L111.kl klausscpu-linux --checked
+status 0
+ir fc212e228f9310b5
+
+== build guide/guide-04-functions-L111.kl klausscpu-linux -g
+status 0
+ir e1f4018efa3f546a
+
 == build guide/guide-04-functions-L111.kl x86_64-linux
 status 0
 ir caede02d40436d34
+
+== build guide/guide-04-functions-L111.kl x86_64-linux --checked
+status 0
+ir 9cdc26fd6411756f
+
+== build guide/guide-04-functions-L111.kl x86_64-linux -g
+status 0
+ir 075dac5f98b39344
 
 == build guide/guide-04-functions-L136.kl klausscpu-linux
 status 0
 ir 2b6048a55c1b7991
 
+== build guide/guide-04-functions-L136.kl klausscpu-linux --checked
+status 0
+ir 7624b5635751e16f
+
+== build guide/guide-04-functions-L136.kl klausscpu-linux -g
+status 0
+ir b264ae5b7cefcf56
+
 == build guide/guide-04-functions-L136.kl x86_64-linux
 status 0
 ir 8bff914113b6f09f
+
+== build guide/guide-04-functions-L136.kl x86_64-linux --checked
+status 0
+ir 2ae857ed2af54eb9
+
+== build guide/guide-04-functions-L136.kl x86_64-linux -g
+status 0
+ir 1fea3ca048ef27ac
 
 == build guide/guide-04-functions-L164.kl klausscpu-linux
 status 0
 ir 67e4604e43a4af53
 
+== build guide/guide-04-functions-L164.kl klausscpu-linux --checked
+status 0
+ir 1055f8b144ad322f
+
+== build guide/guide-04-functions-L164.kl klausscpu-linux -g
+status 0
+ir f5c562557e1cba68
+
 == build guide/guide-04-functions-L164.kl x86_64-linux
 status 0
 ir 046b3a3eca91c2e5
+
+== build guide/guide-04-functions-L164.kl x86_64-linux --checked
+status 0
+ir 36b25e8d21a28409
+
+== build guide/guide-04-functions-L164.kl x86_64-linux -g
+status 0
+ir 6435e0ba36cc2f5a
 
 == build guide/guide-04-functions-L193.kl x86_64-linux
 status 1
@@ -436,33 +1028,97 @@ err| 1 error found
 status 0
 ir ff4cb5a039c2ca61
 
+== build guide/guide-04-functions-L26.kl klausscpu-linux --checked
+status 0
+ir 2e6e0485d042a9e9
+
+== build guide/guide-04-functions-L26.kl klausscpu-linux -g
+status 0
+ir 894e07088018364e
+
 == build guide/guide-04-functions-L26.kl x86_64-linux
 status 0
 ir 1c93e757d5d49083
+
+== build guide/guide-04-functions-L26.kl x86_64-linux --checked
+status 0
+ir 20b98dff5ed3e5eb
+
+== build guide/guide-04-functions-L26.kl x86_64-linux -g
+status 0
+ir 81a24a19a510adc8
 
 == build guide/guide-04-functions-L3.kl klausscpu-linux
 status 0
 ir 88bb4c4af3bc01e8
 
+== build guide/guide-04-functions-L3.kl klausscpu-linux --checked
+status 0
+ir fdf98433a71252b6
+
+== build guide/guide-04-functions-L3.kl klausscpu-linux -g
+status 0
+ir ea68796dc8409566
+
 == build guide/guide-04-functions-L3.kl x86_64-linux
 status 0
 ir 3a3713dbed54d996
+
+== build guide/guide-04-functions-L3.kl x86_64-linux --checked
+status 0
+ir c59fa76c7a819d24
+
+== build guide/guide-04-functions-L3.kl x86_64-linux -g
+status 0
+ir cbc692510094c808
 
 == build guide/guide-04-functions-L67.kl klausscpu-linux
 status 0
 ir d214310dead0c20e
 
+== build guide/guide-04-functions-L67.kl klausscpu-linux --checked
+status 0
+ir 2f44f181655ce9f8
+
+== build guide/guide-04-functions-L67.kl klausscpu-linux -g
+status 0
+ir 8741745057cf2208
+
 == build guide/guide-04-functions-L67.kl x86_64-linux
 status 0
 ir 5a83f9a52d390cc8
+
+== build guide/guide-04-functions-L67.kl x86_64-linux --checked
+status 0
+ir 31479f934f2d0656
+
+== build guide/guide-04-functions-L67.kl x86_64-linux -g
+status 0
+ir 9fed2a05612d36e6
 
 == build guide/guide-04-functions-L90.kl klausscpu-linux
 status 0
 ir b4d5b964e84ff62f
 
+== build guide/guide-04-functions-L90.kl klausscpu-linux --checked
+status 0
+ir c97c009353d86c7a
+
+== build guide/guide-04-functions-L90.kl klausscpu-linux -g
+status 0
+ir c20bf16189f9a8d5
+
 == build guide/guide-04-functions-L90.kl x86_64-linux
 status 0
 ir 1d9559c44d683fc1
+
+== build guide/guide-04-functions-L90.kl x86_64-linux --checked
+status 0
+ir 711cb58377fd0e58
+
+== build guide/guide-04-functions-L90.kl x86_64-linux -g
+status 0
+ir f55008ba22448563
 
 == build guide/guide-05-structs-arrays-slices-strings-L117.kl x86_64-linux
 status 1
@@ -482,17 +1138,49 @@ err| 2 errors found
 status 0
 ir 35a696d74804ad25
 
+== build guide/guide-05-structs-arrays-slices-strings-L132.kl klausscpu-linux --checked
+status 0
+ir 72488ff0998bddce
+
+== build guide/guide-05-structs-arrays-slices-strings-L132.kl klausscpu-linux -g
+status 0
+ir 024d4854b877150f
+
 == build guide/guide-05-structs-arrays-slices-strings-L132.kl x86_64-linux
 status 0
 ir 343888f983071cc3
+
+== build guide/guide-05-structs-arrays-slices-strings-L132.kl x86_64-linux --checked
+status 0
+ir 2636eaca69778ef0
+
+== build guide/guide-05-structs-arrays-slices-strings-L132.kl x86_64-linux -g
+status 0
+ir cbc325b084c0b4dd
 
 == build guide/guide-05-structs-arrays-slices-strings-L161.kl klausscpu-linux
 status 0
 ir 956f1a84e08659a7
 
+== build guide/guide-05-structs-arrays-slices-strings-L161.kl klausscpu-linux --checked
+status 0
+ir acfea64604a7692b
+
+== build guide/guide-05-structs-arrays-slices-strings-L161.kl klausscpu-linux -g
+status 0
+ir 901eb764409c3d74
+
 == build guide/guide-05-structs-arrays-slices-strings-L161.kl x86_64-linux
 status 0
 ir bc6fb2ab715d2605
+
+== build guide/guide-05-structs-arrays-slices-strings-L161.kl x86_64-linux --checked
+status 0
+ir ad939f7b89c3e61d
+
+== build guide/guide-05-structs-arrays-slices-strings-L161.kl x86_64-linux -g
+status 0
+ir 6f1334ac70c4f3d2
 
 == build guide/guide-05-structs-arrays-slices-strings-L201.kl x86_64-linux
 status 1
@@ -507,41 +1195,121 @@ err| 1 error found
 status 0
 ir 441c576bb88d70fe
 
+== build guide/guide-05-structs-arrays-slices-strings-L229.kl klausscpu-linux --checked
+status 0
+ir e54a475c3f72cbf1
+
+== build guide/guide-05-structs-arrays-slices-strings-L229.kl klausscpu-linux -g
+status 0
+ir be3022372b10f720
+
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux
 status 0
 ir a080d1058437ec94
+
+== build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux --checked
+status 0
+ir f1c97cf5ab1913e3
+
+== build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux -g
+status 0
+ir 8fb7e01d44f846ae
 
 == build guide/guide-05-structs-arrays-slices-strings-L284.kl klausscpu-linux
 status 0
 ir 3954d735f9bf65cb
 
+== build guide/guide-05-structs-arrays-slices-strings-L284.kl klausscpu-linux --checked
+status 0
+ir 3935a265f128ac9c
+
+== build guide/guide-05-structs-arrays-slices-strings-L284.kl klausscpu-linux -g
+status 0
+ir b9d70f03959dad72
+
 == build guide/guide-05-structs-arrays-slices-strings-L284.kl x86_64-linux
 status 0
 ir d5b98ffad9555545
+
+== build guide/guide-05-structs-arrays-slices-strings-L284.kl x86_64-linux --checked
+status 0
+ir 347304c36c1936d2
+
+== build guide/guide-05-structs-arrays-slices-strings-L284.kl x86_64-linux -g
+status 0
+ir 7f45e744a5be8ad8
 
 == build guide/guide-05-structs-arrays-slices-strings-L33.kl klausscpu-linux
 status 0
 ir 5ab052e18a9d77c3
 
+== build guide/guide-05-structs-arrays-slices-strings-L33.kl klausscpu-linux --checked
+status 0
+ir 7154b230fafc3c52
+
+== build guide/guide-05-structs-arrays-slices-strings-L33.kl klausscpu-linux -g
+status 0
+ir 8d9c4eed403843a7
+
 == build guide/guide-05-structs-arrays-slices-strings-L33.kl x86_64-linux
 status 0
 ir 59230b0a6b01ffcd
+
+== build guide/guide-05-structs-arrays-slices-strings-L33.kl x86_64-linux --checked
+status 0
+ir c060fa1a31bfdf70
+
+== build guide/guide-05-structs-arrays-slices-strings-L33.kl x86_64-linux -g
+status 0
+ir 23e42775452d5589
 
 == build guide/guide-05-structs-arrays-slices-strings-L342.kl klausscpu-linux
 status 0
 ir 37dbd2f86992f91a
 
+== build guide/guide-05-structs-arrays-slices-strings-L342.kl klausscpu-linux --checked
+status 0
+ir 908fa9a6553082b0
+
+== build guide/guide-05-structs-arrays-slices-strings-L342.kl klausscpu-linux -g
+status 0
+ir 6b0178700a1a8a01
+
 == build guide/guide-05-structs-arrays-slices-strings-L342.kl x86_64-linux
 status 0
 ir 6da7148463b7671c
+
+== build guide/guide-05-structs-arrays-slices-strings-L342.kl x86_64-linux --checked
+status 0
+ir dff29b8fc3c88322
+
+== build guide/guide-05-structs-arrays-slices-strings-L342.kl x86_64-linux -g
+status 0
+ir a8bf06e8b8fd393b
 
 == build guide/guide-05-structs-arrays-slices-strings-L374.kl klausscpu-linux
 status 0
 ir e6c697974640a20b
 
+== build guide/guide-05-structs-arrays-slices-strings-L374.kl klausscpu-linux --checked
+status 0
+ir 7c72a7991eeebb71
+
+== build guide/guide-05-structs-arrays-slices-strings-L374.kl klausscpu-linux -g
+status 0
+ir cabd33a897fd1ef9
+
 == build guide/guide-05-structs-arrays-slices-strings-L374.kl x86_64-linux
 status 0
 ir c48a8b1f9ea74625
+
+== build guide/guide-05-structs-arrays-slices-strings-L374.kl x86_64-linux --checked
+status 0
+ir 30d5c16c20fcee93
+
+== build guide/guide-05-structs-arrays-slices-strings-L374.kl x86_64-linux -g
+status 0
+ir 53a50f625e6c7bdf
 
 == build guide/guide-05-structs-arrays-slices-strings-L426.kl x86_64-linux
 status 1
@@ -576,17 +1344,49 @@ err| 1 error found
 status 0
 ir 7368927b0e59cd1b
 
+== build guide/guide-05-structs-arrays-slices-strings-L485.kl klausscpu-linux --checked
+status 0
+ir f22b2aa0315e00d2
+
+== build guide/guide-05-structs-arrays-slices-strings-L485.kl klausscpu-linux -g
+status 0
+ir 948a76104eed608f
+
 == build guide/guide-05-structs-arrays-slices-strings-L485.kl x86_64-linux
 status 0
 ir 42d92fe527266a15
+
+== build guide/guide-05-structs-arrays-slices-strings-L485.kl x86_64-linux --checked
+status 0
+ir 6556b936550004e4
+
+== build guide/guide-05-structs-arrays-slices-strings-L485.kl x86_64-linux -g
+status 0
+ir 5dae557056bc3705
 
 == build guide/guide-05-structs-arrays-slices-strings-L5.kl klausscpu-linux
 status 0
 ir a1d61e28dae9840a
 
+== build guide/guide-05-structs-arrays-slices-strings-L5.kl klausscpu-linux --checked
+status 0
+ir dc7135ecc35b1462
+
+== build guide/guide-05-structs-arrays-slices-strings-L5.kl klausscpu-linux -g
+status 0
+ir 52b749755df141e7
+
 == build guide/guide-05-structs-arrays-slices-strings-L5.kl x86_64-linux
 status 0
 ir ab49510e077308e4
+
+== build guide/guide-05-structs-arrays-slices-strings-L5.kl x86_64-linux --checked
+status 0
+ir cffd92c27f720a10
+
+== build guide/guide-05-structs-arrays-slices-strings-L5.kl x86_64-linux -g
+status 0
+ir 40db23acaba002a1
 
 == build guide/guide-05-structs-arrays-slices-strings-L51.kl x86_64-linux
 status 1
@@ -599,49 +1399,145 @@ err| 1 error found
 status 0
 ir 32fccf4268bf9530
 
+== build guide/guide-05-structs-arrays-slices-strings-L524.kl klausscpu-linux --checked
+status 0
+ir c3f12a11d607b81f
+
+== build guide/guide-05-structs-arrays-slices-strings-L524.kl klausscpu-linux -g
+status 0
+ir a1e126c642b86463
+
 == build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux
 status 0
 ir 4355698015c86ad2
+
+== build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux --checked
+status 0
+ir 0fb15d9480a55e01
+
+== build guide/guide-05-structs-arrays-slices-strings-L524.kl x86_64-linux -g
+status 0
+ir b69385b7b0826f91
 
 == build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux
 status 0
 ir 09360af43f9fa35c
 
+== build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux --checked
+status 0
+ir cda9424e2a15465c
+
+== build guide/guide-05-structs-arrays-slices-strings-L552.kl klausscpu-linux -g
+status 0
+ir 21106f6d20c842dc
+
 == build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux
 status 0
 ir 97824709897bc2ba
+
+== build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux --checked
+status 0
+ir b35f25c9017a4dd2
+
+== build guide/guide-05-structs-arrays-slices-strings-L552.kl x86_64-linux -g
+status 0
+ir 3e5346c2665d0052
 
 == build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux
 status 0
 ir ccfd49acd6a69c24
 
+== build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux --checked
+status 0
+ir 5a3e816034740658
+
+== build guide/guide-05-structs-arrays-slices-strings-L593.kl klausscpu-linux -g
+status 0
+ir 710c9a27c7de1c99
+
 == build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux
 status 0
 ir 3413db456130a2da
+
+== build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux --checked
+status 0
+ir 775ae48fa41d994a
+
+== build guide/guide-05-structs-arrays-slices-strings-L593.kl x86_64-linux -g
+status 0
+ir 4a689782ee8836e7
 
 == build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux
 status 0
 ir 89e0501d9072818c
 
+== build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux --checked
+status 0
+ir 81f08c1d24500741
+
+== build guide/guide-05-structs-arrays-slices-strings-L617.kl klausscpu-linux -g
+status 0
+ir a96a0e02e45b5ae9
+
 == build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux
 status 0
 ir b4bf83266bc91ca2
+
+== build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux --checked
+status 0
+ir ab25b92e00c51c87
+
+== build guide/guide-05-structs-arrays-slices-strings-L617.kl x86_64-linux -g
+status 0
+ir 8072ff84188c1693
 
 == build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux
 status 0
 ir 81ff4da5b8b08db7
 
+== build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux --checked
+status 0
+ir cd7a85e102c31125
+
+== build guide/guide-05-structs-arrays-slices-strings-L658.kl klausscpu-linux -g
+status 0
+ir 1dcf3a1fd8774468
+
 == build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux
 status 0
 ir de554427c5c3b385
+
+== build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux --checked
+status 0
+ir 7bc981444558cb23
+
+== build guide/guide-05-structs-arrays-slices-strings-L658.kl x86_64-linux -g
+status 0
+ir 4b3c616d350d43f6
 
 == build guide/guide-05-structs-arrays-slices-strings-L67.kl klausscpu-linux
 status 0
 ir f0603f66f9493a5f
 
+== build guide/guide-05-structs-arrays-slices-strings-L67.kl klausscpu-linux --checked
+status 0
+ir 0f252dcfc7b43029
+
+== build guide/guide-05-structs-arrays-slices-strings-L67.kl klausscpu-linux -g
+status 0
+ir fe7a7d707089760c
+
 == build guide/guide-05-structs-arrays-slices-strings-L67.kl x86_64-linux
 status 0
 ir 9a1405ca431a5ba5
+
+== build guide/guide-05-structs-arrays-slices-strings-L67.kl x86_64-linux --checked
+status 0
+ir 73f35d8fed112a63
+
+== build guide/guide-05-structs-arrays-slices-strings-L67.kl x86_64-linux -g
+status 0
+ir c222ae0fdc4b3c8a
 
 == build guide/guide-05-structs-arrays-slices-strings-L682.kl x86_64-linux
 status 1
@@ -659,25 +1555,73 @@ err| 2 errors found
 status 0
 ir b6e05423fd2152c9
 
+== build guide/guide-05-structs-arrays-slices-strings-L710.kl klausscpu-linux --checked
+status 0
+ir 71f22c88945c02a2
+
+== build guide/guide-05-structs-arrays-slices-strings-L710.kl klausscpu-linux -g
+status 0
+ir 7cead5c542f6a45f
+
 == build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux
 status 0
 ir 870f35c7629d7a03
+
+== build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux --checked
+status 0
+ir 8868719b68fd68c4
+
+== build guide/guide-05-structs-arrays-slices-strings-L710.kl x86_64-linux -g
+status 0
+ir 9c57a7cad7144de9
 
 == build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux
 status 0
 ir e185e91f4240da60
 
+== build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux --checked
+status 0
+ir 0fff25e7fd3442ac
+
+== build guide/guide-05-structs-arrays-slices-strings-L735.kl klausscpu-linux -g
+status 0
+ir 116cb44b6da5f29f
+
 == build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux
 status 0
 ir 54d306ca1ce1d342
+
+== build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux --checked
+status 0
+ir 41cbd3635708bd6a
+
+== build guide/guide-05-structs-arrays-slices-strings-L735.kl x86_64-linux -g
+status 0
+ir e63e15f3fcb917a5
 
 == build guide/guide-05-structs-arrays-slices-strings-L88.kl klausscpu-linux
 status 0
 ir eb9da05d0b259d1a
 
+== build guide/guide-05-structs-arrays-slices-strings-L88.kl klausscpu-linux --checked
+status 0
+ir c3c0c2ee2f8afc18
+
+== build guide/guide-05-structs-arrays-slices-strings-L88.kl klausscpu-linux -g
+status 0
+ir ffbcf21803a1b365
+
 == build guide/guide-05-structs-arrays-slices-strings-L88.kl x86_64-linux
 status 0
 ir b1f6635d4bbf1520
+
+== build guide/guide-05-structs-arrays-slices-strings-L88.kl x86_64-linux --checked
+status 0
+ir d65edb82286969c2
+
+== build guide/guide-05-structs-arrays-slices-strings-L88.kl x86_64-linux -g
+status 0
+ir 1eac72ca3790b437
 
 == build guide/guide-06-ownership-and-borrowing-L1003.kl x86_64-linux
 status 1
@@ -725,9 +1669,25 @@ err| 3 errors found
 status 0
 ir 5f83b277a452b769
 
+== build guide/guide-06-ownership-and-borrowing-L1045.kl klausscpu-linux --checked
+status 0
+ir 6c56697daa835754
+
+== build guide/guide-06-ownership-and-borrowing-L1045.kl klausscpu-linux -g
+status 0
+ir a3829aee23ae8a98
+
 == build guide/guide-06-ownership-and-borrowing-L1045.kl x86_64-linux
 status 0
 ir 3593cbcffed6e8e7
+
+== build guide/guide-06-ownership-and-borrowing-L1045.kl x86_64-linux --checked
+status 0
+ir cf9f051dfbb355e2
+
+== build guide/guide-06-ownership-and-borrowing-L1045.kl x86_64-linux -g
+status 0
+ir 2d2fef4246fb0236
 
 == build guide/guide-06-ownership-and-borrowing-L1067.kl x86_64-linux
 status 1
@@ -745,9 +1705,25 @@ err| 1 error found
 status 0
 ir bccb363b899ce060
 
+== build guide/guide-06-ownership-and-borrowing-L1086.kl klausscpu-linux --checked
+status 0
+ir 169b8135a5ec529b
+
+== build guide/guide-06-ownership-and-borrowing-L1086.kl klausscpu-linux -g
+status 0
+ir 7f40d6baa10a654f
+
 == build guide/guide-06-ownership-and-borrowing-L1086.kl x86_64-linux
 status 0
 ir b40806e979d996d6
+
+== build guide/guide-06-ownership-and-borrowing-L1086.kl x86_64-linux --checked
+status 0
+ir 3f587fa86f862141
+
+== build guide/guide-06-ownership-and-borrowing-L1086.kl x86_64-linux -g
+status 0
+ir 9ac2d3def5934705
 
 == build guide/guide-06-ownership-and-borrowing-L1117.kl x86_64-linux
 status 1
@@ -767,9 +1743,25 @@ err| 1 error found
 status 0
 ir 3882bb186354ab88
 
+== build guide/guide-06-ownership-and-borrowing-L1136.kl klausscpu-linux --checked
+status 0
+ir 64ec66971075e6fe
+
+== build guide/guide-06-ownership-and-borrowing-L1136.kl klausscpu-linux -g
+status 0
+ir d33f93c8db4dcce0
+
 == build guide/guide-06-ownership-and-borrowing-L1136.kl x86_64-linux
 status 0
 ir 5eb85680fbd039fa
+
+== build guide/guide-06-ownership-and-borrowing-L1136.kl x86_64-linux --checked
+status 0
+ir a8a28a0de8ae70c0
+
+== build guide/guide-06-ownership-and-borrowing-L1136.kl x86_64-linux -g
+status 0
+ir 6d8dcb85b9678572
 
 == build guide/guide-06-ownership-and-borrowing-L1196.kl x86_64-linux
 status 1
@@ -821,17 +1813,49 @@ err| 1 error found
 status 0
 ir 3d333dfedd96a05d
 
+== build guide/guide-06-ownership-and-borrowing-L1289.kl klausscpu-linux --checked
+status 0
+ir f13328bf8dd58fe5
+
+== build guide/guide-06-ownership-and-borrowing-L1289.kl klausscpu-linux -g
+status 0
+ir 791012c4de553220
+
 == build guide/guide-06-ownership-and-borrowing-L1289.kl x86_64-linux
 status 0
 ir b3a67ca3586fa793
+
+== build guide/guide-06-ownership-and-borrowing-L1289.kl x86_64-linux --checked
+status 0
+ir 672cc47d738f1d6f
+
+== build guide/guide-06-ownership-and-borrowing-L1289.kl x86_64-linux -g
+status 0
+ir e0a64683c01dbbf6
 
 == build guide/guide-06-ownership-and-borrowing-L130.kl klausscpu-linux
 status 0
 ir ee10db90663ca6e9
 
+== build guide/guide-06-ownership-and-borrowing-L130.kl klausscpu-linux --checked
+status 0
+ir ec3b81bc1b34e483
+
+== build guide/guide-06-ownership-and-borrowing-L130.kl klausscpu-linux -g
+status 0
+ir 187bd125b9b136d6
+
 == build guide/guide-06-ownership-and-borrowing-L130.kl x86_64-linux
 status 0
 ir c4d8b9d87b2641e3
+
+== build guide/guide-06-ownership-and-borrowing-L130.kl x86_64-linux --checked
+status 0
+ir c982105b317b09e1
+
+== build guide/guide-06-ownership-and-borrowing-L130.kl x86_64-linux -g
+status 0
+ir f487ada27e358d00
 
 == build guide/guide-06-ownership-and-borrowing-L1313.kl x86_64-linux
 status 1
@@ -873,9 +1897,25 @@ err| 1 error found
 status 0
 ir 5f78e98f529dd157
 
+== build guide/guide-06-ownership-and-borrowing-L1397.kl klausscpu-linux --checked
+status 0
+ir 4b416f9547b0db49
+
+== build guide/guide-06-ownership-and-borrowing-L1397.kl klausscpu-linux -g
+status 0
+ir cf45ccd7743cb3f3
+
 == build guide/guide-06-ownership-and-borrowing-L1397.kl x86_64-linux
 status 0
 ir 339b7dd6c1c5a545
+
+== build guide/guide-06-ownership-and-borrowing-L1397.kl x86_64-linux --checked
+status 0
+ir ccd53180b681413b
+
+== build guide/guide-06-ownership-and-borrowing-L1397.kl x86_64-linux -g
+status 0
+ir fb0802c3a8f65c41
 
 == build guide/guide-06-ownership-and-borrowing-L1432.kl x86_64-linux
 status 1
@@ -913,9 +1953,25 @@ err| 1 error found
 status 0
 ir 5752fdfe2fab3734
 
+== build guide/guide-06-ownership-and-borrowing-L1507.kl klausscpu-linux --checked
+status 0
+ir 5fbdd6bbb73a0e54
+
+== build guide/guide-06-ownership-and-borrowing-L1507.kl klausscpu-linux -g
+status 0
+ir 25ea14a977230846
+
 == build guide/guide-06-ownership-and-borrowing-L1507.kl x86_64-linux
 status 0
 ir 8eaa7d842b7bad52
+
+== build guide/guide-06-ownership-and-borrowing-L1507.kl x86_64-linux --checked
+status 0
+ir 7cff2170190491ba
+
+== build guide/guide-06-ownership-and-borrowing-L1507.kl x86_64-linux -g
+status 0
+ir b4eb925a4bc8dc6c
 
 == build guide/guide-06-ownership-and-borrowing-L1541.kl x86_64-linux
 status 1
@@ -935,33 +1991,97 @@ err| 1 error found
 status 0
 ir c7673c91f5f4dcf9
 
+== build guide/guide-06-ownership-and-borrowing-L1561.kl klausscpu-linux --checked
+status 0
+ir 1442f15d445b8bab
+
+== build guide/guide-06-ownership-and-borrowing-L1561.kl klausscpu-linux -g
+status 0
+ir c515dbb99542fe52
+
 == build guide/guide-06-ownership-and-borrowing-L1561.kl x86_64-linux
 status 0
 ir 40e8977bfd26a5b3
+
+== build guide/guide-06-ownership-and-borrowing-L1561.kl x86_64-linux --checked
+status 0
+ir cfe05b497e78ba09
+
+== build guide/guide-06-ownership-and-borrowing-L1561.kl x86_64-linux -g
+status 0
+ir 5a4eb9dcfcc22524
 
 == build guide/guide-06-ownership-and-borrowing-L157.kl klausscpu-linux
 status 0
 ir 52931869fdc362da
 
+== build guide/guide-06-ownership-and-borrowing-L157.kl klausscpu-linux --checked
+status 0
+ir 982791562238601b
+
+== build guide/guide-06-ownership-and-borrowing-L157.kl klausscpu-linux -g
+status 0
+ir 66d66355ced9097b
+
 == build guide/guide-06-ownership-and-borrowing-L157.kl x86_64-linux
 status 0
 ir 7c408a7b75e9fad4
+
+== build guide/guide-06-ownership-and-borrowing-L157.kl x86_64-linux --checked
+status 0
+ir a5c0da311d20c3b9
+
+== build guide/guide-06-ownership-and-borrowing-L157.kl x86_64-linux -g
+status 0
+ir dd9ccf4212c1bf15
 
 == build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux
 status 0
 ir 762eadf70148e754
 
+== build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux --checked
+status 0
+ir b4a8ed48d5fcc161
+
+== build guide/guide-06-ownership-and-borrowing-L1602.kl klausscpu-linux -g
+status 0
+ir 0aef2295f099f08c
+
 == build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux
 status 0
 ir bf2a5fde6961734e
+
+== build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux --checked
+status 0
+ir 4185e4a02b3d50e3
+
+== build guide/guide-06-ownership-and-borrowing-L1602.kl x86_64-linux -g
+status 0
+ir 51599c49edf4e3ce
 
 == build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux
 status 0
 ir 80e9fb1dbbd3c5c6
 
+== build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux --checked
+status 0
+ir 25f7608e75dadd47
+
+== build guide/guide-06-ownership-and-borrowing-L1649.kl klausscpu-linux -g
+status 0
+ir f6cb9ba119cf264f
+
 == build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux
 status 0
 ir 7e4aece90c66e748
+
+== build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux --checked
+status 0
+ir 1eb3a0ee53fde395
+
+== build guide/guide-06-ownership-and-borrowing-L1649.kl x86_64-linux -g
+status 0
+ir 96d85181f31153c5
 
 == build guide/guide-06-ownership-and-borrowing-L1725.kl x86_64-linux
 status 1
@@ -976,17 +2096,49 @@ err| 1 error found
 status 0
 ir 0ed650f3d39ce0ab
 
+== build guide/guide-06-ownership-and-borrowing-L1753.kl klausscpu-linux --checked
+status 0
+ir 657103718ff1c3af
+
+== build guide/guide-06-ownership-and-borrowing-L1753.kl klausscpu-linux -g
+status 0
+ir 1810d236990cce62
+
 == build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux
 status 0
 ir 425c6fba9bc302d5
+
+== build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux --checked
+status 0
+ir ebbe4338631848bd
+
+== build guide/guide-06-ownership-and-borrowing-L1753.kl x86_64-linux -g
+status 0
+ir d37802bdf2c50a28
 
 == build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux
 status 0
 ir 66e37daa8fc809f0
 
+== build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux --checked
+status 0
+ir 5b9ccb5b29f00bd2
+
+== build guide/guide-06-ownership-and-borrowing-L1833.kl klausscpu-linux -g
+status 0
+ir fc95af13d08321f8
+
 == build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux
 status 0
 ir 3a2cc9d2ae405f2e
+
+== build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux --checked
+status 0
+ir b8cee42f36118558
+
+== build guide/guide-06-ownership-and-borrowing-L1833.kl x86_64-linux -g
+status 0
+ir 9a0f7789c53f845e
 
 == build guide/guide-06-ownership-and-borrowing-L1871.kl x86_64-linux
 status 1
@@ -1006,9 +2158,25 @@ err| 1 error found
 status 0
 ir 922a2295de32c910
 
+== build guide/guide-06-ownership-and-borrowing-L1972.kl klausscpu-linux --checked
+status 0
+ir 717493210dee4cf2
+
+== build guide/guide-06-ownership-and-borrowing-L1972.kl klausscpu-linux -g
+status 0
+ir b1a7e1aa6fc07c62
+
 == build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux
 status 0
 ir bca2aabf148de832
+
+== build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux --checked
+status 0
+ir ca61c5ebeabc5cec
+
+== build guide/guide-06-ownership-and-borrowing-L1972.kl x86_64-linux -g
+status 0
+ir 752a9a3381846a74
 
 == build guide/guide-06-ownership-and-borrowing-L2002.kl x86_64-linux
 status 1
@@ -1028,33 +2196,97 @@ err| 1 error found
 status 0
 ir f3a892ff5d5a24f5
 
+== build guide/guide-06-ownership-and-borrowing-L2025.kl klausscpu-linux --checked
+status 0
+ir 1c29ab0e4f6775b2
+
+== build guide/guide-06-ownership-and-borrowing-L2025.kl klausscpu-linux -g
+status 0
+ir fde42b7dde8e5fbe
+
 == build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux
 status 0
 ir 82359d4d187c456f
+
+== build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux --checked
+status 0
+ir d8dbc702d7f615e4
+
+== build guide/guide-06-ownership-and-borrowing-L2025.kl x86_64-linux -g
+status 0
+ir 89bae5708ac7c690
 
 == build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux
 status 0
 ir 0c8a64b8ddb37106
 
+== build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux --checked
+status 0
+ir 77772ce6cae419ce
+
+== build guide/guide-06-ownership-and-borrowing-L2048.kl klausscpu-linux -g
+status 0
+ir 94460e1673733c89
+
 == build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux
 status 0
 ir a342a4b506cc73a8
+
+== build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux --checked
+status 0
+ir fabcd3cf20d4f1d4
+
+== build guide/guide-06-ownership-and-borrowing-L2048.kl x86_64-linux -g
+status 0
+ir a4e2769a16addf53
 
 == build guide/guide-06-ownership-and-borrowing-L206.kl klausscpu-linux
 status 0
 ir 9e8245139d217db7
 
+== build guide/guide-06-ownership-and-borrowing-L206.kl klausscpu-linux --checked
+status 0
+ir 10166ed031f58523
+
+== build guide/guide-06-ownership-and-borrowing-L206.kl klausscpu-linux -g
+status 0
+ir 84b51d04502030b5
+
 == build guide/guide-06-ownership-and-borrowing-L206.kl x86_64-linux
 status 0
 ir 362af794b96cad89
+
+== build guide/guide-06-ownership-and-borrowing-L206.kl x86_64-linux --checked
+status 0
+ir fceef0d522140379
+
+== build guide/guide-06-ownership-and-borrowing-L206.kl x86_64-linux -g
+status 0
+ir 9ad1e89e4045ee9b
 
 == build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux
 status 0
 ir 20a72a14b0b35077
 
+== build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux --checked
+status 0
+ir acbaf6661c9bb888
+
+== build guide/guide-06-ownership-and-borrowing-L2075.kl klausscpu-linux -g
+status 0
+ir 7e29beefc321bffd
+
 == build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux
 status 0
 ir f1192a197ccf4039
+
+== build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux --checked
+status 0
+ir 798249a8772dc27e
+
+== build guide/guide-06-ownership-and-borrowing-L2075.kl x86_64-linux -g
+status 0
+ir b69aac43791f96bb
 
 == build guide/guide-06-ownership-and-borrowing-L2116.kl x86_64-linux
 status 1
@@ -1068,9 +2300,25 @@ err| 1 error found
 status 0
 ir 8c499e623cf6e662
 
+== build guide/guide-06-ownership-and-borrowing-L2137.kl klausscpu-linux --checked
+status 0
+ir e55872238c1c3376
+
+== build guide/guide-06-ownership-and-borrowing-L2137.kl klausscpu-linux -g
+status 0
+ir a01873765e5731c4
+
 == build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux
 status 0
 ir 4288002275821cd8
+
+== build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux --checked
+status 0
+ir e5d88a6e34346a28
+
+== build guide/guide-06-ownership-and-borrowing-L2137.kl x86_64-linux -g
+status 0
+ir 1c09f019b42bace6
 
 == build guide/guide-06-ownership-and-borrowing-L2157.kl x86_64-linux
 status 1
@@ -1087,9 +2335,25 @@ err| 1 error found
 status 0
 ir 4af76b8b5fc3b925
 
+== build guide/guide-06-ownership-and-borrowing-L2190.kl klausscpu-linux --checked
+status 0
+ir 7308213c3ad64f1a
+
+== build guide/guide-06-ownership-and-borrowing-L2190.kl klausscpu-linux -g
+status 0
+ir ff93519842ca6f97
+
 == build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux
 status 0
 ir 75765db6f3d4d817
+
+== build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux --checked
+status 0
+ir 7ab6bb397ff816f0
+
+== build guide/guide-06-ownership-and-borrowing-L2190.kl x86_64-linux -g
+status 0
+ir 7fbaafba1adc9239
 
 == build guide/guide-06-ownership-and-borrowing-L2219.kl x86_64-linux
 status 1
@@ -1107,9 +2371,25 @@ err| 1 error found
 status 0
 ir a1fabb55ec7d777c
 
+== build guide/guide-06-ownership-and-borrowing-L2301.kl klausscpu-linux --checked
+status 0
+ir 77bcce980d1b5201
+
+== build guide/guide-06-ownership-and-borrowing-L2301.kl klausscpu-linux -g
+status 0
+ir 44993308ec181ec3
+
 == build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux
 status 0
 ir 1c55c0f07476d11e
+
+== build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux --checked
+status 0
+ir c4bc89a967b9ca83
+
+== build guide/guide-06-ownership-and-borrowing-L2301.kl x86_64-linux -g
+status 0
+ir 23c24855ae7c153d
 
 == build guide/guide-06-ownership-and-borrowing-L2339.kl x86_64-linux
 status 1
@@ -1127,9 +2407,25 @@ err| 1 error found
 status 0
 ir 9274cba08dd485d4
 
+== build guide/guide-06-ownership-and-borrowing-L236.kl klausscpu-linux --checked
+status 0
+ir 6ba45a3bec159ad7
+
+== build guide/guide-06-ownership-and-borrowing-L236.kl klausscpu-linux -g
+status 0
+ir 564adf36f80c8021
+
 == build guide/guide-06-ownership-and-borrowing-L236.kl x86_64-linux
 status 0
 ir 1452be213ef142f6
+
+== build guide/guide-06-ownership-and-borrowing-L236.kl x86_64-linux --checked
+status 0
+ir 7122a851c716a6cd
+
+== build guide/guide-06-ownership-and-borrowing-L236.kl x86_64-linux -g
+status 0
+ir a7dd4e6e2c75abdb
 
 == build guide/guide-06-ownership-and-borrowing-L2363.kl x86_64-linux
 status 1
@@ -1169,9 +2465,25 @@ err| 2 errors found
 status 0
 ir 5233f2426d6b166a
 
+== build guide/guide-06-ownership-and-borrowing-L2410.kl klausscpu-linux --checked
+status 0
+ir fb269efa56c3d110
+
+== build guide/guide-06-ownership-and-borrowing-L2410.kl klausscpu-linux -g
+status 0
+ir 181073416319d05b
+
 == build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux
 status 0
 ir 1516a5b81e79e19c
+
+== build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux --checked
+status 0
+ir 07c7e946dc47c6fa
+
+== build guide/guide-06-ownership-and-borrowing-L2410.kl x86_64-linux -g
+status 0
+ir 2ddb96180ea95d95
 
 == build guide/guide-06-ownership-and-borrowing-L2432.kl x86_64-linux
 status 1
@@ -1194,9 +2506,25 @@ err| 1 error found
 status 0
 ir 9edf499fa3ca9f54
 
+== build guide/guide-06-ownership-and-borrowing-L2475.kl klausscpu-linux --checked
+status 0
+ir 38f506b60fbcddc0
+
+== build guide/guide-06-ownership-and-borrowing-L2475.kl klausscpu-linux -g
+status 0
+ir c696ac7e00c179ce
+
 == build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux
 status 0
 ir 3f024026695b442a
+
+== build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux --checked
+status 0
+ir 7733609a9682cdce
+
+== build guide/guide-06-ownership-and-borrowing-L2475.kl x86_64-linux -g
+status 0
+ir 1d6cc283d095b334
 
 == build guide/guide-06-ownership-and-borrowing-L2498.kl x86_64-linux
 status 1
@@ -1244,9 +2572,25 @@ err| 1 error found
 status 0
 ir c19c8706833687f1
 
+== build guide/guide-06-ownership-and-borrowing-L2588.kl klausscpu-linux --checked
+status 0
+ir 1353f43982f6cd70
+
+== build guide/guide-06-ownership-and-borrowing-L2588.kl klausscpu-linux -g
+status 0
+ir c4ac8167f563204a
+
 == build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux
 status 0
 ir 48aef0af9fff80f7
+
+== build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux --checked
+status 0
+ir 1f2e30ffc0735f7a
+
+== build guide/guide-06-ownership-and-borrowing-L2588.kl x86_64-linux -g
+status 0
+ir c2bb3c8536dda4d0
 
 == build guide/guide-06-ownership-and-borrowing-L2605.kl x86_64-linux
 status 1
@@ -1259,17 +2603,49 @@ err| 1 error found
 status 0
 ir b5b5323e31a248f8
 
+== build guide/guide-06-ownership-and-borrowing-L2623.kl klausscpu-linux --checked
+status 0
+ir 27213fb020632645
+
+== build guide/guide-06-ownership-and-borrowing-L2623.kl klausscpu-linux -g
+status 0
+ir 49ae74b5d3a8b8cf
+
 == build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux
 status 0
 ir f244958dc0a3ea36
+
+== build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux --checked
+status 0
+ir 819cec1c8dbd876f
+
+== build guide/guide-06-ownership-and-borrowing-L2623.kl x86_64-linux -g
+status 0
+ir bda9ddd512a19ee1
 
 == build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux
 status 0
 ir 0c6222ce43f07440
 
+== build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux --checked
+status 0
+ir 19783c68dd6b0548
+
+== build guide/guide-06-ownership-and-borrowing-L2666.kl klausscpu-linux -g
+status 0
+ir fd006291b3b15e9a
+
 == build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux
 status 0
 ir d7c0f2f3f7700e42
+
+== build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux --checked
+status 0
+ir c3feda175251c716
+
+== build guide/guide-06-ownership-and-borrowing-L2666.kl x86_64-linux -g
+status 0
+ir c52d7f5ccdd0b368
 
 == build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux
 status 0
@@ -1282,6 +2658,28 @@ err|   |               ^^^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
 ir cad8a6ac0cebf4d3
 
+== build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux --checked
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 39ac676e6d7fbfb2
+
+== build guide/guide-06-ownership-and-borrowing-L2705.kl klausscpu-linux -g
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 792afc048981a315
+
 == build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux
 status 0
 err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
@@ -1293,21 +2691,75 @@ err|   |               ^^^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
 ir ed28b95bf7e11c2d
 
+== build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux --checked
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 029bd0a9ce3b04b8
+
+== build guide/guide-06-ownership-and-borrowing-L2705.kl x86_64-linux -g
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+ir 630083944fa199cb
+
 == build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux
 status 0
 ir 874a41b5d27461f2
+
+== build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux --checked
+status 0
+ir 21766699d00095ac
+
+== build guide/guide-06-ownership-and-borrowing-L2728.kl klausscpu-linux -g
+status 0
+ir 2e4f5b5c54ca9704
 
 == build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux
 status 0
 ir f350e672411f2e58
 
+== build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux --checked
+status 0
+ir 776a181fb5cf62e2
+
+== build guide/guide-06-ownership-and-borrowing-L2728.kl x86_64-linux -g
+status 0
+ir f67c9ba297e292a2
+
 == build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux
 status 0
 ir 55775cbcc1cedaef
 
+== build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux --checked
+status 0
+ir 747cff1e6a8aee5a
+
+== build guide/guide-06-ownership-and-borrowing-L2785.kl klausscpu-linux -g
+status 0
+ir 78b533aae372af3f
+
 == build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux
 status 0
 ir 1bbb87cbabbde8e5
+
+== build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux --checked
+status 0
+ir 1af90ebdbd20df24
+
+== build guide/guide-06-ownership-and-borrowing-L2785.kl x86_64-linux -g
+status 0
+ir df5184772e658d31
 
 == build guide/guide-06-ownership-and-borrowing-L2801.kl x86_64-linux
 status 1
@@ -1325,17 +2777,49 @@ err| 1 error found
 status 0
 ir f25df7a61c742e20
 
+== build guide/guide-06-ownership-and-borrowing-L2838.kl klausscpu-linux --checked
+status 0
+ir 7b09aa648579aac9
+
+== build guide/guide-06-ownership-and-borrowing-L2838.kl klausscpu-linux -g
+status 0
+ir 656b47821bd0198e
+
 == build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux
 status 0
 ir 01d65fab72fcfc96
+
+== build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux --checked
+status 0
+ir 4c5e37795048edf3
+
+== build guide/guide-06-ownership-and-borrowing-L2838.kl x86_64-linux -g
+status 0
+ir 9d0f907882d6d320
 
 == build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux
 status 0
 ir dcdf30060a6a7db2
 
+== build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux --checked
+status 0
+ir dcdf30060a6a7db2
+
+== build guide/guide-06-ownership-and-borrowing-L2872.kl klausscpu-linux -g
+status 0
+ir edf06092cfe1f93d
+
 == build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux
 status 0
 ir e5705d85062a51d0
+
+== build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux --checked
+status 0
+ir e5705d85062a51d0
+
+== build guide/guide-06-ownership-and-borrowing-L2872.kl x86_64-linux -g
+status 0
+ir a0d0f8da5d35c877
 
 == build guide/guide-06-ownership-and-borrowing-L288.kl x86_64-linux
 status 1
@@ -1362,6 +2846,28 @@ err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
 ir ce824eebebef93ec
 
+== build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux --checked
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir ce824eebebef93ec
+
+== build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux -g
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 22e7743fc6917696
+
 == build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux
 status 0
 err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
@@ -1372,6 +2878,28 @@ err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
 ir 137a8aea4ec35cf6
+
+== build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux --checked
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 137a8aea4ec35cf6
+
+== build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux -g
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+ir 209eb6ee3287846c
 
 == build guide/guide-06-ownership-and-borrowing-L2958.kl x86_64-linux
 status 1
@@ -1391,9 +2919,25 @@ err| 1 error found
 status 0
 ir 87744030ab09094f
 
+== build guide/guide-06-ownership-and-borrowing-L2977.kl klausscpu-linux --checked
+status 0
+ir 456a82a6a6e62490
+
+== build guide/guide-06-ownership-and-borrowing-L2977.kl klausscpu-linux -g
+status 0
+ir fe8341e4cd46da02
+
 == build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux
 status 0
 ir 717d6053e2bbc2a5
+
+== build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux --checked
+status 0
+ir 4db9d77117d91ed2
+
+== build guide/guide-06-ownership-and-borrowing-L2977.kl x86_64-linux -g
+status 0
+ir 94f93927e0f97d74
 
 == build guide/guide-06-ownership-and-borrowing-L308.kl x86_64-linux
 status 1
@@ -1413,17 +2957,49 @@ err| 1 error found
 status 0
 ir 9c332468006a0e4b
 
+== build guide/guide-06-ownership-and-borrowing-L327.kl klausscpu-linux --checked
+status 0
+ir 96c711266e214589
+
+== build guide/guide-06-ownership-and-borrowing-L327.kl klausscpu-linux -g
+status 0
+ir aa56fd73e098413e
+
 == build guide/guide-06-ownership-and-borrowing-L327.kl x86_64-linux
 status 0
 ir 557518f321e5d49d
+
+== build guide/guide-06-ownership-and-borrowing-L327.kl x86_64-linux --checked
+status 0
+ir 70f364ae6b31793b
+
+== build guide/guide-06-ownership-and-borrowing-L327.kl x86_64-linux -g
+status 0
+ir b8847127e1a31680
 
 == build guide/guide-06-ownership-and-borrowing-L33.kl klausscpu-linux
 status 0
 ir 8715ada5f33b542a
 
+== build guide/guide-06-ownership-and-borrowing-L33.kl klausscpu-linux --checked
+status 0
+ir 609e02634356b3ec
+
+== build guide/guide-06-ownership-and-borrowing-L33.kl klausscpu-linux -g
+status 0
+ir 64eab78b1d893b8e
+
 == build guide/guide-06-ownership-and-borrowing-L33.kl x86_64-linux
 status 0
 ir cb6d4a10a21b8070
+
+== build guide/guide-06-ownership-and-borrowing-L33.kl x86_64-linux --checked
+status 0
+ir fce8b3859f715f76
+
+== build guide/guide-06-ownership-and-borrowing-L33.kl x86_64-linux -g
+status 0
+ir a4fa24dc3893a2dc
 
 == build guide/guide-06-ownership-and-borrowing-L347.kl x86_64-linux
 status 1
@@ -1441,33 +3017,97 @@ err| 2 errors found
 status 0
 ir 14094d21a481b608
 
+== build guide/guide-06-ownership-and-borrowing-L376.kl klausscpu-linux --checked
+status 0
+ir 438ad9e8c36fc51c
+
+== build guide/guide-06-ownership-and-borrowing-L376.kl klausscpu-linux -g
+status 0
+ir ffa83172c4170fc0
+
 == build guide/guide-06-ownership-and-borrowing-L376.kl x86_64-linux
 status 0
 ir 720c363412894356
+
+== build guide/guide-06-ownership-and-borrowing-L376.kl x86_64-linux --checked
+status 0
+ir 89adf1118b1d56c2
+
+== build guide/guide-06-ownership-and-borrowing-L376.kl x86_64-linux -g
+status 0
+ir 9169aba0dc0ba176
 
 == build guide/guide-06-ownership-and-borrowing-L397.kl klausscpu-linux
 status 0
 ir 1ed488188d30b282
 
+== build guide/guide-06-ownership-and-borrowing-L397.kl klausscpu-linux --checked
+status 0
+ir 93419fed1be15bf3
+
+== build guide/guide-06-ownership-and-borrowing-L397.kl klausscpu-linux -g
+status 0
+ir 25553062bb0f6dc6
+
 == build guide/guide-06-ownership-and-borrowing-L397.kl x86_64-linux
 status 0
 ir 853d3abe9668e310
+
+== build guide/guide-06-ownership-and-borrowing-L397.kl x86_64-linux --checked
+status 0
+ir d43098ea745e7455
+
+== build guide/guide-06-ownership-and-borrowing-L397.kl x86_64-linux -g
+status 0
+ir 7ce5e18986ade914
 
 == build guide/guide-06-ownership-and-borrowing-L426.kl klausscpu-linux
 status 0
 ir bd25707f97ce8b0e
 
+== build guide/guide-06-ownership-and-borrowing-L426.kl klausscpu-linux --checked
+status 0
+ir bb3187690ee27458
+
+== build guide/guide-06-ownership-and-borrowing-L426.kl klausscpu-linux -g
+status 0
+ir 98f4118448181be2
+
 == build guide/guide-06-ownership-and-borrowing-L426.kl x86_64-linux
 status 0
 ir 9ecbbadd0890b664
+
+== build guide/guide-06-ownership-and-borrowing-L426.kl x86_64-linux --checked
+status 0
+ir 905a55d80a05a15a
+
+== build guide/guide-06-ownership-and-borrowing-L426.kl x86_64-linux -g
+status 0
+ir a31cc26cb2d63f74
 
 == build guide/guide-06-ownership-and-borrowing-L460.kl klausscpu-linux
 status 0
 ir 4176d5abf1fac66e
 
+== build guide/guide-06-ownership-and-borrowing-L460.kl klausscpu-linux --checked
+status 0
+ir 4c74cfef9d0b421f
+
+== build guide/guide-06-ownership-and-borrowing-L460.kl klausscpu-linux -g
+status 0
+ir 3eb5f4bf4e3ba6f3
+
 == build guide/guide-06-ownership-and-borrowing-L460.kl x86_64-linux
 status 0
 ir a0e95b0ba3870090
+
+== build guide/guide-06-ownership-and-borrowing-L460.kl x86_64-linux --checked
+status 0
+ir 704053638f42bbc5
+
+== build guide/guide-06-ownership-and-borrowing-L460.kl x86_64-linux -g
+status 0
+ir dbda7f55dc3ea265
 
 == build guide/guide-06-ownership-and-borrowing-L487.kl x86_64-linux
 status 1
@@ -1484,33 +3124,97 @@ err| 1 error found
 status 0
 ir 14c3ecf0805a28bb
 
+== build guide/guide-06-ownership-and-borrowing-L523.kl klausscpu-linux --checked
+status 0
+ir c2fb62c291bfcd17
+
+== build guide/guide-06-ownership-and-borrowing-L523.kl klausscpu-linux -g
+status 0
+ir c126dac5bc201f84
+
 == build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux
 status 0
 ir 2c25c6ffe008d351
+
+== build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux --checked
+status 0
+ir cf2ae547040ad0d5
+
+== build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux -g
+status 0
+ir c0ade5d3ca1df976
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux
 status 0
 ir 304bd4cd7d01ad68
 
+== build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux --checked
+status 0
+ir 54cadf0ae8b723d7
+
+== build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux -g
+status 0
+ir 5f09ad87df9f2f94
+
 == build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux
 status 0
 ir 1de9d885411d80c2
+
+== build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux --checked
+status 0
+ir fa50ad48c3340d35
+
+== build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux -g
+status 0
+ir 9381deeadd2bdeda
 
 == build guide/guide-06-ownership-and-borrowing-L596.kl klausscpu-linux
 status 0
 ir 6b1de5f86b647ff0
 
+== build guide/guide-06-ownership-and-borrowing-L596.kl klausscpu-linux --checked
+status 0
+ir f693f07b3e8b83cb
+
+== build guide/guide-06-ownership-and-borrowing-L596.kl klausscpu-linux -g
+status 0
+ir ef3eb1103b1c5eac
+
 == build guide/guide-06-ownership-and-borrowing-L596.kl x86_64-linux
 status 0
 ir accf718408253fa6
+
+== build guide/guide-06-ownership-and-borrowing-L596.kl x86_64-linux --checked
+status 0
+ir 02409fcb0d860d05
+
+== build guide/guide-06-ownership-and-borrowing-L596.kl x86_64-linux -g
+status 0
+ir 9ad4d67f1f7ee84a
 
 == build guide/guide-06-ownership-and-borrowing-L643.kl klausscpu-linux
 status 0
 ir bafd1f2abbcb0567
 
+== build guide/guide-06-ownership-and-borrowing-L643.kl klausscpu-linux --checked
+status 0
+ir 930d53c96a22255c
+
+== build guide/guide-06-ownership-and-borrowing-L643.kl klausscpu-linux -g
+status 0
+ir 0168416aaedb8ede
+
 == build guide/guide-06-ownership-and-borrowing-L643.kl x86_64-linux
 status 0
 ir d88e1ad5c12d7c7d
+
+== build guide/guide-06-ownership-and-borrowing-L643.kl x86_64-linux --checked
+status 0
+ir 7d5560c5fe54c05e
+
+== build guide/guide-06-ownership-and-borrowing-L643.kl x86_64-linux -g
+status 0
+ir 98d262bcdd567164
 
 == build guide/guide-06-ownership-and-borrowing-L689.kl x86_64-linux
 status 1
@@ -1530,33 +3234,97 @@ err| 1 error found
 status 0
 ir fa76d30662e9bd2b
 
+== build guide/guide-06-ownership-and-borrowing-L712.kl klausscpu-linux --checked
+status 0
+ir d3f50bfbd3965e99
+
+== build guide/guide-06-ownership-and-borrowing-L712.kl klausscpu-linux -g
+status 0
+ir 3787698358a72a2b
+
 == build guide/guide-06-ownership-and-borrowing-L712.kl x86_64-linux
 status 0
 ir 30560ee4dbf22491
+
+== build guide/guide-06-ownership-and-borrowing-L712.kl x86_64-linux --checked
+status 0
+ir d52a49ee75091d0b
+
+== build guide/guide-06-ownership-and-borrowing-L712.kl x86_64-linux -g
+status 0
+ir 118f9dc0643bf0a5
 
 == build guide/guide-06-ownership-and-borrowing-L74.kl klausscpu-linux
 status 0
 ir c31db92de7d5f261
 
+== build guide/guide-06-ownership-and-borrowing-L74.kl klausscpu-linux --checked
+status 0
+ir f4adb2026511ecd2
+
+== build guide/guide-06-ownership-and-borrowing-L74.kl klausscpu-linux -g
+status 0
+ir 5d95252f9b4f765c
+
 == build guide/guide-06-ownership-and-borrowing-L74.kl x86_64-linux
 status 0
 ir 16971ed64a3bab6b
+
+== build guide/guide-06-ownership-and-borrowing-L74.kl x86_64-linux --checked
+status 0
+ir c51a608b583b3d24
+
+== build guide/guide-06-ownership-and-borrowing-L74.kl x86_64-linux -g
+status 0
+ir 4ea4819ab59e858a
 
 == build guide/guide-06-ownership-and-borrowing-L784.kl klausscpu-linux
 status 0
 ir e99304005e136d14
 
+== build guide/guide-06-ownership-and-borrowing-L784.kl klausscpu-linux --checked
+status 0
+ir f844d83e6c8700c9
+
+== build guide/guide-06-ownership-and-borrowing-L784.kl klausscpu-linux -g
+status 0
+ir b0a16f3414d688e0
+
 == build guide/guide-06-ownership-and-borrowing-L784.kl x86_64-linux
 status 0
 ir 20a6651b334ce916
+
+== build guide/guide-06-ownership-and-borrowing-L784.kl x86_64-linux --checked
+status 0
+ir 61e09e8dc804e3db
+
+== build guide/guide-06-ownership-and-borrowing-L784.kl x86_64-linux -g
+status 0
+ir 209999aa98eafc3a
 
 == build guide/guide-06-ownership-and-borrowing-L833.kl klausscpu-linux
 status 0
 ir d34fe9fb69d7a887
 
+== build guide/guide-06-ownership-and-borrowing-L833.kl klausscpu-linux --checked
+status 0
+ir c2e5ab4850df11a2
+
+== build guide/guide-06-ownership-and-borrowing-L833.kl klausscpu-linux -g
+status 0
+ir af67a185755d6b0a
+
 == build guide/guide-06-ownership-and-borrowing-L833.kl x86_64-linux
 status 0
 ir c44401610c05e265
+
+== build guide/guide-06-ownership-and-borrowing-L833.kl x86_64-linux --checked
+status 0
+ir 0b2b6922d74970c4
+
+== build guide/guide-06-ownership-and-borrowing-L833.kl x86_64-linux -g
+status 0
+ir 5f2e5c04fc0f7b0c
 
 == build guide/guide-06-ownership-and-borrowing-L858.kl x86_64-linux
 status 1
@@ -1581,17 +3349,49 @@ err| 1 error found
 status 0
 ir 59f65731d03bbb8f
 
+== build guide/guide-06-ownership-and-borrowing-L899.kl klausscpu-linux --checked
+status 0
+ir 5206b89bd97cfcef
+
+== build guide/guide-06-ownership-and-borrowing-L899.kl klausscpu-linux -g
+status 0
+ir 52d45f4fbf1d75a6
+
 == build guide/guide-06-ownership-and-borrowing-L899.kl x86_64-linux
 status 0
 ir 472528c23c3d72bd
+
+== build guide/guide-06-ownership-and-borrowing-L899.kl x86_64-linux --checked
+status 0
+ir a3ea572e7899a8ad
+
+== build guide/guide-06-ownership-and-borrowing-L899.kl x86_64-linux -g
+status 0
+ir aba50145a1c99660
 
 == build guide/guide-06-ownership-and-borrowing-L928.kl klausscpu-linux
 status 0
 ir 56ad988964f6e049
 
+== build guide/guide-06-ownership-and-borrowing-L928.kl klausscpu-linux --checked
+status 0
+ir eebc92c4cfbae024
+
+== build guide/guide-06-ownership-and-borrowing-L928.kl klausscpu-linux -g
+status 0
+ir f1cdcd09ca7f035b
+
 == build guide/guide-06-ownership-and-borrowing-L928.kl x86_64-linux
 status 0
 ir 3e722b46557b0427
+
+== build guide/guide-06-ownership-and-borrowing-L928.kl x86_64-linux --checked
+status 0
+ir 1193064753a3419a
+
+== build guide/guide-06-ownership-and-borrowing-L928.kl x86_64-linux -g
+status 0
+ir 46fecd8eedb362e5
 
 == build guide/guide-06-ownership-and-borrowing-L954.kl x86_64-linux
 status 1
@@ -1619,89 +3419,265 @@ err| 1 error found
 status 0
 ir f58d60ad45d5c63b
 
+== build guide/guide-07-function-values-enums-match-L127.kl klausscpu-linux --checked
+status 0
+ir 129f16434ae14518
+
+== build guide/guide-07-function-values-enums-match-L127.kl klausscpu-linux -g
+status 0
+ir 6a588fac71146f5a
+
 == build guide/guide-07-function-values-enums-match-L127.kl x86_64-linux
 status 0
 ir 3cab68f0176a1631
+
+== build guide/guide-07-function-values-enums-match-L127.kl x86_64-linux --checked
+status 0
+ir 55aaaf30b475313e
+
+== build guide/guide-07-function-values-enums-match-L127.kl x86_64-linux -g
+status 0
+ir 59ba7d77f8429964
 
 == build guide/guide-07-function-values-enums-match-L167.kl klausscpu-linux
 status 0
 ir 38d0897dc627a331
 
+== build guide/guide-07-function-values-enums-match-L167.kl klausscpu-linux --checked
+status 0
+ir 7c8888a878cba84c
+
+== build guide/guide-07-function-values-enums-match-L167.kl klausscpu-linux -g
+status 0
+ir a4c5565e5535418c
+
 == build guide/guide-07-function-values-enums-match-L167.kl x86_64-linux
 status 0
 ir c069f5a3e54e2b9b
+
+== build guide/guide-07-function-values-enums-match-L167.kl x86_64-linux --checked
+status 0
+ir f9a686f863b3b6ca
+
+== build guide/guide-07-function-values-enums-match-L167.kl x86_64-linux -g
+status 0
+ir c7ad60d54f314a4e
 
 == build guide/guide-07-function-values-enums-match-L222.kl klausscpu-linux
 status 0
 ir f404a68d23782cc4
 
+== build guide/guide-07-function-values-enums-match-L222.kl klausscpu-linux --checked
+status 0
+ir 8309edd009d37823
+
+== build guide/guide-07-function-values-enums-match-L222.kl klausscpu-linux -g
+status 0
+ir 88b4e64d684ba674
+
 == build guide/guide-07-function-values-enums-match-L222.kl x86_64-linux
 status 0
 ir 2f50fedf195d9022
+
+== build guide/guide-07-function-values-enums-match-L222.kl x86_64-linux --checked
+status 0
+ir 6f0e7e87f52885f9
+
+== build guide/guide-07-function-values-enums-match-L222.kl x86_64-linux -g
+status 0
+ir cd48c43ae833fe52
 
 == build guide/guide-07-function-values-enums-match-L268.kl klausscpu-linux
 status 0
 ir e536e03c39435cd1
 
+== build guide/guide-07-function-values-enums-match-L268.kl klausscpu-linux --checked
+status 0
+ir 66447bdc7f8b0a4f
+
+== build guide/guide-07-function-values-enums-match-L268.kl klausscpu-linux -g
+status 0
+ir 1981b399af9aae45
+
 == build guide/guide-07-function-values-enums-match-L268.kl x86_64-linux
 status 0
 ir 77075b0d94b2085b
+
+== build guide/guide-07-function-values-enums-match-L268.kl x86_64-linux --checked
+status 0
+ir dc71f9fd91b22915
+
+== build guide/guide-07-function-values-enums-match-L268.kl x86_64-linux -g
+status 0
+ir 5a388023949eaa9b
 
 == build guide/guide-07-function-values-enums-match-L310.kl klausscpu-linux
 status 0
 ir 5426b26b43074c4f
 
+== build guide/guide-07-function-values-enums-match-L310.kl klausscpu-linux --checked
+status 0
+ir f8ce4f5d2a28602f
+
+== build guide/guide-07-function-values-enums-match-L310.kl klausscpu-linux -g
+status 0
+ir 4e29819626e00599
+
 == build guide/guide-07-function-values-enums-match-L310.kl x86_64-linux
 status 0
 ir 38476dc4c8afa5bd
+
+== build guide/guide-07-function-values-enums-match-L310.kl x86_64-linux --checked
+status 0
+ir a5c036c96a237491
+
+== build guide/guide-07-function-values-enums-match-L310.kl x86_64-linux -g
+status 0
+ir b5dfb7aec616aa13
 
 == build guide/guide-07-function-values-enums-match-L343.kl klausscpu-linux
 status 0
 ir 965d80ab585a53a1
 
+== build guide/guide-07-function-values-enums-match-L343.kl klausscpu-linux --checked
+status 0
+ir 5edcc95ea60d8d98
+
+== build guide/guide-07-function-values-enums-match-L343.kl klausscpu-linux -g
+status 0
+ir c884c6f90b971396
+
 == build guide/guide-07-function-values-enums-match-L343.kl x86_64-linux
 status 0
 ir 4a89749ef25ba2ab
+
+== build guide/guide-07-function-values-enums-match-L343.kl x86_64-linux --checked
+status 0
+ir eb48f1b260337202
+
+== build guide/guide-07-function-values-enums-match-L343.kl x86_64-linux -g
+status 0
+ir f90d503b5229519c
 
 == build guide/guide-07-function-values-enums-match-L370.kl klausscpu-linux
 status 0
 ir 5e8ae8bcd2158ab3
 
+== build guide/guide-07-function-values-enums-match-L370.kl klausscpu-linux --checked
+status 0
+ir e4d54d2729ede14c
+
+== build guide/guide-07-function-values-enums-match-L370.kl klausscpu-linux -g
+status 0
+ir 47472969b8277cf2
+
 == build guide/guide-07-function-values-enums-match-L370.kl x86_64-linux
 status 0
 ir 06ef0778df42e84d
+
+== build guide/guide-07-function-values-enums-match-L370.kl x86_64-linux --checked
+status 0
+ir 2a9e1c52173ca7ee
+
+== build guide/guide-07-function-values-enums-match-L370.kl x86_64-linux -g
+status 0
+ir 9f5df11406cbedc0
 
 == build guide/guide-07-function-values-enums-match-L414.kl klausscpu-linux
 status 0
 ir d199482d16c3a45d
 
+== build guide/guide-07-function-values-enums-match-L414.kl klausscpu-linux --checked
+status 0
+ir f9775da8adf096f9
+
+== build guide/guide-07-function-values-enums-match-L414.kl klausscpu-linux -g
+status 0
+ir 76f0bddff6c19336
+
 == build guide/guide-07-function-values-enums-match-L414.kl x86_64-linux
 status 0
 ir 2e844c82d09d645b
+
+== build guide/guide-07-function-values-enums-match-L414.kl x86_64-linux --checked
+status 0
+ir 43ed20648378cf9f
+
+== build guide/guide-07-function-values-enums-match-L414.kl x86_64-linux -g
+status 0
+ir 7e35a9ba6d665ba4
 
 == build guide/guide-07-function-values-enums-match-L46.kl klausscpu-linux
 status 0
 ir 0fee005086ae2d07
 
+== build guide/guide-07-function-values-enums-match-L46.kl klausscpu-linux --checked
+status 0
+ir f81cf3caf0f4aac9
+
+== build guide/guide-07-function-values-enums-match-L46.kl klausscpu-linux -g
+status 0
+ir 2b2184d8f00650ef
+
 == build guide/guide-07-function-values-enums-match-L46.kl x86_64-linux
 status 0
 ir 316a0664038bd1fd
+
+== build guide/guide-07-function-values-enums-match-L46.kl x86_64-linux --checked
+status 0
+ir fee6f37a18e9b74b
+
+== build guide/guide-07-function-values-enums-match-L46.kl x86_64-linux -g
+status 0
+ir 3179b95c95e46e85
 
 == build guide/guide-07-function-values-enums-match-L461.kl klausscpu-linux
 status 0
 ir 50c1533690eb8496
 
+== build guide/guide-07-function-values-enums-match-L461.kl klausscpu-linux --checked
+status 0
+ir d80e3fde8429ec34
+
+== build guide/guide-07-function-values-enums-match-L461.kl klausscpu-linux -g
+status 0
+ir 3e6e205cdf3310f8
+
 == build guide/guide-07-function-values-enums-match-L461.kl x86_64-linux
 status 0
 ir 55b7c8458efa1bb0
+
+== build guide/guide-07-function-values-enums-match-L461.kl x86_64-linux --checked
+status 0
+ir 848e127494be571a
+
+== build guide/guide-07-function-values-enums-match-L461.kl x86_64-linux -g
+status 0
+ir 482761f134ba949e
 
 == build guide/guide-07-function-values-enums-match-L520.kl klausscpu-linux
 status 0
 ir 6e2f1fd2f4588b03
 
+== build guide/guide-07-function-values-enums-match-L520.kl klausscpu-linux --checked
+status 0
+ir 76dcf5b3d680d26b
+
+== build guide/guide-07-function-values-enums-match-L520.kl klausscpu-linux -g
+status 0
+ir bfccc46f8dc2f3b2
+
 == build guide/guide-07-function-values-enums-match-L520.kl x86_64-linux
 status 0
 ir ccdfd18f472cd1ad
+
+== build guide/guide-07-function-values-enums-match-L520.kl x86_64-linux --checked
+status 0
+ir 77268c5bb4496299
+
+== build guide/guide-07-function-values-enums-match-L520.kl x86_64-linux -g
+status 0
+ir 28bfdca0261e6b28
 
 == build guide/guide-07-function-values-enums-match-L576.kl x86_64-linux
 status 1
@@ -1737,17 +3713,49 @@ err| 1 error found
 status 0
 ir e5178fc2a454aa5c
 
+== build guide/guide-07-function-values-enums-match-L8.kl klausscpu-linux --checked
+status 0
+ir 758765c53b9565cd
+
+== build guide/guide-07-function-values-enums-match-L8.kl klausscpu-linux -g
+status 0
+ir 47cc48e5a1ef4b39
+
 == build guide/guide-07-function-values-enums-match-L8.kl x86_64-linux
 status 0
 ir 956889486164342a
+
+== build guide/guide-07-function-values-enums-match-L8.kl x86_64-linux --checked
+status 0
+ir 6b595f2a2c69c8a7
+
+== build guide/guide-07-function-values-enums-match-L8.kl x86_64-linux -g
+status 0
+ir 82e33e0763f29adb
 
 == build guide/guide-07-function-values-enums-match-L83.kl klausscpu-linux
 status 0
 ir 9ba6a68ea5795fb5
 
+== build guide/guide-07-function-values-enums-match-L83.kl klausscpu-linux --checked
+status 0
+ir b5e2b1056b6b6bd6
+
+== build guide/guide-07-function-values-enums-match-L83.kl klausscpu-linux -g
+status 0
+ir d787918e2d65cbb4
+
 == build guide/guide-07-function-values-enums-match-L83.kl x86_64-linux
 status 0
 ir e80c76f9d56bd5db
+
+== build guide/guide-07-function-values-enums-match-L83.kl x86_64-linux --checked
+status 0
+ir 7569768c91c5eed0
+
+== build guide/guide-07-function-values-enums-match-L83.kl x86_64-linux -g
+status 0
+ir 13df46fb3edc2682
 
 == build guide/guide-08-methods-L114.kl x86_64-linux
 status 1
@@ -1764,17 +3772,49 @@ err| 1 error found
 status 0
 ir 5de998e446add896
 
+== build guide/guide-08-methods-L12.kl klausscpu-linux --checked
+status 0
+ir 19a4223d431ecfa3
+
+== build guide/guide-08-methods-L12.kl klausscpu-linux -g
+status 0
+ir 61f0b1372243461c
+
 == build guide/guide-08-methods-L12.kl x86_64-linux
 status 0
 ir 6b3b6b73d9d091bc
+
+== build guide/guide-08-methods-L12.kl x86_64-linux --checked
+status 0
+ir 18eac1bb7bb45631
+
+== build guide/guide-08-methods-L12.kl x86_64-linux -g
+status 0
+ir 3e011562e2180ea6
 
 == build guide/guide-08-methods-L156.kl klausscpu-linux
 status 0
 ir 18b7f714fffb31eb
 
+== build guide/guide-08-methods-L156.kl klausscpu-linux --checked
+status 0
+ir cfd2a853345c93f9
+
+== build guide/guide-08-methods-L156.kl klausscpu-linux -g
+status 0
+ir 1a8d4ff53e04b488
+
 == build guide/guide-08-methods-L156.kl x86_64-linux
 status 0
 ir ab2aa23858d56671
+
+== build guide/guide-08-methods-L156.kl x86_64-linux --checked
+status 0
+ir b9d413f0c71bb1f7
+
+== build guide/guide-08-methods-L156.kl x86_64-linux -g
+status 0
+ir 2c9025968c122c1a
 
 == build guide/guide-08-methods-L195.kl x86_64-linux
 status 1
@@ -1801,113 +3841,337 @@ err| 2 errors found
 status 0
 ir efa313e94ae630f2
 
+== build guide/guide-08-methods-L233.kl klausscpu-linux --checked
+status 0
+ir f4c3db677006554a
+
+== build guide/guide-08-methods-L233.kl klausscpu-linux -g
+status 0
+ir d380c196fa1e5482
+
 == build guide/guide-08-methods-L233.kl x86_64-linux
 status 0
 ir 40b41fe6d5020f98
+
+== build guide/guide-08-methods-L233.kl x86_64-linux --checked
+status 0
+ir 8cca1fc62a1642b8
+
+== build guide/guide-08-methods-L233.kl x86_64-linux -g
+status 0
+ir 7a8b22bad239bdc0
 
 == build guide/guide-08-methods-L292.kl klausscpu-linux
 status 0
 ir 749c658d54af841e
 
+== build guide/guide-08-methods-L292.kl klausscpu-linux --checked
+status 0
+ir 1913196883b85460
+
+== build guide/guide-08-methods-L292.kl klausscpu-linux -g
+status 0
+ir a6f9b97a7378711f
+
 == build guide/guide-08-methods-L292.kl x86_64-linux
 status 0
 ir fba0b03799236d24
+
+== build guide/guide-08-methods-L292.kl x86_64-linux --checked
+status 0
+ir 79ae5c8557356066
+
+== build guide/guide-08-methods-L292.kl x86_64-linux -g
+status 0
+ir 549285231408c731
 
 == build guide/guide-08-methods-L358/main.kl klausscpu-linux
 status 0
 ir ef427caaee4d7cd9
 
+== build guide/guide-08-methods-L358/main.kl klausscpu-linux --checked
+status 0
+ir 73265718615f7990
+
+== build guide/guide-08-methods-L358/main.kl klausscpu-linux -g
+status 0
+ir d68750ceb3df8e8d
+
 == build guide/guide-08-methods-L358/main.kl x86_64-linux
 status 0
 ir 0400e038e8df1fbf
+
+== build guide/guide-08-methods-L358/main.kl x86_64-linux --checked
+status 0
+ir 3f3c8cd10cdef386
+
+== build guide/guide-08-methods-L358/main.kl x86_64-linux -g
+status 0
+ir 43897a1c8ea61bcb
 
 == build guide/guide-08-methods-L391.kl klausscpu-linux
 status 0
 ir 1f281d725e37ce41
 
+== build guide/guide-08-methods-L391.kl klausscpu-linux --checked
+status 0
+ir 3cb013d8c0676132
+
+== build guide/guide-08-methods-L391.kl klausscpu-linux -g
+status 0
+ir 0ee6a5940890bbf0
+
 == build guide/guide-08-methods-L391.kl x86_64-linux
 status 0
 ir 52e89d00abf28b5f
+
+== build guide/guide-08-methods-L391.kl x86_64-linux --checked
+status 0
+ir deeba2756b45a884
+
+== build guide/guide-08-methods-L391.kl x86_64-linux -g
+status 0
+ir 8a50299c7a1f774e
 
 == build guide/guide-08-methods-L431.kl klausscpu-linux
 status 0
 ir 3432dbe53e56fe47
 
+== build guide/guide-08-methods-L431.kl klausscpu-linux --checked
+status 0
+ir ecdb792f5be9b07f
+
+== build guide/guide-08-methods-L431.kl klausscpu-linux -g
+status 0
+ir e3d4a8422dcc77b6
+
 == build guide/guide-08-methods-L431.kl x86_64-linux
 status 0
 ir c7f0ec8435b5f9dd
+
+== build guide/guide-08-methods-L431.kl x86_64-linux --checked
+status 0
+ir 461ac7269e34acd9
+
+== build guide/guide-08-methods-L431.kl x86_64-linux -g
+status 0
+ir c1e8fa480dcd35bc
 
 == build guide/guide-08-methods-L483.kl klausscpu-linux
 status 0
 ir 95e494ad2700d5c6
 
+== build guide/guide-08-methods-L483.kl klausscpu-linux --checked
+status 0
+ir 1116c194621590c9
+
+== build guide/guide-08-methods-L483.kl klausscpu-linux -g
+status 0
+ir 8ce13ae08cf4bf6b
+
 == build guide/guide-08-methods-L483.kl x86_64-linux
 status 0
 ir 246609d9e3045ca8
+
+== build guide/guide-08-methods-L483.kl x86_64-linux --checked
+status 0
+ir 9ecf76cb5affd2b3
+
+== build guide/guide-08-methods-L483.kl x86_64-linux -g
+status 0
+ir bf5af27bea849759
 
 == build guide/guide-08-methods-L63.kl klausscpu-linux
 status 0
 ir 100a833a81d949cc
 
+== build guide/guide-08-methods-L63.kl klausscpu-linux --checked
+status 0
+ir 3c062728f9a45ea1
+
+== build guide/guide-08-methods-L63.kl klausscpu-linux -g
+status 0
+ir f0f3f4ff45f921ff
+
 == build guide/guide-08-methods-L63.kl x86_64-linux
 status 0
 ir 3aa38ecc9c3a289e
+
+== build guide/guide-08-methods-L63.kl x86_64-linux --checked
+status 0
+ir 37e7c5baeaa81bab
+
+== build guide/guide-08-methods-L63.kl x86_64-linux -g
+status 0
+ir 94920fa707d80ab1
 
 == build guide/guide-09-option-and-result-L107.kl klausscpu-linux
 status 0
 ir aac0e03852da2fc7
 
+== build guide/guide-09-option-and-result-L107.kl klausscpu-linux --checked
+status 0
+ir 3e7a63b242504283
+
+== build guide/guide-09-option-and-result-L107.kl klausscpu-linux -g
+status 0
+ir 10860aa812b64db0
+
 == build guide/guide-09-option-and-result-L107.kl x86_64-linux
 status 0
 ir e3dddec8bcc1f9b9
+
+== build guide/guide-09-option-and-result-L107.kl x86_64-linux --checked
+status 0
+ir 7e4ba64f2b892461
+
+== build guide/guide-09-option-and-result-L107.kl x86_64-linux -g
+status 0
+ir 2e5a82bbb2c1db0a
 
 == build guide/guide-09-option-and-result-L154.kl klausscpu-linux
 status 0
 ir 5d5954b5c41a4feb
 
+== build guide/guide-09-option-and-result-L154.kl klausscpu-linux --checked
+status 0
+ir a04e3c0a6b17f922
+
+== build guide/guide-09-option-and-result-L154.kl klausscpu-linux -g
+status 0
+ir 5371f09635ad6f78
+
 == build guide/guide-09-option-and-result-L154.kl x86_64-linux
 status 0
 ir 8a6f9f4b34969d6d
+
+== build guide/guide-09-option-and-result-L154.kl x86_64-linux --checked
+status 0
+ir 41e31ce2d45ee458
+
+== build guide/guide-09-option-and-result-L154.kl x86_64-linux -g
+status 0
+ir 546431a23820b166
 
 == build guide/guide-09-option-and-result-L199.kl klausscpu-linux
 status 0
 ir 696414757867219d
 
+== build guide/guide-09-option-and-result-L199.kl klausscpu-linux --checked
+status 0
+ir dfb395e8bb0d54fb
+
+== build guide/guide-09-option-and-result-L199.kl klausscpu-linux -g
+status 0
+ir 7fe1ea5973e3030b
+
 == build guide/guide-09-option-and-result-L199.kl x86_64-linux
 status 0
 ir dc6004ed582cd21b
+
+== build guide/guide-09-option-and-result-L199.kl x86_64-linux --checked
+status 0
+ir a32bbd87215aae99
+
+== build guide/guide-09-option-and-result-L199.kl x86_64-linux -g
+status 0
+ir eb2e9616a8af61f9
 
 == build guide/guide-09-option-and-result-L20.kl klausscpu-linux
 status 0
 ir 874fe9496ad35883
 
+== build guide/guide-09-option-and-result-L20.kl klausscpu-linux --checked
+status 0
+ir 52bccce009ce397f
+
+== build guide/guide-09-option-and-result-L20.kl klausscpu-linux -g
+status 0
+ir 18b4c6d9eed4b5d9
+
 == build guide/guide-09-option-and-result-L20.kl x86_64-linux
 status 0
 ir b449ffce552b095d
+
+== build guide/guide-09-option-and-result-L20.kl x86_64-linux --checked
+status 0
+ir 70b66a32e5c31c6d
+
+== build guide/guide-09-option-and-result-L20.kl x86_64-linux -g
+status 0
+ir 29bc9f8b099a1ac3
 
 == build guide/guide-09-option-and-result-L218.kl klausscpu-linux
 status 0
 ir b3765e6f3dd0cab1
 
+== build guide/guide-09-option-and-result-L218.kl klausscpu-linux --checked
+status 0
+ir df0674e8ccd2809d
+
+== build guide/guide-09-option-and-result-L218.kl klausscpu-linux -g
+status 0
+ir 16cc9ed5d734607c
+
 == build guide/guide-09-option-and-result-L218.kl x86_64-linux
 status 0
 ir 105b79ab6a63e697
+
+== build guide/guide-09-option-and-result-L218.kl x86_64-linux --checked
+status 0
+ir 78be43656dd9f797
+
+== build guide/guide-09-option-and-result-L218.kl x86_64-linux -g
+status 0
+ir 54be751da3cf8c96
 
 == build guide/guide-09-option-and-result-L260.kl klausscpu-linux
 status 0
 ir ddd8ecc24651bac5
 
+== build guide/guide-09-option-and-result-L260.kl klausscpu-linux --checked
+status 0
+ir 0e7f83782683b420
+
+== build guide/guide-09-option-and-result-L260.kl klausscpu-linux -g
+status 0
+ir 2c3a14e9198b605c
+
 == build guide/guide-09-option-and-result-L260.kl x86_64-linux
 status 0
 ir e051f64e0f30e5bb
+
+== build guide/guide-09-option-and-result-L260.kl x86_64-linux --checked
+status 0
+ir e1f171621bb94fe6
+
+== build guide/guide-09-option-and-result-L260.kl x86_64-linux -g
+status 0
+ir 257a4452c1d79792
 
 == build guide/guide-09-option-and-result-L306.kl klausscpu-linux
 status 0
 ir 971c7b7e45942fd1
 
+== build guide/guide-09-option-and-result-L306.kl klausscpu-linux --checked
+status 0
+ir a7ae40e9c8fb17dd
+
+== build guide/guide-09-option-and-result-L306.kl klausscpu-linux -g
+status 0
+ir e9e4c744a5a3a29a
+
 == build guide/guide-09-option-and-result-L306.kl x86_64-linux
 status 0
 ir dab7ced54aa36a23
+
+== build guide/guide-09-option-and-result-L306.kl x86_64-linux --checked
+status 0
+ir 13ce6cd0625603a3
+
+== build guide/guide-09-option-and-result-L306.kl x86_64-linux -g
+status 0
+ir 5ec5b06852a0d574
 
 == build guide/guide-09-option-and-result-L347.kl x86_64-linux
 status 1
@@ -1922,25 +4186,73 @@ err| 1 error found
 status 0
 ir 9655e09ce5172d1f
 
+== build guide/guide-09-option-and-result-L362.kl klausscpu-linux --checked
+status 0
+ir 4de5dd54f241002c
+
+== build guide/guide-09-option-and-result-L362.kl klausscpu-linux -g
+status 0
+ir abfbe0fcb7397bd2
+
 == build guide/guide-09-option-and-result-L362.kl x86_64-linux
 status 0
 ir dcf486f7cc45e6e1
+
+== build guide/guide-09-option-and-result-L362.kl x86_64-linux --checked
+status 0
+ir deccafc1f1453b86
+
+== build guide/guide-09-option-and-result-L362.kl x86_64-linux -g
+status 0
+ir 9e910f9c0ba1e480
 
 == build guide/guide-09-option-and-result-L389.kl klausscpu-linux
 status 0
 ir e2a2584008ceee54
 
+== build guide/guide-09-option-and-result-L389.kl klausscpu-linux --checked
+status 0
+ir 7ff0bc07efbf5c4b
+
+== build guide/guide-09-option-and-result-L389.kl klausscpu-linux -g
+status 0
+ir 40202d070ada3a03
+
 == build guide/guide-09-option-and-result-L389.kl x86_64-linux
 status 0
 ir 529dde52678c2d26
+
+== build guide/guide-09-option-and-result-L389.kl x86_64-linux --checked
+status 0
+ir 5318bcf1bd9d0531
+
+== build guide/guide-09-option-and-result-L389.kl x86_64-linux -g
+status 0
+ir cb862f8693cd0679
 
 == build guide/guide-09-option-and-result-L442.kl klausscpu-linux
 status 0
 ir c868fe1f5655d9af
 
+== build guide/guide-09-option-and-result-L442.kl klausscpu-linux --checked
+status 0
+ir 2ed400bf4dc34e70
+
+== build guide/guide-09-option-and-result-L442.kl klausscpu-linux -g
+status 0
+ir db5d3919eb33a810
+
 == build guide/guide-09-option-and-result-L442.kl x86_64-linux
 status 0
 ir 21dcb3e2eafe862d
+
+== build guide/guide-09-option-and-result-L442.kl x86_64-linux --checked
+status 0
+ir a59117e61b4dc182
+
+== build guide/guide-09-option-and-result-L442.kl x86_64-linux -g
+status 0
+ir 5db87ea5184fa286
 
 == build guide/guide-09-option-and-result-L482.kl x86_64-linux
 status 1
@@ -1960,9 +4272,25 @@ err| 1 error found
 status 0
 ir b5705fd3c66a5e01
 
+== build guide/guide-09-option-and-result-L66.kl klausscpu-linux --checked
+status 0
+ir 404105d43e47ebeb
+
+== build guide/guide-09-option-and-result-L66.kl klausscpu-linux -g
+status 0
+ir 0da141d80ebe782d
+
 == build guide/guide-09-option-and-result-L66.kl x86_64-linux
 status 0
 ir 39a3d171446f51e7
+
+== build guide/guide-09-option-and-result-L66.kl x86_64-linux --checked
+status 0
+ir 0e2c22fba58e9e4d
+
+== build guide/guide-09-option-and-result-L66.kl x86_64-linux -g
+status 0
+ir 2d2525ff9f3c8743
 
 == build guide/guide-09-option-and-result-L83.kl x86_64-linux
 status 1
@@ -2000,17 +4328,49 @@ err| 1 error found
 status 0
 ir 60f27b8b5bc86064
 
+== build guide/guide-10-generics-L177.kl klausscpu-linux --checked
+status 0
+ir 40c3f7cab0682698
+
+== build guide/guide-10-generics-L177.kl klausscpu-linux -g
+status 0
+ir c6ab0a41aba456d7
+
 == build guide/guide-10-generics-L177.kl x86_64-linux
 status 0
 ir a124a48a37b71cda
+
+== build guide/guide-10-generics-L177.kl x86_64-linux --checked
+status 0
+ir 0c05113397dba852
+
+== build guide/guide-10-generics-L177.kl x86_64-linux -g
+status 0
+ir d511afa74227888d
 
 == build guide/guide-10-generics-L18.kl klausscpu-linux
 status 0
 ir f763346e0cccbda8
 
+== build guide/guide-10-generics-L18.kl klausscpu-linux --checked
+status 0
+ir 8159f632a5a09a1e
+
+== build guide/guide-10-generics-L18.kl klausscpu-linux -g
+status 0
+ir 77a2c940a9f98164
+
 == build guide/guide-10-generics-L18.kl x86_64-linux
 status 0
 ir 4e4649368bb6fda6
+
+== build guide/guide-10-generics-L18.kl x86_64-linux --checked
+status 0
+ir c52b96f038067348
+
+== build guide/guide-10-generics-L18.kl x86_64-linux -g
+status 0
+ir edb4f949e0aba73e
 
 == build guide/guide-10-generics-L224.kl x86_64-linux
 status 1
@@ -2024,33 +4384,97 @@ err| 1 error found
 status 0
 ir d7a038fb4b14bc0e
 
+== build guide/guide-10-generics-L240.kl klausscpu-linux --checked
+status 0
+ir 74ddebd733b5c211
+
+== build guide/guide-10-generics-L240.kl klausscpu-linux -g
+status 0
+ir d0c13007373e1d74
+
 == build guide/guide-10-generics-L240.kl x86_64-linux
 status 0
 ir 8dfd1b0713d366dc
+
+== build guide/guide-10-generics-L240.kl x86_64-linux --checked
+status 0
+ir cb1b0a2a1c63b9e7
+
+== build guide/guide-10-generics-L240.kl x86_64-linux -g
+status 0
+ir 051a28c28fd98172
 
 == build guide/guide-10-generics-L304.kl klausscpu-linux
 status 0
 ir 3b677161e400ee2a
 
+== build guide/guide-10-generics-L304.kl klausscpu-linux --checked
+status 0
+ir 098d04f5e2f5c07a
+
+== build guide/guide-10-generics-L304.kl klausscpu-linux -g
+status 0
+ir cd864321b4d826dd
+
 == build guide/guide-10-generics-L304.kl x86_64-linux
 status 0
 ir 160ed153cd6872b8
+
+== build guide/guide-10-generics-L304.kl x86_64-linux --checked
+status 0
+ir 289b81830351bbf0
+
+== build guide/guide-10-generics-L304.kl x86_64-linux -g
+status 0
+ir ab452196aa1a43ef
 
 == build guide/guide-10-generics-L338.kl klausscpu-linux
 status 0
 ir df4aed1c824e04af
 
+== build guide/guide-10-generics-L338.kl klausscpu-linux --checked
+status 0
+ir 5b0d06623656ac79
+
+== build guide/guide-10-generics-L338.kl klausscpu-linux -g
+status 0
+ir 5a70c01d4bb4b4c7
+
 == build guide/guide-10-generics-L338.kl x86_64-linux
 status 0
 ir 80e920bf4f4cef6d
+
+== build guide/guide-10-generics-L338.kl x86_64-linux --checked
+status 0
+ir 7b4551492d7ceafb
+
+== build guide/guide-10-generics-L338.kl x86_64-linux -g
+status 0
+ir 8abe92f2694bdf75
 
 == build guide/guide-10-generics-L358.kl klausscpu-linux
 status 0
 ir e59a8569f1955ff9
 
+== build guide/guide-10-generics-L358.kl klausscpu-linux --checked
+status 0
+ir a20bba8887da2aaf
+
+== build guide/guide-10-generics-L358.kl klausscpu-linux -g
+status 0
+ir 41504eba2a9a6bb5
+
 == build guide/guide-10-generics-L358.kl x86_64-linux
 status 0
 ir a53bff8c761d1edb
+
+== build guide/guide-10-generics-L358.kl x86_64-linux --checked
+status 0
+ir a18bf23831a0feb9
+
+== build guide/guide-10-generics-L358.kl x86_64-linux -g
+status 0
+ir 3949e26da13d7f8b
 
 == build guide/guide-10-generics-L381.kl x86_64-linux
 status 1
@@ -2065,41 +4489,121 @@ err| 1 error found
 status 0
 ir e3fe4f9ea49be7ad
 
+== build guide/guide-10-generics-L437.kl klausscpu-linux --checked
+status 0
+ir d6ee97c9128aa2da
+
+== build guide/guide-10-generics-L437.kl klausscpu-linux -g
+status 0
+ir d829e5139365bbc0
+
 == build guide/guide-10-generics-L437.kl x86_64-linux
 status 0
 ir 8167c7d28155159f
+
+== build guide/guide-10-generics-L437.kl x86_64-linux --checked
+status 0
+ir 35a7c773fc5edd4c
+
+== build guide/guide-10-generics-L437.kl x86_64-linux -g
+status 0
+ir a820c4940da73406
 
 == build guide/guide-10-generics-L485.kl klausscpu-linux
 status 0
 ir a5c3c54031880aa4
 
+== build guide/guide-10-generics-L485.kl klausscpu-linux --checked
+status 0
+ir ddd4de8d9064c209
+
+== build guide/guide-10-generics-L485.kl klausscpu-linux -g
+status 0
+ir aad9cfef525f9bff
+
 == build guide/guide-10-generics-L485.kl x86_64-linux
 status 0
 ir 1c6b7509f90fad16
+
+== build guide/guide-10-generics-L485.kl x86_64-linux --checked
+status 0
+ir cf3b681e92f751f3
+
+== build guide/guide-10-generics-L485.kl x86_64-linux -g
+status 0
+ir 14660cd4356b7ff5
 
 == build guide/guide-10-generics-L514.kl klausscpu-linux
 status 0
 ir 8d039ec3b11c94df
 
+== build guide/guide-10-generics-L514.kl klausscpu-linux --checked
+status 0
+ir 3ba26a611030bc8e
+
+== build guide/guide-10-generics-L514.kl klausscpu-linux -g
+status 0
+ir d421db33ec510f45
+
 == build guide/guide-10-generics-L514.kl x86_64-linux
 status 0
 ir d5301972641b5d85
+
+== build guide/guide-10-generics-L514.kl x86_64-linux --checked
+status 0
+ir a52628055adb2468
+
+== build guide/guide-10-generics-L514.kl x86_64-linux -g
+status 0
+ir a3a17f43aae8537f
 
 == build guide/guide-10-generics-L580.kl klausscpu-linux
 status 0
 ir 1032f3a5cde8b835
 
+== build guide/guide-10-generics-L580.kl klausscpu-linux --checked
+status 0
+ir b178a092eb5b529c
+
+== build guide/guide-10-generics-L580.kl klausscpu-linux -g
+status 0
+ir 7e9ef368cad0a593
+
 == build guide/guide-10-generics-L580.kl x86_64-linux
 status 0
 ir b2c080fe22d860b3
+
+== build guide/guide-10-generics-L580.kl x86_64-linux --checked
+status 0
+ir efaa9d6cbc0a91d6
+
+== build guide/guide-10-generics-L580.kl x86_64-linux -g
+status 0
+ir 7afa0ea49fc2865d
 
 == build guide/guide-10-generics-L59.kl klausscpu-linux
 status 0
 ir 4cc0e5e1b7d58edc
 
+== build guide/guide-10-generics-L59.kl klausscpu-linux --checked
+status 0
+ir 62c40f5523ac532a
+
+== build guide/guide-10-generics-L59.kl klausscpu-linux -g
+status 0
+ir e90d38f5f21be42f
+
 == build guide/guide-10-generics-L59.kl x86_64-linux
 status 0
 ir ddfa96472f16292e
+
+== build guide/guide-10-generics-L59.kl x86_64-linux --checked
+status 0
+ir f8a9581df2bfdaf8
+
+== build guide/guide-10-generics-L59.kl x86_64-linux -g
+status 0
+ir a5b55d6d4fccf4d9
 
 == build guide/guide-10-generics-L614.kl x86_64-linux
 status 1
@@ -2138,9 +4642,25 @@ err| 1 error found
 status 0
 ir c95823d9fbf001af
 
+== build guide/guide-11-traits-L102.kl klausscpu-linux --checked
+status 0
+ir 017f1c5a5eb7e0c8
+
+== build guide/guide-11-traits-L102.kl klausscpu-linux -g
+status 0
+ir 758fbc75a4eb224c
+
 == build guide/guide-11-traits-L102.kl x86_64-linux
 status 0
 ir 4dd1839afb2d498d
+
+== build guide/guide-11-traits-L102.kl x86_64-linux --checked
+status 0
+ir 8da99d2d50f283da
+
+== build guide/guide-11-traits-L102.kl x86_64-linux -g
+status 0
+ir 7636c57ae8483026
 
 == build guide/guide-11-traits-L1021.kl klausscpu-linux
 status 0
@@ -2153,6 +4673,28 @@ err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
 ir 3ff07ccae93df894
 
+== build guide/guide-11-traits-L1021.kl klausscpu-linux --checked
+status 0
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 72928491e54a6389
+
+== build guide/guide-11-traits-L1021.kl klausscpu-linux -g
+status 0
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 1c4554adae9076b0
+
 == build guide/guide-11-traits-L1021.kl x86_64-linux
 status 0
 err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
@@ -2164,37 +4706,123 @@ err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
 ir 37d01df0f0786f26
 
+== build guide/guide-11-traits-L1021.kl x86_64-linux --checked
+status 0
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 573268ae6d2030c7
+
+== build guide/guide-11-traits-L1021.kl x86_64-linux -g
+status 0
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+ir 1cb9aabf45d61c86
+
 == build guide/guide-11-traits-L1099.kl klausscpu-linux
 status 0
 ir 239c765a67937398
+
+== build guide/guide-11-traits-L1099.kl klausscpu-linux --checked
+status 0
+ir adf8e772adfa3108
+
+== build guide/guide-11-traits-L1099.kl klausscpu-linux -g
+status 0
+ir 69272c229c05d029
 
 == build guide/guide-11-traits-L1099.kl x86_64-linux
 status 0
 ir c4fc2507635efc6a
 
+== build guide/guide-11-traits-L1099.kl x86_64-linux --checked
+status 0
+ir ea7fda1215f3777a
+
+== build guide/guide-11-traits-L1099.kl x86_64-linux -g
+status 0
+ir 513b53a3984b87cb
+
 == build guide/guide-11-traits-L1163.kl klausscpu-linux
 status 0
 ir 029d2f4ca54e9e58
+
+== build guide/guide-11-traits-L1163.kl klausscpu-linux --checked
+status 0
+ir 14689b0538a58b38
+
+== build guide/guide-11-traits-L1163.kl klausscpu-linux -g
+status 0
+ir b1b6e05ec0c587e7
 
 == build guide/guide-11-traits-L1163.kl x86_64-linux
 status 0
 ir 6ee757881efc6c86
 
+== build guide/guide-11-traits-L1163.kl x86_64-linux --checked
+status 0
+ir e1b6a95ecbdf217e
+
+== build guide/guide-11-traits-L1163.kl x86_64-linux -g
+status 0
+ir f7709a173abe7b35
+
 == build guide/guide-11-traits-L1226.kl klausscpu-linux
 status 0
 ir 7520ab912f360b44
+
+== build guide/guide-11-traits-L1226.kl klausscpu-linux --checked
+status 0
+ir 0575fefef11fab1b
+
+== build guide/guide-11-traits-L1226.kl klausscpu-linux -g
+status 0
+ir 6cbb1dd34acfbb63
 
 == build guide/guide-11-traits-L1226.kl x86_64-linux
 status 0
 ir d7291dd8abae206a
 
+== build guide/guide-11-traits-L1226.kl x86_64-linux --checked
+status 0
+ir 887f75729895cf6d
+
+== build guide/guide-11-traits-L1226.kl x86_64-linux -g
+status 0
+ir 4d009c1857438ae5
+
 == build guide/guide-11-traits-L1282.kl klausscpu-linux
 status 0
 ir 2d9f3e4cc58dc0b9
 
+== build guide/guide-11-traits-L1282.kl klausscpu-linux --checked
+status 0
+ir 326458fd9a2f7dfe
+
+== build guide/guide-11-traits-L1282.kl klausscpu-linux -g
+status 0
+ir 1ef9fb9cb5ec6c8b
+
 == build guide/guide-11-traits-L1282.kl x86_64-linux
 status 0
 ir 9787d4ce00a76adb
+
+== build guide/guide-11-traits-L1282.kl x86_64-linux --checked
+status 0
+ir 4377524452c323ac
+
+== build guide/guide-11-traits-L1282.kl x86_64-linux -g
+status 0
+ir 1343581353e02635
 
 == build guide/guide-11-traits-L1314.kl x86_64-linux
 status 1
@@ -2211,9 +4839,25 @@ err| 1 error found
 status 0
 ir 03acbb84fdbc3fa4
 
+== build guide/guide-11-traits-L18.kl klausscpu-linux --checked
+status 0
+ir d553a764b670465a
+
+== build guide/guide-11-traits-L18.kl klausscpu-linux -g
+status 0
+ir 51e6496608fd9aa4
+
 == build guide/guide-11-traits-L18.kl x86_64-linux
 status 0
 ir bba0ab9824322bea
+
+== build guide/guide-11-traits-L18.kl x86_64-linux --checked
+status 0
+ir a237656602e9abf8
+
+== build guide/guide-11-traits-L18.kl x86_64-linux -g
+status 0
+ir 4fcd1d3a167b41ba
 
 == build guide/guide-11-traits-L181.kl x86_64-linux
 status 1
@@ -2238,49 +4882,145 @@ err| 2 errors found
 status 0
 ir 981acd6be71bf1fe
 
+== build guide/guide-11-traits-L223.kl klausscpu-linux --checked
+status 0
+ir 2130637039a9d7bf
+
+== build guide/guide-11-traits-L223.kl klausscpu-linux -g
+status 0
+ir c8801d52f060e92d
+
 == build guide/guide-11-traits-L223.kl x86_64-linux
 status 0
 ir c42335714b54348c
+
+== build guide/guide-11-traits-L223.kl x86_64-linux --checked
+status 0
+ir b3f2f6e44e653005
+
+== build guide/guide-11-traits-L223.kl x86_64-linux -g
+status 0
+ir 80cf07d864e66133
 
 == build guide/guide-11-traits-L299.kl klausscpu-linux
 status 0
 ir c238540edccc2092
 
+== build guide/guide-11-traits-L299.kl klausscpu-linux --checked
+status 0
+ir 1422d1391c6f2c16
+
+== build guide/guide-11-traits-L299.kl klausscpu-linux -g
+status 0
+ir 46f9049d65bd3115
+
 == build guide/guide-11-traits-L299.kl x86_64-linux
 status 0
 ir 4474db32efb6b9c8
+
+== build guide/guide-11-traits-L299.kl x86_64-linux --checked
+status 0
+ir 71bc7b9b7433b5e8
+
+== build guide/guide-11-traits-L299.kl x86_64-linux -g
+status 0
+ir 572856c0524ebd5f
 
 == build guide/guide-11-traits-L380.kl klausscpu-linux
 status 0
 ir de24d622f0953747
 
+== build guide/guide-11-traits-L380.kl klausscpu-linux --checked
+status 0
+ir 8dc094642fe0567d
+
+== build guide/guide-11-traits-L380.kl klausscpu-linux -g
+status 0
+ir 4e24614f3e95cb44
+
 == build guide/guide-11-traits-L380.kl x86_64-linux
 status 0
 ir 56800ed43376c799
+
+== build guide/guide-11-traits-L380.kl x86_64-linux --checked
+status 0
+ir 5b962953ade17113
+
+== build guide/guide-11-traits-L380.kl x86_64-linux -g
+status 0
+ir 2e674f0aa2107572
 
 == build guide/guide-11-traits-L460.kl klausscpu-linux
 status 0
 ir c0443e750051df12
 
+== build guide/guide-11-traits-L460.kl klausscpu-linux --checked
+status 0
+ir f7fae552d85b7593
+
+== build guide/guide-11-traits-L460.kl klausscpu-linux -g
+status 0
+ir 1ac1c16ee8067604
+
 == build guide/guide-11-traits-L460.kl x86_64-linux
 status 0
 ir c14a5238ad58c330
+
+== build guide/guide-11-traits-L460.kl x86_64-linux --checked
+status 0
+ir 2403bec4a4cf28f9
+
+== build guide/guide-11-traits-L460.kl x86_64-linux -g
+status 0
+ir c812dd4bff50fa46
 
 == build guide/guide-11-traits-L528.kl klausscpu-linux
 status 0
 ir d911cd4502e7ca8e
 
+== build guide/guide-11-traits-L528.kl klausscpu-linux --checked
+status 0
+ir 5bc5593c427978e9
+
+== build guide/guide-11-traits-L528.kl klausscpu-linux -g
+status 0
+ir c378a75220e2451b
+
 == build guide/guide-11-traits-L528.kl x86_64-linux
 status 0
 ir 4661d333947c97f8
+
+== build guide/guide-11-traits-L528.kl x86_64-linux --checked
+status 0
+ir 099a05306765c957
+
+== build guide/guide-11-traits-L528.kl x86_64-linux -g
+status 0
+ir 7d9c7bf7f8d76399
 
 == build guide/guide-11-traits-L596.kl klausscpu-linux
 status 0
 ir 6a98f42153b5abb2
 
+== build guide/guide-11-traits-L596.kl klausscpu-linux --checked
+status 0
+ir 64efc4ffb46db4c5
+
+== build guide/guide-11-traits-L596.kl klausscpu-linux -g
+status 0
+ir 303343f03f8fc3fb
+
 == build guide/guide-11-traits-L596.kl x86_64-linux
 status 0
 ir eef83b15f7fb9298
+
+== build guide/guide-11-traits-L596.kl x86_64-linux --checked
+status 0
+ir f5f37a9c6835f053
+
+== build guide/guide-11-traits-L596.kl x86_64-linux -g
+status 0
+ir 23e0819c1facbfe5
 
 == build guide/guide-11-traits-L64.kl x86_64-linux
 status 1
@@ -2302,41 +5042,121 @@ err| 2 errors found
 status 0
 ir 387f870135ce6228
 
+== build guide/guide-11-traits-L725.kl klausscpu-linux --checked
+status 0
+ir 8c2b337642d3f659
+
+== build guide/guide-11-traits-L725.kl klausscpu-linux -g
+status 0
+ir fad1d70aff547047
+
 == build guide/guide-11-traits-L725.kl x86_64-linux
 status 0
 ir b0a96a17200a503e
+
+== build guide/guide-11-traits-L725.kl x86_64-linux --checked
+status 0
+ir f1fd12f2e3207cff
+
+== build guide/guide-11-traits-L725.kl x86_64-linux -g
+status 0
+ir 411432d0bb3824dd
 
 == build guide/guide-11-traits-L800.kl klausscpu-linux
 status 0
 ir acb4b973a4be4600
 
+== build guide/guide-11-traits-L800.kl klausscpu-linux --checked
+status 0
+ir b203c76ceaec7145
+
+== build guide/guide-11-traits-L800.kl klausscpu-linux -g
+status 0
+ir 6842ee24dba0ba37
+
 == build guide/guide-11-traits-L800.kl x86_64-linux
 status 0
 ir bd20c507bc516f3a
+
+== build guide/guide-11-traits-L800.kl x86_64-linux --checked
+status 0
+ir 886447d507ec7a13
+
+== build guide/guide-11-traits-L800.kl x86_64-linux -g
+status 0
+ir d2c880c4833e1055
 
 == build guide/guide-11-traits-L859.kl klausscpu-linux
 status 0
 ir 0dd91bcd6b891d75
 
+== build guide/guide-11-traits-L859.kl klausscpu-linux --checked
+status 0
+ir dfce204550846e31
+
+== build guide/guide-11-traits-L859.kl klausscpu-linux -g
+status 0
+ir 601d27677af79059
+
 == build guide/guide-11-traits-L859.kl x86_64-linux
 status 0
 ir 99d9ae06be611d33
+
+== build guide/guide-11-traits-L859.kl x86_64-linux --checked
+status 0
+ir 222fb27a35ecdc4f
+
+== build guide/guide-11-traits-L859.kl x86_64-linux -g
+status 0
+ir 44e135d7bfc56fe3
 
 == build guide/guide-11-traits-L956.kl klausscpu-linux
 status 0
 ir b24d84d43a7b8981
 
+== build guide/guide-11-traits-L956.kl klausscpu-linux --checked
+status 0
+ir 33ec4c055f1e8830
+
+== build guide/guide-11-traits-L956.kl klausscpu-linux -g
+status 0
+ir 77fa6bb66dc77329
+
 == build guide/guide-11-traits-L956.kl x86_64-linux
 status 0
 ir 6364536ed3ba5cab
+
+== build guide/guide-11-traits-L956.kl x86_64-linux --checked
+status 0
+ir 7b25873f38781c26
+
+== build guide/guide-11-traits-L956.kl x86_64-linux -g
+status 0
+ir d8641c4a022968cb
 
 == build guide/guide-12-operators-and-conversions-L1022.kl klausscpu-linux
 status 0
 ir e62cdadfd8ffdb6e
 
+== build guide/guide-12-operators-and-conversions-L1022.kl klausscpu-linux --checked
+status 0
+ir 76a029af37fe66c7
+
+== build guide/guide-12-operators-and-conversions-L1022.kl klausscpu-linux -g
+status 0
+ir 1424912efec76119
+
 == build guide/guide-12-operators-and-conversions-L1022.kl x86_64-linux
 status 0
 ir 15e00027696393a4
+
+== build guide/guide-12-operators-and-conversions-L1022.kl x86_64-linux --checked
+status 0
+ir 0ef2da0046cfabbd
+
+== build guide/guide-12-operators-and-conversions-L1022.kl x86_64-linux -g
+status 0
+ir 6ce5386789b637bf
 
 == build guide/guide-12-operators-and-conversions-L1048.kl x86_64-linux
 status 1
@@ -2366,41 +5186,121 @@ err| 2 errors found
 status 0
 ir 5a6a34b45617bfea
 
+== build guide/guide-12-operators-and-conversions-L1088.kl klausscpu-linux --checked
+status 0
+ir 30204d2c11d6fc92
+
+== build guide/guide-12-operators-and-conversions-L1088.kl klausscpu-linux -g
+status 0
+ir 2b603910811bdf11
+
 == build guide/guide-12-operators-and-conversions-L1088.kl x86_64-linux
 status 0
 ir a1cd8cda7c5f98ac
+
+== build guide/guide-12-operators-and-conversions-L1088.kl x86_64-linux --checked
+status 0
+ir 79d4e5ff60d140a8
+
+== build guide/guide-12-operators-and-conversions-L1088.kl x86_64-linux -g
+status 0
+ir ec3004e227cb56cb
 
 == build guide/guide-12-operators-and-conversions-L112.kl klausscpu-linux
 status 0
 ir 3092ce2e585b2536
 
+== build guide/guide-12-operators-and-conversions-L112.kl klausscpu-linux --checked
+status 0
+ir 0d3abc680039ddd2
+
+== build guide/guide-12-operators-and-conversions-L112.kl klausscpu-linux -g
+status 0
+ir fbfa5a0c4422d0d6
+
 == build guide/guide-12-operators-and-conversions-L112.kl x86_64-linux
 status 0
 ir ef0c042c9cdd5f84
+
+== build guide/guide-12-operators-and-conversions-L112.kl x86_64-linux --checked
+status 0
+ir 4c4fec07280973a0
+
+== build guide/guide-12-operators-and-conversions-L112.kl x86_64-linux -g
+status 0
+ir 4f4f6585f0bec65c
 
 == build guide/guide-12-operators-and-conversions-L1125.kl klausscpu-linux
 status 0
 ir b0121a967f72cb85
 
+== build guide/guide-12-operators-and-conversions-L1125.kl klausscpu-linux --checked
+status 0
+ir ae38feca119ff3d4
+
+== build guide/guide-12-operators-and-conversions-L1125.kl klausscpu-linux -g
+status 0
+ir 33f2d28bba326f3e
+
 == build guide/guide-12-operators-and-conversions-L1125.kl x86_64-linux
 status 0
 ir 7efc0aa9753c07bf
+
+== build guide/guide-12-operators-and-conversions-L1125.kl x86_64-linux --checked
+status 0
+ir 7afc612021a6f366
+
+== build guide/guide-12-operators-and-conversions-L1125.kl x86_64-linux -g
+status 0
+ir 964c36bcd9792320
 
 == build guide/guide-12-operators-and-conversions-L1147.kl klausscpu-linux
 status 0
 ir 62ba5394e5724d77
 
+== build guide/guide-12-operators-and-conversions-L1147.kl klausscpu-linux --checked
+status 0
+ir 1b53775a010d24d5
+
+== build guide/guide-12-operators-and-conversions-L1147.kl klausscpu-linux -g
+status 0
+ir 14af7f2771a6501d
+
 == build guide/guide-12-operators-and-conversions-L1147.kl x86_64-linux
 status 0
 ir 3c7adb390be4c741
+
+== build guide/guide-12-operators-and-conversions-L1147.kl x86_64-linux --checked
+status 0
+ir b100063b54885a3f
+
+== build guide/guide-12-operators-and-conversions-L1147.kl x86_64-linux -g
+status 0
+ir c0c1d70a82e139b7
 
 == build guide/guide-12-operators-and-conversions-L1189.kl klausscpu-linux
 status 0
 ir 24a0b6752c0f2cb3
 
+== build guide/guide-12-operators-and-conversions-L1189.kl klausscpu-linux --checked
+status 0
+ir 2cfe3160ff057981
+
+== build guide/guide-12-operators-and-conversions-L1189.kl klausscpu-linux -g
+status 0
+ir ea479168b255b696
+
 == build guide/guide-12-operators-and-conversions-L1189.kl x86_64-linux
 status 0
 ir 5290488268dc9335
+
+== build guide/guide-12-operators-and-conversions-L1189.kl x86_64-linux --checked
+status 0
+ir a608291fd15eafbb
+
+== build guide/guide-12-operators-and-conversions-L1189.kl x86_64-linux -g
+status 0
+ir 4653b9606af8e2e4
 
 == build guide/guide-12-operators-and-conversions-L1217.kl x86_64-linux
 status 1
@@ -2414,9 +5314,25 @@ err| 1 error found
 status 0
 ir dada30c0e10ee8bb
 
+== build guide/guide-12-operators-and-conversions-L1238.kl klausscpu-linux --checked
+status 0
+ir 48edba060fda687f
+
+== build guide/guide-12-operators-and-conversions-L1238.kl klausscpu-linux -g
+status 0
+ir cda362660f361b61
+
 == build guide/guide-12-operators-and-conversions-L1238.kl x86_64-linux
 status 0
 ir a0f43d22905f9e8d
+
+== build guide/guide-12-operators-and-conversions-L1238.kl x86_64-linux --checked
+status 0
+ir 1bdfb9da02991065
+
+== build guide/guide-12-operators-and-conversions-L1238.kl x86_64-linux -g
+status 0
+ir 4b351ec8fa287dcb
 
 == build guide/guide-12-operators-and-conversions-L1294.kl x86_64-linux
 status 1
@@ -2440,41 +5356,121 @@ err| 3 errors found
 status 0
 ir 1104c9fd14fcf65d
 
+== build guide/guide-12-operators-and-conversions-L1326.kl klausscpu-linux --checked
+status 0
+ir aaa5a2863d4e7a51
+
+== build guide/guide-12-operators-and-conversions-L1326.kl klausscpu-linux -g
+status 0
+ir 64a04fe4694e699c
+
 == build guide/guide-12-operators-and-conversions-L1326.kl x86_64-linux
 status 0
 ir 035b618df9a7252b
+
+== build guide/guide-12-operators-and-conversions-L1326.kl x86_64-linux --checked
+status 0
+ir 58a12662b4d1f773
+
+== build guide/guide-12-operators-and-conversions-L1326.kl x86_64-linux -g
+status 0
+ir b6de694a0092adee
 
 == build guide/guide-12-operators-and-conversions-L1381.kl klausscpu-linux
 status 0
 ir 5dc311a304edba78
 
+== build guide/guide-12-operators-and-conversions-L1381.kl klausscpu-linux --checked
+status 0
+ir 8ce402669dad0f82
+
+== build guide/guide-12-operators-and-conversions-L1381.kl klausscpu-linux -g
+status 0
+ir 7dc31ccc5ecceece
+
 == build guide/guide-12-operators-and-conversions-L1381.kl x86_64-linux
 status 0
 ir 93dacd041623f102
+
+== build guide/guide-12-operators-and-conversions-L1381.kl x86_64-linux --checked
+status 0
+ir 8f8b6fbc3141afe0
+
+== build guide/guide-12-operators-and-conversions-L1381.kl x86_64-linux -g
+status 0
+ir 838109d5bc29f23c
 
 == build guide/guide-12-operators-and-conversions-L1431.kl klausscpu-linux
 status 0
 ir 212ad2eaa8933678
 
+== build guide/guide-12-operators-and-conversions-L1431.kl klausscpu-linux --checked
+status 0
+ir ed9d00ea932b6a52
+
+== build guide/guide-12-operators-and-conversions-L1431.kl klausscpu-linux -g
+status 0
+ir b74443014b78f0cf
+
 == build guide/guide-12-operators-and-conversions-L1431.kl x86_64-linux
 status 0
 ir 7d0b5343cffbc75a
+
+== build guide/guide-12-operators-and-conversions-L1431.kl x86_64-linux --checked
+status 0
+ir 7f07937526da01fc
+
+== build guide/guide-12-operators-and-conversions-L1431.kl x86_64-linux -g
+status 0
+ir 99a3e6c4dc115145
 
 == build guide/guide-12-operators-and-conversions-L1493.kl klausscpu-linux
 status 0
 ir f24baeae02691579
 
+== build guide/guide-12-operators-and-conversions-L1493.kl klausscpu-linux --checked
+status 0
+ir e41e37f3624ca37b
+
+== build guide/guide-12-operators-and-conversions-L1493.kl klausscpu-linux -g
+status 0
+ir 485623a655d8bb52
+
 == build guide/guide-12-operators-and-conversions-L1493.kl x86_64-linux
 status 0
 ir 74b0022a89b9ed37
+
+== build guide/guide-12-operators-and-conversions-L1493.kl x86_64-linux --checked
+status 0
+ir 5deb88bf21f4d78d
+
+== build guide/guide-12-operators-and-conversions-L1493.kl x86_64-linux -g
+status 0
+ir e3aafc275266b084
 
 == build guide/guide-12-operators-and-conversions-L156.kl klausscpu-linux
 status 0
 ir 272882cb1dae6284
 
+== build guide/guide-12-operators-and-conversions-L156.kl klausscpu-linux --checked
+status 0
+ir b609040dbf2f82d1
+
+== build guide/guide-12-operators-and-conversions-L156.kl klausscpu-linux -g
+status 0
+ir 94eac5b141267883
+
 == build guide/guide-12-operators-and-conversions-L156.kl x86_64-linux
 status 0
 ir 69d314d38ff4db3a
+
+== build guide/guide-12-operators-and-conversions-L156.kl x86_64-linux --checked
+status 0
+ir 9309a44c7189c213
+
+== build guide/guide-12-operators-and-conversions-L156.kl x86_64-linux -g
+status 0
+ir fd81735c6f9c4eb9
 
 == build guide/guide-12-operators-and-conversions-L198.kl x86_64-linux
 status 1
@@ -2489,89 +5485,265 @@ err| 1 error found
 status 0
 ir 0f87871ff6a822a3
 
+== build guide/guide-12-operators-and-conversions-L230.kl klausscpu-linux --checked
+status 0
+ir 4470e53fe6132feb
+
+== build guide/guide-12-operators-and-conversions-L230.kl klausscpu-linux -g
+status 0
+ir fcff2f53490f2852
+
 == build guide/guide-12-operators-and-conversions-L230.kl x86_64-linux
 status 0
 ir 981c52c114cabbe1
+
+== build guide/guide-12-operators-and-conversions-L230.kl x86_64-linux --checked
+status 0
+ir c32c47336b418d35
+
+== build guide/guide-12-operators-and-conversions-L230.kl x86_64-linux -g
+status 0
+ir ed9db14b5747ab4c
 
 == build guide/guide-12-operators-and-conversions-L267.kl klausscpu-linux
 status 0
 ir c0d046fd457c2e1f
 
+== build guide/guide-12-operators-and-conversions-L267.kl klausscpu-linux --checked
+status 0
+ir 356695add9369a3d
+
+== build guide/guide-12-operators-and-conversions-L267.kl klausscpu-linux -g
+status 0
+ir 7425f6b88f661a3f
+
 == build guide/guide-12-operators-and-conversions-L267.kl x86_64-linux
 status 0
 ir aa8647f0b92164ad
+
+== build guide/guide-12-operators-and-conversions-L267.kl x86_64-linux --checked
+status 0
+ir 4b794bafb998087b
+
+== build guide/guide-12-operators-and-conversions-L267.kl x86_64-linux -g
+status 0
+ir e846d60fb1b5351d
 
 == build guide/guide-12-operators-and-conversions-L27.kl klausscpu-linux
 status 0
 ir 302510445479e14d
 
+== build guide/guide-12-operators-and-conversions-L27.kl klausscpu-linux --checked
+status 0
+ir 7a5e13e2584cadae
+
+== build guide/guide-12-operators-and-conversions-L27.kl klausscpu-linux -g
+status 0
+ir 79c71ea449af0a38
+
 == build guide/guide-12-operators-and-conversions-L27.kl x86_64-linux
 status 0
 ir 38c681ffff1f30b3
+
+== build guide/guide-12-operators-and-conversions-L27.kl x86_64-linux --checked
+status 0
+ir 88e08b9da7ef8d50
+
+== build guide/guide-12-operators-and-conversions-L27.kl x86_64-linux -g
+status 0
+ir bf55769a7bfc23a2
 
 == build guide/guide-12-operators-and-conversions-L341.kl klausscpu-linux
 status 0
 ir a0047ea5f3e4cee5
 
+== build guide/guide-12-operators-and-conversions-L341.kl klausscpu-linux --checked
+status 0
+ir 5d4b78499345e9ae
+
+== build guide/guide-12-operators-and-conversions-L341.kl klausscpu-linux -g
+status 0
+ir 092b6dff3fddd623
+
 == build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux
 status 0
 ir 90a33c4c8edebf8b
+
+== build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux --checked
+status 0
+ir b429b06ade5d0df0
+
+== build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux -g
+status 0
+ir 531763d807a01541
 
 == build guide/guide-12-operators-and-conversions-L415.kl klausscpu-linux
 status 0
 ir 391cae713e5a1022
 
+== build guide/guide-12-operators-and-conversions-L415.kl klausscpu-linux --checked
+status 0
+ir 990a0c8861e07cdf
+
+== build guide/guide-12-operators-and-conversions-L415.kl klausscpu-linux -g
+status 0
+ir 062d81527db57de5
+
 == build guide/guide-12-operators-and-conversions-L415.kl x86_64-linux
 status 0
 ir d83649fd965a8f80
+
+== build guide/guide-12-operators-and-conversions-L415.kl x86_64-linux --checked
+status 0
+ir a2d082b3a713cdf5
+
+== build guide/guide-12-operators-and-conversions-L415.kl x86_64-linux -g
+status 0
+ir e0e831eb692d106f
 
 == build guide/guide-12-operators-and-conversions-L454.kl klausscpu-linux
 status 0
 ir 962dd23c3d794afe
 
+== build guide/guide-12-operators-and-conversions-L454.kl klausscpu-linux --checked
+status 0
+ir b6f4606e001898f9
+
+== build guide/guide-12-operators-and-conversions-L454.kl klausscpu-linux -g
+status 0
+ir 98c0744bb0f2753e
+
 == build guide/guide-12-operators-and-conversions-L454.kl x86_64-linux
 status 0
 ir 5b4db4bbf447c618
+
+== build guide/guide-12-operators-and-conversions-L454.kl x86_64-linux --checked
+status 0
+ir d6fd3e71e4972d4b
+
+== build guide/guide-12-operators-and-conversions-L454.kl x86_64-linux -g
+status 0
+ir 655163a2682a45ec
 
 == build guide/guide-12-operators-and-conversions-L503.kl klausscpu-linux
 status 0
 ir 00a05dbf1d1d1cf4
 
+== build guide/guide-12-operators-and-conversions-L503.kl klausscpu-linux --checked
+status 0
+ir 78c74081b338db76
+
+== build guide/guide-12-operators-and-conversions-L503.kl klausscpu-linux -g
+status 0
+ir 9d3ebb50111386ed
+
 == build guide/guide-12-operators-and-conversions-L503.kl x86_64-linux
 status 0
 ir 28c6e80f4032b70e
+
+== build guide/guide-12-operators-and-conversions-L503.kl x86_64-linux --checked
+status 0
+ir 32b758dd611b200c
+
+== build guide/guide-12-operators-and-conversions-L503.kl x86_64-linux -g
+status 0
+ir 4b83adbebf2cb877
 
 == build guide/guide-12-operators-and-conversions-L583.kl klausscpu-linux
 status 0
 ir 1acd1008c25c4405
 
+== build guide/guide-12-operators-and-conversions-L583.kl klausscpu-linux --checked
+status 0
+ir bd1e27fdb4be0635
+
+== build guide/guide-12-operators-and-conversions-L583.kl klausscpu-linux -g
+status 0
+ir c0ad0aad853ad6d7
+
 == build guide/guide-12-operators-and-conversions-L583.kl x86_64-linux
 status 0
 ir cbea0e22ab42e463
+
+== build guide/guide-12-operators-and-conversions-L583.kl x86_64-linux --checked
+status 0
+ir 51adf1aa13059a6f
+
+== build guide/guide-12-operators-and-conversions-L583.kl x86_64-linux -g
+status 0
+ir 064a284ab2faee8d
 
 == build guide/guide-12-operators-and-conversions-L624.kl klausscpu-linux
 status 0
 ir c096b205f0a99899
 
+== build guide/guide-12-operators-and-conversions-L624.kl klausscpu-linux --checked
+status 0
+ir dfc951f9342d67a0
+
+== build guide/guide-12-operators-and-conversions-L624.kl klausscpu-linux -g
+status 0
+ir 2128840a97d2502b
+
 == build guide/guide-12-operators-and-conversions-L624.kl x86_64-linux
 status 0
 ir 18c43a2a77d37cdb
+
+== build guide/guide-12-operators-and-conversions-L624.kl x86_64-linux --checked
+status 0
+ir 9994258d74ddb03a
+
+== build guide/guide-12-operators-and-conversions-L624.kl x86_64-linux -g
+status 0
+ir ea81ff3a90f476e5
 
 == build guide/guide-12-operators-and-conversions-L673.kl klausscpu-linux
 status 0
 ir 7c111092591d8994
 
+== build guide/guide-12-operators-and-conversions-L673.kl klausscpu-linux --checked
+status 0
+ir df0baa6353492c48
+
+== build guide/guide-12-operators-and-conversions-L673.kl klausscpu-linux -g
+status 0
+ir 57b9ed1af9839174
+
 == build guide/guide-12-operators-and-conversions-L673.kl x86_64-linux
 status 0
 ir 58109cacc4651ffe
+
+== build guide/guide-12-operators-and-conversions-L673.kl x86_64-linux --checked
+status 0
+ir ce95db6a63048de2
+
+== build guide/guide-12-operators-and-conversions-L673.kl x86_64-linux -g
+status 0
+ir 229610f0b36c3e2e
 
 == build guide/guide-12-operators-and-conversions-L744.kl klausscpu-linux
 status 0
 ir 532f6fb4a879ffc6
 
+== build guide/guide-12-operators-and-conversions-L744.kl klausscpu-linux --checked
+status 0
+ir 574de1418c0a0024
+
+== build guide/guide-12-operators-and-conversions-L744.kl klausscpu-linux -g
+status 0
+ir ac3dcfc09f4938b7
+
 == build guide/guide-12-operators-and-conversions-L744.kl x86_64-linux
 status 0
 ir 62868d3e097b62d4
+
+== build guide/guide-12-operators-and-conversions-L744.kl x86_64-linux --checked
+status 0
+ir 0b511732ac137c6e
+
+== build guide/guide-12-operators-and-conversions-L744.kl x86_64-linux -g
+status 0
+ir 98407d9c52ac968d
 
 == build guide/guide-12-operators-and-conversions-L770.kl x86_64-linux
 status 1
@@ -2591,105 +5763,313 @@ err| 1 error found
 status 0
 ir 406d929b9ec93855
 
+== build guide/guide-12-operators-and-conversions-L810.kl klausscpu-linux --checked
+status 0
+ir 96cdfb80459595d7
+
+== build guide/guide-12-operators-and-conversions-L810.kl klausscpu-linux -g
+status 0
+ir afa065867d85e213
+
 == build guide/guide-12-operators-and-conversions-L810.kl x86_64-linux
 status 0
 ir f50df7f628d6f837
+
+== build guide/guide-12-operators-and-conversions-L810.kl x86_64-linux --checked
+status 0
+ir c811d8b1c9abda51
+
+== build guide/guide-12-operators-and-conversions-L810.kl x86_64-linux -g
+status 0
+ir dc933de6b7aea025
 
 == build guide/guide-12-operators-and-conversions-L855.kl klausscpu-linux
 status 0
 ir 660affaafb4c9704
 
+== build guide/guide-12-operators-and-conversions-L855.kl klausscpu-linux --checked
+status 0
+ir d233a4e2b6529087
+
+== build guide/guide-12-operators-and-conversions-L855.kl klausscpu-linux -g
+status 0
+ir 4553a9b0407ea3a2
+
 == build guide/guide-12-operators-and-conversions-L855.kl x86_64-linux
 status 0
 ir 4dfc06f217e2c106
+
+== build guide/guide-12-operators-and-conversions-L855.kl x86_64-linux --checked
+status 0
+ir 19b65802c3fa95ad
+
+== build guide/guide-12-operators-and-conversions-L855.kl x86_64-linux -g
+status 0
+ir 76dbd18eb7691f38
 
 == build guide/guide-12-operators-and-conversions-L881.kl klausscpu-linux
 status 0
 ir 544da6a32f42263c
 
+== build guide/guide-12-operators-and-conversions-L881.kl klausscpu-linux --checked
+status 0
+ir 8800c13467292a96
+
+== build guide/guide-12-operators-and-conversions-L881.kl klausscpu-linux -g
+status 0
+ir 96164f278805cecd
+
 == build guide/guide-12-operators-and-conversions-L881.kl x86_64-linux
 status 0
 ir d711f417d91fc062
+
+== build guide/guide-12-operators-and-conversions-L881.kl x86_64-linux --checked
+status 0
+ir d8b6aed70326dd00
+
+== build guide/guide-12-operators-and-conversions-L881.kl x86_64-linux -g
+status 0
+ir 352b7e441e8d046f
 
 == build guide/guide-12-operators-and-conversions-L911.kl klausscpu-linux
 status 0
 ir b7b0b3842299c006
 
+== build guide/guide-12-operators-and-conversions-L911.kl klausscpu-linux --checked
+status 0
+ir 57ec9032a379277d
+
+== build guide/guide-12-operators-and-conversions-L911.kl klausscpu-linux -g
+status 0
+ir aba502e218b88737
+
 == build guide/guide-12-operators-and-conversions-L911.kl x86_64-linux
 status 0
 ir 4023faede3721624
+
+== build guide/guide-12-operators-and-conversions-L911.kl x86_64-linux --checked
+status 0
+ir f1b5d08da72efd3b
+
+== build guide/guide-12-operators-and-conversions-L911.kl x86_64-linux -g
+status 0
+ir 33fc27add74f02c5
 
 == build guide/guide-12-operators-and-conversions-L958.kl klausscpu-linux
 status 0
 ir 7b9051cc43ca1b57
 
+== build guide/guide-12-operators-and-conversions-L958.kl klausscpu-linux --checked
+status 0
+ir b7946cb8d1c3f645
+
+== build guide/guide-12-operators-and-conversions-L958.kl klausscpu-linux -g
+status 0
+ir 032f63a5f6f0f666
+
 == build guide/guide-12-operators-and-conversions-L958.kl x86_64-linux
 status 0
 ir 564b33066980a4c5
+
+== build guide/guide-12-operators-and-conversions-L958.kl x86_64-linux --checked
+status 0
+ir 9af58496572bb353
+
+== build guide/guide-12-operators-and-conversions-L958.kl x86_64-linux -g
+status 0
+ir ae93d98a7ae75fa0
 
 == build guide/guide-13-modules-L124/main.kl klausscpu-linux
 status 0
 ir 2930db0f1810ab08
 
+== build guide/guide-13-modules-L124/main.kl klausscpu-linux --checked
+status 0
+ir 36fb02d04b54ea14
+
+== build guide/guide-13-modules-L124/main.kl klausscpu-linux -g
+status 0
+ir 066bf4a5215372c8
+
 == build guide/guide-13-modules-L124/main.kl x86_64-linux
 status 0
 ir b0db44fa110bf026
+
+== build guide/guide-13-modules-L124/main.kl x86_64-linux --checked
+status 0
+ir 4ec759e82844b466
+
+== build guide/guide-13-modules-L124/main.kl x86_64-linux -g
+status 0
+ir 47764eee0195dfa6
 
 == build guide/guide-13-modules-L181/main.kl klausscpu-linux
 status 0
 ir 4970c4a4191ac6d0
 
+== build guide/guide-13-modules-L181/main.kl klausscpu-linux --checked
+status 0
+ir e01ef49594e1144f
+
+== build guide/guide-13-modules-L181/main.kl klausscpu-linux -g
+status 0
+ir 639d0f3ea3ab7055
+
 == build guide/guide-13-modules-L181/main.kl x86_64-linux
 status 0
 ir b62358b337bd3812
+
+== build guide/guide-13-modules-L181/main.kl x86_64-linux --checked
+status 0
+ir defff0d3b7568dd9
+
+== build guide/guide-13-modules-L181/main.kl x86_64-linux -g
+status 0
+ir 8f8c554ea577931b
 
 == build guide/guide-13-modules-L267.kl klausscpu-linux
 status 0
 ir 82412d023e331af3
 
+== build guide/guide-13-modules-L267.kl klausscpu-linux --checked
+status 0
+ir e4307dc7a099c816
+
+== build guide/guide-13-modules-L267.kl klausscpu-linux -g
+status 0
+ir 5847a3beb2b69d4f
+
 == build guide/guide-13-modules-L267.kl x86_64-linux
 status 0
 ir a26b2cc6c0291f6d
+
+== build guide/guide-13-modules-L267.kl x86_64-linux --checked
+status 0
+ir 9cb686e623829fc8
+
+== build guide/guide-13-modules-L267.kl x86_64-linux -g
+status 0
+ir 82bd5cd31a625359
 
 == build guide/guide-13-modules-L301.kl klausscpu-linux
 status 0
 ir 6d61f06cdbcb57bb
 
+== build guide/guide-13-modules-L301.kl klausscpu-linux --checked
+status 0
+ir ded7c063df7e88d8
+
+== build guide/guide-13-modules-L301.kl klausscpu-linux -g
+status 0
+ir 9fc3a087596d44d4
+
 == build guide/guide-13-modules-L301.kl x86_64-linux
 status 0
 ir 8a910fc867d203c5
+
+== build guide/guide-13-modules-L301.kl x86_64-linux --checked
+status 0
+ir 29ed298564874696
+
+== build guide/guide-13-modules-L301.kl x86_64-linux -g
+status 0
+ir 7a3a3aa19341276a
 
 == build guide/guide-13-modules-L329.kl klausscpu-linux
 status 0
 ir 4f4f58701887a78e
 
+== build guide/guide-13-modules-L329.kl klausscpu-linux --checked
+status 0
+ir 3345ffdcfc82c052
+
+== build guide/guide-13-modules-L329.kl klausscpu-linux -g
+status 0
+ir 00f02526fc85d39e
+
 == build guide/guide-13-modules-L329.kl x86_64-linux
 status 0
 ir b45183617206da3c
+
+== build guide/guide-13-modules-L329.kl x86_64-linux --checked
+status 0
+ir 1d41bb63d5d1e46c
+
+== build guide/guide-13-modules-L329.kl x86_64-linux -g
+status 0
+ir 0cf106167185d5d8
 
 == build guide/guide-13-modules-L372.kl klausscpu-linux
 status 0
 ir 266114bc58c0de75
 
+== build guide/guide-13-modules-L372.kl klausscpu-linux --checked
+status 0
+ir 917f0ee2e6a4e1ff
+
+== build guide/guide-13-modules-L372.kl klausscpu-linux -g
+status 0
+ir affa4db082e21017
+
 == build guide/guide-13-modules-L372.kl x86_64-linux
 status 0
 ir c1f25807d132e11f
+
+== build guide/guide-13-modules-L372.kl x86_64-linux --checked
+status 0
+ir 3f7870782e5a20cd
+
+== build guide/guide-13-modules-L372.kl x86_64-linux -g
+status 0
+ir 1eddde0912a3e905
 
 == build guide/guide-13-modules-L40/main.kl klausscpu-linux
 status 0
 ir fb1df03c23199d39
 
+== build guide/guide-13-modules-L40/main.kl klausscpu-linux --checked
+status 0
+ir b4c426cc33f627b2
+
+== build guide/guide-13-modules-L40/main.kl klausscpu-linux -g
+status 0
+ir 52ebb801a7e87214
+
 == build guide/guide-13-modules-L40/main.kl x86_64-linux
 status 0
 ir 79b07779c041e6b7
+
+== build guide/guide-13-modules-L40/main.kl x86_64-linux --checked
+status 0
+ir 0b2fd94516b0b21c
+
+== build guide/guide-13-modules-L40/main.kl x86_64-linux -g
+status 0
+ir da79804b8b60d566
 
 == build guide/guide-13-modules-L456/main.kl klausscpu-linux
 status 0
 ir 45aaff0ac4c4062e
 
+== build guide/guide-13-modules-L456/main.kl klausscpu-linux --checked
+status 0
+ir 8ec789acdfe918d7
+
+== build guide/guide-13-modules-L456/main.kl klausscpu-linux -g
+status 0
+ir 858a4752c21bd9ef
+
 == build guide/guide-13-modules-L456/main.kl x86_64-linux
 status 0
 ir f4788e066419f680
+
+== build guide/guide-13-modules-L456/main.kl x86_64-linux --checked
+status 0
+ir 70f5e9e8ffbd4ff5
+
+== build guide/guide-13-modules-L456/main.kl x86_64-linux -g
+status 0
+ir 65c2ca47e541dfc9
 
 == build guide/guide-13-modules-L485/main.kl x86_64-linux
 status 1
@@ -2704,9 +6084,25 @@ err| 1 error found
 status 0
 ir 9e8c47327d0459c3
 
+== build guide/guide-13-modules-L560/main.kl klausscpu-linux --checked
+status 0
+ir 61d7b96fdcb08a59
+
+== build guide/guide-13-modules-L560/main.kl klausscpu-linux -g
+status 0
+ir d51d54762cf6a32f
+
 == build guide/guide-13-modules-L560/main.kl x86_64-linux
 status 0
 ir 8212941d2a4209a9
+
+== build guide/guide-13-modules-L560/main.kl x86_64-linux --checked
+status 0
+ir 27c1a020ccaf58c3
+
+== build guide/guide-13-modules-L560/main.kl x86_64-linux -g
+status 0
+ir ee121ab400268639
 
 == build guide/guide-13-modules-L94/main.kl x86_64-linux
 status 1
@@ -2723,41 +6119,121 @@ err| 1 error found
 status 0
 ir 8dfc085d9becf2e0
 
+== build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux --checked
+status 0
+ir 3b96304e196c12c2
+
+== build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux -g
+status 0
+ir 138944a10416118f
+
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux
 status 0
 ir 14674af63c103a66
+
+== build guide/guide-14-programs-on-linux-L145.kl x86_64-linux --checked
+status 0
+ir c97aa383cbcb7c78
+
+== build guide/guide-14-programs-on-linux-L145.kl x86_64-linux -g
+status 0
+ir f441943e93361539
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux
 status 0
 ir 07886d0e367d3c8d
 
+== build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux --checked
+status 0
+ir 59351d6f865b7a1f
+
+== build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux -g
+status 0
+ir 5f9b21a273e0ce4d
+
 == build guide/guide-14-programs-on-linux-L201.kl x86_64-linux
 status 0
 ir bc35bbb29ced3e97
+
+== build guide/guide-14-programs-on-linux-L201.kl x86_64-linux --checked
+status 0
+ir 81d3fe1b6fda8575
+
+== build guide/guide-14-programs-on-linux-L201.kl x86_64-linux -g
+status 0
+ir 62fa1b5093d4702b
 
 == build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux
 status 0
 ir cb59ffbc77151acb
 
+== build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux --checked
+status 0
+ir dd220b8efd27914b
+
+== build guide/guide-14-programs-on-linux-L228.kl klausscpu-linux -g
+status 0
+ir 530f01279a13727d
+
 == build guide/guide-14-programs-on-linux-L228.kl x86_64-linux
 status 0
 ir 4cc00b735d0b32b5
+
+== build guide/guide-14-programs-on-linux-L228.kl x86_64-linux --checked
+status 0
+ir c8e2b588d4ad83a1
+
+== build guide/guide-14-programs-on-linux-L228.kl x86_64-linux -g
+status 0
+ir aa0245ec0e8a614b
 
 == build guide/guide-14-programs-on-linux-L250.kl klausscpu-linux
 status 0
 ir 6048f8858a67934d
 
+== build guide/guide-14-programs-on-linux-L250.kl klausscpu-linux --checked
+status 0
+ir f48b66bdcbc69869
+
+== build guide/guide-14-programs-on-linux-L250.kl klausscpu-linux -g
+status 0
+ir 6a8dbb4fb4f1a828
+
 == build guide/guide-14-programs-on-linux-L250.kl x86_64-linux
 status 0
 ir 32a617a2807c4d27
+
+== build guide/guide-14-programs-on-linux-L250.kl x86_64-linux --checked
+status 0
+ir 6ca33138269c67bf
+
+== build guide/guide-14-programs-on-linux-L250.kl x86_64-linux -g
+status 0
+ir c2941ae8435c4f76
 
 == build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux
 status 0
 ir 4ebd2ec92c83187e
 
+== build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux --checked
+status 0
+ir 26adc4adefb2f0b1
+
+== build guide/guide-14-programs-on-linux-L276.kl klausscpu-linux -g
+status 0
+ir bccbbbbdfda8c066
+
 == build guide/guide-14-programs-on-linux-L276.kl x86_64-linux
 status 0
 ir 6b3621f7715db910
+
+== build guide/guide-14-programs-on-linux-L276.kl x86_64-linux --checked
+status 0
+ir f61a397faaa92553
+
+== build guide/guide-14-programs-on-linux-L276.kl x86_64-linux -g
+status 0
+ir 5f398daa2a4f98bc
 
 == build guide/guide-14-programs-on-linux-L312.kl x86_64-linux
 status 1
@@ -2774,125 +6250,361 @@ err| 1 error found
 status 0
 ir e2823946bead61fc
 
+== build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux --checked
+status 0
+ir ae9f5d3d3d74bb12
+
+== build guide/guide-14-programs-on-linux-L352/main.kl klausscpu-linux -g
+status 0
+ir 7d2fdd5d713741cc
+
 == build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux
 status 0
 ir 20adfbadaea65966
+
+== build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux --checked
+status 0
+ir 6fd9463598397144
+
+== build guide/guide-14-programs-on-linux-L352/main.kl x86_64-linux -g
+status 0
+ir 3a81d339cc9b7abe
 
 == build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux
 status 0
 ir 1e02af0db844bf8a
 
+== build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux --checked
+status 0
+ir 44a912baada4db15
+
+== build guide/guide-14-programs-on-linux-L388.kl klausscpu-linux -g
+status 0
+ir 27a25794d5ef11c4
+
 == build guide/guide-14-programs-on-linux-L388.kl x86_64-linux
 status 0
 ir 89b9937c49bcbe90
+
+== build guide/guide-14-programs-on-linux-L388.kl x86_64-linux --checked
+status 0
+ir 1513cf02531a3083
+
+== build guide/guide-14-programs-on-linux-L388.kl x86_64-linux -g
+status 0
+ir fea91e477b52023e
 
 == build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux
 status 0
 ir 936bedc61fc3c887
 
+== build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux --checked
+status 0
+ir ff60ef60c5a87bc3
+
+== build guide/guide-14-programs-on-linux-L43.kl klausscpu-linux -g
+status 0
+ir af2f1e53c34c1998
+
 == build guide/guide-14-programs-on-linux-L43.kl x86_64-linux
 status 0
 ir 47e25fdd1adc86b5
+
+== build guide/guide-14-programs-on-linux-L43.kl x86_64-linux --checked
+status 0
+ir 6dbeef188a8565b1
+
+== build guide/guide-14-programs-on-linux-L43.kl x86_64-linux -g
+status 0
+ir 470b3091bcfccf2a
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux
 status 0
 ir d82e01d435b392ff
 
+== build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux --checked
+status 0
+ir 80a7972461a42a91
+
+== build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux -g
+status 0
+ir 0ad6fa44d952ba82
+
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux
 status 0
 ir 0fbae176f1bed42d
+
+== build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux --checked
+status 0
+ir f4339c816b03b3d7
+
+== build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux -g
+status 0
+ir b35cff002c410bc8
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux
 status 0
 ir b105952a25f08b42
 
+== build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux --checked
+status 0
+ir 03768a9f7e763c6f
+
+== build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux -g
+status 0
+ir 050b0f97fba59145
+
 == build guide/guide-14-programs-on-linux-L524.kl x86_64-linux
 status 0
 ir fde0418981ecbf40
+
+== build guide/guide-14-programs-on-linux-L524.kl x86_64-linux --checked
+status 0
+ir fb51ac7dc628f089
+
+== build guide/guide-14-programs-on-linux-L524.kl x86_64-linux -g
+status 0
+ir 6c3ab3835cf6f7cb
 
 == build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux
 status 0
 ir 9e46c6d3034a0452
 
+== build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux --checked
+status 0
+ir 6264dd602169abf0
+
+== build guide/guide-14-programs-on-linux-L8.kl klausscpu-linux -g
+status 0
+ir f28daa9b585bb2c9
+
 == build guide/guide-14-programs-on-linux-L8.kl x86_64-linux
 status 0
 ir b440a7f5b64c8d78
+
+== build guide/guide-14-programs-on-linux-L8.kl x86_64-linux --checked
+status 0
+ir a6c24797672a9472
+
+== build guide/guide-14-programs-on-linux-L8.kl x86_64-linux -g
+status 0
+ir 9ab07e82cafe50f3
 
 == build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux
 status 0
 ir b782d051ced0418b
 
+== build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux --checked
+status 0
+ir 3e4d975987100120
+
+== build guide/guide-14-programs-on-linux-L90.kl klausscpu-linux -g
+status 0
+ir 94172e517c778f6f
+
 == build guide/guide-14-programs-on-linux-L90.kl x86_64-linux
 status 0
 ir 64ab4921ae1af1e9
+
+== build guide/guide-14-programs-on-linux-L90.kl x86_64-linux --checked
+status 0
+ir 13354f871076fc62
+
+== build guide/guide-14-programs-on-linux-L90.kl x86_64-linux -g
+status 0
+ir 35e4788f42a9105d
 
 == build guide/guide-15-testing-L19.kl klausscpu-linux
 status 0
 ir e97453c7d258537e
 
+== build guide/guide-15-testing-L19.kl klausscpu-linux --checked
+status 0
+ir b226635e6556933c
+
+== build guide/guide-15-testing-L19.kl klausscpu-linux -g
+status 0
+ir 3f3845dc4129e13a
+
 == build guide/guide-15-testing-L19.kl x86_64-linux
 status 0
 ir cd5b03681636eecc
+
+== build guide/guide-15-testing-L19.kl x86_64-linux --checked
+status 0
+ir aa2c8ee961b3330a
+
+== build guide/guide-15-testing-L19.kl x86_64-linux -g
+status 0
+ir e8fc8b2a77a3334c
 
 == build guide/guide-15-testing-L52.kl klausscpu-linux
 status 0
 ir fa430b17ed871e1d
 
+== build guide/guide-15-testing-L52.kl klausscpu-linux --checked
+status 0
+ir 64160040978651d7
+
+== build guide/guide-15-testing-L52.kl klausscpu-linux -g
+status 0
+ir 2ef75ad7d5903bab
+
 == build guide/guide-15-testing-L52.kl x86_64-linux
 status 0
 ir 4ef4f0ac95e84efb
+
+== build guide/guide-15-testing-L52.kl x86_64-linux --checked
+status 0
+ir 2d75c1a1b5c612f9
+
+== build guide/guide-15-testing-L52.kl x86_64-linux -g
+status 0
+ir f2dbc3b701317a61
 
 == build guide/guide-15-testing-L86.kl klausscpu-linux
 status 0
 ir b78d0d6cfe888ace
 
+== build guide/guide-15-testing-L86.kl klausscpu-linux --checked
+status 0
+ir 6f8a7e5052b5f4f4
+
+== build guide/guide-15-testing-L86.kl klausscpu-linux -g
+status 0
+ir 1bf85ba22710ed06
+
 == build guide/guide-15-testing-L86.kl x86_64-linux
 status 0
 ir d70be4e26b89135c
+
+== build guide/guide-15-testing-L86.kl x86_64-linux --checked
+status 0
+ir a53c260c91278bda
+
+== build guide/guide-15-testing-L86.kl x86_64-linux -g
+status 0
+ir 1f3891a1c5caa0ec
 
 == build guide/guide-16-calling-c-L119/main.kl klausscpu-linux
 status 0
 ir fc98cc87ec833231
 
+== build guide/guide-16-calling-c-L119/main.kl klausscpu-linux --checked
+status 0
+ir f1e83adfae22b412
+
+== build guide/guide-16-calling-c-L119/main.kl klausscpu-linux -g
+status 0
+ir c924019f682945a5
+
 == build guide/guide-16-calling-c-L119/main.kl klausscpu-none
 status 0
 ir 9117a17f0e2154f7
+
+== build guide/guide-16-calling-c-L119/main.kl klausscpu-none -g
+status 0
+ir 5fff9219e55f35ce
 
 == build guide/guide-16-calling-c-L119/main.kl x86_64-linux
 status 0
 ir c85f6db050b5851f
 
+== build guide/guide-16-calling-c-L119/main.kl x86_64-linux --checked
+status 0
+ir 7a25cf337c3eec18
+
+== build guide/guide-16-calling-c-L119/main.kl x86_64-linux -g
+status 0
+ir 4dd8e5b3a350e4ff
+
 == build guide/guide-16-calling-c-L15.kl klausscpu-linux
 status 0
 ir 8716c17eb6a044bb
+
+== build guide/guide-16-calling-c-L15.kl klausscpu-linux --checked
+status 0
+ir da92d0df7205155c
+
+== build guide/guide-16-calling-c-L15.kl klausscpu-linux -g
+status 0
+ir 923b979c5a2b09c8
 
 == build guide/guide-16-calling-c-L15.kl klausscpu-none
 status 0
 ir 99dc41c949f6cb55
 
+== build guide/guide-16-calling-c-L15.kl klausscpu-none -g
+status 0
+ir 28d8f9edfde1e44c
+
 == build guide/guide-16-calling-c-L15.kl x86_64-linux
 status 0
 ir 0611e6add260ae49
+
+== build guide/guide-16-calling-c-L15.kl x86_64-linux --checked
+status 0
+ir 24f86ec004cee822
+
+== build guide/guide-16-calling-c-L15.kl x86_64-linux -g
+status 0
+ir 1b79b5f07382ad0a
 
 == build guide/guide-16-calling-c-L163.kl klausscpu-linux
 status 0
 ir b9f72d64eb3270bf
 
+== build guide/guide-16-calling-c-L163.kl klausscpu-linux --checked
+status 0
+ir 85cb08d1776fa210
+
+== build guide/guide-16-calling-c-L163.kl klausscpu-linux -g
+status 0
+ir dcd0f26cc7176dce
+
 == build guide/guide-16-calling-c-L163.kl x86_64-linux
 status 0
 ir 696709ebbf10683d
+
+== build guide/guide-16-calling-c-L163.kl x86_64-linux --checked
+status 0
+ir 8fc873080ed94a0a
+
+== build guide/guide-16-calling-c-L163.kl x86_64-linux -g
+status 0
+ir 40a83de6ccd6aed0
 
 == build guide/guide-16-calling-c-L229/main.kl klausscpu-linux
 status 0
 ir a43567126289a12b
 
+== build guide/guide-16-calling-c-L229/main.kl klausscpu-linux --checked
+status 0
+ir e13336b4b1de14f1
+
+== build guide/guide-16-calling-c-L229/main.kl klausscpu-linux -g
+status 0
+ir 3bd528a81e7f2180
+
 == build guide/guide-16-calling-c-L229/main.kl klausscpu-none
 status 0
 ir 4e07b4ccdffe5e91
 
+== build guide/guide-16-calling-c-L229/main.kl klausscpu-none -g
+status 0
+ir 21fd59624c517e6e
+
 == build guide/guide-16-calling-c-L229/main.kl x86_64-linux
 status 0
 ir c0fb83f914aae401
+
+== build guide/guide-16-calling-c-L229/main.kl x86_64-linux --checked
+status 0
+ir 01de769e408ec4cf
+
+== build guide/guide-16-calling-c-L229/main.kl x86_64-linux -g
+status 0
+ir c360fc54f02cdb46
 
 == build guide/guide-16-calling-c-L254.kl x86_64-linux
 status 1
@@ -2918,21 +6630,57 @@ err| 4 errors found
 status 0
 ir e2a0b0cd7405ed47
 
+== build guide/guide-16-calling-c-L297/main.kl klausscpu-linux --checked
+status 0
+ir 6836698af9a21998
+
+== build guide/guide-16-calling-c-L297/main.kl klausscpu-linux -g
+status 0
+ir 3400fb6fd0b0ed02
+
 == build guide/guide-16-calling-c-L297/main.kl x86_64-linux
 status 0
 ir 30ba742f5b63b8d9
+
+== build guide/guide-16-calling-c-L297/main.kl x86_64-linux --checked
+status 0
+ir 527f9fbe356bd3d6
+
+== build guide/guide-16-calling-c-L297/main.kl x86_64-linux -g
+status 0
+ir b1b7004e64d32298
 
 == build guide/guide-16-calling-c-L374/main.kl klausscpu-linux
 status 0
 ir 964b44056d0e6eb1
 
+== build guide/guide-16-calling-c-L374/main.kl klausscpu-linux --checked
+status 0
+ir c3fa045375a2598e
+
+== build guide/guide-16-calling-c-L374/main.kl klausscpu-linux -g
+status 0
+ir 4785d9369f0e3d81
+
 == build guide/guide-16-calling-c-L374/main.kl klausscpu-none
 status 0
 ir c0a39d5142a11fdf
 
+== build guide/guide-16-calling-c-L374/main.kl klausscpu-none -g
+status 0
+ir bbcdd26d8c761f53
+
 == build guide/guide-16-calling-c-L374/main.kl x86_64-linux
 status 0
 ir 284540e2c9371663
+
+== build guide/guide-16-calling-c-L374/main.kl x86_64-linux --checked
+status 0
+ir d8ba815113f04928
+
+== build guide/guide-16-calling-c-L374/main.kl x86_64-linux -g
+status 0
+ir b85a3994bcc822bf
 
 == build guide/guide-16-calling-c-L411.kl x86_64-linux
 status 1
@@ -2959,137 +6707,365 @@ err| 1 error found
 status 0
 ir 22a21f6bdf77a7ee
 
+== build guide/guide-16-calling-c-L468/main.kl klausscpu-linux --checked
+status 0
+ir d198c7c679355a54
+
+== build guide/guide-16-calling-c-L468/main.kl klausscpu-linux -g
+status 0
+ir cc925fa3e5c8ebb6
+
 == build guide/guide-16-calling-c-L468/main.kl klausscpu-none
 status 0
 ir 1b01bf47fbeab1ba
+
+== build guide/guide-16-calling-c-L468/main.kl klausscpu-none -g
+status 0
+ir deded97446d08d21
 
 == build guide/guide-16-calling-c-L468/main.kl x86_64-linux
 status 0
 ir e4a6a20b55331768
 
+== build guide/guide-16-calling-c-L468/main.kl x86_64-linux --checked
+status 0
+ir d2e99fa59b496fae
+
+== build guide/guide-16-calling-c-L468/main.kl x86_64-linux -g
+status 0
+ir 3270fe6e51fe2a9c
+
 == build guide/guide-16-calling-c-L529.kl klausscpu-linux
 status 0
 ir f6f62ea70cc69187
+
+== build guide/guide-16-calling-c-L529.kl klausscpu-linux --checked
+status 0
+ir 466efde3089a5bff
+
+== build guide/guide-16-calling-c-L529.kl klausscpu-linux -g
+status 0
+ir e2f300347027fae5
 
 == build guide/guide-16-calling-c-L529.kl klausscpu-none
 status 0
 ir 2e0f3316bfeb6411
 
+== build guide/guide-16-calling-c-L529.kl klausscpu-none -g
+status 0
+ir 9c3df64e9865537e
+
 == build guide/guide-16-calling-c-L529.kl x86_64-linux
 status 0
 ir a1622cc6daf03ea5
+
+== build guide/guide-16-calling-c-L529.kl x86_64-linux --checked
+status 0
+ir 2d8662f525809fb9
+
+== build guide/guide-16-calling-c-L529.kl x86_64-linux -g
+status 0
+ir 30443b9f12e5c553
 
 == build guide/guide-16-calling-c-L573.kl klausscpu-linux
 status 0
 ir ededad6673b848ed
 
+== build guide/guide-16-calling-c-L573.kl klausscpu-linux --checked
+status 0
+ir 60024ca475aea0ba
+
+== build guide/guide-16-calling-c-L573.kl klausscpu-linux -g
+status 0
+ir 02d0954a12a92e89
+
 == build guide/guide-16-calling-c-L573.kl klausscpu-none
 status 0
 ir 744865181814daf3
+
+== build guide/guide-16-calling-c-L573.kl klausscpu-none -g
+status 0
+ir 9b67e949a7e69d36
 
 == build guide/guide-16-calling-c-L573.kl x86_64-linux
 status 0
 ir f6f1bb1e9b0909fb
 
+== build guide/guide-16-calling-c-L573.kl x86_64-linux --checked
+status 0
+ir fe7a6caa2036b9c8
+
+== build guide/guide-16-calling-c-L573.kl x86_64-linux -g
+status 0
+ir bfec6d391b0ca87f
+
 == build guide/guide-16-calling-c-L621.kl klausscpu-linux
 status 0
 ir 14301e79a9ca32f5
+
+== build guide/guide-16-calling-c-L621.kl klausscpu-linux --checked
+status 0
+ir 9b5da6087232a619
+
+== build guide/guide-16-calling-c-L621.kl klausscpu-linux -g
+status 0
+ir 5fc031efa5616169
 
 == build guide/guide-16-calling-c-L621.kl x86_64-linux
 status 0
 ir bccc1d863cdb7b2f
 
+== build guide/guide-16-calling-c-L621.kl x86_64-linux --checked
+status 0
+ir dfe6da4e14718def
+
+== build guide/guide-16-calling-c-L621.kl x86_64-linux -g
+status 0
+ir db00c57ff1f7b127
+
 == build guide/guide-16-calling-c-L663/main.kl klausscpu-linux
 status 0
 ir d8fd7ba27a117cc1
+
+== build guide/guide-16-calling-c-L663/main.kl klausscpu-linux --checked
+status 0
+ir e66350834729e78a
+
+== build guide/guide-16-calling-c-L663/main.kl klausscpu-linux -g
+status 0
+ir 1ed0e865b03d0908
 
 == build guide/guide-16-calling-c-L663/main.kl klausscpu-none
 status 0
 ir c2ee1062f09f9493
 
+== build guide/guide-16-calling-c-L663/main.kl klausscpu-none -g
+status 0
+ir e522a1d8b228f68b
+
 == build guide/guide-16-calling-c-L663/main.kl x86_64-linux
 status 0
 ir 96c54990cc3660b3
+
+== build guide/guide-16-calling-c-L663/main.kl x86_64-linux --checked
+status 0
+ir 3459d57a9ab90988
+
+== build guide/guide-16-calling-c-L663/main.kl x86_64-linux -g
+status 0
+ir e7eaaeb147c43f3a
 
 == build guide/guide-16-calling-c-L742/main.kl klausscpu-linux
 status 0
 ir 96d3dfda9188dced
 
+== build guide/guide-16-calling-c-L742/main.kl klausscpu-linux --checked
+status 0
+ir 503c0b57aaac7869
+
+== build guide/guide-16-calling-c-L742/main.kl klausscpu-linux -g
+status 0
+ir 566105478865b6fe
+
 == build guide/guide-16-calling-c-L742/main.kl klausscpu-none
 status 0
 ir 1fe71e17b74fe7e3
+
+== build guide/guide-16-calling-c-L742/main.kl klausscpu-none -g
+status 0
+ir 1648c427485a28ae
 
 == build guide/guide-16-calling-c-L742/main.kl x86_64-linux
 status 0
 ir bdd8c113266fa18f
 
+== build guide/guide-16-calling-c-L742/main.kl x86_64-linux --checked
+status 0
+ir 3570a3788376d587
+
+== build guide/guide-16-calling-c-L742/main.kl x86_64-linux -g
+status 0
+ir 3827db27b971f248
+
 == build guide/guide-16-calling-c-L84/main.kl klausscpu-linux
 status 0
 ir d32ea0ef30742aa5
+
+== build guide/guide-16-calling-c-L84/main.kl klausscpu-linux --checked
+status 0
+ir a794de4418654b25
+
+== build guide/guide-16-calling-c-L84/main.kl klausscpu-linux -g
+status 0
+ir 43f92a83c96fe942
 
 == build guide/guide-16-calling-c-L84/main.kl klausscpu-none
 status 0
 ir a30592824d3851a7
 
+== build guide/guide-16-calling-c-L84/main.kl klausscpu-none -g
+status 0
+ir 72f54ce9265b1491
+
 == build guide/guide-16-calling-c-L84/main.kl x86_64-linux
 status 0
 ir 2f60427d812ee477
+
+== build guide/guide-16-calling-c-L84/main.kl x86_64-linux --checked
+status 0
+ir c3daab339a022f73
+
+== build guide/guide-16-calling-c-L84/main.kl x86_64-linux -g
+status 0
+ir 7cebe660cfd3d07c
 
 == build guide/guide-16-calling-c-L897/main.kl klausscpu-linux
 status 0
 ir f2fa0755a13b1f14
 
+== build guide/guide-16-calling-c-L897/main.kl klausscpu-linux -g
+status 0
+ir 9d55136605c80292
+
 == build guide/guide-16-calling-c-L897/main.kl x86_64-linux
 status 0
 ir 3ab8bcdb1cc26ed1
+
+== build guide/guide-16-calling-c-L897/main.kl x86_64-linux -g
+status 0
+ir c2ecdd46e468648f
 
 == build guide/guide-17-talking-to-the-hardware-L115.kl klausscpu-linux
 status 0
 ir 7f1e8a05035378eb
 
+== build guide/guide-17-talking-to-the-hardware-L115.kl klausscpu-linux --checked
+status 0
+ir 3b8d9ca502574fbe
+
+== build guide/guide-17-talking-to-the-hardware-L115.kl klausscpu-linux -g
+status 0
+ir 5f2b3cc1433d70f3
+
 == build guide/guide-17-talking-to-the-hardware-L115.kl x86_64-linux
 status 0
 ir 307d1b740eb1babd
+
+== build guide/guide-17-talking-to-the-hardware-L115.kl x86_64-linux --checked
+status 0
+ir 896a9bd1e493ed64
+
+== build guide/guide-17-talking-to-the-hardware-L115.kl x86_64-linux -g
+status 0
+ir 2562f2a918b01b89
 
 == build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-linux
 status 0
 ir a78ca7da16da7a8b
 
+== build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-linux --checked
+status 0
+ir b176b8010f28c14e
+
+== build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-linux -g
+status 0
+ir 8011ae5246eb6f66
+
 == build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-none
 status 0
 ir cf2cd8ce8f18c630
+
+== build guide/guide-17-talking-to-the-hardware-L12.kl klausscpu-none -g
+status 0
+ir bb589feb4a87007c
 
 == build guide/guide-17-talking-to-the-hardware-L12.kl x86_64-linux
 status 0
 ir e9cc4d25d03b3c21
 
+== build guide/guide-17-talking-to-the-hardware-L12.kl x86_64-linux --checked
+status 0
+ir 1dc46d7788a8894c
+
+== build guide/guide-17-talking-to-the-hardware-L12.kl x86_64-linux -g
+status 0
+ir 83574036ab8a1858
+
 == build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-linux
 status 0
 ir 4250469a51534122
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-linux --checked
+status 0
+ir 7d924a7c97e2eebc
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-linux -g
+status 0
+ir 002317febef125e2
 
 == build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-none
 status 0
 ir 03a7955c8b6652ce
 
+== build guide/guide-17-talking-to-the-hardware-L160.kl klausscpu-none -g
+status 0
+ir 75791397fb01a001
+
 == build guide/guide-17-talking-to-the-hardware-L160.kl x86_64-linux
 status 0
 ir d5734df91c94ed74
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl x86_64-linux --checked
+status 0
+ir 4a790df004336656
+
+== build guide/guide-17-talking-to-the-hardware-L160.kl x86_64-linux -g
+status 0
+ir 46bdd2e1a600c8ac
 
 == build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-linux
 status 0
 ir 438f9b94cae54bc1
 
+== build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-linux --checked
+status 0
+ir 70170af74577575f
+
+== build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-linux -g
+status 0
+ir 623b5da696ff6d71
+
 == build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-none
 status 0
 ir b4b029b24ad0318d
+
+== build guide/guide-17-talking-to-the-hardware-L184.kl klausscpu-none -g
+status 0
+ir 3ccab067130cc59b
 
 == build guide/guide-17-talking-to-the-hardware-L184.kl x86_64-linux
 status 0
 ir c4d6f9c955249917
 
+== build guide/guide-17-talking-to-the-hardware-L184.kl x86_64-linux --checked
+status 0
+ir 0498b40ff574fb31
+
+== build guide/guide-17-talking-to-the-hardware-L184.kl x86_64-linux -g
+status 0
+ir 232eb8668fa84ef3
+
 == build guide/guide-17-talking-to-the-hardware-L206.kl x86_64-linux
 status 0
 ir 68d4ea084fdf23fa
+
+== build guide/guide-17-talking-to-the-hardware-L206.kl x86_64-linux --checked
+status 0
+ir f913bdb182fe7853
+
+== build guide/guide-17-talking-to-the-hardware-L206.kl x86_64-linux -g
+status 0
+ir 43dec1c93748b488
 
 == build guide/guide-17-talking-to-the-hardware-L290.kl x86_64-linux
 status 1
@@ -3143,17 +7119,59 @@ err|   |                ^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Fifo.data;`
 ir 47e79ba52a51fce0
 
+== build guide/guide-17-talking-to-the-hardware-L363.kl x86_64-linux --checked
+status 0
+err| guide-17-talking-to-the-hardware-L363.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                                 ^^^^^^^^^
+err| guide-17-talking-to-the-hardware-L363.kl:6:16: note: the first read
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                ^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Fifo.data;`
+ir 3e5c06a1301f2c75
+
+== build guide/guide-17-talking-to-the-hardware-L363.kl x86_64-linux -g
+status 0
+err| guide-17-talking-to-the-hardware-L363.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                                 ^^^^^^^^^
+err| guide-17-talking-to-the-hardware-L363.kl:6:16: note: the first read
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                ^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Fifo.data;`
+ir ed6ba899245dd993
+
 == build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-linux
 status 0
 ir bcfb734acd4842e4
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-linux --checked
+status 0
+ir b3234e765f36fb91
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-linux -g
+status 0
+ir 34b5392145baca4f
 
 == build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-none
 status 0
 ir 7ca94c10edbdd48c
 
+== build guide/guide-17-talking-to-the-hardware-L385.kl klausscpu-none -g
+status 0
+ir c2810ba187c4b0bd
+
 == build guide/guide-17-talking-to-the-hardware-L385.kl x86_64-linux
 status 0
 ir a8bd4fdf38b03af2
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl x86_64-linux --checked
+status 0
+ir 23721ac755e39ea7
+
+== build guide/guide-17-talking-to-the-hardware-L385.kl x86_64-linux -g
+status 0
+ir be47006d1c7d1f31
 
 == build guide/guide-17-talking-to-the-hardware-L425.kl
 status 1
@@ -3168,25 +7186,69 @@ err| 1 error found
 status 0
 ir 787aa37abd9d7663
 
+== build guide/guide-17-talking-to-the-hardware-L446.kl x86_64-linux --checked
+status 0
+ir 82bb58f8af8adfe2
+
+== build guide/guide-17-talking-to-the-hardware-L446.kl x86_64-linux -g
+status 0
+ir 7de952073e7cece1
+
 == build guide/guide-17-talking-to-the-hardware-L510.kl klausscpu-linux
 status 0
 ir 47479a06f7f58a5c
+
+== build guide/guide-17-talking-to-the-hardware-L510.kl klausscpu-linux --checked
+status 0
+ir 1e7b85581c7c0209
+
+== build guide/guide-17-talking-to-the-hardware-L510.kl klausscpu-linux -g
+status 0
+ir 873c7f669542bf2b
 
 == build guide/guide-17-talking-to-the-hardware-L510.kl x86_64-linux
 status 0
 ir cf119daaba7f1b0a
 
+== build guide/guide-17-talking-to-the-hardware-L510.kl x86_64-linux --checked
+status 0
+ir 95da42ca39cbd7e7
+
+== build guide/guide-17-talking-to-the-hardware-L510.kl x86_64-linux -g
+status 0
+ir a80bce7e2d67a501
+
 == build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-linux
 status 0
 ir ebe9009430018ca5
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-linux --checked
+status 0
+ir edbeb49067cdbc47
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-linux -g
+status 0
+ir b5157d748876bb8b
 
 == build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-none
 status 0
 ir 340a278901ceb9d7
 
+== build guide/guide-17-talking-to-the-hardware-L542.kl klausscpu-none -g
+status 0
+ir b8bd9701d7b773b3
+
 == build guide/guide-17-talking-to-the-hardware-L542.kl x86_64-linux
 status 0
 ir 21eff60d85c21eb7
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl x86_64-linux --checked
+status 0
+ir 10fdc7ea76cd1ba1
+
+== build guide/guide-17-talking-to-the-hardware-L542.kl x86_64-linux -g
+status 0
+ir 110b40ff0a859605
 
 == build guide/guide-17-talking-to-the-hardware-L566.kl x86_64-linux
 status 1
@@ -3201,25 +7263,65 @@ err| 1 error found
 status 0
 ir 0c5239d4cf31d602
 
+== build guide/guide-17-talking-to-the-hardware-L598.kl klausscpu-linux --checked
+status 0
+ir 953879a12cd10172
+
+== build guide/guide-17-talking-to-the-hardware-L598.kl klausscpu-linux -g
+status 0
+ir dc15017837d4377c
+
 == build guide/guide-17-talking-to-the-hardware-L598.kl klausscpu-none
 status 0
 ir aefe3a7e8e844c52
+
+== build guide/guide-17-talking-to-the-hardware-L598.kl klausscpu-none -g
+status 0
+ir 0c8468ff642725da
 
 == build guide/guide-17-talking-to-the-hardware-L598.kl x86_64-linux
 status 0
 ir efa640bea594a6b0
 
+== build guide/guide-17-talking-to-the-hardware-L598.kl x86_64-linux --checked
+status 0
+ir 426cabdf4c032cd0
+
+== build guide/guide-17-talking-to-the-hardware-L598.kl x86_64-linux -g
+status 0
+ir c24c007c66c9c046
+
 == build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-linux
 status 0
 ir 52a05d212107d6fa
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-linux --checked
+status 0
+ir 562c7496cef4c680
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-linux -g
+status 0
+ir 56cf8b86bcd89e78
 
 == build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-none
 status 0
 ir 1ed50e33336c6796
 
+== build guide/guide-17-talking-to-the-hardware-L640.kl klausscpu-none -g
+status 0
+ir bd4679b3d34ca121
+
 == build guide/guide-17-talking-to-the-hardware-L640.kl x86_64-linux
 status 0
 ir d8f529f3552e16ec
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl x86_64-linux --checked
+status 0
+ir 84e59c8aed5df3de
+
+== build guide/guide-17-talking-to-the-hardware-L640.kl x86_64-linux -g
+status 0
+ir e7d366a4b4d2ae56
 
 == build guide/guide-17-talking-to-the-hardware-L702.kl
 status 1
@@ -3234,65 +7336,165 @@ err| 1 error found
 status 0
 ir a343b557ce0944d8
 
+== build guide/guide-17-talking-to-the-hardware-L717.kl klausscpu-linux --checked
+status 0
+ir 52c6c9891f60d0b3
+
+== build guide/guide-17-talking-to-the-hardware-L717.kl klausscpu-linux -g
+status 0
+ir 41e61eed926bb365
+
 == build guide/guide-17-talking-to-the-hardware-L717.kl klausscpu-none
 status 0
 ir 33ee58968d61b428
+
+== build guide/guide-17-talking-to-the-hardware-L717.kl klausscpu-none -g
+status 0
+ir 5b909dde4c38f6da
 
 == build guide/guide-17-talking-to-the-hardware-L717.kl x86_64-linux
 status 0
 ir 6087aaf4d8922eba
 
+== build guide/guide-17-talking-to-the-hardware-L717.kl x86_64-linux --checked
+status 0
+ir 1f45785e2c5a2836
+
+== build guide/guide-17-talking-to-the-hardware-L717.kl x86_64-linux -g
+status 0
+ir e2e3c26ff0d608b3
+
 == build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-none
 status 0
 ir 5dab8bad1538f824
+
+== build guide/guide-17-talking-to-the-hardware-L738.kl klausscpu-none -g
+status 0
+ir fbfc81a793e07fd7
 
 == build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux
 status 0
 ir 84d85118a81bd2be
 
+== build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux --checked
+status 0
+ir fc0263970b63cf03
+
+== build guide/guide-17-talking-to-the-hardware-L738.kl x86_64-linux -g
+status 0
+ir 3bef118a1dff1184
+
 == build guide/guide-17-talking-to-the-hardware-L774.kl klausscpu-none
 status 0
 ir 8de5ac9370468259
+
+== build guide/guide-17-talking-to-the-hardware-L774.kl klausscpu-none -g
+status 0
+ir 2f0e1a8e1486f3e6
 
 == build guide/guide-17-talking-to-the-hardware-L774.kl x86_64-linux
 status 0
 ir 846abdd34d6d044c
 
+== build guide/guide-17-talking-to-the-hardware-L774.kl x86_64-linux --checked
+status 0
+ir 3029c01b5f000927
+
+== build guide/guide-17-talking-to-the-hardware-L774.kl x86_64-linux -g
+status 0
+ir c3e5b2c16c47d1fc
+
 == build guide/guide-17-talking-to-the-hardware-L804.kl klausscpu-linux
 status 0
 ir a5ca9c17d473eb26
+
+== build guide/guide-17-talking-to-the-hardware-L804.kl klausscpu-linux --checked
+status 0
+ir 9d8cdd0b5c57eca3
+
+== build guide/guide-17-talking-to-the-hardware-L804.kl klausscpu-linux -g
+status 0
+ir 36b87c8ce1d54822
 
 == build guide/guide-17-talking-to-the-hardware-L804.kl x86_64-linux
 status 0
 ir 3036a094c92203b4
 
+== build guide/guide-17-talking-to-the-hardware-L804.kl x86_64-linux --checked
+status 0
+ir c443a7d4f049e385
+
+== build guide/guide-17-talking-to-the-hardware-L804.kl x86_64-linux -g
+status 0
+ir cea3668d8bc019d0
+
 == build guide/guide-18-bare-metal-L112.kl klausscpu-none
 status 0
 ir 4879924aa6ae52ca
+
+== build guide/guide-18-bare-metal-L112.kl klausscpu-none -g
+status 0
+ir 4765954ea3e679e7
 
 == build guide/guide-18-bare-metal-L112.kl x86_64-linux
 status 0
 ir 27b7a439608f4ea6
 
+== build guide/guide-18-bare-metal-L112.kl x86_64-linux --checked
+status 0
+ir c5d8a7cdb496ed24
+
+== build guide/guide-18-bare-metal-L112.kl x86_64-linux -g
+status 0
+ir be25ce61d846137a
+
 == build guide/guide-18-bare-metal-L146.kl klausscpu-none
 status 0
 ir bbdad8e8cea89a45
+
+== build guide/guide-18-bare-metal-L146.kl klausscpu-none -g
+status 0
+ir 21514d784ca3f075
 
 == build guide/guide-18-bare-metal-L8.kl klausscpu-none
 status 0
 ir f93c2e4fbfb7cbf1
 
+== build guide/guide-18-bare-metal-L8.kl klausscpu-none -g
+status 0
+ir 76d2f6cb771b5c59
+
 == build guide/guide-18-bare-metal-L8.kl x86_64-linux
 status 0
 ir 76bf35486762bdaa
+
+== build guide/guide-18-bare-metal-L8.kl x86_64-linux --checked
+status 0
+ir b3f4d5ebc4413313
+
+== build guide/guide-18-bare-metal-L8.kl x86_64-linux -g
+status 0
+ir 4044566b06b7d5fc
 
 == build guide/guide-18-bare-metal-L85.kl klausscpu-none
 status 0
 ir deea85ec08ef6f42
 
+== build guide/guide-18-bare-metal-L85.kl klausscpu-none -g
+status 0
+ir 1f7e425627d8bb1a
+
 == build guide/guide-18-bare-metal-L85.kl x86_64-linux
 status 0
 ir cb9e0700c5ba8ff0
+
+== build guide/guide-18-bare-metal-L85.kl x86_64-linux --checked
+status 0
+ir 85248882a828e3f3
+
+== build guide/guide-18-bare-metal-L85.kl x86_64-linux -g
+status 0
+ir f725f63eef752375
 
 == build guide/guide-19-interrupts-and-time-L137.kl x86_64-linux
 status 1
@@ -3311,25 +7513,65 @@ err| 1 error found
 status 0
 ir d27ea3c80fa7b82a
 
+== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux --checked
+status 0
+ir 48aa71a7e656d23f
+
+== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux -g
+status 0
+ir 069f473e7104d916
+
 == build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none
 status 0
 ir c2247797f12b7dc5
+
+== build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none -g
+status 0
+ir ee97ca4093a58faf
 
 == build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux
 status 0
 ir 205c8a5b86431954
 
+== build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux --checked
+status 0
+ir d60cce8d1a9272c1
+
+== build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux -g
+status 0
+ir 2dbe6c3cb83eb220
+
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux
 status 0
 ir b10f04447256906f
+
+== build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux --checked
+status 0
+ir 562e127fcb4692b9
+
+== build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux -g
+status 0
+ir 32f837b3e821adcb
 
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-none
 status 0
 ir f536fcdfc412d6e9
 
+== build guide/guide-19-interrupts-and-time-L18.kl klausscpu-none -g
+status 0
+ir 9fa46ae8879387d8
+
 == build guide/guide-19-interrupts-and-time-L18.kl x86_64-linux
 status 0
 ir bf2e6fe36140615d
+
+== build guide/guide-19-interrupts-and-time-L18.kl x86_64-linux --checked
+status 0
+ir 51618a88be6751b7
+
+== build guide/guide-19-interrupts-and-time-L18.kl x86_64-linux -g
+status 0
+ir 273af44c821fdd75
 
 == build guide/guide-19-interrupts-and-time-L241.kl x86_64-linux
 status 1
@@ -3401,53 +7643,145 @@ err| 1 error found
 status 0
 ir e8eb3eb229ef251b
 
+== build guide/guide-19-interrupts-and-time-L370.kl klausscpu-linux --checked
+status 0
+ir f3c852390eef056a
+
+== build guide/guide-19-interrupts-and-time-L370.kl klausscpu-linux -g
+status 0
+ir 438cf394495c1cce
+
 == build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux
 status 0
 ir d70bb1d6a457e8a5
+
+== build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux --checked
+status 0
+ir 1de61b5e88975dd4
+
+== build guide/guide-19-interrupts-and-time-L370.kl x86_64-linux -g
+status 0
+ir 454e936011a9fc04
 
 == build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux
 status 0
 ir 86bdd2279129b2a9
 
+== build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux --checked
+status 0
+ir a2bafe72fa727f05
+
+== build guide/guide-19-interrupts-and-time-L415.kl klausscpu-linux -g
+status 0
+ir c99079e4dd9b22c1
+
 == build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux
 status 0
 ir a0b0239b3559382b
+
+== build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux --checked
+status 0
+ir 7cbe8a28fb969983
+
+== build guide/guide-19-interrupts-and-time-L415.kl x86_64-linux -g
+status 0
+ir 6aa0393601ac94cf
 
 == build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux
 status 0
 ir f5d39080adde9019
 
+== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux --checked
+status 0
+ir cbc03297098ef8f2
+
+== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-linux -g
+status 0
+ir 29510cf1170e93d5
+
 == build guide/guide-19-interrupts-and-time-L454.kl klausscpu-none
 status 0
 ir ebee28f059f89878
+
+== build guide/guide-19-interrupts-and-time-L454.kl klausscpu-none -g
+status 0
+ir 88f3f708d4dcc018
 
 == build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux
 status 0
 ir ff2071d2d3a11017
 
+== build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux --checked
+status 0
+ir 5df95ef2af2865fc
+
+== build guide/guide-19-interrupts-and-time-L454.kl x86_64-linux -g
+status 0
+ir 2bdbed2a6e3a25cb
+
 == build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux
 status 0
 ir 709ffeca7d6d866c
+
+== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux --checked
+status 0
+ir 5e81644bce72001f
+
+== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-linux -g
+status 0
+ir ba9a9a5257817e36
 
 == build guide/guide-19-interrupts-and-time-L492.kl klausscpu-none
 status 0
 ir 8514b182c7dff528
 
+== build guide/guide-19-interrupts-and-time-L492.kl klausscpu-none -g
+status 0
+ir 24a08af787300a5b
+
 == build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux
 status 0
 ir 880d814459b595ba
+
+== build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux --checked
+status 0
+ir 979ead87b706aa89
+
+== build guide/guide-19-interrupts-and-time-L492.kl x86_64-linux -g
+status 0
+ir 56c86d6001b67434
 
 == build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux
 status 0
 ir b3b4bfa139bdd939
 
+== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux --checked
+status 0
+ir 765806e95b63a53d
+
+== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-linux -g
+status 0
+ir dc38da346ee2a1be
+
 == build guide/guide-19-interrupts-and-time-L523.kl klausscpu-none
 status 0
 ir b5d70791830ac91b
 
+== build guide/guide-19-interrupts-and-time-L523.kl klausscpu-none -g
+status 0
+ir 11ac451fd12fb842
+
 == build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux
 status 0
 ir 212c1de6953657d3
+
+== build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux --checked
+status 0
+ir 0e74d349f6b1e6b7
+
+== build guide/guide-19-interrupts-and-time-L523.kl x86_64-linux -g
+status 0
+ir c3376f34cf06ac40
 
 == build guide/guide-19-interrupts-and-time-L550.kl x86_64-linux
 status 1
@@ -3462,17 +7796,41 @@ err| 1 error found
 status 0
 ir c484fe1263228aee
 
+== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-linux --checked
+status 0
+ir a1e4b0553859ef57
+
+== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-linux -g
+status 0
+ir 1a977a1c470bf421
+
 == build guide/guide-19-interrupts-and-time-L588.kl klausscpu-none
 status 0
 ir 37fc2c7ebb5dcbc5
+
+== build guide/guide-19-interrupts-and-time-L588.kl klausscpu-none -g
+status 0
+ir ae7b9291f44c0b2e
 
 == build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux
 status 0
 ir 504e2a2a6b894098
 
+== build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux --checked
+status 0
+ir 332daa54c629bbd9
+
+== build guide/guide-19-interrupts-and-time-L588.kl x86_64-linux -g
+status 0
+ir e7273db8bd53f5cb
+
 == build guide/guide-19-interrupts-and-time-L657.kl klausscpu-none
 status 0
 ir bedc93081c72f12e
+
+== build guide/guide-19-interrupts-and-time-L657.kl klausscpu-none -g
+status 0
+ir 60ba79402531682c
 
 == build guide/guide-19-interrupts-and-time-L698.kl x86_64-linux
 status 1
@@ -3487,29 +7845,81 @@ err| 1 error found
 status 0
 ir cd17d9a209c7ade4
 
+== build guide/guide-19-interrupts-and-time-L730.kl klausscpu-linux --checked
+status 0
+ir 879936e75ec88ef1
+
+== build guide/guide-19-interrupts-and-time-L730.kl klausscpu-linux -g
+status 0
+ir 8b593eefefed3743
+
 == build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux
 status 0
 ir f1a5776330a4730a
+
+== build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux --checked
+status 0
+ir d071cc82e0da8bc7
+
+== build guide/guide-19-interrupts-and-time-L730.kl x86_64-linux -g
+status 0
+ir 71221821c5d5b8f9
 
 == build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux
 status 0
 ir 59020469f8cb6cba
 
+== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux --checked
+status 0
+ir c79163e77e4bc63f
+
+== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-linux -g
+status 0
+ir d77a973387e7a780
+
 == build guide/guide-19-interrupts-and-time-L78.kl klausscpu-none
 status 0
 ir 3944120e8cc02cac
+
+== build guide/guide-19-interrupts-and-time-L78.kl klausscpu-none -g
+status 0
+ir 10dbbc4eb6b56ef5
 
 == build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux
 status 0
 ir b0d74d981b2d4600
 
+== build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux --checked
+status 0
+ir 49f7be0f46acade1
+
+== build guide/guide-19-interrupts-and-time-L78.kl x86_64-linux -g
+status 0
+ir df896c37a556731e
+
 == build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux
 status 0
 ir 86287e12d0e73834
 
+== build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux --checked
+status 0
+ir a9faae0888bdbbba
+
+== build guide/guide-19-interrupts-and-time-L792.kl klausscpu-linux -g
+status 0
+ir 30d9d72c0fb1c293
+
 == build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux
 status 0
 ir 318e7a053006a70e
+
+== build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux --checked
+status 0
+ir 4d7dc5f59cf520cc
+
+== build guide/guide-19-interrupts-and-time-L792.kl x86_64-linux -g
+status 0
+ir 860246cf027286f9
 
 == build guide/guide-19-interrupts-and-time-L833.kl
 status 1
@@ -3524,49 +7934,137 @@ err| 1 error found
 status 0
 ir f1cbf8a781429c60
 
+== build guide/guide-20-a-worked-project-L124.kl klausscpu-linux --checked
+status 0
+ir 90b6ca3113015df5
+
+== build guide/guide-20-a-worked-project-L124.kl klausscpu-linux -g
+status 0
+ir 48d026e7371f5996
+
 == build guide/guide-20-a-worked-project-L124.kl klausscpu-none
 status 0
 ir 07d4a4b65c011739
+
+== build guide/guide-20-a-worked-project-L124.kl klausscpu-none -g
+status 0
+ir 01fba5f0ee4baea5
 
 == build guide/guide-20-a-worked-project-L124.kl x86_64-linux
 status 0
 ir d294ba811ba0212a
 
+== build guide/guide-20-a-worked-project-L124.kl x86_64-linux --checked
+status 0
+ir f0b2e0384a20c807
+
+== build guide/guide-20-a-worked-project-L124.kl x86_64-linux -g
+status 0
+ir d394e9894818425c
+
 == build guide/guide-20-a-worked-project-L31.kl klausscpu-linux
 status 0
 ir f704ad39f1cc82d7
+
+== build guide/guide-20-a-worked-project-L31.kl klausscpu-linux --checked
+status 0
+ir e11c380ecd204297
+
+== build guide/guide-20-a-worked-project-L31.kl klausscpu-linux -g
+status 0
+ir e688a2b288afea74
 
 == build guide/guide-20-a-worked-project-L31.kl x86_64-linux
 status 0
 ir ab48f4f7f53afb95
 
+== build guide/guide-20-a-worked-project-L31.kl x86_64-linux --checked
+status 0
+ir 923134c9f4f67fb9
+
+== build guide/guide-20-a-worked-project-L31.kl x86_64-linux -g
+status 0
+ir f5cfddeaa5c3c4d2
+
 == build guide/guide-20-a-worked-project-L58.kl klausscpu-linux
 status 0
 ir 30dd091a623a474d
+
+== build guide/guide-20-a-worked-project-L58.kl klausscpu-linux --checked
+status 0
+ir c635fea202655fc0
+
+== build guide/guide-20-a-worked-project-L58.kl klausscpu-linux -g
+status 0
+ir 013b61349f3dd1a3
 
 == build guide/guide-20-a-worked-project-L58.kl klausscpu-none
 status 0
 ir f882fc2631aed9d4
 
+== build guide/guide-20-a-worked-project-L58.kl klausscpu-none -g
+status 0
+ir 26a4e58bac475cea
+
 == build guide/guide-20-a-worked-project-L58.kl x86_64-linux
 status 0
 ir dd7ed7d0d2f31063
+
+== build guide/guide-20-a-worked-project-L58.kl x86_64-linux --checked
+status 0
+ir 78a7098f4fdc20c6
+
+== build guide/guide-20-a-worked-project-L58.kl x86_64-linux -g
+status 0
+ir d3201d8a807638f1
 
 == build guide/guide-21-reference-L10.kl klausscpu-linux
 status 0
 ir f8e3c8017442df97
 
+== build guide/guide-21-reference-L10.kl klausscpu-linux --checked
+status 0
+ir 0881cb448238717c
+
+== build guide/guide-21-reference-L10.kl klausscpu-linux -g
+status 0
+ir b84a575236b207a8
+
 == build guide/guide-21-reference-L10.kl x86_64-linux
 status 0
 ir f5371fd9db587641
+
+== build guide/guide-21-reference-L10.kl x86_64-linux --checked
+status 0
+ir 853d30278e56918a
+
+== build guide/guide-21-reference-L10.kl x86_64-linux -g
+status 0
+ir 22042df8f07d1e3e
 
 == build guide/guide-21-reference-L1293.kl klausscpu-linux
 status 0
 ir cb1bc1c6423ea649
 
+== build guide/guide-21-reference-L1293.kl klausscpu-linux --checked
+status 0
+ir b28d6fb3580cd858
+
+== build guide/guide-21-reference-L1293.kl klausscpu-linux -g
+status 0
+ir 29aa1465d6320a22
+
 == build guide/guide-21-reference-L1293.kl x86_64-linux
 status 0
 ir 192a54d09a2f385b
+
+== build guide/guide-21-reference-L1293.kl x86_64-linux --checked
+status 0
+ir e8c44b4e4d73ede2
+
+== build guide/guide-21-reference-L1293.kl x86_64-linux -g
+status 0
+ir bf38578244bdad4c
 
 == build guide/guide-21-reference-L1534.kl x86_64-linux
 status 1
@@ -3629,6 +8127,22 @@ err| 15 errors found
 status 0
 ir 05b5ddc5466080d4
 
+== build guide/guide-22-editing-and-debugging-L550.kl klausscpu-linux --checked
+status 0
+ir 2451e19fcb832e43
+
+== build guide/guide-22-editing-and-debugging-L550.kl klausscpu-linux -g
+status 0
+ir ce3695a0b53e9ce7
+
 == build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux
 status 0
 ir c3e94f3859a7e516
+
+== build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux --checked
+status 0
+ir 664b092a298c0879
+
+== build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux -g
+status 0
+ir 445d4369f9a9d875
