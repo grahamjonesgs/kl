@@ -11508,6 +11508,122 @@ tests/expect and sh6-sites.txt). Logs in ~/.cache/kl-kf14.
 | tests/expect, klc and klk | 19,878 jobs each: 0 differ, 0 stale |
 | `cargo test --release` | unit 412 passed (the lsp fuzz 3,341 s), kf10 4 passed; suite 16,195 passed, 2 failed: every_fast_tick -O2 and every_several -O0, `every` timer tests whose output depends on scheduling, at a load average of ~40 from other gates; both pass on rerun (8 and 11 cases). The new tests pass at every build |
 
+## 79. SH6s-3: the pending machinery deleted (2026-12-18)
+
+§60.1's SH6s, item 3. Branch `sh6s3` from main 8b633b9. Built by Opus. Nothing has pended since
+SH5h-2, and SH5h-3 took `--trust` away; the machinery that held a part back (and refused with exit
+3) was still there, in the checker, the bridge, the SH5 stages, mono, the lowering and the
+harness. It is gone, and klk's outputs are unchanged on the corpus.
+
+### 79.1 What went
+
+Lines of klk/*.kl against main after the merge of SH6s-2 (d75bff9; comments included): **2,643
+deleted, 377 added (net −2,266)**, in 24 files.
+
+| area | what | lines (−/+) |
+|---|---|---|
+| the checker (check.kl, names.kl, types.kl, traits.kl, collect.kl, ast.kl, regions/callonly comments) | `Ck.pending`/`pended`/`pend_item`, `Fs.pend`, `Done.pend`, `PendAt`/`pend_at`, `gpend`, `assoc_pend`, `sig_pend`/`item_pend`/`struct_pend`/`pend_args`/`pend_step`/`step_rank`, `todo`, the pending closures' source walk (`closures_in*`, `pend_closures`, `drop_closures`), the closure guard in an empty `closure_base`; `types.Pend`, `Tys.pend`/`pending`; `Names.pending`, `Pending`, `pend`/`pend_ctx`/`any_own_pending`, the trait steps' `set_ctx`/`clear_ctx`/`param_ctx` labels; the AST's `crits` (the H1 refusal's input) | −905 / +46 |
+| contexts.kl, dumphir.kl, lsp_base.kl | H1's and H5's refusals (`contexts` and `linux_library_uses` return nothing now), `AstMarks`; dump-hir's `pending` lines | −209 / +11 |
+| pipeline.kl, main.kl | `Why` (`klk build: pending STAGE REASON (N)`, exit 3), `stop`, `front_pends`, `SH5B_PASS_PENDS`, `CheckedParts.skipped`, the bridge's stand-ins for pending functions (`pend_ids`/`pend_why`), `klk check`'s pending lines and exit 3, the views section's `pending` lines, the build's per-stage pend tallies | −636 / +164 |
+| the SH5 stages (ownstage, loans, holders, graph, drops, instcheck, flow) | `own_run`'s and the loans' groups (`pend_group`, `classify_pend`, `Loans.pend`), `Bd.pending`, `class_used`, the unknown classes (`Unk`, `used_unknown`, `class-pending`), `FnPend`, `FnRun.why`, `run_checked`'s `whole`/`borrow_whole` and its five pend fields, R2's unknown cross and flows (`runs-pending`, `referenced`, `flow_unk`), `check_with`'s, `view_items`' and `flow_passes`' groups; drops' `PENDED`/`PEND_WHY`; the instance check's `Item`s | −716 / +121 |
+| mono.kl, selfcheck.kl | `Mono.pending` (`pending program`), `ckitems`/`ckpend`, `BUILD_CAP` (`--keep-going`'s instance cap) | −54 / +17 |
+| lower.kl | the stand-ins' pends (`Fl.pending`, `Lw.pend`/`pend_why`/`stand_in`, `PENDED`, `is_stand_in`, `say_pending`); `lower`/`lower_ir` lose the `stand_ins` argument | −106 / +14 |
+| doctest.kl | `Result2.pend` and exit 3 when every failure pended | −17 / +4 |
+
+### 79.2 Decisions (Claude's, for Graham to review)
+
+1. **`--keep-going` stays, as a no-op** (as `--pinned` was kept): stages.py's trust check and
+   board-stage3.sh pass it; nothing is left for a later step to go on past.
+2. **The bridge's fail-closed guards stay, as hard internal errors** (the docs review's §2.4: a
+   guard against a state that "can't happen" is kept loud, not deleted). `error-type`,
+   `unchecked-function`, `sh5-admitted`, `unchecked-global` and `test-missing` can only come from
+   a klk bug now; they were `why.add(..)` (exit 3) and are `error: internal error in klk: bridge
+   REASON (please report this)`, exit 70, as the lowering's own (`bridge_bugs`): `klk build` and
+   `klk test` after the bridge's walks, `klk check` at once (before own, borrow and mono).
+   `flowing_of` returns `None`; the editor's analysis reports the same text as an error
+   diagnostic, so the borrow check and mono don't run and the server stays up. The loans' hooks
+   (`pend_group`, `classify_pend`, `Loans.pend`) always answered nothing and are deleted, not
+   guarded: no state they could catch is left.
+3. **`klk check --diag-keys` keeps `pending-pass debug not-run`**: a true statement about klc's
+   debug-only recheck, which sh5.py's verdict form reads.
+4. **Kept, because a stage form reads them and they aren't pends of klk's:** `klk stage own`'s
+   `pending no-classes-line` and `pending interim-classes` (the replay of klc's runs can't rebuild
+   an interim class), `klk stage mono`'s `pending-pass check_instances sh5-lt1x|lt1p` where
+   `--xpart` isn't given (`Inner.unseeded`; `klk build` and `klk check` always seed), and `klk
+   stage drops`' `pending F<id> sh5-graph-error` on stderr.
+5. **`Done.func` stays an `Option`**, though every entry is `Some` now (27 readers; a follow-up).
+
+### 79.3 Two live pends outside the corpus
+
+Outside the corpus, two pends were still live:
+
+- **A closure in an associated constant's value** (`impl T for Z { let N: i64 = (|x: i64| x)(3);
+  }`): klc refuses it ("`N` must be a constant"); klk pended it (`pending check item-d`,
+  `assoc-d`, exit 3), from `closure_expr`'s "not reached" guard for an empty `closure_base`. Now
+  klk gives klc's error. New test: tests/fail/sh6s3_assoc_closure.kl (expectations from klc).
+- **A cast inside a struct field's array length** (`struct S { a: [([0u8; K + 1] as [K +
+  1]u8).len]u8 }`): names.kl's `array_len` pended `Const` where `len_hook` had no checker. klc
+  reports 2 errors, klk 1 (it misses "cannot cast [3]i64 to [3]u8"), before and after: a
+  pre-existing difference, not the pend's. **KF candidate** (OPEN_ITEMS).
+
+The module headers SH6s-2 wrote (merged from main) said the machinery "is being removed (branch
+sh6s3)" in check, collect, names, traits, types, pipeline, ownstage, loans, lower, mono, drops,
+graph and dumphir; they describe the code as it is now, and ARCHITECTURE.md §2.4 and invariants 8,
+28, 29 and 34 likewise (21 lines in, 22 out).
+
+### 79.4 The harness
+
+By a subagent (Opus); its forms run in the gates below. klk/tools/*.py and data: **2,093 deleted,
+335 added**.
+
+- **stages.py:** the `keepgoing` form (it judged `--keep-going`'s exit 3) and the `lowershare` form
+  (the pending share) with their helpers; the pending-line parser and `ir`'s `--dump`/`--err`;
+  `check_ir` takes `strict=`. mono, drops, build and test: their pend tallies gone, and an exit 3
+  or a `pending` line (but drops' `sh5-graph-error`, where klc stops before C) now fails the form.
+  `fail` keeps refusing an exit 3 as WRONG (never a baseline entry). `trust_gone` and mono's
+  `--xpart` stay; the fixed-point self-test's fake klk fails with exit 70 now.
+- **sh5.py:** the step and group tables (`GROUPS`, `STEPS`, `BUILT`, `step_built`), the event tags,
+  `pending_ok`, the own form's `class-pending`, `runs-pending`, `unknown [..]` and `pre-diags`
+  handling, the verdict form's front-end pends, item and pass checks and the "pends whole"
+  excuses. Only `pending-pass debug not-run` is accepted; any other `pending` line fails, a
+  missing klc error is UNSOUND. The ratchet's `front` kind and the `diag pending (front end)`
+  floor are gone (sh5-floors.txt now fails on an unknown key); `refused`, `jobs` and the two other
+  floors stay. `stage own`'s `no-classes-line` and `interim-classes` runs fail the form as
+  before ("not replayed").
+- **oracle.py:** the pending ratchet (`--pend-only`, `--pend-baseline`, `--write-pend-baseline`)
+  and klk/tools/pend_baseline.txt; the sigs form's tag check. **sigs.py, hirform.py:** `pending`
+  lines and their excuses (one would now differ).
+- Kept: klk/tools/stage-edge/sh4b_kg_standin.kl and sh4b6_kg_standin_d.kl (corpus files of
+  stages.py and expect.py: their counts and floors), tags.py (the oracle's site measurement;
+  otherwise pend-only, a later deletion). Earlier sections' mentions of `keepgoing`,
+  `--pend-only` and pend_baseline.txt are history and stay.
+- sh6-sites.txt regenerated (`sh6.py sites`) for the line shifts.
+
+### 79.5 Gates
+
+Binaries by build-tools.sh at the merge b9c17d6 (tree clean; klc rebuilt with KF14), against
+klc. Earlier runs at ba5f6f6 and c23a7a8 (before the merge) gave the same results.
+
+| gate | result |
+|---|---|
+| `stages.py build --every 4` | 1,313 programs x targets: IR identical 896, differ 0, B parts differ 0, klk failed 0; klc refuses: both 409, UNSOUND 0 |
+| `stages.py fail` (full) | 4,986 jobs: the same 4,986; stderr differs 0, other exits 0, wrong 0; baseline 0 new, 0 no longer seen |
+| `stages.py own --every 8` | 5,413 jobs, 0 differ (own-diags equal 316,983, fn-diags equal 317,938), 0 harness failures |
+| `stages.py selfcheck --probes 10 --guide` | 10,076 jobs, 10,058 clean, 18 skipped |
+| `unitgold.py` (klk) | 777 programs, 0 differ |
+| `expect.py` (klk) | 19,881 jobs, 0 differ, 0 stale; with klc too (tests/expect current, nothing to regenerate) |
+| `sh6.py ide` / `fixes --every 10` (klk) | 670 / 1,023 jobs (44 fixes), 0 differ, 0 harness failures |
+| `sh6.py lsp` (klk, sessions made for this checkout) | 6,781 jobs, 1 differ, 0 harness failures: the session on klk/main.kl, where the **reference** side failed: klc ran out of the harness' 4 GiB address space (`memory allocation failed`, status −6; klk peaks at 3.5 GB and stays under it). Replayed without the limit, klc's and klk's messages are byte-identical (both exit 1, as on main). The session is generated from this checkout's klk/main.kl; main's own session for it costs klc 1.47 GB, this one more than 3.75 GB: the probes moved with the text. A memory cliff of klc's, not a klk difference; the session wants watching (a larger limit for it, or a smaller program) |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical; dumps B, C, D identical; **peaks 119,776 / 119,956 KiB** (ceiling 131,072), against main's last recorded 122,124 / 121,700 (§78) and 122,352 / 121,992 (§80): about 2 MiB lower, though the peak moves by several hundred KiB from run to run (§71.3; base and branch measured back to back here: 120.4–121.2 MB either way) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `KLC=build/klc cargo test --release --test suite` | 16,196 passed, 0 failed |
+| klk binaries (build-tools.sh) | built: ~/.cache/kl-sh6s3-tmp/fin2 |
+
+An earlier `own` run (before the merge) had one harness failure: tests/fail/kf9_instance_holds_itself.kl
+at B, where the SH5 corpus cache's klc (klc-main-7dbe4b3, older than KF9b) overflows its stack on a
+job missing from the cache; the current klc gives its errors (exit 1). Not this step's; the cache
+wants refreshing (`sh5.py cache`) or the job an sh5-exempt.txt entry.
+
 ## 80. SH6s-2: module headers and an architecture note, in klk's own terms (2026-12-18)
 
 §60.1 item 2. klk's comments explained code as "klc's X" or by step codes, which mean nothing once
