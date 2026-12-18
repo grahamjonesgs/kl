@@ -5,7 +5,7 @@ program built from the same sources, `klc-tools`, holds the formatter, the docum
 generator, the language server and the compiler's own debug checks. This note says how the
 pieces fit, what each stage promises the next one, and where to start when you change something.
 It is written for someone who has never seen the Rust compiler klk was ported from, and doesn't
-need it.
+need it: that compiler was retired at h2 (SELF_HOSTING_PLAN §85), and klk is the only klc.
 
 Companion documents: SELF_HOSTING_PLAN.md (history and decisions, by step code), KL_LANGUAGE_PLAN.md
 (the language, its rules and their design notes), and each module's header comment (`klk/NAME.kl`,
@@ -59,9 +59,10 @@ What lives where:
   33).
 
 Hidden commands (`dump-ast`, `dump-hir`, `dump-ide`, `stage`, the `hirio` readers, `cfgdump`) were
-built as comparison tooling against the Rust compiler. They are scheduled to move out of the
-compiler once the stored expected results (section 8) are the only test hook; until then they are
-part of main.kl.
+built as comparison tooling against the Rust compiler. Since h2 the stored expected results
+(section 8) are the reference, and some of those records and tools (unitgold.py's hook D,
+`fixedpoint.sh --dumps`, `sh6.py onoff`) still use the dumps, so they stay in main.kl until
+nothing needs them (the post-h2 plan).
 
 ## 2. The pipeline, from source to executable
 
@@ -295,10 +296,11 @@ checker would otherwise end a session that should survive it.
   builds from the seed with no other compiler: `c0` = clang on the seed; `c1` = c0 builds klk/main.kl;
   `c2` = c1 builds klk/main.kl; the fixed point is IR from c1 equal to IR from c2 at both targets, byte
   for byte. It then builds klc-tools with c2 and installs both. reseed.sh makes a new seed;
-  `build.sh --verify-seed` rebuilds each seed from its source commit.
+  `build.sh --verify-seed` rebuilds each seed from its source commit (seed 1's with the Rust klc
+  of the git tag seed-1, built by cargo in a checkout of the tag and given as `--rust-klc`).
 - klk/tools/fixedpoint.sh is the day-to-day form of the same check: klc builds klk (stage 1), klk
-  builds klk (stage 2), and stage 2's IR must equal the reference's (`--klc`, default
-  target/release/klc) at both targets (`--quick` stops
+  builds klk (stage 2), and stage 2's IR must equal the IR of the klc that built stage 1 (`--klc`,
+  default build/klc) at both targets (`--quick` stops
   there; without it stage 3 must equal stage 2 and the executables must be equal). `--dumps` also
   compares the program at hooks B, C and D. A peak-memory ratchet (peak-ceiling.txt) fails the
   gate if the self build needs more than the recorded ceiling.
@@ -317,7 +319,8 @@ iterate in insertion order, so their order is such a function: invariant 12).
    examples, the guide's programs, the klk edge programs), records of the status, the whole of the
    diagnostics, the IR's FNV-1a digest, run output, `fmt`, `doc` and `test --doc` output, the
    command line's usage and errors. `expect.py --compiler K` checks any compiler (default
-   target/release/klc) and prints each difference; `--update` stores what it gives (review
+   build/klc) and prints each difference; `--update KEY...` stores what it gives for the records
+   named, and `--against K0` shows what another klc gives for each difference (review
    `git diff tests/expect tests/ir.sums` first); `--only`/`--match` narrow. A difference in any
    record is a behaviour change. The golden dumps of the checker's unit-test programs are
    tests/expect/unit-*.txt (programs in tests/unit/programs.txt), written and checked by
@@ -334,19 +337,25 @@ iterate in insertion order, so their order is such a function: invariant 12).
    dump, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, klfmt, json,
    docfs, dochtml, doctest, unicode).
 4. The fixed point and `--dumps` (section 7).
-5. klk/tools/sh6.py (the language server's, fmt's, doc's and cli's harness) and klk/tools/stages.py
-   (a pass at a time) are comparison harnesses that need a reference compiler; they are part of the
-   history and not needed for ordinary work. Exceptions: `sh6.py sites` and `sh6.py fmt`, below.
-6. `klc fmt --check klk/*.kl` must report nothing: the formatter must leave every klk source
+5. The Rust klc's answers on generated and outside inputs, stored: lspgold.py (the language
+   server's sessions) and frozen.py (the probe corpus; mutants of programs, of the formatter's and
+   the Markdown inputs; gen-board). sh6.py keeps the forms that judge one klc (`props`, `onoff`,
+   `applyfix`) and the site map (`sites`, below); stages.py keeps `selfcheck` (every corpus
+   program under `--self-check`) and `fixedpoint-selftest`. The forms that compared klk with the
+   Rust klc went at h2.
+6. klk/tools/gates.sh runs these with build/klc alone, and the suite: it is the merge gate
+   (klk/tools/README.md lists the tools).
+7. `klc fmt --check klk/*.kl` must report nothing: the formatter must leave every klk source
    unchanged (expect.py's `fmt-repo` records record this for every .kl file in the repository).
 
 A rule for comment-only and line-moving edits to klk/*.kl: klk/tools/sh6-sites.txt lists
 klk/F.kl:LINE for each ide and fix site; regenerate it with `sh6.py sites` and check that the diff
 is only those line numbers. expect.py's fmt-repo records of .kl files only say `same`, so they
 change only if the formatter would change the file (run `klc fmt --check klk/*.kl`). Changing a
-generated file's header (libtext.kl, docb.kl, dochtml_data.kl, unicode.kl) means changing its
-generator (libpin.py, docb_head.kl and gen_docb.py, unicode_tables.rs); debugesc.kl's header is
-hand-written (esc_ranges.rs prints only the ranges).
+generated file's header (libtext.kl, unicode.kl) means changing its generator (libpin.py,
+unicode_tables.rs); debugesc.kl's header is hand-written (esc_ranges.rs prints only the ranges).
+docb.kl and dochtml_data.kl were transcribed from the Rust klc's tables; since h2 they are the
+master copies, edited by hand.
 
 ## 9. Cross-stage invariants
 
@@ -463,7 +472,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     environment.** Established by every stage. Tables are keyed by ids and symbols (invariant 10),
     and Kl's `collections` tables iterate in insertion order (lib/collections.kl), so their order is
     a function of the operations (`remove` is a swap-remove: the last entry moves). Relied on: the
-    fixed point (stage 2's IR equals the reference's byte for byte, then stage 3 equals stage 2),
+    fixed point (stage 2's IR equals stage 1's builder's byte for byte, then stage 3 equals stage 2),
     tests/expect digests, and reproducible diagnostics: `diag.render_all` prints them stably
     sorted by source offset, with ties in the order the passes reported them. A value derived from
     an address, the clock or the environment that feeds output is a bug even when every test
@@ -488,11 +497,11 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `graph.REC` into `graph.NOTES`. A report may compute, but may change only the index. Relied on:
     every checker path, which gives the same result with recording on or off (checked by `sh6.py
     onoff`). Each site passes a key literal `KIND/FILE.rs:FUNCTION#K` (FILE.rs the Rust compiler's
-    file under src/, FUNCTION#K the Kth such site in its function), which `dump-ide` prints.
-    klk/tools/sh6-sites.txt maps those keys to klk lines. `sh6.py sites` builds it from the Rust
-    src/*.rs and rescans klk/*.kl, so it refreshes klk's line column after edits. A new key with no
-    Rust site is reported as `KLK KEY NOT IN THE MAP` (exit 1): reuse an existing key, or change
-    sh6.py's map source (needed anyway once src/*.rs is removed).
+    file, FUNCTION#K the Kth such site in its function), which `dump-ide` prints.
+    klk/tools/sh6-sites.txt maps those keys to klk lines; since h2 it is the map's master copy (the
+    Rust compiler's column is fixed). `sh6.py sites` rescans klk/*.kl, so it refreshes klk's line
+    column after edits. A key not in the map is reported as `KLK KEY NOT IN THE MAP` (exit 1):
+    reuse an existing key, or add the key's line to sh6-sites.txt by hand.
 
 16. **`libtext.kl` is exactly the library: modules.kl's `LIBRARY_NAMES`, prelude.kl, slice.kl and
     runtime/klrt.c.** Established: klk/tools/libpin.py (generated; `--check` fails if it is stale
@@ -527,8 +536,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
 
 20. **Character tables match the toolchain whose text they reproduce.** Established: debugesc.kl
     (generated by klk/tools/esc_ranges.rs) and unicode.kl (generated, header included, by
-    klk/tools/unicode_tables.rs), both from the char tables of the rustc that built the reference
-    compiler. Relied on: debugesc by dump.kl's `{:?}`-style escaping (match-witness diagnostics,
+    klk/tools/unicode_tables.rs), both from the char tables of the rustc that built the Rust
+    compiler (the generators need only rustc). Relied on: debugesc by dump.kl's `{:?}`-style escaping (match-witness diagnostics,
     the dumps); unicode by the language server (lsp_*.kl, super.kl: trimming, white space,
     lower-casing). klfmt.kl does not use it. Regenerate both when the toolchain changes, and check
     unicode.kl with klk/tools/unicode_check.sh.

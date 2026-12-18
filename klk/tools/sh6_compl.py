@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SH6f3's completion sessions (SELF_HOSTING_PLAN.md section 72.5; SH6f3's review, kept as a gate).
 Writes OUT/gen/*.log (and OUT/files/odd/, a directory with a non-UTF-8 file name) for
-`sh6.py lsp --sessions OUT`. Self-contained: no form of sh6.py.
+lspgold.py (its `compl` family; until h2 `sh6.py lsp --sessions OUT`). Self-contained: no form of sh6.py.
 
   targeted: klk/tools/compl-progs/d3a..d3d (generic traits, associated types, projections, library
             modules, closures) with snippets typed at their `//@` lines and at top level, in strings

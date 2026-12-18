@@ -1,0 +1,74 @@
+# klk/tools
+
+The tools that build, check and gate klk, the Kl compiler (klk/*.kl). Since h2 (SELF_HOSTING_PLAN
+§85) there is one klc: `bootstrap/build.sh` builds `build/klc` and `build/klc-tools` from the seed,
+and every tool here takes build/klc by default (`--klc K`, `--compiler K` or `$KLC` to pick
+another). The Rust klc's answers are the stored ones in tests/expect; the tools that compared klk
+with it went at h2.
+
+## The merge gate
+
+`klk/tools/gates.sh` runs every gate below with one klc and prints a summary; exit 0 iff every gate
+passed. It takes about an hour on a busy machine. Run it under the machine's locks:
+
+    timeout 3h ~/.cache/kl-heavy.sh flock -o ~/.cache/kl-oracle-full.lock \
+        env GATES_CARGO="$HOME/.cache/kl-cargo-slot.sh cargo" klk/tools/gates.sh
+
+`--only G,G`, `--skip G,G` and `--quick` (every 10th job of the stored-answer gates) narrow it:
+a narrowed run is not a merge gate. `--log DIR` keeps each gate's output; `--no-probes` leaves the
+probe corpus out and says so.
+
+| gate | tool | what it judges |
+|---|---|---|
+| build-info | gates.sh | build/klc and klc-tools are from this tree's sources (BUILD-INFO) |
+| corpus | frozen.py --ensure-corpus | the probe corpus is the archived one (tests/frozen) |
+| expect | expect.py | the repository's corpus: status, diagnostics, IR digests, run output, fmt, doc, the command line (tests/expect/*.txt, tests/ir.sums) |
+| unitgold | unitgold.py | the Rust checker unit tests' programs at hook D (tests/expect/unit-*.txt) |
+| unittests | `klc test klk/main.kl`, `klk/tools.kl` | klk's own `test fn`s |
+| lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults (tests/expect/lsp-*.txt) |
+| frozen | frozen.py | the Rust klc's answers on the probes and on generated mutants (tests/expect/frozen-*.txt) |
+| selfcheck | stages.py selfcheck | every corpus program under `--self-check` |
+| props | sh6.py sessions, sh6.py props | rename keeps the IR, fmt is idempotent and keeps the tokens, no crash on broken text |
+| applyfix | sh6.py applyfix | every quick fix applied leaves no new error (applyfix-known.txt) |
+| fixedpoint | fixedpoint.sh --dumps | klk built by klc builds klk to the same IR, then itself (stage 3); the dumps equal; peak-ceiling.txt |
+| suite | `cargo test --manifest-path tests/Cargo.toml` | tests/suite.rs against `$KLC` |
+
+## Stored answers
+
+expect.py, unitgold.py, lspgold.py and frozen.py share gold.py's update rules. A run prints each
+record that changed; nothing is written unless asked:
+
+- `--update KEY...` stores the named records only. Use it: each stored change is one you read.
+- `--update-all` stores a run's new records (narrow it with `--only`, `--match`); it refuses
+  when a stored record would change, or past 50 new ones, unless `--force`: a blanket update
+  can't bless a regression unread.
+- `--against K0` runs another klc (the merge base's build, say) on each changed record and shows
+  both answers as text, so a digest's change can be judged.
+
+A change to a stored answer is a behaviour change: say why in the commit. tests/expect/README
+says how to read the records.
+
+## The tools
+
+| tool | use |
+|---|---|
+| gates.sh | the merge gate, above |
+| build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO |
+| fixedpoint.sh | the fixed point: klc builds klk, klk builds klk (`--quick`, `--dumps`, `--checked`, `--all`) |
+| expect.py, unitgold.py, lspgold.py, frozen.py, gold.py | stored answers, above |
+| stages.py | `selfcheck`; `fixedpoint-selftest` (fixedpoint.sh fails a perturbed klk); the corpus's programs (`corpus`, `jobs_of`, `probe_jobs`) for the other tools |
+| sh6.py | `props`, `onoff` (recording on against off), `applyfix`, `sites` (rescans sh6-sites.txt's klk column after edits that move klk's lines; `--count` for klk's reach), `sessions` (the session generator) |
+| sh6_compl.py | the completion sessions lspgold.py stores |
+| ownmut.py | `gen`: the ownership mutants frozen.py stores |
+| oracle.sh, oracle.py | the front end (`dump-ast`, `dump-hir --sigs`, hook A) of a new klk against a klc's, on the whole corpus and mutants: a front-end change against the build before it |
+| edge.py, sigs.py, hirform.py, tags.py | oracle.py's edge programs and comparisons |
+| libpin.py | writes klk/libtext.kl, the embedded library; `--check` |
+| unicode_tables.rs, esc_ranges.rs | generate klk/unicode.kl and debugesc.kl's ranges from rustc's char tables (`rustc -O`, no crate) |
+| unicode_check.sh | klk/unicode.kl against Rust on every scalar value |
+| frames.py, stackmin.sh, spilltest.sh | klk's stack frames, its least stack per input, the spill file's hygiene |
+| board-run.sh, board-stage3.sh | the fixed point on the KlaussCPU board |
+| klpaths.py | the repository and the default klc, for every tool |
+
+Data: applyfix-known.txt, peak-ceiling.txt, sh5-corpus.lst (the probe corpus's digests),
+sh6-sites.txt and sh6-unreached.txt (the ide and fix site map), compl-progs/, fail-probes/,
+stage-edge/.

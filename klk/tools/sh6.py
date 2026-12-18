@@ -3,7 +3,7 @@
 the forms that judge a klc alone, and the generators and drivers the stored-answer tools
 (lspgold.py, frozen.py, sh6_compl.py) import. The forms that compared klk's tools with the Rust
 klc's, byte for byte (roles, fmt, fmt-mut, md, doc, doctest, test, buildg, gen-board, cli, ide,
-fixes, onoff, lsp, lsp-live, columns, fault, batch, stress, import, nochange), went with the
+fixes, lsp, lsp-live, columns, fault, batch, stress, import, nochange), went with the
 Rust klc: their answers are stored (expect.py, lspgold.py, frozen.py; §81).
 
 Every form takes `--klc K` (the klc judged, default build/klc, with klc-tools beside it from
@@ -15,6 +15,8 @@ fails, 1 on a failure or a harness failure.
   sh6.py props      properties of the tools: rename keeps the IR (three kinds of name), fmt
                     idempotent and keeps the tokens, no crash at every position or on broken
                     text, doc on every program (`--parts`)
+  sh6.py onoff      recording on against off (invariant 15): `dump-ide` against `dump-ide --off`
+                    and `check --record` against `check`, the diagnostics byte-identical
   sh6.py applyfix   every quick fix the server offers on the repo's files
                     (klk's own left out) applied and the file checked again:
                     no new syntax error, no new "isn't declared" or "unknown
@@ -301,6 +303,37 @@ def ide_jobs(a):
         out.append((p, ['--target', t]))
     out += [(p, ['--module']) for p in module_files(a)]
     return out
+
+
+def diag_section(out):
+    i = out.find(b'\ndiagnostics\n')
+    return out[i + 1:] if i >= 0 else out
+
+
+def form_onoff(a):
+    """Recording on against off (invariant 15, the ide recorder only records): `dump-ide` against
+    `dump-ide --off` (the server's mode, every library region loaded), everything but the index
+    byte-identical; and `check --record --diag-keys` (the recorder without the sites kept) against
+    `check --diag-keys`: the keys line and every pass's diagnostics. One klc against itself."""
+    rep = Report('onoff', a)
+
+    def one(job):
+        p, opts = job
+        cwd, base = os.path.dirname(p), os.path.basename(p)
+        rep.n += 1
+        # (The index runs to 27 MB on klk's modules: read whole, for the diagnostics after it.)
+        on = run([a.klc, 'dump-ide'] + opts + [base], cwd, read=OUT_MAX)
+        off = run([a.klc, 'dump-ide', '--off'] + opts + [base], cwd)
+        on = (on[0], diag_section(on[1]), on[2])
+        off = (off[0], diag_section(off[1]), off[2])
+        if on != off:
+            rep.differ(f'{p} {" ".join(opts)}', first_difference(on, off), on, off)
+        on = run([a.klc, 'check', '--record', '--diag-keys'] + opts + [base], cwd)
+        off = run([a.klc, 'check', '--diag-keys'] + opts + [base], cwd)
+        if on != off:
+            rep.differ(f'{p} {" ".join(opts)} check --record', first_difference(on, off), on, off)
+    pool(a, ide_jobs(a), one)
+    return rep.done()
 
 
 # ---- fmt -------------------------------------------------------------------------------
@@ -2382,7 +2415,7 @@ def columns_sessions(stable_every=None):
 
 # ---- the command line ------------------------------------------------------------------------------
 
-FORMS = {'props': form_props, 'applyfix': form_applyfix, 'sites': form_sites, 'sessions': form_sessions}
+FORMS = {'props': form_props, 'applyfix': form_applyfix, 'onoff': form_onoff, 'sites': form_sites, 'sessions': form_sessions}
 
 
 def add_args(s, name):
