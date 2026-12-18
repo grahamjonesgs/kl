@@ -1,0 +1,16 @@
+// SH6s-3's review, NIT 6 (SELF_HOSTING_PLAN §79.6): a closure in a trait's
+// provided constant, the sibling of sh6s3_assoc_closure.kl. klk's checker
+// left it pending until SH6s-3; klc's error, from both.
+// error: `N` must be a constant: this isn't a constant expression
+
+trait T {
+    let N: i64 = (|x: i64| x)(3);
+}
+
+struct Z {}
+
+impl T for Z {}
+
+fn main() {
+    print(Z.N, "\n");
+}

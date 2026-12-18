@@ -1,0 +1,21 @@
+// SH6s-3 review fix-ups (SELF_HOSTING_PLAN §79.6): klk's checker works a
+// type's computed lengths out before names resolves the type; what that
+// reports (and records for the editor) is put back where klc's names reaches
+// the length, so the diagnostics come in klc's order (`Nope`, then `K2`; the
+// editor's index likewise), and a bound's length past its first refused
+// argument reports nothing.
+// error: unknown type `Nope`
+// error: unknown name `K2`
+// error: unknown type `Gone`
+// no-error: `K3`
+
+trait Tr<X, Y> {
+    fn n() -> i64;
+}
+
+struct Z {}
+
+fn main() {
+    let x: (Nope, [K2 + 1]u8) = (1, [0, 0, 0]);
+    print(<Z as Tr<Gone, [K3 + 1]u8>>.n(), "\n");
+}

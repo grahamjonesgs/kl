@@ -876,9 +876,6 @@ pub struct Ast {
     arms: [dyn]Arm,
     range_ops: [dyn]RangeOp,
     fors: [dyn]ForExpr,
-    /// The `critical` blocks' spans, in the arena's order (`note_crits`,
-    /// before the checker gives bodies back: contexts.kl `ast_marks`).
-    crits: [dyn]Span,
 }
 
 /// Adds `x` to arena `v`, giving its id.
@@ -927,19 +924,6 @@ impl Ast {
             arms: [],
             range_ops: [],
             fors: [],
-            crits: [],
-        }
-    }
-
-    /// Notes where the `critical` expressions are (`crits`).
-    pub fn note_crits(var self) {
-        self.crits = [];
-        for c in 0..self.exprs.chunks.len {
-            for e in self.exprs.chunks[c].iter() {
-                if let ExprKind.Critical(_) = e.kind {
-                    self.crits.push(e.span);
-                }
-            }
         }
     }
 

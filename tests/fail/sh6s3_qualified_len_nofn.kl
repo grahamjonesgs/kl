@@ -1,0 +1,20 @@
+// SH6s-3's review, BLOCKER 1 (path B; SELF_HOSTING_PLAN §79.6): a qualified
+// path with a computed length in its trait argument names a function the
+// trait hasn't: klc's error (klk gave a bogus one before the fix).
+// error: trait `Tr` has no function `m`
+
+trait Tr<X> {
+    fn n() -> i64;
+}
+
+struct Z {}
+
+impl Tr<[3]u8> for Z {
+    fn n() -> i64 {
+        5
+    }
+}
+
+fn main() {
+    print(<Z as Tr<[2 + 1]u8>>.m(), "\n");
+}

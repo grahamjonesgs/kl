@@ -614,12 +614,10 @@ fn stage_c(d: *hirio.Dump) {
 
 /// `klk stage drops|mono|lower|own --from-dump X [--scramble SEED]` (SH3's
 /// stage mode, design §3): a stage run on klc's dump at its hook (B, C,
-/// D). `lower` (SH3d1) prints the module's IR on stdout and a line
-/// `pending ... REASON` on stderr for each function left to SH3d2 or SH4b;
-/// `drops` (SH3b) prints the dump at hook C made from klc's at B (each
-/// function's builder inputs and the pending ones on stderr); `mono` comes
-/// with SH3c: until then it reads its dump and says it isn't built
-/// (exit 3). `own` (SH5's, from SH5a0) reads klc's dump at B with its
+/// D). `lower` (SH3d1) prints the module's IR on stdout; `drops` (SH3b)
+/// prints the dump at hook C made from klc's at B (a function whose graph
+/// has a builder's error named on stderr); `mono` (SH3c) the dump at D
+/// made from klc's at C. `own` (SH5's, from SH5a0) reads klc's dump at B with its
 /// `--sh5` section: each run's diagnostics or (`--only cfg`) graph
 /// (ownstage.kl), the runs klc's (`--given runs`) or klk's own (SH5d).
 fn stage(args: []const str) {
@@ -678,7 +676,7 @@ fn stage(args: []const str) {
     if s == "lower" {
         var d2 = d;
         let mm = d2.mmio.clone();
-        let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test, [], lower.plain());
+        let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test, lower.plain());
         spill.say(ir);
         return;
     }
@@ -775,10 +773,7 @@ fn stage(args: []const str) {
                 append(&e, "\n");
             }
         }
-        if r.pending.len > 0 {
-            append(&e, "pending program ", r.pending, "\n");
-        }
-        // (The instance check's pends, SH5h-1: `pending-item F<id> sh5-G`,
+        // (The instance check not run without `--xpart`, SH5h-1:
         // `pending-pass check_instances sh5-G`.)
         append(&e, r.sh5);
         // (`proj-count`: the parameters klc's projection index has seen,

@@ -1,0 +1,56 @@
+// SH6s-3's review, BLOCKER 1 (path B; SELF_HOSTING_PLAN §79.6): a qualified
+// path whose trait arguments hold a computed array length. klc's names work
+// the length out as they resolve the bound (`array_len`'s FnChecker); klk's
+// checker gives the lengths as names reaches them (`resolve_bound_ck`).
+// Before the fix klk's bound had an `{error}` argument with nothing
+// reported, and valid programs were refused.
+let K: i64 = 2;
+
+struct Pt {
+    f: i64,
+}
+
+trait Tr<X> {
+    type Out;
+    fn n() -> i64;
+    let N: i64;
+    let C: Pt;
+}
+
+struct Z {}
+
+impl Tr<[K + 1]u8> for Z {
+    type Out = i64;
+    fn n() -> i64 {
+        5
+    }
+    let N: i64 = 7;
+    let C: Pt = Pt { f: 9 };
+}
+
+trait Lit<X> {
+    fn n() -> i64;
+}
+
+impl Lit<[3]u8> for Z {
+    fn n() -> i64 {
+        6
+    }
+}
+
+fn g<T: Tr<[K + 1]u8>>() -> i64 {
+    <T as Tr<[K + 1]u8>>.n()
+}
+
+fn main() {
+    print(<Z as Tr<[K + 1]u8>>.n(), " ", <Z as Lit<[2 + 1]u8>>.n(), "\n");
+    print(<Z as Tr<[K + 1]u8>>.N, " ", <Z as Tr<[K + 1]u8>>.C.f, "\n");
+    print(<Z as Tr<[K + 1]u8, Out = i64>>.n(), " ", g.<Z>(), "\n");
+    let h = <Z as Tr<[K + 1]u8>>.n;
+    print(h(), "\n");
+}
+
+// out: 5 6
+// out: 7 9
+// out: 5 5
+// out: 5

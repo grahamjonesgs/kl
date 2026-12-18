@@ -28,8 +28,6 @@
 //! parameter's parts, which makes the function xpart) and `flows`.
 //!
 //! Callers: ownstage.kl (`check_with_xf`, `check_run`, `held_classes`) and selfcheck.kl.
-//! `pend_group` / `classify_pend` and the `pend` field are leftovers of the
-//! staged port; this pending machinery is being removed (branch sh6s3).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`), moves.kl (path helpers, sorted
 //! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), holders.kl,
@@ -791,8 +789,6 @@ pub struct Loans {
     /// Each local's variable's local (`local_var` reversed): the local of
     /// a variable, -1 if none.
     var_local: [dyn]i64,
-    /// A later milestone's case met in the check (`struct_part_note`).
-    pend: String,
     /// Milestone TH's holders `(Var, path)`, interned (`R_HOLDER`, the
     /// variable, the path).
     hs: Paths,
@@ -1056,28 +1052,6 @@ fn liveness(b: *Bd, drops_live: []const i64, lv: *Loans) {
     lv.live_in = live_in;
 }
 
-/// The group a graph pends on: one of its events (or its data) belongs
-/// to a later milestone's part of the loans; "" if none. (V-b's events run
-/// since SH5c, LT1+'s `Flow` since SH5f2.)
-pub fn pend_group(b: *Bd) -> String {
-    pend_of(b, true)
-}
-
-/// `pend_group` for `held_classes`' runs (`classify`, no check).
-pub fn classify_pend(b: *Bd) -> String {
-    pend_of(b, false)
-}
-
-/// (Each event's group is ported: TH's and J's, SH5b-2; V-b's, SH5c; LT1's,
-/// LT1b-2's and LT1x's (a narrowed `Part`, `Records`, `ParamPart`,
-/// `Static`, a split `Param`, a `Ret`'s regions, `Merge`), SH5d; LT2x's and
-/// LT2w's (`Confine`, a clamped `Borrow`), SH5g; LT1+'s `Flow`, SH5f-2. A
-/// graph pends on nothing at the loans now; the hook stays for the
-/// instance check and `held_classes`.)
-fn pend_of(b: *Bd, chk: bool) -> String {
-    format("")
-}
-
 impl Loans {
     pub fn new(b: *Bd, drops_live: []const i64) -> Loans {
         var lv = Loans {
@@ -1091,7 +1065,6 @@ impl Loans {
             made_from: collections.HashMap.new(),
             live_drops: [],
             var_local: [],
-            pend: format(""),
             hs: Paths.new(),
             th_dead: [],
             th_direct: collections.HashMap.new(),
@@ -2744,8 +2717,7 @@ impl Loans {
     /// The class and part of the views the function returns (`classify`,
     /// milestone V-b, plan §37.4.3, VB28, VB48), with respect to its view
     /// parameter `src` (a local: the source, KF7) whose target is a view
-    /// struct. No errors are reported; a later group's event met pends
-    /// (`pend`).
+    /// struct. No errors are reported.
     pub fn classify(var self, b: *Bd, src: i64) -> graph.ClassRec {
         var has: [dyn]bool = [];
         let states = self.fixpoint(b, &has);

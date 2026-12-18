@@ -2683,6 +2683,12 @@ exit 0
 == run tests/run/sh5g_static_placeholder_beside.kl
 exit 0
 
+== run tests/run/sh6s3_len_const_type.kl
+exit 0
+
+== run tests/run/sh6s3_qualified_len.kl
+exit 0
+
 == run tests/run/sieve.kl
 exit 0
 

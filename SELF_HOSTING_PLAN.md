@@ -11508,6 +11508,286 @@ tests/expect and sh6-sites.txt). Logs in ~/.cache/kl-kf14.
 | tests/expect, klc and klk | 19,878 jobs each: 0 differ, 0 stale |
 | `cargo test --release` | unit 412 passed (the lsp fuzz 3,341 s), kf10 4 passed; suite 16,195 passed, 2 failed: every_fast_tick -O2 and every_several -O0, `every` timer tests whose output depends on scheduling, at a load average of ~40 from other gates; both pass on rerun (8 and 11 cases). The new tests pass at every build |
 
+## 79. SH6s-3: the pending machinery deleted (2026-12-18)
+
+§60.1's SH6s, item 3. Branch `sh6s3` from main 8b633b9. Built by Opus. Nothing has pended since
+SH5h-2, and SH5h-3 took `--trust` away; the machinery that held a part back (and refused with exit
+3) was still there, in the checker, the bridge, the SH5 stages, mono, the lowering and the
+harness. It is gone, and klk's outputs are unchanged on the corpus.
+
+### 79.1 What went
+
+Lines of klk/*.kl against main after the merge of SH6s-2 (d75bff9; comments included): **2,643
+deleted, 377 added (net −2,266)**, in 24 files.
+
+| area | what | lines (−/+) |
+|---|---|---|
+| the checker (check.kl, names.kl, types.kl, traits.kl, collect.kl, ast.kl, regions/callonly comments) | `Ck.pending`/`pended`/`pend_item`, `Fs.pend`, `Done.pend`, `PendAt`/`pend_at`, `gpend`, `assoc_pend`, `sig_pend`/`item_pend`/`struct_pend`/`pend_args`/`pend_step`/`step_rank`, `todo`, the pending closures' source walk (`closures_in*`, `pend_closures`, `drop_closures`), the closure guard in an empty `closure_base`; `types.Pend`, `Tys.pend`/`pending`; `Names.pending`, `Pending`, `pend`/`pend_ctx`/`any_own_pending`, the trait steps' `set_ctx`/`clear_ctx`/`param_ctx` labels; the AST's `crits` (the H1 refusal's input) | −905 / +46 |
+| contexts.kl, dumphir.kl, lsp_base.kl | H1's and H5's refusals (`contexts` and `linux_library_uses` return nothing now), `AstMarks`; dump-hir's `pending` lines | −209 / +11 |
+| pipeline.kl, main.kl | `Why` (`klk build: pending STAGE REASON (N)`, exit 3), `stop`, `front_pends`, `SH5B_PASS_PENDS`, `CheckedParts.skipped`, the bridge's stand-ins for pending functions (`pend_ids`/`pend_why`), `klk check`'s pending lines and exit 3, the views section's `pending` lines, the build's per-stage pend tallies | −636 / +164 |
+| the SH5 stages (ownstage, loans, holders, graph, drops, instcheck, flow) | `own_run`'s and the loans' groups (`pend_group`, `classify_pend`, `Loans.pend`), `Bd.pending`, `class_used`, the unknown classes (`Unk`, `used_unknown`, `class-pending`), `FnPend`, `FnRun.why`, `run_checked`'s `whole`/`borrow_whole` and its five pend fields, R2's unknown cross and flows (`runs-pending`, `referenced`, `flow_unk`), `check_with`'s, `view_items`' and `flow_passes`' groups; drops' `PENDED`/`PEND_WHY`; the instance check's `Item`s | −716 / +121 |
+| mono.kl, selfcheck.kl | `Mono.pending` (`pending program`), `ckitems`/`ckpend`, `BUILD_CAP` (`--keep-going`'s instance cap) | −54 / +17 |
+| lower.kl | the stand-ins' pends (`Fl.pending`, `Lw.pend`/`pend_why`/`stand_in`, `PENDED`, `is_stand_in`, `say_pending`); `lower`/`lower_ir` lose the `stand_ins` argument | −106 / +14 |
+| doctest.kl | `Result2.pend` and exit 3 when every failure pended | −17 / +4 |
+
+### 79.2 Decisions (Claude's, for Graham to review)
+
+1. **`--keep-going` stays, as a no-op** (as `--pinned` was kept): stages.py's trust check and
+   board-stage3.sh pass it; nothing is left for a later step to go on past.
+2. **The bridge's fail-closed guards stay, as hard internal errors** (the docs review's §2.4: a
+   guard against a state that "can't happen" is kept loud, not deleted). `error-type`,
+   `unchecked-function`, `sh5-admitted`, `unchecked-global` and `test-missing` can only come from
+   a klk bug now; they were `why.add(..)` (exit 3) and are `error: internal error in klk: bridge
+   REASON (please report this)`, exit 70, as the lowering's own (`bridge_bugs`): `klk build` and
+   `klk test` after the bridge's walks, `klk check` at once (before own, borrow and mono).
+   `flowing_of` returns `None`; the editor's analysis reports the same text as an error
+   diagnostic, so the borrow check and mono don't run and the server stays up. (Superseded by
+   §79.6: the editor's analysis is klc's failed one, and a function with an error type no longer
+   reports `unchecked-function` too.) The loans' hooks
+   (`pend_group`, `classify_pend`, `Loans.pend`) always answered nothing and are deleted, not
+   guarded: no state they could catch is left.
+3. **`klk check --diag-keys` keeps `pending-pass debug not-run`**: a true statement about klc's
+   debug-only recheck, which sh5.py's verdict form reads.
+4. **Kept, because a stage form reads them and they aren't pends of klk's:** `klk stage own`'s
+   `pending no-classes-line` and `pending interim-classes` (the replay of klc's runs can't rebuild
+   an interim class), `klk stage mono`'s `pending-pass check_instances sh5-lt1x|lt1p` where
+   `--xpart` isn't given (`Inner.unseeded`; `klk build` and `klk check` always seed), and `klk
+   stage drops`' `pending F<id> sh5-graph-error` on stderr.
+5. **`Done.func` stays an `Option`**, though every entry is `Some` now (27 readers; a follow-up).
+
+### 79.3 Two live pends outside the corpus
+
+Outside the corpus, two pends were still live:
+
+- **A closure in an associated constant's value** (`impl T for Z { let N: i64 = (|x: i64| x)(3);
+  }`): klc refuses it ("`N` must be a constant"); klk pended it (`pending check item-d`,
+  `assoc-d`, exit 3), from `closure_expr`'s "not reached" guard for an empty `closure_base`. Now
+  klk gives klc's error. New test: tests/fail/sh6s3_assoc_closure.kl (expectations from klc).
+- **A cast inside a struct field's array length** (`struct S { a: [([0u8; K + 1] as [K +
+  1]u8).len]u8 }`): names.kl's `array_len` pended `Const` where `len_hook` had no checker. klc
+  reports 2 errors, klk 1 (it misses "cannot cast [3]i64 to [3]u8"), before and after: a
+  pre-existing difference, not the pend's. **KF candidate** (OPEN_ITEMS).
+
+  **Corrected by the review (§79.6):** "before and after" held for this exact shape only, and
+  the pend wasn't the cast's alone. `Pend.Const` was live in valid programs too, through two paths
+  (a layout's length reading a constant whose declared type has a computed length; a qualified
+  path with a computed length in its trait arguments): where klk refused them honestly (exit 3),
+  after the deletion the length was a silent `{error}`, so klk refused valid programs, ended in
+  internal errors, and `klk check` accepted programs klc refuses (the cast case among them: `let
+  A: [K + 1]u8 = ..; struct S { a: [(A as [K + 1]u8).len]u8 }`). Both paths are fixed, the cast
+  case with them (§79.6).
+
+The module headers SH6s-2 wrote (merged from main) said the machinery "is being removed (branch
+sh6s3)" in check, collect, names, traits, types, pipeline, ownstage, loans, lower, mono, drops,
+graph and dumphir; they describe the code as it is now, and ARCHITECTURE.md §2.4 and invariants 8,
+28, 29 and 34 likewise (21 lines in, 22 out).
+
+### 79.4 The harness
+
+By a subagent (Opus); its forms run in the gates below. klk/tools/*.py and data: **2,093 deleted,
+335 added**.
+
+- **stages.py:** the `keepgoing` form (it judged `--keep-going`'s exit 3) and the `lowershare` form
+  (the pending share) with their helpers; the pending-line parser and `ir`'s `--dump`/`--err`;
+  `check_ir` takes `strict=`. mono, drops, build and test: their pend tallies gone, and an exit 3
+  or a `pending` line (but drops' `sh5-graph-error`, where klc stops before C) now fails the form.
+  `fail` keeps refusing an exit 3 as WRONG (never a baseline entry). `trust_gone` and mono's
+  `--xpart` stay; the fixed-point self-test's fake klk fails with exit 70 now.
+- **sh5.py:** the step and group tables (`GROUPS`, `STEPS`, `BUILT`, `step_built`), the event tags,
+  `pending_ok`, the own form's `class-pending`, `runs-pending`, `unknown [..]` and `pre-diags`
+  handling, the verdict form's front-end pends, item and pass checks and the "pends whole"
+  excuses. Only `pending-pass debug not-run` is accepted; any other `pending` line fails, a
+  missing klc error is UNSOUND. The ratchet's `front` kind and the `diag pending (front end)`
+  floor are gone (sh5-floors.txt now fails on an unknown key); `refused`, `jobs` and the two other
+  floors stay. `stage own`'s `no-classes-line` and `interim-classes` runs fail the form as
+  before ("not replayed").
+- **oracle.py:** the pending ratchet (`--pend-only`, `--pend-baseline`, `--write-pend-baseline`)
+  and klk/tools/pend_baseline.txt; the sigs form's tag check. **sigs.py, hirform.py:** `pending`
+  lines and their excuses (one would now differ).
+- Kept: klk/tools/stage-edge/sh4b_kg_standin.kl and sh4b6_kg_standin_d.kl (corpus files of
+  stages.py and expect.py: their counts and floors), tags.py (the oracle's site measurement;
+  otherwise pend-only, a later deletion). Earlier sections' mentions of `keepgoing`,
+  `--pend-only` and pend_baseline.txt are history and stay.
+- sh6-sites.txt regenerated (`sh6.py sites`) for the line shifts.
+
+### 79.5 Gates
+
+Binaries by build-tools.sh at the merge b9c17d6 (tree clean; klc rebuilt with KF14), against
+klc. Earlier runs at ba5f6f6 and c23a7a8 (before the merge) gave the same results.
+
+| gate | result |
+|---|---|
+| `stages.py build --every 4` | 1,313 programs x targets: IR identical 896, differ 0, B parts differ 0, klk failed 0; klc refuses: both 409, UNSOUND 0 |
+| `stages.py fail` (full) | 4,986 jobs: the same 4,986; stderr differs 0, other exits 0, wrong 0; baseline 0 new, 0 no longer seen |
+| `stages.py own --every 8` | 5,413 jobs, 0 differ (own-diags equal 316,983, fn-diags equal 317,938), 0 harness failures |
+| `stages.py selfcheck --probes 10 --guide` | 10,076 jobs, 10,058 clean, 18 skipped |
+| `unitgold.py` (klk) | 777 programs, 0 differ |
+| `expect.py` (klk) | 19,881 jobs, 0 differ, 0 stale; with klc too (tests/expect current, nothing to regenerate) |
+| `sh6.py ide` / `fixes --every 10` (klk) | 670 / 1,023 jobs (44 fixes), 0 differ, 0 harness failures |
+| `sh6.py lsp` (klk, sessions made for this checkout) | 6,781 jobs, 1 differ, 0 harness failures: the session on klk/main.kl, where the **reference** side failed: klc ran out of the harness' 4 GiB address space (`memory allocation failed`, status −6; klk peaks at 3.5 GB and stays under it). Replayed without the limit, klc's and klk's messages are byte-identical (both exit 1, as on main). The session is generated from this checkout's klk/main.kl; main's own session for it costs klc 1.47 GB, this one more than 3.75 GB: the probes moved with the text. A memory cliff of klc's, not a klk difference; the session wants watching (a larger limit for it, or a smaller program) |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical; dumps B, C, D identical; **peaks 119,776 / 119,956 KiB** (ceiling 131,072), against main's last recorded 122,124 / 121,700 (§78) and 122,352 / 121,992 (§80): about 2 MiB lower, though the peak moves by several hundred KiB from run to run (§71.3; base and branch measured back to back here: 120.4–121.2 MB either way) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `KLC=build/klc cargo test --release --test suite` | 16,196 passed, 0 failed |
+| klk binaries (build-tools.sh) | built: ~/.cache/kl-sh6s3-tmp/fin2 |
+
+An earlier `own` run (before the merge) had one harness failure: tests/fail/kf9_instance_holds_itself.kl
+at B, where the SH5 corpus cache's klc (klc-main-7dbe4b3, older than KF9b) overflows its stack on a
+job missing from the cache; the current klc gives its errors (exit 1). Not this step's; the cache
+wants refreshing (`sh5.py cache`) or the job an sh5-exempt.txt entry.
+
+**The forms the step edited, in full** (the review's MINOR 4; run at the fix-ups' a10b891, klk
+~/.cache/kl-sh6s3-tmp/fx3, against the checkout's klc, logs ~/.cache/kl-sh6s3-tmp/final2):
+
+| form | result |
+|---|---|
+| `stages.py verdict` (full) | 43,309 jobs: program equal-accept 17,879, refuse (klc refuses) 25,427, unreadable 3; diag equal 60,948; ratchet: refused by both, listed and seen 25,406; **75 harness failures**, all `text-differ ... not in sh5-known.txt` on "no module `m`" messages (tests/fail/hw_syntax_errors.kl, modules_unknown/main.kl, traits_review_d_missing_module.kl, and guide and probe files of 08-methods, 13-modules, 15-testing): klk's text is the checkout klc's byte for byte (and the branch's klk before the fix-ups gives the same), but the note listing klc's built-in libraries has changed since the SH5 cache's klc (klc-main-7dbe4b3). Pre-existing, the stale cache's (the review saw 4 of them; `sh5.py cache` would clear them all) |
+| `stages.py views --every 4` | 10,829 jobs, every pass equal, 0 differ, 0 harness failures |
+| `stages.py mono --every 4` | 1,317 programs x targets, seeds none/1/2: ok 940, differ 0, C not reached 377, UNSOUND 0 |
+| `stages.py drops --every 4` | 1,317 programs x targets, seeds none/1/2: ok 1,172, differ 0, B not reached 145 |
+| `oracle.py --forms sigs,hir --mutants 20` (tests/run, tests/fail, examples) | sigs 4,102 inputs, 4,102 equal; hir 4,102 inputs, 4,102 equal (428,250 functions, 0 differ; 2,875 diagnostics, 150 handlers, 0 differ) |
+
+### 79.6 Review fix-ups (2026-12-18)
+
+The review (~/.cache/kl-sh6s3-review/review.md: request changes; BLOCKER 1, MAJOR 2, MINOR 3
+and 4, NITs 5 and 6) found that `Pend.Const`, names' "a length I can't work out", was still
+live outside the corpus, through two paths; the deletion turned its honest refusal (exit 3) into
+a silent `{error}` length. Fixed in a39402d, 0dbe6d9 and a10b891 (tests in those and 947ff21,
+cf1d3a6), by Opus.
+
+**BLOCKER 1, path A: a layout's length reads a constant whose declared type has a computed
+length** (`let A: [K + 1]u8 = ..; struct S { a: [A.len]u8 }`), or a length holds a type with
+one (a cast). Struct and enum lengths are worked out before the layouts by `len_hook`'s checker;
+`const_global` resolves `A`'s type there, and `give_lens` gave nothing before the layouts, so
+names' `array_len` met a length no one gave. klc's `Globals::array_len` makes a FnChecker
+wherever it is met, inside another one's length too. Now `give_lens` works such a length out in
+`len_hook`'s checker as well (`array_len_ck` keeps the checker's function state aside, as a
+nested FnChecker would), so `len_hook` is re-entrant; a length `length_ok` refuses is left to
+names, which reports it as klc does before it makes the FnChecker. names.kl's comment ("only a
+refused cast holds") is replaced.
+
+**Path B: a qualified path's trait arguments hold a computed length** (`<Z as Tr<[K +
+1]u8>>.n()`). `qualified_parts` resolved the bound with nothing given. Giving every length
+first, as `resolve_type` does, would not be klc: a type's resolution goes on past an error, but
+a bound's stops at its first refused argument, so klc never works out (or reports) a later
+argument's length (`<Z as Tr<[K + 1]u8, [K + Q]u8, [Q2]u8>>`: klc reports `Q` only). New
+`resolve_bound_ck`: names is asked which lengths the resolution reaches (`len_ask`: a length
+not given is put in `len_wanted` and taken as an error; that resolution reports nothing and
+records no index), they are given in that order, and it asks again until nothing new is wanted;
+then the bound is resolved. Only a bound with a non-literal length asks. `qualified_split` (the
+quiet question whether names follow the constant) resolved its type and bound with nothing given
+too: the same now, quietly (the lengths' errors with the rest, as klc's quiet `Diags` take its
+nested FnChecker's).
+
+**Item 3, fail closed.** Every call of the checker into names' `resolve_in`, `resolve_type` and
+`resolve_bound` now gives its lengths (`resolve_type`, `resolve_type_g`, `qualified_parts`,
+`qualified_split`). names' `array_len` with no hook, no given length and no question is a klk
+bug: `error: internal error in klk: names array-len (please report this)`, exit 70 (diag.kl
+`internal_error`; in the editor's worker a crash, which the supervisor gives as klc's failed
+analysis).
+
+**MAJOR 2.** The bridge no longer counts a function refused for an error type as missing: one
+reason, `error-type`. Hidden `KLK_BRIDGE_FAULT=REASON` makes the bridge report REASON as a guard
+would (usage in pipeline.kl's header and ARCHITECTURE.md §2.4). tests/suite.rs's `bridge` jobs
+(only when `$KLC` is klk): `build` (`error-type`), `check` (`unchecked-function`) and `test`
+(`test-missing`) exit 70 with exactly the message, and pass without the fault; the editor with the
+fault publishes the failed analysis on open and after a change, answers hover (`null`) and
+symbols (`[]`), shuts down and exits 0. Both jobs fail with the branch's klk before the fix.
+
+**MINOR 3, decided: klc's form.** A bridge bug in the editor's analysis is now the analysis klc
+gives when its checker panics: `analyze_text` returns at the bridge (`Analyzed.failed`) and
+lsp_base.kl `analyze` gives `FAILED` at 0:0 with no index, as for a poisoned analysis; the panic
+is marked in the session log (`! panic`, as klc's `catch_unwind`; `Server.analysed`, and a
+probe's through `PROBES.panicked`). Not hard, and sh6.py compares the server with klc. The
+comment "stops before the later passes" is gone with the code. (§79.2 item 2's editor sentence
+is superseded.)
+
+**§79.3 and OPEN_ITEMS** said the cast case was "the same before and after"; corrected in both
+(the claim held for r1g's exact shape only). The KF candidate is closed by path A's fix: r1g
+and r1e now get both of klc's errors.
+
+**The index's order** (found here, comparing `dump-ide`): `give_lens` works a type's lengths
+out before names resolves the type, so the records the length's checking makes (the use of `K`
+in `[K + 1]u8`, the expressions' types) went into the index before the type's own, where klc's
+nested FnChecker makes them when names reaches the length. That already put klk's index out of
+klc's order for `let y: (S, [K + 1]u8)` in a body (before SH6s-3 too), and the two fixes above
+would have spread it (the uses in `<Z as Tr<[K + 1]u8>>` came before the trait's). Now the
+records are cut out as the length is worked out (ide.kl `rec_mark`/`rec_cut`, kept in names'
+`len_recs`) and put back when `array_len` reads it (`rec_put`, a `Call`'s counts moved with
+them); a length names never reaches leaves none, as in klc. The length's diagnostics likewise
+(names' `len_diags`): they go into the `Diags` names is given when it reads the length, so they
+come in klc's order (`let x: (Nope, [K2 + 1]u8)`: `Nope` first; the editor publishes them in that
+order, and `dump-ide` lists them so), a quiet resolution's are quiet (`qualified_split` no longer
+swaps the checker's `Diags`), and a bound's length past its first refused argument reports
+nothing. (0dbe6d9, a10b891; tests/run/sh6s3_len_const_type.kl's body case,
+tests/fail/sh6s3_len_order.kl.)
+
+**Probes, against klc** (klc build: diagnostics byte for byte, exit, IR where accepted; `klk
+check`'s exit and diagnostics; `klk test` of v16; `dump-ide` with the sites' tags masked):
+- The review's 18 named ones (v1, v2, v4, v5, v7, v8, v11, v15, v16, x7, n7, a1, v19, v21, v23,
+  e1, e2, x8): all equal klc. x7 now gets klc's "mismatched types: expected [3]u8, found [2]u8"
+  from `klk build` and `klk check` (exit 1); n7 and a1 klc's cast error. All 75 of the review's
+  probes equal klc on build and check, and on dump-ide but for two fix lines' site tags (a3,
+  n11: the tags' text, which sh6.py maps).
+- 29 more (~/.cache/kl-sh6s3-tmp/probes-fixups, with pr.sh and ide.sh): qualified paths
+  through `qualified_split` (`<Z as Tr<[K + 1]u8>>.C.f`), a binding (`Out = i64`), a generic (`T: Tr<[K + 1]u8>`), a
+  function value, three arguments of which the second is refused (klc reports its length only),
+  an unknown trait over a bad length; constants chained (`C: [A.len * 2]i64`, a cast of `B` in
+  `C`'s type), a `var` of such a struct, a generic struct, a constant whose type names nothing,
+  uses itself, or two that use each other, `size_of` and a `var` in a constant's type, an enum
+  discriminant, a body's `(S, [K + 1]u8)` and `(Nope, [K2 + 1]u8)`: all equal klc, dump-ide
+  included. The branch's klk before the fix-ups differed on 17 in build or check and on 20 in
+  dump-ide (four of these, the body's types, already on main).
+- The editor (the review's lsp/drive.py: diagnostics, a hover, shutdown): v4, x7 and v23 give
+  klc's server's answers (x7's hover `let A: {error}` is klc's too); with `KLK_BRIDGE_FAULT`,
+  klc's failed analysis and a clean exit.
+
+**Tests** (expectations recorded with klc, `expect.py --update --match sh6s3_`; each fails with
+the branch's klk before the fix-ups, but the two NIT 6 closures, which it already got right):
+- tests/run/sh6s3_len_const_type.kl (path A: v1, v4, v5, v11, v15 shapes, a constant chain, a
+  generic struct, a `var`, and a body's `(S, [K + 1]u8)` for the index's order),
+  tests/run/sh6s3_qualified_len.kl (path B: a function, a constant, `qualified_split`'s `.C.f`,
+  a binding, a generic's bound, a function value; v23's literal sum).
+- tests/fail/sh6s3_len_const_mismatch.kl (x7), sh6s3_len_const_unknown.kl,
+  sh6s3_len_const_cast.kl (n7, a1, the KF candidate's r1g shape, a cast to a longer array: 4
+  errors), sh6s3_qualified_len_unmet.kl (e1, e2), sh6s3_qualified_len_nofn.kl (x8),
+  sh6s3_qualified_len_reached.kl (`// no-error: Q2`: the length past the refused argument),
+  sh6s3_len_order.kl (the diagnostics' order; `// no-error: K3`), sh6s3_trait_default_closure.kl
+  (NIT 6's c1).
+- tests/suite.rs `bridge` (klk only): MAJOR 2's hook, as above.
+
+NIT 5 (`--keep-going`, the `pending` lines' name) is left as the review says it can be.
+
+**Found and not fixed:** an lsp session (below; probe a8a0e2cbf5b0fce6, of
+f08_mixed_elem_sibling.kl) on which both servers overflow their stacks: klc
+aborts (its checker's thread, "has overflowed its stack"), klk's worker dies of SIGSEGV. The same
+with main's klk before SH6s-3 (8b633b9) and the branch's before the fix-ups: not this step's. It
+appeared because the generated sessions' edits are seeded by their index, and the new test files
+moved this probe's from 05321 to 05335. Under the real `klc lsp` klk's supervisor survives it
+(a worker death in an analysis gives klc's failed analysis) where klc's process ends.
+
+**Gates** (binaries by build-tools.sh at a10b891, tree clean: ~/.cache/kl-sh6s3-tmp/fx3; logs
+~/.cache/kl-sh6s3-tmp/final2):
+
+| gate | result |
+|---|---|
+| `stages.py build --every 4` | 1,317 programs x targets: IR identical 896, differ 0, B parts differ 0, klk failed 0; klc refuses: both 411, klk builds 0 (UNSOUND) |
+| `stages.py fail` (full) | 5,010 jobs: the same 5,010; stderr differs 0, other exits 0, wrong 0; baseline 0 new, 0 no longer seen |
+| `stages.py own --every 8` | 5,415 jobs, 0 differ (own-diags equal 316,945, fn-diags equal 318,093), 0 harness failures |
+| `stages.py selfcheck --probes 10 --guide` | 10,090 jobs, 10,072 clean, 18 skipped |
+| `expect.py` (klk) | 19,925 jobs, 0 differ, 0 stale, 0 unstable |
+| `sh6.py ide` (klk, the full form, `--every 1`) | 6,726 jobs, 0 differ, 0 harness failures |
+| `unitgold.py` (klk) | 777 programs, 0 differ |
+| `sh6.py ide` / `fixes --every 10` (klk) | 672 / 1,025 jobs, 0 differ, 0 harness failures |
+| `sh6.py lsp` (klk, sessions made for this checkout: 6,597) | 6,796 jobs, 1 differ, 0 harness failures: the session on klk/main.kl, the reference side again (klc out of the harness' 4 GiB, status −6, as in §79.5). Replayed with klc unlimited: klc passed 10 GB and was stopped after 12 minutes; klk finishes under the 4 GiB (exit 1), and its 1,567,538 bytes of messages begin with every one of the 1,544,184 klc had written. It recurs: the session wants a larger limit for klc, or a smaller program |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical; dumps B, C, D identical; peaks 119,808 / 118,832 KiB (ceiling 131,072) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `KLC=build/klc cargo test --release --test suite` | 16,228 passed, 0 failed (the `bridge` jobs among them) |
+| klk binaries (build-tools.sh) | built: ~/.cache/kl-sh6s3-tmp/fx3 |
+
+The probe session above (both servers overflow their stacks) came up in a run at 947ff21, whose
+sessions put it at 05335; at a10b891 the new fail test moved it on again and the run has no such
+difference. It is recorded under "Found and not fixed".
+
 ## 80. SH6s-2: module headers and an architecture note, in klk's own terms (2026-12-18)
 
 §60.1 item 2. klk's comments explained code as "klc's X" or by step codes, which mean nothing once

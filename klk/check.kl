@@ -25,10 +25,6 @@
 //! loans, ownstage, viewparams, callonly, contexts).
 //! Ported from src/check.rs and src/check/*.rs.
 //!
-//! A function the checker can't finish is `pend`ed: its HIR is dropped and
-//! pipeline.kl reports `pending STEP` for it. This machinery is being removed
-//! (branch sh6s3).
-//!
 //! Invariants:
 //! - Every expression, statement, block, arm and pattern is an index into the
 //!   `Hir` arenas and every type a `Ty` id; later stages key their tables by
@@ -120,8 +116,6 @@ pub struct Fs {
     self_ty: Option<i64>,
     poisoned: bool,
     lost_at: Option<Span>,
-    /// The later step this function waits for (empty: none).
-    pend: String,
     /// Statements to put after the one being checked (`extend_temps`).
     pending_stmts: [dyn]i64,
     defer_labels: [dyn]String,
@@ -139,8 +133,8 @@ pub struct Fs {
     only_name: Option<Span>,
     /// SH2d, closures.rs: the closures whose bodies are being checked
     /// (innermost last), the next closure's number at the top, the key
-    /// they are numbered under (the function's; empty: an item whose
-    /// closures are pending), what the next closure's context says of it,
+    /// they are numbered under (the function's; empty: an associated
+    /// constant's, `.{closure#N}` as klc's), what the next closure's context says of it,
     /// and whether a closure's parameter pattern is being bound.
     closures: [dyn]Frame,
     closure_count: i64,
@@ -237,7 +231,6 @@ pub fn new_fs(ret: i64) -> Fs {
         self_ty: None,
         poisoned: false,
         lost_at: None,
-        pend: [],
         pending_stmts: [],
         defer_labels: [],
         refused_ctx: 0,
@@ -262,11 +255,10 @@ pub fn new_fs(ret: i64) -> Fs {
     }
 }
 
-/// A function as checking left it: its HIR, or the step it waits for.
+/// A function as checking left it: its HIR.
 pub struct Done {
     id: i64,
     func: Option<Func>,
-    pend: String,
     /// The key of a function `Names` doesn't have (a handler's, a
     /// closure's body), else empty.
     name: String,
@@ -277,15 +269,6 @@ pub struct ItemRange {
     label: String,
     from: i64,
     to: i64,
-}
-
-/// A checked item left pending: its source extent and the step it waits
-/// for (`klk check --diag-keys`' `pending-item` lines: SH5a0's built
-/// review, MAJOR 2: klc's diagnostics inside it are pending, not missing).
-pub struct PendAt {
-    lo: u32,
-    hi: u32,
-    why: String,
 }
 
 pub struct Ck {
@@ -300,18 +283,11 @@ pub struct Ck {
     /// The items being checked (indexes of `items`).
     item_stack: [dyn]i64,
     /// The closures' bodies, in the order klc makes them (each's id
-    /// `CLOSURE_BASE` on until `renumber`): made, or pending with what
-    /// holds them (by the source's closures).
+    /// `CLOSURE_BASE` on until `renumber`).
     closure_funcs: [dyn]Done,
     /// The closures' structs a first pass made and threw away
     /// (`closure_dead`).
     closure_dead: [dyn]i64,
-    /// The source walk skips array lengths (d1fix, for main's
-    /// `global_closures` and handlers' walks). Not set since sh5a0-fix: a
-    /// top-level variable's and a handler's closures are checked, and a
-    /// pending one's, its lengths' included, are dropped and listed as a
-    /// pending function's are (`pend_closures`).
-    walk_no_lens: bool,
     n_handlers: i64,
     /// Interrupt handlers `interrupt_source` refuses (not bare metal, or
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
@@ -342,21 +318,16 @@ pub struct Ck {
     adapter_ops: [dyn]i64,
     /// coverage.rs's patterns and step count.
     cov: cover.Cov,
-    /// The top-level variables as checked (the global loop's), and the
-    /// later step each waits for (empty: none).
+    /// The top-level variables as checked (the global loop's).
     globals_out: [dyn]Option<hir.Global>,
-    gpend: [dyn]String,
     /// `ConstState` of each (0 Todo, 1 Busy, 2 Done), `const_stack`,
     /// `const_pre`.
     consts: [dyn]i64,
     const_stack: [dyn]i64,
     const_pre: [dyn]i64,
-    /// The associated constants' values (`Traits.values` order), and the
-    /// later step each waits for (empty: none) (SH3e2, `klk build`).
+    /// The associated constants' values (`Traits.values` order) (SH3e2,
+    /// `klk build`).
     assoc_out: [dyn]Option<i64>,
-    assoc_pend: [dyn]String,
-    /// The items left pending, by extent (`PendAt`).
-    pend_at: [dyn]PendAt,
     /// `vs_self`: a view struct's own `impl`'s method being called, its
     /// `Self` parameter.
     vs_self: Option<i64>,
@@ -517,26 +488,6 @@ impl Ck {
         self.items[k].to = self.diags.list.len;
     }
 
-    /// The current function waits for `step`: the earliest step of those
-    /// given stands, the next step with work left in it. (Decided by
-    /// Claude, for Graham to review, SH2c1: the first reason given stood
-    /// before; klc's refusal can come after a later step's construct klk
-    /// met first, `Cell { v: f() }`.)
-    pub fn pending(var self, step: str) {
-        if self.f.pend.len == 0 || step_rank(step) < step_rank(self.f.pend[..]) {
-            self.f.pend = format(step);
-        }
-    }
-
-    pub fn pended(self) -> bool {
-        self.f.pend.len > 0
-    }
-
-    /// An item left pending, from `lo` to `hi`, waiting for `why`.
-    fn pend_item(var self, lo: u32, hi: u32, why: str) {
-        self.pend_at.push(PendAt { lo: lo, hi: hi, why: format(why) });
-    }
-
     pub fn error(var self, span: Span, msg: String) {
         self.diags.push(Diag.error(span, msg));
     }
@@ -556,7 +507,7 @@ impl Ck {
                 if let Some(TraitPart.Decl(provided)) = md.trait_ {
                     if !provided {
                         let s = self.stub(f, id);
-                        self.funcs.push(Done { id: id, func: Some(s), pend: [], name: [] });
+                        self.funcs.push(Done { id: id, func: Some(s), name: [] });
                         continue;
                     }
                 }
@@ -586,24 +537,6 @@ impl Ck {
                 self.own_where_copies(&hf, id, f.name.span);
             }
             hf.regions = self.g.funcs[id].regions;
-            if self.pended() {
-                // (Its diagnostics are klc's to compare only when it is
-                // checked whole.)
-                while self.diags.list.len > from {
-                    self.diags.list.pop();
-                }
-                self.exit();
-                let why = take(&self.f.pend);
-                self.pend_item(f.name.span.lo, self.g.tree.blocks[f.body].span.hi, why[..]);
-                self.funcs.push(Done { id: id, func: None, pend: why, name: [] });
-                // (Its closures' bodies are functions too, pending with it:
-                // those made are dropped, and the source's listed.)
-                self.drop_closures(n_closures);
-                var n = 0;
-                self.closures_in_block(f.body, key, &n);
-                self.g.tree.exprs.release(f.body);
-                continue;
-            }
             self.exit();
             hf.tparams = copy_i64s(self.g.funcs[id].generics[..]);
             hf.impl_tparams = self.g.funcs[id].impl_generics;
@@ -620,7 +553,7 @@ impl Ck {
             if let Some(at) = self.f.lost_at {
                 self.lost_at.push(hir.LostAt { func: hf.span, at: at });
             }
-            self.funcs.push(Done { id: id, func: Some(hf), pend: [], name: [] });
+            self.funcs.push(Done { id: id, func: Some(hf), name: [] });
             // (Its body's expressions are not read again: SHM1, klk's
             // memory, gives them back.)
             self.g.tree.exprs.release(f.body);
@@ -672,10 +605,6 @@ impl Ck {
         self.rule_template = self.g.tys.traits.lang.collect_option == Some(id) || self.g.tys.traits.lang.collect_result == Some(id);
         self.f.tparams = copy_i64s(self.g.funcs[id].generics[..]);
         self.f.self_ty = self.g.impl_self(id);
-        let sp = self.sig_pend(id);
-        if sp != types.Pend.No {
-            self.pending(pend_step(sp));
-        }
         self.f.scopes.push(collections.HashMap.new());
         let mark = ide.mark(&self.g.rec);
         var params: [dyn]i64 = [];
@@ -915,8 +844,6 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass impl_rules"));
     ck.impl_rules();
     ck.exit();
-    // (Before `functions` gives the bodies back: SHM1.)
-    ck.g.tree.note_crits();
     ck.functions();
     ck.handlers();
     ck.assoc_values();
@@ -1085,7 +1012,6 @@ fn move_notes(ck: *Ck) {
 struct Pre {
     hir: Hir,
     globals_out: [dyn]Option<hir.Global>,
-    gpend: [dyn]String,
     consts: [dyn]i64,
     /// The closures an array length made (d1fix: klc's `array_len` adds
     /// their bodies to `Globals.closure_funcs`).
@@ -1112,7 +1038,6 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         item_stack: [],
         closure_funcs: [],
         closure_dead: [],
-        walk_no_lens: false,
         n_handlers: 0,
         exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
@@ -1150,20 +1075,16 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         adapter_ops: [],
         cov: cover.Cov.new(),
         globals_out: [],
-        gpend: [],
         consts: [],
         const_stack: [],
         const_pre: [],
         assoc_out: [],
-        assoc_pend: [],
-        pend_at: [],
         vn_cache: [],
     };
     var pre = take(&PRE);
     if let Some(p) = pre.pop() {
         ck.hir = p.hir;
         ck.globals_out = p.globals_out;
-        ck.gpend = p.gpend;
         ck.consts = p.consts;
         ck.closure_funcs = p.closure_funcs;
     }
@@ -1173,7 +1094,9 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
 /// names' `len_hook`: a non-literal array length met while the names are
 /// collected, checked and folded by a checker of its own (klc's
 /// `Globals::array_len` makes a FnChecker), whose tree and constants are
-/// kept for the checker proper (`PRE`).
+/// kept for the checker proper (`PRE`). A length met again inside it (a
+/// constant's declared type, a cast's type) that checker works out itself
+/// (`give_lens`), as klc nests another FnChecker.
 pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
     var ck = new_ck(take(g), take(diags), diag.Source.new(), []);
     ck.g.len_hook = None;
@@ -1182,7 +1105,7 @@ pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
     *g = take(&ck.g);
     *diags = take(&ck.diags);
     var pre: [dyn]Pre = [];
-    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts), closure_funcs: take(&ck.closure_funcs) });
+    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), consts: take(&ck.consts), closure_funcs: take(&ck.closure_funcs) });
     PRE = pre;
     r
 }
@@ -2306,16 +2229,8 @@ impl Ck {
         };
         let sc = names.Scope { params: pl, self_ty: st, behind_ptr: false };
         let given = self.give_lens(lens[..]);
-        let saved = self.g.tys.pend;
-        self.g.tys.pend = types.Pend.No;
         let t = self.g.resolve_in(te, sc, &self.diags);
-        let p = self.g.tys.pend;
-        self.g.tys.pend = saved;
         self.take_lens(given[..]);
-        match p {
-            types.Pend.Const => self.pending("b2"),
-            _ => {}
-        }
         t
     }
 
@@ -2429,14 +2344,6 @@ impl Ck {
 
 impl Ck {
     // ---- blocks and statements ----
-
-    /// Not ported yet (SH2b1 at work): the function's output can't match.
-    pub fn todo(var self, span: Span, what: str) -> i64 {
-        if self.f.pend.len == 0 {
-            append(&self.f.pend, "b1:", what);
-        }
-        self.err(span)
-    }
 
     pub fn ids_at(self, l: ast.List, i: i64) -> i64 {
         self.g.tree.ids[l.start + i]
@@ -3379,7 +3286,8 @@ impl Ck {
                 let f = self.mo.machine_expr;
                 f(self, e, expected)
             }
-            _ => self.todo(span, "expr"),
+            // (Each returned above.)
+            ast.ExprKind.Int(_) | ast.ExprKind.Float(_) | ast.ExprKind.TypeArgs(_, _) | ast.ExprKind.Qualified(_, _, _) | ast.ExprKind.Closure(_) => self.err(span),
         }
     }
 }
@@ -3534,11 +3442,6 @@ impl Ck {
                     .note(None, format("a Kl function value is called with Kl's calling convention, which C functions don't follow"))
                     .help(format("wrap it in a Kl function that calls `", n2, "`, and use that")),
                 );
-                return self.err(span);
-            }
-            let sp = self.sig_pend(id);
-            if sp != types.Pend.No {
-                self.pending(pend_step(sp));
                 return self.err(span);
             }
             if self.g.funcs[id].generics.len > 0 {
@@ -5547,7 +5450,7 @@ impl Ck {
 }
 
 impl Ck {
-    // ---- handlers and closures' bodies (SH4b's and d's: pending) ----
+    // ---- handlers and associated constants ----
 
     /// The handlers' bodies: functions after the named ones (SH4b5;
     /// check.rs's `check`, its handlers' part).
@@ -5574,17 +5477,6 @@ impl Ck {
             self.f.in_global = true;
             self.f.scopes.push(collections.HashMap.new());
             let x = self.expr_into(e, cv.ty, dest_var(cv.name[..]));
-            if self.pended() {
-                while self.diags.list.len > from {
-                    self.diags.list.pop();
-                }
-                self.exit();
-                self.assoc_out.push(None);
-                let why = take(&self.f.pend);
-                self.pend_item(cv.span.lo, self.ast_span(e).hi, why[..]);
-                self.assoc_pend.push(why);
-                continue;
-            }
             var ok = self.const_value_ok(x, cv.name[..]);
             if ok {
                 if let Some(pn) = self.assoc_panic(x) {
@@ -5600,7 +5492,6 @@ impl Ck {
             self.exit();
             let after = self.error_count();
             self.assoc_out.push(if ok && after == before { Some(x) } else { None });
-            self.assoc_pend.push([]);
         }
         self.f = new_fs(types.UNIT);
     }
@@ -5678,26 +5569,6 @@ impl Ck {
         None
     }
 
-    /// A pending global's closures: those made since `n` dropped, and the
-    /// source's listed pending (as a pending function's are).
-    fn pend_closures(var self, n: i64, init: i64, key: String) {
-        self.drop_closures(n);
-        var m = 0;
-        self.closures_in(init, key, &m);
-    }
-
-    /// Is a made closure's body a built-in module's (`hook_a` prints it as
-    /// a digest)?
-    fn done_builtin(self, d: *const Done) -> bool {
-        match d.func {
-            Some(f) => {
-                let m = self.g.mods.at(f.span.lo as i64);
-                m >= 0 && m < self.g.mods.list.len && self.g.mods.list[m].builtin && f.span.lo != 0
-            }
-            None => false,
-        }
-    }
-
     /// closures.rs's `renumber`: the closures' bodies after the named
     /// functions and the handlers, in the order they were made; every call
     /// and function value of one, and each closure's `body` and `enc`,
@@ -5713,24 +5584,11 @@ impl Ck {
         while let Some(d) = cs.pop() {
             rev.push(d);
         }
-        // (Decided by Claude, for Graham to review.) A closure listed
-        // `pending d` by the source walk (its function, global or handler
-        // pends) may be one klc refuses and doesn't make, so the ids of
-        // the closures after it aren't sure: each built-in one after it
-        // is left pending d too (its digest covers its id; a program's
-        // own closure is compared without its id: SH2d1-fix-2).
-        var unsure = false;
         var k = 0;
         while let Some(d0) = rev.pop() {
             var d = d0;
             d.id = base + k;
             k += 1;
-            if d.func.is_none() {
-                unsure = true;
-            } else if unsure && self.done_builtin(&d) {
-                d.func = None;
-                d.pend = format("d");
-            }
             self.funcs.push(d);
         }
         if n == 0 {
@@ -5761,262 +5619,6 @@ impl Ck {
                     self.g.tys.closures[k].enc = Some(x - CLOSURE_BASE + base);
                 }
             }
-        }
-    }
-
-    /// The closures made from `n` on dropped (their function pends):
-    /// their structs are no closures.
-    fn drop_closures(var self, n: i64) {
-        while self.closure_funcs.len > n {
-            self.closure_funcs.pop();
-        }
-        for k in 0..self.g.tys.structs.len {
-            if let Some(c) = self.g.tys.structs[k].closure {
-                if self.g.tys.closures[c].body >= CLOSURE_BASE + n && !i64_in(self.closure_dead[..], k) {
-                    self.closure_dead.push(k);
-                }
-            }
-        }
-    }
-
-    /// The closures in a block, in source order: each body's key is
-    /// `PARENT.{closure#N}`, numbered within its enclosing function or
-    /// closure (`n`).
-    fn closures_in_block(var self, b: i64, parent: String, n: *i64) {
-        let bl = self.g.tree.blocks[b];
-        for i in 0..bl.stmts.len {
-            let s = self.ids_at(bl.stmts, i);
-            let st = self.g.tree.stmts[s];
-            match st {
-                ast.Stmt.Let(_, _, te, init) => {
-                    // (The written type first, as klc resolves it.)
-                    if let Some(t) = te {
-                        self.closures_in_type(t);
-                    }
-                    self.closures_in(init, parent.clone(), n);
-                }
-                ast.Stmt.Assign(_, p, v, _) => {
-                    self.closures_in(p, parent.clone(), n);
-                    self.closures_in(v, parent.clone(), n);
-                }
-                ast.Stmt.Defer(inner) => self.closures_in_stmt(inner, parent.clone(), n),
-                ast.Stmt.WaitUntil(e, _) => self.closures_in(e, parent.clone(), n),
-                ast.Stmt.Expr(e, _) => self.closures_in(e, parent.clone(), n),
-                ast.Stmt.LetElse(_, _, _, init, els, _) => {
-                    self.closures_in(init, parent.clone(), n);
-                    if let Some(x) = els {
-                        self.closures_in_block(x, parent.clone(), n);
-                    }
-                }
-            }
-        }
-        if let Some(t) = bl.tail {
-            self.closures_in(t, parent, n);
-        }
-    }
-
-    fn closures_in_stmt(var self, s: i64, parent: String, n: *i64) {
-        match self.g.tree.stmts[s] {
-            ast.Stmt.Let(_, _, te, init) => {
-                if let Some(t) = te {
-                    self.closures_in_type(t);
-                }
-                self.closures_in(init, parent, n);
-            }
-            ast.Stmt.Assign(_, p, v, _) => {
-                self.closures_in(p, parent.clone(), n);
-                self.closures_in(v, parent, n);
-            }
-            ast.Stmt.Defer(inner) => self.closures_in_stmt(inner, parent, n),
-            ast.Stmt.WaitUntil(e, _) => self.closures_in(e, parent, n),
-            ast.Stmt.Expr(e, _) => self.closures_in(e, parent, n),
-            ast.Stmt.LetElse(_, _, _, init, els, _) => {
-                self.closures_in(init, parent.clone(), n);
-                if let Some(x) = els {
-                    self.closures_in_block(x, parent, n);
-                }
-            }
-        }
-    }
-
-    /// An array length's closures: klc's `array_len` checks the length
-    /// with a `FnChecker` of its own, so they are keyed `.{closure#N}`,
-    /// numbered from 0 for each length, not under the function. (A literal
-    /// has none; a length klc refuses before checking it, naming a local
-    /// or a type parameter, makes none, which this walk doesn't see: the
-    /// ids after a listed closure are unsure, `closure_bodies`.)
-    fn closures_in_len(var self, e: i64) {
-        if self.walk_no_lens {
-            return;
-        }
-        var m = 0;
-        self.closures_in(e, format(""), &m);
-    }
-
-    /// The array lengths' closures in a written type, in the order klc
-    /// resolves it (a length before its element type).
-    fn closures_in_type(var self, t: i64) {
-        match self.g.tree.types[t].kind {
-            ast.TypeKind.Array(len, e) => {
-                self.closures_in_len(len);
-                self.closures_in_type(e);
-            }
-            ast.TypeKind.Slice(e, _) => self.closures_in_type(e),
-            ast.TypeKind.Ptr(e, _) => self.closures_in_type(e),
-            ast.TypeKind.Box(e) => self.closures_in_type(e),
-            ast.TypeKind.Dyn(e) => self.closures_in_type(e),
-            ast.TypeKind.Fn(ps, r) => {
-                for i in 0..ps.len {
-                    self.closures_in_type(self.ids_at(ps, i));
-                }
-                if let Some(x) = r {
-                    self.closures_in_type(x);
-                }
-            }
-            ast.TypeKind.Qualified(e, _, _) => self.closures_in_type(e),
-            ast.TypeKind.Generic(_, args) => {
-                for i in 0..args.len {
-                    self.closures_in_type(self.ids_at(args, i));
-                }
-            }
-            ast.TypeKind.Tuple(es) => {
-                for i in 0..es.len {
-                    self.closures_in_type(self.ids_at(es, i));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn closures_in_list(var self, l: ast.List, parent: String, n: *i64) {
-        for i in 0..l.len {
-            self.closures_in(self.ids_at(l, i), parent.clone(), n);
-        }
-    }
-
-    fn closures_in_opt(var self, x: Option<i64>, parent: String, n: *i64) {
-        if let Some(e) = x {
-            self.closures_in(e, parent, n);
-        }
-    }
-
-    fn closures_in(var self, e: i64, parent: String, n: *i64) {
-        match self.ast_kind(e) {
-            ast.ExprKind.Closure(c) => {
-                let key = format(parent, ".{closure#", *n, "}");
-                *n += 1;
-                let id = CLOSURE_BASE + self.closure_funcs.len;
-                self.closure_funcs.push(Done { id: id, func: None, pend: format("d"), name: key.clone() });
-                let body = self.g.tree.closures[c].body;
-                var m = 0;
-                // (A pending closure's body wasn't checked: its lengths'
-                // closures weren't made either.)
-                let no_lens = self.walk_no_lens;
-                self.walk_no_lens = false;
-                self.closures_in(body, key, &m);
-                self.walk_no_lens = no_lens;
-            }
-            ast.ExprKind.AddrOf(x) => self.closures_in(x, parent, n),
-            ast.ExprKind.Deref(x) => self.closures_in(x, parent, n),
-            ast.ExprKind.BoxNew(x) => self.closures_in(x, parent, n),
-            ast.ExprKind.Alloc(t, x) => {
-                self.closures_in_type(t);
-                self.closures_in_opt(x, parent, n);
-            }
-            ast.ExprKind.StructLit(_, fs) => {
-                for i in 0..fs.len {
-                    let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
-                    self.closures_in(fi.value, parent.clone(), n);
-                }
-            }
-            ast.ExprKind.ArrayLit(xs) => self.closures_in_list(xs, parent, n),
-            ast.ExprKind.ArrayRepeat(x, c) => {
-                // (And the count, first, an array length: the SH2d1
-                // review's NIT 4; `closures_in_len`.)
-                self.closures_in_len(c);
-                self.closures_in(x, parent, n);
-            }
-            ast.ExprKind.Unary(_, x) => self.closures_in(x, parent, n),
-            ast.ExprKind.Binary(_, l, r) => {
-                self.closures_in(l, parent.clone(), n);
-                self.closures_in(r, parent, n);
-            }
-            ast.ExprKind.Cast(x, t) => {
-                self.closures_in_type(t);
-                self.closures_in(x, parent, n);
-            }
-            ast.ExprKind.Call(f, args) => {
-                self.closures_in(f, parent.clone(), n);
-                self.closures_in_list(args, parent, n);
-            }
-            ast.ExprKind.Field(x, _) => self.closures_in(x, parent, n),
-            ast.ExprKind.TypeArgs(x, _) => self.closures_in(x, parent, n),
-            ast.ExprKind.Index(a, b) => {
-                self.closures_in(a, parent.clone(), n);
-                self.closures_in(b, parent, n);
-            }
-            ast.ExprKind.Slice(b, lo, hi, _) => {
-                self.closures_in(b, parent.clone(), n);
-                self.closures_in_opt(lo, parent.clone(), n);
-                self.closures_in_opt(hi, parent, n);
-            }
-            ast.ExprKind.If(c, t, els) => {
-                self.closures_in(c, parent.clone(), n);
-                self.closures_in_block(t, parent.clone(), n);
-                self.closures_in_opt(els, parent, n);
-            }
-            ast.ExprKind.While(_, c, b) => {
-                self.closures_in(c, parent.clone(), n);
-                self.closures_in_block(b, parent, n);
-            }
-            ast.ExprKind.Loop(_, b) => self.closures_in_block(b, parent, n),
-            ast.ExprKind.For(fi) => {
-                let b = self.g.tree.fors[fi].body;
-                match self.g.tree.fors[fi].iter {
-                    ast.ForIter.Range(lo, hi, _, ops) => {
-                        self.closures_in(lo, parent.clone(), n);
-                        self.closures_in(hi, parent.clone(), n);
-                        // (`step_by(k)`'s `k`: the SH2d1 review's NIT 4.)
-                        for i in 0..ops.len {
-                            if let ast.RangeOp.StepBy(k, _) = self.g.tree.range_ops[self.ids_at(ops, i)] {
-                                self.closures_in(k, parent.clone(), n);
-                            }
-                        }
-                    }
-                    ast.ForIter.Each(x) => self.closures_in(x, parent.clone(), n),
-                }
-                self.closures_in_block(b, parent, n);
-            }
-            ast.ExprKind.Block(b) => self.closures_in_block(b, parent, n),
-            ast.ExprKind.LabeledBlock(_, b) => self.closures_in_block(b, parent, n),
-            ast.ExprKind.Critical(b) => self.closures_in_block(b, parent, n),
-            ast.ExprKind.Unsafe(b) => self.closures_in_block(b, parent, n),
-            ast.ExprKind.Tuple(xs) => self.closures_in_list(xs, parent, n),
-            ast.ExprKind.Range(a, b, _) => {
-                self.closures_in(a, parent.clone(), n);
-                self.closures_in(b, parent, n);
-            }
-            ast.ExprKind.Match(x, arms, _) => {
-                self.closures_in(x, parent.clone(), n);
-                for i in 0..arms.len {
-                    let a = self.g.tree.arms[self.ids_at(arms, i)];
-                    self.closures_in_opt(a.guard, parent.clone(), n);
-                    self.closures_in(a.body, parent.clone(), n);
-                }
-            }
-            ast.ExprKind.Return(x) => self.closures_in_opt(x, parent, n),
-            ast.ExprKind.Break(_, x) => self.closures_in_opt(x, parent, n),
-            ast.ExprKind.Try(x) => self.closures_in(x, parent, n),
-            ast.ExprKind.IfLet(_, x, t, els) => {
-                self.closures_in(x, parent.clone(), n);
-                self.closures_in_block(t, parent.clone(), n);
-                self.closures_in_opt(els, parent, n);
-            }
-            ast.ExprKind.WhileLet(_, _, x, b) => {
-                self.closures_in(x, parent.clone(), n);
-                self.closures_in_block(b, parent, n);
-            }
-            _ => {}
         }
     }
 }
@@ -6195,13 +5797,6 @@ impl Ck {
 
     /// A closure expression (closures.rs `closure`).
     fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
-        if self.f.closure_base.len == 0 && !self.f.in_len {
-            // (Not reached: every item that holds expressions names its
-            // closures, and an array length's is made under `in_len`, as
-            // klc's `array_len` makes it: `.{closure#N}`. Kept as a pend.)
-            self.pending("d");
-            return self.err(span);
-        }
         let cl = self.g.tree.closures[c];
         let hint = take(&self.f.closure_hint);
         var fn_ps: Option<i64> = None;
@@ -6342,7 +5937,7 @@ impl Ck {
         let nl = self.hir.list(none[..]);
         let pb = self.hir.block(nl, None, types.UNIT);
         let ph = Func { name: key.clone(), params: [], ret: types.UNIT, locals: [], body: pb, span: cl.head, end: cl.head, abi: FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None };
-        self.closure_funcs.push(Done { id: body_id, func: Some(ph), pend: [], name: key.clone() });
+        self.closure_funcs.push(Done { id: body_id, func: Some(ph), name: key.clone() });
         let (param_ids, pre, body, rt) = self.closure_body(cl, params[..], ret, key.clone(), start, expected, body_id);
         if self.g.tys.view_like(rt) {
             self.closure_returns_view(cl, rt);
@@ -7981,7 +7576,7 @@ impl Ck {
     // ---- SH2d: `into_iter`, `iter`, `iter_mut`, `bytes` (iter_for.rs) ----
 
     /// `into_iter_call` and `views_method`'s `iter`, `iter_mut` and
-    /// `bytes`; None: not one of these (pends, the rest being d's).
+    /// `bytes`; None: not one of these.
     fn seq_method(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> Option<i64> {
         let m = format(self.text(name.name));
         let bt = self.ty_of(b);
@@ -11169,7 +10764,6 @@ impl Ck {
                     }
                     return self.err(span);
                 }
-                self.struct_pend(id);
                 var found = -1;
                 for i in 0..self.g.tys.structs[id].fields.len {
                     if self.g.tys.structs[id].fields[i].name == fname {
@@ -11182,14 +10776,6 @@ impl Ck {
                         ide.use_(&self.g.rec, field.span, Def.Field(id, found), "ide.use_/check.rs:field_access#2");
                     }
                     var t = self.g.tys.structs[id].fields[found].ty;
-                    if self.g.tys.contains_error(t) {
-                        // A field of a struct whose declaration is pending
-                        // (`dyn`, a non-literal length): `{error}` in klk.
-                        let sp = self.item_pend(format("struct ", self.g.tys.structs[id].name));
-                        if sp != types.Pend.No {
-                            self.pending(pend_step(sp));
-                        }
-                    }
                     if self.ro_through_vs(b) {
                         t = self.ro_type(t);
                     }
@@ -11333,7 +10919,6 @@ impl Ck {
             }
             return self.err(span);
         };
-        self.struct_pend(id0);
         // A generic struct: the instance its fields' values and the type
         // expected say, its fields checked once here.
         var pre: [dyn]i64 = [];
@@ -11923,18 +11508,6 @@ impl Ck {
             }
         }
         false
-    }
-
-    /// A struct the names step left pending (a field of a later step's
-    /// type, held as `{error}`): what uses its fields is pending too.
-    fn struct_pend(var self, id: i64) {
-        let label = format("struct ", self.g.tys.structs[id].name);
-        for p in self.g.pending.iter() {
-            if p.label == label {
-                self.pending(pend_step(p.why));
-                return;
-            }
-        }
     }
 
     /// A struct's fields, or a tagged enum's variants' (`V.i`).
@@ -12527,7 +12100,6 @@ impl Ck {
     fn size_globals(var self) {
         while self.globals_out.len < self.g.globals.len {
             self.globals_out.push(None);
-            self.gpend.push([]);
             self.consts.push(0);
         }
     }
@@ -12546,14 +12118,7 @@ impl Ck {
         self.f.scopes.push(collections.HashMap.new());
         let x = self.expr(e, None);
         let poisoned = self.f.poisoned;
-        let why = take(&self.f.pend);
         self.f = saved;
-        if why.len > 0 {
-            // (What it uses waits for a later step: so does the length.)
-            self.pending(why[..]);
-            self.g.tys.pending(types.Pend.Const);
-            return None;
-        }
         let xt = self.ty_of(x);
         let span = self.ast_span(e);
         if self.g.tys.contains_error(xt) || poisoned || self.error_count() > before {
@@ -12610,19 +12175,51 @@ impl Ck {
 
     /// Work out the non-literal lengths `lens` for names' `array_len`
     /// (`len_given`), in order; the ones given here, to take back.
+    ///
+    /// Before the layouts are known this checker is `len_hook`'s, met
+    /// again from inside a length it is working out: a constant whose
+    /// declared type has a computed length (`let A: [K + 1]u8`, read by
+    /// `struct S { a: [A.len]u8 }`), or a type in a length's expression
+    /// (a cast). klc's `Globals::array_len` makes a nested FnChecker
+    /// there; this checker works the length out itself (`array_len_ck`
+    /// keeps its own function state aside), so `len_hook` is re-entrant.
+    /// A length that can't be computed before the layouts (`length_ok`)
+    /// is left to names' `array_len`, which reports it, as klc's does
+    /// before it makes the FnChecker.
     fn give_lens(var self, lens: []const i64) -> [dyn]i64 {
         var given: [dyn]i64 = [];
-        if !self.g.layouts_ready {
-            return given;
-        }
         for e in lens {
             if self.literal_len(e) || self.g.len_given.get(&e).is_some() {
                 continue;
             }
+            if !self.g.layouts_ready {
+                var seen: [dyn]i64 = [];
+                if self.g.length_ok(e, &seen).is_err() {
+                    continue;
+                }
+            }
+            // (Its index records and diagnostics are kept aside, and put
+            // back when names reads the length, where klc's nested
+            // FnChecker makes them; a length names doesn't reach makes
+            // none, as in klc.)
+            let rec = self.g.rec.on;
+            let at = ide.rec_mark(&self.g.rec);
+            let d0 = self.diags.list.len;
             let v = match self.array_len_ck(e) {
                 Some(n) => n as i64,
                 None => -1,
             };
+            if rec {
+                let r = ide.rec_cut(&self.g.rec, at);
+                self.g.len_recs.insert(e, r);
+            }
+            var ds: [dyn]Diag = [];
+            while self.diags.list.len > d0 {
+                ds.push(self.diags.list.pop().unwrap());
+            }
+            if ds.len > 0 {
+                self.g.len_diags.insert(e, ds);
+            }
             self.g.len_given.insert(e, v);
             given.push(e);
         }
@@ -12632,6 +12229,10 @@ impl Ck {
     fn take_lens(var self, given: []const i64) {
         for e in given {
             self.g.len_given.remove(&e);
+            // (Records and diagnostics of a length names didn't reach:
+            // klc made none.)
+            let _ = self.g.len_recs.remove(&e);
+            let _ = self.g.len_diags.remove(&e);
         }
     }
 
@@ -12641,15 +12242,8 @@ impl Ck {
         var lens: [dyn]i64 = [];
         self.array_lens(te, &lens);
         let given = self.give_lens(lens[..]);
-        let before = self.g.tys.pend;
-        self.g.tys.pend = types.Pend.No;
         let t = self.g.resolve_type(te, &self.diags);
-        let p = self.g.tys.pend;
-        self.g.tys.pend = before;
         self.take_lens(given[..]);
-        if p != types.Pend.No {
-            self.pending(pend_step(p));
-        }
         t
     }
 
@@ -12666,16 +12260,11 @@ impl Ck {
                 continue;
             }
             let key = format(self.g.sy.text(v.name.name));
-            let from = self.diags.list.len;
             self.f = new_fs(types.UNIT);
-            let sp = self.item_pend(format("globalsig ", self.g.globals[id].name));
             if self.g.globals[id].extern_ {
                 self.enter(format("extern ", key));
                 let gl = self.c_declaration(id);
                 self.globals_out[id] = Some(gl);
-                if sp != types.Pend.No {
-                    self.gpend[id] = format(pend_step(sp));
-                }
             } else if !self.g.globals[id].mutable {
                 self.enter(format("let ", key));
                 if i64_in(self.g.early_consts[..], id) && self.const_global(id) {
@@ -12683,7 +12272,7 @@ impl Ck {
                     self.check_size(gl.ty, self.g.globals[id].span);
                 }
                 // (Not worked out: klc's loop keeps an error in its place.)
-                if !self.const_global(id) && self.gpend[id].len == 0 {
+                if !self.const_global(id) {
                     let gsp = self.g.globals[id].span;
                     let gname = self.g.globals[id].name.clone();
                     let init = self.err(gsp);
@@ -12692,26 +12281,9 @@ impl Ck {
             } else {
                 self.enter(format("global ", key));
                 self.f.in_global = true;
-                if sp != types.Pend.No {
-                    self.pending(pend_step(sp));
-                }
                 let written = self.g.globals[id].ty;
-                let n_closures = self.closure_funcs.len;
                 let gl = self.global(v, id, written);
-                self.gpend[id] = take(&self.f.pend);
                 self.globals_out[id] = Some(gl);
-                if self.gpend[id].len > 0 {
-                    self.pend_closures(n_closures, v.init, key.clone());
-                }
-            }
-            if self.gpend[id].len > 0 {
-                // (Its diagnostics are klc's to compare only when it is
-                // checked whole.)
-                while self.diags.list.len > from {
-                    self.diags.list.pop();
-                }
-                let why = self.gpend[id].clone();
-                self.pend_item(v.name.span.lo, self.ast_span(v.init).hi, why[..]);
             }
             self.exit();
         }
@@ -12798,11 +12370,6 @@ impl Ck {
                 if !self.g.globals[id].mutable {
                     // A `let` not evaluated yet: evaluate it now.
                     let ok = self.const_global(id);
-                    if self.gpend[id].len > 0 {
-                        let why = self.gpend[id].clone();
-                        self.pending(why[..]);
-                        return self.err(span);
-                    }
                     let gt = match self.globals_out[id] {
                         Some(gl) => if ok && !self.g.tys.contains_error(gl.ty) { Some(gl.ty) } else { None },
                         None => None,
@@ -12815,12 +12382,6 @@ impl Ck {
                 }
             }
         }
-        if id < self.gpend.len && self.gpend[id].len > 0 {
-            // (Its declaration waits for a later step: so does this.)
-            let why = self.gpend[id].clone();
-            self.pending(why[..]);
-            return self.err(span);
-        }
         if self.f.in_global && self.g.tys.contains_error(ty) {
             self.f.poisoned = true;
         }
@@ -12828,8 +12389,7 @@ impl Ck {
     }
 
     /// `const_global`: evaluate the top-level `let` constant `k`, if it
-    /// hasn't been. A cycle is reported. False after an error (or when it
-    /// waits for a later step: `gpend`).
+    /// hasn't been. A cycle is reported. False after an error.
     fn const_global(var self, k: i64) -> bool {
         let st = self.consts[k];
         if st == 2 {
@@ -12856,29 +12416,16 @@ impl Ck {
             None => None,
         };
         self.f.in_global = true;
-        let n_closures = self.closure_funcs.len;
         let gl = self.global(v, k, written);
-        let why = take(&self.f.pend);
-        if why.len > 0 {
-            self.pend_closures(n_closures, v.init, format(self.g.sy.text(v.name.name)));
-        }
         self.f = saved;
         self.const_stack.pop();
         self.consts[k] = 2;
         self.globals_out[k] = Some(gl);
-        if why.len > 0 {
-            self.pending(why[..]);
-            self.gpend[k] = why;
-            return false;
-        }
         self.const_ok(k)
     }
 
     /// `const_ok`: did constant `k`'s evaluation succeed?
     fn const_ok(self, k: i64) -> bool {
-        if self.gpend[k].len > 0 {
-            return false;
-        }
         match self.globals_out[k] {
             Some(gl) => !self.g.tys.contains_error(gl.ty) && !self.g.tys.contains_error(self.ty_of(gl.init)),
             None => false,
@@ -14965,36 +14512,6 @@ impl Ck {
         }
     }
 
-    /// A later step's call: pending, the arguments checked.
-    /// Why the item `label` (`struct S`, `fnsig f`) is pending, or
-    /// `Pend.No`.
-    fn item_pend(self, label: String) -> types.Pend {
-        for p in self.g.pending.iter() {
-            if p.label == label {
-                return p.why;
-            }
-        }
-        types.Pend.No
-    }
-
-    /// Why a function's signature is pending (its types are `{error}` in
-    /// klk until then): `Pend.No` if it isn't.
-    fn sig_pend(self, fid: i64) -> types.Pend {
-        let label = format("fnsig ", self.g.funcs[fid].key);
-        for p in self.g.pending.iter() {
-            if p.label == label {
-                return p.why;
-            }
-        }
-        types.Pend.No
-    }
-
-    fn pend_args(var self, why: str, args: ast.List, span: Span) -> i64 {
-        self.pending(why);
-        self.exprs_none(args);
-        self.err(span)
-    }
-
     /// `callee(args)`.
     fn call(var self, callee: i64, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
         match self.ast_kind(callee) {
@@ -15054,10 +14571,6 @@ impl Ck {
             // (A `var` in a constant's value is refused by `expr`'s
             // `global_ref` below, as c's is: only when its type doesn't
             // refuse the call first, §73.)
-            if gid < self.gpend.len && self.gpend[gid].len > 0 {
-                let why = self.gpend[gid].clone();
-                return self.pend_args(why[..], args, span);
-            }
             let ty = match self.g.globals[gid].ty {
                 Some(t) => t,
                 None => types.ERROR,
@@ -15208,10 +14721,6 @@ impl Ck {
                 self.exprs_none(args);
                 return self.err(span);
             }
-        }
-        let sp = self.sig_pend(id);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
         }
         let params = copy_i64s(self.g.funcs[id].params[..]);
         var pnames: [dyn]String = [];
@@ -15900,11 +15409,6 @@ impl Ck {
                 .help(format("wrap the call in a Kl function that ensures what `", n, "` needs, and use that")));
             return self.err(span);
         }
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            self.pending(pend_step(sp));
-            return self.err(span);
-        }
         if self.opts.linux_mmio {
             self.linux_call(fid, name.span);
         }
@@ -15931,10 +15435,6 @@ impl Ck {
         let shown = hir.shown_msg(self.g.funcs[fid].key[..]);
         if self.g.funcs[fid].unsafe_ {
             self.extern_needs_unsafe(shown[..], name.span, decl, false, span, "fix/check.rs:assoc_call#1");
-        }
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
         }
         let params = copy_i64s(self.g.funcs[fid].params[..]);
         var pnames: [dyn]String = [];
@@ -16053,10 +15553,6 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         };
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
-        }
         if self.g.funcs[fid].unsafe_ {
             self.extern_needs_unsafe(shown[..], m.span, decl, false, span, "fix/check.rs:method_call#1");
         }
@@ -17290,14 +16786,6 @@ fn find_char(s: str, c: u8) -> Option<i64> {
     None
 }
 
-/// The step a pending signature waits for.
-fn pend_step(p: types.Pend) -> str {
-    match p {
-        types.Pend.Const => "b2",
-        types.Pend.No => "-",
-    }
-}
-
 // ---- patterns and `match` (check.rs's `match_expr`, `pattern`; option.rs's
 // `if let`, `while let`, let-else; coverage.rs's checks: b2's) ----
 
@@ -18054,7 +17542,6 @@ impl Ck {
         if self.g.rec.on {
             ide.use_(&self.g.rec, name.span, Def.Struct(id0), "ide.use_/check.rs:struct_pattern#1");
         }
-        self.struct_pend(id0);
         if skip {
             self.field_patterns_as_error(fields, multi, seen);
             return self.wild_pat();
@@ -20148,10 +19635,6 @@ impl Ck {
         let mv = format(self.text(name.name));
         let m = mv[..];
         let methods = builtin_methods(b);
-        if !str_in(methods[..], m) && is_combinator(b, m) {
-            // (Milestone J's combinators: combinators.rs, d's.)
-            return self.pend_args("d", args, span);
-        }
         if !str_in(methods[..], m) {
             var all: [dyn]str = methods.clone();
             match b {
@@ -20808,12 +20291,6 @@ impl Ck {
 
 impl Ck {
     // ---- SH2c1: generic calls (check/generic.rs) ----
-    //
-    // What SH2c1 leaves to its next part (SH2c2: traits.rs, user_ops.rs,
-    // convert.rs, R1's c) pends c where klc's code goes there: a plain
-    // view or `()` as a type argument (plainargs.rs, callonly.rs,
-    // viewparams.rs), an `Fn`-family or binding bound to learn from, a
-    // projection's or a `where`'s bound unmet. A closure argument pends d.
 
     /// `subst_known`: `t` with the parameters of `gens` whose type is known
     /// substituted.
@@ -21173,7 +20650,7 @@ impl Ck {
     /// `generic_args`: the arguments of a call of the generic function
     /// `fid` (parameter types `params`, all or those after the receiver;
     /// result `ret`) and its type arguments, `known` ones given. None after
-    /// an error (reported, or the function pending).
+    /// an error (reported).
     fn generic_args(var self, fid: i64, params: []const i64, ret: i64, args: ast.List, known: [dyn]Option<i64>, expected: Option<i64>, what: str, fname: str, pnames: []const String, span: Span) -> Option<([dyn]i64, [dyn]i64)> {
         self.generic_args_own(fid, params, ret, args, known, expected, what, fname, pnames, 0, span)
     }
@@ -21543,8 +21020,8 @@ impl Ck {
         }
     }
 
-    /// `targs_ok`: may the type arguments be given? A plain view or `()`
-    /// (plainargs.rs, callonly.rs, viewparams.rs: R1's c) pends c.
+    /// `targs_ok`: may the type arguments be given? (A plain view or `()`:
+    /// plainargs.rs, callonly.rs, viewparams.rs.)
     fn targs_ok(var self, gens: []const i64, targs: []const i64, span: Span) -> bool {
         var ok = true;
         // The call these type arguments are given at, if it may admit a
@@ -22065,8 +21542,7 @@ impl Ck {
 
     /// At the admitted call `cid` of `fid`: R3′ (LT2, LD240) on its whole
     /// result; R9 (LD239), the closures it hands a view of a plain view
-    /// (`r9_args`, `closure_structs`): c's still. False after an error or
-    /// a pend.
+    /// (`r9_args`, `closure_structs`). False after an error.
     fn admitted_after(var self, fid: i64, cid: i64, ret: i64, gens: []const i64, targs: []const i64, what: str, span: Span) -> bool {
         let rt = self.subst_all(ret, gens, targs);
         if !self.admitted_result_ok(cid, rt, what, span) {
@@ -23271,10 +22747,6 @@ impl Ck {
     /// `generic_fn_call`: a call of the generic function `id`, its type
     /// arguments `explicit` or inferred.
     fn generic_fn_call(var self, id: i64, explicit: Option<[dyn]i64>, args: ast.List, expected: Option<i64>, name_span: Span, span: Span) -> i64 {
-        let sp = self.sig_pend(id);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
-        }
         let shown = hir.shown_msg(self.g.funcs[id].key[..]);
         let decl = self.g.funcs[id].span;
         if self.g.funcs[id].unsafe_ {
@@ -23437,8 +22909,8 @@ impl Ck {
     //
     // A generic trait's call (its arguments' hint, `trait_hint_for`), the
     // messages when no trait gives the method (an `impl`'s bounds, a
-    // missing bound, a trait not seen), two traits' one method: SH2c2's,
-    // pending c. `Iterator`'s J and E methods: SH2d's, pending d.
+    // missing bound, a trait not seen), two traits' one method: SH2c2's.
+    // `Iterator`'s J and E methods: SH2d's.
 
     /// `not_a_function`: can't be a function, whatever its type.
     fn not_a_function(self, a: i64) -> bool {
@@ -23833,10 +23305,6 @@ impl Ck {
         if self.g.rec.on && self.g.tys.traits.defs[t].params.len == 0 {
             let resolved = self.resolved_fn(t, mi, st);
             ide.use_(&self.g.rec, name.span, Def.Func(resolved), "ide.use_/check/traits.rs:trait_call_on#1");
-        }
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
         }
         let Some(kind) = self.g.funcs[fid].recv else {
             let decl = self.g.funcs[fid].span;
@@ -24346,25 +23814,6 @@ fn builtin_own(bk: types.Builtin, m: str) -> bool {
     }
 }
 
-/// A step's place in the order (`pending`'s earliest): a1, a2, const, b1,
-/// b2, c, d, SH4b; a tracing build's `X@LINE` by its `X`.
-fn step_rank(s: str) -> i64 {
-    var n = s.len;
-    for i in 0..s.len {
-        if s[i] == 64 && n == s.len {
-            n = i;
-        }
-    }
-    let x = s[0..n];
-    let order: [8]str = ["a1", "a2", "const", "b1", "b2", "c", "d", "SH4b"];
-    for i in 0..8 {
-        if order[i] == x {
-            return i;
-        }
-    }
-    100
-}
-
 impl Ck {
     // ---- SH2c2: type arguments written (check/generic.rs) ----
 
@@ -24411,10 +23860,6 @@ impl Ck {
                     if self.g.rec.on {
                         ide.use_(&self.g.rec, ispan, Def.Func(id), "ide.use_/check/generic.rs:call_with_type_args#1");
                     }
-                    let sp = self.sig_pend(id);
-                    if sp != types.Pend.No {
-                        return self.pend_args(pend_step(sp), args, span);
-                    }
                     let gens = copy_i64s(self.g.funcs[id].generics[..]);
                     let what = format("`", hir.shown_msg(self.g.funcs[id].key[..]), "`");
                     let Some(ts) = self.type_args(tys, gens[..], what[..], cspan) else {
@@ -24433,10 +23878,6 @@ impl Ck {
                         let mk = hir.IdPair { a: self.template_owner(o), b: name.name };
                         if let Some(fp) = self.g.methods.get(&mk) {
                             let fid = *fp;
-                            let sp = self.sig_pend(fid);
-                            if sp != types.Pend.No {
-                                return self.pend_args(pend_step(sp), args, span);
-                            }
                             let ig = self.g.funcs[fid].impl_generics;
                             let all = copy_i64s(self.g.funcs[fid].generics[..]);
                             let own = copy_i64s(all[ig..]);
@@ -24465,12 +23906,6 @@ impl Ck {
                     }
                     if let Some(x) = self.trait_method_call(b, bspan, name, args, Some(ts), expected, span) {
                         return x;
-                    }
-                    if self.pended() {
-                        // (Pended already: that step's, SH2c2a review's
-                        // MINOR 2.)
-                        self.exprs_none(args);
-                        return self.err(span);
                     }
                     let mn = format(self.text(name.name));
                     let shown = self.show(bt);
@@ -24518,11 +23953,6 @@ impl Ck {
     fn type_args_value(var self, inner: i64, tys: ast.List, expected: Option<i64>, span: Span) -> i64 {
         if let Some(id) = self.func_named(inner) {
             if !self.g.funcs[id].test {
-                let sp = self.sig_pend(id);
-                if sp != types.Pend.No {
-                    self.pending(pend_step(sp));
-                    return self.err(span);
-                }
                 if self.g.rec.on {
                     ide.use_(&self.g.rec, self.ast_span(inner), Def.Func(id), "ide.use_/check/generic.rs:type_args_value#1");
                 }
@@ -24747,11 +24177,6 @@ impl Ck {
         if let Some(x) = self.type_trait_call(st, m, args, expected, span) {
             return Some(x);
         }
-        if self.pended() {
-            // (Pended already: that step's, SH2c2a review's MINOR 2.)
-            self.exprs_none(args);
-            return Some(self.err(span));
-        }
         let shown = self.show(st);
         let mn = format(self.text(m.name));
         self.diags.push(Diag.error(m.span, format(types.a_code(shown[..]), " has no function `", mn, "` here")).note(None, format("its functions here are those of the traits it has that this file sees")));
@@ -24790,8 +24215,8 @@ impl Ck {
     /// `dyn_path_call`'s question: is `args`' first a local holding a trait
     /// object (`Shape.area(d)`, through its vtable: SH4b's)? Looser than
     /// klc's `dyn_receiver` (it takes a box of a `box dyn` too, and doesn't
-    /// ask whether the object has the trait): it can only pend SH4b where
-    /// klc would check, which the gate allows (the SH2c2a review's NIT 2).
+    /// ask whether the object has the trait), as the SH2c2a review's NIT 2
+    /// allowed when a dyn call pended SH4b.
     fn dyn_first_arg(self, args: ast.List) -> bool {
         if args.len == 0 {
             return false;
@@ -24848,10 +24273,6 @@ impl Ck {
             }
         }
         let fid = self.g.tys.traits.defs[t].methods[mi].func;
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
-        }
         let params = copy_i64s(self.g.funcs[fid].params[..]);
         let ret = self.g.funcs[fid].ret;
         var pnames: [dyn]String = [];
@@ -24973,10 +24394,6 @@ impl Ck {
         if self.g.rec.on && self.g.tys.traits.defs[t].params.len == 0 {
             let f = self.resolved_fn(t, mi, st);
             ide.use_(&self.g.rec, name.span, Def.Func(f), "ide.use_/check/traits.rs:type_trait_call#1");
-        }
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return Some(self.pend_args(pend_step(sp), args, span));
         }
         let params = copy_i64s(self.g.funcs[fid].params[..]);
         let ret = self.g.funcs[fid].ret;
@@ -25594,9 +25011,6 @@ impl Ck {
     /// `hir::retype` with them (a type they can't give: klc's error).
     fn own_where_copies(var self, hf: *Func, id: i64, at: Span) {
         let map = self.local_param_copies(id);
-        if self.pended() {
-            return;
-        }
         var xs: [dyn]i64 = [];
         var bs: [dyn]i64 = [];
         self.walk_body(hf.body, &xs, &bs);
@@ -26350,10 +25764,6 @@ impl Ck {
             }
         }
         let fid = self.g.tys.traits.defs[t].methods[mi].func;
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return Some(self.pend_args(pend_step(sp), args, span));
-        }
         let tname = self.g.owner_name(o);
         let params = copy_i64s(self.g.funcs[fid].params[..]);
         let ret = self.g.funcs[fid].ret;
@@ -27980,12 +27390,17 @@ impl Ck {
         }
         let sc = self.ck_scope();
         var quiet = Diags.new();
-        let saved = self.g.tys.pend;
-        self.g.tys.pend = types.Pend.No;
+        // (klc's quiet `resolve_in` works its lengths out with its own
+        // FnChecker, their errors as quiet as the rest: `give_lens`' go
+        // where names reads the lengths.)
+        var lens: [dyn]i64 = [];
+        self.array_lens(t, &lens);
+        let given = self.give_lens(lens[..]);
         let ty = self.g.resolve_in(t, sc, &quiet);
+        self.take_lens(given[..]);
         var k = 0;
         if !self.g.tys.contains_error(ty) {
-            if let Some(r) = self.g.resolve_bound(b, ty, sc, &quiet) {
+            if let Some(r) = self.resolve_bound_ck(b, ty, sc, true) {
                 let n0 = self.q_name(ns, 0);
                 let f0 = format(self.text(n0.name));
                 if let Some(da) = self.g.tys.assoc_named(r.inst, f0[..], ty) {
@@ -28007,15 +27422,67 @@ impl Ck {
                     }
                 }
             } else {
-                self.g.tys.pend = saved;
                 return -1;
             }
         } else {
-            self.g.tys.pend = saved;
             return -1;
         }
-        self.g.tys.pend = saved;
         if k + 1 < ns.len { k } else { -1 }
+    }
+
+    /// `resolve_bound` from the checker, the non-literal array lengths in
+    /// the bound's arguments given (`give_lens`) as klc's names reach
+    /// them: klc's `array_len` makes a FnChecker as each argument is
+    /// resolved, and a bound's resolution stops at its first refused
+    /// argument, so a later length isn't worked out (nor its errors
+    /// reported). The lengths are asked for by a resolution that reports
+    /// nothing and records no index (names' `len_ask`), given in the order
+    /// asked, and asked for again until none is left; then the bound is
+    /// resolved. `quiet`: nothing is reported, the lengths' errors included
+    /// (`qualified_split`'s question: they go where names reads them).
+    fn resolve_bound_ck(var self, b: ast.BoundRef, ty: i64, sc: names.Scope, quiet: bool) -> Option<names.Resolved> {
+        var lens: [dyn]i64 = [];
+        self.bound_ref_lens(b, &lens);
+        var any = false;
+        for e in lens.iter() {
+            if !self.literal_len(*e) {
+                any = true;
+            }
+        }
+        var given: [dyn]i64 = [];
+        while any {
+            let rec_on = self.g.rec.on;
+            self.g.rec.on = false;
+            self.g.len_ask = true;
+            var q = Diags.new();
+            let _ = self.g.resolve_bound(b, ty, sc, &q);
+            self.g.len_ask = false;
+            self.g.rec.on = rec_on;
+            let want = take(&self.g.len_wanted);
+            let more = self.give_lens(want[..]);
+            if more.len == 0 {
+                break;
+            }
+            for e in more.iter() {
+                given.push(*e);
+            }
+        }
+        var q = Diags.new();
+        let r = if quiet { self.g.resolve_bound(b, ty, sc, &q) } else { self.g.resolve_bound(b, ty, sc, &self.diags) };
+        self.take_lens(given[..]);
+        r
+    }
+
+    /// The array lengths written in the arguments and bindings of the
+    /// bound `b` (`bound_lens`, for a bound the caller holds).
+    fn bound_ref_lens(self, b: ast.BoundRef, out: *[dyn]i64) {
+        for i in 0..b.args.len {
+            self.array_lens(self.g.tree.ids[b.args.start + i], out);
+        }
+        for i in 0..b.bindings.len {
+            let bd = &self.g.tree.bindings[self.g.tree.ids[b.bindings.start + i]];
+            self.array_lens(bd.ty, out);
+        }
     }
 
     /// `qualified_parts`: the type, the trait instance (checked: the type
@@ -28026,15 +27493,7 @@ impl Ck {
             return None;
         }
         let sc = self.ck_scope();
-        let saved = self.g.tys.pend;
-        self.g.tys.pend = types.Pend.No;
-        let rr = self.g.resolve_bound(b, ty, sc, &self.diags);
-        let p = self.g.tys.pend;
-        self.g.tys.pend = saved;
-        match p {
-            types.Pend.Const => self.pending("b2"),
-            _ => {}
-        }
+        let rr = self.resolve_bound_ck(b, ty, sc, false);
         let Some(r) = rr else { return None };
         let inst = r.inst;
         let tr = self.g.tys.inst_trait(inst);
@@ -28170,10 +27629,6 @@ impl Ck {
             return self.err(span);
         }
         let fid = self.g.tys.traits.defs[tr].methods[mi].func;
-        let sp = self.sig_pend(fid);
-        if sp != types.Pend.No {
-            return self.pend_args(pend_step(sp), args, span);
-        }
         let params = copy_i64s(self.g.funcs[fid].params[..]);
         let ret = self.g.funcs[fid].ret;
         var pnames: [dyn]String = [];
@@ -30013,20 +29468,7 @@ impl Ck {
                     let Some(q) = self.interrupt_source(d) else {
                         // Still check the body for its own errors.
                         let w = format("the interrupt handler `", dn, ".", sn, "`");
-                        let from = self.diags.list.len;
-                        let n_closures = self.closure_funcs.len;
                         self.handler_body(d.body, "irq", d.span, w);
-                        if self.pended() {
-                            while self.diags.list.len > from {
-                                self.diags.list.pop();
-                            }
-                            self.item_pending(it);
-                            let why = self.f.pend.clone();
-                            self.pend_item(d.span.lo, self.g.tree.blocks[d.body].span.hi, why[..]);
-                            self.drop_closures(n_closures);
-                            var n = 0;
-                            self.closures_in_block(d.body, format("irq"), &n);
-                        }
                         self.exit();
                         continue;
                     };
@@ -30090,29 +29532,11 @@ impl Ck {
                     }
                 }
             };
-            let from = self.diags.list.len;
-            let n_closures = self.closure_funcs.len;
             let f = self.handler_body(body, name[..], span, what.clone());
             let id = self.g.funcs.len + self.n_handlers;
             self.n_handlers += 1;
-            if self.pended() {
-                while self.diags.list.len > from {
-                    self.diags.list.pop();
-                }
-                self.item_pending(it);
-                // (Its closures pend with it: those made dropped, the
-                // source's listed.)
-                self.drop_closures(n_closures);
-                var n = 0;
-                self.closures_in_block(body, name.clone(), &n);
-                self.exit();
-                let why = take(&self.f.pend);
-                self.pend_item(span.lo, self.g.tree.blocks[body].span.hi, why[..]);
-                self.funcs.push(Done { id: id, func: None, pend: why, name: name });
-            } else {
-                self.exit();
-                self.funcs.push(Done { id: id, func: Some(f), pend: [], name: name });
-            }
+            self.exit();
+            self.funcs.push(Done { id: id, func: Some(f), name: name });
             let h = hir.Handler { kind: kind, source: source, has_ack: has_ack, ack_reg: ack_reg, ack_value: ack_value, func: id };
             self.handlers_out.push(HandlerOut { h: h, span: span, what: what });
         }
@@ -30122,13 +29546,6 @@ impl Ck {
     /// here (check.rs records them under Linux's MMIO only).
     fn linux_call(var self, callee: i64, span: Span) {
         self.linux_calls.push(LinuxCall { caller: self.f.func_id, callee: callee, span: span });
-    }
-
-    /// A handler's item whose body is pending: its diagnostics were
-    /// taken out, so its label says so (hirform.py skips it).
-    fn item_pending(var self, it: i64) {
-        let l = format(self.items[it].label, " pending");
-        self.items[it].label = l;
     }
 
     /// `interrupt_source`: the source `interrupt Dev.name` names; None

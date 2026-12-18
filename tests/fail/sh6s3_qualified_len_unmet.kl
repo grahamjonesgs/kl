@@ -1,0 +1,29 @@
+// SH6s-3's review, BLOCKER 1 (path B; SELF_HOSTING_PLAN §79.6): qualified
+// paths whose trait arguments hold computed lengths, refused for the type
+// not having the trait at that length. klk reported a bogus "associated type
+// nested deeper" error instead; klc's errors, from both.
+// error: `Z` isn't `Tr<[4]u8>`
+// error: `Z` isn't `Un<[3]u8>`
+
+let K: i64 = 2;
+
+trait Tr<X> {
+    fn n() -> i64;
+}
+
+trait Un<X> {
+    fn n() -> i64;
+}
+
+struct Z {}
+
+impl Tr<[K + 1]u8> for Z {
+    fn n() -> i64 {
+        5
+    }
+}
+
+fn main() {
+    print(<Z as Tr<[K + 2]u8>>.n(), "\n");
+    print(<Z as Un<[K + 1]u8>>.n(), "\n");
+}

@@ -1,6 +1,6 @@
 # SH5's ratchet (sh5.py verdict --write-floors on a full run; SH5a0's fix check, F3):
-# refused JOB: klc and klk refuse it; front JOB PASS-LO-HI-KIND STEP: a klc diagnostic klk's
-# front end leaves pending; jobs GROUP N: the corpus's jobs (a shortfall fails every form).
+# refused JOB: klc and klk refuse it; jobs GROUP N: the corpus's jobs (a shortfall fails
+# every form).
 jobs	examples	32
 jobs	guide	1132
 jobs	klk	161

@@ -384,6 +384,147 @@ impl Index {
     }
 }
 
+/// Where an index's per-expression lists end (`rec_mark`), to take what is recorded after
+/// (`rec_cut`).
+pub struct RecMark {
+    n: [dyn]i64,
+}
+
+/// Records taken out of an index (`rec_cut`), to be put back later (`rec_put`): an array length the
+/// checker works out before names reaches it (check.kl `give_lens`), whose records klc's nested
+/// FnChecker makes when names' `array_len` reaches the length, between the type's own records.
+pub struct Recs {
+    uses: [dyn]Use,
+    s_uses: [dyn]String,
+    exprs: [dyn]ExprRec,
+    s_exprs: [dyn]String,
+    locals: [dyn]Local,
+    s_locals: [dyn]String,
+    insts: [dyn]InstRec,
+    s_insts: [dyn]String,
+    ops: [dyn]OpRec,
+    s_ops: [dyn]String,
+    drops: [dyn]TextRec,
+    s_drops: [dyn]String,
+    notes: [dyn]TextRec,
+    s_notes: [dyn]String,
+    assoc: [dyn]AssocRec,
+    s_assoc: [dyn]String,
+    held: [dyn]TextRec,
+    s_held: [dyn]String,
+    calls: [dyn]Call,
+    /// Where `uses` and `locals` began (a `Call` counts them).
+    at_uses: i64,
+    at_locals: i64,
+}
+
+/// The lists' lengths now.
+pub fn rec_mark(ix: *const Index) -> RecMark {
+    var n: [dyn]i64 = [];
+    n.push(ix.uses.len);
+    n.push(ix.s_uses.len);
+    n.push(ix.exprs.len);
+    n.push(ix.s_exprs.len);
+    n.push(ix.locals.len);
+    n.push(ix.s_locals.len);
+    n.push(ix.insts.len);
+    n.push(ix.s_insts.len);
+    n.push(ix.ops.len);
+    n.push(ix.s_ops.len);
+    n.push(ix.drops.len);
+    n.push(ix.s_drops.len);
+    n.push(ix.notes.len);
+    n.push(ix.s_notes.len);
+    n.push(ix.assoc.len);
+    n.push(ix.s_assoc.len);
+    n.push(ix.held.len);
+    n.push(ix.s_held.len);
+    n.push(ix.calls.len);
+    RecMark { n: n }
+}
+
+/// The elements of `xs` from `from` on, taken out.
+fn tail_of<T>(xs: *[dyn]T, from: i64) -> [dyn]T {
+    var rev: [dyn]T = [];
+    while xs.len > from {
+        rev.push(xs.pop().unwrap());
+    }
+    var out: [dyn]T = [];
+    while let Some(x) = rev.pop() {
+        out.push(x);
+    }
+    out
+}
+
+/// `ys` appended to `xs`, in order.
+fn put_all<T>(xs: *[dyn]T, ys: [dyn]T) {
+    var v = ys;
+    var rev: [dyn]T = [];
+    while let Some(y) = v.pop() {
+        rev.push(y);
+    }
+    while let Some(y) = rev.pop() {
+        xs.push(y);
+    }
+}
+
+/// What was recorded since `m`, taken out.
+pub fn rec_cut(ix: *Index, m: RecMark) -> Recs {
+    Recs {
+        uses: tail_of(&ix.uses, m.n[0]),
+        s_uses: tail_of(&ix.s_uses, m.n[1]),
+        exprs: tail_of(&ix.exprs, m.n[2]),
+        s_exprs: tail_of(&ix.s_exprs, m.n[3]),
+        locals: tail_of(&ix.locals, m.n[4]),
+        s_locals: tail_of(&ix.s_locals, m.n[5]),
+        insts: tail_of(&ix.insts, m.n[6]),
+        s_insts: tail_of(&ix.s_insts, m.n[7]),
+        ops: tail_of(&ix.ops, m.n[8]),
+        s_ops: tail_of(&ix.s_ops, m.n[9]),
+        drops: tail_of(&ix.drops, m.n[10]),
+        s_drops: tail_of(&ix.s_drops, m.n[11]),
+        notes: tail_of(&ix.notes, m.n[12]),
+        s_notes: tail_of(&ix.s_notes, m.n[13]),
+        assoc: tail_of(&ix.assoc, m.n[14]),
+        s_assoc: tail_of(&ix.s_assoc, m.n[15]),
+        held: tail_of(&ix.held, m.n[16]),
+        s_held: tail_of(&ix.s_held, m.n[17]),
+        calls: tail_of(&ix.calls, m.n[18]),
+        at_uses: m.n[0],
+        at_locals: m.n[4],
+    }
+}
+
+/// `r` put back at the lists' ends (a `Call`'s counts moved with them).
+pub fn rec_put(ix: *Index, r: Recs) {
+    var c = r;
+    let du = ix.uses.len - c.at_uses;
+    let dl = ix.locals.len - c.at_locals;
+    for k in 0..c.calls.len {
+        c.calls[k].uses += du;
+        c.calls[k].locals += dl;
+    }
+    put_all(&ix.uses, take(&c.uses));
+    put_all(&ix.s_uses, take(&c.s_uses));
+    put_all(&ix.exprs, take(&c.exprs));
+    put_all(&ix.s_exprs, take(&c.s_exprs));
+    put_all(&ix.locals, take(&c.locals));
+    put_all(&ix.s_locals, take(&c.s_locals));
+    put_all(&ix.insts, take(&c.insts));
+    put_all(&ix.s_insts, take(&c.s_insts));
+    put_all(&ix.ops, take(&c.ops));
+    put_all(&ix.s_ops, take(&c.s_ops));
+    put_all(&ix.drops, take(&c.drops));
+    put_all(&ix.s_drops, take(&c.s_drops));
+    put_all(&ix.notes, take(&c.notes));
+    put_all(&ix.s_notes, take(&c.s_notes));
+    put_all(&ix.assoc, take(&c.assoc));
+    put_all(&ix.s_assoc, take(&c.s_assoc));
+    put_all(&ix.held, take(&c.held));
+    put_all(&ix.s_held, take(&c.s_held));
+    put_all(&ix.calls, take(&c.calls));
+}
+
 /// A name at `span` refers to `d` (`ide::use_`).
 pub fn use_(ix: *Index, span: Span, d: Def, site: str) {
     if !ix.on {

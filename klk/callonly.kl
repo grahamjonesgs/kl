@@ -57,7 +57,7 @@ let M_FREE: i64 = 2;
 let M_BAD: i64 = 3;
 
 /// The checked functions by id: each one's index in the checker's list,
-/// -1 for none (a pending one, or no body: klc's `funcs` map).
+/// -1 for none (no body: klc's `funcs` map).
 pub struct Bodies {
     at: [dyn]i64,
 }

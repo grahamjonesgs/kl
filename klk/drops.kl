@@ -14,9 +14,10 @@
 //! ownstage.kl `run_checked`). `hover_texts` writes the language server's
 //! "dropped here" lines.
 //!
-//! A function whose graph carries a builder error that refuses the program is
-//! left unplanned and named on stderr (`pending F<id> R`); this pending
-//! machinery (`PENDED`, `PEND_WHY`) is being removed (branch sh6s3).
+//! In `run` (`klk stage drops` only), a function whose graph carries a
+//! builder error that refuses the program is named on stderr (`pending F<id>
+//! sh5-graph-error`, which stages.py's drops form reads); `klk build` and `klk
+//! check` report that error with the borrow check's (ownstage.kl).
 //!
 //! Callers: ownstage.kl (`analyse`, `apply`, `number_exits`; moves.kl's
 //! `escape_warnings` and loans.kl's live set read the `FnDrops`), instcheck.kl
@@ -1159,13 +1160,9 @@ pub fn number_exits(p: *Program) {
 
 /// Hook B to hook C (klc check.rs): `hoist_lends`, `number_exits`,
 /// `fill_call_regions`' keys, each function's graph and analysis, then the
-/// drops written into the tree. Each function left to a later step is
-/// named on stderr (`pending F<id> REASON`), and klk's builder inputs line
-/// for each. `regions`: the count of `inst_regions` (the keys added).
-/// The functions `run` left pending, counted (`klk build` refuses then).
-pub var PENDED: i64 = 0;
-/// Their reasons.
-pub var PEND_WHY: [dyn]String = [];
+/// drops written into the tree. A function whose graph carries a builder's
+/// error is named on stderr (`pending F<id> sh5-graph-error`, stages.py's
+/// drops form). `regions`: the count of `inst_regions` (the keys added).
 
 /// Does the graph just built carry an error (`Cfg.errors`, not a
 /// warning)?
@@ -1197,18 +1194,10 @@ pub fn run(p: Program, regions: *i64) -> Program {
         // errors, then the moves' and the loans', deduplicated by
         // `check_with`, and refuses. `klk build` and `klk check` give that
         // list (ownstage.kl `run_checked`, SH5a2); this run, `klk stage
-        // drops`'s, pends the function instead. A warning alone
+        // drops`'s, names the function instead. A warning alone
         // (`raw_of_temp`, `free`'s) refuses nothing.)
-        if bd.pending.len == 0 && graph_refuses(&bd) {
-            bd.pending = format("sh5-graph-error");
-        }
-        if bd.pending.len > 0 {
-            if !graph.GQUIET {
-                os.eprint(format("pending F", f, " ", bd.pending, "\n"));
-            }
-            PENDED += 1;
-            let w = bd.pending.clone();
-            PEND_WHY.push(w);
+        if graph_refuses(&bd) && !graph.GQUIET {
+            os.eprint(format("pending F", f, " sh5-graph-error\n"));
         }
         all.push(analyse(&bd));
     }

@@ -59,10 +59,6 @@ let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
 let MAX_RECURSION_DEPTH: i64 = 128;
 let MAX_RECURSIVE_COST: i64 = 400000;
-/// `klk build --keep-going`'s cap on the instances made past a refusal
-/// (0: none), and the count.
-pub var BUILD_CAP: i64 = 0;
-var MADE: i64 = 0;
 let INSTANCE_COST: i64 = 8;
 
 // ---- the persistent map of the recursion budget (mono.rs `PMap`) -------------------
@@ -111,8 +107,6 @@ pub struct Mono {
     stopped: bool,
     too_deep: collections.HashSet<i64>,
     pnodes: [dyn]PNode,
-    /// A later step's refusal (`sh2d-expansion`), else empty.
-    pending: String,
     /// The function (or `-1 - g`) being walked.
     cur: i64,
     /// The copy's work: (what, id) pairs and the new ids made.
@@ -130,8 +124,8 @@ pub struct Mono {
     cur_admitted: bool,
     /// `inst_regions`' keys `check_instances` added.
     regions: i64,
-    /// `klk stage mono`'s pends of the instance check (`pending-pass` and
-    /// `pending-item` lines), else empty.
+    /// `klk stage mono`'s instance check not run without `--xpart` (a
+    /// `pending-pass check_instances` line), else empty.
     sh5: String,
     /// The whole program's xpart and flowing sets, which the instance
     /// check is seeded with (SH5d, SH5h-2).
@@ -139,10 +133,6 @@ pub struct Mono {
     /// mono's five passes' ranges, `from, to` each in klc's order, indexes
     /// into `diags` (`klk check --diag-keys`, SH5h-2).
     marks: [dyn]i64,
-    /// The instance check's pends: the instances, and the pass from where
-    /// it stopped (`klk check`, SH5h-2; `klk build`, SH5h-3).
-    ckitems: [dyn]instcheck.Item,
-    ckpend: String,
 }
 
 fn vec_of(xs: []const i64) -> [dyn]i64 {
@@ -225,7 +215,6 @@ impl Mono {
             stopped: false,
             too_deep: collections.HashSet.new(),
             pnodes: [],
-            pending: [],
             cur: -1,
             work: [],
             made: [],
@@ -238,8 +227,6 @@ impl Mono {
             sh5: [],
             xseed: instcheck.Seed.none(),
             marks: [],
-            ckitems: [],
-            ckpend: [],
         }
     }
 
@@ -1263,20 +1250,6 @@ impl Mono {
                 return None;
             }
             self.cost += size;
-        }
-        // (`klk build --keep-going` past a refusal: a pending function's
-        // expansion edges are partial, so `may_grow`, and with it the
-        // budget, can miss a recursion klc stops: past BUILD_CAP
-        // instances, refused.)
-        if BUILD_CAP > 0 {
-            MADE += 1;
-            if MADE > BUILD_CAP {
-                if self.pending.len == 0 {
-                    self.pending = format("cap-partial-edges");
-                }
-                self.stopped = true;
-                return None;
-            }
         }
         var f = self.p.funcs[g].clone();
         var map: [dyn]Sub = [];
@@ -3853,16 +3826,13 @@ pub struct MonoOut {
     prog: Program,
     reached: bool,
     diags: Diags,
-    pending: String,
     /// `inst_regions`' keys added (`check_instances`, SH5h-1).
     regions: i64,
-    /// The instance check's pends (`klk stage mono`'s; SH5h-1).
+    /// The instance check not run (`klk stage mono` without `--xpart`;
+    /// SH5h-1).
     sh5: String,
-    /// mono's five passes' ranges and the instance check's pends, as
-    /// `Mono`'s (`klk check`, SH5h-2).
+    /// mono's five passes' ranges, as `Mono`'s (`klk check`, SH5h-2).
     marks: [dyn]i64,
-    ckitems: [dyn]instcheck.Item,
-    ckpend: String,
 }
 
 /// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
@@ -4341,20 +4311,13 @@ impl Mono {
                 self.diags.push(d.clone());
             }
         }
-        for it in inner.items.iter() {
-            append(&self.sh5, "pending-item F", it.f, " ", it.why, "\n");
+        if inner.unseeded.len > 0 {
+            append(&self.sh5, "pending-pass check_instances ", inner.unseeded, "\n");
         }
-        if inner.pend.len > 0 {
-            append(&self.sh5, "pending-pass check_instances ", inner.pend, "\n");
-        }
-        self.ckitems = take(&inner.items);
-        self.ckpend = take(&inner.pend);
     }
 }
 
-/// check.rs from hook C to hook D, without SH4b's parts. The instance
-/// check stops at a pend (§47.2), and the caller refuses on it (since
-/// SH5h-3 `klk build` too: `--trust` ran it on).
+/// check.rs from hook C to hook D.
 pub fn run(p: Program, test: bool) -> MonoOut {
     run_seeded(p, test, instcheck.Seed.none())
 }
@@ -4391,21 +4354,21 @@ pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool,
         m.parts_too_large();
     }
     if m.diags.has_errors() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) };
     }
     if handlers {
         contexts.handler_checks(&m.p, hinfo, &m.diags);
         if m.diags.has_errors() {
-            return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
+            return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) };
         }
     }
     m.p.reached = m.reached(test);
     if m.lost_types() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) };
     }
     m.unique_symbols();
     m.all_zero_warnings();
-    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) }
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) }
 }
 
 impl Mono {

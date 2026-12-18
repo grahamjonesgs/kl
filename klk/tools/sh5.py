@@ -35,7 +35,7 @@ stages.py's `own`, `views` and `verdict` subcommands are this file's.
         repo jobs' paths become identities, `rel_of`), and `complete`
         checked.
     sh5.py selftest
-        `pass_of` and `item_ok` on made-up cases.
+        `pass_of` on made-up cases.
     sh5.py own|views|verdict --klk K [--cache DIR] [--every N] [--probes N] [--jobs N]
         The forms (§2.2, R1-R3): see `own_form`, `views_form`,
         `verdict_form`. Each judges this checkout's whole corpus
@@ -46,8 +46,11 @@ stages.py's `own`, `views` and `verdict` subcommands are this file's.
 The files: klk/tools/sh5-corpus.lst (the probes' digests), sh5-sites.txt
 (klc's sites and their groups), sh5-known.txt (R1's accepted text-differ
 and extra), sh5-exempt.txt (the jobs klc fails on), sh5-floors.txt (R3's
-floors), sh5-ratchet.txt (the jobs both refuse, the diagnostics klk's
-front end leaves pending, the corpus's job counts: checked on every run). The dump's diagnostics are compared without klc's fixes (the
+floors), sh5-ratchet.txt (the jobs both refuse, the corpus's job counts:
+checked on every run). Since SH6s-3 klk pends nothing: a `pending` line
+from klk fails every form, but `klk check --diag-keys`' `pending-pass debug
+not-run` (a debug klc's pass, which klk doesn't run). The dump's
+diagnostics are compared without klc's fixes (the
 `fixes` of a diagnostic, its quick fixes for the language server, aren't
 dumped: SH5a0's built review, NIT 2).
 """
@@ -96,42 +99,6 @@ PASSES = {
 }
 # SH5's passes (the rest are SH2's, SH3's or SH4b's).
 SH5_PASSES = {p for p, g in PASSES.items() if g not in ('sh2d', 'debug', 'sh3')}
-# The groups (§2.4) and the step that ports each (§4, R3's moves): a
-# pending group must be among the function's tags; `a1` is the graph,
-# every function's until SH5a1.
-GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'j': 'SH5b', 'th': 'SH5b', 'va': 'SH5b', 'cc': 'SH5b', 'e': 'SH5b',
-          'vb': 'SH5c', 'lt1': 'SH5d', 'lt1x': 'SH5d', 'lt2': 'SH5e', 'lt1p': 'SH5f', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt2u': 'SH5h'}
-STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5g', 'SH5h']
-# The steps built (the ratchet, §2.4: at a step's exit, a pending of its
-# group or an earlier one fails). (SH5e, plan §54: lt2, R9's closures and
-# walk; its mono half went to SH5h-1, §47 decision 1. SH5h-2, plan §55:
-# lt2u, the instance check's flow passes and `klk check` to hook D; every
-# SH5 group is built, so any `sh5-` pend fails.)
-BUILT = 'SH5h'
-# Steps built out of order, beside BUILT (SH5g beside SH5d, plan §50,
-# decision 1; SH5f-2, plan §51; merged into sh5d, plan §53): their groups
-# are built too. (Empty since SH5h-2: BUILT covers them.)
-ALSO_BUILT = set()
-
-
-def step_built(step):
-    """Is `step` built (the ratchet): up to BUILT, or in ALSO_BUILT?"""
-    return STEPS.index(step) <= STEPS.index(BUILT) or step in ALSO_BUILT
-
-# Event kinds and their groups (§2.4's tags).
-EV_TAGS = {'ElemAssign': ('th',), 'Apart': ('th',), 'Elems': ('th',), 'Captures': ('va',),
-           # (SH5c, plan §48.2 decision 2: a split view parameter's
-           # `ParamHeld` (its placeholders and records, `split_loans`) is
-           # LT1b-2's; the event line doesn't tell a split one.)
-           'ParamHeld': ('vb', 'lt1'),
-           # (SH5b-2, plan §46.2 decision 1: `Part`, `Made` and `Valid` are
-           # milestone TH's events, borrow.rs's docs, and V-b's `origin`
-           # reads them too; a `Part` with a `narrow` is LT1b-2's, below.)
-           'Part': ('th', 'vb'), 'Made': ('th', 'vb'), 'Valid': ('th', 'vb'),
-           'Records': ('vb', 'lt1'), 'HeldWrite': ('vb',), 'ParamPart': ('lt1',), 'Merge': ('lt1x',), 'Flow': ('lt1p',),
-           # (`Static` is LT1's, LD31: a view given to a `'static` position;
-           # §2.4 named it LT2x's.)
-           'Static': ('lt1',), 'Confine': ('lt2x',)}
 
 
 def zstd_write(path, data):
@@ -510,8 +477,8 @@ class Sh5:
         self.at_d = []
         self.sites = {}
         self.diags = []       # (lo, hi, kind, msg, [extra lines])
+        # (klk's `pending` lines, which none may be since SH6s-3.)
         self.pending = []
-        self.pending_front = []
         self.has = False
         self.reached = None
         i = 0
@@ -556,10 +523,8 @@ class Sh5:
             elif w == 'pass':
                 _, lab, fr, to = ln.split(' ')
                 self.passes.append((lab, int(fr), None if to == '-' else int(to)))
-            elif w == 'pending':
+            elif w in ('pending', 'pending-item', 'pending-pass'):
                 self.pending.append(ln)
-            elif w in ('pending-item', 'pending-pass'):
-                self.pending_front.append(ln)
             elif w == 'cfg':
                 m = re.match(r'cfg #(\d+) F(\d+) at (\S+) .*?( same)?$', ln)
                 k, f = int(m.group(1)), int(m.group(2))
@@ -962,52 +927,6 @@ def job_raw(cdir, job):
     return so
 
 
-def tags_of(sec, fmap, table):
-    """Each function's tags (§2.4) from klc's `--sh5` dump at B: every
-    function with a graph has `a1` and `base`; its graphs' event kinds,
-    a clamped borrow (lt2w), xpart (lt1x) and flowing (lt1p) membership,
-    and its diagnostics' sites' groups."""
-    tags = collections.defaultdict(set)
-    for k, body in sec.cfg_text.items():
-        f = sec.cfg_fn[k]
-        tags[f] |= {'a1', 'base'}
-        for ln in body:
-            if ln.startswith('ev '):
-                kind = ln.split(' ', 2)[1]
-                if kind in EV_TAGS:
-                    tags[f].update(EV_TAGS[kind])
-                if kind == 'Part' and ' narrow Some(' in ln:
-                    tags[f].add('lt1')
-                if kind == 'Borrow' and ln.endswith('clamp true'):
-                    tags[f].add('lt2w')
-    for ln in sec.final:
-        m = re.match(r'final xpart \[(.*?)\] flowing \[(.*)\]', ln)
-        if m:
-            for x in re.findall(r'\(F(\d+) ', m.group(1)):
-                tags[int(x)].add('lt1x')
-            for x in re.findall(r'\d+', m.group(2)):
-                tags[int(x)].add('lt1p')
-    for lst in (sec.fn_diags, sec.own_diags):
-        for f, ds in lst:
-            tags[f] |= {'a1', 'base'}
-            for d in ds:
-                if d[5]:
-                    g = table.get(site_key(fmap, d[5], d[3]))
-                    if g:
-                        tags[f].add(g)
-    # (After the functions are known. A function with regions, a signature's lifetimes, LT1's: SH5a2's
-    # borrow check pends a return from one, `returned`'s regions.)
-    for f in sec.regions_fns:
-        if f in tags:
-            tags[f].add('lt1')
-    # (LT2x's gate, `lt2x_now`: own.rs's run reads `active_basic`, LT2x's
-    # walk, in each function; SH5a2's own pends lt2x where it could matter.)
-    if sec.lt2x_now:
-        for f in tags:
-            tags[f].add('lt2x')
-    return tags
-
-
 class Tally:
     def __init__(self, name):
         self.name = name
@@ -1068,31 +987,7 @@ def check_sites(t, sec, fmap, table, where):
                 t.failed(f'{where}: site {site_fn(fmap, site)} {head(msg)!r} in no group (sh5-sites.txt)')
 
 
-def pending_ok(t, g, where):
-    if g not in GROUPS:
-        t.failed(f'{where}: pending group {g} unknown')
-        return False
-    if step_built(GROUPS[g]):
-        t.failed(f'{where}: pending {g}, whose step {GROUPS[g]} is built (the ratchet)')
-        return False
-    return True
-
-
-# The reasons `stage own --only cfg` may pend a run for, by group (§2.4):
-# a `held_classes` run that reads a class the dump doesn't give (its value
-# between two runs) waits for `classify` (SH5c).
-CFG_PENDS = {'interim-classes': 'vb'}
-
 SITE_LINE = re.compile(r'^\s+site \S+$')
-
-
-def split_why(why):
-    """A run's pend, `G` or (R2, a class klk doesn't know) `G by F<root>`:
-    (G, the root or None)."""
-    m = re.match(r'(\S+) by F(\d+)$', why)
-    if m:
-        return m.group(1), int(m.group(2))
-    return why, None
 
 
 def class_entries(ln):
@@ -1102,50 +997,33 @@ def class_entries(ln):
 
 def klk_classes(text):
     """klk's `classes` and `classes-klk` lines (SH5c, `--given runs`), each
-    (entries, {F: (G, root)} pending)."""
+    line's entries."""
     out = {'classes': [], 'classes-klk': []}
-    last = None
     for ln in text.split('\n'):
         w = ln.split(' ', 1)[0]
         if w in out:
-            last = (class_entries(ln), {})
-            out[w].append(last)
-        elif w == 'class-pending' and last is not None:
-            m = re.match(r'class-pending F(\d+) (\S+)(?: by F(\d+))?$', ln)
-            last[1][int(m.group(1))] = (m.group(2), int(m.group(3)) if m.group(3) else int(m.group(1)))
+            out[w].append(class_entries(ln))
     return out
 
 
-def check_classes(res, sec, so, tags, path, rp=None):
+def check_classes(res, sec, so):
     """klk's classes (SH5c) against klc's `classes` lines: the replay's
     (`classes`, klc's runs in klc's order, klk's `classify`) and klk's own
     worklist's (`classes-klk`, the same greatest fixpoint), each entry
-    equal or pending (R2: its group, the root's step not built and among
-    the root's tags). Where klk's runs pend before its first (`rp`, own.rs's
-    run pending, SH5d), klc's are pending."""
+    equal. (Their pends, `class-pending` and `runs-pending`, went in
+    SH6s-3.)"""
     mine = klk_classes(so)
     for w in ('classes', 'classes-klk'):
-        if not mine[w] and rp is not None and rp[0] == 0:
-            g = rp_group(res, rp, tags, path, w)
-            for ln in sec.classes:
-                res['runs'][f'{w} pending {g}'] += len(class_entries(ln))
-            continue
         if len(mine[w]) != len(sec.classes):
             res['fail'].append(f'klk printed {len(mine[w])} {w} lines, klc {len(sec.classes)}')
             continue
-        for ln, (ent, pd) in zip(sec.classes, mine[w]):
+        for ln, ent in zip(sec.classes, mine[w]):
             want = class_entries(ln)
-            if set(ent) | set(pd) != set(want) or set(ent) & set(pd):
-                res['fail'].append(f'{w}: candidates klc {sorted(want)}, klk {sorted(ent)} pending {sorted(pd)}')
+            if set(ent) != set(want):
+                res['fail'].append(f'{w}: candidates klc {sorted(want)}, klk {sorted(ent)}')
                 continue
             for f, x in want.items():
-                if f in pd:
-                    g, root = pd[f]
-                    g = g[4:] if g.startswith('sh5-') else g
-                    if pending_ok(Proxy(res), g, f'{path} {w} F{f}') and g not in tags.get(root, set()):
-                        res['fail'].append(f'{w} F{f} pending {g} by F{root}, not among its tags {sorted(tags.get(root, set()))}')
-                    res['runs'][f'{w} pending {g}'] += 1
-                elif ent[f] == x:
+                if ent[f] == x:
                     res['runs'][f'{w} equal'] += 1
                 else:
                     res['runs'][f'{w} differ'] += 1
@@ -1153,50 +1031,29 @@ def check_classes(res, sec, so, tags, path, rp=None):
                         res['fail'].append(f'{w} F{f}: klc {x}, klk {ent[f]}')
 
 
-def runs_pending(text):
-    """klk's own runs' end (SH5d, `stage own` without `--given runs`): its
-    `runs-pending G by F<root>` line ((the number of runs before it, G,
-    root) or None) and its `final xpart [..]` list (or None)."""
-    n, rp, fin = 0, None, None
+def final_of(text):
+    """klk's `final xpart [..]` list (SH5d, `stage own` without `--given
+    runs`), or None."""
+    fin = None
     for ln in text.split('\n'):
-        if ln.startswith('cfg F'):
-            n += 1
-        elif ln.startswith('runs-pending ') and rp is None:
-            m = re.match(r'runs-pending (\S+) by F(\d+)$', ln)
-            rp = (n, m.group(1), int(m.group(2)))
-        elif ln.startswith('final xpart '):
+        if ln.startswith('final xpart '):
             fin = ln[len('final xpart '):]
-    return rp, fin
+    return fin
 
 
-def rp_group(res, rp, tags, path, what):
-    """`runs-pending`'s group, checked as a pend (R2: its step not built,
-    and among the root's tags)."""
-    g = rp[1][4:] if rp[1].startswith('sh5-') else rp[1]
-    g = CFG_PENDS.get(g, g)
-    if pending_ok(Proxy(res), g, f'{path} {what} runs-pending') and g not in tags.get(rp[2], set()):
-        res['fail'].append(f'{what}: runs pending {g} by F{rp[2]}, not among its tags {sorted(tags.get(rp[2], set()))}')
-    return g
-
-
-def check_final(res, sec, fin, rp):
-    """klk's xpart set (SH5d, its own pass 1's and R2's) against klc's
-    `final xpart [..]`, where klk knows it."""
+def check_final(res, sec, fin):
+    """klk's xpart set (SH5d, its own pass 1's) against klc's `final xpart
+    [..]`."""
     theirs = None
     for ln in sec.final:
         m = re.match(r'final xpart (\[.*?\]) flowing ', ln)
         if m:
             theirs = m.group(1)
     if fin is None:
-        if theirs is not None and rp is None:
+        if theirs is not None:
             res['fail'].append(f'klc\'s final xpart {theirs}, klk printed none')
         return
-    # (`unknown [F..]`: functions whose cross klk doesn't know, which
-    # nothing names: klc's set may have them or not.)
-    m = re.match(r'(\[.*?\])(?: unknown \[(.*)\])?$', fin)
-    fin, unk = m.group(1), set(re.findall(r'F(\d+)', m.group(2) or ''))
-    if theirs is not None and unk:
-        theirs = '[' + ' '.join(x for x in re.findall(r'\(F\d+ [^)]*\)', theirs) if re.match(r'\(F(\d+)', x).group(1) not in unk) + ']'
+    # (Its `unknown [F..]`, R2's, went in SH6s-3: such a line differs.)
     if theirs is None:
         res['fail'].append(f'klk\'s final xpart {fin}, klc printed none')
     elif theirs == fin:
@@ -1208,7 +1065,8 @@ def check_final(res, sec, fin, rp):
 
 def klk_cfg_runs(text):
     """klk's `stage own --only cfg` output: (F, label, body lines or None,
-    why pending)."""
+    why klk didn't replay it: `no-classes-line` or `interim-classes`, the
+    harness replay's limits)."""
     out = []
     lines = text.split('\n')
     i = 0
@@ -1241,7 +1099,6 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
     if not sec.reached:
         res['skip'] = 'B not reached'
         return res
-    tags = tags_of(sec, fmap, table)
     dp = os.path.join(tmp, key + '.B')
     with open(dp, 'wb') as f:
         f.write(raw)
@@ -1257,18 +1114,10 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
         res['runs']['inst-regions equal'] += len(ir)
     else:
         res['fail'].append(f'inst-regions differ: klc {sec.inst_regions[:2]}, klk {ir[:2]}')
-    rp, fin = runs_pending(so)
-    check_classes(res, sec, so, tags, path, rp)
-    check_final(res, sec, fin, rp)
+    check_classes(res, sec, so)
+    check_final(res, sec, final_of(so))
     mine = klk_cfg_runs(so)
-    if rp is not None:
-        # (klk's runs end at `runs-pending`: klc's from there pend, R2.)
-        if len(mine) != rp[0] or len(sec.cfgs) < rp[0]:
-            res['fail'].append(f'klk printed {len(mine)} graphs before runs-pending at {rp[0]}, klc built {len(sec.cfgs)}')
-            return res
-        g = rp_group(res, rp, tags, path, 'graphs')
-        res['runs']['pending ' + g] += len(sec.cfgs) - rp[0]
-    elif len(mine) != len(sec.cfgs):
+    if len(mine) != len(sec.cfgs):
         res['fail'].append(f'klk printed {len(mine)} graphs, klc built {len(sec.cfgs)}')
         return res
     for n, ((k, f, lab, _same, _ln), (g, lab2, body, why)) in enumerate(zip(sec.cfgs, mine)):
@@ -1276,16 +1125,10 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
             res['fail'].append(f'graph {n}: klc F{f} at {lab}, klk F{g} at {lab2}')
             return res
         if body is None:
-            # (A run klk can't build yet: its group's step, not built (the
-            # ratchet), and among the function's tags.)
-            g0, root = split_why(why)
-            root = f if root is None else root
-            g = CFG_PENDS.get(g0, g0[4:] if g0.startswith('sh5-') else g0)
-            if g not in GROUPS:
-                res['fail'].append(f'F{f} at {lab}: klk pends {why!r}, no group')
-            elif pending_ok(Proxy(res), g, f'{path} F{f} at {lab}') and g not in tags.get(root, set()):
-                res['fail'].append(f'F{f} at {lab} pending {why} ({g}), not among F{root}\'s tags {sorted(tags.get(root, set()))}')
-            res['runs']['pending ' + g] += 1
+            # (A run klk didn't replay: a failure, as it was before SH6s-3
+            # (no group, or vb's, built).)
+            res['fail'].append(f'F{f} at {lab}: klk didn\'t replay the run ({why})')
+            res['runs']['not replayed ' + why] += 1
             continue
         want = [x for x in sec.cfg_text[k] if not SITE_LINE.match(x)]
         if want == body:
@@ -1300,19 +1143,15 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
 
 def klk_own_diags(text):
     """klk's `stage own --given classes,runs`: own-diags per function (F ->
-    lines, or ('pending', G)) and its runs ([F, label, why pending or None,
-    fn-diags lines or None])."""
+    lines) and its runs ([F, label, why not replayed (`klk_cfg_runs`) or
+    None, fn-diags lines or None], a run's nocls-diags lines after)."""
     lines = text.split('\n')
     own, runs = {}, []
     i = 0
     while i < len(lines):
         ln = lines[i]
-        m = re.match(r'own-diags F(\d+) (pending (\S+)|\d+)$', ln)
+        m = re.match(r'own-diags F(\d+) \d+$', ln)
         if m:
-            if m.group(3):
-                own[int(m.group(1))] = ('pending', m.group(3))
-                i += 1
-                continue
             j = i + 1
             while j < len(lines) and lines[j].startswith('  '):
                 j += 1
@@ -1322,7 +1161,7 @@ def klk_own_diags(text):
         m = re.match(r'cfg F(\d+) at (\S+)( pending (.*))?$', ln)
         if m:
             runs.append([int(m.group(1)), m.group(2), m.group(4), None])
-        elif (ln.startswith('fn-diags F') or ln.startswith('pre-diags F') or ln.startswith('nocls-diags F')) and runs:
+        elif (ln.startswith('fn-diags F') or ln.startswith('nocls-diags F')) and runs:
             j = i + 1
             while j < len(lines) and lines[j].startswith('  '):
                 j += 1
@@ -1405,10 +1244,9 @@ def own_one(a, raw, r, fmap, table, tmp):
     """The own form on one job (SH5a2): klk's `stage own` (SH5d: its own
     runs, `held_classes`' replayed in klc's order, which since KF8 is
     klk's worklist's own, ascending) on klc's B dump, each function's own-diags and each run's
-    fn-diags against klc's, line for line (`site` lines left out). A
-    function or run klk pends: its group's step not built (the ratchet) and
-    among the function's tags; klc's errors where klk neither pends nor
-    gives them: UNSOUND."""
+    fn-diags against klc's, line for line (`site` lines left out); klc's
+    errors klk doesn't give: UNSOUND. (Its pends' rules went in SH6s-3: a
+    run klk doesn't replay fails.)"""
     if getattr(a, 'only', None) == 'cfg':
         return own_cfg_one(a, raw, r, fmap, table, tmp)
     key, path = r['key'], r['path']
@@ -1417,7 +1255,6 @@ def own_one(a, raw, r, fmap, table, tmp):
     if not sec.reached:
         res['skip'] = 'B not reached'
         return res
-    tags = tags_of(sec, fmap, table)
     dp = os.path.join(tmp, key + '.B')
     with open(dp, 'wb') as f:
         f.write(raw)
@@ -1444,25 +1281,12 @@ def own_one(a, raw, r, fmap, table, tmp):
     def errs(lines):
         return any(re.match(r'  diag \d+ \d+ error ', x) for x in lines or [])
 
-    def pend(f, g, what):
-        g, root = split_why(g)
-        root = f if root is None else root
-        g = CFG_PENDS.get(g, g)
-        if g.startswith('sh5-'):
-            g = g[4:]
-        if pending_ok(Proxy(res), g, f'{path} F{f} {what}') and g not in tags.get(root, set()):
-            res['fail'].append(f'F{f} {what} pending {g} (by F{root}), not among its tags {sorted(tags.get(root, set()))}')
-        return g
-
-    rp, fin = runs_pending(so)
-    check_classes(res, sec, so, tags, path, rp)
-    check_final(res, sec, fin, rp)
+    check_classes(res, sec, so)
+    check_final(res, sec, final_of(so))
 
     for f in sorted(set(c_own) | set(k_own)):
         x, y = c_own.get(f), k_own.get(f)
-        if isinstance(y, tuple):
-            res['runs']['own-diags pending ' + pend(f, y[1], 'own-diags')] += 1
-        elif x == y:
+        if x == y:
             res['runs']['own-diags equal'] += 1
         else:
             res['runs']['own-diags differ'] += 1
@@ -1470,15 +1294,7 @@ def own_one(a, raw, r, fmap, table, tmp):
                 res['unsound'].append(f'{path} F{f}: own-diags klc {(x or [None])[:2]}, klk {(y or [None])[:2]}')
             elif len(res['fail']) < 3:
                 res['fail'].append(f'F{f} own-diags differ:\n      klc ' + '\n          '.join(x or ['(none)']) + '\n      klk ' + '\n          '.join(y or ['(none)']))
-    if rp is not None:
-        # (klk's runs end at `runs-pending`: klc's from there pend, R2.)
-        if len(k_runs) != rp[0] or len(c_runs) < rp[0]:
-            res['fail'].append(f'klk ran {len(k_runs)} graphs before runs-pending at {rp[0]}, klc {len(c_runs)}')
-            return res
-        g = rp_group(res, rp, tags, path, 'runs')
-        res['runs']['fn-diags pending ' + g] += len(c_runs) - rp[0]
-        c_runs = c_runs[:rp[0]]
-    elif len(c_runs) != len(k_runs):
+    if len(c_runs) != len(k_runs):
         res['fail'].append(f'klk ran {len(k_runs)} graphs, klc {len(c_runs)}')
         return res
     def prefix(n, f, lab, x, y, what):
@@ -1506,12 +1322,10 @@ def own_one(a, raw, r, fmap, table, tmp):
         if len(kr) > 4 and x is not None:
             prefix(n, f, lab, x, kr[4], 'nocls-diags')
         if why is not None:
-            res['runs']['fn-diags pending ' + pend(f, why, f'at {lab}')] += 1
-            if y is not None and x is not None:
-                # (Pending at the loans: klk's `pre-diags`, the builder's
-                # errors and the moves', which klk build and check refuse
-                # on.)
-                prefix(n, f, lab, x, y, 'pre-diags')
+            # (A run klk didn't replay (`klk_cfg_runs`): a failure, as it
+            # was before SH6s-3 (no group, or vb's, built).)
+            res['fail'].append(f'F{f} at {lab} (run {n}): klk didn\'t replay the run ({why})')
+            res['runs']['fn-diags not replayed ' + why] += 1
             continue
         if x == y:
             res['runs']['fn-diags equal'] += 1
@@ -1614,7 +1428,7 @@ def views_one(a, raw, r, fmap, table, tmp):
         with open(dp, 'rb') as f:
             mine_recs = b_records(f.read())
         os.remove(dp)
-    if rc == 'timeout' or rc not in (0, 1, 3):
+    if rc == 'timeout' or rc not in (0, 1):
         res['fail'].append(f'klk build exit {rc}: {se.strip()[-300:]}')
         return res
     mine = Sh5(so)
@@ -1639,45 +1453,18 @@ def views_one(a, raw, r, fmap, table, tmp):
                 c[f'records {k} equal'] += 1
             else:
                 res['fail'].append(f'records {k}: klc {theirs.get(k, "-")[:160]!r}, klk {mine_recs.get(k, "-")[:160]!r}')
-    items, passes = front_pends(mine.pending_front)
-    fronts = bool(items or passes)
-    # (A difference is a failure, unless klk's front end left something
-    # pending that holds it: SH5a0's built review, MINOR 2.)
-    listed = r['id'] in FRONT_JOBS()
+    # (Nothing pends since SH6s-3: a `pending` line in klk's section fails.
+    # Until then a difference was a failure unless klk's front end left
+    # something pending that held it: SH5a0's built review, MINOR 2.)
+    for ln in mine.pending:
+        res['fail'].append(f'klk pends: {ln[:160]}')
     if mine.at_a == sec.at_a:
         c['sh5-a count equal'] += 1
-    elif items and listed:
-        c['sh5-a count differs (klk pends items)'] += 1
-        res.setdefault('notes', []).append(f'sh5-a count: klc {sec.at_a}, klk {mine.at_a}, klk pends {sorted({w for _, _, w in items})}: {path} {r["opts"]}')
     else:
         res['fail'].append(f'the count at A: klc {sec.at_a}, klk {mine.at_a}')
-    pend = {}
-    for ln in mine.pending:
-        w = ln.split(' ')
-        if w[1] == 'pass':
-            pend['pass ' + w[2]] = w[3][4:] if w[3].startswith('sh5-') else w[3]
-        else:
-            pend[w[1]] = w[2][4:] if w[2].startswith('sh5-') else w[2]
-    for k, g in pend.items():
-        if g == 'front':
-            # (SH5a2: `mixed`, base's and built, pends on the front end
-            # where a function pends and `checked_parts` doesn't run.)
-            if not fronts:
-                res['fail'].append(f'klk pends {k} on its front end, which left nothing pending')
-            c[f'pending {k} front'] += 1
-            continue
-        want = VIEW_PENDS.get(k)
-        if want is None:
-            res['fail'].append(f'klk pends {k}, which klk\'s section at B doesn\'t have')
-        elif g != want and g != 'a1':
-            res['fail'].append(f'klk pends {k} on {g}, which is {want}\'s')
-        pending_ok(Proxy(res), g, f'{path}: {k}')
-        c[f'pending {k} {g}'] += 1
     # The graph's records at B (SH5a1): klk's line equal to klc's, unless
-    # klk pends it or klc didn't reach B.
+    # klc didn't reach B.
     for k in ('lt_leaves', 't_outlives'):
-        if k in pend:
-            continue
         mk, kc = mine.recs_b.get(k), sec.recs_b.get(k)
         if kc is None:
             c[f'record {k}: klc has none (B not reached)'] += 1
@@ -1686,22 +1473,18 @@ def views_one(a, raw, r, fmap, table, tmp):
         else:
             res['fail'].append(f'record {k}: klc {kc[:120]!r}, klk {(mk or "none")[:120]!r}')
     # The obligations at A and the verdicts at B (SH5b-2): klk's lines
-    # klc's, unless klk pends them (on its front end) or klc didn't reach
-    # the hook. (`stmt`: klk doesn't keep klc's `stmt_lo`, which places a
-    # quick fix only, SH5b-1's decision 2.)
-    if 'records-a' not in pend:
-        if sec.at_a is None:
-            c['records-a: klc has none (A not reached)'] += 1
+    # klc's, unless klc didn't reach the hook. (`stmt`: klk doesn't keep
+    # klc's `stmt_lo`, which places a quick fix only, SH5b-1's decision 2.)
+    if sec.at_a is None:
+        c['records-a: klc has none (A not reached)'] += 1
+    else:
+        ka = [re.sub(r' stmt (None|Some\(\d+\))', ' stmt -', x) for x in sec.recs_a]
+        if ka == mine.recs_a:
+            c['records-a equal'] += 1
         else:
-            ka = [re.sub(r' stmt (None|Some\(\d+\))', ' stmt -', x) for x in sec.recs_a]
-            if ka == mine.recs_a:
-                c['records-a equal'] += 1
-            else:
-                k = next((i for i in range(min(len(ka), len(mine.recs_a))) if ka[i] != mine.recs_a[i]), min(len(ka), len(mine.recs_a)))
-                res['fail'].append(f'records-a: {len(ka)} klc, {len(mine.recs_a)} klk; the first that differs ({k}): klc {(ka[k] if k < len(ka) else "-")[:160]!r}, klk {(mine.recs_a[k] if k < len(mine.recs_a) else "-")[:160]!r}')
-    for k, pk in (('verdicts call_only', 'verdicts'), ('verdicts result_only', 'verdicts'), ('view_verdicts', 'view_verdicts')):
-        if pk in pend:
-            continue
+            k = next((i for i in range(min(len(ka), len(mine.recs_a))) if ka[i] != mine.recs_a[i]), min(len(ka), len(mine.recs_a)))
+            res['fail'].append(f'records-a: {len(ka)} klc, {len(mine.recs_a)} klk; the first that differs ({k}): klc {(ka[k] if k < len(ka) else "-")[:160]!r}, klk {(mine.recs_a[k] if k < len(mine.recs_a) else "-")[:160]!r}')
+    for k in ('verdicts call_only', 'verdicts result_only', 'view_verdicts'):
         mk, kc = mine.recs_b.get(k), sec.recs_b.get(k)
         if kc is None:
             c[f'record {k}: klc has none (B not reached)'] += 1
@@ -1710,34 +1493,25 @@ def views_one(a, raw, r, fmap, table, tmp):
         else:
             res['fail'].append(f'record {k}: klc {kc[:160]!r}, klk {(mk or "none")[:160]!r}')
     # The A -> B passes: each klc range klk's too (its count of
-    # diagnostics), or pending.
+    # diagnostics).
     mr = {lab: (fr, to) for lab, fr, to in mine.passes}
     for lab, fr, to in sec.passes:
         if lab not in VIEW_PASSES:
             continue
         if lab not in mr:
-            if 'pass ' + lab not in pend:
-                res['fail'].append(f'klc\'s pass {lab}: klk neither runs nor pends it')
+            res['fail'].append(f'klc\'s pass {lab}: klk doesn\'t run it')
             continue
         n1 = (to - fr) if to is not None else None
         n2 = mr[lab][1] - mr[lab][0]
         if n1 == n2:
             c[f'pass {lab} equal'] += 1
-        elif listed and (lab in passes or (lab == 'expansion' and items)):
-            c[f'pass {lab} differs (klk pends)'] += 1
-            res.setdefault('notes', []).append(f'pass {lab}: klc {n1}, klk {n2}, klk pends: {path} {r["opts"]}')
         else:
             res['fail'].append(f'pass {lab}: klc {n1} diagnostics, klk {n2}')
-    if fronts:
-        c['programs where klk\'s front end pends'] += 1
     return res
 
 
-# klc's passes between hooks A and B (the views form), and what klk's
-# section may pend at B, with the group (§2.4) each is.
+# klc's passes between hooks A and B (the views form).
 VIEW_PASSES = ['callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'recursive_views', 'contexts', 'r9_walk', 'f8walk']
-VIEW_PENDS = {'records-a': 'j', 'verdicts': 'j', 'view_verdicts': 'va', 'lt_leaves': 'a1', 't_outlives': 'a1'}
-VIEW_PENDS.update({'pass ' + p: PASSES[p] for p in VIEW_PASSES if PASSES[p] not in ('sh2d',)})
 
 
 def b_records(raw):
@@ -1754,18 +1528,6 @@ def b_records(raw):
             m = re.search(r' (closures \[.*?\] closure_structs \[.*?\]) exempt ', ln)
             out['closures'] = m.group(1) if m else ln
     return out
-
-
-_front_jobs = []
-
-
-def FRONT_JOBS():
-    """The jobs sh5-ratchet.txt lists front-end pends for: only there may
-    klk's pends explain a difference in the views form (F3)."""
-    if not _front_jobs:
-        rat = read_ratchet()
-        _front_jobs.append({e[0] for e in rat['front']} if rat else set())
-    return _front_jobs[0]
 
 
 def views_form(a):
@@ -1786,29 +1548,14 @@ def views_form(a):
     return t.report()
 
 
-# The passes `klk check` runs (pipeline.kl `front`): the rest pend.
+# The passes `klk check` runs (pipeline.kl `front`): a klc error in one that
+# klk doesn't give is UNSOUND.
 KLK_CHECK_PASSES = {'check', 'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'recursive_views', 'contexts',
                     'r9_walk', 'f8walk', 'own', 'borrow', 'held_value_gates', 'hidden_names'}
 # mono's passes and `late` (to hook D), which `klk check` runs since SH5h-2
-# (plan §55): where something before hook C pends they pend whole on it;
-# where the instance check pends, it, `mixed_inst` and `late` do.
+# (plan §55).
 MONO_CHECK_PASSES = {'mono', 'recursive_views_inst', 'backstop', 'unaccounted', 'check_instances', 'mixed_inst', 'late'}
 KLK_CHECK_PASSES |= MONO_CHECK_PASSES
-# check.rs's passes between hooks B and C that `klk check` runs since
-# SH5a2 (ownstage.kl `run_checked`). A function klk can't check yet is a
-# `pending-item` on its group; a pass may pend whole on a group (its
-# graphs' records aren't klk's yet, or a pending function may make klc's
-# later passes run: `run_checked`'s doc), or on `front` where klk's front
-# end left something pending (its callers' graphs call a stand-in).
-SH5A2_PASSES = {'own', 'borrow', 'held_value_gates', 'hidden_names'}
-# The passes after the bridge `klk check` runs, or pends whole (on `front`
-# or an SH5 group): R9's and F8's walks since SH5a2's merge of SH5f1, and
-# SH5a2's.
-CHECK_WHOLE_PASSES = SH5A2_PASSES | {'r9_walk', 'f8walk'} | MONO_CHECK_PASSES
-# check.rs's parts between hooks A and B that klk runs since SH5b-1
-# (pipeline.kl `checked_parts`), except where a function pends: then klk
-# pends them on their groups (`pending check sh5b-skipped`).
-SH5B_PASSES = {'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed'}
 
 # (`klk build`'s excuses, KLK_BUILD_PASSES, KLK_BUILD_GROUPS,
 # KLK_BUILD_PER_DIAG and `ported_refusals`, with stages.py's
@@ -1816,7 +1563,9 @@ SH5B_PASSES = {'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed'}
 # build past while `klk check` pended them. Gone at SH5h-3: `klk build`
 # runs every check and refuses on any pend, so `stages.py fail` and
 # `build` call klc refusing where klk builds UNSOUND and a pend WRONG,
-# with no table to consult; SELF_HOSTING_PLAN §57.)
+# with no table to consult; SELF_HOSTING_PLAN §57. The front end's and
+# the SH5 groups' pends (`pending-item`, `pending-pass PASS G`, the
+# ratchet's `front` entries, `item_ok`) went in SH6s-3.)
 
 
 def skip_test(sec, raw, which):
@@ -1855,133 +1604,6 @@ def skip_test(sec, raw, which):
     return bad
 
 
-def sources(raw, path):
-    """The program's files from the dump's `file K base B len L "NAME"`
-    lines: (base, text) each (a library's from this checkout's lib/)."""
-    out = []
-    for m in re.finditer(r'^file \d+ base (\d+) len (\d+) fnv \S+ "(.*)"$', raw, re.M):
-        name = m.group(3)
-        p = os.path.join(REPO, name) if name.startswith('lib/') else os.path.join(os.path.dirname(path), name)
-        try:
-            # (Bytes: spans are byte offsets.)
-            text = open(p, 'rb').read()
-        except OSError:
-            text = None
-        out.append((int(m.group(1)), int(m.group(2)), text))
-    return out
-
-
-# The steps klk's checker pends an item on (check.kl's `pending`: b2's
-# constant evaluation, SH2d's closures); a `pending-item` or a front-end
-# `pending-pass` with any other is a failure (SH5a0's fix check, F1, F2).
-KLK_STEPS = {'b2', 'd'}
-FN_HEAD = re.compile(r'^\s*(?:pub\s+)?(?:unsafe\s+)?(?:extern\s+(?:"[^"]*"\s+)?)?(?:export\s+)?(?:test\s+)?fn\s+$')
-GLOBAL_HEAD = re.compile(r'^\s*(?:pub\s+)?(?:var|let)\s+$')
-CONST_HEAD = re.compile(r'^\s*(?:pub\s+)?const\s+$')
-CHAR = re.compile(rb"'(?:\\.[^']*|[^\\'])'")
-
-
-def skip_lex(text, i):
-    """Past a string, char literal or comment at `i` (bytes), else None."""
-    c = text[i:i + 1]
-    if text.startswith(b'//', i):
-        e = text.find(b'\n', i)
-        return len(text) if e < 0 else e
-    if text.startswith(b'/*', i):
-        d, k = 0, i
-        while k < len(text):
-            if text.startswith(b'/*', k):
-                d, k = d + 1, k + 2
-            elif text.startswith(b'*/', k):
-                d, k = d - 1, k + 2
-                if d == 0:
-                    return k
-            else:
-                k += 1
-        return len(text)
-    if c == b'"':
-        k = i + 1
-        while k < len(text) and text[k:k + 1] != b'"':
-            k += 2 if text[k:k + 1] == b'\\' else 1
-        return k + 1
-    if c == b"'":
-        m = CHAR.match(text, i)
-        return m.end() if m else None
-    return None
-
-
-def scan(text, a, b):
-    """Brackets from `a` to `b`: (depth at b, never negative, the first
-    `{` at depth 0 and its match's end, a `;` at depth 0)."""
-    d, k, ok, semi, body, body_end = 0, a, True, False, None, None
-    while k < b:
-        e = skip_lex(text, k)
-        if e is not None:
-            k = e
-            continue
-        c = text[k:k + 1]
-        if c in (b'(', b'[', b'{'):
-            if c == b'{' and d == 0 and body is None:
-                body = k
-            d += 1
-        elif c in (b')', b']', b'}'):
-            d -= 1
-            if d < 0:
-                ok = False
-            if c == b'}' and d == 0 and body is not None and body_end is None:
-                body_end = k + 1
-        elif c == b';' and d == 0:
-            semi = True
-        k += 1
-    return d, ok, semi, body_end
-
-
-def item_ok(srcs, lo, hi, step='d'):
-    """Is `lo..hi` exactly one item of the program (klk's `pending-item`),
-    pending on one of klk's steps? In one file, and one of: a function
-    from its name (after `fn`) to its body's `}`; a top-level `var` or
-    `let` (outside every brace), or a `const`, from its name to its value's end, before the `;`;
-    an `every` or `interrupt` handler from its keyword to its body's `}`.
-    (Else klk could pend any span: SH5a0's fix check, F1.)"""
-    if step not in KLK_STEPS:
-        return False
-    for base, n, text in srcs:
-        if base <= lo and hi <= base + n:
-            if text is None:
-                return False
-            if isinstance(text, str):
-                text = text.encode()
-            a, b = lo - base, hi - base
-            if not a < b <= len(text):
-                return False
-            line0 = text.rfind(b'\n', 0, a) + 1
-            before = text[line0:a].decode('utf-8', 'replace')
-            d, ok, semi, body_end = scan(text, a, b)
-            if FN_HEAD.match(before) or (before.strip() == '' and re.match(rb'(every|interrupt)\b', text[a:])):
-                # (The first `{` is the body's: no braces in a signature.)
-                return ok and d == 0 and body_end == b
-            if GLOBAL_HEAD.match(before) or CONST_HEAD.match(before):
-                # (A `var` or `let` at the top level: outside every brace,
-                # so never a statement; indented in a fragment.)
-                top = GLOBAL_HEAD.match(before) is None or scan(text, 0, a)[0] == 0
-                return top and ok and d == 0 and not semi and text[b:].lstrip(b' \t\r\n').startswith(b';')
-            return False
-    return False
-
-
-def front_pends(lines):
-    """klk's `pending-item LO HI STEP` and `pending-pass PASS STEP` lines (a
-    pass pended twice is `?`: a failure where it is read)."""
-    items, passes = [], {}
-    for ln in lines:
-        w = ln.split(' ')
-        if w[0] == 'pending-item' and len(w) == 4:
-            items.append((int(w[1]), int(w[2]), w[3]))
-        elif w[0] == 'pending-pass' and len(w) == 3:
-            passes[w[1]] = w[2] if w[1] not in passes else '?'
-    return items, passes
-
-
 def ktext(d):
     """A diagnostic's whole text, its message and the lines under it, as a
     digest (KNOWN's fourth column, SH5a0's built review, MINOR 4)."""
@@ -1995,7 +1617,6 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     sec = Sh5(raw)
     where = f'{path} {r["opts"]}'
     res['known'] = []
-    res['front'] = []
     res['id'] = r['id']
     if raw.startswith(b"error: klc: can't read"):
         # (Not UTF-8: klc refuses to read it; so must klk.)
@@ -2014,118 +1635,27 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     rc, so, se, t = klk_run(cmd, os.path.dirname(path))
     res['rc'] = rc
     c = res['c']
-    if rc not in (0, 1, 3):
+    if rc not in (0, 1):
         res['fail'].append(f'klk check exit {rc}: {se.strip()[-300:]}')
         return res
     lines = so.split('\n')
     skips = {}
     keys = {}
+    # (The passes klk doesn't run: `pending-pass PASS not-run`, a debug
+    # klc's pass only. Nothing else pends since SH6s-3: any other
+    # `pending` line fails.)
+    passes = {}
     for ln in lines:
         w = ln.split(' ')
         if w[0] == 'skip':
             skips[w[1]] = w[2]
         elif w[0] == 'key':
             keys[int(w[1])] = w[2]
-    items, passes = front_pends(lines)
-    srcs = None
-    good = []
-    for lo, hi, why in items:
-        srcs = srcs if srcs is not None else sources(raw.decode('utf-8', 'replace'), path)
-        if why.startswith('sh5-'):
-            # (SH5a2's items are functions own.rs's run or the borrow check
-            # pends: klc's own extent of one, name to body's end, from its
-            # dump where klc reached B.)
-            if (lo, hi) in sec.fn_items or item_ok(srcs, lo, hi):
-                good.append((lo, hi, why))
-                pending_ok(Proxy(res), why[4:], f'{path}: item {lo} {hi}')
+        elif w[0] in ('pending', 'pending-item', 'pending-pass'):
+            if w[0] == 'pending-pass' and len(w) == 3 and w[2] == 'not-run' and PASSES.get(w[1]) == 'debug' and w[1] not in passes:
+                passes[w[1]] = 'not-run'
             else:
-                res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program')
-        elif item_ok(srcs, lo, hi, why):
-            good.append((lo, hi, why))
-        else:
-            res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program pending on a klk step')
-    items = good
-    for p, why in list(passes.items()):
-        if why == '?':
-            res['fail'].append(f'klk pends pass {p} twice')
-        elif p in SH5B_PASSES:
-            if 'pending check sh5b-skipped ' not in so:
-                res['fail'].append(f'klk pends pass {p} ({why}), which it runs where no function pends')
-                del passes[p]
-            elif not items:
-                # (klk skips them only where a function pends, which is
-                # always a pending item: SH5a0's second fix check, G1.)
-                res['fail'].append(f'klk pends pass {p} ({why}) as sh5b-skipped with no pending item')
-                del passes[p]
-            elif why == 'front' and p == 'mixed':
-                # (`mixed`'s group, base, is built: SH5a2's.)
-                pass
-            elif not why.startswith('sh5-'):
-                res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
-                del passes[p]
-            else:
-                pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
-        elif p in KLK_CHECK_PASSES:
-            if p in CHECK_WHOLE_PASSES:
-                if why == 'front':
-                    if not items and 'pending check ' not in so:
-                        res['fail'].append(f'klk pends pass {p} on its front end, which left nothing pending')
-                elif not why.startswith('sh5-'):
-                    res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
-                else:
-                    pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
-            elif p not in ('linux', 'recursive_views', 'contexts'):
-                res['fail'].append(f'klk pends its own pass {p} ({why}): only linux, recursive_views and contexts skip pending items')
-            elif not any(w == why for _, _, w in items):
-                # (linux, recursive_views and contexts pend when they meet a pending
-                # function: one must be there, on the same step. F2.)
-                res['fail'].append(f'klk pends pass {p} on {why!r} with no pending item on that step')
-                del passes[p]
-        elif p not in PASSES:
-            res['fail'].append(f'klk pends an unknown pass {p}')
-        elif why == 'not-run':
-            # (SH5h-2: `klk check` runs mono and `late` too.)
-            if PASSES[p] != 'debug':
-                res['fail'].append(f'klk pends pass {p} as not-run')
-        elif not why.startswith('sh5-'):
-            res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
-        else:
-            pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
-    # A whole pass pended for a pending function's events (`run_checked`'s
-    # `later`) names their group, read from klc's own graphs: lt1p where a
-    # pass-1 graph holds a Flow (the flow passes) or a HeldWrite (R2); not
-    # any unbuilt group (the SH5a2 built review, MINOR 3, mutant M22). (Pends of the whole program, the
-    # front end's or F8's, pend `own` too; R9's and own's pend other groups.)
-    if 'own' not in passes:
-        # (A run `same` as the run before it of that graph, its classes',
-        # has that run's body.)
-        evs = {}
-        num, pass1 = None, False
-        held_w = flow = False
-        for ln in sec.lines:
-            if ln.startswith('cfg #'):
-                w = ln.split(' ')
-                num, pass1 = w[1], w[4] == 'pass1'
-                if ln.endswith(' same'):
-                    hw, fl = evs.get(num, (False, False))
-                    held_w, flow = held_w or (pass1 and hw), flow or (pass1 and fl)
-                    num = None
-                else:
-                    evs[num] = (False, False)
-            elif num is not None and (ln.startswith('ev HeldWrite ') or ln.startswith('ev Flow ')):
-                hw, fl = evs[num]
-                evs[num] = (hw or ln.startswith('ev HeldWrite '), fl or ln.startswith('ev Flow '))
-                if pass1:
-                    held_w, flow = held_w or evs[num][0], flow or evs[num][1]
-        # (SH5c: V-b judged, a function with a HeldWrite pends only on a
-        # later group of its own. SH5d: lt1x built, pass 2 is klk's; a
-        # whole pend on lt1p needs a pass-1 graph with a Flow (the flow
-        # passes), or one with a HeldWrite (a pending function's unknown
-        # cross, R2, whose group lt1p may be).)
-        want = {'sh5-lt1p'} if flow or held_w else set()
-        for p in ('borrow', 'held_value_gates', 'view_items'):
-            if passes.get(p) == 'sh5-lt1p' and passes[p] not in want:
-                res['fail'].append(f'klk pends pass {p} on lt1p, but klc\'s graphs give no HeldWrite or Flow')
+                res['fail'].append(f'klk pends: {ln[:160]}')
     # (SH5f2: LT1+'s final flowing set, where klk's borrow check ran whole,
     # against klc's, by the functions' extents.)
     kf = [ln for ln in lines if ln.startswith('final-flowing')]
@@ -2135,12 +1665,10 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         if not cf:
             c['final flowing: klc has none'] += 1
         else:
-            # (`?X`: klk doesn't know whether X flows, R2, and nothing reads it.)
-            unk = {w[1:] for w in kf[0].split(' ')[1:] if w.startswith('?')}
-            theirs_f = sorted({sec.fn_extent.get(int(x), f'F{x}') for x in re.findall(r'\d+', cf[-1].group(2))} - unk)
-            ours_f = sorted({w for w in kf[0].split(' ')[1:] if not w.startswith('?')})
-            if unk:
-                c['final flowing: klk leaves some unknown (R2, unread)'] += 1
+            # (Its `?X`, a function R2 didn't know, went in SH6s-3: one
+            # differs.)
+            theirs_f = sorted({sec.fn_extent.get(int(x), f'F{x}') for x in re.findall(r'\d+', cf[-1].group(2))})
+            ours_f = sorted(set(kf[0].split(' ')[1:]))
             if theirs_f == ours_f:
                 c['final flowing equal' + (' (nonempty)' if ours_f else '')] += 1
             else:
@@ -2166,72 +1694,39 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     for kk in set(theirs) | set(ours):
         t1, t2 = theirs.get(kk, []), ours.get(kk, [])
         dk = ' '.join(str(x) for x in (kk[0],) + kk[2:])
-        # (A pass klk pends whole on a group not built: its diagnostics are
-        # pass 1's, which klc's later passes (pass 2, the flow passes)
-        # replace for the functions they run again; their text or presence
-        # isn't judged, R1's classes being for a pass klk ran without
-        # pending (SH5b-2, plan §46.2, decision 4).)
-        pp = passes.get(kk[0], '')
-        whole = pp.startswith('sh5-') and pp[4:] in GROUPS and not step_built(GROUPS[pp[4:]])
         for i in range(max(len(t1), len(t2))):
             if i < len(t1) and i < len(t2):
                 matched.append((t2[i][6], t1[i][6]))
                 cls = 'equal' if t1[i][3:5] == t2[i][3:5] else 'text-differ'
-                if cls != 'equal' and whole:
-                    c[f'diag text-differ (pass {kk[0]} pends whole: {pp})'] += 1
-                    continue
                 c['diag ' + cls] += 1
                 if cls != 'equal':
                     res['known'].append((key, cls, dk, ktext(t2[i]), where))
                 continue
             if i < len(t2):
-                if whole:
-                    c[f'diag extra (pass {kk[0]} pends whole: {pp})'] += 1
-                    continue
                 c['diag extra'] += 1
                 res['known'].append((key, 'extra', dk, ktext(t2[i]), where))
                 continue
-            # A klc diagnostic klk has no match for: pending only where klk
-            # says so, for this diagnostic (SH5a0's built review, MAJOR 2).
+            # A klc diagnostic klk has no match for (SH5a0's built review,
+            # MAJOR 2): UNSOUND for an error (a warning: a failure), but in
+            # a debug klc's pass klk doesn't run.
             p, lo, hi, kind = kk[0], kk[2], kk[3], kk[4]
             msg = t1[i][3][:90]
-            if p in KLK_CHECK_PASSES and not (p in SH5B_PASSES and p in passes):
-                inside = [w for ilo, ihi, w in items if ilo <= lo and hi <= ihi]
-                step = inside[0] if inside else passes.get(p)
-                if step is not None:
-                    # (Each excuse is listed: SH5a0's fix check, F3.)
-                    c[f'diag pending (in a pending item: {step})' if inside else f'diag pending (pass {p} pends: {step})'] += 1
-                    res['front'].append((r['id'], f'{p} {lo} {hi} {kind}', step))
-                elif kind == 'error':
-                    res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk neither reports nor pends it')
+            if p in KLK_CHECK_PASSES:
+                if kind == 'error':
+                    res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk doesn\'t report it')
                     c['diag UNSOUND'] += 1
                 else:
                     res['fail'].append(f'klc warning {p} {lo} {hi} {msg!r} missing in klk')
                     c['diag missing-warning'] += 1
                 continue
             g = PASSES.get(p, p)
-            if g == 'site':
-                site = t1[i][5]
-                g = table.get(site_key(fmap, site, t1[i][3]), 'no-site') if site else 'no-site'
-            kp = passes.get(p)
-            if kp is None:
-                if kind == 'error':
-                    res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk doesn\'t pend pass {p}')
-                    c['diag UNSOUND'] += 1
-                else:
-                    res['fail'].append(f'klc warning {p} {lo} {hi} {msg!r}: klk doesn\'t pend pass {p}')
-            elif kp == 'not-run':
-                c[f'diag pending {g} (klk check stops at B)'] += 1
-            elif kp[4:] == g or (kp[4:] == 'base' and PASSES.get(p) == 'site'):
-                # (A pass whose diagnostics' groups are their sites': klk
-                # runs none of the graph's passes until SH5a2, `base`.)
-                c[f'diag pending {g}' + ('' if kp[4:] == g else ' (klk: base)')] += 1
-                if p in SH5B_PASSES:
-                    # (klk's own passes, skipped: listed in the ratchet as
-                    # front-end pends are, G1.)
-                    res['front'].append((r['id'], f'{p} {lo} {hi} {kind}', kp))
+            if passes.get(p) == 'not-run':
+                c[f'diag not run {g} (a debug klc\'s pass)'] += 1
+            elif kind == 'error':
+                res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk doesn\'t run pass {p}')
+                c['diag UNSOUND'] += 1
             else:
-                res['fail'].append(f'klc {p} {lo} {hi} {msg!r} is {g}\'s, but klk pends pass {p} on {kp[4:]}')
+                res['fail'].append(f'klc warning {p} {lo} {hi} {msg!r}: klk doesn\'t run pass {p}')
     # klc's list order: the diagnostics both give, in klk's order, are in
     # klc's (the SH5a2 built review, MINOR 3; the own form compares a
     # function's list, this the program's).
@@ -2267,19 +1762,18 @@ def verdict_form(a):
     t = None
     seen = []
     rat = read_ratchet()
-    run = {'refused': set(), 'front': set(), 'ids': set()}
+    run = {'refused': set(), 'ids': set()}
     for t, res in run_form(a, 'verdict', verdict_one):
         run['ids'].add(res['id'])
         if res.get('refused'):
             run['refused'].add(res['id'])
-        run['front'].update(res.get('front', []))
         where = f'{res["path"]} {res["opts"]}'
         t.add('programs')
         for f in res['fail']:
             t.failed(f'{where}: {f}')
         t.unsound += res['unsound']
         for k, v in res['c'].items():
-            t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k or 'pending (' in k) else None)
+            t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k) else None)
         seen += res.get('known', [])
     full = a.every == 1 and a.probes == 1 and not os.environ.get('SH5_KEYS')
     check_known(t, seen, full)
@@ -2293,10 +1787,11 @@ RATCHET = os.path.join(REPO, 'klk/tools/sh5-ratchet.txt')
 
 def read_ratchet():
     """klk/tools/sh5-ratchet.txt (SH5a0's fix check, F3 and the short
-    checkout): `refused JOB` (a job both refuse), `front JOB PASS LO HI
-    KIND STEP` (a klc diagnostic klk's front end leaves pending), `jobs
-    GROUP N` (the corpus's jobs by top directory, or `probes`)."""
-    rat = {'refused': set(), 'front': set(), 'jobs': {}}
+    checkout): `refused JOB` (a job both refuse) and `jobs GROUP N` (the
+    corpus's jobs by top directory, or `probes`). (Its `front` entries, the
+    klc diagnostics klk's front end left pending, went in SH6s-3: none
+    was left.)"""
+    rat = {'refused': set(), 'jobs': {}}
     if not os.path.exists(RATCHET):
         return None
     for ln in open(RATCHET):
@@ -2305,8 +1800,6 @@ def read_ratchet():
         w = ln.rstrip('\n').split('\t')
         if w[0] == 'refused':
             rat['refused'].add(w[1])
-        elif w[0] == 'front':
-            rat['front'].add((w[1], w[2], w[3]))
         elif w[0] == 'jobs':
             rat['jobs'][w[1]] = int(w[2])
     return rat
@@ -2314,21 +1807,17 @@ def read_ratchet():
 
 def ratchet(t, a, full, rat, run):
     """Every run, samples too: a job both refused must still be refused by
-    both (klk keeping klc's error; never a new pend), a job newly refused
-    by both must be listed, and each diagnostic klk's front end leaves
-    pending must be listed. A full run also fails on a listed entry no
-    longer seen (so the list shrinks as klk's pends go)."""
+    both (klk keeping klc's error), and a job newly refused by both must be
+    listed."""
     if a.write_floors:
         if not full:
             sys.exit('--write-floors needs a full run')
         with open(RATCHET, 'w') as f:
             f.write('# SH5\'s ratchet (sh5.py verdict --write-floors on a full run; SH5a0\'s fix check, F3):\n'
-                    '# refused JOB: klc and klk refuse it; front JOB PASS-LO-HI-KIND STEP: a klc diagnostic klk\'s\n'
-                    '# front end leaves pending; jobs GROUP N: the corpus\'s jobs (a shortfall fails every form).\n')
+                    '# refused JOB: klc and klk refuse it; jobs GROUP N: the corpus\'s jobs (a shortfall fails\n'
+                    '# every form).\n')
             for g, n in sorted(t.groups.items()):
                 f.write(f'jobs\t{g}\t{n}\n')
-            for e in sorted(run['front']):
-                f.write('front\t' + '\t'.join(e) + '\n')
             for j in sorted(run['refused']):
                 f.write(f'refused\t{j}\n')
         return
@@ -2339,29 +1828,18 @@ def ratchet(t, a, full, rat, run):
         t.failed(f'ratchet: {j} was refused by both and no longer is (only klk giving klc\'s error keeps it)')
     for j in sorted(run['refused'] - rat['refused']):
         t.failed(f'ratchet: {j} is now refused by both: list it (sh5.py verdict --write-floors)')
-    for e in sorted(run['front'] - rat['front']):
-        t.failed(f'ratchet: {e[0]}: klc {e[1]} pending in klk\'s front end ({e[2]}), not in sh5-ratchet.txt')
     t.add('ratchet: refused by both, listed and seen', len(rat['refused'] & run['refused']))
-    t.add('ratchet: front-end pending, listed and seen', len(rat['front'] & run['front']))
-    if full:
-        for e in sorted(rat['front'] - run['front']):
-            t.failed(f'ratchet: {e[0]}: front-end pending {e[1]} no longer seen (sh5.py verdict --write-floors)')
 
 
 FLOORS = os.path.join(REPO, 'klk/tools/sh5-floors.txt')
 # R3's floors (SH5a0's built review, MAJOR 2): over the whole corpus, the
-# programs both refuse and those both accept may not fall, and the klc
-# diagnostics klk's front end leaves pending (inside a pending item, or in
-# a pass that skips one) may not rise.
-FLOOR_KEYS = {'program refuse (klc refuses)': 'min', 'program equal-accept': 'min', 'diag pending (front end)': 'max'}
+# programs both refuse and those both accept may not fall. (Its third, the
+# klc diagnostics klk's front end left pending, at most 0 since SH5h-3,
+# went in SH6s-3.)
+FLOOR_KEYS = {'program refuse (klc refuses)': 'min', 'program equal-accept': 'min'}
 
 
 def floors(t, a, full):
-    # (The front end's: SH5a2's own pends, a `sh5-` item or a pass of
-    # SH5A2_PASSES, are their groups', not the front end's.)
-    front = sum(v for k, v in t.c.items() if (k.startswith('diag pending (in a pending item') and ': sh5-' not in k)
-                or (k.startswith('diag pending (pass ') and k.split(' ')[3] not in SH5A2_PASSES))
-    t.c['diag pending (front end)'] = front
     if not full:
         return
     got = {k: t.c.get(k, 0) for k in FLOOR_KEYS}
@@ -2379,6 +1857,9 @@ def floors(t, a, full):
             continue
         k, how, n = ln.rstrip('\n').split('\t')
         n = int(n)
+        if k not in FLOOR_KEYS:
+            t.failed(f'floor: {k} is no floor (sh5-floors.txt)')
+            continue
         if how == 'min' and got.get(k, 0) < n:
             t.failed(f'floor: {k} {got.get(k, 0)}, below {n} (sh5-floors.txt)')
         if how == 'max' and got.get(k, 0) > n:
@@ -2454,31 +1935,13 @@ def nosh5(a):
 
 
 def selftest():
-    """`Sh5.pass_of` on nested, empty and open ranges, `item_ok` on spans
-    (SH5a0's built review, NIT 4)."""
+    """`Sh5.pass_of` on nested, empty and open ranges (SH5a0's built
+    review, NIT 4; its `item_ok` cases went with `item_ok` in SH6s-3)."""
     sec = Sh5('sh5\nsh5-a diagnostics 2\npass outer 2 6\npass empty 3 3\npass inner 3 5\npass late 5 -\nend-sh5\n')
     got = [sec.pass_of(k) for k in range(8)]
     want = ['check', 'check', 'outer', 'inner', 'inner', 'late', 'late', 'late']
-    t = 'var G: i64 = 0;\nfn f() {\n    let x = 1;\n    g();\n}\nevery 1 ms {\n    G = "}{";\n}\nfn a() { 1 } fn b() { 2 }\nvar H: i64 = 0;\ntest fn t1() {}\nlet K: fn() = || { f(); };\n'
-    srcs = [(0, len(t), t)]
-    x = t.index('x =')
-    cases = [
-        ((4, 14, 'd'), True),                                       # a var to its value's end
-        ((t.index('f()'), t.index('}\nevery') + 1, 'd'), True),     # a fn to its body's end
-        ((t.index('every'), t.index('}\nfn a') + 1, 'd'), True),    # a handler (a string with braces)
-        ((t.index('K:'), t.index('; };') + 3, 'b2'), True),         # a let whose value has braces
-        ((4, 14, 'zz'), False),                                     # not a klk step
-        ((0, len(t), 'd'), False),
-        ((4, t.index('every') + 3, 'd'), False),
-        ((x, x + 5, 'd'), False),                                   # a statement-level let
-        ((x, t.index('}\nevery') + 1, 'd'), False),                 # ... to its function's end (F1)
-        ((t.index('a()'), t.index('2 }') + 3, 'd'), False),         # two fns on one line (F1)
-        ((t.index('H:'), t.index('t1() {}') + 7, 'd'), False),      # a var over a test fn (F1)
-        ((t.index('f()'), t.index('}\nevery'), 'd'), False),        # a fn short of its end
-    ]
-    items = [item_ok(srcs, *c) for c, _ in cases]
-    ok = got == want and items == [w for _, w in cases]
-    print('selftest', 'ok' if ok else f'FAILED: pass_of {got}, item_ok {items}, want {[w for _, w in cases]}')
+    ok = got == want
+    print('selftest', 'ok' if ok else f'FAILED: pass_of {got}, want {want}')
     return 0 if ok else 1
 
 
@@ -2495,7 +1958,7 @@ def form_args(s):
 
 
 def add_parsers(sub):
-    s = sub.add_parser('own', help='klk stage own on klc\'s B dumps: each function pending on a group among its tags (R2), not built (the ratchet)')
+    s = sub.add_parser('own', help='klk stage own on klc\'s B dumps: each function\'s own-diags and each run\'s fn-diags as klc\'s')
     form_args(s)
     s.add_argument('--only', choices=['cfg'], help='cfg: every graph klc built between B and C against klk\'s, given klc\'s classes and runs (SH5a1)')
     s = sub.add_parser('views', help='klk build --dump-at B --sh5 against klc\'s section: the count at A, the A-B passes, the records')
@@ -2522,7 +1985,7 @@ def main():
     s = sub.add_parser('reindex', help='a cache made before the identities: its index rewritten, the guide\'s jobs rekeyed, `complete` checked')
     s.add_argument('--cache', required=True)
     s.add_argument('--old-repo', required=True, help='the checkout the cache was made from')
-    sub.add_parser('selftest', help='pass_of and item_ok on made-up cases (NIT 4)')
+    sub.add_parser('selftest', help='pass_of on made-up cases (NIT 4)')
     s = sub.add_parser('nosh5')
     s.add_argument('--old', required=True)
     s.add_argument('--new', required=True)

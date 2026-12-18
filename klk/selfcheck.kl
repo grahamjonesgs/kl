@@ -719,11 +719,11 @@ fn mono_recheck(m: *mono.Mono, first: i64, admitted: []const i64) {
     m.p = instcheck.own_borrow(take(&m.p), all[..], first, &m.xseed, &inner);
     graph.REC = rec;
     holders.SC_OWNING = None;
-    // (klc's recheck always runs own.rs and borrow.rs over `all`; a run that pended or left items
-    // checked less than that, which a self-check must not let pass unseen: MINOR 2.)
-    if all.len > 0 && (inner.pend.len > 0 || inner.items.len > 0) {
-        let at = if all.len > 0 { all[0] } else { -1 };
-        fail(&m.p, at, m.p.funcs[at].span, format("the recheck of the instances pended (", inner.pend, ", ", inner.items.len, " items): it checked less than klc's")[..]);
+    // (klc's recheck always runs own.rs and borrow.rs over `all`; a run without the whole
+    // program's sets checked less than that, which a self-check must not let pass unseen: MINOR 2.)
+    if all.len > 0 && inner.unseeded.len > 0 {
+        let at = all[0];
+        fail(&m.p, at, m.p.funcs[at].span, format("the recheck of the instances wasn't seeded (", inner.unseeded, "): it checked less than klc's")[..]);
     }
     for d in inner.diags.iter() {
         if !d.warning {

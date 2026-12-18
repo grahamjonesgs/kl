@@ -1,0 +1,18 @@
+// SH6s-3 review fix-ups (SELF_HOSTING_PLAN §79.6): a bound's lengths are
+// worked out as names reaches them, as klc's are. Its resolution stops at
+// the first refused argument, so the third argument's length (and its
+// unknown name) is never worked out, nor reported.
+// error: unknown name `Q`
+// no-error: `Q2`
+
+let K: i64 = 2;
+
+trait Tr<X, Y> {
+    fn n() -> i64;
+}
+
+struct Z {}
+
+fn main() {
+    print(<Z as Tr<[K + 1]u8, [K + Q]u8, [Q2]u8>>.n(), "\n");
+}

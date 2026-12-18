@@ -18,8 +18,7 @@
 //!   headers are known has its object-safety check done later).
 //! - Records for later stages: `Obligation`/`ViewObligation` (checked after
 //!   hook A), `Edge` (generic-type edges for expand.kl's expansive-cycle test),
-//!   `ProjStop`, `BRef`, `PendMixed`, and `pending`/`Pending` (items an
-//!   unfinished step leaves out; this machinery is being removed, branch sh6s3).
+//!   `ProjStop`, `BRef`, `PendMixed`.
 //! - Small helpers other modules import: `bare`, `c_symbol`, `is_builtin_type`,
 //!   `is_prelude`, `drop_bound`, `rfind`, `owner_*`, `Scope`/`no_scope`.
 //!
@@ -46,7 +45,7 @@ use ast;
 use symtab.{Syms};
 use merge.{Modules};
 use merge;
-use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Pend, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
+use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
 use cdata;
 use types;
 use dynobj;
@@ -206,14 +205,6 @@ pub struct ProjStop {
     limit: i64,
 }
 
-/// An item klk left for a later step: its dump label and why.
-pub struct Pending {
-    label: String,
-    why: Pend,
-    /// Not of klc's libraries.
-    own: bool,
-}
-
 /// names.rs's `Globals`: owns the tree, the symbols and the modules while
 /// it collects.
 /// callonly.rs `Obligation` (milestone J): a call that gave an
@@ -294,6 +285,19 @@ pub struct Names {
     /// The lengths the checker has worked out for the type it resolves:
     /// an expression id -> the length, or -1 (an error, reported).
     len_given: collections.HashMap<i64, i64>,
+    /// The checker asks which lengths a bound's resolution reaches
+    /// (check.kl `resolve_bound_ck`): a length not given is put in
+    /// `len_wanted`, in the order reached, and taken as an error.
+    len_ask: bool,
+    len_wanted: [dyn]i64,
+    /// The index's records the checker made working out a given length,
+    /// put back when `array_len` reads it (klc's nested FnChecker makes
+    /// them there, between the type's own records).
+    len_recs: collections.HashMap<i64, ide.Recs>,
+    /// And its diagnostics (last first), put back into the `diags` names
+    /// is given then (klc's nested FnChecker reports there: a quiet
+    /// resolution's are quiet).
+    len_diags: collections.HashMap<i64, [dyn]Diag>,
     params_ok: bool,
     /// `impl_params`: by the `impl`'s type's position; None when refused.
     impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
@@ -356,12 +360,6 @@ pub struct Names {
     /// `call_id`'s count: the last call id given (0: none yet; klc's
     /// `CallId(0)` is none).
     call_ids: i64,
-    /// Items left pending, in order.
-    pending: [dyn]Pending,
-    /// The item a trait step is at: what a pending answer there makes
-    /// pending (its label and span; an empty label: none).
-    ctx_label: String,
-    ctx_at: Span,
     /// `lt_leaves`' keys: the structs and enums (owner codes) declaring
     /// two lifetimes (names/regions).
     lt_two: collections.HashSet<i64>,
@@ -517,37 +515,6 @@ impl Names {
         }
         false
     }
-
-    /// Mark the item `label` pending for `why` (the first reason kept).
-    /// Is an item of the program's own (not of klc's libraries) pending?
-    pub fn any_own_pending(self) -> bool {
-        for p in self.pending.iter() {
-            if p.own {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// An item (`label`, at `at`) SH2a1 leaves pending (`why`).
-    /// A trait step's item is pending (`ctx_label`), if it set one.
-    pub fn pend_ctx(var self, why: Pend) {
-        if self.ctx_label.len > 0 {
-            let l = self.ctx_label.clone();
-            self.pend(l, why, self.ctx_at);
-        }
-    }
-
-    pub fn pend(var self, label: String, why: Pend, at: Span) {
-        for p in self.pending.iter() {
-            if p.label == label {
-                return;
-            }
-        }
-        let m = self.mods.at(at.lo as i64);
-        let own = m >= self.mods.list.len || !self.mods.list[m].builtin;
-        self.pending.push(Pending { label: label, why: why, own: own });
-    }
 }
 
 // ---- collect, step 1: the items' names -----------------------------------------
@@ -583,6 +550,10 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         len_hook: None,
         src: diag.Source.new(),
         len_given: collections.HashMap.new(),
+        len_ask: false,
+        len_wanted: [],
+        len_recs: collections.HashMap.new(),
+        len_diags: collections.HashMap.new(),
         params_ok: true,
         impl_params: collections.HashMap.new(),
         trait_ids: collections.HashMap.new(),
@@ -609,9 +580,6 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         f8_sig: false,
         lib_callee: false,
         call_ids: 0,
-        pending: [],
-        ctx_label: [],
-        ctx_at: Span.new(0, 0),
         lt_two: collections.HashSet.new(),
         lt_leaves: collections.HashMap.new(),
         no_lt_help: false,
@@ -1046,8 +1014,7 @@ impl Names {
         }
     }
 
-    /// `collect`'s second loop: the functions and methods. A trait's or an
-    /// `impl`'s method is SH2a2's: pending.
+    /// `collect`'s second loop: the functions and methods.
     pub fn collect_fns(var self, diags: *Diags) {
         for idx in 0..self.m.items.len {
             let Item.Fn(f) = self.m.items[idx] else { continue };
@@ -2016,7 +1983,8 @@ impl Names {
         false
     }
 
-    /// `array_len` at collection: a literal length, else pending (`const`).
+    /// `array_len` at collection: a literal length, else the checker's
+    /// (`len_hook`, `len_given`).
     pub fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
         let x = self.tree.exprs.at(e);
         var v: Option<Wide> = None;
@@ -2053,14 +2021,37 @@ impl Names {
             }
             if let Some(r) = self.len_given.get(&e) {
                 let n = *r;
+                // (What the checker recorded and reported working it out
+                // goes in here, where klc's nested FnChecker makes it; not
+                // while the checker only asks, `len_ask`.)
+                if !self.len_ask {
+                    if self.rec.on {
+                        if let Some(c) = self.len_recs.remove(&e) {
+                            ide.rec_put(&self.rec, c);
+                        }
+                    }
+                    if let Some(ds) = self.len_diags.remove(&e) {
+                        var v = ds;
+                        while let Some(d) = v.pop() {
+                            diags.list.push(d);
+                        }
+                    }
+                }
                 return if n < 0 { None } else { Some(n as u64) };
             }
             if let Some(h) = self.len_hook {
                 return h(self, e, diags);
             }
-            self.tys.pending(Pend.Const);
-            self.pend_ctx(Pend.Const);
-            return None;
+            if self.len_ask {
+                self.len_wanted.push(e);
+                return None;
+            }
+            // (`len_hook` is None in a checker, which gives every length
+            // it resolves first (check.kl `give_lens`), `len_hook`'s own
+            // included: a length met here is a klk bug. It fails closed,
+            // as the bridge's guards do: an `{error}` type with nothing
+            // reported would let a program through, or refuse it wrongly.)
+            diag.internal_error("names array-len")
         };
         if ovf.negative(w) {
             var s: String = [];
@@ -2640,8 +2631,7 @@ impl Names {
         t
     }
 
-    /// `resolve_in`: a written type, in scope `sc`. A non-literal array
-    /// length is pending `const`.
+    /// `resolve_in`: a written type, in scope `sc`.
     pub fn resolve_in(var self, te_id: i64, sc: Scope, diags: *Diags) -> i64 {
         let te = self.tree.types[te_id];
         let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };

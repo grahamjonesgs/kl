@@ -23924,6 +23924,91 @@ err|    |             ^
 err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 err| 1 error found
 
+== build tests/fail/sh6s3_assoc_closure.kl
+status 1
+err| tests/fail/sh6s3_assoc_closure.kl:13:18: error: `N` must be a constant: this isn't a constant expression
+err| 13 |     let N: i64 = (|x: i64| x)(3);
+err|    |                  ^^^^^^^^^^^^^^^
+err|   = note: an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them
+err| 1 error found
+
+== build tests/fail/sh6s3_len_const_cast.kl
+status 1
+err| tests/fail/sh6s3_len_const_cast.kl:14:9: error: cannot cast [3]u8 to [3]u8 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| 14 |     a: [(A as [K + 1]u8).len]u8,
+err|    |         ^^^^^^^^^^^^^^^^
+err| tests/fail/sh6s3_len_const_cast.kl:18:9: error: cannot cast [3]u8 to [4]u8 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| 18 |     b: [(A as [K + 2]u8).len]u8,
+err|    |         ^^^^^^^^^^^^^^^^
+err| tests/fail/sh6s3_len_const_cast.kl:22:9: error: cannot cast [3]i64 to [3]u8 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| 22 |     c: [([0; K + 1] as [K + 1]u8).len]u8,
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/sh6s3_len_const_cast.kl:26:9: error: cannot cast [3]u8 to [3]u8 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| 26 |     d: [(A as [3]u8).len]T,
+err|    |         ^^^^^^^^^^^^
+err| 4 errors found
+
+== build tests/fail/sh6s3_len_const_mismatch.kl
+status 1
+err| tests/fail/sh6s3_len_const_mismatch.kl:9:20: error: mismatched types: expected [3]u8, found [2]u8
+err| 9 | let A: [K + 1]u8 = [0, 0];
+err|   |                    ^^^^^^
+err| 1 error found
+
+== build tests/fail/sh6s3_len_const_unknown.kl
+status 1
+err| tests/fail/sh6s3_len_const_unknown.kl:7:9: error: unknown name `K2`
+err| 7 | let A: [K2 + 1]u8 = [0, 0, 0];
+err|   |         ^^
+err| 1 error found
+
+== build tests/fail/sh6s3_len_order.kl
+status 1
+err| tests/fail/sh6s3_len_order.kl:19:13: error: unknown type `Nope`
+err| 19 |     let x: (Nope, [K2 + 1]u8) = (1, [0, 0, 0]);
+err|    |             ^^^^
+err| tests/fail/sh6s3_len_order.kl:19:20: error: unknown name `K2`
+err| 19 |     let x: (Nope, [K2 + 1]u8) = (1, [0, 0, 0]);
+err|    |                    ^^
+err| tests/fail/sh6s3_len_order.kl:20:20: error: unknown type `Gone`
+err| 20 |     print(<Z as Tr<Gone, [K3 + 1]u8>>.n(), "\n");
+err|    |                    ^^^^
+err| 3 errors found
+
+== build tests/fail/sh6s3_qualified_len_nofn.kl
+status 1
+err| tests/fail/sh6s3_qualified_len_nofn.kl:19:32: error: trait `Tr` has no function `m`
+err| 19 |     print(<Z as Tr<[2 + 1]u8>>.m(), "\n");
+err|    |                                ^
+err| 1 error found
+
+== build tests/fail/sh6s3_qualified_len_reached.kl
+status 1
+err| tests/fail/sh6s3_qualified_len_reached.kl:17:36: error: unknown name `Q`
+err| 17 |     print(<Z as Tr<[K + 1]u8, [K + Q]u8, [Q2]u8>>.n(), "\n");
+err|    |                                    ^
+err| 1 error found
+
+== build tests/fail/sh6s3_qualified_len_unmet.kl
+status 1
+err| tests/fail/sh6s3_qualified_len_unmet.kl:27:11: error: `Z` isn't `Tr<[4]u8>`
+err| 27 |     print(<Z as Tr<[K + 2]u8>>.n(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `Z` has no `impl Tr`
+err| tests/fail/sh6s3_qualified_len_unmet.kl:28:11: error: `Z` isn't `Un<[3]u8>`
+err| 28 |     print(<Z as Un<[K + 1]u8>>.n(), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a `Z` has no `impl Un`
+err| 2 errors found
+
+== build tests/fail/sh6s3_trait_default_closure.kl
+status 1
+err| tests/fail/sh6s3_trait_default_closure.kl:7:18: error: `N` must be a constant: this isn't a constant expression
+err| 7 |     let N: i64 = (|x: i64| x)(3);
+err|   |                  ^^^^^^^^^^^^^^^
+err|   = note: an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them
+err| 1 error found
+
 == build tests/fail/shared_errors.kl
 status 1
 err| tests/fail/shared_errors.kl:6:1: error: `shared let never` would never change, so it needs no `shared`

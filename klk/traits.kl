@@ -21,15 +21,13 @@
 //! Invariants:
 //! - Steps depend on earlier ones through `Names`/`Tys.traits` (e.g. the impl
 //!   heads before `bound_instances`); collect.kl fixes the order.
-//! - A step that cannot decide marks the current item pending (`ctx_label`);
-//!   this machinery is being removed (branch sh6s3).
 
 use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from};
 use diag;
 use ast.{Ast, Module, Item, FnAbi, Ident, List};
 use ast;
-use types.{Tys, Type, View, IntTy, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why, ParamOf, ParamDef, AssocType, AssocConst, Pend};
+use types.{Tys, Type, View, IntTy, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why, ParamOf, ParamDef, AssocType, AssocConst};
 use types;
 use names.{Names, TraitFn, BRef, Missing, Asserted, bare, is_builtin_type, drop_bound, rfind, is_prelude};
 use names;
@@ -271,7 +269,6 @@ pub fn impl_methods(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
         let iid = i.id as i64;
-        set_ctx(g, format("impl ", iid), i.span);
         let Some(ip) = g.impl_ids.get(&iid) else { continue };
         let idx = *ip;
         let tid = g.tys.traits.impls[idx].trait_;
@@ -418,7 +415,6 @@ pub fn impl_heads(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
         let iid = i.id as i64;
-        set_ctx(g, format("impl ", iid), i.span);
         let Some(ip) = g.impl_ids.get(&iid) else { continue };
         let idx = *ip;
         let params = g.tys.traits.impls[idx].params.clone();
@@ -1165,7 +1161,6 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
         let Item.Trait(t) = g.m.items[idx] else { continue };
         let Some(tp0) = g.trait_ids.get(&t.name.name) else { continue };
         let tid = *tp0;
-        set_ctx(g, format("trait ", g.tys.traits.defs[tid].name), t.name.span);
         if !same_span(g.tys.traits.defs[tid].span, t.name.span) {
             continue;
         }
@@ -1202,7 +1197,6 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
         let Item.Trait(t) = g.m.items[idx] else { continue };
         let Some(tp0) = g.trait_ids.get(&t.name.name) else { continue };
         let tid = *tp0;
-        set_ctx(g, format("trait ", g.tys.traits.defs[tid].name), t.name.span);
         if !same_span(g.tys.traits.defs[tid].span, t.name.span) {
             continue;
         }
@@ -1278,7 +1272,6 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
         let Item.Trait(t) = g.m.items[idx] else { continue };
         let Some(tp0) = g.trait_ids.get(&t.name.name) else { continue };
         let tid = *tp0;
-        set_ctx(g, format("trait ", g.tys.traits.defs[tid].name), t.name.span);
         if !same_span(g.tys.traits.defs[tid].span, t.name.span) {
             continue;
         }
@@ -1364,7 +1357,6 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
     for idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[idx] else { continue };
         let iid = i.id as i64;
-        set_ctx(g, format("impl ", iid), i.span);
         let Some(ip) = g.impl_ids.get(&iid) else { continue };
         let k = *ip;
         let scope = g.tys.traits.impls[k].params.clone();
@@ -1403,7 +1395,6 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
         if !same_span(g.funcs[id].span, f.name.span) {
             continue;
         }
-        set_ctx(g, format("fnsig ", g.funcs[id].key), f.name.span);
         let scope = g.funcs[id].generics.clone();
         let self_ty = match g.impl_self(id) {
             Some(t) => t,
@@ -1516,7 +1507,6 @@ fn param_bounds(g: *Names, todo: []const Todo, done: *collections.HashSet<i64>, 
             continue;
         }
         done.insert(p);
-        param_ctx(g, p);
         let Some(refs0) = g.bound_refs.get(&p) else {
             var any = false;
             for i in g.tys.params[p].insts.iter() {
@@ -1752,7 +1742,6 @@ fn impl_args(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
         let iid = i.id as i64;
-        set_ctx(g, format("impl ", iid), i.span);
         let Some(ip) = g.impl_ids.get(&iid) else { continue };
         let idx = *ip;
         let tid = g.tys.traits.impls[idx].trait_;
@@ -1910,7 +1899,6 @@ fn impl_assoc(g: *Names, diags: *Diags) {
         for item_idx in 0..g.m.items.len {
             let Item.Impl(i) = g.m.items[item_idx] else { continue };
             let iid = i.id as i64;
-            set_ctx(g, format("impl ", iid), i.span);
             let Some(ip) = g.impl_ids.get(&iid) else { continue };
             let idx = *ip;
             let tid = g.tys.traits.impls[idx].trait_;
@@ -2068,7 +2056,6 @@ fn impl_assoc(g: *Names, diags: *Diags) {
     for item_idx in 0..g.m.items.len {
         let Item.Impl(i) = g.m.items[item_idx] else { continue };
         let iid = i.id as i64;
-        set_ctx(g, format("impl ", iid), i.span);
         let Some(ip) = g.impl_ids.get(&iid) else { continue };
         let idx = *ip;
         let tid = g.tys.traits.impls[idx].trait_;
@@ -2320,27 +2307,4 @@ fn names_self(g: *Names, f: i64, me: i64) -> bool {
         }
     }
     false
-}
-
-/// The item a trait step is at (`Names.ctx_label`): a pending answer there
-/// makes it pending.
-fn set_ctx(g: *Names, label: String, at: Span) {
-    g.ctx_label = label;
-    g.ctx_at = at;
-}
-
-pub fn clear_ctx(g: *Names) {
-    g.ctx_label = [];
-}
-
-/// A type parameter's item, as `set_ctx` labels it.
-fn param_ctx(g: *Names, p: i64) {
-    let at = g.tys.params[p].decl;
-    match g.tys.params[p].of {
-        ParamOf.Func(f) => set_ctx(g, format("fnsig ", g.funcs[f].key), at),
-        ParamOf.TraitImpl(i) => set_ctx(g, format("impl ", g.tys.traits.impls[i].key), at),
-        ParamOf.Trait(t) => set_ctx(g, format("trait ", g.tys.traits.defs[t].name), at),
-        ParamOf.TraitParam(t) => set_ctx(g, format("trait ", g.tys.traits.defs[t].name), at),
-        _ => clear_ctx(g),
-    }
 }

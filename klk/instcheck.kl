@@ -47,25 +47,19 @@ pub struct Bad {
     msg: String,
 }
 
-/// An instance left pending (`why`: `sh5-GROUP`).
-pub struct Item {
-    f: i64,
-    why: String,
-}
-
 /// What `own_borrow` found: the diagnostics in klc's order (own.rs's, else
-/// the borrow check's, deduplicated, warnings too), the instances it left
-/// pending, and the pass pended from where it stopped (`sh5-GROUP`, or
-/// empty).
+/// the borrow check's, deduplicated, warnings too), and, in `klk stage
+/// mono` without `--xpart` only, the borrow check not run where the whole
+/// program's sets (not given) could matter (`unseeded`: `sh5-lt1x` or
+/// `sh5-lt1p`, else empty).
 pub struct Inner {
     diags: [dyn]Diag,
-    items: [dyn]Item,
-    pend: String,
+    unseeded: String,
 }
 
 impl Inner {
     pub fn new() -> Inner {
-        Inner { diags: [], items: [], pend: format("") }
+        Inner { diags: [], unseeded: format("") }
     }
 }
 
@@ -705,16 +699,12 @@ fn has_errors(ds: *const [dyn]Diag) -> bool {
     false
 }
 
-fn group(g: str) -> String {
-    if text.starts_with(g, "sh5-") { format(g) } else { format("sh5-", g) }
-}
-
 /// The whole program's check's xpart functions and flowing ones
 /// (borrow.rs `LAST_XPART`, `LAST_FLOWING`), which klc seeds the
 /// instances' check with (milestone LT1x, R5, LD163; LT1+, LD522).
 /// `given`: known (`klk build` and `klk check`: run_checked's; `klk stage
 /// mono --xpart`: klc's `final xpart` line at B); else `klk stage mono`
-/// pends where it would read them.
+/// doesn't run the borrow check where it would read them (`unseeded`).
 pub struct Seed {
     xp: [dyn]ownstage.XP,
     given: bool,
@@ -829,40 +819,19 @@ pub fn seed_of(s: str) -> Option<Seed> {
 /// fresh flowing function checked again until none is fresh, and F6's
 /// `flowing_gates` on the instances; deduplicated by start and message as
 /// `check_with` does, into `r`. `first`: the first instance mono made.
-///
-/// The pends (§47.2, §55): an instance own.rs's run can't judge, whose
-/// graph pends or reads a held class klk doesn't know, or whose loans pend,
-/// is an `item` (its builder's and moves' errors kept). Where what klc's
-/// xpart or flow passes do isn't known the borrow part pends whole: the
-/// whole program's sets not given, or an instance whose run pended with a
-/// `HeldWrite` (R2's xpart) or a `Flow` (R2's flows) in its graph that an
-/// instance calls or names, on its group. None can happen today (nothing
-/// pends at the loans or the builder, §53.2 decision 1). A pend stops the
-/// pass (`r.pend`; what klc does next isn't known), in `klk stage mono`,
-/// `klk check` and `klk build` alike (`klk build --trust` ran it on, until
-/// SH5h-3).
+/// (`klk build` and `klk check` give the whole program's sets; `klk stage
+/// mono` without `--xpart` doesn't, and where a graph could make them
+/// non-empty the borrow check isn't run: `r.unseeded`.)
 pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r: *Inner) -> Program {
     var q = p;
-    var own_pend = format("");
     for id in ids {
         var ds: [dyn]Diag = [];
-        let g = holders.own_run(&q, id, &ds);
-        if g.len > 0 {
-            r.items.push(Item { f: id, why: group(g[..]) });
-            if own_pend.len == 0 {
-                own_pend = group(g[..]);
-            }
-            continue;
-        }
+        holders.own_run(&q, id, &ds);
         for d in ds.iter() {
             r.diags.push(d.clone());
         }
     }
     if has_errors(&r.diags) {
-        return q;
-    }
-    if own_pend.len > 0 {
-        r.pend = own_pend;
         return q;
     }
     var later = format("");
@@ -887,7 +856,7 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
         q = take(&bd0.p);
     }
     if later.len > 0 {
-        r.pend = later;
+        r.unseeded = later;
         return q;
     }
     let quiet = graph.GQUIET;
@@ -921,10 +890,6 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
     var fns: [dyn]i64 = [];
     var per: [dyn]ownstage.FnRun = [];
     var all: [dyn]drops.FnDrops = [];
-    var unk: [dyn]Item = [];
-    // (R2 for flows: an instance whose run pended with a `Flow` in its
-    // graph may flow.)
-    var unk_f: [dyn]ownstage.FnPend = [];
     for id in ids {
         if bd.p.funcs[id].bodiless() {
             continue;
@@ -933,47 +898,26 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
         bd.build(id);
         let old8 = bd.p.f8_enter(id);
         let fd = drops.analyse(&bd);
-        var fr = ownstage.FnRun { ds: [], why: format(""), flows: false };
+        var fr = ownstage.FnRun { ds: [], flows: false };
         var cross = false;
-        ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
+        ownstage.check_run(&bd, &fd, &fr, &cross);
         if cross {
             ownstage.xp_set_w(&xp, id, -1);
         }
         if fr.flows {
             moves.s_insert(&flowing, id);
         }
-        if fr.why.len > 0 && (has_ev(&bd, false) || bd.pending.len > 0) {
-            unk.push(Item { f: id, why: group(fr.why[..]) });
-        }
-        if fr.why.len > 0 && (has_ev(&bd, true) || bd.pending.len > 0) {
-            unk_f.push(ownstage.FnPend { f: id, why: group(fr.why[..]) });
-        }
         bd.p.f8_leave(old8);
         all.push(fd);
         per.push(fr);
     }
     var gates: [dyn]Diag = [];
-    if xp.len > 0 || unk.len > 0 {
+    if xp.len > 0 {
         var calls: [dyn][dyn]i64 = [];
         for f in fns.iter() {
             calls.push(ownstage.direct_callees(&bd.p, *f));
         }
-        var whole_x = format("");
-        if unk.len > 0 {
-            // (R2: an instance that may be xpart, whose membership an
-            // instance's call or function value reads.)
-            let refs = ownstage.referenced(&bd.p, fns[..], &calls);
-            for u in unk.iter() {
-                if whole_x.len == 0 && refs.contains(&u.f) {
-                    whole_x = u.why.clone();
-                }
-            }
-        }
-        if whole_x.len > 0 && later.len == 0 {
-            later = whole_x.clone();
-        }
-        // (Under R2's whole pend they don't run, as `run_checked`: §49.4.)
-        if whole_x.len == 0 && xp.len > 0 {
+        {
             ownstage.xpart_close(&xp, fns[..], &calls);
             ownstage.xpart_gates(&bd.p, fns[..], &xp, &gates);
             bd.xpart = ownstage.xp_set(&xp);
@@ -991,9 +935,9 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
                 bd.build(id);
                 let old8 = bd.p.f8_enter(id);
                 let fd = drops.analyse(&bd);
-                var fr = ownstage.FnRun { ds: [], why: format(""), flows: false };
+                var fr = ownstage.FnRun { ds: [], flows: false };
                 var cross = false;
-                ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
+                ownstage.check_run(&bd, &fd, &fr, &cross);
                 // (`--self-check`, LD156: pass 2 finds no cross-part store pass 1 didn't, nor the
                 // seed.)
                 if diag.SELF_CHECK && cross {
@@ -1009,9 +953,6 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
                 if fr.flows && moves.s_insert(&flowing, id) {
                     bd.flowing.insert(id);
                 }
-                if fr.why.len > 0 && (has_ev(&bd, true) || bd.pending.len > 0) {
-                    unk_f.push(ownstage.FnPend { f: id, why: group(fr.why[..]) });
-                }
                 bd.p.f8_leave(old8);
                 all[j] = fd;
                 per[j] = fr;
@@ -1019,24 +960,12 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
             bd.flowing = collections.HashSet.new();
         }
     }
-    if later.len == 0 && (flowing.len > 0 || unk_f.len > 0) {
+    if flowing.len > 0 {
         // (LT1+'s F3 and F6 with the xpart set, as `run_checked`'s.)
-        let w = ownstage.flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates);
-        if later.len == 0 && w.len > 0 {
-            later = group(w[..]);
-        }
+        ownstage.flow_passes(&bd, fns[..], &flowing, &all, &per, &gates);
     }
     bd.xpart = collections.HashSet.new();
     graph.GQUIET = quiet;
-    for j in 0..fns.len {
-        if per[j].why.len > 0 {
-            r.items.push(Item { f: fns[j], why: group(per[j].why[..]) });
-        }
-    }
-    if later.len > 0 {
-        r.pend = later;
-        return take(&bd.p);
-    }
     var seen: collections.HashSet<String> = collections.HashSet.new();
     for j in 0..per.len {
         for d in per[j].ds.iter() {

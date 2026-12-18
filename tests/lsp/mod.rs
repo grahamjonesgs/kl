@@ -44,7 +44,16 @@ fn q(s: &str) -> String {
 
 impl Session {
     fn start() -> Session {
-        let mut child = Command::new(KLC).arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("can't run klc lsp");
+        Session::start_env(&[])
+    }
+
+    /// The server with these environment variables set.
+    fn start_env(env: &[(&str, &str)]) -> Session {
+        let mut c = Command::new(KLC);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let mut child = c.arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("can't run klc lsp");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Session { child, stdin, stdout, notes: Vec::new() }
@@ -163,6 +172,49 @@ fn lacks(what: &str, got: &str, nots: &[&str]) -> Result<(), String> {
             return Err(format!("{what}: unexpected `{w}` in\n{got}"));
         }
     }
+    Ok(())
+}
+
+/// klk's bridge guards in the editor (SH6s-3's review, MAJOR 2 and MINOR 3; SELF_HOSTING_PLAN
+/// §79.6): with `KLK_BRIDGE_FAULT` (klk's hidden hook; the suite runs this only for klk) every
+/// analysis that reaches the bridge fails as klc's does when its checker panics: one diagnostic
+/// at 0:0, "klc's checker failed on this file (an internal error); please report it", and no
+/// index (no hover, no symbols). The server goes on: it answers, takes a change, shuts down and
+/// exits with 0.
+pub fn bridge_fault() -> Result<(), String> {
+    let mut s = Session::start_env(&[("KLK_BRIDGE_FAULT", "error-type")]);
+    let r = bridge_fault_script(&mut s);
+    if r.is_err() {
+        let _ = s.child.kill();
+    }
+    let st = s.child.wait().map_err(|e| e.to_string())?;
+    r?;
+    if st.code() != Some(0) {
+        return Err(format!("the server ended with {:?}", st.code()));
+    }
+    Ok(())
+}
+
+fn bridge_fault_script(s: &mut Session) -> Result<(), String> {
+    let uri = "file:///tmp/kl-guard/p.kl";
+    let text = "fn main() {\n    let x = 1;\n    print(x, \"\\n\");\n}\n";
+    s.request(1, "initialize", r#"{"processId":null,"rootUri":null,"capabilities":{}}"#)?;
+    s.notify("initialized", "{}");
+    open(s, uri, text);
+    let failed = r#"{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":1,"source":"klc","message":"klc's checker failed on this file (an internal error); please report it"}"#;
+    let d = s.diagnostics(uri)?;
+    has("the failed analysis", &d, &[failed])?;
+    lacks("the failed analysis", &d, &["bridge", "error-type"])?;
+    let h = s.request(2, "textDocument/hover", &at(uri, pos(text, "x", 0, 0)))?;
+    has("hover on a failed analysis", &h, &[r#""result":null"#])?;
+    let sy = s.request(3, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(uri)))?;
+    has("symbols of a failed analysis", &sy, &[r#""result":[]"#])?;
+    change(s, uri, 2, &text.replace("1", "2"));
+    let d = s.latest_diagnostics(uri)?;
+    has("the failed analysis again", &d, &[failed])?;
+    let r = s.request(4, "shutdown", "null")?;
+    has("shutdown", &r, &[r#""result":null"#])?;
+    s.notify("exit", "null");
     Ok(())
 }
 

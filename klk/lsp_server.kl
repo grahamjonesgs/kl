@@ -331,6 +331,10 @@ impl Server {
                 self.panicked();
             }
             let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed);
+            // (The bridge's internal error: klc's failed analysis, its panic caught.)
+            if a.failed && !failed {
+                self.panicked();
+            }
             self.docs[k].analysis = Some(a);
             self.tell("a\n");
         }

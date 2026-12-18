@@ -12,7 +12,7 @@
 //! via cabi.kl).
 //!
 //! Relies on: names.kl (the `Names` table and `resolve_in`), traits.kl (each
-//! trait step, run in a fixed order with `clear_ctx` between steps), types.kl,
+//! trait step, run in a fixed order), types.kl,
 //! ast, merge, symtab, regions, cabi, hir.
 //! Used by: pipeline.kl (`check_file`), check.kl (`check` takes a `Collected`),
 //! doc.kl, genboard.kl, dumphir.kl and main.kl (names dumps).
@@ -32,7 +32,7 @@ use ast.{Ast, Module, Item, FnAbi, FnDecl, Recv, TypeKind};
 use ast;
 use symtab.{Syms};
 use merge.{Modules};
-use types.{Type, View, IntTy, Builtin, Pend};
+use types.{Type, View, IntTy, Builtin};
 use types;
 use hir.{MainErr, TOutlive, FnRegions};
 use hir;
@@ -575,8 +575,6 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
             continue;
         }
         let key = g.funcs[id].key.clone();
-        let label = format("fnsig ", key);
-        g.tys.pend = Pend.No;
         // A function of an `impl` refused at its header: its signature
         // isn't looked at.
         if let Some(names.TraitFn.Impl(ix, _)) = g.funcs[id].trait_fn {
@@ -623,9 +621,6 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
             g.f8_sig = false;
         }
         g.pop_local_bounds(saved);
-        // (A signature a trait step would decide is SH2a2's: its checks
-        // wait with it.)
-        let pending = g.tys.pend != Pend.No;
         var static_view = false;
         if module_builtin(g, f.name.span) {
             let cr = match g.tys.ty(ret) {
@@ -649,8 +644,7 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
                 }
             }
         }
-        var quiet = Diags.new();
-        let rg = if pending { regions.of_fn(g, dl, f, id, params[..], ret, &quiet) } else { regions.of_fn(g, dl, f, id, params[..], ret, diags) };
+        let rg = regions.of_fn(g, dl, f, id, params[..], ret, diags);
         var touts: [dyn]TOutlive = [];
         for i in 0..f.t_outlives.len {
             let to = g.tree.t_outlives[g.tree.ids[f.t_outlives.start + i]];
@@ -680,7 +674,7 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
         }
         g.funcs[id].t_outlives = touts;
         if let Some(rt) = f.ret {
-            if !pending && !static_view && !by_regions && g.funcs[id].trait_fn.is_none() {
+            if !static_view && !by_regions && g.funcs[id].trait_fn.is_none() {
                 var pnames: [dyn]String = [];
                 for k in 0..f.params.len {
                     pnames.push(format(g.sy.text(param_at(g, f, k).name.name)));
@@ -697,20 +691,14 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
             }
         }
         match f.abi {
-            FnAbi.Extern(_) | FnAbi.Export(_) if !pending => c_signature(g, f, params[..], ret, diags),
+            FnAbi.Extern(_) | FnAbi.Export(_) => c_signature(g, f, params[..], ret, diags),
             _ => {}
         }
         if let Some(at) = f.test {
-            if !pending {
-                test_signature(g, f, at, ret, diags);
-            }
+            test_signature(g, f, at, ret, diags);
         }
         g.funcs[id].params = params;
         g.funcs[id].ret = ret;
-        if g.tys.pend != Pend.No {
-            let why = g.tys.pend;
-            g.pend(label, why, f.name.span);
-        }
     }
 }
 
@@ -735,49 +723,28 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     g.collect_types(&sdecls, &edecls, &ddecls, diags);
     traits.collect_traits(&g, diags);
     traits.collect_impls(&g, diags);
-    traits.clear_ctx(&g);
     g.collect_fns(diags);
     traits.impl_methods(&g, diags);
-    traits.clear_ctx(&g);
     g.globals_names(diags);
     g.param_names(diags);
     g.device_clashes(diags);
     for id in 0..edecls.len {
         let Item.Enum(e) = g.m.items[edecls[id]] else { continue };
-        g.tys.pend = Pend.No;
         g.enum_def(id, e, diags);
-        if g.tys.pend != Pend.No {
-            let why = g.tys.pend;
-            let n = format(g.sy.text(e.name.name));
-            g.pend(format("enum ", n), why, e.name.span);
-        }
     }
     for id in 0..sdecls.len {
         let Item.Struct(s) = g.m.items[sdecls[id]] else { continue };
-        g.tys.pend = Pend.No;
         g.struct_fields(id, s, diags);
-        if g.tys.pend != Pend.No {
-            let why = g.tys.pend;
-            let n = format(g.sy.text(s.name.name));
-            g.pend(format("struct ", n), why, s.name.span);
-        }
     }
     for id in 0..edecls.len {
         let Item.Enum(e) = g.m.items[edecls[id]] else { continue };
-        g.tys.pend = Pend.No;
         g.enum_fields(id, e, diags);
-        if g.tys.pend != Pend.No {
-            let why = g.tys.pend;
-            let n = format(g.sy.text(e.name.name));
-            g.pend(format("enum ", n), why, e.name.span);
-        }
     }
     g.type_expansion(sdecls[..], edecls[..], diags);
     g.fill_instances();
     g.check_marks(sdecls[..], edecls[..], diags);
     g.method_clashes(diags);
     traits.collect_derives(&g, diags);
-    traits.clear_ctx(&g);
     g.collect_devices(ddecls[..], diags);
     g.containment(diags);
     g.too_large(diags);
@@ -785,10 +752,8 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     g.layouts_ready = true;
     g.mixed_later(diags);
     traits.impl_heads(&g, diags);
-    traits.clear_ctx(&g);
     g.tys.traits.lang = traits.lang_traits(&g);
     traits.bound_instances(&g, diags);
-    traits.clear_ctx(&g);
     // The dyn types written so far, now that the traits' headers are
     // known (`dyntrait::dyn_later`; it sets `headers_ready`).
     g.dyn_later(diags);
@@ -802,7 +767,6 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     signatures(&g, &rs, &dl, &later, diags);
     c_names(&g, klrt, diags);
     traits.view_targets(&g, diags);
-    traits.clear_ctx(&g);
     // The regions again, now that every signature is known (their
     // diagnostics were told the first time).
     for idx in 0..g.m.items.len {
@@ -857,20 +821,13 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     }
     traits.impl_signatures(&g, diags);
     traits.impl_clashes(&g, diags);
-    traits.clear_ctx(&g);
     for k in 0..g.globals.len {
         if g.globals[k].constant() {
             continue;
         }
         let Item.Global(v) = g.m.items[g.globals[k].decl] else { continue };
         if let Some(te) = v.ty {
-            g.tys.pend = Pend.No;
             g.globals[k].ty = Some(g.resolve_type(te, diags));
-            if g.tys.pend != Pend.No {
-                let why = g.tys.pend;
-                let n = g.globals[k].name.clone();
-                g.pend(format("globalsig ", n), why, v.name.span);
-            }
         }
     }
     c_globals(&g, klrt, diags);
@@ -890,9 +847,7 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
         return Collected { g: g, regions: rs };
     }
     if main_id < 0 {
-        // (Whether a trait step refuses something decides it: not told
-        // while an item of the program's own is pending.)
-        if !(diags.has_errors() || g.opts.library || g.opts.test || g.opts.c_library || g.any_own_pending()) {
+        if !(diags.has_errors() || g.opts.library || g.opts.test || g.opts.c_library) {
             diags.error(Span.new(0, 0), format("the program has no `main` function"));
         }
         return Collected { g: g, regions: rs };

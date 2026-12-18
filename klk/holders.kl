@@ -1536,8 +1536,8 @@ fn name_head(s: str) -> String {
 }
 
 /// own.rs's `StaticStrs::run` for function `f` (not mono's recheck):
-/// its errors into `out`; the group it pends on, "" if none.
-pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) -> String {
+/// its errors into `out`.
+pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) {
     var order: [dyn]i64 = [];
     p.hir.pre_block(p.funcs[f].body, &order);
     let r9 = p.admitted.r9(f);
@@ -1693,5 +1693,4 @@ pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) -> String {
         }
         out.push(diag.shown_diag(d));
     }
-    format("")
 }

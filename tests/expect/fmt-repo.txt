@@ -6621,6 +6621,33 @@ same
 == fmt tests/fail/sh5m_view_block_other_ownfix_cost_local_lit.kl
 same
 
+== fmt tests/fail/sh6s3_assoc_closure.kl
+same
+
+== fmt tests/fail/sh6s3_len_const_cast.kl
+same
+
+== fmt tests/fail/sh6s3_len_const_mismatch.kl
+same
+
+== fmt tests/fail/sh6s3_len_const_unknown.kl
+same
+
+== fmt tests/fail/sh6s3_len_order.kl
+same
+
+== fmt tests/fail/sh6s3_qualified_len_nofn.kl
+same
+
+== fmt tests/fail/sh6s3_qualified_len_reached.kl
+same
+
+== fmt tests/fail/sh6s3_qualified_len_unmet.kl
+same
+
+== fmt tests/fail/sh6s3_trait_default_closure.kl
+same
+
 == fmt tests/fail/shared_errors.kl
 same
 
@@ -10764,6 +10791,12 @@ same
 same
 
 == fmt tests/run/sh5g_static_placeholder_beside.kl
+same
+
+== fmt tests/run/sh6s3_len_const_type.kl
+same
+
+== fmt tests/run/sh6s3_qualified_len.kl
 same
 
 == fmt tests/run/sieve.kl

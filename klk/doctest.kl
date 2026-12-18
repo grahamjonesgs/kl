@@ -813,16 +813,14 @@ struct Result2 {
     note: String,
     why: String,
     output: String,
-    /// klk couldn't build it: a part it can't build yet pends (not judged).
-    pend: bool,
 }
 
 fn ok(note: str) -> Result2 {
-    Result2 { ok: true, note: format(note), why: [], output: [], pend: false }
+    Result2 { ok: true, note: format(note), why: [], output: [] }
 }
 
 fn not_ok(why: String, output: String) -> Result2 {
-    Result2 { ok: false, note: [], why: why, output: output, pend: false }
+    Result2 { ok: false, note: [], why: why, output: output }
 }
 
 /// `HOME` joined with a file name (Rust's `Path::join`).
@@ -862,12 +860,6 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
         mmio = format(m);
     }
     let b = pipeline.build_text(src[..], t.program.clone(), host()[..], mmio[..], libdir, o.leak_check, o.checked, exe, dir);
-    if b.code == 3 {
-        // (klc would have built it; klk can't yet: not a failure of the example's, MAJOR 4.)
-        var r = not_ok(format("not judged: a part klk can't build yet pends"), b.msg);
-        r.pend = true;
-        return r;
-    }
     if b.code != 0 {
         return not_ok(format("does not compile"), b.msg);
     }
@@ -927,8 +919,7 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
 /// Runs the examples `tests` as `klc test --doc` does (those the filter picks), printing its lines.
 /// `home`: where each example's file would be (never written); `dir`: the private temporary
 /// directory for the executables and the build's files; `libdir`: the libraries the doc side
-/// read. The exit status: 0 all passed, 1 one failed, 3 none failed but klk couldn't build one
-/// (it pends: not judged, as `klk build`'s 3). Each line is written as it is made; a failed write
+/// read. The exit status: 0 all passed, 1 one failed. Each line is written as it is made; a failed write
 /// ends the report with status 1 (KF12).
 pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
     var chosen: [dyn]i64 = [];
@@ -963,7 +954,6 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
     }
     let here = if host() == "klausscpu-linux" { "linux" } else { "x86" };
     var passed = 0;
-    var pended = 0;
     var failed = 0;
     var skipped = 0;
     for ci in 0..chosen.len {
@@ -1002,9 +992,6 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
             }
         } else {
             failed += 1;
-            if r.pend {
-                pended += 1;
-            }
             if !say(format("FAIL  ", t.name, " (", r.why, ")\n")) {
                 return 1;
             }
@@ -1043,7 +1030,7 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
             return 1;
         }
     }
-    if failed == 0 { 0 } else if failed == pended { 3 } else { 1 }
+    if failed == 0 { 0 } else { 1 }
 }
 
 /// `klc test --doc`: build each example (and run it, unless `no_run`); `ok` or `FAIL` per example

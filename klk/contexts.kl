@@ -7,8 +7,7 @@
 //! may call or touch (heap, globals, blocking waits, `main`-only items).
 //! `Facts` records what each function does that matters; `contexts` walks the
 //! program's functions (`user_fns`, `func_refs`, `reachable`, per-expression
-//! `expr`/`block`) and returns the refusals. Also `AstMarks`/`ast_marks`
-//! (source-level marks it needs), `HInfo` (each handler's place and name),
+//! `expr`/`block`) and reports the refusals. Also `HInfo` (each handler's place and name),
 //! `emitted`/`Emitted`, `linux_library_uses`, and `handler_checks`, after
 //! monomorphization: `handler_drops`, `handler_auto_drops`, then (if they found
 //! nothing) `handler_lang_calls`, on the instances.
@@ -732,71 +731,13 @@ fn shown_j(s: str) -> String {
     out
 }
 
-/// Where the program's `wait until` statements and `critical` blocks are
-/// (the AST's arenas: every one parsed, the libraries' too), and each
-/// function's body's place in the text, by id (`Span { lo: 0, hi: 0 }`:
-/// none known). A function left pending has no HIR, so H1 (the sh4b4-fix's
-/// MINOR 2) asks the AST what its body holds.
-///
-/// Read from the AST right after checking, which then goes (SHM1: the
-/// passes after the checker don't hold it); `contexts` takes them.
-pub struct AstMarks {
-    waits: [dyn]Span,
-    crits: [dyn]Span,
-    /// By function id, below `g.funcs.len`.
-    bodies: [dyn]Span,
-}
-
-/// The marks, from the checked program's AST.
-pub fn ast_marks(ck: *const check.Ck) -> AstMarks {
-    var m = AstMarks { waits: [], crits: [], bodies: [] };
-    for st in ck.g.tree.stmts.iter() {
-        if let ast.Stmt.WaitUntil(_, sp) = *st {
-            m.waits.push(sp);
-        }
-    }
-    for sp in ck.g.tree.crits.iter() {
-        m.crits.push(*sp);
-    }
-    let nf = ck.g.funcs.len;
-    for _ in 0..nf {
-        m.bodies.push(Span { lo: 0, hi: 0 });
-    }
-    for k in 0..ck.g.m.items.len {
-        let ast.Item.Fn(f) = ck.g.m.items[k] else { continue };
-        let Some(idp) = ck.g.func_ids.get(&f.name.name) else { continue };
-        let id = *idp;
-        if id < 0 || id >= nf || ck.g.funcs[id].span != f.name.span {
-            continue;
-        }
-        m.bodies[id] = ck.g.tree.blocks[f.body].span;
-    }
-    m
-}
-
-/// Is any of `at` inside `sp`?
-fn any_within(at: []const Span, sp: Span) -> bool {
-    if sp.hi <= sp.lo {
-        return false;
-    }
-    for a in at.iter() {
-        if a.lo >= sp.lo && a.lo < sp.hi {
-            return true;
-        }
-    }
-    false
-}
-
 /// check.rs's `contexts` on the checked program (run, as klc does, when
 /// the checker found no error and the program has a root: `main`, a test,
 /// or a library for C's `export fn`s). Its diagnostics go to `ck.diags`.
-/// Returns why it can't decide (a pending function its rules would need
-/// to see: the step), else empty.
-pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
+pub fn contexts(ck: *check.Ck) {
     let nf = ck.g.funcs.len;
-    // Every function's body by id (-1: pending, its reason in `pend`).
+    // Every function's body by id (-1: none).
     var body: [dyn]i64 = [];
-    var pend: [dyn]String = [];
     var fname0: [dyn]String = [];
     var fspan: [dyn]Span = [];
     var extern_: [dyn]bool = [];
@@ -804,7 +745,6 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
     for d in ck.funcs.iter() {
         while body.len <= d.id {
             body.push(-1);
-            pend.push(format("d"));
             fname0.push([]);
             fspan.push(Span { lo: 0, hi: 0 });
             extern_.push(false);
@@ -813,7 +753,6 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
         match d.func {
             Some(f) => {
                 body[d.id] = f.body;
-                pend[d.id] = [];
                 fname0[d.id] = f.name.clone();
                 fspan[d.id] = f.span;
                 extern_[d.id] = f.is_extern();
@@ -823,7 +762,6 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
                 };
             }
             None => {
-                pend[d.id] = d.pend.clone();
                 if d.id < nf {
                     fspan[d.id] = ck.g.funcs[d.id].span;
                     extern_[d.id] = match ck.g.funcs[d.id].abi {
@@ -857,13 +795,7 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
         }
     }
     if roots.len == 0 {
-        return [];
-    }
-    // (A top-level variable left pending: the bridge refuses the program.)
-    for gl in ck.globals_out.iter() {
-        if gl.is_none() {
-            return [];
-        }
+        return;
     }
     let h = take(&ck.hir);
     var refs: [dyn][dyn]i64 = [];
@@ -928,61 +860,6 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
     var in_hs: [dyn][dyn]bool = [];
     for k in 0..hs {
         in_hs.push(reachable(facts[..], ck.handlers_out[k].h.func));
-    }
-    // A pending function the rules would need to see: refused (fail
-    // closed; H1, made structural by the sh4b4-fix's MINOR 2). `waits`:
-    // has the program a `wait until` the rules could find, a checked
-    // function's on a `shared` variable or any in a pending function's
-    // body (the AST's)? Then (a) a pending function the program or a
-    // handler reaches is refused (it may wait, or call what does), and so
-    // is any with handlers; and (b) one that may run inside `critical`,
-    // a checked function's (dead ones' too, as klc's rule) or its own: one
-    // the calls made inside `critical` reach (the checked functions' calls
-    // are complete, trait and `dyn` calls to every implementation; a
-    // pending one is a leaf, so it is refused itself), or one whose body
-    // has a `critical`. No library is exempt (the bridge tolerates the
-    // four `$iter` generics only, so (b) refuses a program with a `wait
-    // until` that sums inside `critical`: fail closed).
-    var bodies: [dyn]Span = [];
-    for f in 0..n {
-        bodies.push(if f < am.bodies.len { am.bodies[f] } else { Span { lo: 0, hi: 0 } });
-    }
-    var waits = false;
-    for f in 0..n {
-        if body[f] >= 0 {
-            waits = waits || facts[f].waits.len > 0;
-        } else {
-            waits = waits || any_within(am.waits[..], bodies[f]);
-        }
-    }
-    var in_crit: [dyn]bool = [];
-    for _ in 0..n {
-        in_crit.push(false);
-    }
-    if waits {
-        for f in 0..n {
-            for k in facts[f].crit_calls.iter() {
-                if *k >= 0 && *k < n && !in_crit[*k] {
-                    let seen = reachable(facts[..], *k);
-                    for g in 0..n {
-                        in_crit[g] = in_crit[g] || seen[g];
-                    }
-                }
-            }
-        }
-    }
-    for f in 0..n {
-        if body[f] >= 0 {
-            continue;
-        }
-        var used = in_main[f];
-        for k in 0..hs {
-            used = used || in_hs[k][f];
-        }
-        let crit = waits && (in_crit[f] || any_within(am.crits[..], bodies[f]));
-        if (used && (hs > 0 || waits)) || crit {
-            return pend[f].clone();
-        }
     }
     var fnames: [dyn]String = [];
     for f in 0..n {
@@ -1143,7 +1020,6 @@ pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
             ck.diags.push(d);
         }
     }
-    []
 }
 
 fn copy_ids(xs: []const i64) -> [dyn]i64 {
@@ -1710,12 +1586,10 @@ pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
 /// check.rs's `linux_library_uses`: under Linux, a function of klc's
 /// libraries that uses a register Linux doesn't allow (directly, or
 /// through the library's other functions) is an error where the
-/// program's code calls it. Its diagnostics go to `ck.diags`. Returns why
-/// it can't decide (a pending function whose calls it would need: the
-/// step), else empty.
-pub fn linux_library_uses(ck: *check.Ck) -> String {
+/// program's code calls it. Its diagnostics go to `ck.diags`.
+pub fn linux_library_uses(ck: *check.Ck) {
     if ck.linux_lib.len == 0 {
-        return [];
+        return;
     }
     let nf = ck.g.funcs.len;
     // Each tainted function: the register and where it is used.
@@ -1742,57 +1616,6 @@ pub fn linux_library_uses(ck: *check.Ck) -> String {
                 ts.push(ts[t]);
                 more = true;
             }
-        }
-    }
-    // A pending function's calls aren't recorded (H5, made transitive by
-    // the sh4b4-fix's MINOR 3): one of the program's refuses, and one of
-    // a library module that may call a tainted function: the tainted
-    // functions' modules, and every library module that imports one of
-    // those (to a fixpoint). A tainted trait method could be reached from
-    // any generic (a call through a bound): then every library module is.
-    var tmods: [dyn]i64 = [];
-    var every = false;
-    for f in tf.iter() {
-        if *f < 0 || *f >= nf {
-            every = true;
-            continue;
-        }
-        let m = ck.g.mods.at(ck.g.funcs[*f].span.lo as i64);
-        if !has(tmods[..], m) {
-            tmods.push(m);
-        }
-        if let Some(TraitFn.Impl(_, _)) = ck.g.funcs[*f].trait_fn {
-            every = true;
-        }
-    }
-    more = true;
-    while more {
-        more = false;
-        for m in 0..ck.g.mods.list.len {
-            if has(tmods[..], m) {
-                continue;
-            }
-            for u in ck.g.mods.list[m].uses.iter() {
-                if let Some(dm) = u.dep {
-                    if has(tmods[..], dm) && !has(tmods[..], m) {
-                        tmods.push(m);
-                        more = true;
-                    }
-                }
-            }
-        }
-    }
-    for d in ck.funcs.iter() {
-        if d.func.is_some() {
-            continue;
-        }
-        if d.id >= nf {
-            return d.pend.clone();
-        }
-        let m = ck.g.mods.at(ck.g.funcs[d.id].span.lo as i64);
-        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
-        if !lib || every || has(tmods[..], m) {
-            return d.pend.clone();
         }
     }
     var allowed: [dyn]String = [];
@@ -1837,7 +1660,6 @@ pub fn linux_library_uses(ck: *check.Ck) -> String {
         }
         ck.diags.push(d.help(format("build for bare metal (`--target klausscpu-none`)")));
     }
-    []
 }
 
 fn index_of(xs: []const i64, x: i64) -> i64 {

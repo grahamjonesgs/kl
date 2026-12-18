@@ -3491,6 +3491,18 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   parameter copies (`local_param_copies`) are made for projections, not for the `impl`'s
   parameters themselves, and it refuses sibling bodies that lean on the bound today. For a KF
   stream, in both compilers.
+- **Fixed (SH6s-3's review fix-ups, SELF_HOSTING_PLAN §79.6): klk missed klc's cast error
+  inside a struct field's array length** (found by SH6s-3, §79.3; a klk difference, not klc's):
+  `let K: i64 = 2; struct S { a: [([0u8; K + 1] as [K + 1]u8).len]u8 }` got klc's "cannot cast
+  [3]i64 to [3]u8" and "invalid digit for a base 10 literal" (2 errors), klk's second only.
+  names.kl's `array_len` met the cast's type in a length its `len_hook` checker didn't give. This
+  entry said the difference was "the same before and after SH6s-3"; that held for this exact
+  shape only. Before SH6s-3 klk pended `Const` there whenever the error didn't stop it first (exit
+  3: `let A: [K + 1]u8 = ..; struct S { a: [(A as [K + 1]u8).len]u8 }`); after, the length was
+  silently `{error}`, so `klk check` accepted such programs and `klk build` ended in the
+  lowering's internal error (the review's n7, a1). The review's BLOCKER 1, path A, was the same
+  cause. Fixed: `len_hook`'s checker works such a length out itself (check.kl `give_lens`), as
+  klc nests a FnChecker; klk now gives klc's errors (tests/fail/sh6s3_len_const_cast.kl).
 
 ### Fixed during self-hosting (KF1)
 
@@ -4275,6 +4287,16 @@ verdict is the same, only the text of a note changed.
   - **The sibling bound leak (§78.4) also goes through `Self` in trait default methods** (probes x3,
     x4, a9, b9 in the review dir): a method's `where Self: Tr` is used by siblings' bodies and
     demanded of their callers. A language-visible fix; decision for Graham after the switch.
+
+## SH6s-3 merged (2026-12-18)
+
+The pending machinery is gone from klk (net about -2,266 lines in klk, -1,758 in the harness). The bridge's impossible-state guards and names' `array_len` now stop with "internal error in klk" (exit 70); `KLK_BRIDGE_FAULT` exercises them. The review found two live `Pend.Const` paths outside the corpus (lengths read through constants' types; computed lengths in qualified paths' trait arguments); both now follow klc (`len_hook` re-entrant, `resolve_bound_ck`), with klc's order of diagnostics and index records. Re-check: 74 old + 33 new probes equal to klc; merge. Plan §79.
+
+Open from this step:
+- The generated lsp session for klk/main.kl needs more than 10 GB in klc (klk under 4 GiB); the stored answers leave the whole-compiler sessions out.
+- A generated session (probe a8a0e2cbf5b0fce6, f08_mixed_elem_sibling.kl) overflows the stack in both servers, klc and klk alike; predates this step.
+- The SH5 cache's klc (7dbe4b3) is stale: `stages.py verdict` reports 75 harness failures on "no module" text; refresh with `sh5.py cache`.
+- `Done.func` stays an `Option` though every entry is `Some` (27 readers).
 
 ## 2. Open: the language
 

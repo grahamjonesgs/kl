@@ -80,7 +80,7 @@ source text
   |    names.kl, traits.kl, device.kl, attrs.kl, cabi.kl, cdata.kl, dynobj.kl; types.kl interns
   |  check.kl            each function body checked: hir.kl (typed tree), diagnostics
   |    cover.kl, expand.kl (call edges), regcheck.kl, instreg.kl     (called from the checker)
-  v  hook A: all bodies checked; contexts.ast_marks taken, then the AST is dropped
+  v  hook A: all bodies checked, then the AST is dropped
   |  pipeline.checked_parts  callonly.kl, viewparams.kl: verdicts, obligations, the mixed rule
   |  contexts.linux_library_uses, expand.kl (operation edges, the expansive-cycle test),
   |  recviews.kl, contexts.kl (the handler rules)    (an error ends `klc build` here, before
@@ -161,14 +161,18 @@ and `analyze_text` stop there too), so no ownership stage runs on a refused prog
 carries `admitted`, the records of what the checker let pass with a plain view where the ownership
 stages would otherwise refuse (section 9, invariant 8), and `last_call_id` (invariant 35).
 
-(The checker used to leave a function "pending" when a part of it was not yet ported, and every
-later stage had a matching pending path with a `--trust` mode. Nothing pends any more, and that
-machinery is being removed on branch sh6s3. One part of it is live: the bridge's fail-closed
-guards, which refuse with `pending bridge REASON` and exit 3: `sh5-admitted` (a call or function
-value with a plain-view or `()` type argument and no admission record, invariant 8),
-`unchecked-function` and `unchecked-global` (an item the checker gave no result). They guard
-against a state the checker should never leave, and branch sh6s3 turns them into hard errors; they
-must not simply be deleted.)
+The bridge fails closed on a state the checker should never leave, as a hard internal error
+(`bridge_bugs`: `error: internal error in klk: bridge REASON (please report this)`, exit 70, as
+the lowering's own): `sh5-admitted` (a call or function value with a plain-view or `()` type
+argument and no admission record, invariant 8), `unchecked-function` and `unchecked-global` (an
+item the checker gave no result), `error-type` (an error type in a signature or a local with no
+error reported) and `test-missing`. `klk check` stops at once; `klc build` and `klc test` after the
+walks of views; the editor's analysis stops at the bridge and is the one klc gives when its checker
+panics (lsp_base.kl `FAILED` at 0:0, no index), and the server goes on. `KLK_BRIDGE_FAULT=REASON`
+(hidden) makes the bridge report REASON, for the tests of these paths.
+(Until SH6s-3 the checker could leave a function "pending", and every later stage had a matching
+pending path, refusing with exit 3; that machinery is gone, and these guards are what is left of
+it.)
 
 ## 3. The data that flows between stages
 
@@ -198,8 +202,8 @@ and 36). That is what lets the same input produce the same bytes (invariant 12).
 Kl has owners (values that drop), views (second-class references), and a borrow check that is
 decided per function from a control-flow graph. The stages, in order, after the bridge:
 
-1. `r9walk.kl` and `f8walk.kl`, two whole-program walks run by pipeline.kl after the bridge (and
-   only when nothing pends). r9walk (when `Program.admitted.closures` is not empty): in an admitted
+1. `r9walk.kl` and `f8walk.kl`, two whole-program walks run by pipeline.kl after the bridge.
+   r9walk (when `Program.admitted.closures` is not empty): in an admitted
    closure's body, each R9 parameter (a view of an item that is itself a view) may only be read in
    place. f8walk (when `Program.f8` is set): finds every function's F8 views flow-insensitively
    (fills `Program.f8_locals` and `f8_fns`) and refuses one used outside the allowed positions. A
@@ -430,8 +434,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
    `last_call_id` for the admitted set's calls, invariant 35). Relied on: holders.kl, graph.kl,
    r9walk.kl, lt2x.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
    `admitting` fails closed: a call or function value with a plain-view or `()` type argument and
-   no record gives `pending bridge sh5-admitted` (exit 3). This guard is live (section 2.4) and
-   must become a hard error when the pending machinery goes. A new admission rule in the checker
+   no record is an internal error (`bridge sh5-admitted`, exit 70; section 2.4). A new admission rule in the checker
    needs its record, or the bridge refuses programs that used to build.
 
 9. **Drop plans are interned: plans are equal exactly when their ids are.** Established: hir.kl
@@ -576,21 +579,27 @@ violation looks like. The references name klk modules; the plans' wording is in 
     Established: during collect, names.kl `array_len` calls `g.len_hook`, which the caller of
     `collect.collect` sets to `check.len_hook` (pipeline.kl, main.kl, doc.kl, genboard.kl). That
     hook runs a checker of its own and leaves its typed tree and constants in `check.PRE` for the
-    next `new_ck`. `check.check` clears `g.len_hook` as it starts, and from then on the checker
-    fills `len_given` itself (`give_lens`). Relied on: names.kl `array_len` (reads `len_given`, then
-    the hook, else pends) and the checker proper, which takes `PRE`. A process that collects a
+    next `new_ck`. The hook's checker clears `g.len_hook` while it runs, and `check.check` as it
+    starts; from then on a checker fills `len_given` itself before it resolves a type (`give_lens`;
+    the hook's own checker too, for a length met inside the one it is working out, as klc's
+    `array_len` nests a FnChecker), and a bound's lengths as names reaches them
+    (`resolve_bound_ck`, names' `len_ask`); the index records and diagnostics made working a
+    length out are kept aside (`len_recs`, ide.kl `rec_cut`; `len_diags`) and put back when names
+    reads it (`rec_put`; into the `Diags` names is given then), where klc's nested FnChecker makes
+    them. Relied on: names.kl `array_len` (reads `len_given`,
+    then the hook; a length neither gives is a klk bug: `internal error in klk: names array-len`,
+    exit 70) and the checker proper, which takes `PRE`. A process that collects a
     second program must call `check.clear_pre` first (`klc doc`, `build_text`, `ide_begin`).
 
 28. **The AST is freed once the checker is done; later stages hold no AST ids.**
     Established: pipeline.kl `front_rec` (phase "ast", once `check.check` has checked every body);
     a body's expressions go even earlier, as the checker finishes each function (ast.kl
     `Exprs.release`). Relied on: every pass from `checked_parts` on (an index into the freed arena
-    panics). A pass that needs syntax must take what it needs first, as `contexts.ast_marks` does.
+    panics). A pass that needs syntax must take what it needs first.
 
 29. **The walks of views run before the ownership stages.**
     Established: pipeline.kl runs `r9walk.r9_walk` (when `p.admitted.closures` is not empty) and
-    `f8walk.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`, and only when
-    nothing pends. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
+    `f8walk.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
     which reads `f8_fns`), ownstage.kl (`Program.f8_enter` around each function's analysis), and
     through them the graph builder. r9_walk fills nothing: its errors make `run_checked` skip the
     borrow check. Without f8walk the graphs are wrong rather than missing.
@@ -627,14 +636,13 @@ violation looks like. The references name klk modules; the plans' wording is in 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
     compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
     `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
-    `pipeline.LSP_FRONT_HOOK`, `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`,
-    `mono.BUILD_CAP`/`MADE` (`MADE` counts only while `BUILD_CAP` is set, which only `klk build
-    --keep-going` past a refusal does). Established: whoever runs several compilations resets or
+    `pipeline.LSP_FRONT_HOOK`, `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
+    whoever runs several compilations resets or
     restores them: `ide_begin`/`ide_end` (`jlib.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
     `check.clear_pre`), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
     `jlib.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
-    `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request,
-    pipeline.kl setting `mono.BUILD_CAP` before each mono run. Relied on: the language server,
+    `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request.
+    Relied on: the language server,
     `klc doc`, `test --doc`. A new global left set leaks into the next analysis.
 
 35. **Every call node has a call id, from one program-wide counter.** Established: check.kl

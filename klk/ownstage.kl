@@ -33,9 +33,9 @@
 //! end-cfg
 //! ```
 //!
-//! The pending machinery (`FnPend`, `own_pend`, `borrow_pend`, the `pending`
-//! lines and `runs-pending` / `interim-classes` forms, `whole`) is being removed
-//! (branch sh6s3).
+//! The replay of klc's runs prints `cfg F<id> at classes pending
+//! no-classes-line` or `... pending interim-classes` where it can't rebuild the
+//! classes klc's run had (the own form counts them as not replayed).
 //!
 //! Callers: pipeline.kl (`run_checked`, `held_texts`, `hidden_names`),
 //! instcheck.kl (`held_classes`, `check_run`), main.kl (`cfg_runs_x`).
@@ -279,8 +279,7 @@ fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String, bounds:
 /// in klc's order, each with klk's `classify` (`class_run`), and in place
 /// of each `classes` line of klc's, klk's (`classes [..]`, the classes
 /// those runs made, and `classes-klk [..]`, its own worklist's,
-/// `held_classes`), with `class-pending` lines for the ones it doesn't
-/// know (R2).
+/// `held_classes`).
 pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
     cfg_runs_x(d, diags, given, true, false)
 }
@@ -289,9 +288,7 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
 /// `held_classes`' (replayed in klc's order, decision 1 of §49, when it
 /// was a `HashMap`'s; since KF8, §56, klk's own worklist's order is klc's
 /// too): pass 1 on every function with a body, pass 2 on the callers of the
-/// xpart functions it finds, then klk's `final xpart [..]`. Where klc's next
-/// runs aren't known (own.rs's run pends; a cross or a flow klk doesn't
-/// know, R2), a `runs-pending G by F<root>` line ends them. `pre_err`: an
+/// xpart functions it finds, then klk's `final xpart [..]`. `pre_err`: an
 /// error before hook B (in klc's dump): klc runs no borrow check.
 pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre_err: bool) -> String {
     var dd = d;
@@ -321,11 +318,8 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
         dumphir.regions_text(&out, q.inst_regions.get(k).unwrap());
         append(&out, "\n");
     }
-    // (Whether klc's borrow check runs: no own.rs error, `own_root` -1;
-    // where own.rs's run pends, `own_g` by `own_root`.)
+    // (Whether klc's borrow check runs: no own.rs error.)
     var own_err = pre_err;
-    var own_root = -1;
-    var own_g: String = [];
     if diags || !given_runs {
         // own.rs's run on each function with a body (own::check).
         for k in 0..q.funcs.len {
@@ -333,17 +327,7 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
                 continue;
             }
             var ds: [dyn]Diag = [];
-            let g = holders.own_run(&q, k, &ds);
-            if g.len > 0 {
-                if diags {
-                    append(&out, "own-diags F", k, " pending ", g, "\n");
-                }
-                if own_root < 0 {
-                    own_root = k;
-                    own_g = g;
-                }
-                continue;
-            }
+            holders.own_run(&q, k, &ds);
             for x in ds.iter() {
                 if !x.warning {
                     own_err = true;
@@ -356,11 +340,6 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
                 }
             }
         }
-    }
-    if !given_runs && !own_err && own_root >= 0 {
-        // (Whether klc runs the borrow check at all isn't known.)
-        append(&out, "runs-pending ", own_g, " by F", own_root, "\n");
-        return out;
     }
     if !given_runs && own_err {
         return out;
@@ -410,7 +389,6 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
         append(&out, "cfg F", f, " at ", runs[r].at);
         var uncertain: collections.HashSet<i64> = collections.HashSet.new();
         let seg = runs[r].seg;
-        var unk = Classes.new();
         if runs[r].at == "classes" && seg < 0 {
             append(&out, " pending no-classes-line\n");
             continue;
@@ -420,12 +398,7 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
                 cur = classes_start(&bd.p);
                 cur_seg = seg;
             }
-            var pr: String = [];
-            class_run(&bd, f, &cur, &pr);
-            if pr.len > 0 {
-                append(&out, pr, "\n");
-                continue;
-            }
+            class_run(&bd, f, &cur);
             append(&out, "\n");
             if !diags {
                 cfgdump.cfg_text(&bd, &out);
@@ -465,7 +438,6 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
                 bd.classes = finals[runs[r].prev].clone();
             } else {
                 bd.classes = mine[runs[r].prev].m.clone();
-                unk.unk = mine[runs[r].prev].unk.clone();
             }
         } else {
             bd.classes = collections.HashMap.new();
@@ -483,35 +455,10 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
             append(&out, " pending interim-classes\n");
             continue;
         }
-        if bd.pending.len > 0 {
-            append(&out, " pending ", bd.pending, "\n");
-            continue;
-        }
-        let u = unk.used_unknown(&bd);
-        if u >= 0 {
-            // (A class klk doesn't know, R2: pending on its root's group.)
-            let x = unk.unk.get(&u).unwrap();
-            append(&out, " pending ", x.g, " by F", x.root, "\n");
-            if diags {
-                var ns: [dyn]Diag = [];
-                pre_diags(&bd, &ns);
-                append(&out, "pre-diags F", f, " ", ns.len, "\n");
-                for y in ns.iter() {
-                    cfgdump.diag_lines(&out, y, "  ");
-                }
-            }
-            continue;
-        }
         if diags {
             var ds: [dyn]Diag = [];
-            let g = check_one(&bd, &ds);
-            if g.len > 0 {
-                // (What comes before the loans, which klk build and klk
-                // check give: the builder's errors and the moves'.)
-                append(&out, " pending ", g, "\npre-diags F", f, " ", ds.len, "\n");
-            } else {
-                append(&out, "\nfn-diags F", f, " ", ds.len, "\n");
-            }
+            check_one(&bd, &ds);
+            append(&out, "\nfn-diags F", f, " ", ds.len, "\n");
             for x in ds.iter() {
                 cfgdump.diag_lines(&out, x, "  ");
             }
@@ -543,59 +490,21 @@ pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre
     out
 }
 
-/// A run's pend, for R2: its group and the root it pends by.
-struct Root {
-    f: i64,
-    g: String,
-}
-
 /// One of klk's own runs (`cfg_runs_x`) of function `f` at `at`, printed
 /// as the replay prints a run of klc's; `cross`: its loans accepted a store
 /// across parts; `flows`: a flow reached what a parameter points to (LT1+'s
-/// F3); `root`: where it pends, its group and root (-1 if none).
-fn own_run1(bd: *Bd, cls: *const Classes, f: i64, at: str, diags: bool, out: *String, cross: *bool, flows: *bool, root: *Root) {
+/// F3).
+fn own_run1(bd: *Bd, f: i64, at: str, diags: bool, out: *String, cross: *bool, flows: *bool) {
     append(out, "cfg F", f, " at ", at);
     bd.build(f);
-    if bd.pending.len > 0 {
-        append(out, " pending ", bd.pending, "\n");
-        *root = Root { f: f, g: bd.pending.clone() };
-        return;
-    }
-    let u = cls.used_unknown(bd);
-    if u >= 0 {
-        let x = cls.unk.get(&u).unwrap();
-        append(out, " pending ", x.g, " by F", x.root, "\n");
-        *root = Root { f: x.root, g: x.g.clone() };
-        if diags {
-            var ns: [dyn]Diag = [];
-            pre_diags(bd, &ns);
-            append(out, "pre-diags F", f, " ", ns.len, "\n");
-            for y in ns.iter() {
-                cfgdump.diag_lines(out, y, "  ");
-            }
-        }
-        return;
-    }
     let fd = drops.analyse(bd);
     var ds: [dyn]Diag = [];
-    let g = check_with_xf(bd, &fd, &ds, cross, flows);
-    if g.len > 0 {
-        *root = Root { f: f, g: g.clone() };
-        *flows = false;
-    }
+    check_with_xf(bd, &fd, &ds, cross, flows);
     if diags {
-        if g.len > 0 {
-            append(out, " pending ", g, "\npre-diags F", f, " ", ds.len, "\n");
-        } else {
-            append(out, "\nfn-diags F", f, " ", ds.len, "\n");
-        }
+        append(out, "\nfn-diags F", f, " ", ds.len, "\n");
         for x in ds.iter() {
             cfgdump.diag_lines(out, x, "  ");
         }
-        return;
-    }
-    if g.len > 0 {
-        append(out, " pending ", g, "\n");
         return;
     }
     append(out, "\n");
@@ -607,11 +516,7 @@ fn own_run1(bd: *Bd, cls: *const Classes, f: i64, at: str, diags: bool, out: *St
 /// with a body, pass 2 on the callers of the xpart functions, the xpart set
 /// (`final xpart [..]`), then LT1+'s flow passes (`flow`: the direct
 /// callers of the functions found to flow, round by round, the set growing
-/// within a round, as klc's). A run that pends with a `HeldWrite` in its
-/// graph leaves its `cross` unknown, one with a `Flow` its `flows` (R2;
-/// the builder's pend, either): where something names such a function,
-/// klc's next runs aren't known (`runs-pending G by F<root>`, and klk
-/// stops).
+/// within a round, as klc's).
 fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
     bd.classes = cls.m.clone();
     bd.xpart = collections.HashSet.new();
@@ -619,12 +524,6 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
     var fns: [dyn]i64 = [];
     var xp: [dyn]XP = [];
     var flowing: [dyn]i64 = [];
-    // (The functions whose cross isn't known, and those whose flows isn't,
-    // with their pends' roots.)
-    var unk: [dyn]Root = [];
-    var uroot: [dyn]i64 = [];
-    var unk_f: [dyn]Root = [];
-    var froot: [dyn]i64 = [];
     let nf = bd.p.funcs.len;
     for f in 0..nf {
         if bd.p.funcs[f].bodiless() {
@@ -633,43 +532,17 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
         fns.push(f);
         var cross = false;
         var flows = false;
-        var root = Root { f: -1, g: format("") };
-        own_run1(bd, cls, f, "pass1", diags, out, &cross, &flows, &root);
+        own_run1(bd, f, "pass1", diags, out, &cross, &flows);
         if cross {
             xp_put(&xp, f, -1);
         }
         if flows {
             moves.s_insert(&flowing, f);
         }
-        if root.f >= 0 {
-            if has_ev(bd, false) || bd.pending.len > 0 {
-                unk.push(Root { f: f, g: root.g.clone() });
-                uroot.push(root.f);
-            }
-            if has_ev(bd, true) || bd.pending.len > 0 {
-                unk_f.push(Root { f: f, g: root.g.clone() });
-                froot.push(root.f);
-            }
-        }
     }
     var calls: [dyn][dyn]i64 = [];
     for f in fns.iter() {
         calls.push(direct_callees(&bd.p, *f));
-    }
-    var refs: collections.HashSet<i64> = collections.HashSet.new();
-    if unk.len > 0 || unk_f.len > 0 {
-        refs = referenced(&bd.p, fns[..], &calls);
-    }
-    for j in 0..unk.len {
-        if refs.contains(&unk[j].f) {
-            append(out, "runs-pending ", unk[j].g, " by F", uroot[j], "\n");
-            return;
-        }
-    }
-    // (A referenced function whose flows isn't known: pass 2's graphs of
-    // its callers, and the flow passes, aren't known.)
-    if own_unk_flow(out, &unk_f, &froot, &refs, flowing[..]) {
-        return;
     }
     if xp.len > 0 {
         xpart_close(&xp, fns[..], &calls);
@@ -685,35 +558,15 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
             let f = fns[j];
             var cross = false;
             var flows = false;
-            var root = Root { f: -1, g: format("") };
-            own_run1(bd, cls, f, "pass2", diags, out, &cross, &flows, &root);
+            own_run1(bd, f, "pass2", diags, out, &cross, &flows);
             if flows && moves.s_insert(&flowing, f) {
                 bd.flowing.insert(f);
             }
-            if root.f >= 0 && (has_ev(bd, true) || bd.pending.len > 0) {
-                unk_f.push(Root { f: f, g: root.g.clone() });
-                froot.push(root.f);
-            }
         }
     }
-    // (A function whose cross isn't known, which nothing names: whether
-    // klc's set has it isn't known, and nothing reads it.)
     append(out, "final xpart ");
     xp_text(out, &xp);
-    if unk.len > 0 {
-        append(out, " unknown [");
-        for j in 0..unk.len {
-            if j > 0 {
-                append(out, " ");
-            }
-            append(out, "F", unk[j].f);
-        }
-        append(out, "]");
-    }
     append(out, "\n");
-    if own_unk_flow(out, &unk_f, &froot, &refs, flowing[..]) {
-        return;
-    }
     // LT1+'s flow passes (F3, LD506), with the xpart set.
     var fresh = flowing.clone();
     bd.flowing = collections.HashSet.new();
@@ -735,18 +588,10 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
             let f = fns[j];
             var cross = false;
             var flows = false;
-            var root = Root { f: -1, g: format("") };
-            own_run1(bd, cls, f, "flow", diags, out, &cross, &flows, &root);
+            own_run1(bd, f, "flow", diags, out, &cross, &flows);
             if flows && moves.s_insert(&flowing, f) {
                 moves.s_insert(&fresh, f);
                 bd.flowing.insert(f);
-            }
-            if root.f >= 0 && (has_ev(bd, true) || bd.pending.len > 0) {
-                unk_f.push(Root { f: f, g: root.g.clone() });
-                froot.push(root.f);
-                if own_unk_flow(out, &unk_f, &froot, &refs, flowing[..]) {
-                    return;
-                }
             }
         }
     }
@@ -754,25 +599,12 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
     bd.flowing = collections.HashSet.new();
 }
 
-/// R2 for `flows` in the own runs: the first function whose `flows` isn't
-/// known, not found to flow, that something names: `runs-pending` on its
-/// group by its root (true), else false.
-fn own_unk_flow(out: *String, unk_f: *const [dyn]Root, froot: *const [dyn]i64, refs: *const collections.HashSet<i64>, flowing: []const i64) -> bool {
-    for j in 0..unk_f.len {
-        if !moves.s_has(flowing, unk_f[j].f) && refs.contains(&unk_f[j].f) {
-            append(out, "runs-pending ", unk_f[j].g, " by F", froot[j], "\n");
-            return true;
-        }
-    }
-    false
-}
-
 /// borrow.rs's `check_one_in` after the builder: the builder's errors,
 /// the moves, the drops' analysis, the loans, the escape and overwrite
-/// warnings, into `out`; the group the run pends on, "" if none.
-pub fn check_one(bd: *Bd, out: *[dyn]Diag) -> String {
+/// warnings, into `out`.
+pub fn check_one(bd: *Bd, out: *[dyn]Diag) {
     let fd = drops.analyse(bd);
-    check_with(bd, &fd, out)
+    check_with(bd, &fd, out);
 }
 
 /// What comes first in a function's list in klc, reading no loan: the
@@ -785,24 +617,21 @@ pub fn pre_diags(bd: *Bd, out: *[dyn]Diag) {
 }
 
 /// `check_one` with the drops' analysis `fd` of the function's graph.
-/// Where the loans pend (a group returned), `out` holds what comes before
-/// them in klc's list, which doesn't read them: the builder's errors and
-/// the moves'.
-pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String {
+pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
     var cross = false;
-    check_with_x(bd, fd, out, &cross)
+    check_with_x(bd, fd, out, &cross);
 }
 
 /// `check_with`, and whether the loans accepted a store across a
 /// parameter's parts (`cross`, LT1x's: klc then runs pass 2).
-pub fn check_with_x(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool) -> String {
+pub fn check_with_x(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool) {
     var flows = false;
-    check_with_xf(bd, fd, out, cross, &flows)
+    check_with_xf(bd, fd, out, cross, &flows);
 }
 
 /// `check_with_x`, and whether a flow reached what a parameter points to
 /// (`flows`, LT1+'s F3: the function flows; SH5f2).
-pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool, flows: *bool) -> String {
+pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool, flows: *bool) {
     for e in bd.errors.iter() {
         out.push(e.clone());
     }
@@ -813,16 +642,9 @@ pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: 
             moves.s_insert(&live, pt.id);
         }
     }
-    let g = loans.pend_group(bd);
-    if g.len > 0 {
-        return g;
-    }
     var lv = loans.Loans.new(bd, live[..]);
     var ls: [dyn]Diag = [];
     lv.run(bd, &ls);
-    if lv.pend.len > 0 {
-        return lv.pend.clone();
-    }
     *cross = lv.cross;
     *flows = lv.flows;
     for d in ls.iter() {
@@ -830,42 +652,19 @@ pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: 
     }
     moves.escape_warnings(bd, fd, out);
     moves.overwrites(bd, out);
-    format("")
 }
 
 // ---- SH5c: borrow.rs's held results' classes, and `view_items` ------------
 
-/// A candidate whose class klk doesn't know (R2): the candidate pending at
-/// the root (its own run pended on `g`), or one whose run read a class
-/// klk doesn't know (`root` another).
-pub struct Unk {
-    root: i64,
-    g: String,
-}
-
-/// borrow.rs's `Classes` as klk computes it: each candidate's class (for
-/// one in `unk`, a value nothing may read: R2) and the unknown ones.
+/// borrow.rs's `Classes` as klk computes it: each candidate's class.
 pub struct Classes {
     m: collections.HashMap<i64, ClassRec>,
     cands: [dyn]i64,
-    unk: collections.HashMap<i64, Unk>,
 }
 
 impl Classes {
     pub fn new() -> Classes {
-        Classes { m: collections.HashMap.new(), cands: [], unk: collections.HashMap.new() }
-    }
-
-    /// The unknown class a graph used (`class_used`), the smallest
-    /// candidate's; -1 if none.
-    pub fn used_unknown(self, bd: *const Bd) -> i64 {
-        var best = -1;
-        for g in bd.class_used.as_slice() {
-            if self.unk.contains_key(&g) && (best < 0 || g < best) {
-                best = g;
-            }
-        }
-        best
+        Classes { m: collections.HashMap.new(), cands: [] }
     }
 }
 
@@ -946,60 +745,24 @@ fn cand_callees(p: *Program, i: i64, is_cand: *const collections.HashSet<i64>) -
 
 /// One run of `held_classes` on candidate `i` with the classes `cls` has
 /// now: its graph built with them, its loans `classify`d, the result
-/// merged into its class (`changed`: it moved). Where the run pends
-/// (`classify_pend`, a later group met, a class it uses unknown), `i` is
-/// unknown from now on (R2). `pr`: the run's line (the own stage's), with
-/// its pend.
-fn class_run(bd: *Bd, i: i64, cls: *Classes, pr: *String) -> bool {
+/// merged into its class (`changed`: it moved).
+fn class_run(bd: *Bd, i: i64, cls: *Classes) -> bool {
     bd.classes = cls.m.clone();
     bd.xpart = collections.HashSet.new();
     bd.flowing = collections.HashSet.new();
     bd.build(i);
-    var unk = Unk { root: -1, g: format("") };
-    let r = cls.used_unknown(bd);
-    if r >= 0 {
-        let u = cls.unk.get(&r).unwrap();
-        unk = Unk { root: u.root, g: u.g.clone() };
-    } else {
-        let g = loans.classify_pend(bd);
-        if g.len > 0 {
-            unk = Unk { root: i, g: g };
-        }
+    // (The source's held loan, E6/VB28: a candidate has one source; with
+    // no regions too since KF7.)
+    var src = -1;
+    let srcs = bd.p.sources_of(i);
+    if srcs.len > 0 {
+        src = bd.p.funcs[i].params[srcs[0]];
     }
-    var c = top();
-    if unk.root < 0 {
-        // (The source's held loan, E6/VB28: a candidate has one source;
-        // with no regions too since KF7.)
-        var src = -1;
-        let srcs = bd.p.sources_of(i);
-        if srcs.len > 0 {
-            src = bd.p.funcs[i].params[srcs[0]];
-        }
-        let old8 = bd.p.f8_enter(i);
-        var nolive: [dyn]i64 = [];
-        var lv = loans.Loans.new(bd, nolive[..]);
-        c = lv.classify(bd, src);
-        bd.p.f8_leave(old8);
-        if lv.pend.len > 0 {
-            unk = Unk { root: i, g: lv.pend.clone() };
-        }
-    }
-    if unk.root >= 0 {
-        if unk.root == i {
-            append(pr, " pending ", unk.g);
-        } else {
-            append(pr, " pending ", unk.g, " by F", unk.root);
-        }
-        if cls.unk.contains_key(&i) {
-            return false;
-        }
-        cls.unk.insert(i, unk);
-        return true;
-    }
-    if cls.unk.contains_key(&i) {
-        // (Unknown stays unknown: a class it read before may still be.)
-        return false;
-    }
+    let old8 = bd.p.f8_enter(i);
+    var nolive: [dyn]i64 = [];
+    var lv = loans.Loans.new(bd, nolive[..]);
+    let c = lv.classify(bd, src);
+    bd.p.f8_leave(old8);
     let old = cls.m.get(&i).unwrap().clone();
     var n = old.clone();
     if c.class < n.class {
@@ -1111,8 +874,7 @@ pub fn held_classes(bd: *Bd) -> Classes {
         let i = work[head];
         head += 1;
         queued.remove(&i);
-        var pr: String = [];
-        if class_run(bd, i, &cls, &pr) {
+        if class_run(bd, i, &cls) {
             if let Some(cs) = callers.get(&i) {
                 for k in cs.iter() {
                     if !queued.contains(k) {
@@ -1126,16 +888,12 @@ pub fn held_classes(bd: *Bd) -> Classes {
     cls
 }
 
-/// The `classes` line of klc's section for `cls` (the unknown candidates
-/// left out: `class-pending` lines name them).
+/// The `classes` line of klc's section for `cls`.
 pub fn classes_text(out: *String, head: str, cls: *const Classes) {
     append(out, head, " [");
     var first = true;
     for f in cls.cands.iter() {
         let f = *f;
-        if cls.unk.contains_key(&f) {
-            continue;
-        }
         let c = cls.m.get(&f).unwrap();
         if !first {
             append(out, " ");
@@ -1157,23 +915,13 @@ pub fn classes_text(out: *String, head: str, cls: *const Classes) {
         append(out, ")");
     }
     append(out, "]\n");
-    for f in cls.cands.iter() {
-        if let Some(u) = cls.unk.get(f) {
-            append(out, "class-pending F", *f, " ", u.g);
-            if u.root != *f {
-                append(out, " by F", u.root);
-            }
-            append(out, "\n");
-        }
-    }
 }
 
 /// borrow.rs's `view_items` (milestone V-b, plan §37.9.1, VB15, VB37): an
 /// `impl` whose associated type is a view: each of its methods returning
 /// a view returns only what its view parameter's view struct holds (held
-/// copy or child), or static views. Its diagnostics into `out`; the group
-/// it pends on (a class it reads klk doesn't know, R2), "" if none.
-pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) -> String {
+/// copy or child), or static views. Its diagnostics into `out`.
+pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) {
     var any = false;
     let ni0 = p.tys.traits.impls.len;
     for ii in 0..ni0 {
@@ -1185,7 +933,7 @@ pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) -> String {
         }
     }
     if !any {
-        return format("");
+        return;
     }
     let ni = p.tys.traits.impls.len;
     for ii in 0..ni {
@@ -1231,9 +979,6 @@ pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) -> String {
             if !any_ptr {
                 continue;
             }
-            if let Some(u) = cls.unk.get(&fid) {
-                return format("sh5-", u.g);
-            }
             if let Some(c) = cls.m.get(&fid) {
                 if c.class == HC_COPY || c.class == HC_CHILD {
                     continue;
@@ -1256,32 +1001,17 @@ pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) -> String {
                 .help(format("give out a copy (`type ", an, " = i64`), or an index")));
         }
     }
-    format("")
 }
 
 // ---- SH5a2: check.rs's own, borrow (pass 1) and hidden_names ----------------
 
-/// A function left pending by own.rs's run or the borrow check (`why`:
-/// `sh5-GROUP`).
-pub struct FnPend {
-    f: i64,
-    why: String,
-}
-
-/// What `run_checked` found: each pass's diagnostics in klc's order, the
-/// functions it left pending, and a pass pended whole (`sh5-GROUP`, or
-/// empty): klc's later step decides it.
+/// What `run_checked` found: each pass's diagnostics in klc's order.
 pub struct Checked {
     own: [dyn]Diag,
     borrow: [dyn]Diag,
     gates: [dyn]Diag,
     /// `view_items`' (SH5c).
     items: [dyn]Diag,
-    pends: [dyn]FnPend,
-    own_pend: String,
-    borrow_pend: String,
-    gates_pend: String,
-    items_pend: String,
     /// The xpart functions (`check_with`'s, LT1x, SH5d): each with its
     /// witness.
     xpart: [dyn]XP,
@@ -1289,9 +1019,6 @@ pub struct Checked {
     /// borrow check ran (`ran`).
     flowing: [dyn]i64,
     ran: bool,
-    /// SH5f2: the functions not found to flow whose `flows` isn't known
-    /// (R2: unreferenced, so nothing reads it), sorted.
-    flow_unk: [dyn]i64,
     /// The held results' classes where the borrow check ran (`ran`;
     /// moved, not copied): the editor's `held_results` (SH6e).
     classes: collections.HashMap<i64, ClassRec>,
@@ -1299,7 +1026,7 @@ pub struct Checked {
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), xpart: [], flowing: [], ran: false, flow_unk: [], classes: collections.HashMap.new() }
+        Checked { own: [], borrow: [], gates: [], items: [], xpart: [], flowing: [], ran: false, classes: collections.HashMap.new() }
     }
 
     pub fn has_errors(self) -> bool {
@@ -1327,88 +1054,35 @@ impl Checked {
     }
 }
 
-fn has_ev(bd: *const Bd, fl: bool) -> bool {
-    for bl in bd.blocks.iter() {
-        for ev in bl.evs.iter() {
-            match *ev {
-                graph.Ev.HeldWrite(_) => if !fl {
-                    return true;
-                },
-                graph.Ev.Flow(_) => if fl {
-                    return true;
-                },
-                _ => {}
-            }
-        }
-    }
-    false
-}
-
 /// check.rs between hooks B and C (drops.rs's `run` with the checks, SH5a2):
 /// the lends hoisted, the exits numbered, the `Own` calls' regions filled,
 /// own.rs's run on each function with a body, then (`borrow`: no error
 /// before it) borrow.rs's pass 1 on each (`check_with`'s, its dedup) and
 /// `held_value_gates`; the drops' plans applied when `apply` and no error.
-/// `whole` (`sh5-GROUP`): records the graph reads aren't known yet (an F8
-/// view, a skipped part), so no pass runs and each pends on it;
-/// `borrow_whole`: whether klc runs the borrow check isn't known (a pass
-/// before it that klk pends may refuse: R9's walk), so it and
-/// `held_value_gates` pend on it. A function klk can't check yet pends on its group (`pends`), and
-/// whether klc's borrow check runs at all isn't known then: it pends whole.
-/// (`klk build` and `klk check` alike; `klk build --trust` ran it on, until
-/// SH5h-3.)
 ///
 /// LT1x (SH5d): pass 1's `cross` stores make the xpart set, closed under
 /// direct calls (R2); `xpart_gates` (R3) and pass 2 on the callers of an
-/// xpart function follow, as klc's `check_with`. A function whose pass-1
-/// run pends with a `HeldWrite` in its graph may be xpart (R2): where a
-/// call or a function value names it, the borrow check and
-/// `held_value_gates` pend whole on its group. LT1+'s flow passes and F6's
-/// gates follow (SH5f2, `flow_passes`), with the xpart set, as klc's: R2
-/// for an unknown `flows` likewise (§51.3 decision 2).
-pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, apply: bool) -> Program {
+/// xpart function follow, as klc's `check_with`. LT1+'s flow passes and
+/// F6's gates follow (SH5f2, `flow_passes`), with the xpart set, as
+/// klc's.
+pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
     drops.number_exits(&q);
     *regions = *regions + instreg.fill_call_regions(&q);
-    var run_b = borrow && whole.len == 0;
-    if run_b && borrow_whole.len > 0 {
-        run_b = false;
-        c.borrow_pend = format(borrow_whole);
-        c.gates_pend = format(borrow_whole);
-        c.items_pend = format(borrow_whole);
+    var run_b = borrow;
+    for k in 0..q.funcs.len {
+        if q.funcs[k].bodiless() {
+            continue;
+        }
+        var ds: [dyn]Diag = [];
+        holders.own_run(&q, k, &ds);
+        for d in ds.iter() {
+            c.own.push(d.clone());
+        }
     }
-    if whole.len > 0 {
-        c.own_pend = format(whole);
-        if borrow {
-            c.borrow_pend = format(whole);
-            c.gates_pend = format(whole);
-            c.items_pend = format(whole);
-        }
-    } else {
-        for k in 0..q.funcs.len {
-            if q.funcs[k].bodiless() {
-                continue;
-            }
-            var ds: [dyn]Diag = [];
-            let g = holders.own_run(&q, k, &ds);
-            if g.len > 0 {
-                c.pends.push(FnPend { f: k, why: format("sh5-", g) });
-                if run_b {
-                    run_b = false;
-                    c.borrow_pend = format("sh5-", g);
-                    c.gates_pend = format("sh5-", g);
-                    c.items_pend = format("sh5-", g);
-                }
-                continue;
-            }
-            for d in ds.iter() {
-                c.own.push(d.clone());
-            }
-        }
-        if c.has_errors() {
-            run_b = false;
-        }
+    if c.has_errors() {
+        run_b = false;
     }
     // (The editor's `build` notes: only where klc runs the borrow check,
     // SH6e; the drops' graphs alone keep none.)
@@ -1429,19 +1103,13 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     bd.xpart = collections.HashSet.new();
     bd.flowing = collections.HashSet.new();
     // (Each function with a body, in order: its drops' plan, its borrow
-    // check's diagnostics and pend; SH5f2: whether it flows.)
+    // check's diagnostics; SH5f2: whether it flows.)
     var fns: [dyn]i64 = [];
     var all: [dyn]drops.FnDrops = [];
     var per: [dyn]FnRun = [];
     var xp: [dyn]XP = [];
-    // (The functions whose `cross` isn't known: their pass-1 run pended
-    // with a `HeldWrite` in their graph, R2.)
-    var unk: [dyn]FnPend = [];
-    var later = format("");
-    // (SH5f2, LT1+'s F3: the functions found to flow, and those whose
-    // `flows` isn't known, R2: a run pended with a `Flow` in its graph.)
+    // (SH5f2, LT1+'s F3: the functions found to flow.)
     var flowing: [dyn]i64 = [];
-    var unk_f: [dyn]FnPend = [];
     let nf = bd.p.funcs.len;
     for f in 0..nf {
         if bd.p.funcs[f].bodiless() {
@@ -1449,38 +1117,20 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         }
         fns.push(f);
         bd.build(f);
-        if bd.pending.len > 0 {
-            if !graph.GQUIET {
-                os.eprint(format("pending F", f, " ", bd.pending, "\n"));
-            }
-            drops.PENDED += 1;
-            let w = bd.pending.clone();
-            drops.PEND_WHY.push(w);
-        }
         // (borrow.rs runs `check_one_in`, the drops' analysis with it, with
         // `Defs::f8` on exactly in an F8 function, `with_f8`, as the graph
         // was built: SH5f1's F8 records are klk's.)
         let old8 = bd.p.f8_enter(f);
         let fd = drops.analyse(&bd);
-        var r = FnRun { ds: [], why: format(""), flows: false };
+        var r = FnRun { ds: [], flows: false };
         if run_b {
             var cross = false;
-            check_run(&bd, &cls, &fd, &r, &cross);
+            check_run(&bd, &fd, &r, &cross);
             if cross {
                 xp_put(&xp, f, -1);
             }
             if r.flows {
                 moves.s_insert(&flowing, f);
-            }
-            if r.why.len > 0 {
-                // (A graph the builder left pending may lack its events.)
-                if has_ev(&bd, false) || bd.pending.len > 0 {
-                    unk.push(FnPend { f: f, why: r.why.clone() });
-                }
-                // (SH5f2: whether it flows isn't known, R2.)
-                if has_ev(&bd, true) || bd.pending.len > 0 {
-                    unk_f.push(FnPend { f: f, why: r.why.clone() });
-                }
             }
         }
         bd.p.f8_leave(old8);
@@ -1488,27 +1138,14 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         per.push(r);
     }
     var gates: [dyn]Diag = [];
-    var whole_x = format("");
-    if run_b && (xp.len > 0 || unk.len > 0) {
+    if run_b && xp.len > 0 {
         var calls: [dyn][dyn]i64 = [];
         for f in fns.iter() {
             calls.push(direct_callees(&bd.p, *f));
         }
-        if unk.len > 0 {
-            // (R2: a function that may be xpart, whose membership a call or
-            // a function value reads: what klc's pass 2, its gates and
-            // `held_value_gates` do isn't known.)
-            let refs = referenced(&bd.p, fns[..], &calls);
-            for u in unk.iter() {
-                if whole_x.len == 0 && refs.contains(&u.f) {
-                    whole_x = u.why.clone();
-                }
-            }
-        }
-        if whole_x.len == 0 && xp.len > 0 {
+        {
             // R2: the least set closed under direct calls; R3: only direct
-            // calls in plain functions reach an xpart function. (Under R2's
-            // whole pend they don't run: SELF_HOSTING_PLAN §49.4.)
+            // calls in plain functions reach an xpart function.
             xpart_close(&xp, fns[..], &calls);
             xpart_gates(&bd.p, fns[..], &xp, &gates);
             // Pass 2: the functions calling an xpart function, again, with
@@ -1528,18 +1165,15 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 bd.build(f);
                 let old8 = bd.p.f8_enter(f);
                 let fd = drops.analyse(&bd);
-                var r = FnRun { ds: [], why: format(""), flows: false };
+                var r = FnRun { ds: [], flows: false };
                 var cross = false;
-                check_run(&bd, &cls, &fd, &r, &cross);
+                check_run(&bd, &fd, &r, &cross);
                 // (`--self-check`, LD156: pass 2 finds no cross-part store pass 1 didn't.)
                 if diag.SELF_CHECK && cross && (xp_at(&xp, f) < 0 || xp[xp_at(&xp, f)].w != -1) {
                     diag.sc_fail("LT1x: pass 2 found a cross-part store pass 1 didn't");
                 }
                 if r.flows && moves.s_insert(&flowing, f) {
                     bd.flowing.insert(f);
-                }
-                if r.why.len > 0 && (has_ev(&bd, true) || bd.pending.len > 0) {
-                    unk_f.push(FnPend { f: f, why: r.why.clone() });
                 }
                 bd.p.f8_leave(old8);
                 all[j] = fd;
@@ -1548,24 +1182,13 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             bd.flowing = collections.HashSet.new();
         }
     }
-    if whole_x.len > 0 {
-        later = whole_x;
-    }
-    if run_b && later.len == 0 && (flowing.len > 0 || unk_f.len > 0) {
+    if run_b && flowing.len > 0 {
         // (SH5f2: LT1+'s flow passes and F6's gate, with the xpart set
         // (klc's `check_one(.., &set, &flowing)`).)
-        let w = flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates);
-        if later.len == 0 {
-            later = w;
-        }
+        flow_passes(&bd, fns[..], &flowing, &all, &per, &gates);
     }
     bd.xpart = collections.HashSet.new();
     if run_b {
-        for j in 0..fns.len {
-            if per[j].why.len > 0 {
-                c.pends.push(FnPend { f: fns[j], why: per[j].why.clone() });
-            }
-        }
         // A deferred statement is in the graph once for each way out of
         // its block: each problem once (the gates' too).
         var seen: collections.HashSet<String> = collections.HashSet.new();
@@ -1585,27 +1208,14 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 c.borrow.push(d.clone());
             }
         }
-        if later.len > 0 {
-            c.borrow_pend = later.clone();
-            c.gates_pend = later.clone();
-        }
         var fl: collections.HashSet<i64> = collections.HashSet.new();
         for g in flowing.iter() {
             fl.insert(*g);
         }
         held_value_gates(&bd.p, &xp, &fl, &c.gates);
         // (`view_items` reads only the classes.)
-        let g = view_items(&bd.p, &cls, &c.items);
-        if g.len > 0 {
-            c.items = [];
-            c.items_pend = g;
-        }
+        view_items(&bd.p, &cls, &c.items);
         c.xpart = xp;
-        for u in unk_f.iter() {
-            if !moves.s_has(flowing[..], u.f) {
-                moves.s_insert(&c.flow_unk, u.f);
-            }
-        }
         c.flowing = flowing;
         c.ran = true;
         c.classes = take(&cls.m);
@@ -1620,39 +1230,20 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
 }
 
 /// One function's borrow check in `run_checked` (`check_one_in` after the
-/// builder): its diagnostics, the group it pends on (`why`, `sh5-GROUP`,
-/// "" if none), and whether it flows (LT1+'s F3, SH5f2).
+/// builder): its diagnostics, and whether it flows (LT1+'s F3, SH5f2).
 pub struct FnRun {
     ds: [dyn]Diag,
-    why: String,
     flows: bool,
 }
 
-/// The borrow check of the graph `bd` holds, with the classes `cls`, into
-/// `r`; `cross`: its loans accepted a store across a parameter's parts.
-pub fn check_run(bd: *Bd, cls: *const Classes, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
+/// The borrow check of the graph `bd` holds (its classes set) into `r`;
+/// `cross`: its loans accepted a store across a parameter's parts.
+pub fn check_run(bd: *Bd, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
     var ds: [dyn]Diag = [];
-    var g = format("");
     var flows = false;
-    let u = cls.used_unknown(bd);
-    if bd.pending.len > 0 {
-        g = bd.pending.clone();
-    } else if u >= 0 {
-        // (A held class klk doesn't know, R2: pending on its root's group;
-        // the builder's errors and the moves' are klc's, as the own form's
-        // `pre-diags` check.)
-        g = cls.unk.get(&u).unwrap().g.clone();
-        pre_diags(bd, &ds);
-    } else {
-        // (Pending at the loans: the builder's errors and the moves' are
-        // klc's, and refuse; the SH5a1 built review's MAJOR.)
-        g = check_with_xf(bd, fd, &ds, cross, &flows);
-    }
+    check_with_xf(bd, fd, &ds, cross, &flows);
     r.ds = ds;
-    r.flows = flows && g.len == 0;
-    if g.len > 0 {
-        r.why = if text.starts_with(g[..], "sh5-") { g } else { format("sh5-", g) };
-    }
+    r.flows = flows;
 }
 
 /// borrow.rs `held_value_gates` (milestone LT1x's fix round 1, LT2x's
@@ -2002,46 +1593,6 @@ fn is_export(a: ast.FnAbi) -> bool {
     }
 }
 
-/// The functions some body or some global's or constant's value names
-/// (a direct call's callee, as `direct_callees` takes it, or a function
-/// value): those whose xpart membership something reads.
-pub fn referenced(p: *Program, fns: []const i64, calls: *const [dyn][dyn]i64) -> collections.HashSet<i64> {
-    var out: collections.HashSet<i64> = collections.HashSet.new();
-    for j in 0..calls.len {
-        let cs = &calls[j];
-        for g in cs.iter() {
-            out.insert(*g);
-        }
-    }
-    var order: [dyn]i64 = [];
-    for id in fns {
-        p.hir.pre_block(p.funcs[id].body, &order);
-    }
-    for g in p.globals.iter() {
-        if !g.extern_ && g.init >= 0 {
-            p.hir.pre_expr(g.init, &order);
-        }
-    }
-    for v in p.assoc_values.iter() {
-        if let Some(x) = *v {
-            p.hir.pre_expr(x, &order);
-        }
-    }
-    for e in order.iter() {
-        let e = *e;
-        if e < 0 {
-            continue;
-        }
-        match p.hir.exprs[e].kind {
-            ExprKind.FuncRef(g, _) => {
-                out.insert(g);
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 /// check.rs `HIDDEN_O`: the hidden locals of Option and Result (milestone
 /// O), and what the messages call them.
 let HIDDEN_N: [11]str = ["failed$", "left$", "right$", "value$", "error$", "let-else$", "timeout$", "wait$", "let$tmp", "lent$", "insert.value$"];
@@ -2216,13 +1767,8 @@ test fn xpart_closes_under_direct_calls() {
 /// pass 1), checked again with `Ev::Flow` at those calls, in order (the set
 /// growing within a round, as klc's), their diagnostics and drops' plans
 /// replacing the earlier run's (`per`, `all`, by `fns`' index), until no
-/// more is found to flow; then F6's `flowing_gates` into `gates`. R2: a
-/// function whose run pended with a `Flow` in its graph (`unk`, more from
-/// these runs) may flow; where one not found to flow is referenced (a
-/// direct call or a function value), what klc's passes and gates do isn't
-/// known: the group to pend the borrow check and `held_value_gates` on
-/// (its root's), else "", and F6's gates don't run.
-pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag) -> String {
+/// more is found to flow; then F6's `flowing_gates` into `gates`.
+pub fn flow_passes(bd: *Bd, fns: []const i64, flowing: *[dyn]i64, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag) {
     var calls: [dyn][dyn]i64 = [];
     for f in fns {
         calls.push(direct_callees(&bd.p, f));
@@ -2249,15 +1795,12 @@ pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dy
             bd.build(f);
             let old8 = bd.p.f8_enter(f);
             let fd = drops.analyse(bd);
-            var r = FnRun { ds: [], why: format(""), flows: false };
+            var r = FnRun { ds: [], flows: false };
             var cross = false;
-            check_run(bd, cls, &fd, &r, &cross);
+            check_run(bd, &fd, &r, &cross);
             if r.flows && moves.s_insert(flowing, f) {
                 moves.s_insert(&fresh, f);
                 bd.flowing.insert(f);
-            }
-            if r.why.len > 0 && (has_ev(bd, true) || bd.pending.len > 0) {
-                unk.push(FnPend { f: f, why: r.why.clone() });
             }
             bd.p.f8_leave(old8);
             all[j] = fd;
@@ -2265,19 +1808,6 @@ pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dy
         }
     }
     bd.flowing = collections.HashSet.new();
-    var why = format("");
-    if unk.len > 0 {
-        let refs = referenced(&bd.p, fns, &calls);
-        for u in unk.iter() {
-            if !moves.s_has(flowing[..], u.f) && refs.contains(&u.f) {
-                why = u.why.clone();
-                break;
-            }
-        }
-    }
-    if why.len > 0 {
-        return why;
-    }
     if any {
         // F6 (LD533): only direct calls reach a flowing function, checked
         // against the final set.
@@ -2287,7 +1817,6 @@ pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dy
         }
         flow.flowing_gates(&bd.p, fns, &fl, gates);
     }
-    why
 }
 
 /// ide.rs's `held_results` (milestone V-b, plan §37.4.3; LT1x; LT1+'s

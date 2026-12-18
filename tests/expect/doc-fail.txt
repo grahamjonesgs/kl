@@ -8152,6 +8152,60 @@ tree| frag.html file 644 n1 67f0b2c592e895d1
 tree| prog dir 755
 tree| prog/sh5m_view_block_other_ownfix_cost_local_lit.kl file 644 n1 273e052fb1dc4cfc
 
+== doc tests/fail/sh6s3_assoc_closure.kl --fragment
+status 0
+tree| frag.html file 644 n1 2ba85fe41e87db19
+tree| prog dir 755
+tree| prog/sh6s3_assoc_closure.kl file 644 n1 78ab025fe7b00463
+
+== doc tests/fail/sh6s3_len_const_cast.kl --fragment
+status 0
+tree| frag.html file 644 n1 2c1c520b6a680080
+tree| prog dir 755
+tree| prog/sh6s3_len_const_cast.kl file 644 n1 8af5b5a97f6460ff
+
+== doc tests/fail/sh6s3_len_const_mismatch.kl --fragment
+status 0
+tree| frag.html file 644 n1 efcdc79f3213141b
+tree| prog dir 755
+tree| prog/sh6s3_len_const_mismatch.kl file 644 n1 98dd0d9a7d1ce9a8
+
+== doc tests/fail/sh6s3_len_const_unknown.kl --fragment
+status 0
+tree| frag.html file 644 n1 89b775c7ce0a98fc
+tree| prog dir 755
+tree| prog/sh6s3_len_const_unknown.kl file 644 n1 8df1220883fe5281
+
+== doc tests/fail/sh6s3_len_order.kl --fragment
+status 0
+tree| frag.html file 644 n1 eb578c749e97a63c
+tree| prog dir 755
+tree| prog/sh6s3_len_order.kl file 644 n1 b646701e55f1514f
+
+== doc tests/fail/sh6s3_qualified_len_nofn.kl --fragment
+status 0
+tree| frag.html file 644 n1 2aa017d59de44b38
+tree| prog dir 755
+tree| prog/sh6s3_qualified_len_nofn.kl file 644 n1 37466fc91dbd93b6
+
+== doc tests/fail/sh6s3_qualified_len_reached.kl --fragment
+status 0
+tree| frag.html file 644 n1 35c45750ea66dbdf
+tree| prog dir 755
+tree| prog/sh6s3_qualified_len_reached.kl file 644 n1 406bae600c06719a
+
+== doc tests/fail/sh6s3_qualified_len_unmet.kl --fragment
+status 0
+tree| frag.html file 644 n1 3ab0d37b9d7eb75a
+tree| prog dir 755
+tree| prog/sh6s3_qualified_len_unmet.kl file 644 n1 309d24e11e9c9d13
+
+== doc tests/fail/sh6s3_trait_default_closure.kl --fragment
+status 0
+tree| frag.html file 644 n1 2a58378ccd6d4b35
+tree| prog dir 755
+tree| prog/sh6s3_trait_default_closure.kl file 644 n1 33487f9663b0d3ab
+
 == doc tests/fail/shared_errors.kl --fragment
 status 0
 tree| frag.html file 644 n1 7b2d5efd0aafd07a
