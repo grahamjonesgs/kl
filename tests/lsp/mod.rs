@@ -12,6 +12,9 @@ use super::KLC;
 /// Milestone W's review (agent c): the language server on trait code.
 mod traits_review_c;
 
+/// The Rust klc's lsp_tests.rs (at the git tag seed-1), ported (h2): `lsp unit: <test>`.
+pub mod unit;
+
 /// klc's JSON value, to read the answers of milestone L's requests.
 #[allow(dead_code, unused_imports)]
 mod json;
