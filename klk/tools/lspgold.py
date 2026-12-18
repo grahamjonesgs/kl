@@ -273,10 +273,19 @@ def listing_incomplete(listing, doc, opened):
     except OSError:
         return None
     me = os.path.normpath(doc)
+    nd = os.path.normpath(d)
+
+    def same(q):
+        # (The document under another name: a symlink to it, as the servers' same_file.)
+        try:
+            return os.path.normpath(q) == me or os.path.samefile(q, doc)
+        except OSError:
+            return False
     want = set()
-    for q in [os.path.join(d, n) for n in names] + [o for o in opened if os.path.dirname(o) == d]:
+    for q in [os.path.join(d, n) for n in names] + [o for o in opened if os.path.normpath(os.path.dirname(os.path.normpath(o))) == nd]:
+        q = os.path.normpath(q)
         f = os.path.basename(q)
-        if not f.endswith('.kl') or len(f) < 4 or os.path.normpath(q) == me:
+        if not f.endswith('.kl') or len(f) < 4 or same(q):
             continue
         want.add(f[:-3].encode('utf-8', 'surrogateescape').decode('utf-8', 'replace'))
     got = {str(x.get('label', '')) for x in listing}

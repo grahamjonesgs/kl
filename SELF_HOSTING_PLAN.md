@@ -12379,7 +12379,10 @@ caught but L3). Its items:
   request notes its document and the documents open then. A stripped listing is checked against
   the `.kl` files of the document's directory and the open documents there, less the document,
   by stem: `listing-bad I: not the .kl files beside the document: N missing [...], M not there
-  [...]`. No record changed (klc's and klk's listings are complete). Mutant L3 (files starting
+  [...]`. Paths are compared normalised (an open `D/./x.kl` is in D), and a file that is the
+  document under another name (compl's odd_names session: a symlink to it) is left out, as the
+  servers' same_file does; a first full run had flagged odd_names, the check's error. No record
+  changed (klc's and klk's listings are complete: compl and sessions 0 with both). Mutant L3 (files starting
   with `w` left out): gen/compl/sessions over tests/run 1,035 of 1,087 records, `2 missing
   ['wait_until_views', 'word_count']`; live, fault and batch (1-in-7) 118 of 209.
 - **NIT-R1: `--update-all`.** I chose: without `--force` it stores **new records only** (at most
