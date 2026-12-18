@@ -30,10 +30,10 @@
 #   --test     `klk2 test klk/main.kl` prints what `klc test
 #              klk/main.kl` prints (klk1 with --quick)
 #   --dumps    klk1's `--dump-at B|C|D` of klk/main.kl against klc's
-#              `dump-hir --raw --at B|C|D` (E4: where comparison 1 would
-#              differ), x86_64-linux: byte for byte but for klc's dump
-#              tail, held out (borrow.rs's builder inputs, SH5's, and the
-#              diagnostics trailer klk's --dump-at doesn't print)
+#              (E4: where comparison 1 would differ), x86_64-linux: byte
+#              for byte but for a dump's tail, held out (the builder's
+#              `inputs` lines and the diagnostics trailer; the Rust klc's
+#              `dump-hir --raw` printed them)
 # First `klk/tools/libpin.py --check` (design §1.4: klk/libtext.kl is the
 # library's). Then `--klc` must embed the tree's library (the design
 # review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
@@ -56,16 +56,15 @@
 # checked klk never reuses memory (the leak check keeps every block), and
 # after SH5's ports it needs ~45 M allocations, ~5 GB resident and more than
 # 7.5 GB of address space on klk/main.kl (SELF_HOSTING_PLAN §57.7).
-# KLC defaults to target/release/klc, else build/klc (bootstrap/build.sh's: the Kl klc, after h2
-# the only one; SELF_HOSTING_PLAN §81). With a Kl klc (klc-tools beside it) stage 0 and stage 1
-# are its own and --dumps takes its `build --dump-at` for klc's `dump-hir --raw --at`: the
-# comparisons are then klk against itself built by itself. The self-test, that a perturbed klk
-# fails each gate: `stages.py fixedpoint-selftest`.
+# KLC defaults to build/klc (bootstrap/build.sh's; since h2 the only klc, SELF_HOSTING_PLAN §85):
+# stage 0 and stage 1 are its own and --dumps takes its `build --dump-at`, so the comparisons
+# are klk against itself built by itself (until h2 KLC was the Rust klc, and stage 0 and its
+# `dump-hir --raw --at` were the reference). The self-test, that a perturbed klk fails each
+# gate: `stages.py fixedpoint-selftest`.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
-KLC=$REPO/target/release/klc
-[ -x "$KLC" ] || KLC=$REPO/build/klc
+KLC=$REPO/build/klc
 KLK1=
 OUT=
 KEEP=0
@@ -269,14 +268,9 @@ if [ $TEST = 1 ]; then
 fi
 
 if [ $DUMPS = 1 ]; then
-    echo "variant dumps: klk1 --dump-at against klc dump-hir --raw --at (x86_64-linux)"
+    echo "variant dumps: klk1 --dump-at against klc's (x86_64-linux)"
     for at in B C D; do
-        if [ -x "$(dirname "$KLC")/klc-tools" ]; then
-            # (A Kl klc: its own --dump-at, written to stdout.)
-            run "dump-klc-$at" "$KLC" build --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o - || FAIL=1
-        else
-            run "dump-klc-$at" "$KLC" dump-hir --raw --at "$at" --target x86_64-linux klk/main.kl || FAIL=1
-        fi
+        run "dump-klc-$at" "$KLC" build --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o - || FAIL=1
         run "dump-klk-$at" "$OUT/klk1" build --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt" || FAIL=1
         # (Every line but klc's tail after the program, held out:
         # borrow.rs's builder `inputs` at B (SH5's) and the

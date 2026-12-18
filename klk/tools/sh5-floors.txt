@@ -1,3 +1,0 @@
-# SH5's floors (R3; sh5.py verdict --write-floors on a full run): COUNT<TAB>min|max<TAB>N
-program refuse (klc refuses)	min	25356
-program equal-accept	min	17856

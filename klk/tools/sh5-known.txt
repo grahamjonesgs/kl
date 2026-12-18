@@ -1,3 +1,0 @@
-# SH5's KNOWN (SH5 design Revision 1, R1): the verdict form's text-differ and extra diagnostics accepted, one per
-# line: JOB-KEY<TAB>CLASS<TAB>PASS LO HI KIND<TAB>KLK-TEXT<TAB>why (KLK-TEXT: the digest of klk's whole diagnostic, sh5.py `ktext`). Only text-differ and extra may be listed; an entry no longer
-# seen fails a full run. (SH5a0 found three; sh5a0-fix fixed ph2's and hx2's in klk; KF10 fixed z50's in klc, SELF_HOSTING_PLAN §69. None is left.)

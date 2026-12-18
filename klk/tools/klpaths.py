@@ -6,7 +6,6 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 def default_klc():
-    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
-    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
-    k = os.path.join(REPO, 'target/release/klc')
-    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
+    """The compiler by default: bootstrap/build.sh's build/klc (since h2 the only klc,
+    SELF_HOSTING_PLAN §85)."""
+    return os.path.join(REPO, 'build/klc')

@@ -7,7 +7,7 @@
 #   klk/tools/unicode_check.sh [--klc KLC] [--out DIR] [--keep]
 #
 # Builds klk/tools/unicode_check.rs with `rustc -O` (the reference) and the Kl
-# program below with KLC (default target/release/klc) beside a copy of
+# program below with KLC (default build/klc) beside a copy of
 # klk/unicode.kl; each prints, for each scalar value: is_whitespace,
 # is_control, is_alphanumeric, the char's lowercase, `to_lowercase` of seven
 # strings putting it next to a capital sigma (AΣc, AcΣ, cΣ, AΣcA, AccΣ, Σc,
@@ -17,8 +17,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
-KLC=$REPO/target/release/klc
-[ -x "$KLC" ] || KLC=$REPO/build/klc   # (after h2: the Kl klc, SELF_HOSTING_PLAN §81)
+KLC=$REPO/build/klc
 OUT=
 KEEP=0
 while [ $# -gt 0 ]; do

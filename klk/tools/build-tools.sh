@@ -9,17 +9,16 @@
 # `ulimit -v 8000000`:
 #   KLC build --target T klk/main.kl  -o DIR/klc
 #   KLC build --target T klk/tools.kl -o DIR/klc-tools
-# KLC defaults to target/release/klc, T to x86_64-linux. Then writes
+# KLC defaults to build/klc (bootstrap/build.sh's), T to x86_64-linux. Then writes
 # DIR/BUILD-INFO: the commit, whether the tree was clean, KLC's sha256, and
 # the sources' digest (`sources_digest` below: every klk/*.kl, lib/*.kl and
 # runtime/klrt.c, by name and contents), which sh6.py checks against the tree
-# before it judges `--new DIR/klc` (a stale klc-tools is refused). Exit 0 iff
+# before it judges `--klc DIR/klc` (a stale klc-tools is refused). Exit 0 iff
 # both built.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
-KLC=$REPO/target/release/klc
-[ -x "$KLC" ] || KLC=$REPO/build/klc   # (after h2: the Kl klc, SELF_HOSTING_PLAN §81)
+KLC=$REPO/build/klc
 OUT=
 TARGET=x86_64-linux
 while [ $# -gt 0 ]; do

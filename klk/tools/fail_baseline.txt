@@ -1,9 +1,0 @@
-# The refusal gate's ratchet (klk/tools/stages.py fail; the SH4b4/5 built
-# review's MAJOR 1): `KIND PATH|OPTIONS  # REASON`, the jobs where klk
-# differs from klc today. KIND: `stderr@D` (both exit alike, other bytes;
-# D the first 12 hex digits of the SHA-256 of klk's stderr) or `exit:C/K`
-# (any other pair of exits but those below). klc refusing where klk builds
-# (UNSOUND) and a klk exit 3 (WRONG) can't be entries since SH5h-3 (the old
-# kinds `builds` and `pends`). A job of a kind not listed here for
-# it fails the gate, and so, in a full sweep, does an entry not seen. Rewritten by
-# `stages.py fail --write-baseline` (the reasons of kept entries kept).
