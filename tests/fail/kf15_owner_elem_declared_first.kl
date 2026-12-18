@@ -1,0 +1,22 @@
+// KF15's review, MAJOR 1 (SELF_HOSTING_PLAN §82.6): the same program as
+// kf15_owner_elem_declared_later.kl with `S` declared before `R`. Both
+// orders give the same one error.
+struct W<T> { x: T }
+struct S<'a> { w: W<*const i64>, name: str }
+struct R<'a> { name: str, kids: [dyn]*const S }
+fn main() {
+    let n = 5;
+    var c = R { name: "c", kids: [] };
+    {
+        var hs: [dyn]S = [];
+        hs.push(S { w: W { x: &n }, name: "a" });
+        c.kids.push(&hs[0]);
+    }
+    var junk: [dyn]i64 = [];
+    for i in 0..64 { junk.push(i); }
+    let k = c.kids[0];
+    print(k.name, "\n");
+}
+
+// error: kf15_owner_elem_declared_first.kl:6:38: error: a [dyn] array's elements can't be a view (*const S)
+// error: 1 error found

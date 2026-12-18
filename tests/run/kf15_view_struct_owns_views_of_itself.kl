@@ -1,0 +1,67 @@
+// A view struct holding an owner of views of its own type (KF15): asking
+// whether `*const R` may be such an owner's element walked `R`'s fields,
+// met the owner and asked again, for ever; klc and klk overflowed their
+// stacks. Each shape here compiled to nothing before.
+struct R<'a> { name: str, kids: [dyn]*const R }
+struct O<'a> { name: str, kids: Option<[dyn]*const O> }
+struct T<'a> { name: str, kids: [dyn](*const T, i64) }
+enum E<'a> { Leaf(str), Node([dyn]*const E) }
+struct P<'a> { name: str, qs: [dyn]*const Q }
+struct Q<'a> { name: str, ps: [dyn]*const P }
+
+fn count(r: *const R) -> i64 {
+    var n = 1;
+    for i in 0..r.kids.len {
+        n += count(r.kids[i]);
+    }
+    n
+}
+
+fn width(e: *const E) -> i64 {
+    match *e {
+        E.Leaf(_) => 1,
+        E.Node(xs) => xs.len,
+    }
+}
+
+fn main() {
+    let a = R { name: "a", kids: [] };
+    let b = R { name: "b", kids: [] };
+    var c = R { name: "c", kids: [] };
+    c.kids.push(&a);
+    c.kids.push(&b);
+    print(count(&c), " ", c.kids[1].name, "\n");
+
+    let o1 = O { name: "o1", kids: None };
+    var v: [dyn]*const O = [];
+    v.push(&o1);
+    let o2 = O { name: "o2", kids: Some(v) };
+    match o2.kids {
+        Some(ks) => print(ks[0].name, "\n"),
+        None => print("none\n"),
+    }
+
+    let t1 = T { name: "t1", kids: [] };
+    var t2 = T { name: "t2", kids: [] };
+    t2.kids.push((&t1, 7));
+    print(t2.kids[0].0.name, " ", t2.kids[0].1, "\n");
+
+    let l1 = E.Leaf("x");
+    let l2 = E.Leaf("y");
+    var ns: [dyn]*const E = [];
+    ns.push(&l1);
+    ns.push(&l2);
+    let n = E.Node(ns);
+    print(width(&n), " ", width(&l1), "\n");
+
+    let q = Q { name: "q", ps: [] };
+    var p = P { name: "p", qs: [] };
+    p.qs.push(&q);
+    print(p.name, p.qs[0].name, "\n");
+}
+
+// out: 3 b
+// out: o1
+// out: t1 7
+// out: 2 1
+// out: pq

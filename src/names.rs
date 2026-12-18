@@ -305,6 +305,12 @@ pub struct Globals {
     /// position as written is resolved: its top `*`'s target may hold views
     /// (milestone LT1+, F8, LD518).
     pub f8_sig: std::cell::Cell<bool>,
+    /// While the structs' and enums' fields are resolved (step 2 to 2b'),
+    /// the owners' elements `no_view_in_owner` took as a rule 1 owner's,
+    /// with where and what: the fields of the struct being declared and of
+    /// the later ones aren't known yet, so `lts_elem` walked them empty.
+    /// Asked again once every field is known (KF15's review, MAJOR 1).
+    pub owner_rechecks: RefCell<Option<Vec<(Type, Span, String)>>>,
     /// The type arguments `type_arg_ok` judges are a call's of klc's own
     /// generic code (milestone LT3b, the built review's MINOR 2): LT2u's
     /// help then offers only collecting (a function of the sequence would
@@ -350,6 +356,11 @@ pub struct Globals {
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
     pub proj_roots: RefCell<(usize, HashMap<ParamId, Vec<ParamId>>)>,
+    /// The projection parameters (not a method's own copies) of each
+    /// owner parameter, for `local_param_copies`, indexed as `params` grows
+    /// (KF15: rebuilt for each method with its own bounds, it was linear in
+    /// all the parameters per method).
+    pub proj_children: (usize, HashMap<ParamId, Vec<ParamId>>),
     /// The (trait, first argument) pairs of every parameter's bounds and
     /// every `where` assumption, indexed as they grow: `x.into()` by rule
     /// looks up `From<T>` bounds in O(1) (milestone I). Only what holds
@@ -1497,6 +1508,11 @@ impl Globals {
     /// and a bare `str` is static storage, as on main.
     pub fn no_view_in_owner(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
         if crate::types::lts_elem(t, &self.defs()) {
+            // (Not yet known for good while the fields are resolved: asked
+            // again after them, step 2b'.)
+            if let Some(v) = self.owner_rechecks.borrow_mut().as_mut() {
+                v.push((t.clone(), span, what.to_string()));
+            }
             return self.valueless(t, span, what, diags);
         }
         self.no_view_in(t, span, what, diags)
@@ -1742,6 +1758,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         f8_forms: Default::default(),
         f8_written: Default::default(),
         f8_sig: Default::default(),
+        owner_rechecks: RefCell::new(None),
         lib_callee: std::cell::Cell::new(false),
         lt_leaves: HashMap::new(),
         proj_stops: Vec::new(),
@@ -1756,6 +1773,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         lt_cuts: module.lt_cuts.clone(),
         view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
+        proj_children: (0, HashMap::new()),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         local_on: (Vec::new(), usize::MAX),
         dyn_pending: RefCell::new(Vec::new()),
@@ -1963,6 +1981,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     }
 
     // 2. Field types.
+    *g.owner_rechecks.borrow_mut() = Some(Vec::new());
     for (id, s) in struct_decls.iter().enumerate() {
         let mut fields: Vec<(String, Type)> = Vec::new();
         let ps = g.structs[id].params.clone();
@@ -2084,6 +2103,19 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //      type arguments; then the instances made so far get their fields.
     type_expansion(&mut g, &struct_decls, &enum_decls, diags);
     fill_instances(&mut g);
+    // An owner's element taken as a rule 1 owner's while the fields were
+    // resolved is asked again, now that every field is known (KF15's
+    // review, MAJOR 1): `lts_elem(*const S)` walked `S` empty when `S` is
+    // the struct being declared or a later one, and answered `true` even
+    // if `S` holds a view instance; such an owner is then neither a rule 1
+    // owner nor view-like, and its views' loans went untracked. Refused
+    // now as with `S` declared first, once per element written.
+    let rechecks = g.owner_rechecks.take().unwrap_or_default();
+    for (t, span, what) in rechecks {
+        if !crate::types::lts_elem(&t, &g.defs()) {
+            g.no_view_in(&t, span, &what, diags);
+        }
+    }
 
     // 2b''. A marked struct or enum must hold a view (milestone V-b, plan
     //       §37.3.2: Rust's E0392); a union can't be marked.

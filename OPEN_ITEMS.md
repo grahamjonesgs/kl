@@ -4281,9 +4281,11 @@ verdict is the same, only the text of a note changed.
 - Review (~/.cache/kl-kf14-review/review.md): 0 BLOCKER, 0 MAJOR. Open from it:
   - **klc slowness (MINOR 1):** klc's `local_param_copies` rebuilds its `children` map for each
     method with its own bounds: perf/mixA_inplace.kl (8,000 functions + 2,000 default methods with
-    `where Self.A: From<U>`) takes klc 32 s, klk ~2 s. Older than KF14; a KF candidate.
+    `where Self.A: From<U>`) takes klc 32 s, klk ~2 s. Older than KF14. **Fixed by KF15** (§82.1)
+    in both: klc 47 → 1.3 s, klk 2.3 → 0.8 s.
   - **A stale "doesn't convert" message** can still appear through an in-place bound's copies when a
     sibling follows `fn conv(..) where Self.A: From<Self.B>` (probes b4/b4r); verdicts unchanged.
+    **KF15 (§82.2): not fixed**, the fix accepts fewer programs; a decision for Graham (below).
   - **The sibling bound leak (§78.4) also goes through `Self` in trait default methods** (probes x3,
     x4, a9, b9 in the review dir): a method's `where Self: Tr` is used by siblings' bodies and
     demanded of their callers. A language-visible fix; decision for Graham after the switch.
@@ -4294,9 +4296,50 @@ The pending machinery is gone from klk (net about -2,266 lines in klk, -1,758 in
 
 Open from this step:
 - The generated lsp session for klk/main.kl needs more than 10 GB in klc (klk under 4 GiB); the stored answers leave the whole-compiler sessions out.
-- A generated session (probe a8a0e2cbf5b0fce6, f08_mixed_elem_sibling.kl) overflows the stack in both servers, klc and klk alike; predates this step.
+- A generated session (probe a8a0e2cbf5b0fce6, f08_mixed_elem_sibling.kl) overflows the stack in both servers, klc and klk alike; predates this step. **Fixed by KF15** (§82.3): an infinite recursion in `lts_elem` on a view struct holding an owner of views of itself (`struct R<'a> { s: [dyn]*const R }`; `klc build` overflowed too), in both.
 - The SH5 cache's klc (7dbe4b3) is stale: `stages.py verdict` reports 75 harness failures on "no module" text; refresh with `sh5.py cache`.
 - `Done.func` stays an `Option` though every entry is `Some` (27 readers).
+
+### KF15 (2026-12-18; SELF_HOSTING_PLAN §82)
+
+- Fixed in klc and klk: `local_param_copies`' owner map kept as the parameters grow (KF14 review's
+  MINOR 1; mixA_inplace klc 47 → 1.3 s, klk 2.3 → 0.8 s, output unchanged); `lts_elem` asked again
+  of itself (a view struct holding an owner of views of itself) ends instead of overflowing the
+  stack (SH6s-3's open session; tests/run/kf15_view_struct_owns_views_of_itself.kl, an lsp test and
+  its session, a perf test in-crate and in the suite).
+- Review (~/.cache/kl-kf15-review/review.md): 0 BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; fixed up (§82.6):
+  - **MAJOR 1 (older than KF15), fixed in both:** an owner's element in a field was checked while
+    the fields were still being resolved, so `[dyn]*const S` with `S` declared later (or the
+    struct itself, or a mutual pair) was taken as a rule 1 owner even when `S` holds a view
+    instance, and its views' loans went untracked: use after free, accepted depending on
+    declaration order. The elements accepted then are asked again once every field is known and
+    refused as in the other order (six tests/fail kf15_owner_elem_*). It refuses programs the
+    compilers accepted, but only unsound ones of this shape; nothing in the corpus.
+  - **MINOR 2:** the stale `view_targets` memo entries remain, reached only in refused programs
+    now; comments qualified.
+  - **NIT 3:** §82.3 corrected; m8 is tests/run/kf15_view_struct_between_owner.kl.
+- **Decision for Graham: the stale "doesn't convert" message (b4/b4r) has a cause whose fix
+  refuses a program both compilers accept** (§82.2). A method's own `where Self.A: From<Self.B>`
+  reaches the `x.into()` index through the body's parameter copies, so a *later* sibling's
+  `b.into()` on `Self.B` finds `Into`: with a written `impl<T> From<T> for S<T>`, a sibling
+  `fn other(self, b: Self.B) -> S<Self.B> { b.into() }` is accepted after `conv` and refused
+  before it (and a plain `fn f<T>(b: T) -> S<T> { b.into() }` is refused). The one-line fix (the
+  index skips copies) makes both orders refused, as Kl's rule says; Rust accepts both. Probes
+  ~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl, v2r_generic_impl.kl. Not fixed: the language is
+  frozen. Options: make the fix (refuses the first order; nothing in the corpus relies on it, to
+  be checked then), or leave it until the sibling-leak KF candidate (§78.4) reworks methods' own
+  `where`s.
+
+## KF15 merged (2026-12-18)
+
+Fixed in klc and klk (plan §82):
+- `local_param_copies` kept its projection-children map up to date instead of rebuilding it per method: perf/mixA_inplace.kl 46.6 s → 1.3 s in klc, 2.3 → 0.8 s in klk.
+- An infinite recursion in `lts_elem` (a view struct owning views of itself) that crashed both compilers and both language servers.
+- Review MAJOR (older than KF15): an owner of views of a struct declared later was accepted, a use after free under `run --checked` (probes y7, x4, m4 in ~/.cache/kl-kf15-review). Owner elements are now rechecked after every struct's fields are known; the verdict no longer depends on declaration order. 10 unsound probes refused; re-check: merge, no over-refusal.
+
+Open from KF15:
+- **Decision for Graham:** the stale "doesn't convert" message via in-place bound copies (§82.2). The one-line fix refuses a program both compilers accept today only by method order (~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl); recommended: handle with the sibling bound leak after the switch.
+- `holds_view_instance` doesn't look inside a non-generic enum's variants: an owner of `*const F` with `F`'s payload `W<*const i64>` is accepted in either order (re-check probe r3). The dangling probe r3b is still refused, so nothing unsound found; whether LD62 should cover enum payloads is for a later look.
 
 ## 2. Open: the language
 

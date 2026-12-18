@@ -3241,6 +3241,24 @@ same
 == fmt tests/fail/kf14_into_assumption_out_of_scope.kl
 same
 
+== fmt tests/fail/kf15_owner_elem_declared_first.kl
+same
+
+== fmt tests/fail/kf15_owner_elem_declared_later.kl
+same
+
+== fmt tests/fail/kf15_owner_elem_mutual_first.kl
+same
+
+== fmt tests/fail/kf15_owner_elem_mutual_later.kl
+same
+
+== fmt tests/fail/kf15_owner_elem_of_itself_view_instance.kl
+same
+
+== fmt tests/fail/kf15_owner_elem_two_fields.kl
+same
+
 == fmt tests/fail/kf7_held_class_source.kl
 same
 
@@ -9254,6 +9272,12 @@ same
 same
 
 == fmt tests/run/kf14_into_other_impl.kl
+same
+
+== fmt tests/run/kf15_view_struct_between_owner.kl
+same
+
+== fmt tests/run/kf15_view_struct_owns_views_of_itself.kl
 same
 
 == fmt tests/run/kf7_held_class_source.kl

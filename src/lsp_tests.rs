@@ -1429,6 +1429,34 @@ fn open_documents_in_order_of_their_uris() {
 }
 
 #[test]
+fn view_struct_owning_views_of_itself() {
+    // KF15: a view struct holding an owner of views of its own type. Its
+    // analysis asked of `*const R` whether it may be an owner's element,
+    // which walks `R`'s fields and meets the owner, again for ever: both
+    // servers overflowed their stacks (the generated session of probe
+    // a8a0e2cbf5b0fce6, whose broken text, below, declares such an `R`).
+    let mut h = Harness::new(Target::X86_64Linux);
+    let uri = "file:///kl-kf15/main.kl";
+    let text = "struct R<'a> { name: str, kids: [dyn]*const R }\n\nfn main() {\n    let a = R { name: \"a\", kids: [] };\n    var c = R { name: \"c\", kids: [] };\n    c.kids.push(&a);\n    print(c.kids.len, c.kids[0].name, \"\\n\");\n}\n";
+    h.open(uri, text);
+    let d = h.diagnostics(uri);
+    assert!(d.is_empty(), "{d:?}");
+    let hv = h.request("textDocument/hover", at(uri, (4, 8))).unwrap().to_string();
+    assert!(hv.contains("R"), "{hv}");
+    let c = h.request("textDocument/completion", at(uri, (5, 6))).unwrap().to_string();
+    assert!(c.contains("\"label\":\"kids\""), "{c}");
+    // The session's text: two declarations run together by an edit.
+    let broken = "struct R<'a> { s: [dyn]*const R, wr: *[dyn]i64 }\nfn main str, w: *[dyn]i64 }\nstruct H<'a> { ro:() {\n    var v: [dyn]i64 = []; v.push(1);\n}\n";
+    h.change(uri, broken);
+    let d = Json::Arr(h.diagnostics(uri)).to_string();
+    assert!(d.contains("expected `(`"), "{d}");
+    let r = h.request("textDocument/codeAction", obj(vec![("textDocument", obj(vec![("uri", s(uri))])), ("range", obj(vec![("start", obj(vec![("line", n(0)), ("character", n(0))])), ("end", obj(vec![("line", n(5)), ("character", n(0))]))])), ("context", obj(vec![("diagnostics", Json::Arr(Vec::new()))]))]));
+    assert!(r.is_ok(), "{r:?}");
+    let hv = h.request("textDocument/hover", at(uri, (0, 8))).unwrap().to_string();
+    assert!(hv.contains("R"), "{hv}");
+}
+
+#[test]
 fn same_def_maps_each_definition() {
     // On klc's own stack, as the language server runs (main.rs `STACK`):
     // with KL_RENAME_ALL=1 it takes every tests/run file, and

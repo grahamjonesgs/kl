@@ -7437,6 +7437,58 @@ err|   = note: a generic function may do with a `T` only what its bounds allow, 
 err|   = help: add the bound: `T: Into<C>`
 err| 1 error found
 
+== build tests/fail/kf15_owner_elem_declared_first.kl
+status 1
+err| tests/fail/kf15_owner_elem_declared_first.kl:6:38: error: a [dyn] array's elements can't be a view (*const S)
+err| 6 | struct R<'a> { name: str, kids: [dyn]*const S }
+err|   |                                      ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf15_owner_elem_declared_later.kl
+status 1
+err| tests/fail/kf15_owner_elem_declared_later.kl:9:38: error: a [dyn] array's elements can't be a view (*const S)
+err| 9 | struct R<'a> { name: str, kids: [dyn]*const S }
+err|   |                                      ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf15_owner_elem_mutual_first.kl
+status 1
+err| tests/fail/kf15_owner_elem_mutual_first.kl:5:25: error: a [dyn] array's elements can't be a view (*const P)
+err| 5 | struct Q<'a> { ps: [dyn]*const P, name: str }
+err|   |                         ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf15_owner_elem_mutual_later.kl
+status 1
+err| tests/fail/kf15_owner_elem_mutual_later.kl:7:25: error: a [dyn] array's elements can't be a view (*const P)
+err| 7 | struct Q<'a> { ps: [dyn]*const P, name: str }
+err|   |                         ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf15_owner_elem_of_itself_view_instance.kl
+status 1
+err| tests/fail/kf15_owner_elem_of_itself_view_instance.kl:9:56: error: a [dyn] array's elements can't be a view (*const R)
+err| 9 | struct R<'a> { w: W<*const i64>, name: str, kids: [dyn]*const R }
+err|   |                                                        ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf15_owner_elem_two_fields.kl
+status 1
+err| tests/fail/kf15_owner_elem_two_fields.kl:6:49: error: a [dyn] array's elements can't be a view (*const R)
+err| 6 | struct R<'a> { w: W<*const i64>, o: Option<[dyn]*const R>, t: (i64, [dyn]*const R), name: str }
+err|   |                                                 ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf15_owner_elem_two_fields.kl:6:74: error: a [dyn] array's elements can't be a view (*const R)
+err| 6 | struct R<'a> { w: W<*const i64>, o: Option<[dyn]*const R>, t: (i64, [dyn]*const R), name: str }
+err|   |                                                                          ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 2 errors found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use
