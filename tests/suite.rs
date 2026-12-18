@@ -133,6 +133,7 @@ mod doc_unit;
 mod fmtunit;
 mod guide;
 mod lsp;
+mod unitmisc;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -2773,6 +2774,8 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "ir.sums".contains(f.as_str())) {
         jobs.push(("the IR without --checked is unchanged (tests/ir.sums)".into(), Box::new(ir_unchanged)));
     }
+    // The Rust klc's unit tests unitgold.py can't stand for (h2, tests/unitmisc.rs): `-- unit:`.
+    jobs.extend(unitmisc::jobs(&out_dir).into_iter().filter(|(n, _)| filter.as_ref().is_none_or(|f| n.contains(f.as_str()))));
     if filter.as_ref().is_none_or(|f| "klctest".contains(f.as_str())) {
         jobs.push(("klc test: the samples in tests/klctest".into(), Box::new(move || klc_test_cli(baremetal))));
         let d = out_dir.clone();
