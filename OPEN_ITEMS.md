@@ -3472,6 +3472,13 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   after its walk), and klk segfaulted alike. **Fixed by KF9b** (SELF_HOSTING_PLAN §63.7): `owns`
   marks the struct or enum it is working out and counts one met again as owning nothing, in both;
   tests/fail/kf9b_owns_cycle_tuple.kl, kf9b_owns_cycle_array.kl.
+- **klk misses klc's cast error inside a struct field's array length** (found by SH6s-3,
+  SELF_HOSTING_PLAN §79.3; a klk difference, not klc's): `let K: i64 = 2; struct S { a: [([0u8;
+  K + 1] as [K + 1]u8).len]u8 }` gets klc's "cannot cast [3]i64 to [3]u8" and "invalid digit for a
+  base 10 literal" (2 errors), klk's second only. names.kl's `array_len` meets the cast's type in
+  a length its `len_hook` checker didn't give (until SH6s-3 it pended `Const` there; now it gives
+  no length), so the cast is never checked. The same before and after SH6s-3. Not in the corpus;
+  for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 
