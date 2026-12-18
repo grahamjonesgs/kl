@@ -11785,7 +11785,15 @@ The two failures, both the harness's:
 
 ### 81.5 Gates
 
-@@TABLE@@
+| gate | result |
+|---|---|
+| every new expectation passes with klc | lspgold 5,014 jobs 0 differ; frozen: stored `--twice`, 0 unstable (50,934 jobs, plus genboard/mdmut 1,375 checked 0 differ); expect.py's 5,468 new build records stored `--twice`, 0 unstable, no old record changed |
+| ... and with klk | lspgold 0 differ, unitgold 0 differ (in the klc-free run); frozen and expect: @@KLK@@ |
+| the runner end to end without the Rust klc | @@E2E@@ |
+| `expect.py` with klc / with klk: 0 differ | klc: 25,346 jobs, 0 differ, 0 fail their own lines; klk: @@KLKEXP@@ |
+| the suite builds without src/ | the tests/ package builds and runs with src/ out of reach (it names no file of src/; no `cargo build` of the compiler) |
+| the root package unchanged | `cargo test --release --no-run` builds; kf9 test 6 passed with both compilers, kf10 4 passed with build/klc |
+| no compiler change | klk/*.kl and src/*.rs as at d75bff9 (BUILD-INFO `sources` current) |
 
 ### 81.6 What h2 itself must still do
 
