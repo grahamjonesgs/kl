@@ -12825,3 +12825,153 @@ On the tree (main 9f5449b plus this branch): klc `cargo build --release`; klk `b
 | `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
 | `sh6.py sites` | regenerated (286 sites; line numbers only) |
 | the review's probe.py (14 files + the 3 new) | klc and klk: diagnostics and actions identical |
+
+
+## 85. h2: klc retired (2026-12-19)
+
+h2 removes the Rust klc. From here klk is the only klc: `bootstrap/build.sh` builds it from the
+seed (build/klc and build/klc-tools), every tool takes build/klc by default, and the merge gate is
+`klk/tools/gates.sh` (§81), which needs no Rust but the suite's cargo. Branch `h2`, from h2prep
+37dd3da (SH6's design §6.2; §81.6 is the list this follows).
+
+### 85.1 The tag
+
+The Rust klc stays reachable at the commit seed 1 was made from (bootstrap/SEED, `previous
+rust-klc`). The tag is made with the merge, not on the branch (§76.7):
+
+    git tag -a seed-1 f921a91 -m "seed 1: the commit bootstrap/klc-seed.bc.xz (seed 1) was made from; its src/ is the Rust klc, retired at h2 (SELF_HOSTING_PLAN §85)"
+
+`bootstrap/build.sh` checks each `seed-N` tag that exists against SEED's commit (a tag naming
+another commit fails; a missing one is a note). bootstrap/SEED and reseed.sh say the same:
+`seed-N` is made when seed N is merged.
+
+**Verifying seed 1 against the Rust klc** (`--verify-seed`, the audit chain, §76): the first seed's
+previous is the Rust klc of the tag, so the check needs it built:
+
+    git worktree add ~/.cache/kl-seed1 seed-1
+    (cd ~/.cache/kl-seed1 && cargo build --release)
+    bootstrap/build.sh --verify-seed --rust-klc ~/.cache/kl-seed1/target/release/klc
+    git worktree remove ~/.cache/kl-seed1
+
+(Without `--rust-klc`, `--verify-seed` makes the worktree of the tag and runs cargo itself.) The
+Rust klc's `--emit-ll` of klk at the tag must be seed 1's bitcode, module for module through
+llvm-dis; then each later seed is checked from the seed before it.
+
+### 85.2 What went, and what judges it now
+
+| removed | what it checked | since h2 |
+|---|---|---|
+| src/*.rs (110 files, 112,263 lines), the root Cargo.toml and Cargo.lock | the Rust klc | at the tag seed-1; tests/Cargo.toml (`kl-suite`) is the only Rust package |
+| src's unit tests (`#[cfg(test)]` and src/*_tests.rs: 416 tests) | see 85.3 | moved into tests/suite.rs, or covered by stored answers, or dropped with a reason (85.3) |
+| unitgold.py's klc branch (`dump-hir --raw`) | the Rust klc's hook-D dumps | unitgold.py judges a Kl klc's `build --dump-at D` against the stored unit-*.txt |
+| gen_docb.py, docb_head.kl | transcribed the Rust klc's doc tables into klk/docb.kl and klk/dochtml_data.kl | those files are the master copies (§81.2) |
+| sh5.py (own, views, verdict, snapshot) and its tables (sh5-exempt, sh5-floors, sh5-known, sh5-ratchet, sh5-sites, fail_baseline, ownmut_baseline) | klk's ownership passes against the Rust klc's, the refusal ratchet | frozen.py probes and ownmut (the verdicts, diagnostics and IR stored), expect.py's build records, `stages.py selfcheck` (§75) |
+| stages.py's two-compiler forms (sweep, roundtrip, lower, drops, mono, build, test, dumps, fail, chunks, f8r9, ir, ownmut) | klk pass by pass against the Rust klc | expect.py (statuses, whole diagnostics, IR digests, run output), unitgold.py, fixedpoint.sh `--dumps`; `selfcheck` and `fixedpoint-selftest` kept |
+| sh6.py's byte-for-byte forms (roles, fmt, fmt-mut, md, doc, doctest, test, buildg, gen-board, cli, ide, fixes, lsp, lsp-live, columns, fault, batch, stress, import, nochange) | klk's tools against the Rust klc's | expect.py (fmt, doc, test --doc, cli, builds), lspgold.py (sessions, live, faults, batch, stress, completion), frozen.py (fmtmut, mdmut, genboard) (§81.1–81.2) |
+| sh6.py `--kind`, `--new`; `sites` from src/ | the two sides | one klc (`--klc`, default build/klc): props, onoff, applyfix, sites, sessions. `sites` reads the Rust column from sh6-sites.txt (its master copy, the `src/` prefix dropped) and rescans klk's; `--count` is klk's reach alone |
+| ownmut.py judge, gate, runs | mutants judged by both | `gen` kept; frozen.py's ownmut family stores the verdicts |
+| oracle.py's coverage report (the Rust klc's message sites, `--sites`, `--coverage-exit`), its unit-test literal inputs, unreachable.txt | that each Rust message site was reached | the stored diagnostics; oracle.py itself stays, a new klk's front end against a klc's |
+| tags.py's file table (`--sites`, CHECK_FNS) | tagged functions by the Rust source file of their diagnostics | nothing pends since SH5h-2: history |
+| `--kind klc` paths (expect, lspgold, frozen, gold, unitgold) | the Rust klc's spellings and skips | gone: always a Kl klc |
+| the `target/release/klc` defaults and fallbacks (klpaths.default_klc, build-tools.sh, unicode_check.sh, fixedpoint.sh, oracle.sh, the suite, kf10.rs, tests/board*.sh, tools/, editors/) | | build/klc (or `$KLC`); without it the tools say to run bootstrap/build.sh |
+| fixedpoint.sh's Rust branch (`dump-hir --raw --at`) | stage 0 the Rust klc | stage 0 and stage 1 are the given klc's; `--dumps` compares its `--dump-at` |
+
+Kept Rust, which needs only rustc or the suite's cargo: tests/suite.rs, tests/kf10.rs, tests/lsp
+(json.rs, mod.rs), tests/debug; klk/tools/unicode_tables.rs, esc_ranges.rs, unicode_check.rs
+(generators from rustc's char tables).
+
+### 85.3 The Rust klc's unit tests
+
+src/ held 416 `#[test]`s (§84.3's count). Each went one of three ways: **moved** into the suite,
+run through the binary (the same inputs and assertions, or the nearest the command line shows:
+**adapted**); **covered** by stored answers; or **dropped**, with the reason. The ports were
+checked against build/klc and against the Rust klc (built at f921a91): every moved job passes on
+both, and **no klk divergence was found**.
+
+| from | tests | where | moved / adapted | covered | dropped |
+|---|---|---|---|---|---|
+| kf9_tests.rs | 2 | the suite (h2prep, §81.2) | 2 | | |
+| lsp_tests.rs | 87 | tests/lsp/unit.rs, `lsp unit: NAME` (86 jobs) | 73 / 13 | | 1 |
+| fmt_tests.rs | 46 | tests/fmtunit.rs, `fmt unit: NAME` (44 jobs) | 38 / 6 | | 2 |
+| doc_tests.rs | 36 | tests/doc/unit.rs, `doc unit: NAME` (35 jobs) | 20 / 15 | | 1 |
+| the checker's tests whose programs unitgold.py stores (tests/unit/programs.txt) | 208 | tests/unitmisc.rs, `unit: MODULE.TEST` (41 jobs with the row below) | 7 / 2 | 146 wholly; the rest of 53 | 53 wholly or in part |
+| the other unit tests (parser, jlib, diag, json, markdown, generics, lt2u, kf10, kf15, dynobj, closures) | 37 | tests/unitmisc.rs | 16 / 16 | | 5 |
+
+How the internals are reached: `fmt --stdin`, `--check`, `--diff` and the server's
+`textDocument/formatting` for fmt; `doc --markdown FILE` (the Markdown renderer's three parts),
+`klc doc` pages and `test --doc` without clang for doc; a spawned `klc lsp` driven in lockstep for
+the language server (rename's whole property, rename back included; the position fuzz at every
+3rd character, `KL_FUZZ_STEP`; the broken-text fuzz with the same seed and 600 rounds);
+`dump-ast` (its Debug tree, `--tokens`, `--modules`), `build --emit-ll` and `KLC_NO_J_LIBS=1`
+for the rest.
+
+**Dropped, with the reasons:**
+
+- lsp `declarations_are_unique`: the server's index of definitions isn't visible through the
+  protocol; `same_def_maps_each_definition`, adapted (a rename at a use and at its definition
+  make the same edits), covers part of it.
+- fmt `the_check_catches_changed_tokens`: fmt's internal token guard, given texts the binary
+  can't make; `sh6.py props` (fmt keeps the tokens) and frozen.py's fmtmut cover the property.
+  fmt `the_temporary_file_is_exclusive_and_removed_on_an_error`: called `write_atomically` on a
+  directory and planted a file named by the PID; the suite's `fmt_cli` checks that no temporary
+  file is left.
+- doc `library_links_resolve`: the same check as the suite's `doc::library_pages`.
+- `check.plainargs.set_table` (the uniqueness of the Rust klc's own tables; klk/hir.kl has its
+  table, and the programs' admitted records are stored by unitgold), `dynobj_tests.view_invariants`
+  (invariants of in-process types; the dyn run programs cover the behaviour),
+  `lt1b2_tests.no_lt1b2_events_without_two_lifetimes` and `lt1x_tests.empty_xpart_same_graph`
+  (the borrow checker's `cfg_events`, `lt_leaves` and a seed hook klk doesn't have), and
+  `lt2u_tests.gate_sites_tripwire` (fingerprints of src/ lines).
+- Of the 208 checker tests, 146 assert only what unitgold.py stores (diagnostics, the `hir|`
+  records, the D dump's digest). 53 assert, wholly or in part, checker data the D dump leaves out
+  (verdicts, view verdicts, `lt_leaves`, `inst_regions`, `cfg_events`, the FLOW and xpart
+  traces, predicate and W_SET tables, `held_classes`, `ops::satisfies`): those assertions are
+  lost; each program's acceptance or refusal and its diagnostics stay stored.
+
+Run times on a loaded machine (load 29–40): the whole `lsp unit` set is dominated by
+fuzz_every_position (349 s; 161 s of CPU), rename_keeps_the_program (87 s), rename_to_other_names
+(78 s); `unit:` 27 s; `fmt unit` and `doc unit` well under a minute each. Filter with the colon,
+`-- unit:`: a bare `unit` also matches tests/run/unit.kl and others.
+
+### 85.4 Stored answers changed
+
+Two updates, each by key (`expect.py --update KEY`) and read first: the fmt-repo record of
+klk/tools/docb_head.kl, gone with the file; and the 9 doc-programs records (`doc`, `--private`,
+`--fragment`) of tests/run/closures_names, traits_names and gtraits_modules, whose header
+comments now name the suite's `unit: generics_tests.*_names_symbols` jobs in place of
+src/generics_tests.rs: the comment is on each program's pages and moves the impl anchors' byte
+offsets (rendered old and new: nothing else differs). No other record changed. The README's and
+the guide's program blocks keep their line numbers (the records' keys, `readme_LINE` and
+`CHAPTER_LINE`): the README's new testing paragraphs went after its last program.
+
+### 85.5 Docs
+
+- README.md: building from the seed, the gates, stored answers (`--update KEY`, `--against`);
+  the Rust klc's section says it is retired and where it is; compiler-design paths name klk's
+  modules.
+- docs/guide: chapters 0, 1, 20 and 22 and the guide's README build klc with bootstrap/build.sh.
+- klk/ARCHITECTURE.md: the reference is the stored answers; section 8's test hooks; the generated
+  files' masters; invariant 15's site map.
+- klk/tools/README.md (new): the gates, the update rules, each tool.
+- OPEN_ITEMS.md: a note that gates.sh is the merge gate and that records' src/*.rs paths are the
+  tag's; this plan's principles and SH6 milestone.
+- editors/ (the VS Code extension's README, settings and its test harness; vim's README), tools/
+  (build-guide-html.py, build-board-klc.sh): build/klc in place of target/release/klc and cargo.
+- CI: the repository has none; no script left builds a klc with cargo (bootstrap/build.sh
+  `--verify-seed` builds the tag's, by design).
+
+### 85.6 What is left for later
+
+- The post-h2 work: ~/.cache/kl-posth2-tmp/posth2-design.md (revision 1: the language server's
+  speed on klk itself, crash recovery, the codebase moves, the next target) and
+  ~/.cache/kl-posth2-tmp/lint-design.md (the lints), each with its review.
+- §81.6 item 5: the moves klk/ → src/ and klk/tools → tools/selfhost/, when wanted.
+- The hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `stage`, hirio, cfgdump) stay in main.kl
+  while unitgold.py, `fixedpoint.sh --dumps`, `sh6.py onoff` and oracle.py use them.
+- `sh6.py onoff` is kept as a form (§81.2 counted it covered) but gates.sh doesn't run it; a
+  sampled run could join the gates.
+- Stored answers are updated with klk from now on, each change read (§81.6 item 4; §70.3).
+
+### 85.7 Gates
+
+@@GATES@@
