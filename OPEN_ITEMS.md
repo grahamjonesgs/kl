@@ -4363,6 +4363,14 @@ Open from the review (KF16b, minor): (done in KF16b, below as it was)
 - "copy into a `let` first" with the closure as a block's tail puts the `let` outside the variable's scope (older than KF16).
 - NITs: `item_cut` deletes comments inside the cut; `applyfix` listed twice in sh6.py's usage; applyfix reads CRLF files as LF; `static_for` sits between `of_fn`'s doc comment and `of_fn`.
 
+## h2prep merged (2026-12-19)
+
+Every answer of klc's that a gate compares is stored (tests/expect: lsp-*, frozen-*, driver, the -g/--checked/test builds; tests/frozen/sh5-corpus.tar.xz holds the probe corpus), and `klk/tools/gates.sh` runs every gate with build/klc alone. Updates are safe: `--update KEY...` or `--update-all` (new records only unless `--force`), every change printed, `--against K0` for readable diffs. Review: two rounds, 17 + 6 mutants all caught; last whole gates.sh run at 37dd3da with target/release/klc hidden: all 12 gates pass. Plan §81 (§81.7 the fix-ups). h2 itself is built on branch `h2`, to merge after Graham's VS Code trial.
+
+Open:
+- ~/.cache/kl-sh5-corpus/probes.orig-2026-12-18 and probes.lst.orig-2026-12-18 (the pre-archive originals; identical digests) and ~/Documents/src/kl-corpus can be deleted.
+- Only expect's `fmt-repo` notices an added or removed klk module (predates h2prep).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
