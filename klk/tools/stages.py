@@ -23,28 +23,19 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         files (`Program.texts`) from the program's directory, where klc
         dumped, and lib/, checked by their digests. --keep DIR keeps the
         dumps that differ, with klk's output beside them.
-    stages.py lowershare [--klc K] [--every N] [FILE...]
-        SH3d1's pending share, expected from klc's D dumps (Revision 1,
-        R7): each reached function with a body, tagged by the features of
-        a later step it has (`fn_tags`): SH4b's (dyn, a register, an
-        atomic, wait, critical, an intrinsic call, a handler). Prints the
-        shares: functions klk must lower, and those it may leave pending,
-        by tag.
     stages.py lower --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
         SH3d's oracle: for each program and target whose hook D is reached,
         `klk stage lower --from-dump D` against `klc build --emit-ll`, by
-        R3's rules (`check_ir`, below), byte for byte: since SH4b6 any
+        R3's rules (`check_ir`, strict, below), byte for byte: any
         `pending` line klk prints on stderr fails (nothing pends in the
-        lowering since SH4b2; only `klk build`'s stand-ins do, and a dump
-        has none). (The pending lines' rules, SH3d1's to SH4b2's, are
-        `ir --dump D --err E`'s still.) Unscrambled and with each seed (default
+        lowering since SH4b2). Unscrambled and with each seed (default
         1,2), the IR must be the same. A test program's (`--test`) IR is
         klc's `klc test` caught by a stand-in clang (KLC_CLANG), on
         x86_64-linux; elsewhere (bare metal, klausscpu-linux) or without a
         `test fn`, klk's IR is only run and checked across the seeds; a
         file with a `test fn` whose IR isn't caught on x86_64-linux fails.
-        Counts: functions equal, pending (by reason), helper numbers
-        compared unmasked or mapped, differing.
+        Counts: functions lowered, helper numbers compared unmasked or
+        mapped, differing.
     stages.py drops --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
         SH3b's oracle: for each program and target whose hook B is reached,
         `klk stage drops --from-dump B` (hoist_lends, number_exits, the
@@ -52,16 +43,10 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         compared whole, unscrambled and with each seed (default 1,2: the
         same bytes each time). klk prints on stderr each function's builder
         inputs (B's `inputs` lines: R1's judgements, which must equal klc's)
-        and `pending F<id> R` for a function it leaves to a later step.
-        Until SH5a1 R was `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9
-        parameters) or `sh5-own` (an `Own` admission's regions); SH5a1
-        built all three (graph.kl, holders.kl, instreg.kl), and any of them
-        now fails the form. Since SH5a1's review fixes R may be
-        `sh5-graph-error` (the function's graph has a builder's error: klk
-        build refuses), only where klc stops before C. With a pending function the dump
-        is compared by sections: everything but the functions, and each
-        function, the pending ones too (only their inputs lines' holder
-        fields are masked). Where klc stops between B and C on errors of its
+        and `pending F<id> sh5-graph-error` for a function whose graph has
+        a builder's error (klk build refuses), which must be only where klc
+        stops before C; any other `pending` line fails (the rest went in
+        SH5a1 and SH6s-3). Where klc stops between B and C on errors of its
         own (own.rs's or borrow.rs's, SH5), only klk's run and its inputs
         lines are checked; where B had errors, klk's dump (hook C not
         reached) must equal klc's.
@@ -71,15 +56,13 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         post-mono checks) against klc's raw dump at D, whole, unscrambled
         and with each seed (the same bytes each time). klk prints on stderr
         the diagnostics pushed after C (`diag ...` lines), which must equal
-        klc's from C's count to D's. Since SH4b6 a `pending F<id> R` or
-        `pending program R` line fails (SH4b2's `sh4b-dyn`, compared by key,
-        was the last; nothing pends in mono since). Where klc stops on a
-        later step's error, klk's diagnostics must equal klc's mono ones.
-        Since SH5h-1 nothing is masked (SELF_HOSTING_PLAN §47.3): klc's
-        `--sh5` dumps give each diagnostic's pass; where klk pends the
-        instance check (`pending-item`/`pending-pass ... sh5-G`, G a group
-        not built) its diagnostics there must be among klc's, and a klc
-        error klk neither gives nor pends is UNSOUND (exit 4). --probes N
+        klc's from C's count to D's, and any `pending` line fails (klk is
+        given klc's `final xpart` with `--xpart`, so it runs the instance
+        check). Where klc stops on a later step's error, klk's diagnostics
+        must equal klc's mono ones. Since SH5h-1 nothing is masked
+        (SELF_HOSTING_PLAN §47.3): klc's `--sh5` dumps give each
+        diagnostic's pass, and each pass's range must be klc's; a klc error
+        klk lacks is UNSOUND (exit 4). --probes N
         adds every Nth of SH5's probe corpus.
     stages.py fail --klk K [--klc K] [--jobs N] [--baseline F] [--write-baseline] [FILE...]
         The refusal gate (the SH4b4/5 built review's MAJOR 1): tests/fail,
@@ -90,7 +73,8 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         both exit 0 or 1, klk's stderr must be klc's byte for byte (the
         messages and warnings, in klc's order). Since SH5h-3 (no `--trust`,
         nothing pends) klc refusing where klk builds is UNSOUND and a klk
-        exit 3 is WRONG: neither can be a baseline entry. The differences
+        exit 3 (none since SH6s-3) is WRONG: neither can be a
+        baseline entry. The differences
         known today are the ratchet's (klk/tools/fail_baseline.txt, each
         with its reason): `stderr@D` (both exit alike, other bytes; D klk's
         stderr's digest, so a changed stderr is new) and `exit:C/K` (any
@@ -101,7 +85,7 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         (--write-baseline rewrites the file, keeping the reasons of the
         entries kept; a new entry's reason is klc's first error).
         A `// klk-stderr: TEXT` line in a file: klk's stderr must hold TEXT
-        (a fail-closed rule's pending count, where the exit can't tell).
+        (where the exit can't tell).
     stages.py ownmut --klk K [--klc K] [--jobs N] [--linux-every M]
         SH5m's gate (SELF_HOSTING_PLAN §58; ownmut.py `gate`): the seeded
         ownership mutants of tests/run (ownmut.py's SEED), each at
@@ -120,15 +104,15 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         checked, and every expression outside the bodies is read from the
         kept ones. First klk must report chunks gone on a corpus program at
         N (its KLK_PHASES `exprs:` line); then each of the forms `build
-        --exe --bparts --every E` (default 16), `fail`, `test`, `keepgoing`
-        and `dumps --at B|C|D` runs twice, as it is and with
+        --exe --bparts --every E` (default 16), `fail`, `test` and
+        `dumps --at B|C|D` runs twice, as it is and with
         KLK_EXPR_SHIFT=N, and must print the same, byte for byte, with the
         same exit. Exit 0 iff all of that holds.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
         (Revision 1 check, MINOR R1-c).
-    stages.py ir A.ll B.ll [--identity] [--dump D --err E]
+    stages.py ir A.ll B.ll [--identity]
         Compare klc's IR (A) with klk's (B) by R3's rules (`check_ir`):
         within a body `@.str.N`, `@.strv.N` and `@.loc.N` resolve to their
         initializers; B's type definitions must each equal A's of that name,
@@ -136,21 +120,20 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         in A's order (each list a subsequence of A's), its attribute groups
         a sub-multiset of A's, the header (`target triple`, `target
         datalayout`, `source_filename`) equal; every type, symbol and
-        attribute group B uses must be defined or declared in B (or named
-        by a pending line). The helpers' numbers (`@kl.what.N`,
-        not `@kl.sink.N`) must map one to one, B's to A's, over all B's
-        functions and globals; where nothing is pending (the helpers a
-        pending function registers shift the numbers after them), the map
-        must be the identity. With nothing pending, B must be A byte for
-        byte. Comments and metadata aren't
-        compared (`-g` is SH3f's).
+        attribute group B uses must be defined or declared in B (a symbol:
+        or defined in A). The helpers' numbers (`@kl.what.N`, not
+        `@kl.sink.N`) must map one to one, B's to A's, over all B's
+        functions and globals. `lower`'s strict form (nothing pends since
+        SH4b2; the pending lines' rules went in SH6s-3) also wants the map
+        to be the identity, every symbol A defines in B, and B to be A byte
+        for byte. Comments and metadata aren't compared (`-g` is SH3f's).
         --identity: byte identity only.
     stages.py own|views|verdict --klk K [--cache DIR] [--every N] [--probes N] [--jobs N]
         SH5's forms (SH5a0; SH5's design §2.2 and Revision 1), in sh5.py:
         klk's `stage own`, `build --dump-at B --sh5` and `check --diag-keys`
         on the corpus and the probes against klc's cached `--sh5` dumps
-        (sh5.py cache), each diagnostic matched by R1's keys, the pending
-        checked against klc's tags, R3's skip tests checked; exit 4 on an
+        (sh5.py cache), each diagnostic matched by R1's keys, R3's skip
+        tests checked; exit 4 on an
         UNSOUND, 1 on a harness failure.
     stages.py selfcheck --klk K [--every N] [--probes N] [--guide DIR] [--jobs N] [FILE...]
         SH6i's gate (SELF_HOSTING_PLAN §75): `klk --self-check` (klc's
@@ -400,198 +383,6 @@ def first_diff(a, b):
     return ''
 
 
-FN_LINE = re.compile(r'^fn (\d+) "((?:[^"\\]|\\.)*)" .* abi (\w+)')
-SH4B_KINDS = {'DynCall': 'dyn', 'Unsize': 'dyn', 'RegRead': 'reg', 'RegWrite': 'reg', 'RegCompound': 'reg',
-              'RegWait': 'wait', 'WaitShared': 'wait', 'WaitPoll': 'wait', 'Atomic': 'atomic',
-              'IrqDisable': 'critical', 'IrqRestore': 'critical'}
-
-
-def nodes(text):
-    """The expression nodes of a dump's text: (kind, type text, position of
-    the node's `(`), with each node's end; strings and the type texts
-    skipped."""
-    out, stack, i, n = [], [], 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch == '"':
-            i += 1
-            while i < n and text[i] != '"':
-                i += 2 if text[i] == '\\' else 1
-            i += 1
-            continue
-        if ch == '(':
-            m = re.match(r'\(([A-Z][A-Za-z]*) :', text[i:i + 40])
-            if m:
-                j = text.find(' @', i + m.end())
-                node = [m.group(1), text[i + m.end():j], i, None, []]
-                if stack:
-                    stack[-1][4].append(node)
-                out.append(node)
-                stack.append(node)
-                i = j
-                continue
-            stack.append(None)
-        elif ch == ')':
-            if stack:
-                x = stack.pop()
-                if x is not None:
-                    x[3] = i
-        i += 1
-    return out
-
-
-def debug_str(t):
-    """A Rust `{:?}` string's text (its quotes taken off)."""
-    out, i = [], 1
-    while i < len(t) - 1:
-        c = t[i]
-        if c == '\\':
-            n = t[i + 1]
-            if n == 'u':
-                j = t.index('}', i)
-                out.append(chr(int(t[i + 3:j], 16)))
-                i = j + 1
-                continue
-            out.append({'n': '\n', 't': '\t', 'r': '\r', '0': '\0'}.get(n, n))
-            i += 2
-            continue
-        out.append(c)
-        i += 1
-    return ''.join(out)
-
-
-DSTR = r'"(?:[^"\\]|\\.)*"'
-
-
-def func_symbol(name):
-    """lower.rs's `func_symbol`: `kl.NAME`, `"kl.m::NAME"`, `"kl.m::Type.f"`,
-    `"kl::Type.f"`."""
-    if '::' in name:
-        ty, f = name.split('::', 1)
-        if '.' in ty:
-            m, t = ty.split('.', 1)
-            return f'"kl.{m}::{t}.{f}"'
-        return f'"kl::{ty}.{f}"'
-    if '.' in name:
-        m, n = name.split('.', 1)
-        return f'"kl.{m}::{n}"'
-    return f'kl.{name}'
-
-
-def dump_info(dump):
-    """From a D dump: each function's abi, name and symbol (`@` + an
-    instance's `sym`, else `func_symbol` of its name), the handlers'
-    functions, their bodies' symbols (`handler_body_name`: SH4b1 lowers a
-    handler, which may still pend for another reason) and whether the
-    program has vtables."""
-    abi, sym, name, cur, handlers, vtables = {}, {}, {}, None, set(), False
-    hlist, baremetal = [], False
-    for ln in dump.split('\n'):
-        if ln.startswith('target '):
-            baremetal = ln.split()[1] == 'klausscpu-none'
-            continue
-        m = re.match(r'^fn (\d+) (' + DSTR + r') .* abi (\w+)', ln)
-        if m:
-            cur = int(m.group(1))
-            abi[cur] = m.group(3)
-            name[cur] = debug_str(m.group(2))
-            sym[cur] = '@' + func_symbol(name[cur])
-            continue
-        if cur is not None and ln.startswith('  inst '):
-            m = re.search(r' sym (' + DSTR + ')', ln)
-            if m:
-                sym[cur] = '@' + debug_str(m.group(1))
-            continue
-        if not ln.startswith('  '):
-            cur = None
-        if ln.startswith('handler '):
-            fid = int(re.search(r' func F(\d+)', ln).group(1))
-            handlers.add(fid)
-            hlist.append((ln.split()[1], int(re.search(r' source (\d+)', ln).group(1)), fid))
-        elif ln.startswith('vtable '):
-            vtables = True
-    every = [f for k, _, f in hlist if k == 'every']
-    bodies = {}
-    for k, src, f in hlist:
-        base = f'@kl_irq_body_{src}' if baremetal else '@kl_every_body'
-        bodies[f] = base + (f'.{every.index(f) + 1}' if f in every and len(every) > 1 else '')
-    return {'abi': abi, 'sym': sym, 'name': name, 'handlers': handlers, 'vtables': vtables, 'bodies': bodies}
-
-
-def fn_tags(dump):
-    """For each reached function with a body in a D dump: the set of the
-    later steps' features it has (empty: SH3d1 must lower it)."""
-    lines = dump.split('\n')
-    abi, blocks, cur, reached, handlers = {}, {}, None, set(), set()
-    for ln in lines:
-        m = FN_LINE.match(ln)
-        if m:
-            cur = int(m.group(1))
-            abi[cur] = m.group(3)
-            blocks[cur] = [ln]
-            continue
-        if ln.startswith('  ') and cur is not None:
-            blocks[cur].append(ln)
-            continue
-        cur = None
-        if ln.startswith('reached '):
-            reached = set(int(x) for x in re.findall(r'\d+', ln.split('[', 1)[1]))
-        elif ln.startswith('handler '):
-            handlers.add(int(re.search(r' func F(\d+)', ln).group(1)))
-    out = {}
-    for f in sorted(reached):
-        if abi.get(f) != 'Kl' and not (abi.get(f) or '').startswith('Export'):
-            continue
-        text = '\n'.join(blocks[f])
-        tags = set()
-        if f in handlers:
-            tags.add('sh4b-handler')
-        if re.search(r'\bdyn R\d', text):
-            tags.add('sh4b-dyn')
-        for k, ty, at, end, kids in nodes(text):
-            if k in SH4B_KINDS:
-                tags.add('sh4b-' + SH4B_KINDS[k])
-            elif k in ('Call', 'FuncRef'):
-                m = re.match(r'\((?:Call|FuncRef) :.*? @\d+-\d+ F(\d+)', text[at:at + 400])
-                g = int(m.group(1)) if m else None
-                if abi.get(g) == 'Intrinsic':
-                    tags.add('sh4b-intrinsic')
-        out[f] = tags
-    return out
-
-
-def lowershare(a):
-    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
-    jobs = jobs[::a.every]
-
-    def one(job):
-        p, o = job
-        rc, out, err = dump(a.klc, p, o, 'D')
-        if rc != 0:
-            return None
-        return fn_tags(out.decode(errors='replace'))
-
-    total, d1, by, progs, progs_d1 = 0, 0, collections.Counter(), 0, 0
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for r in ex.map(one, jobs):
-            if r is None:
-                continue
-            progs += 1
-            if all(not t for t in r.values()):
-                progs_d1 += 1
-            for f, t in r.items():
-                total += 1
-                if not t:
-                    d1 += 1
-                for x in t:
-                    by[x] += 1
-    print(f'{progs} programs x targets reach D: {progs_d1} with nothing pending; {total} functions: d1 lowers {d1} '
-          f'({100 * d1 / max(total, 1):.1f}%), may leave {total - d1} pending')
-    for k, v in by.most_common():
-        print(f'  {k}: {v}')
-    return 0
-
-
 def lower(a):
     # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
@@ -662,9 +453,6 @@ def lower(a):
         ref = r.stdout.decode(errors='replace')
         f = os.path.join(tmp, f'{k}.D')
         open(f, 'wb').write(dd)
-        dtext = dd.decode(errors='replace')
-        tags = fn_tags(dtext)
-        info = dump_info(dtext)
         first = None
         res = None
         for s in seeds:
@@ -680,21 +468,15 @@ def lower(a):
                 return k, 'klk failed', (s, q.stderr[-300:])
             if first is None:
                 first = q.stdout
-                pl = pending_lines(q.stderr.decode(errors='replace'))
-                errs = ['a pending line klk printed isn\'t one of the forms'] if None in pl else []
-                pl = [x for x in pl if x is not None]
                 # (Nothing pends in the lowering from klc's dump since
-                # SH4b2, and SH4b6 asserts it: a pending line fails, and
-                # the IR must be klc's byte for byte. Only `klk build`'s
-                # stand-ins pend there, and a dump has none.)
-                if pl:
-                    errs.append(f'klk pended {len(pl)} (first: {pl[0]}): nothing pends in the lowering since SH4b6')
-                errs2, facts = check_ir(ref, q.stdout.decode(errors='replace'), [], info, tags)
+                # SH4b2: a `pending` line on stderr fails, and the IR must
+                # be klc's byte for byte.)
+                pl = [ln for ln in q.stderr.decode(errors='replace').split('\n') if ln.startswith('pending')]
+                errs = [f'klk pended {len(pl)} (first: {pl[0][:200]}): nothing pends in the lowering'] if pl else []
+                errs2, facts = check_ir(ref, q.stdout.decode(errors='replace'), strict=True)
                 errs += errs2
-                pend = collections.Counter(why for kind, what, why in pl if kind == 'F')
-                facts['other'] = collections.Counter(kind for kind, what, why in pl if kind != 'F')
                 nf = len(split_ir(q.stdout.decode(errors='replace'))[2])
-                res = (nf, pend, errs, facts)
+                res = (nf, errs, facts)
                 if errs and a.keep:
                     open(f + '.ll', 'wb').write(q.stdout)
                     open(f + '.klc.ll', 'w').write(ref)
@@ -705,8 +487,7 @@ def lower(a):
             os.unlink(f)
         return k, 'ok', res
 
-    tally, pend, nf, ident, maps, bad = collections.Counter(), collections.Counter(), 0, 0, collections.Counter(), []
-    other = collections.Counter()
+    tally, nf, ident, maps, bad = collections.Counter(), 0, 0, collections.Counter(), []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for k, what, x in ex.map(one, range(len(jobs))):
             if what != 'ok':
@@ -714,13 +495,11 @@ def lower(a):
                 if what not in ('not reached', 'test (no klc IR)', 'refused'):
                     bad.append((jobs[k], what, x))
                 continue
-            n, pd, errs, facts = x
+            n, errs, facts = x
             tally['compared'] += 1
             nf += n
-            pend += pd
             ident += facts['identical']
             maps[facts['helper_map']] += 1
-            other += facts.get('other', collections.Counter())
             if errs:
                 tally['differ'] += 1
                 bad.append((jobs[k], 'differs', errs[:6]))
@@ -728,8 +507,7 @@ def lower(a):
           f'byte-identical {ident}; differ {tally["differ"]}; klk failed {tally["klk failed"]}, timed out '
           f'{tally["klk timed out"]}, seed differs {tally["seed differs"]}, klc build failed {tally["klc build failed"]}; '
           f'test programs (klk only) {tally["test (no klc IR)"]}; past klc\'s nesting limit, refused {tally["refused"]} of {len(must_refuse)}')
-    print(f'functions klk lowered: {nf}; pending: {sum(pend.values())} ' + ' '.join(f'{k}:{v}' for k, v in pend.most_common())
-          + '; other pending lines: ' + (' '.join(f'{k}:{v}' for k, v in sorted(other.items())) or 'none'))
+    print(f'functions klk lowered: {nf}')
     print(f'helper numbers: the same as klc\'s in {maps["identity"]}, mapped one to one in {maps["mapped"]}')
     for (p, o), what, x in bad[:a.max_show]:
         print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
@@ -754,10 +532,10 @@ BUILD_KNOWN = {}
 
 
 # The last accepted full run's floor (`stages.py build --guide DIR`, the
-# whole corpus, every job): fewer byte-identical or more refused fails the
-# gate, so that a change that makes klk refuse more can't pass (SH3e1's
-# built review, MINOR 2). Raise `identical` and lower `refused` with each
-# accepted full run; a rise in refusals needs its reason written here.
+# whole corpus, every job): fewer byte-identical fails the gate (SH3e1's
+# built review, MINOR 2). Raise `identical` with each accepted full run.
+# (Its `refused` count went with SH6s-3: a klk refusal where klc builds,
+# exit 3 or not, is `klk failed`, which fails the form.)
 BUILD_FLOOR = {
     # SH4b6's full run (194b74c's klk, 2026-12-14: 6,208 jobs, every SH4b
     # refusal gone; §36): 4,009 byte-identical, 285 refused (sh5-f8 129,
@@ -774,7 +552,6 @@ BUILD_FLOOR = {
     # sh4b6_kg_standin_d.kl, build since SH4b3/SH4b6 checked the stand-ins'
     # rules: IR byte-identical to klc's.)
     'identical': 4057,
-    'refused': 0,
 }
 
 def pin_refuses(klk):
@@ -974,11 +751,11 @@ def kf9_limits(klk, klc):
 def build(a):
     """`klk build --emit-ll` (SH3's pipeline join, SELF_HOSTING_PLAN §26)
     against `klc build --emit-ll` on each program and target: where both
-    give IR it must be byte-identical; where klk refuses (exit 3) its
-    `pending STAGE REASON` lines are counted; klk must not fail (exit 1)
-    where klc builds. A `--test` program at x86_64-linux: `klc test`'s and
-    `klk test`'s IR, caught by a stand-in clang (SH6c's review fix-up); at
-    the other targets it is skipped."""
+    give IR it must be byte-identical; klk must not fail (any other exit,
+    3 included: nothing pends since SH5h-3) where klc builds. A `--test`
+    program at x86_64-linux: `klc test`'s and `klk test`'s IR, caught by a
+    stand-in clang (SH6c's review fix-up); at the other targets it is
+    skipped."""
     # klk build runs --pinned (SH4's library pin): klk/libpin.kl must be
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
@@ -1051,22 +828,16 @@ def build(a):
                                + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             return k, 'klk timed out', None
-        why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', q.stderr.decode(errors='replace'), re.M)
         if r.returncode != 0:
             if q.returncode == 0:
                 # (UNSOUND since SH5h-3: klk build runs every check klc
                 # runs, and nothing excuses a program it builds.)
                 return k, 'klc refuses, klk builds', q.stderr[-400:]
             return k, 'both refuse', None
-        if q.returncode == 3 and why:
-            # (WRONG since SH5h-3: klc builds the program, and nothing
-            # pends in klk build any more, so a klk refusal here is one
-            # check too many or a lost port; the review's MINOR 2.)
-            return k, 'refused', why
         if q.returncode != 0:
             if os.path.relpath(p, REPO) in BUILD_KNOWN:
                 return k, 'known', BUILD_KNOWN[os.path.relpath(p, REPO)]
-            return k, 'klk failed', q.stderr[-400:]
+            return k, 'klk failed', f'exit {q.returncode}: ' + q.stderr[-400:].decode(errors='replace')
         if q.stdout == r.stdout:
             if a.bparts:
                 d = bparts(p, o, cwd)
@@ -1163,7 +934,7 @@ def build(a):
                     if os.path.isdir(os.path.dirname(x)):
                         os.rmdir(os.path.dirname(x))
 
-    tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
+    tally, bad = collections.Counter(), []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         outs = open(os.environ['KL_BUILD_OUTCOMES'], 'w') if os.environ.get('KL_BUILD_OUTCOMES') else None
         for k, what, x in ex.map(one, range(len(jobs))):
@@ -1171,26 +942,20 @@ def build(a):
             if outs:
                 # (Each job's outcome, for comparing two runs: SH5f.)
                 outs.write(f'{os.path.relpath(jobs[k][0], REPO)} {" ".join(jobs[k][1])}\t{what}\n')
-            if what == 'refused':
-                first[f'{x[0][0]} {x[0][1]}'] += 1
-                for st, rs, n in x:
-                    reasons[f'{st} {rs}'] += 1
             if what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)', 'B parts differ',
-                          'klc refuses, klk builds', 'refused'):
+                          'klc refuses, klk builds'):
                 bad.append((jobs[k], what, x))
             elif what == 'known':
                 print('  known:', os.path.relpath(jobs[k][0], REPO), x)
     ident = tally["identical"] + tally["exe: differ"] + tally["exe: klk failed"] + tally["identical (IR; klc build failed)"] + tally["identical (IR; --checked not built)"] + tally["identical (IR; both builds fail)"] + tally["B parts differ"]
     print(f'{len(jobs)} programs x targets: byte-identical IR {ident}, differ {tally["differ"]}, '
-          f'B parts differ {tally["B parts differ"]}, klk refused {tally["refused"]} (WRONG), klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
+          f'B parts differ {tally["B parts differ"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
           f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds"]} (UNSOUND); '
           f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, test without IR on both sides {tally["test: no IR on both sides, same exit"]}, klc timed out {tally["klc timed out"]}')
     if a.exe:
         print(f'  executables (--exe): byte-identical {tally["identical"]}, differ {tally["exe: differ"]}, klk failed '
               f'{tally["exe: klk failed"]}, klc failed {tally["identical (IR; klc build failed)"]}, both fail {tally["identical (IR; both builds fail)"]}; IR only (--checked) '
               f'{tally["identical (IR; --checked not built)"]}')
-    print('  refused, first reason: ' + ', '.join(f'{k} {v}' for k, v in first.most_common()))
-    print('  refused, every reason (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
     for (p, o), what, x in bad[:a.max_show]:
         print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
         if isinstance(x, list):
@@ -1200,12 +965,11 @@ def build(a):
             print('      ', str(x)[:300])
     floor_bad = False
     if not a.files and a.every == 1 and a.guide:
-        if ident < BUILD_FLOOR['identical'] or tally['refused'] > BUILD_FLOOR['refused']:
+        if ident < BUILD_FLOOR['identical']:
             floor_bad = True
-            print(f'  BELOW THE FLOOR: byte-identical {ident} (at least {BUILD_FLOOR["identical"]}), '
-                  f'refused {tally["refused"]} (at most {BUILD_FLOOR["refused"]}): BUILD_FLOOR')
+            print(f'  BELOW THE FLOOR: byte-identical {ident} (at least {BUILD_FLOOR["identical"]}): BUILD_FLOOR')
         else:
-            print(f'  floor: byte-identical {ident} >= {BUILD_FLOOR["identical"]}, refused {tally["refused"]} <= {BUILD_FLOOR["refused"]}')
+            print(f'  floor: byte-identical {ident} >= {BUILD_FLOOR["identical"]}')
     if not a.keep:
         os.unlink(catcher)
         try:
@@ -1242,69 +1006,6 @@ def f8r9(a):
 
 DROPS_PENDING = re.compile(r'^pending F(\d+) (\S+)$')
 INPUTS = re.compile(r'^inputs F(\d+) gate (\w+) active (\w+) dynamic (\[.*?\]) dyn_exprs (\[.*?\]) nonstatic (\[.*?\]) r9 (\[.*?\]) f8_fn (\w+)$')
-
-
-def raw_sections(text):
-    """A raw dump cut in sections: ('fn', id) for each function (its `fn N`
-    line to the next line that starts a record), and ('rest', None) for
-    everything else, in order."""
-    out, cur, key = [], [], ('rest', None)
-    for ln in text.split('\n'):
-        if ln[:1].isalpha():
-            m = re.match(r'fn (\d+) ', ln)
-            nkey = ('fn', int(m.group(1))) if m else ('rest', None)
-            if nkey != key or nkey[0] == 'fn':
-                out.append((key, cur))
-                cur, key = [], nkey
-        cur.append(ln)
-    out.append((key, cur))
-    fns = {k[1]: '\n'.join(v) for k, v in out if k[0] == 'fn'}
-    rest = '\n'.join('\n'.join(v) for k, v in out if k[0] == 'rest')
-    return fns, rest
-
-
-def targs_at(t, i):
-    """The balanced `<...>` starting at `t[i]` (`t[i] == '<'`); a function
-    type's `->` isn't a bracket."""
-    d = 0
-    for j in range(i, len(t)):
-        if t[j] == '<':
-            d += 1
-        elif t[j] == '>' and t[j - 1] != '-':
-            d -= 1
-            if d == 0:
-                return t[i:j + 1]
-    return t[i:]
-
-
-def own_users(bt):
-    """The functions of a B dump that `sh5-own` may name (lt2u
-    `fill_call_regions`' keys): each callee and type arguments of a call
-    with an `Own` admission and each function value admitted so are keys; a
-    function using one (a call or function value of it) or an instance of
-    one is a user."""
-    m = re.search(r'^admitted .* own \[(.*?)\] own_values \[(.*?)\] ', bt, re.M)
-    if not m:
-        return set()
-    calls = {int(x) for x in m.group(1).split(', ') if x}
-    keys = set(re.findall(r'"(F\d+ <.*?>)"', m.group(2)))
-    fns, _ = raw_sections(bt)
-    uses = {}
-    for fid, sec in fns.items():
-        u = set()
-        for c in re.finditer(r'\((Call|FuncRef) :.*? @\d+-\d+ (F\d+) <', sec):
-            ta = targs_at(sec, c.end() - 1)
-            k = c.group(2) + ' ' + ta
-            u.add(k)
-            if c.group(1) == 'Call':
-                cid = re.match(r' c(\d+)', sec[c.end() - 1 + len(ta):])
-                if cid and int(cid.group(1)) in calls:
-                    keys.add(k)
-        im = re.search(r'^  inst (F\d+) <', sec, re.M)
-        if im:
-            u.add(im.group(1) + ' ' + targs_at(sec, im.end() - 1))
-        uses[fid] = u
-    return {fid for fid, u in uses.items() if u & keys}
 
 
 def drops(a):
@@ -1348,10 +1049,10 @@ def drops(a):
                 m = DROPS_PENDING.match(ln)
                 if m:
                     pend[int(m.group(1))] = m.group(2)
-                    if m.group(2) in ('sh5-f8', 'sh5-r9', 'sh5-own'):
-                        # (SH5a1 built the graph whole: R9's and F8's
-                        # holders and `fill_call_regions`; the ratchet.)
-                        errs.append(f'F{m.group(1)} pending {m.group(2)}, which SH5a1 built')
+                    if m.group(2) != 'sh5-graph-error':
+                        # (Nothing else pends in the drops since SH5a1; the
+                        # rest of the machinery went in SH6s-3.)
+                        errs.append(f'F{m.group(1)} pending {m.group(2)}: only sh5-graph-error may be')
                     continue
                 m = INPUTS.match(ln)
                 if m:
@@ -1360,8 +1061,7 @@ def drops(a):
                 errs.append(f'seed {s}: stray stderr line {ln[:200]}')
             if s is None:
                 # The builder's inputs (B's tail), per function: R1's
-                # judgements. The holders' answer is compared only where
-                # it isn't pending.
+                # judgements.
                 if rcc != 0 and not ref_in and mine_in:
                     # (own.rs's errors, SH5's: klc's builder never ran.)
                     facts['own.rs errors (no builder run at klc)'] += 1
@@ -1370,31 +1070,18 @@ def drops(a):
                 if set(mine_in) != set(ref_in):
                     errs.append(f'inputs lines for {sorted(set(mine_in) ^ set(ref_in))[:10]}')
                 for fid in sorted(set(mine_in) & set(ref_in)):
-                    x, y = ref_in[fid], mine_in[fid]
-                    if pend.get(fid) in ('sh5-f8', 'sh5-r9', 'sh5-own'):
-                        # (own.rs's reads through R9 parameters, F8 views and
-                        # an `Own` call's regions are SH5's.)
-                        x, y = (x[0],) + x[5:], (y[0],) + y[5:]
-                        facts['inputs (holders pending)'] += 1
-                    if x != y:
+                    if ref_in[fid] != mine_in[fid]:
                         errs.append(f'F{fid} inputs: klc {" ".join(ref_in[fid])} klk {" ".join(mine_in[fid])}')
                     else:
                         facts['inputs equal'] += 1
-                own = own_users(bt) if 'sh5-own' in pend.values() else set()
                 for fid, why in pend.items():
-                    ri = ref_in.get(fid)
-                    ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and fid in own))
                     if why == 'sh5-graph-error':
                         # (The SH5a1 built review's MAJOR 1: klk's graph
                         # has a builder's error, so klc's must too, and klc
                         # stops before hook C.)
-                        ok = rcc != 0
-                        if not ok:
+                        if rcc == 0:
                             errs.append(f'F{fid} pending sh5-graph-error, but klc reaches C (its graph has no error)')
-                            continue
-                    if not ok:
-                        errs.append(f'F{fid} pending {why}, not what B says')
-                    facts['pending ' + why] += 1
+                        facts['pending ' + why] += 1
                 if rcc != 0:
                     if b'\nhook C not reached\n' not in cd or not re.search(rb'^diagnostics \d+ errors [1-9]', cd, re.M):
                         errs.append(f'klc exit {rcc} at C without "hook C not reached" and errors')
@@ -1407,25 +1094,10 @@ def drops(a):
                     else:
                         facts['C not reached: errors of own.rs or borrow.rs (SH5)'] += 1
                     continue
-                if not pend:
-                    if r.stdout == cd:
-                        facts['dump equal'] += 1
-                    else:
-                        errs.append('C differs: ' + str(first_diff(cd, r.stdout)))
-                    continue
-                cf_, cr = raw_sections(cd.decode(errors='replace'))
-                mf, mr = raw_sections(r.stdout.decode(errors='replace'))
-                if cr != mr:
-                    errs.append('C differs outside the functions: ' + str(first_diff(cr.encode(), mr.encode())))
-                # (A pending function's plans are compared too: every one
-                # where C is reached equals klc's; only its holder fields,
-                # above, are excused.)
-                for fid in sorted(cf_):
-                    if cf_[fid] != mf.get(fid):
-                        errs.append(f'F{fid}{" (pending " + pend[fid] + ")" if fid in pend else ""} differs: ' + str(first_diff(cf_[fid].encode(), (mf.get(fid) or '').encode())))
-                    elif fid in pend:
-                        facts['pending function, plans equal'] += 1
-                facts['dump equal but pending'] += 1
+                if r.stdout == cd:
+                    facts['dump equal'] += 1
+                else:
+                    errs.append('C differs: ' + str(first_diff(cd, r.stdout)))
         if len(outs) > 1:
             errs.append('the seeds print different dumps')
         if errs and a.keep:
@@ -1469,8 +1141,6 @@ def drops(a):
 # `recursive_views`, `mixed_in`, the view-adapter `collect`; SH4b's
 # handlers and `box` checks).
 SH3C_MSG = re.compile(r'would make an instance of|would make too many instances|is too large|out of range for|is defined through itself|has no value|^klc bug|can\'t work out a type|can be all zero while it is live|^the constant .* (divides by zero|index out of bounds)')
-MONO_PENDING = re.compile(r'^pending program (\S+)$')
-MONO_PENDING_FN = re.compile(r'^pending F(\d+) (\S+)$')
 
 
 def mono_msg(x):
@@ -1516,24 +1186,6 @@ def entry_msg(e):
 # its list (`mono-pass NAME FROM TO`), as klc's `--sh5` dump does.
 MONO_PASSES = ['recursive_views_inst', 'backstop', 'unaccounted', 'check_instances', 'mixed_inst']
 MONO_RANGE = re.compile(r'^mono-pass (\S+) (\d+) (\d+)$')
-# The instance check's pends (§47.2): an instance, or the pass from where it
-# stopped, on an SH5 group.
-MONO_SH5_PEND = re.compile(r'^pending-(item F\d+|pass check_instances) sh5-(\S+)$')
-
-
-MONO_FN = re.compile(r'^fn (\d+) "[^"]*" .* span (\d+)-(\d+) end (\d+)-(\d+) ', re.M)
-
-
-def mono_fn_spans(d):
-    """Each function's span in a raw dump (`fn ID ... span LO-HI end
-    LO-HI`), its body's end included: {id: (lo, hi)}."""
-    return {int(m[0]): (int(m[1]), max(int(m[2]), int(m[4]))) for m in MONO_FN.findall(d)}
-
-
-def is_subseq(xs, ys):
-    """Is `xs` a subsequence of `ys`?"""
-    it = iter(ys)
-    return all(any(x == y for y in it) for x in xs)
 
 
 # `unaccounted`'s refusal, which no program reaches (the backstop's default
@@ -1677,12 +1329,6 @@ def mono(a):
             probes.add(len(jobs))
             jobs.append((pp, po))
     seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
-
-    # (The instance check's: BUILT's order. Since SH5h-2 every SH5 group is
-    # built, the instance check's flow passes too (SELF_HOSTING_PLAN §55):
-    # any pend fails.)
-    def unbuilt(g):
-        return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-mono-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
     if not routes_refuse(a, tmp):
@@ -1731,20 +1377,18 @@ def mono(a):
             errouts.add(re.sub(rb'^leak check: 0 allocations outstanding .*$', b'leak check', r.stderr, flags=re.M))
             if s is not None:
                 continue
-            pend, dl, sh5p, kr = None, [], [], {}
+            dl, kr = [], {}
             for ln in et.split('\n'):
                 if not ln:
                     continue
-                m = MONO_PENDING.match(ln)
-                if m:
-                    pend = m.group(1)
-                elif MONO_SH5_PEND.match(ln):
-                    sh5p.append(MONO_SH5_PEND.match(ln).groups())
-                elif MONO_RANGE.match(ln):
+                if MONO_RANGE.match(ln):
                     m = MONO_RANGE.match(ln)
                     kr[m.group(1)] = (int(m.group(2)), int(m.group(3)))
-                elif MONO_PENDING_FN.match(ln):
-                    errs.append(f'{ln[:200]}: nothing pends in mono since SH4b6')
+                elif ln.startswith('pending'):
+                    # (Nothing pends since SH6s-3; `pending-pass
+                    # check_instances` is the instance check not run, which
+                    # only a run without `--xpart` gives.)
+                    errs.append(f'{ln[:200]}: nothing pends in mono')
                 elif ln.startswith('leak check: 0 allocations outstanding'):
                     facts['leak check clean'] += 1
                 elif ln.startswith('diag ') or ln.startswith('  '):
@@ -1765,69 +1409,16 @@ def mono(a):
                 if lb not in ['mono', 'late'] + MONO_PASSES:
                     errs.append(f'klc diagnostic {n_c + i} in pass {lb}, not mono\'s')
             later = [x for x, lb in zip(ref, labs) if lb == 'late' and entry_msg(x)[0] == 'error' and not mono_msg(x)]
-            for g in sorted(set(g for _, g in sh5p)):
-                if not unbuilt(g):
-                    errs.append(f'pending sh5-{g}, whose step {sh5.GROUPS.get(g, "?")} is built (the ratchet)')
-                facts['pending sh5-' + g] += 1
             if len(kr) != len(MONO_PASSES):
                 errs.append(f'klk prints {len(kr)} of mono\'s {len(MONO_PASSES)} pass ranges')
             # klc's ranges, as klk's indexes (from hook C): klk's must be
-            # the same, but where klk pends the instance check (then those
-            # before it, and its start). (The review's NIT 2.)
+            # the same. (The review's NIT 2.)
             cr = {lab: (fr - n_c, (to if to is not None else n_c + len(ref)) - n_c) for lab, fr, to in sec.passes if lab in MONO_PASSES}
             for name in MONO_PASSES:
                 if name not in kr or name not in cr:
                     continue
-                if not sh5p or MONO_PASSES.index(name) < MONO_PASSES.index('check_instances'):
-                    if kr[name] != cr[name]:
-                        errs.append(f'pass {name}: klc\'s range {cr[name]}, klk\'s {kr[name]}')
-                elif name == 'check_instances' and kr[name][0] != cr[name][0]:
-                    errs.append(f'pass {name} starts at {kr[name][0]} in klk, {cr[name][0]} in klc')
-            if sh5p:
-                # (The instance check pended: klk's diagnostics before it
-                # are klc's; its own a subsequence of klc's in that pass.
-                # Each klc error klk lacks there must be one it pends: never
-                # one of lt2u.rs's own (`Shapes`, LD636, `set_call`), since
-                # klk pends only after they found nothing (the SH5h-1 built
-                # review's MAJOR 1); one of own.rs's only in an instance klk
-                # pended (`pending-item`); one of borrow.rs's in such an
-                # instance, or where the pass pended whole (`pending-pass`):
-                # its MINOR 1. Where klc's range has an error klc stopped
-                # there; else both went on, and all is compared.)
-                kci = kr.get('check_instances', (0, 0))
-                before = [x for x, lb in zip(ref, labs) if lb in ('mono',) + tuple(MONO_PASSES[:3])]
-                kidx = [i for i, lb in enumerate(labs) if lb == 'check_instances']
-                kref = [ref[i] for i in kidx]
-                kmine = mine[kci[0]:kci[1]]
-                if mine[:kci[0]] != before:
-                    errs.append(f'diagnostics before check_instances: klc {before[:2]} klk {mine[:kci[0]][:2]}')
-                if not is_subseq(kmine, kref):
-                    errs.append(f'check_instances (pending): klk {kmine[:2]} not in klc\'s {kref[:2]}')
-                whole = any(w.startswith('pass ') for w, _ in sh5p)
-                spans = mono_fn_spans(r.stdout.decode(errors='replace'))
-                pended = [spans[int(w[6:])] for w, _ in sh5p if w.startswith('item F') and int(w[6:]) in spans]
-                fmap = sh5.fn_map(os.path.join(REPO, 'src'))
-                for i in kidx:
-                    x = ref[i]
-                    if entry_msg(x)[0] != 'error' or x in kmine:
-                        continue
-                    site = sec.sites.get(n_c + i)
-                    fn = sh5.site_fn(fmap, site) if site else '?'
-                    lo = int(x.split(' ')[1]) if x.split(' ')[1].isdigit() else -1
-                    inside = any(a <= lo <= b for a, b in pended)
-                    if fn == 'lt2u.rs:check_instances' or fn == '?':
-                        why = 'klk pends only after lt2u.rs\'s own refusals found nothing'
-                    elif fn.startswith('own.rs:') and not inside:
-                        why = 'own.rs\'s, in no instance klk pended'
-                    elif not inside and not whole:
-                        why = 'in no instance klk pended, and the pass didn\'t pend whole'
-                    else:
-                        continue
-                    unsound.append(f'klc\'s check_instances error at {fn} ({why}) is missing in klk\'s: {x[:150]!r}')
-                if any(entry_msg(x)[0] == 'error' for x in kref):
-                    facts['check_instances pending, klc refuses there' + (', klk too' if kmine else '')] += 1
-                    continue
-                facts['check_instances pending, klc accepts there'] += 1
+                if kr[name] != cr[name]:
+                    errs.append(f'pass {name}: klc\'s range {cr[name]}, klk\'s {kr[name]}')
             if later:
                 # (A later step's refusal: klk's own messages are the
                 # SH3c ones klc pushed before it, and nothing more is
@@ -1839,24 +1430,16 @@ def mono(a):
                 if mine != want:
                     errs.append(f'diagnostics (later refusal): klc {want[:2]} klk {mine[:2]}')
                 facts['refused by a later step'] += 1
-                if pend:
-                    facts['pending ' + pend] += 1
                 continue
             if mine != ref:
                 lack = [x for x in ref if entry_msg(x)[0] == 'error' and x not in mine]
-                if lack and not sh5p:
+                if lack:
                     unsound.append(f'klc\'s error {lack[0][:160]!r} is missing in klk\'s')
                 errs.append(f'diagnostics: klc {ref[:2]} klk {mine[:2]}')
             elif ref:
                 facts['diagnostics equal (some)'] += 1
                 for lb in sorted(set(labs)):
                     facts[f'diagnostics equal, in {lb}'] += 1
-            if pend:
-                # (Nothing pends in mono since SH4b2; SH4b6 made it fail
-                # closed. `sh2d-expansion` is `klk build`'s cap only.)
-                errs.append(f'pending program {pend}: nothing pends in mono since SH4b6')
-                facts['pending ' + pend] += 1
-                continue
             mt = sh5.strip_sh5(r.stdout).decode(errors='replace')
             if re.search(r'^own_instances \[\d', dt, re.M):
                 facts['own_instances compared (LT2u)'] += 1
@@ -1956,10 +1539,6 @@ DEF_SYM = re.compile(r'^define [^@]*(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$
 DECL_SYM = re.compile(r'^declare [^@]*(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*))\(')
 GLOB_SYM = re.compile(r'^(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*)) =')
 NUM_TOK = re.compile(r'@kl\.(?!sink\b)([a-z_]+)\.(\d+)\b')
-# A vtable slot read: a trait object's field 1, and a call through a
-# pointer (a pending helper's klc counterpart).
-VSLOT = re.compile(r'getelementptr inbounds \{ ptr, ptr \}, ptr %[-\w.]+, i32 0, i32 1\n')
-ICALL = re.compile(r'call [^@\n]*%[-\w.]+\(')
 
 
 def subseq(xs, ys):
@@ -1968,23 +1547,23 @@ def subseq(xs, ys):
     return all(any(x == y for y in it) for x in xs)
 
 
-def check_ir(ref, mine, pending=None, info=None, tags=None):
+def check_ir(ref, mine, strict=False):
     """klk's IR (`mine`) against klc's (`ref`), as `ir`'s docstring says;
-    with `pending` (klk's pending lines), `info` (`dump_info`) and `tags`
-    (`fn_tags`), `lower`'s pending rules too. Gives (errors, facts)."""
+    `strict` (`lower`'s: nothing pends since SH4b2) adds byte identity, the
+    helpers' numbers as klc's, and every klc define in klk's IR too. Gives
+    (errors, facts)."""
     errs = []
     TA, GA, FA, DA, OA = split_ir(ref)
     TB, GB, FB, DB, OB = split_ir(mine)
     resa, resb = resolver(GA), resolver(GB)
     mask = lambda t: NUMBERED.sub(r'@\1.#', t)
     helper_a = [bool(HELPER_DEF.match(mask(x))) for x in FA]
-    npend = len(pending) if pending is not None else 0
     facts = {'identical': ref == mine, 'helper_map': 'identity'}
-    # Byte identity where nothing is pending.
-    if pending is not None and npend == 0 and ref != mine:
+    # Byte identity, strict.
+    if strict and ref != mine:
         a, b = ref.split('\n'), mine.split('\n')
         k = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]), min(len(a), len(b)))
-        errs.append(f'not byte-identical (nothing pending): line {k + 1}: klc {a[k][:150] if k < len(a) else "<end>"!r} klk {b[k][:150] if k < len(b) else "<end>"!r}')
+        errs.append(f'not byte-identical: line {k + 1}: klc {a[k][:150] if k < len(a) else "<end>"!r} klk {b[k][:150] if k < len(b) else "<end>"!r}')
     # Types: each of klk's equal to klc's, and in klc's order.
     for t, v in TB.items():
         if t not in TA:
@@ -2005,16 +1584,7 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     mb = [mask(resb(x)) for x in FB]
     for x in collections.Counter(mb) - collections.Counter(ma):
         errs.append(f'function not in klc\'s IR: {x[:300]}')
-    # (Where a function or a helper is pending, the helpers' order isn't
-    # compared: the helpers are made from a stack of the registrations, and
-    # a pending function's or helper's registrations, which klk doesn't
-    # make, change it. Shims and `main` register what klc does, the SH3d2
-    # review's NIT 2.)
-    if any(k in ('F', 'helper') for k, _, _ in pending or []):
-        hb = [bool(HELPER_DEF.match(x)) for x in mb]
-        if not subseq([x for x, h in zip(mb, hb) if not h], [x for x, h in zip(ma, helper_a) if not h]):
-            errs.append('functions not in klc\'s order')
-    elif not subseq(mb, ma):
+    if not subseq(mb, ma):
         errs.append('functions not in klc\'s order')
     ga = [mask(resa(x)) for x in GA if not CONST.match(x)]
     gb = [mask(resb(x)) for x in GB if not CONST.match(x)]
@@ -2059,9 +1629,9 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         errs.append(f'helper {h} stands for two of klc\'s (or two of klk\'s for one): a wrong helper')
     if any(u != v for u, v in fwd.items()):
         facts['helper_map'] = 'mapped'
-        if pending is not None and npend == 0:
+        if strict:
             u, v = next((u, v) for u, v in fwd.items() if u != v)
-            errs.append(f'helper numbers differ with nothing pending: klk @kl.{u[0]}.{u[1]} is klc\'s @kl.{v[0]}.{v[1]}')
+            errs.append(f'helper numbers differ: klk @kl.{u[0]}.{u[1]} is klc\'s @kl.{v[0]}.{v[1]}')
     # Referential completeness: what klk's IR uses, it defines or declares.
     defined = set()
     for f in FB:
@@ -2077,19 +1647,12 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         if m:
             defined.add(m.group(1))
     # (Names scanned left to right: a quoted name's text, `{closure@f.kl}`,
-    # is part of it; strings `c"..."` aside. A pending function's symbol
-    # may be used: klk's `@main` calls a `@kl.main` left out.)
+    # is part of it; strings `c"..."` aside.)
     body = CSTR.sub('c""', '\n'.join(FB + GB))
     names = NAME.findall(body)
     used = set('@' + n for k, n in names if k == '@')
-    if info is not None:
-        defined |= set(info['sym'][w] for kind, w, why in pending if kind == 'F')
-        # (A pending handler's body: the trampoline, `@llvm.used`, the
-        # dispatcher or `@main` call it.)
-        defined |= set(info['bodies'][w] for kind, w, why in pending if kind == 'F' and w in info['bodies'])
-        defined |= set(w for kind, w, why in pending if kind == 'helper')
-    else:
-        # (No pending lines: what klc defines may be what klk left out.)
+    if not strict:
+        # (What klc defines may be what klk left out.)
         defined |= set(DEF_SYM.match(f).group(1) for f in FA if DEF_SYM.match(f))
     for u in sorted(used - defined):
         errs.append(f'klk uses {u} but doesn\'t define or declare it')
@@ -2100,9 +1663,8 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         errs.append(f'klk uses attribute group {u} but doesn\'t define it')
     # Globals' completeness (the SH3d1 fix check's MINOR A): a global of
     # klc's that klk lacks is used, and only by functions and globals klk
-    # lacks too (a pending function's vtable, say). One nothing uses is a
-    # root (`@llvm.global_ctors`, `@llvm.used`), which klk must write, but
-    # `@llvm.used` of a program whose handlers are pending (SH4b's).
+    # lacks too. One nothing uses is a root (`@llvm.global_ctors`,
+    # `@llvm.used`), which klk must write.
     def to_b(sym):
         return NUM_TOK.sub(lambda m: '@kl.%s.%s' % back.get((m.group(1), m.group(2)), (m.group(1), m.group(2))), sym)
 
@@ -2115,9 +1677,6 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         m = DEF_SYM.match(x) or GLOB_SYM.match(x)
         own = m.group(1) if m else None
         users.append((own, set('@' + n for k, n in NAME.findall(CSTR.sub('c""', x)) if k == '@') - {own}))
-    roots_ok = set()
-    if pending is not None and any(kind == 'main' or (kind == 'F' and why == 'sh4b-handler') for kind, _, why in pending):
-        roots_ok.add('@llvm.used')
     for g in GA:
         if CONST.match(g):
             continue
@@ -2126,142 +1685,26 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
             continue
         by = [own for own, u in users if sm in u]
         if not by:
-            if sm not in roots_ok:
-                errs.append(f'klc\'s global {sm} is a root (nothing uses it), and klk doesn\'t write it')
+            errs.append(f'klc\'s global {sm} is a root (nothing uses it), and klk doesn\'t write it')
             continue
         kept = [own for own in by if own is None or to_b(own) in have_b]
         if kept:
             errs.append(f'klc\'s global {sm} is missing, but klk has {kept[0]}, which uses it')
-    if pending is None:
+    if not strict:
         return errs, facts
-    # Every klc define klk lacks (helpers aside) is named by a pending line.
-    explained = set()
-    for kind, what, why in pending:
-        if kind == 'F':
-            explained.add(info['sym'].get(what))
-            if what in info['bodies']:
-                explained.add(info['bodies'][what])
-            if why == 'sh4b-handler':
-                explained.add('handler-dispatch')
-        elif kind == 'wrapper':
-            name = info['name'].get(what, '')
-            explained.add('@' + name.rsplit('.', 1)[-1])
-        elif kind == 'main':
-            explained.add('@main')
-            explained.add('handler-dispatch')
-        elif kind == 'shim':
-            explained.add(what)
-        elif kind == 'helper':
-            # (By the map only: a number klk's IR never maps stands for
-            # none of klc's helpers, the SH3d2 review's MINOR 1.)
-            m = NUM_TOK.fullmatch(what)
-            if m and (m.group(1), m.group(2)) in fwd:
-                ka, na = fwd[(m.group(1), m.group(2))]
-                explained.add(f'@kl.{ka}.{na}')
+    # Every klc define klk lacks: a helper used only by what klk lacks too.
     for f, h in zip(FA, helper_a):
         sm = DEF_SYM.match(f).group(1)
         if h:
-            # A helper of klc's that klk lacks: named pending, or used
-            # only by what klk lacks too (a pending function's).
-            if to_b_strict(sm) in have_b or sm in explained:
+            if to_b_strict(sm) in have_b:
                 continue
             kept = [own for own, u in users if sm in u and (own is None or to_b_strict(own) in have_b)]
             if kept:
                 errs.append(f'klc\'s helper {sm} is missing, but klk has {kept[0]}, which uses it')
             continue
-        if sm in defined or sm in explained:
-            continue
-        if 'handler-dispatch' in explained and re.match(r'^@(kl_irq_body_\d+|kl_every_body)(\.\d+)?$', sm):
-            continue
-        errs.append(f'klc defines {sm}, klk neither does nor names it pending')
-    # A pending helper (SH4b's `print_dyn`, the SH3d2 review's MINOR 1): a
-    # `@kl.print.N` klk's IR maps to one of klc's whose body reads a vtable
-    # slot (field 1 of a `{ ptr, ptr }`, then a call through a pointer
-    # loaded), or calls a helper so accepted. One whose number klk's IR
-    # doesn't map is accepted only if nothing klk writes uses it (a use
-    # would map it): it then stands for none of klc's helpers and excuses
-    # nothing (`explained` goes by the map), as a print helper only another
-    # pending one registered.
-    klc_body = {}
-    for f in FA:
-        m = DEF_SYM.match(f)
-        if m:
-            klc_body[m.group(1)] = f
-    dyn_why, cand, dyn_unmapped = {}, {}, set()
-    for kind, what, why in pending:
-        if kind != 'helper':
-            continue
-        m = NUM_TOK.fullmatch(what)
-        if not m:
-            continue
-        if m.group(1) != 'print':
-            dyn_why[what] = 'only a print helper may be pending (a drop helper is SH3d2\'s)'
-        elif (m.group(1), m.group(2)) not in fwd:
-            if what in used:
-                dyn_why[what] = 'klk uses it, but its number maps to none of klc\'s helpers'
-            else:
-                dyn_unmapped.add(what)
-        else:
-            ka, na = fwd[(m.group(1), m.group(2))]
-            cand[what] = klc_body.get(f'@kl.{ka}.{na}', '')
-    dyn_ok = set(w for w, b in cand.items() if VSLOT.search(b) and ICALL.search(b))
-    while True:
-        klc_ok = set('@kl.%s.%s' % fwd[NUM_TOK.fullmatch(w).groups()] for w in dyn_ok)
-        more = set(w for w, b in cand.items() if w not in dyn_ok and any(x in klc_ok for x in ('@kl.%s.%s' % t for t in NUM_TOK.findall(b))))
-        if not more:
-            break
-        dyn_ok |= more
-    dyn_ok |= dyn_unmapped
-    # The pending lines themselves.
-    for kind, what, why in pending:
-        if kind == 'F':
-            if why not in tags.get(what, set()):
-                errs.append(f'F{what} pending {why}, tags {sorted(tags.get(what, set()))}')
-        elif kind in ('decl', 'wrapper'):
-            errs.append(f'pending {kind} F{what} {why}: C interop is lowered since SH3d2')
-        elif kind == 'helper':
-            if not info['vtables'] or why != 'sh4b-dyn' or not NUM_TOK.fullmatch(what):
-                errs.append(f'pending helper {what} {why}: the program has vtables: {info["vtables"]}')
-            elif what not in dyn_ok:
-                errs.append(f'pending helper {what} {why}: {dyn_why.get(what, "not a print helper that reads a vtable slot")}')
-        elif kind == 'main':
-            if not info['handlers'] or why != 'sh4b-handler':
-                errs.append(f'pending main {why}: handlers {sorted(info["handlers"])}')
-        elif kind == 'shim':
-            if not info['vtables'] or why != 'sh4b-dyn' or '.{dyn}' not in what:
-                errs.append(f'pending shim {what} {why}: the program has vtables: {info["vtables"]}')
+        if sm not in defined:
+            errs.append(f'klc defines {sm}, klk doesn\'t')
     return errs, facts
-
-
-PENDING = re.compile(r'^pending (?:(F)(\d+)|(decl) F(\d+)|(wrapper) F(\d+)|(main)|(shim) (\S+)|(helper) (\S+)) (\S+)$')
-
-
-def pending_lines(err):
-    """klk's pending lines: (kind, what, reason); kind F, decl, wrapper
-    (what: a function id), main, shim, helper (what: its symbol). Other lines that
-    start `pending` are an error (None in the list)."""
-    out = []
-    for ln in err.split('\n'):
-        if not ln.startswith('pending'):
-            continue
-        m = PENDING.match(ln)
-        if not m:
-            out.append(None)
-            continue
-        g = m.groups()
-        if g[0]:
-            out.append(('F', int(g[1]), g[11]))
-        elif g[2]:
-            out.append(('decl', int(g[3]), g[11]))
-        elif g[4]:
-            out.append(('wrapper', int(g[5]), g[11]))
-        elif g[6]:
-            out.append(('main', None, g[11]))
-        elif g[7]:
-            out.append(('shim', g[8], g[11]))
-        else:
-            out.append(('helper', g[10], g[11]))
-    return out
 
 
 def ir(a):
@@ -2270,14 +1713,7 @@ def ir(a):
         same = ta == tb
         print('identical' if same else 'differ')
         return 0 if same else 1
-    if a.dump and a.err:
-        dd = open(a.dump).read()
-        pl = pending_lines(open(a.err).read())
-        errs = ['a pending line klk printed isn\'t one of the forms'] if None in pl else []
-        e2, facts = check_ir(ta, tb, [x for x in pl if x is not None], dump_info(dd), fn_tags(dd))
-        errs += e2
-    else:
-        errs, facts = check_ir(ta, tb)
+    errs, facts = check_ir(ta, tb)
     print(f'{len(errs)} differences; helper numbers {facts["helper_map"]}')
     for e in errs[:50]:
         print('  ', e)
@@ -2288,7 +1724,7 @@ def test(a):
     """`klk test` against `klc test` (SH3e2): each program with a `test fn`
     (the corpus and lib/), on x86_64-linux and, where its `// targets:`
     allow, klausscpu-none on the emulator: the same lines and exit status
-    where klk builds; where klk refuses (exit 3), its reasons are counted.
+    (klk's exit 3, a pend before SH5h-3, differs like any other exit).
     Both run with `--timeout` (short, so that spinning tests end fast)."""
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
@@ -2324,94 +1760,20 @@ def test(a):
         r = subprocess.run([a.klc, 'test', f] + o + t, cwd=cwd, capture_output=True, timeout=900, preexec_fn=limit)
         q = subprocess.run([a.klk, 'test', '--pinned', '--libdir', os.path.join(REPO, 'lib'), f] + o + t, cwd=cwd, capture_output=True, timeout=900,
                            preexec_fn=limit)
-        if q.returncode == 3:
-            # (Wrong since SH5h-3: nothing pends.)
-            return 'klk refused', q.stderr.decode(errors='replace')
         if r.returncode == q.returncode and r.stdout == q.stdout:
             return 'same', None
         return 'differ', (f'klc {r.returncode}:\n' + r.stdout.decode(errors='replace')[-1500:] + r.stderr.decode(errors='replace')[-500:]
                           + f'\nklk {q.returncode}:\n' + q.stdout.decode(errors='replace')[-1500:] + q.stderr.decode(errors='replace')[-500:])
 
-    tally, reasons, bad = collections.Counter(), collections.Counter(), []
+    tally, bad = collections.Counter(), []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for job, (what, info) in zip(jobs, ex.map(one, jobs)):
             tally[what] += 1
-            if what == 'klk refused':
-                for l in info.splitlines():
-                    mm = re.match(r'klk build: pending (\S+ \S+)', l)
-                    if mm:
-                        reasons[mm.group(1)] += 1
+            if what == 'differ':
                 bad.append((job, info))
-            elif what == 'differ':
-                bad.append((job, info))
-    print(f'{len(jobs)} test programs x targets: the same {tally["same"]}, differ {tally["differ"]}, klk refused {tally["klk refused"]} (wrong: nothing pends)')
-    print('  refused, reasons (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
+    print(f'{len(jobs)} test programs x targets: the same {tally["same"]}, differ {tally["differ"]}')
     for (p, o), info in bad[:a.max_show]:
         print(f'   {os.path.relpath(p, REPO)} {" ".join(o)}\n' + '\n'.join('       ' + l for l in info.splitlines()))
-    return 1 if bad else 0
-
-
-# (sh4b6_kg_standin_d.kl: the stand-ins again, written to pend d, since
-# sh4b_kg_standin.kl pends nothing after SH4b3; SH4b6. Neither pends any
-# more: both build, IR klc's, so this form no longer sees a pend. Nothing
-# pends on any real program since SH5h-2, so no probe can; `--keep-going`'s
-# refusal under a pend (exit 3, no IR) is held by SH5h-3's mutant judge,
-# which injects the pends: plan §57, the Part 1 review's NIT 3 and R5.)
-KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()] \
-    + [('klk/tools/stage-edge/sh4b6_kg_standin_d.kl', t) for t in TMAP.values()]
-
-
-def keepgoing(a):
-    """`klk build --keep-going --emit-ll` where the checker leaves functions
-    pending (the SH4b1+2 review's MAJOR 1): klk/main.kl, and a program
-    whose pending callees are named like cpu intrinsics (`wait`, `delay`),
-    take an aggregate, never return and are taken as a value. Each must
-    exit 3 with its pending counts and a `lower` count (the stand-ins
-    pend where they are reached), write no IR, and never fail inside
-    klk (70). (A program the checker leaves nothing pending in, klk/main.kl
-    since SH2d, has no stand-ins: no `lower` count is owed; since SH4-0
-    it builds, exit 0 with its IR.)"""
-    bad = 0
-    for rel, t in KEEPGOING:
-        p = os.path.join(REPO, rel)
-        try:
-            q = subprocess.run([a.klk, 'build', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
-                               cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=limit)
-        except subprocess.TimeoutExpired:
-            print(f'{rel} {t}: klk timed out')
-            bad += 1
-            continue
-        err = q.stderr.decode(errors='replace')
-        why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', err, re.M)
-        stages = sorted(set(w[0] for w in why))
-        stand_ins = 'check' in stages or 'reached' in stages
-        ok = q.returncode == 3 and ('lower' in stages or not stand_ins) and not q.stdout.strip() and 'internal error' not in err and 'klk: lower' not in err
-        # (Nothing pending at all, klk/main.kl since SH4-0: it builds, the
-        # IR on stdout; fixedpoint.sh compares it. Only klk/main.kl: a
-        # stand-in program that built would be wrong; SH4-2's built
-        # review, NIT 3.)
-        if rel == 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
-            ok = True
-        # (Nothing pending in the stand-in probe either, since SH4b3 checks
-        # its `dyn` caller (the integration of SH4b3 with SH4b4/5): no
-        # stand-ins, so it builds; its IR must then be klc's, byte for
-        # byte. A probe that built with anything pending stays wrong.)
-        note = ''
-        if rel != 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
-            try:
-                r = subprocess.run([a.klc, 'build', '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
-                                   cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=limit)
-                ok = r.returncode == 0 and r.stdout == q.stdout and 'internal error' not in err
-                note = ', IR klc\'s' if ok else ', IR not klc\'s'
-            except (OSError, subprocess.TimeoutExpired) as e:
-                note = f', klc failed ({e})'
-        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + note + ('' if ok else '  WRONG'))
-        if not ok:
-            bad += 1
-            for ln in err.split('\n'):
-                if ln and not ln.startswith('pending '):
-                    print('    ' + ln[:300])
-    print(f'keep-going: {len(KEEPGOING)} runs, {bad} wrong')
     return 1 if bad else 0
 
 
@@ -2478,9 +1840,9 @@ def dumps(a):
         if not re.search(rb'^at-hook diagnostics 0$', r.stdout, re.M):
             return 'klc refuses', None
         if q.returncode != 0:
-            # (klc dumps with no error by the hook, so klk must too: a
-            # klk refusal or pend here is WRONG since SH5h-3, when nothing
-            # pends; it was 'not both dumped' before, the review's MINOR 2.)
+            # (klc dumps with no error by the hook, so klk must too: any
+            # klk exit but 0 here is WRONG; it was 'not both dumped' before
+            # SH5h-3, the review's MINOR 2.)
             return 'klk refuses where klc dumps', q.stderr.decode(errors='replace')[-300:]
         x, y = dump_cut(r.stdout.decode(errors='replace'), True), dump_cut(q.stdout.decode(errors='replace'), False)
         if x == y:
@@ -2536,7 +1898,7 @@ def fixedpoint_selftest(a):
                      f'{a.klk} "$@"; rc=$?\n[ $emit = 1 ] && [ -n "$out" ] && [ "$out" != - ] && echo "; extra" >> "$out"\nexit $rc\n',
             'marksklk': head + 'out=; prev=; dump=0\nfor a in "$@"; do [ "$prev" = -o ] && out=$a; [ "$a" = --dump-at ] && dump=1; prev=$a; done\n'
                         f'{a.klk} "$@"; rc=$?\n[ $dump = 1 ] && [ -n "$out" ] && [ "$out" != - ] && sed -i "0,/^marks /s/^marks /marks  /" "$out"\nexit $rc\n',
-            'badklk': head + 'for a in "$@"; do [ "$a" = --dump-at ] && { echo "klk build: pending bridge fake (1)" >&2; exit 3; }; done\n'
+            'badklk': head + 'for a in "$@"; do [ "$a" = --dump-at ] && { echo "error: internal error in klk: bridge fake (please report this)" >&2; exit 70; }; done\n'
                       f'exec {a.klk} "$@"\n',
         }
         for n, t in fakes.items():
@@ -2551,7 +1913,7 @@ def fixedpoint_selftest(a):
             ('an extra IR line fails comparison 1', os.path.join(d, 'irklk'), ['--quick'], 1, ['fixedpoint: FAILS', 's2-x86_64-linux.ll: DIFFER', 's2-klausscpu-linux.ll: DIFFER']),
             ('a changed marks line fails the dumps', os.path.join(d, 'marksklk'), ['--quick', '--dumps'], 1,
              ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: klc's tail): DIFFER"]),
-            ('a klk failing at --dump-at fails', os.path.join(d, 'badklk'), ['--quick', '--dumps'], 1, ['fixedpoint: FAILS', 'dump-klk-B', 'exit 3']),
+            ('a klk failing at --dump-at fails', os.path.join(d, 'badklk'), ['--quick', '--dumps'], 1, ['fixedpoint: FAILS', 'dump-klk-B', 'exit 70']),
             ('a non-empty --out is refused', a.klk, ['--quick'], 2, ['isn\'t empty']),
             # (Stage 1 built here, klc's klk1: the path every gate without
             # --klk takes.)
@@ -2655,19 +2017,17 @@ def fail(a):
             return j, 'bad', 'klk timed out', ''
         ce, ke = r.stderr.decode(errors='replace'), q.stderr.decode(errors='replace')
         c, k = r.returncode, q.returncode
-        # (`// klk-stderr: TEXT`: what klk must print, a fail-closed
-        # rule's pending count, say, where its exit alone can't tell.)
+        # (`// klk-stderr: TEXT`: what klk must print, where its exit
+        # alone can't tell.)
         for want in re.findall(r'^// klk-stderr: (.*)$', open(p, errors='replace').read(), re.M):
             if want not in ke:
                 return j, 'bad', f'klk\'s stderr has no "{want}"', ke
-        # (SH5h-3: nothing pends, and `klk build` runs every check klc
-        # runs, so a pend (exit 3) is WRONG and klc refusing where klk
-        # builds is UNSOUND; neither is ever a baseline entry. They were
-        # `pends` and `builds`, excused per diagnostic where `klk check`
-        # pended it, until SH5h-3.)
+        # (SH5h-3: `klk build` runs every check klc runs, so klc refusing
+        # where klk builds is UNSOUND, and a klk exit 3 (a pend until
+        # SH5h-3; klk build has no exit 3 since SH6s-3) is WRONG; neither
+        # is ever a baseline entry.)
         if k == 3:
-            pl = ', '.join(f'{a} {b} ({n})' for a, b, n in re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', ke, re.M))
-            return j, 'bad', f'klk pends (exit 3; nothing pends since SH5h-3): {pl or "no pending line"}; klc exit {c}', ke
+            return j, 'bad', f'klk exit 3 (klk build never exits 3 since SH6s-3); klc exit {c}', ke
         if c == 1 and k == 0:
             return j, 'bad', f'UNSOUND: klc refuses, klk builds: {first_error(ce)}', ke
         if c != k or c not in (0, 1):
@@ -2698,7 +2058,7 @@ def fail(a):
     gone = sorted(k for k, (kind, _) in base.items() if seen.get(k, ('',))[0] != kind and k in keys)
     other = sum(v for kk, v in tally.items() if kk.startswith('exit:'))
     print(f'{len(jobs)} jobs (tests/fail and {FAIL_PROBES}, each at its targets): the same {tally["same"]}; '
-          f'stderr differs {tally["stderr"]}, other exits {other}; wrong {len(bad)} (UNSOUND or pending among them since SH5h-3)')
+          f'stderr differs {tally["stderr"]}, other exits {other}; wrong {len(bad)} (UNSOUND or klk exit 3 among them since SH5h-3)')
     print(f'  against the baseline ({len(base)} entries): {len(new)} new, {len(gone)} no longer seen')
     for key, info in bad[:a.max_show]:
         print(f'   WRONG {key}: ' + info.split('\n')[0][:200])
@@ -2785,7 +2145,7 @@ def chunks(a):
     if r.returncode != 0 or not m or int(m.group(1)) == 0 or f'in chunks of {1 << a.shift};' not in note:
         print('chunks: FAILS (klk gives back no chunk at this shift: is KLK_EXPR_SHIFT read?)')
         return 1
-    forms = [['build', '--exe', '--bparts', '--every', str(a.every)], ['fail'], ['test'], ['keepgoing']] + [['dumps', '--at', x] for x in 'BCD']
+    forms = [['build', '--exe', '--bparts', '--every', str(a.every)], ['fail'], ['test']] + [['dumps', '--at', x] for x in 'BCD']
     bad = 0
     for f in forms:
         outs = []
@@ -2838,11 +2198,6 @@ def main():
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
-    s = sub.add_parser('lowershare')
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
-    s.add_argument('--every', type=int, default=1)
-    s.add_argument('--jobs', type=int, default=8)
-    s.add_argument('files', nargs='*')
     s = sub.add_parser('lower')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
@@ -2894,9 +2249,6 @@ def main():
     s.add_argument('--no-bare', action='store_true')
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('files', nargs='*')
-    s = sub.add_parser('keepgoing')
-    s.add_argument('--klk', required=True)
-    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s = sub.add_parser('dumps')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
@@ -2929,8 +2281,6 @@ def main():
     s.add_argument('a')
     s.add_argument('b')
     s.add_argument('--identity', action='store_true')
-    s.add_argument('--dump', help="klc's D dump of the program (with --err: lower's pending rules)")
-    s.add_argument('--err', help="klk's stderr (its pending lines)")
     s = sub.add_parser('selfcheck', help="SH6i: `klk --self-check` clean and output-identical on the corpus")
     s.add_argument('--klk', required=True)
     s.add_argument('--every', type=int, default=1)
@@ -2961,7 +2311,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing,
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test,
               'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail, 'chunks': chunks, 'ownmut': ownmut, 'selfcheck': selfcheck}[a.cmd](a))
 
 

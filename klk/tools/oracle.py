@@ -21,10 +21,8 @@ compares their output and exit status byte for byte:
   in src/modules.rs that no run reached (klc's `--sites`, SH2).
 
 Exit 0 iff no input differs (and, with --coverage-exit, every site is reached
-or listed), and the pending ratchet holds (klk/tools/pend_baseline.txt: no
-function of a program's own newly pending c, no input with more of its own
-functions pending d than at the baseline; `--pend-only` runs klk alone for it,
-`--write-pend-baseline` rewrites the baseline).
+or listed). (The pending ratchet, `--pend-only` and pend_baseline.txt, went in
+SH6s-3: klk's dumps have no pending lines, and one differs from klc's.)
 """
 import argparse, concurrent.futures as cf, glob, os, random, re, resource, subprocess, sys, time
 
@@ -52,90 +50,6 @@ def run(cmd, env, stack_mb=0, timeout=60):
 def rel(p):
     a = os.path.abspath(p)
     return os.path.relpath(a, REPO) if a.startswith(REPO + os.sep) else a
-
-
-# ---- the pending ratchet ----------------------------------------------------
-#
-# (The SH2c2b built review's MAJOR 1.) While `hirform.BUILT` is below a step,
-# a function klk leaves pending that step passes the gate, so ported work
-# turning into a pend went unseen (the review's mutants S and T: every user
-# operator, every missing-bound message pending c). The ratchet: klk's own
-# functions pending c, by (input, function), and each input's count of its
-# own functions pending d, against the baseline; a new c member or a higher d
-# count fails the gate. A step that ports lowers the baseline
-# (`--write-pend-baseline`) and says so.
-# (Decided by Claude, for Graham to review.) The inputs judged are the repo's
-# (tests/, lib/, examples/), the edge files, the guide's blocks and the unit
-# inputs, at each of a program's targets: the machine's review probes, the
-# mutants (resampled whenever a file is added) and the KLC_NO_* slice (also
-# resampled) are left out, so the baseline changes only with the repo. d is
-# counted per input, not per function: 66,000 functions pend d.
-
-def own_pends(klk_out):
-    """[(name, step)]: the programs' own functions (not the library's
-    `$`-named ones) klk leaves pending, in hook A."""
-    import hirform
-    out = []
-    for i, (key, text, pend) in sorted(hirform.parse(klk_out)[0].items()):
-        if pend is not None and not key.startswith('"$'):
-            out.append((key, pend))
-    return out
-
-
-def pend_record(key, klk_out, cset, dcount):
-    """Adds one input's own c pends to `cset` and its d count to `dcount`
-    (readable keys: `INPUT|TARGET|"NAME"`, `#N` on a repeated name; the
-    SH2c2b fix check's MINOR, so a rewrite shows in the diff)."""
-    seen = {}
-    d = 0
-    for name, why in own_pends(klk_out):
-        if why == 'c':
-            seen[name] = seen.get(name, 0) + 1
-            k = f'{key}|{name}' + (f'#{seen[name]}' if seen[name] > 1 else '')
-            cset[k] = k
-        elif why == 'd':
-            d += 1
-    if d:
-        dcount[key] = (d, key)
-
-
-def read_pend_baseline(path):
-    c, d = set(), {}
-    if not os.path.exists(path):
-        return None
-    for line in open(path):
-        line = line.rstrip('\n')
-        if not line or line.startswith('#'):
-            continue
-        if line.startswith('c '):
-            c.add(line[2:])
-        elif line.startswith('d ') and ' d=' in line:
-            k, _, n = line[2:].rpartition(' d=')
-            d[k] = int(n)
-    return c, d
-
-
-def pend_lines(cset, dcount):
-    return [f'c {k}' for k in sorted(cset)] + [f'd {k} d={dcount[k][0]}' for k in sorted(dcount)]
-
-
-def write_pend_baseline(path, cset, dcount, head):
-    """Writes the baseline; returns the lines it adds and removes."""
-    old = []
-    if os.path.exists(path):
-        old = [l.rstrip('\n') for l in open(path) if l.strip() and not l.startswith('#')]
-    new = pend_lines(cset, dcount)
-    with open(path, 'w') as fh:
-        fh.write('# The pending ratchet\'s baseline (klk/tools/oracle.py, the SH2c2b built\n')
-        fh.write('# review\'s MAJOR 1): `c INPUT|TARGET|"NAME"`, a program\'s own function pending c\n')
-        fh.write('# (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input\'s count of its own\n')
-        fh.write('# functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for\n')
-        fh.write('# the files the oracle writes; TARGET the program\'s target options (empty: its own).\n')
-        fh.write(f'# Written by `oracle.py --pend-only --write-pend-baseline` ({head}).\n')
-        for l in new:
-            fh.write(l + '\n')
-    so, sn = set(old), set(new)
-    return [l for l in new if l not in so], [l for l in old if l not in sn]
 
 
 # ---- the corpus ----------------------------------------------------------------
@@ -533,13 +447,7 @@ def main():
     ap.add_argument('--coverage-exit', action='store_true')
     ap.add_argument('--max-show', type=int, default=40)
     ap.add_argument('--stop-after', type=int, default=0, help='stop after this many differences (0: never)')
-    ap.add_argument('--pend-baseline', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pend_baseline.txt'))
-    ap.add_argument('--pend-only', action='store_true', help='the hir form, klk alone: the pending ratchet only')
-    ap.add_argument('--write-pend-baseline', metavar='HEAD', help='write --pend-baseline from this run (HEAD: what klk was built from)')
     a = ap.parse_args()
-    if a.pend_only:
-        a.forms = 'hir'
-        a.mutants = 0
     out = a.out
     os.makedirs(out, exist_ok=True)
     rng = random.Random(SEED)
@@ -610,18 +518,6 @@ def main():
 
     def one(j):
         form, f, var = j
-        if form == 'hir' and a.pend_only:
-            test = ['--test'] if '/klctest/' in f else []
-            first = open(f, 'rb').readline()
-            if first.startswith(b'// sigs-flags: '):
-                test += first[15:].decode().split()
-            e = dict(env)
-            if var and var.startswith('ARGS:'):
-                test += var[5:].split()
-            elif var:
-                e[var] = '1'
-            r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack, timeout=600)
-            return j, (0, b'', b'', 0.0), r2
         if form == 'hir':
             test = ['--test'] if '/klctest/' in f else []
             first = open(f, 'rb').readline()
@@ -644,14 +540,6 @@ def main():
                 # alone, while klc's 10-minute deep probes ran beside it.
                 # A second timeout is reported as a timeout.)
                 r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack, timeout=600)
-            # (R2's tags of a built-in function klk leaves pending: from a
-            # full dump, learnt once per digest.)
-            if r1[0] in (0, 1) and r2[0] in (0, 1) and hirform.digests_needed(r1[1], r2[1]):
-                full = run([a.klc, 'dump-hir'] + test + [f], e, timeout=600)
-                if full[0] == 'timeout':
-                    r1 = ('timeout',) + tuple(r1[1:])
-                else:
-                    hirform.learn_digests(full[1])
             return j, r1, r2
         if form == 'sigs':
             test = ['--test'] if '/klctest/' in f else []
@@ -667,12 +555,6 @@ def main():
             # (`--layouts`: klc's own layouts, gated since sh3's SH3a0.)
             r1 = run([a.klc, 'dump-hir', '--sigs', '--layouts'] + test + [f], e)
             r2 = run([a.klk, 'dump-hir', '--sigs', '--layouts'] + test + [f], e, a.stack)
-            # (R2's tags: the pending items' reasons, from klc's dumps.)
-            # (The merged tree: the pending items' extents, for the
-            # diagnostics' excusal.)
-            if r1[0] in (0, 1) and r2[0] in (0, 1) and b'\npending ' in r2[1]:
-                m = run([a.klc, 'dump-ast', '--merged', f], e)
-                r1 = r1 + (sigs.tag_check(r1[1], r2[1], m[1]) if r1[0] == 0 and r2[0] == 0 else [], m[1])
             return j, r1, r2
         flags = {'tokens': ['--tokens'], 'ast': [], 'modules': ['--modules', '--digest-builtin'], 'merged': ['--merged', '--digest-builtin']}[form]
         e = dict(env)
@@ -709,9 +591,6 @@ def main():
         lines = [l for l in r[2].split(b'\n') if l]
         return [l for l in lines if not (l.startswith(b'leak check: 0 allocations outstanding') or (r[0] == 1 and l.startswith(b'leak check: ')))]
 
-    def merged(r1):
-        return r1[5] if len(r1) > 5 else b''
-
     def differs(r1, r2, form=None):
         """(The built review's NIT 1: a timeout on either side, a klc status
         other than 0 or 1, or anything on either side's stderr is a
@@ -721,37 +600,15 @@ def main():
         if r1[2] or quiet(r2):
             return True
         if form == 'sigs':
-            return r1[0] != r2[0] or bool(sigs.compare(r1[1], r2[1], merged(r1))) or len(r1) > 4 and bool(r1[4])
+            return r1[0] != r2[0] or bool(sigs.compare(r1[1], r2[1]))
         if form == 'hir':
             return r1[0] != r2[0] or bool(hirform.compare(r1[1], r2[1]))
         return (r1[0], r1[1]) != (r2[0], r2[1])
 
     stopped = False
-    probes_set, muts_set = set(probes), set(muts)
-    pend_c, pend_d, pend_skip = {}, {}, [0, 0]
-
-    def pend_key(f, var):
-        if f in probes_set or f in muts_set or (var and not var.startswith('ARGS:')):
-            return None
-        ab = os.path.abspath(f)
-        k = '@/' + os.path.relpath(ab, os.path.abspath(out)) if ab.startswith(os.path.abspath(out) + os.sep) else f
-        return k + '|' + (var[5:] if var else '')
-
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for n, (j, r1, r2) in enumerate(ex.map(one, jobs)):
             form = j[0]
-            if form == 'hir':
-                pk = pend_key(j[1], j[2])
-                if pk is not None:
-                    if r2[0] in (0, 1):
-                        pend_record(pk, r2[1], pend_c, pend_d)
-                        pend_skip[0] += 1
-                    else:
-                        pend_skip[1] += 1
-                if a.pend_only:
-                    if (n + 1) % 2000 == 0:
-                        print(f'  {n + 1}/{len(jobs)}', flush=True)
-                    continue
             t = times.setdefault(form, [0, 0.0, 0.0])
             t[0] += 1
             t[1] += r1[3]
@@ -766,7 +623,7 @@ def main():
             if form == 'hir' and r1[0] != 'timeout' and r2[0] != 'timeout':
                 hirform.compare(r1[1], r2[1], hir_stats)
             if form == 'sigs' and r1[0] == 0 and r2[0] == 0:
-                for k_, v_ in sigs.stats(r1[1], r2[1], merged(r1)).items():
+                for k_, v_ in sigs.stats(r1[1], r2[1]).items():
                     sigs_stats[k_] = sigs_stats.get(k_, 0) + v_
             for m in msgre.finditer(r1[1]):
                 emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
@@ -783,45 +640,15 @@ def main():
                 print(f'  {n + 1}/{len(jobs)}, {len(diffs)} differ', flush=True)
 
     rep = []
-    pend_bad = False
-    if 'hir' in forms:
-        base = read_pend_baseline(a.pend_baseline)
-        dsum = sum(v[0] for v in pend_d.values())
-        rep.append(f'pending ratchet: {pend_skip[0]} inputs judged ({pend_skip[1]} not: klk failed or timed out); own functions pending c {len(pend_c)}, pending d {dsum}')
-        if a.write_pend_baseline:
-            added, removed = write_pend_baseline(a.pend_baseline, pend_c, pend_d, a.write_pend_baseline)
-            rep.append(f'  baseline written: {a.pend_baseline}: {len(added)} lines added, {len(removed)} removed')
-            for l in removed:
-                rep.append(f'  - {l}')
-            for l in added:
-                rep.append(f'  + {l}')
-        elif base is None:
-            rep.append(f'  NO BASELINE {a.pend_baseline}')
-            pend_bad = True
-        else:
-            bc, bd = base
-            new_c = sorted(v for k, v in pend_c.items() if k not in bc)
-            up_d = sorted((v[1], bd.get(k, 0), v[0]) for k, v in pend_d.items() if v[0] > bd.get(k, 0))
-            gone = len(bc - set(pend_c))
-            rep.append(f'  against the baseline (c {len(bc)}, d {sum(bd.values())}): {len(new_c)} newly pending c, {gone} no longer; {len(up_d)} inputs with more pending d')
-            for v in new_c[:a.max_show]:
-                rep.append(f'  NEW PENDING c: {v}')
-            for k_, b_, n_ in up_d[:a.max_show]:
-                rep.append(f'  MORE PENDING d: {k_}: {b_} -> {n_}')
-            pend_bad = bool(new_c or up_d)
-    if a.pend_only:
-        print('\n'.join(rep))
-        sys.exit(1 if pend_bad else 0)
     for form, (cnt, t1, t2) in times.items():
         nd = sum(1 for d in diffs if d[0][0] == form)
         rep.append(f'{form}: {cnt} inputs, {cnt - nd} equal, {nd} differ; klc {t1:.1f} s, klk {t2:.1f} s')
     if 'sigs' in times:
         st = sigs_stats
-        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st.get('layout', 0)} layouts compared; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
+        rep.append(f"sigs items: {st['fn']} functions compared ({st['fn_own']} of them the programs' own); {st['ty']} declared types compared; {st.get('layout', 0)} layouts compared; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs")
     if 'hir' in times:
         st = hir_stats
-        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly, {st.get('exact', 0)} pending with their own step's tag (klc's HIR or site tags); {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ, {st.get('diag outside', 0)} of klk's outside every function item (not compared); {st.get('handler', 0)} handlers compared, {st.get('handler differ', 0)} inputs' differ, {st.get('handler pend', 0)} handler items pending")
-        rep.append(f"hir pending by source tags alone (not gated): {st.get('src only', 0)} (" + ', '.join(f"{k[9:]} {v}" for k, v in sorted(st.items()) if k.startswith('src only ')) + ")")
+        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ, {st.get('diag outside', 0)} of klk's outside every function item (not compared); {st.get('handler', 0)} handlers compared, {st.get('handler differ', 0)} inputs' differ")
     if 'hir' in times:
         # (A measurement, not gated: check.rs's message sites outside the
         # functions tags.CHECK_FNS gives a later step, and how many klk
@@ -839,7 +666,7 @@ def main():
             ds = hirform.compare(r1[1], r2[1])
             rep.append('  ' + '\n  '.join(d[:900] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
         elif form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
-            ds = sigs.compare(r1[1], r2[1], merged(r1)) + (r1[4] if len(r1) > 4 else [])
+            ds = sigs.compare(r1[1], r2[1])
             rep.append('  ' + '\n  '.join(d[:600] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
         else:
             rep.append('  ' + first_diff(r1[1], r2[1]))
@@ -900,7 +727,7 @@ def main():
         for j, r1, r2 in diffs:
             fh.write(f'{j[0]} {j[1]} {j[2] or ""}\n')
     print(text)
-    ok = not diffs and not stale and not pend_bad and (not a.coverage_exit or not missing)
+    ok = not diffs and not stale and (not a.coverage_exit or not missing)
     sys.exit(0 if ok else 1)
 
 
