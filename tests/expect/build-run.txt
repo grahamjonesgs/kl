@@ -5768,6 +5768,74 @@ ir 4e0ca4eb6ac644ac
 status 0
 ir 4624ffac384444db
 
+== build tests/run/kf14_into_after_local_assumptions.kl klausscpu-linux
+status 0
+
+== build tests/run/kf14_into_after_local_assumptions.kl klausscpu-none
+status 0
+
+== build tests/run/kf14_into_after_local_assumptions.kl x86_64-linux
+status 0
+
+== build tests/run/kf14_into_after_local_assumptions.kl x86_64-linux --checked
+status 0
+ir 68bc8cc8c697490a
+
+== build tests/run/kf14_into_after_local_assumptions.kl x86_64-linux -g
+status 0
+ir d223b46ca32d7698
+
+== build tests/run/kf14_into_default_method_assumption.kl klausscpu-linux
+status 0
+
+== build tests/run/kf14_into_default_method_assumption.kl klausscpu-none
+status 0
+
+== build tests/run/kf14_into_default_method_assumption.kl x86_64-linux
+status 0
+
+== build tests/run/kf14_into_default_method_assumption.kl x86_64-linux --checked
+status 0
+ir be245f0405fbcbcb
+
+== build tests/run/kf14_into_default_method_assumption.kl x86_64-linux -g
+status 0
+ir 3a001e3b247d26c7
+
+== build tests/run/kf14_into_local_projection_bound.kl klausscpu-linux
+status 0
+
+== build tests/run/kf14_into_local_projection_bound.kl klausscpu-none
+status 0
+
+== build tests/run/kf14_into_local_projection_bound.kl x86_64-linux
+status 0
+
+== build tests/run/kf14_into_local_projection_bound.kl x86_64-linux --checked
+status 0
+ir e61027379299ba70
+
+== build tests/run/kf14_into_local_projection_bound.kl x86_64-linux -g
+status 0
+ir 86618ac8d90e3230
+
+== build tests/run/kf14_into_other_impl.kl klausscpu-linux
+status 0
+
+== build tests/run/kf14_into_other_impl.kl klausscpu-none
+status 0
+
+== build tests/run/kf14_into_other_impl.kl x86_64-linux
+status 0
+
+== build tests/run/kf14_into_other_impl.kl x86_64-linux --checked
+status 0
+ir 07964258fd1a6960
+
+== build tests/run/kf14_into_other_impl.kl x86_64-linux -g
+status 0
+ir 3768ba8f3a770e19
+
 == build tests/run/kf7_held_class_source.kl klausscpu-linux
 status 0
 

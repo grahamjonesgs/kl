@@ -248,7 +248,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 continue;
             }
             // (Its `where` on its trait's `Self.Item`: in force here only,
-            // milestone I-b.)
+            // milestone I-b; `x.into()`'s index first, as declared, KF14.)
+            g.index_bound_args();
             let saved = g.push_local_bounds(id);
             crate::dump_hir::enter(|| format!("fn {}", f.name.name), diags.list.len());
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);

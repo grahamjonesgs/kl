@@ -1072,6 +1072,18 @@ exit 0
 == run tests/run/integers.kl
 exit 0
 
+== run tests/run/kf14_into_after_local_assumptions.kl
+exit 0
+
+== run tests/run/kf14_into_default_method_assumption.kl
+exit 0
+
+== run tests/run/kf14_into_local_projection_bound.kl
+exit 0
+
+== run tests/run/kf14_into_other_impl.kl
+exit 0
+
 == run tests/run/kf7_held_class_source.kl
 exit 0
 

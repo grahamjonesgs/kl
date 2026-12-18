@@ -1,0 +1,21 @@
+// The same across two `impl`s (KF14): a method with a local assumption
+// and a method call on a type parameter, then another type's generic
+// method with its own `where C: From<T>`.
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+struct Q<T> { q: T }
+trait Foo { fn foo(self) -> i64; }
+impl<T> Foo for Q<T> { fn foo(self) -> i64 { 1 } }
+trait Tr { fn t(self) -> i64; }
+impl Tr for i64 { fn t(self) -> i64 { *self } }
+struct S<T> { x: T }
+impl<T: Tr> S<T> {
+    fn a(self) -> i64 where Q<T>: Foo { self.x.t() }
+}
+struct R<T> { x: T }
+impl<T: Copy> R<T> {
+    fn b(self) -> C where C: From<T> { self.x.into() }
+}
+fn main() { print(S { x: 1 }.a(), " ", R { x: 2 }.b().d, "\n"); }
+
+// out: 1 2

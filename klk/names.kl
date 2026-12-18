@@ -295,11 +295,18 @@ pub struct Names {
     /// `(trait, first argument)` of each type parameter's bound instances
     /// and each assumption, for check.kl's `into_by_rule` (klc's
     /// `Globals.bound_args`, KF13): indexed as the parameters and the
-    /// assumptions grow, up to these counts, as klc's are; a scan per call
-    /// was quadratic in the number of generic functions.
+    /// global assumptions grow, up to these counts, as klc's are
+    /// (`index_bound_args`); a scan per call was quadratic in the number
+    /// of generic functions. The function being checked's own bounds and
+    /// assumptions are read where they are (`local_on`, KF14).
     bound_args: collections.HashSet<IdPair>,
     bound_args_params: i64,
     bound_args_assumed: i64,
+    /// The parameters `push_local_bounds` gave the function being checked
+    /// its local bounds on, and where its own assumptions begin (the
+    /// largest i64 outside one): klc's `Globals.local_on` (KF14).
+    local_on: [dyn]i64,
+    local_from: i64,
     /// The projection parameters (not a method's own copies) by their
     /// root, for check.kl's `check_bounds` (klc's `Globals.proj_roots`,
     /// KF13): indexed as the parameters grow, up to this count.
@@ -560,6 +567,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         bound_args: collections.HashSet.new(),
         bound_args_params: 0,
         bound_args_assumed: 0,
+        local_on: [],
+        local_from: i64.MAX,
         proj_roots: collections.HashMap.new(),
         proj_roots_params: 0,
         obligations: [],
@@ -5724,6 +5733,12 @@ impl Names {
         for la in self.funcs[id].local_assumptions.iter() {
             self.tys.traits.assumptions.push(TyInst { ty: la.ty, inst: la.inst });
         }
+        var on: [dyn]i64 = [];
+        for k in 0..saved.len {
+            on.push(saved[k].p);
+        }
+        self.local_on = on;
+        self.local_from = n;
         LocalSaved { saved: saved, n: n }
     }
 
@@ -5735,6 +5750,71 @@ impl Names {
             self.tys.params[s.saved[k].p] = s.saved[k].d.clone();
         }
         self.tys.traits.assumptions.truncate(s.n);
+        self.local_on = [];
+        self.local_from = i64.MAX;
+    }
+
+    /// `index_bound_args`: `bound_args` brought up to date, the parameters
+    /// added since and the global assumptions (not the function being
+    /// checked's own, which `pop_local_bounds` takes away again). The
+    /// checker calls it before each `push_local_bounds`, so a parameter is
+    /// indexed as declared, never with a function's local bounds on it
+    /// (KF14).
+    pub fn index_bound_args(var self) {
+        let np = self.tys.params.len;
+        for q in self.bound_args_params..np {
+            let ni = self.tys.params[q].insts.len;
+            for k in 0..ni {
+                let i = self.tys.params[q].insts[k];
+                let al = self.tys.elems(self.tys.inst_args(i));
+                if al.len > 0 {
+                    self.bound_args.insert(IdPair { a: self.tys.inst_trait(i), b: al[0] });
+                }
+            }
+        }
+        let na = self.tys.traits.assumptions.len;
+        let n = if self.local_from < na { self.local_from } else { na };
+        let from_a = if self.bound_args_assumed < n { self.bound_args_assumed } else { n };
+        for j in from_a..n {
+            let a = self.tys.traits.assumptions[j];
+            let al = self.tys.elems(self.tys.inst_args(a.inst));
+            if al.len > 0 {
+                self.bound_args.insert(IdPair { a: self.tys.inst_trait(a.inst), b: al[0] });
+            }
+        }
+        self.bound_args_params = np;
+        self.bound_args_assumed = n;
+    }
+
+    /// `local_bound_arg`: whether the function being checked's own local
+    /// bounds or assumptions say some type is `tr<st, ..>` (what
+    /// `bound_args` leaves out, KF14).
+    pub fn local_bound_arg(var self, tr: i64, st: i64) -> bool {
+        for k in 0..self.local_on.len {
+            let p = self.local_on[k];
+            let ni = self.tys.params[p].insts.len;
+            for m in 0..ni {
+                let i = self.tys.params[p].insts[m];
+                if self.tys.inst_trait(i) == tr {
+                    let al = self.tys.elems(self.tys.inst_args(i));
+                    if al.len > 0 && al[0] == st {
+                        return true;
+                    }
+                }
+            }
+        }
+        let na = self.tys.traits.assumptions.len;
+        let n = if self.local_from < na { self.local_from } else { na };
+        for j in n..na {
+            let a = self.tys.traits.assumptions[j];
+            if self.tys.inst_trait(a.inst) == tr {
+                let al = self.tys.elems(self.tys.inst_args(a.inst));
+                if al.len > 0 && al[0] == st {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }
 

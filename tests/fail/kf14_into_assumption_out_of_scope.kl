@@ -1,0 +1,18 @@
+// A method's own `where C: From<T>` (on a type holding the impl's
+// parameter) is in force in that method only: a sibling without it
+// can't call `x.into()` (KF14: klc's index of `From` bounds kept the
+// assumption after its method, and the sibling got a later, vaguer
+// error).
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+struct S<T> { x: T }
+impl<T: Copy> S<T> {
+    fn a(self) -> C where C: From<T> { self.x.into() }
+    fn b(self) -> C { self.x.into() }
+}
+fn main() { let s = S { x: 5 }; print(s.a().d, " ", s.b().d, "\n"); }
+
+// error: kf14_into_assumption_out_of_scope.kl:11:30: error: the method `into` needs `T: Into<C>`
+// error: help: add the bound: `T: Into<C>`
+// no-error: doesn't convert
+// no-error: kf14_into_assumption_out_of_scope.kl:10:

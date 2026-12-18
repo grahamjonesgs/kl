@@ -188,26 +188,14 @@ impl FnChecker<'_> {
     fn into_by_rule(&self, st: &Type) -> Vec<TraitId> {
         let l = &self.g.traits.lang;
         let mut out = Vec::new();
-        // (Indexed as the parameters and assumptions grow: a scan per call
-        // was quadratic in the number of generic functions.)
-        let mut ix = self.g.bound_args.borrow_mut();
-        for q in ix.0..self.g.params.len() {
-            for i in &self.g.params[q].insts {
-                if let Some(a) = i.args.first() {
-                    ix.2.insert((i.trait_, a.clone()));
-                }
-            }
-        }
-        for (_, i) in &self.g.traits.assumptions[ix.1.min(self.g.traits.assumptions.len())..] {
-            if let Some(a) = i.args.first() {
-                ix.2.insert((i.trait_, a.clone()));
-            }
-        }
-        ix.0 = self.g.params.len();
-        ix.1 = self.g.traits.assumptions.len();
+        // (Indexed as the parameters and global assumptions grow, the
+        // function's own read where they are, KF14: a scan per call was
+        // quadratic in the number of generic functions.)
+        self.g.index_bound_args();
+        let ix = self.g.bound_args.borrow();
         for (from, into) in [(l.from, l.into), (l.try_from, l.try_into)] {
             let (Some(from), Some(into)) = (from, into) else { continue };
-            if ix.2.contains(&(from, st.clone())) {
+            if ix.2.contains(&(from, st.clone())) || self.g.local_bound_arg(from, st) {
                 out.push(into);
             }
         }
