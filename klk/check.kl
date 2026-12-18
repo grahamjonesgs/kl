@@ -12198,10 +12198,13 @@ impl Ck {
                     continue;
                 }
             }
-            // (Its records go back into the index when names reads the
-            // length, where klc's nested FnChecker makes them.)
+            // (Its index records and diagnostics are kept aside, and put
+            // back when names reads the length, where klc's nested
+            // FnChecker makes them; a length names doesn't reach makes
+            // none, as in klc.)
             let rec = self.g.rec.on;
             let at = ide.rec_mark(&self.g.rec);
+            let d0 = self.diags.list.len;
             let v = match self.array_len_ck(e) {
                 Some(n) => n as i64,
                 None => -1,
@@ -12209,6 +12212,13 @@ impl Ck {
             if rec {
                 let r = ide.rec_cut(&self.g.rec, at);
                 self.g.len_recs.insert(e, r);
+            }
+            var ds: [dyn]Diag = [];
+            while self.diags.list.len > d0 {
+                ds.push(self.diags.list.pop().unwrap());
+            }
+            if ds.len > 0 {
+                self.g.len_diags.insert(e, ds);
             }
             self.g.len_given.insert(e, v);
             given.push(e);
@@ -12219,8 +12229,10 @@ impl Ck {
     fn take_lens(var self, given: []const i64) {
         for e in given {
             self.g.len_given.remove(&e);
-            // (Records of a length names didn't reach: klc made none.)
+            // (Records and diagnostics of a length names didn't reach:
+            // klc made none.)
             let _ = self.g.len_recs.remove(&e);
+            let _ = self.g.len_diags.remove(&e);
         }
     }
 
@@ -27379,12 +27391,11 @@ impl Ck {
         let sc = self.ck_scope();
         var quiet = Diags.new();
         // (klc's quiet `resolve_in` works its lengths out with its own
-        // FnChecker, their errors as quiet as the rest.)
+        // FnChecker, their errors as quiet as the rest: `give_lens`' go
+        // where names reads the lengths.)
         var lens: [dyn]i64 = [];
         self.array_lens(t, &lens);
-        let kept = take(&self.diags);
         let given = self.give_lens(lens[..]);
-        self.diags = kept;
         let ty = self.g.resolve_in(t, sc, &quiet);
         self.take_lens(given[..]);
         var k = 0;
@@ -27428,7 +27439,7 @@ impl Ck {
     /// nothing and records no index (names' `len_ask`), given in the order
     /// asked, and asked for again until none is left; then the bound is
     /// resolved. `quiet`: nothing is reported, the lengths' errors included
-    /// (`qualified_split`'s question).
+    /// (`qualified_split`'s question: they go where names reads them).
     fn resolve_bound_ck(var self, b: ast.BoundRef, ty: i64, sc: names.Scope, quiet: bool) -> Option<names.Resolved> {
         var lens: [dyn]i64 = [];
         self.bound_ref_lens(b, &lens);
@@ -27437,10 +27448,6 @@ impl Ck {
             if !self.literal_len(*e) {
                 any = true;
             }
-        }
-        var kept = Diags.new();
-        if quiet {
-            kept = take(&self.diags);
         }
         var given: [dyn]i64 = [];
         while any {
@@ -27460,11 +27467,9 @@ impl Ck {
                 given.push(*e);
             }
         }
-        let r = self.g.resolve_bound(b, ty, sc, &self.diags);
+        var q = Diags.new();
+        let r = if quiet { self.g.resolve_bound(b, ty, sc, &q) } else { self.g.resolve_bound(b, ty, sc, &self.diags) };
         self.take_lens(given[..]);
-        if quiet {
-            self.diags = kept;
-        }
         r
     }
 

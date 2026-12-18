@@ -294,6 +294,10 @@ pub struct Names {
     /// put back when `array_len` reads it (klc's nested FnChecker makes
     /// them there, between the type's own records).
     len_recs: collections.HashMap<i64, ide.Recs>,
+    /// And its diagnostics (last first), put back into the `diags` names
+    /// is given then (klc's nested FnChecker reports there: a quiet
+    /// resolution's are quiet).
+    len_diags: collections.HashMap<i64, [dyn]Diag>,
     params_ok: bool,
     /// `impl_params`: by the `impl`'s type's position; None when refused.
     impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
@@ -549,6 +553,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         len_ask: false,
         len_wanted: [],
         len_recs: collections.HashMap.new(),
+        len_diags: collections.HashMap.new(),
         params_ok: true,
         impl_params: collections.HashMap.new(),
         trait_ids: collections.HashMap.new(),
@@ -2016,9 +2021,20 @@ impl Names {
             }
             if let Some(r) = self.len_given.get(&e) {
                 let n = *r;
-                if self.rec.on {
-                    if let Some(c) = self.len_recs.remove(&e) {
-                        ide.rec_put(&self.rec, c);
+                // (What the checker recorded and reported working it out
+                // goes in here, where klc's nested FnChecker makes it; not
+                // while the checker only asks, `len_ask`.)
+                if !self.len_ask {
+                    if self.rec.on {
+                        if let Some(c) = self.len_recs.remove(&e) {
+                            ide.rec_put(&self.rec, c);
+                        }
+                    }
+                    if let Some(ds) = self.len_diags.remove(&e) {
+                        var v = ds;
+                        while let Some(d) = v.pop() {
+                            diags.list.push(d);
+                        }
                     }
                 }
                 return if n < 0 { None } else { Some(n as u64) };
