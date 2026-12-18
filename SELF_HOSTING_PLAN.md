@@ -12935,12 +12935,17 @@ fuzz_every_position (349 s; 161 s of CPU), rename_keeps_the_program (87 s), rena
 
 ### 85.4 Stored answers changed
 
-Two updates, each by key (`expect.py --update KEY`) and read first: the fmt-repo record of
+Three updates, each by key (`expect.py --update KEY`) and read first: the fmt-repo record of
 klk/tools/docb_head.kl, gone with the file; and the 9 doc-programs records (`doc`, `--private`,
 `--fragment`) of tests/run/closures_names, traits_names and gtraits_modules, whose header
 comments now name the suite's `unit: generics_tests.*_names_symbols` jobs in place of
 src/generics_tests.rs: the comment is on each program's pages and moves the impl anchors' byte
-offsets (rendered old and new: nothing else differs). No other record changed. The README's and
+offsets (rendered old and new: nothing else differs). The same edit changes the language
+server's generated sessions over those three programs (lsp-gen, 3 records: the generator places
+its edits by the text) and two of the formatter's mutant records (frozen fmtmut, which mutates
+tests/run's live text: an error's digest); for each, `--against` the h2prep build
+(kl-h2prep/build/klc, ded6d1f) gave the same full output as h2's, so the change is the input's,
+and they were updated by key. No other record changed. The README's and
 the guide's program blocks keep their line numbers (the records' keys, `readme_LINE` and
 `CHAPTER_LINE`): the README's new testing paragraphs went after its last program.
 

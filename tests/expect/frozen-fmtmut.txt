@@ -2424,7 +2424,7 @@ tests/run/closures_modules/count.kl	s 1	o -	e 2b33419db25d
 tests/run/closures_modules/main.kl	s 1	o -	e 3835ad719a04
 tests/run/closures_modules/walk.kl	s 1	o -	e 41fa27b53368
 tests/run/closures_move_through.kl	s 0	o 604008f987ae	e -
-tests/run/closures_names/main.kl	s 1	o -	e 66afd279ee68
+tests/run/closures_names/main.kl	s 1	o -	e de27afd88643
 tests/run/closures_names/util.kl	s 1	o -	e b03c584f95ac
 tests/run/closures_nested_template.kl	s 0	o 419b548fedc3	e -
 tests/run/closures_option.kl	s 0	o d32c58260996	e -
@@ -3204,7 +3204,7 @@ tests/run/traits_modules/geo.kl	s 1	o -	e 459583c82c46
 tests/run/traits_modules/main.kl	s 1	o -	e ee6e1f8ffc51
 tests/run/traits_modules/shapes.kl	s 1	o -	e 3b70a9ed0308
 tests/run/traits_names/geo.kl	s 1	o -	e 2cb9e3cd0969
-tests/run/traits_names/main.kl	s 1	o -	e 12b1d9d5b88e
+tests/run/traits_names/main.kl	s 1	o -	e 081623e6a9ee
 tests/run/traits_names/shapes.kl	s 1	o -	e 0244e98abbff
 tests/run/traits_panic.kl	s 1	o -	e 6bd9ecda200d
 tests/run/traits_panic_fmt.kl	s 1	o -	e a44493c4a473

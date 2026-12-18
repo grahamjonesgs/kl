@@ -13341,9 +13341,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/closures_names/main.kl
 status 0
-msgs 165 c6fb03922a2e7822
-blk 0 d93cabbf25ad dd1b43ee1c8f d4fa0c1bc6c6 76390da97f6d b182b33881f5 480120315ea1 7a0f13618ad5 158107a77ac9
-blk 8 d0f860aecb97 14bfddd783b6 5a05b57fc248
+msgs 168 9e313ea3453cafc5
+blk 0 d93cabbf25ad dd1b43ee1c8f d4fa0c1bc6c6 76390da97f6d b182b33881f5 480120315ea1 f5451a4ce635 aa39629b054f
+blk 8 1a1aa4da965a 6c2b4f27358f 783789e9074e
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/closures_nested_template.kl
@@ -14529,9 +14529,9 @@ tree 4 f7d1cea41fd56ff6
 
 == gen tests/run/gtraits_modules/main.kl
 status 1
-msgs 168 97e0b2441e0a1ec1
-blk 0 fd0b17c6b0da f17975c5d367 2fd11c8d9b0a 671c82dcc70a 65115beedda9 899a3a3f5619 cd4255d03ce6 80ff5c70c539
-blk 8 51e9eec9df70 bab241cb568a 2554b3478648
+msgs 168 bf4f1da45bcaaeaf
+blk 0 fd0b17c6b0da f17975c5d367 2fd11c8d9b0a 671c82dcc70a 65115beedda9 899a3a3f5619 9c8ae3c2eb2b c3aa0444cd6c
+blk 8 e3ac0375803a d47460ec44aa 2554b3478648
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/gtraits_num_types/main.kl
@@ -18481,9 +18481,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/run/traits_names/main.kl
 status 0
-msgs 151 b6bcb70cd72ba34f
-blk 0 490cca7e16a1 0eebcea6048c 0733256320e6 661275d3f519 d35f4a9dc811 3d86d02ba09e 7ff5fa4de91d 000de42f244b
-blk 8 4d70f088e614 7c1e06fea47a
+msgs 151 c8f2a467a8fb5ba9
+blk 0 490cca7e16a1 0eebcea6048c 0733256320e6 661275d3f519 d35f4a9dc811 705d9a1265de 5455598f101b 2bc704043729
+blk 8 7d9f4d40417b 7c1e06fea47a
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/traits_panic.kl
