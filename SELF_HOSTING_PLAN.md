@@ -12405,7 +12405,26 @@ changes changed no stored reply; frozen 52,363 jobs, 3 new (fmtmut of the three 
 
 **Gates, final** (gates.sh whole, one run, target/release/klc moved aside, ~/.cache/kl-sh5-corpus's
 probes moved aside so the corpus gate unpacks them from tests/frozen/sh5-corpus.tar.xz; logs
-~/.cache/kl-h2prep-tmp/fix/logs/gates3): @@GATES3@@
+~/.cache/kl-h2prep-tmp/fix/logs/gates3): **every gate passes**, at 37dd3da3:
+
+| gate | result |
+|---|---|
+| build-info | PASS (current) |
+| corpus | PASS: unpacked from tests/frozen/sh5-corpus.tar.xz, the stored tree (3 s) |
+| expect | PASS: 25,512 jobs, 0 differ (124 s) |
+| unitgold | PASS: 777 programs, 0 differ |
+| unittests | PASS: 35 passed |
+| lspgold | PASS: 4,982 jobs, 0 differ, no `listing-bad` (270 s) |
+| frozen | PASS: 52,363 jobs with the probes, 0 differ (707 s) |
+| selfcheck | PASS: 10,102 jobs, 10,084 clean, 18 skipped (142 s) |
+| props | PASS: 20,033 jobs, 0 differ (589 s) |
+| applyfix | PASS: 3,607 files, 493 fixes, 0 differ; known: 2 scope, 3 still, 1 syntax (10 s) |
+| fixedpoint | PASS (251 s) |
+| suite | PASS: 16,258 passed, 0 failed, 0 categories skipped (862 s) |
+
+(The run before it, at 62a73211, was stopped after lspgold failed on compl's odd_names: the
+listing check's own error, fixed in 37dd3da3, above. The wrapper takes the corpus lock with
+`flock -o`; the suite's descriptor tests pass with the cargo slot's lock as the one spare.)
 
 ## 82. KF15: three open klc/klk bugs (2026-12-18)
 
