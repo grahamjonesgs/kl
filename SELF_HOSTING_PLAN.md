@@ -11885,12 +11885,12 @@ correct, 25 imprecise, 2 wrong). Comments, ARCHITECTURE.md and one generator onl
 SH6's design §6.2 (h2: "freeze klc's answers: the probe verdicts and diagnostics, ownmut, ir.sums,
 the session responses and the golden unit-test dumps; gates after h2 are the suite, the fixed point,
 `--self-check`, props and the frozen answers") and §70.5's checklist. Branch `h2prep` from main
-d75bff9. **No compiler change** (klk/*.kl and src/*.rs untouched): data, tools, the suite's
+d75bff9, main 238e108 (SH6s-3) merged in. **No compiler change** (klk/*.kl and src/*.rs untouched): data, tools, the suite's
 package, this text. src/ is not removed and nothing is tagged (h2 itself, after Graham's trial).
 
 ### 81.1 What is stored
 
-All of it with the Rust klc of d75bff9 (target/release/klc, the reference), each family run twice
+All of it with the Rust klc (target/release/klc, the reference; src/ is the same at d75bff9 and 238e108), each family run twice
 (`--twice`: 0 unstable records), then checked with klc and with klk's `klc` (build/klc from
 `bootstrap/build.sh`): 0 differ both (81.5).
 
@@ -11933,16 +11933,18 @@ the probes most of it), expect.py's new build records 1 min.
   finding, was taken out.
 - `compl`: sh6_compl.py's five sets in a new `stable_mode` (the programs a set samples, their
   seeds and kinds by path; the default mode is unchanged).
-- `columns`: sh6.py columns' sessions (every column of the fixed sample, the scenarios).
+- `columns`: sh6.py columns' sessions (every column of the fixed sample, the scenarios); its
+  tests/fail and tests/run files chosen by path digest (`columns_sessions(stable_every=...)`, one
+  in 196 and one in 42: about the 8 and 24 sh6.py's every-Nth-by-name takes).
 - `live`: lsp-live's driver (a live `klc lsp`, each message then sync requests) on every tenth
   generated session (by path) and every committed one.
-- `fault`: sh6.py fault's sessions (twelve generated, by path, and the supervisor's six fixtures)
+- `fault`: sh6.py fault's sessions (one generated in 300 by path digest, about ten, and the supervisor's six fixtures)
   live in lockstep, without a fault and under each spec (KLC_LSP_FAULT for klc, KLK_LSP_FAULT for
   klk). The spec lists were computed once by klc's replay (as sh6.py does: analysis and probe
   counts by bisection) and are now the stored keys: a check runs the stored specs, so no klc is
   needed to know them. klk's own death points (`answered:`, `published:`, `restore:`) are
   `same-as base`: klk's transcript with the fault, its report taken out, must be the base's.
-- `batch`: sh6.py batch's sessions (eight generated, by path, and the fixtures) regrouped into
+- `batch`: sh6.py batch's sessions (one generated in 300 by path digest, about ten, and the fixtures) regrouped into
   multi-message batches: the reference is klc's `--replay` of the groups, klk's live server is
   given each group at once (sh6.py's rule; klk-only and mixed specs as there). Its probe-owner
   specs need klc's KLC_LSP_LOG and are stored.
@@ -11962,7 +11964,7 @@ the first block that differs**, which is what a reviewer judges once klc is gone
   klk/tools/sh5-corpus.lst was already in the repository): `build --emit-ll` at x86_64-linux,
   status, stderr digest, IR digest. Skipped, and said so, where the corpus isn't there.
 - `ownmut`: SH5m's mutants (ownmut.py gen at its pinned seed 5058; the judge's jobs: x86_64-linux,
-  every 8th also klausscpu-linux): the same fields, every mutant (not only the kept ones). With klk
+  about one in 8 also klausscpu-linux, by the mutant id's digest): the same fields, every mutant (not only the kept ones). With klk
   also `klk check`, whose status and stderr must be the build's (ownmut's rule).
 - `fmtmut`: one sh6.py-style mutant of each .kl file under 60,000 bytes, seeded by its path:
   `fmt --stdin` status and digests; where it formats, formatting again must give the same (the
@@ -12034,7 +12036,7 @@ target/release/klc, and `--dumps` uses a Kl klc's own `build --dump-at` (stage 0
 klk's own: the fixed point by itself, as bootstrap/build.sh's).
 
 **The klc-free test.** target/release/klc was moved aside (to klc.h2prep-hidden, put back by a
-trap) and `gates.sh` run whole at 3bd29d06 under the corpus lock (the build at d75bff9's sources,
+trap) and `gates.sh` run whole at 3bd29d06 (before the merge of main) under the corpus lock (the build at d75bff9's sources,
 BUILD-INFO current; `GATES_CARGO` the cargo slot); nothing reached a Rust klc (the suite's
 "the Rust klc's oracles: KLC is another klc" skip says so). Times on the 24-core machine:
 
@@ -12061,7 +12063,37 @@ The two failures, both the harness's:
   counts it as passing only if the record is the same and the second run meets its lines; it names
   each such program.
 
-@@RERUN@@
+With both fixed, `gates.sh --only build-info,expect,frozen` klc-free again: expect 25,346 jobs
+0 differ, 0 fail their own lines (127 s); frozen 52,309 jobs 0 differ (764 s, a quieter machine):
+**gates: PASS** at 7831fd07; and expect.py with klc after the change: 0 differ.
+
+**After merging main 238e108 (SH6s-3).** src/ is unchanged by SH6s-3, so klc's answers stand;
+the new and changed inputs (tests/run and tests/fail's sh6s3_* files, klk/*.kl's edits as fmt
+mutants and lsp sessions) were stored with klc (`--update --twice`: expect 25,401 jobs; lspgold
+5,028; frozen's fmtmut, ownmut, mdmut, genboard 15,419; no record of an unchanged input changed),
+build/klc rebuilt by bootstrap/build.sh (the fixed point holds; `sources` fd224549...), and the
+runner checked that it calls no form SH6s-3 deleted (it uses stages.py selfcheck and corpus,
+sh6.py sessions and props, fixedpoint.sh; none of keepgoing, lowershare, GROUPS/STEPS,
+pend_baseline.txt). Then the whole runner klc-free again (gates3):
+
+| gate | time | result |
+|---|---|---|
+| build-info | 0 s | PASS |
+| expect | 188 s | PASS: 25,401 jobs, 0 differ, 0 fail their own lines |
+| unitgold | 7 s | PASS: 777 programs, 0 differ |
+| lspgold | 513 s | PASS: 5,028 jobs, 0 differ |
+| frozen | 1,003 s | PASS: 52,333 jobs, 0 differ |
+| selfcheck | 192 s | PASS: 10,090 jobs, 10,072 clean, 18 skipped |
+| props | 646 s | PASS: 19,822 jobs, 0 differ |
+| fixedpoint | 178 s | PASS: holds; peak 120 MB of 128 |
+| suite | 666 s | PASS: 16,229 passed, 0 failed; kf10 4 passed |
+
+**gates: PASS** (54 min). The merge's update showed a weakness: the fault and batch families took
+the *first N* generated sessions by path digest, columns every Nth file by name, and ownmut every
+8th mutant by position for klausscpu-linux, so the new files moved other records (85 lsp records
+and 315 ownmut ones went stale and were replaced). All four now choose by a threshold on the
+path's or the mutant id's digest (0595336c), as gen, live and compl already did: a new file adds
+its own records and moves none. @@GATES4@@
 
 ### 81.5 Gates
 

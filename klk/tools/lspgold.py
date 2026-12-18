@@ -149,7 +149,33 @@ def err_lines(err):
     return [f'err {len(ls)} {h(err)}']
 
 
+def no_modules(m):
+    """A completion reply without its module items (`kind` 9, `module (F.kl)`): they list the
+    program's directory, so every file added to tests/run or tests/fail would change the record of
+    each generated session there that completes at an import (the merge of 238e108 changed 2,600).
+    The committed sessions keep them (lsp-sessions, whole)."""
+    if b'"kind":9' not in m or b'module (' not in m:
+        return m
+    try:
+        o = json.loads(m)
+    except ValueError:
+        return m
+    r = o.get('result') if isinstance(o, dict) else None
+    items = r.get('items') if isinstance(r, dict) else r
+    if not isinstance(items, list):
+        return m
+    keep = [x for x in items if not (isinstance(x, dict) and x.get('kind') == 9 and str(x.get('detail', '')).startswith('module ('))]
+    if len(keep) == len(items):
+        return m
+    if isinstance(r, dict):
+        r['items'] = keep
+    else:
+        o['result'] = keep
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode()
+
+
 def digest_record(status, msgs, err, tree, rest=b'', odd=()):
+    msgs = [no_modules(m) for m in msgs]
     allm = b'\n'.join(msgs)
     out = [f'status {status}', f'msgs {len(msgs)} {h(allm)}']
     blocks = [h(b'\n'.join(msgs[i:i + BLOCK]), 12) for i in range(0, len(msgs), BLOCK)]
