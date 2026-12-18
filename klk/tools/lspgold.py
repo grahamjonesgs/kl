@@ -5,7 +5,7 @@ Rust klc, while it is the reference) and checked against any compiler, so that a
 server is judged without klc. In tests/expect/lsp-*.txt, expect.py's form (`== KEY`, then field
 lines; records sorted by key).
 
-  klk/tools/lspgold.py [--compiler K] [--kind auto|klc|klk] [--only F,...] [--match TEXT]...
+  klk/tools/lspgold.py [--compiler K] [--only F,...] [--match TEXT]...
                        [--every N] [--update KEY... | --update-all [--force]] [--against K0]
                        [--twice] [--jobs N] [--list] [--tmp DIR]
 
@@ -60,10 +60,10 @@ KEY...` stores what the compiler gives for those records, `--update-all` for the
 printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
 `--twice`: every job twice, reporting the records that differ between the runs.
 
-K is the compiler judged (default $KLC, else target/release/klc, else build/klc). `--kind klk` (found by
-itself from `klc-tools` beside K) sets KLK_LIB to this tree's lib/ and uses KLK_LSP_FAULT.
-Imports sh6.py and sh6_compl.py (the generators and the drivers), which stay after h2 for the
-props gate.
+K is the compiler judged (default $KLC, else build/klc; klc-tools beside it): KLK_LIB is this
+tree's lib/, and the faults are KLK_LSP_FAULT's. Imports sh6.py and sh6_compl.py (the generators
+and the drivers). The records were stored with the Rust klc and checked with klk (§81); since h2
+they are updated with klk (`--update KEY...`, §81.7).
 """
 import argparse
 import concurrent.futures as cf
@@ -126,9 +126,8 @@ class Ctx:
     def __init__(self, a):
         self.a = a
         self.k = a.compiler
-        self.kind = a.kind
         self.tmp = a.tmp
-        self.var = 'KLK_LSP_FAULT' if a.kind == 'klk' else 'KLC_LSP_FAULT'
+        self.var = 'KLK_LSP_FAULT'
         self.lock = threading.Lock()
         self._fx = None
         self.specs = read_shard('lsp-specs')
@@ -515,8 +514,6 @@ def fault_job(ctx, jd, name, groups, spec):
     if not spec:
         return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''), groups)
     if sh6.klk_only(spec):
-        if ctx.kind != 'klk':
-            return Result(['same-as base'], skip="a klk-only fault (klc ignores it)")
         r = fault_run(ctx, jd, name, groups, spec)
         fired = b'<panic>' in r[3]
         r = r[:3] + (r[3].replace(b'<panic>\n', b''),) + r[4:]
@@ -575,8 +572,9 @@ def batch_sessions(ctx):
 
 
 def batch_specs(ctx, name, groups, extra):
-    """sh6.py batch's specs (`fault_sessions` without lockstep): late, probe (with the probes'
-    owners, klc's KLC_LSP_LOG: computed with klc only) and klk specs."""
+    """sh6.py batch's specs (`fault_sessions` without lockstep): late, probe and klk specs (the
+    probes' owners came from the Rust klc's KLC_LSP_LOG; a new session's specs are computed
+    without them)."""
     d = tempfile.mkdtemp(prefix='bspec-', dir=ctx.tmp)
     try:
         lf = os.path.join(d, 'groups.log')
@@ -584,37 +582,30 @@ def batch_specs(ctx, name, groups, extra):
         count = count_of(ctx, lf, d, 'analysis')
         probes = count_of(ctx, lf, d, 'probe')
         extra = [x for x in (extra or []) if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
-        owner = (lambda n: sh6.probe_owner(ctx.k, lf, d, n)) if ctx.kind == 'klc' else None
         reqs = sh6.req_counts(groups)
-        return list(dict.fromkeys(sh6.late_specs(count, reqs) + sh6.probe_specs(count, probes, owner) + extra + sh6.klk_specs(reqs)))
+        return list(dict.fromkeys(sh6.late_specs(count, reqs) + sh6.probe_specs(count, probes, None) + extra + sh6.klk_specs(reqs)))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
 
 def batch_job(ctx, jd, groups, spec):
-    """klc: its replay of the groups (a publish after each); klk: its live server, each group
-    written at once (sh6.py `live_groups`)."""
+    """The live server, each group written at once (sh6.py `live_groups`); the records were the
+    Rust klc's replay of the groups (a publish after each)."""
     xdg = os.path.join(jd, 'xdg')
     sh6.fresh(xdg)
     e = {'XDG_CACHE_HOME': xdg}
     if spec:
         e[ctx.var] = spec
     own = bool(spec) and sh6.klk_only(spec)
-    if own and ctx.kind != 'klk':
-        return Result(['same-as base'], skip="a klk-only fault (klc ignores it)")
-    if ctx.kind == 'klk':
-        st, tr, err = sh6.live_groups(ctx.k, groups, jd, sh6.env_of(e))
-    else:
-        lf = os.path.join(jd, 'groups.log')
-        open(lf, 'wb').write(sh6.groups_log(groups, False))
-        st, tr, err = sh6.replay_groups(ctx.k, lf, groups, jd, sh6.env_of(e))
+    st, tr, err = sh6.live_groups(ctx.k, groups, jd, sh6.env_of(e))
     panics = err.count(b'<panic>')
     fired = panics > 0
     mixed = bool(spec) and not own and any(sh6.KLK_ONLY.match(x) for x in spec.split(','))
     if own or mixed:
         err = err.replace(b'<panic>\n', b'')
-    if mixed and ctx.kind == 'klk':
-        # (klc ignores the klk-only part: klk reports one more panic for each that fires.)
+    if mixed:
+        # (The Rust klc ignored the klk-only part, and the record is its: klk reports one more
+        # panic for each that fires.)
         panics -= sum(1 for x in spec.split(',') if sh6.KLK_ONLY.match(x))
     msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
     rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '', client=client_of(groups, jd))
@@ -768,7 +759,6 @@ def first_block(old, new_lines, msgs):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
-    ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
     ap.add_argument('--only', default=','.join(FAMILIES))
     ap.add_argument('--match', action='append', default=[])
     ap.add_argument('--every', type=int, default=1)
@@ -788,10 +778,7 @@ def main():
     if err:
         print(err, file=sys.stderr)
         return 2
-    if a.kind == 'auto':
-        a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
-    if a.kind == 'klk':
-        os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
+    os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
         if f not in JOBS:
@@ -819,7 +806,7 @@ def main():
             print(f'{j.shard}\t{j.key}')
         return 0
     full = not a.match and a.every == 1 and not a.update_keys
-    print(f'lspgold.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler} ({a.kind}), {a.jobs} at a time', file=sys.stderr)
+    print(f'lspgold.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler}, {a.jobs} at a time', file=sys.stderr)
     done = [0]
     lock = threading.Lock()
     queue = sorted(range(len(jobs)), key=lambda i: -jobs[i].slow)

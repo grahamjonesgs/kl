@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """SH5m: seeded ownership mutants of tests/run (SELF_HOSTING_PLAN §58; SH5's
-design §2.3): klc gives each mutant its verdict, and `klk check` and `klk
-build` must give the same.
+design §2.3). The Rust klc gave each mutant its verdict and klk had to give the same (`judge`,
+`gate`, `run`, `failtests`, gone with the Rust klc at h2, §85); the verdicts are now stored:
+frozen.py's `ownmut` family (tests/expect/frozen-ownmut.txt) builds the mutants `gen` makes at
+the pinned SEED and checks each against its record.
 
     ownmut.py gen [--seed S] [--out DIR] [--per N]
         Write the mutants of tests/run's single-file programs into DIR
@@ -12,35 +14,6 @@ build` must give the same.
         with (S, program, kind), round-robin over the kind's subkinds, and
         one per distinct text. The same seed
         writes the same bytes.
-    ownmut.py judge --klc K --klk K [--dir DIR] [--jobs N] [--linux-every M] [--every N] [--out F]
-        Each mutant at x86_64-linux (its program's targets: x86_64-linux if
-        it has it, else its one target) and every Mth (default 8) also at
-        klausscpu-linux where the program has it:
-          1. `klc build --emit-ll`. Where klc refuses, its `dump-hir --raw
-             --at D --sh5` gives the first error's pass (sh5.py's `pass_of`):
-             a front-end pass's (`check`: parse, names, types; or SH2/SH3's)
-             discards the mutant (counted by reason); an SH5 pass's keeps it.
-             klc exiting other than 0/1 is a finding (a klc bug).
-          2. `klk check` and `klk build --emit-ll`: each must give klc's exit
-             and klc's stderr byte for byte, and klk build klc's IR byte for
-             byte where klc builds.
-        Prints the table and writes the results (F, default DIR/results.tsv).
-    ownmut.py gate --klc K --klk K [--jobs N]
-        gen at the pinned seed (SEED) into a fresh directory, judge, and
-        check: the mutant count is COUNT's, the kept count at least
-        KEPT_FLOOR, and the differences are exactly ownmut_baseline.txt's
-        (empty). Exit 0 iff all hold; 4 on an UNSOUND difference.
-    ownmut.py run --dir DIR [--klc K] [--jobs N]
-        klc's verdict checked at run time: each mutant klc accepted (judge's
-        results) at x86_64-linux, from a program without `unsafe`, built
-        `--checked` and run (stdin empty, 10 s). A memory error the checked
-        runtime catches (use after free, double free, a dead frame) where
-        the unmutated program runs clean is a klc bug suspect.
-    ownmut.py failtests --dir DIR [--cap N] [--extra MID]... [--write]
-        Pick the refused-for-ownership mutants for tests/fail (one per kind
-        and first error's site and message head, round-robin by kind up to
-        the cap) and, with --write,
-        write them as tests/fail/sh5m_*.kl with klc's errors.
 
 The kinds (`KINDS`; each mutation is on source text, with Kl's tokens and
 blocks, and must still parse):
@@ -77,35 +50,22 @@ blocks, and must still parse):
 
 import argparse
 import collections
-import concurrent.futures as cf
 import hashlib
 import os
 import random
 import re
 import shutil
-import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stages  # noqa: E402
-import sh5  # noqa: E402
 
 REPO = stages.REPO
 
-
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 HOME = os.path.expanduser('~')
 TMP = os.path.join(HOME, '.cache/kl-sh5m-tmp')
 SEED = 5058
 PER = 4
-# The gate's pins (`gate`, SELF_HOSTING_PLAN §58): the mutants SEED makes
-# (a change to the mutator or to tests/run changes it: check, then re-pin),
-# and the floor of those kept at x86_64-linux (klc refuses them for
-# ownership or accepts them), from the first full run.
-COUNT = 9418
-KEPT_FLOOR = 8861
-BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ownmut_baseline.txt')
 
 KINDS = ['ref_mut', 'use_after', 'view_block', 'store_view', 'two_writable', 'self_loop', 'ret_local', 'move_loop',
          'rw_shared', 'free_twice', 'reorder', 'capture']
@@ -1189,95 +1149,6 @@ def gen(seed, out, per):
 
 # ---- judge --------------------------------------------------------------
 
-LIB = os.path.join(REPO, 'lib')
-
-
-def run(cmd, cwd, timeout=300):
-    try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=timeout, preexec_fn=stages.limit)
-        return r.returncode, r.stdout, r.stderr
-    except subprocess.TimeoutExpired:
-        return 'timeout', b'', b''
-
-
-def front_reason(msg):
-    m = msg
-    if re.match(r'expected|unexpected|unterminated|unknown token|missing', m):
-        return 'parse'
-    if re.search(r'unknown|not found|undefined|no (function|method|field|variable|type)|is not defined|already defined|defined twice|redefin|unused', m):
-        return 'names'
-    return 'types'
-
-
-def first_err(err):
-    for ln in err.split('\n'):
-        m = re.match(r'^\S+:(\d+):(\d+): error: (.*)$', ln)
-        if m:
-            return int(m.group(1)), m.group(3)
-    return 0, err.strip().split('\n')[0] if err.strip() else ''
-
-
-def judge_one(a, job):
-    path, opts, mid = job
-    cwd = os.path.dirname(path)
-    f = os.path.basename(path)
-    res = {'id': mid, 'opts': ' '.join(opts)}
-    ll = os.path.join(a.tmp, mid + '.' + opts[1] + '.klc.ll')
-    kll = os.path.join(a.tmp, mid + '.' + opts[1] + '.klk.ll')
-    c, _, ce = run([a.klc, 'build', f, '--emit-ll', '-o', ll] + opts, cwd)
-    res['klc'] = c
-    ces = ce.decode(errors='replace')
-    if c not in (0, 1):
-        res['class'] = 'klc-crash'
-        res['info'] = ces.strip()[-300:]
-        return res
-    if c == 1:
-        rc, raw, _ = run([a.klc, 'dump-hir', '--raw', '--at', 'D', '--sh5'] + opts + [f], cwd)
-        sec = sh5.Sh5(raw)
-        errs = [k for k, d in enumerate(sec.diags) if d[2] == 'error']
-        if not errs:
-            # (A refusal outside the dumped passes: the driver's.)
-            res['class'] = 'discard'
-            res['why'] = 'driver: ' + first_err(ces)[1][:80]
-            return res
-        p = sec.pass_of(errs[0])
-        res['pass'] = p
-        msg = sec.diags[errs[0]][3]
-        if p not in sh5.SH5_PASSES:
-            res['class'] = 'discard'
-            res['why'] = (front_reason(msg) if p == 'check' else p or '?') + ': ' + sh5.head(msg)
-            return res
-        res['site'] = sec.sites.get(errs[0], '')
-        res['msg'] = msg[:160]
-    q, _, qe = run([a.klk, 'check', '--pinned', '--libdir', LIB] + opts + [f], cwd)
-    b, _, be = run([a.klk, 'build', '--pinned', '--libdir', LIB, '--emit-ll', '-o', kll] + opts + [f], cwd)
-    res['check'], res['build'] = q, b
-    diffs = []
-    for nm, k, ke in (('check', q, qe), ('build', b, be)):
-        if k == 0 and c == 1:
-            diffs.append(('UNSOUND', f'klk {nm} accepts; klc: {first_err(ces)[1][:120]}'))
-        elif k == 1 and c == 0:
-            diffs.append(('REFUSES', f'klk {nm} refuses: {first_err(ke.decode(errors="replace"))[1][:120]}'))
-        elif k != c:
-            diffs.append(('EXIT', f'klk {nm} exit {k}, klc {c}: {ke.decode(errors="replace").strip()[-160:]}'))
-        elif ke != ce:
-            diffs.append(('TEXT', f'klk {nm} stderr differs: ' + stages.stderr_why(ces, ke.decode(errors='replace'))[:160]))
-    if c == 0 and b == 0:
-        x, y = open(ll, 'rb').read(), open(kll, 'rb').read()
-        if x != y:
-            diffs.append(('IR', 'klk build IR differs'))
-    for p_ in (ll, kll):
-        if os.path.exists(p_):
-            os.remove(p_)
-    if diffs:
-        order = ['UNSOUND', 'REFUSES', 'EXIT', 'TEXT', 'IR']
-        diffs.sort(key=lambda d: order.index(d[0]))
-        res['class'] = diffs[0][0]
-        res['info'] = '; '.join(d[1] for d in diffs)
-    else:
-        res['class'] = 'refused-same' if c == 1 else 'accepted-same'
-    return res
-
 
 def mutant_jobs(d, linux_every, every=1):
     rows = [ln.rstrip('\n').split('\t') for ln in open(os.path.join(d, 'manifest.tsv'))]
@@ -1301,251 +1172,13 @@ def mutant_jobs(d, linux_every, every=1):
     return rows, jobs
 
 
-def judge(a):
-    a.tmp = os.path.join(a.dir, 'll')
-    os.makedirs(a.tmp, exist_ok=True)
-    rows, jobs = mutant_jobs(a.dir, a.linux_every, getattr(a, 'every', 1))
-    meta = {r[0]: r for r in rows}
-    t0 = time.time()
-    results = []
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for r in ex.map(lambda j: judge_one(a, j), jobs):
-            results.append(r)
-    out = a.out or os.path.join(a.dir, 'results.tsv')
-    with open(out, 'w') as fh:
-        for r in results:
-            m = meta[r['id']]
-            fh.write('\t'.join([r['id'], m[1], m[2], r['opts'].split()[1], r['class'], str(r.get('klc')), str(r.get('check', '')),
-                                str(r.get('build', '')), r.get('pass') or '', r.get('site', ''), r.get('why', '') or r.get('msg', ''),
-                                r.get('info', '')]) + '\n')
-    table(results, meta, len(rows), time.time() - t0)
-    return results
-
-
-DIFF = ('UNSOUND', 'REFUSES', 'EXIT', 'TEXT', 'IR', 'klc-crash')
-
-
-def table(results, meta, nmut, secs):
-    by = collections.defaultdict(collections.Counter)
-    why = collections.Counter()
-    for r in results:
-        k = meta[r['id']][1]
-        tg = 'x86' if 'x86_64' in r['opts'] else 'linux'
-        by[(k, tg)][r['class']] += 1
-        if r['class'] == 'discard':
-            why[r['why'].split(':')[0]] += 1
-    cols = ['refused-same', 'accepted-same', 'discard'] + list(DIFF)
-    print(f'{nmut} mutants, {len(results)} jobs, {secs:.0f} s')
-    print(f'{"kind":<14} {"tgt":<5} ' + ' '.join(f'{c[:10]:>10}' for c in cols))
-    tot = collections.Counter()
-    for (k, tg) in sorted(by):
-        c = by[(k, tg)]
-        tot.update(c)
-        print(f'{k:<14} {tg:<5} ' + ' '.join(f'{c[x]:>10}' for x in cols))
-    print(f'{"all":<14} {"":<5} ' + ' '.join(f'{tot[x]:>10}' for x in cols))
-    print('discarded, by reason: ' + ', '.join(f'{k} {v}' for k, v in why.most_common()))
-    for r in results:
-        if r['class'] in DIFF:
-            print(f'  {r["class"]} {r["id"]} {r["opts"]}: {r.get("info", "")[:300]}')
-
-
 # ---- gate -----------------------------------------------------------------
-
-def read_baseline():
-    out = {}
-    if os.path.exists(BASELINE):
-        for ln in open(BASELINE):
-            ln = ln.rstrip('\n')
-            if ln and not ln.startswith('#'):
-                body, _, why = ln.partition('  # ')
-                cls, _, key = body.partition(' ')
-                out[key] = cls
-    return out
-
-
-def gate(a):
-    a.dir = os.path.join(TMP, f'gate-{SEED}')
-    rows, stats = gen(SEED, a.dir, PER)
-    print(f'gen: seed {SEED}, {len(rows)} mutants (' + ', '.join(f'{k} {stats[k]}' for k in KINDS) + ')')
-    bad = []
-    if len(rows) != COUNT:
-        bad.append(f'the mutant count is {len(rows)}, not {COUNT} (the mutator or tests/run changed: check and re-pin COUNT)')
-    a.out = None
-    results = judge(a)
-    kept = sum(1 for r in results if r['class'] != 'discard' and 'x86_64' in r['opts'])
-    if kept < KEPT_FLOOR:
-        bad.append(f'kept {kept} < floor {KEPT_FLOOR}')
-    base = read_baseline()
-    seen = {}
-    unsound = False
-    for r in results:
-        if r['class'] in DIFF:
-            key = r['id'] + '|' + r['opts']
-            seen[key] = r['class']
-            if base.get(key) != r['class']:
-                bad.append(f'new {r["class"]} {key}')
-                unsound |= r['class'] == 'UNSOUND'
-    for k, v in base.items():
-        if seen.get(k) != v:
-            bad.append(f'baseline entry no longer seen: {v} {k}')
-    print(f'gate: kept {kept} (floor {KEPT_FLOOR}); differences {len(seen)} (baseline {len(base)})')
-    for b in bad:
-        print('  FAIL ' + b)
-    shutil.rmtree(a.tmp, ignore_errors=True)
-    return 4 if unsound else 1 if bad else 0
 
 
 # ---- failtests --------------------------------------------------------------
 
-def failtests(a):
-    res = [ln.rstrip('\n').split('\t') for ln in open(os.path.join(a.dir, 'results.tsv'))]
-    pick = {}
-    for r in res:
-        mid, kind, sub, tg, cls = r[:5]
-        if cls != 'refused-same' or tg != 'x86_64-linux':
-            continue
-        site, msg = r[9], r[10]
-        prog = os.path.join(REPO, 'tests/run', mid.split('.')[2] + '.kl')
-        if re.search(r'^// (flags|targets|c-main|c|lib|mmio):', open(prog).read(), re.M):
-            continue
-        key = (kind, site, sh5.head(msg))
-        if key not in pick or mid < pick[key]:
-            pick[key] = mid
-    # (Round-robin by kind, up to the cap, so each kind is there.)
-    byk = collections.defaultdict(list)
-    for key in sorted(pick):
-        byk[key[0]].append((key, pick[key]))
-    chosen = []
-    while len(chosen) < a.cap and any(byk.values()):
-        for k in KINDS:
-            if byk.get(k) and len(chosen) < a.cap:
-                chosen.append(byk[k].pop(0))
-    print(f'{len(pick)} distinct (kind, first error\'s site and message); {len(chosen)} chosen')
-    for key, mid in chosen:
-        print(f'  {mid}: {key[1]} {key[2]}')
-    if not a.write:
-        return 0
-    # (--extra MID: a mutant whose later error reaches a klc site no other
-    # test has, SH5m's site coverage.)
-    for mid in a.extra:
-        chosen.append(((mid.split('.')[0], '', ''), mid))
-    klc = a.klc
-    used = set()
-    for key, mid in chosen:
-        kind = key[0]
-        src = open(os.path.join(a.dir, kind, mid + '.kl')).read()
-        prog = mid.split('.')[2]
-        # (The original's expectations go: `// out:` and the like.)
-        keep = [ln for ln in src.split('\n') if not re.match(r'^// (out|stderr|exit|args|stdin|stdin-raw|stdin-repeat|env|no-error|merged|rustc|leak)\b', ln)]
-        name = 'sh5m_' + re.sub(r'[^A-Za-z0-9_]', '_', f'{kind}_{mid.split(".")[1]}_{prog}')[:70] + '.kl'
-        if name in used:
-            name = name[:-3] + '_2.kl'
-        used.add(name)
-        dst = os.path.join(REPO, 'tests/fail', name)
-        tail = next((ln for ln in keep if ln.startswith('// sh5m: ')), '// sh5m: ?')[9:]
-        head = (f'// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant ({tail}):\n'
-                f'// klc refuses it for ownership, and klk must too, with the same errors. The comments\n'
-                f'// below are the original program\'s.\n\n')
-        text = head + '\n'.join(ln for ln in keep if not ln.startswith('// sh5m: ')).rstrip('\n') + '\n'
-        open(dst, 'w').write(text)
-        cwd = os.path.dirname(dst)
-        subprocess.run([klc, 'fmt', name], cwd=cwd, capture_output=True)
-        r = subprocess.run([klc, 'build', name, '--emit-ll', '-o', '/dev/null', '--target', 'x86_64-linux'], cwd=cwd,
-                           capture_output=True, preexec_fn=stages.limit)
-        errs = [ln for ln in r.stderr.decode().split('\n') if re.match(r'^\S+:\d+:\d+: error: ', ln)]
-        if r.returncode != 1 or not errs:
-            print(f'  {name}: klc exit {r.returncode}, not written')
-            os.remove(dst)
-            continue
-        text = open(dst).read().rstrip('\n') + '\n\n' + '\n'.join(f'// error: {e}' for e in errs) + '\n'
-        open(dst, 'w').write(text)
-        f = subprocess.run([klc, 'fmt', '--check', name], cwd=cwd, capture_output=True)
-        print(f'  wrote {name} ({len(errs)} errors{"" if f.returncode == 0 and not f.stdout else ", NOT FORMATTED"})')
-    return 0
-
 
 # ---- run: klc's accepts under a checked build ----------------------------
-
-CHECKED_MSG = re.compile(r'use after free|double free|free of memory that was not allocated|free of a pointer into the middle|'
-                         r'use of a dead stack frame')
-
-
-def run_checked(klc, path, opts, exe, cwd):
-    """Build path `--checked` and run it (stdin empty, 10 s): (status, the
-    checked runtime's message or '')."""
-    b = run([klc, 'build', os.path.basename(path), '--checked', '-o', exe] + list(opts), os.path.dirname(path))
-    if b[0] != 0:
-        return f'build {b[0]}', ''
-    try:
-        r = subprocess.run([exe], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=10, preexec_fn=stages.limit)
-        err = r.stderr.decode(errors='replace')
-        m = CHECKED_MSG.search(err)
-        line = next((ln for ln in err.split('\n') if CHECKED_MSG.search(ln)), '') if m else ''
-        return r.returncode, line[:200]
-    except subprocess.TimeoutExpired:
-        return 'timeout', ''
-    finally:
-        if os.path.exists(exe):
-            os.remove(exe)
-
-
-def runs(a):
-    """Each mutant klc accepts at x86_64-linux, from a program without
-    `unsafe`, built `--checked` and run: a memory error the checked
-    runtime catches, where the program itself runs clean, is a klc bug
-    suspect (klc accepted an unsound program)."""
-    res = [ln.rstrip('\n').split('\t') for ln in open(os.path.join(a.dir, 'results.tsv'))]
-    meta = {r[0]: r for r in (ln.rstrip('\n').split('\t') for ln in open(os.path.join(a.dir, 'manifest.tsv')))}
-    jobs = []
-    for r in res:
-        if r[4] != 'accepted-same' or r[3] != 'x86_64-linux':
-            continue
-        prog = meta[r[0]][3]
-        orig = os.path.join(REPO, 'tests/run', prog + '.kl')
-        txt = open(orig).read()
-        if re.search(r'\bunsafe\b', txt) or re.search(r'^// (c-main|c|lib):', txt, re.M):
-            continue
-        js = [o for p_, o in stages.jobs_of(orig, 'tests/run') if o[1] == 'x86_64-linux']
-        if not js or '--lib' in js[0]:
-            continue
-        jobs.append((r[0], meta[r[0]][1], prog, os.path.join(a.dir, meta[r[0]][1], r[0] + '.kl'), js[0], orig))
-    work = os.path.join(a.dir, 'run')
-    os.makedirs(work, exist_ok=True)
-    base = {}
-
-    def one(j):
-        mid, kind, prog, path, opts, orig = j
-        cwd = os.path.join(work, mid)
-        os.makedirs(cwd, exist_ok=True)
-        st, msg = run_checked(a.klc, path, opts, os.path.join(cwd, 'exe'), cwd)
-        shutil.rmtree(cwd, ignore_errors=True)
-        return j, st, msg
-
-    def orig_one(prog_orig):
-        prog, orig, opts = prog_orig
-        cwd = os.path.join(work, '_orig_' + prog)
-        os.makedirs(cwd, exist_ok=True)
-        st, msg = run_checked(a.klc, orig, opts, os.path.join(cwd, 'exe'), cwd)
-        shutil.rmtree(cwd, ignore_errors=True)
-        return prog, st, msg
-
-    t0 = time.time()
-    tally = collections.Counter()
-    sus = []
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for prog, st, msg in ex.map(orig_one, sorted({(j[2], j[5], tuple(j[4])) for j in jobs})):
-            base[prog] = (st, msg)
-        for j, st, msg in ex.map(one, jobs):
-            tally[(j[1], 'memory error' if msg else 'timeout' if st == 'timeout' else 'build fails' if str(st).startswith('build') else 'ran')] += 1
-            if msg and not base[j[2]][1]:
-                sus.append((j[0], msg))
-    print(f'{len(jobs)} accepted mutants run --checked ({len(base)} programs), {time.time() - t0:.0f} s')
-    for k in sorted(tally):
-        print(f'  {k[0]:<14} {k[1]:<14} {tally[k]}')
-    print(f'klc bug suspects (a memory error the program itself hasn\'t): {len(sus)}')
-    for mid, msg in sus:
-        print(f'  {mid}: {msg}')
-    return 1 if sus else 0
 
 
 def main():
@@ -1555,52 +1188,16 @@ def main():
     s.add_argument('--seed', type=int, default=SEED)
     s.add_argument('--out')
     s.add_argument('--per', type=int, default=PER)
-    s = sub.add_parser('judge')
-    s.add_argument('--klc', default=default_klc())
-    s.add_argument('--klk', required=True)
-    s.add_argument('--dir', default=os.path.join(TMP, f'mut-{SEED}'))
-    s.add_argument('--jobs', type=int, default=12)
-    s.add_argument('--linux-every', type=int, default=8)
-    s.add_argument('--every', type=int, default=1)
-    s.add_argument('--out')
-    s = sub.add_parser('gate')
-    s.add_argument('--klc', default=default_klc())
-    s.add_argument('--klk', required=True)
-    s.add_argument('--jobs', type=int, default=12)
-    s.add_argument('--linux-every', type=int, default=8)
-    s = sub.add_parser('failtests')
-    s.add_argument('--dir', default=os.path.join(TMP, f'mut-{SEED}'))
-    s.add_argument('--klc', default=default_klc())
-    s.add_argument('--cap', type=int, default=48)
-    s.add_argument('--extra', action='append', default=[], help='a mutant to add (its id)')
-    s.add_argument('--write', action='store_true')
-    s = sub.add_parser('run')
-    s.add_argument('--dir', default=os.path.join(TMP, f'mut-{SEED}'))
-    s.add_argument('--klc', default=default_klc())
-    s.add_argument('--jobs', type=int, default=12)
     a = ap.parse_args()
-    if a.cmd == 'run':
-        if a.jobs > 12:
-            sys.exit('at most 12 jobs')
-        return runs(a)
-    if a.cmd == 'gen':
-        out = a.out or os.path.join(TMP, f'mut-{a.seed}')
-        rows, stats = gen(a.seed, out, a.per)
-        print(f'{len(rows)} mutants in {out}')
-        for k, v in sorted(stats.items()):
-            print(f'  {k}: {v}')
-        sc = collections.Counter((r[1], r[2]) for r in rows)
-        for (k, s_), v in sorted(sc.items()):
-            print(f'    {k}.{s_}: {v}')
-        return 0
-    if getattr(a, 'jobs', 0) > 12:
-        sys.exit('at most 12 jobs')
-    if a.cmd == 'judge':
-        judge(a)
-        return 0
-    if a.cmd == 'gate':
-        return gate(a)
-    return failtests(a)
+    out = a.out or os.path.join(TMP, f'mut-{a.seed}')
+    rows, stats = gen(a.seed, out, a.per)
+    print(f'{len(rows)} mutants in {out}')
+    for k, v in sorted(stats.items()):
+        print(f'  {k}: {v}')
+    sc = collections.Counter((r[1], r[2]) for r in rows)
+    for (k, s_), v in sorted(sc.items()):
+        print(f'    {k}.{s_}: {v}')
+    return 0
 
 
 if __name__ == '__main__':

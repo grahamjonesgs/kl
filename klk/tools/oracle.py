@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
 """The oracle harness of klk's front end (self-hosting SH1).
 
-Runs klc's hidden `klc dump-ast` and `klk dump-ast` on the same inputs and
-compares their output and exit status byte for byte:
+Runs `dump-ast` (and `dump-hir --sigs`, `dump-hir --digest-builtin`) of two compilers on the
+same inputs and compares their output and exit status byte for byte: `--klc K0`, the reference
+(the Rust klc until h2; since h2 (SELF_HOSTING_PLAN §85) a Kl klc, default build/klc), and
+`--klk K`, the compiler judged (klk/tools/oracle.sh builds it from this tree with K0): a check
+of a change to the front end against the build before it.
 
 - forms: `tokens` (--tokens), `ast` (one file), `modules` (--modules
   --digest-builtin, the loader), `merged` (--merged --digest-builtin, the
   loader and `merge`, SH2a0), `sigs` (`dump-hir --sigs`, names::collect,
-  SH2a1: item by item, klk/tools/sigs.py);
+  SH2a1: item by item, klk/tools/sigs.py), `hir` (hook A, klk/tools/hirform.py);
 - the corpus: every .kl under tests/, lib/ and examples/; every ```kl block
-  of docs/guide; the review probes (~/.cache/kl-*review*/probes); the Kl
-  sources in klc's unit tests (string literals in src/); generated edge files;
+  of docs/guide; the review probes (~/.cache/kl-*review*/probes); generated edge files;
   and a mutation corpus (deletions, truncations and swaps of tokens of a
   seeded sample of files), regenerated from a fixed seed on every run;
 - the loader forms run on the programs cmp.py builds, and on a slice of them
-  under KLC_NO_I_LIBS=1 and KLC_NO_J_LIBS=1;
-- a coverage report: every message site of src/lexer.rs and src/parser.rs
-  that no run made klc emit, less those klk/tools/unreachable.txt lists with
-  a reason; and for `merged`, every `Diag::error` of `merge` and what it calls
-  in src/modules.rs that no run reached (klc's `--sites`, SH2).
+  under KLC_NO_I_LIBS=1 and KLC_NO_J_LIBS=1.
 
-Exit 0 iff no input differs (and, with --coverage-exit, every site is reached
-or listed). (The pending ratchet, `--pend-only` and pend_baseline.txt, went in
-SH6s-3: klk's dumps have no pending lines, and one differs from klc's.)
+Exit 0 iff no input differs. (The coverage report of the Rust klc's message sites, and the
+inputs taken from its unit tests' string literals, went with src/ at h2.)
 """
 import argparse, concurrent.futures as cf, glob, os, random, re, resource, subprocess, sys, time
 
@@ -93,79 +90,6 @@ def guide_blocks(dest):
                 i = j
             i += 1
     return out
-
-
-def rust_string(s):
-    """A Rust string literal's text (normal: escapes and line continuations)."""
-    out = []
-    i = 0
-    while i < len(s):
-        c = s[i]
-        if c == '\\' and i + 1 < len(s):
-            n = s[i + 1]
-            if n == '\n':
-                i += 2
-                while i < len(s) and s[i] in ' \t\n\r':
-                    i += 1
-                continue
-            m = {'n': '\n', 't': '\t', 'r': '\r', '0': '\0', '\\': '\\', '"': '"', "'": "'"}
-            if n in m:
-                out.append(m[n])
-                i += 2
-                continue
-            if n == 'x':
-                out.append(chr(int(s[i + 2:i + 4], 16)))
-                i += 4
-                continue
-            if n == 'u':
-                j = s.index('}', i)
-                out.append(chr(int(s[i + 3:j], 16)))
-                i = j + 1
-                continue
-        out.append(c)
-        i += 1
-    return ''.join(out)
-
-
-def unit_sources(dest):
-    """The Kl programs in klc's unit tests: string literals in src/ (MINOR 7 of
-    the design review; the built review's MAJOR 1). Those that look like Kl
-    items, and every literal of parser.rs's tests, for the single-file forms;
-    jlib.rs's and modules.rs's for the loader form, which runs the code they
-    test (as they are when they are items, else inside `fn main() { }`).
-    Returns (single-file inputs, loader inputs)."""
-    os.makedirs(dest, exist_ok=True)
-    single, loader = [], []
-    seen = set()
-    lit = re.compile(r'r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)"', re.S)
-    item = re.compile(r'(^|\n|\{|;)\s*(pub\s+)?(fn|struct|enum|impl|trait|use|let|var|device)\b')
-    for rs in sorted(glob.glob(os.path.join(REPO, 'src/**/*.rs'), recursive=True)):
-        text = open(rs).read()
-        k = text.find('#[cfg(test)]')
-        if not rs.endswith('_tests.rs'):
-            if k < 0:
-                continue
-            text = text[k:]
-        base = os.path.basename(rs)[:-3]
-        for m in lit.finditer(text):
-            s = m.group(2) if m.group(2) is not None else rust_string(m.group(3))
-            if len(s) < 8 or s in seen:
-                continue
-            is_item = bool(item.search(s))
-            if not is_item and base not in ('parser', 'jlib', 'modules'):
-                continue
-            seen.add(s)
-            p = os.path.join(dest, f'{base}_{len(seen):05d}.kl')
-            open(p, 'w', encoding='utf-8', errors='surrogateescape').write(s)
-            single.append(p)
-            if base in ('jlib', 'modules'):
-                if is_item:
-                    loader.append(p)
-                else:
-                    q = os.path.join(dest, f'{base}_{len(seen):05d}_main.kl')
-                    open(q, 'w', encoding='utf-8', errors='surrogateescape').write('fn main() {\n' + s + '\n}\n')
-                    loader.append(q)
-    return single, loader
 
 
 def review_probes():
@@ -314,109 +238,6 @@ def mutants(klc, sample, dest, per_file, rng):
 
 # ---- message coverage ----------------------------------------------------------
 
-def message_sites():
-    """The texts of the messages of src/lexer.rs, src/parser.rs and the
-    loader's part of src/modules.rs (`load_files`, `visit`, `find`):
-    `error_here("what")` is `expected what`, and so are `expect(&Tok::X,
-    "what")` and the helpers that end in `error_here(what)` (`ident`,
-    `int_lit`, `bound_ref`; their key is `expected what, found`, so that one
-    isn't the prefix of another); `where_refused("what")`; `Diag::error`,
-    `diags.error`, `self.err`; `error_here(if .. {"a"} else {"b"})` and `let
-    msg = if .. {"a"} else {"b"}`. Each by its longest literal part (the parts
-    between `{...}`)."""
-    S = r'"((?:[^"\\]|\\.)*)"'
-    sites = []
-    for name in ['parser', 'lexer', 'modules']:
-        text = open(os.path.join(REPO, f'src/{name}.rs')).read().split('#[cfg(test)]')[0]
-        if name == 'modules':
-            text = text[text.index('pub fn load_files'):text.index('fn item_name')]
-        for m in re.finditer(r'error_here\(\s*(?:&format!\()?' + S, text):
-            sites.append((name, 'expected ' + m.group(1)))
-        for m in re.finditer(r'(?:Diag::error|diags\.error|self\.err)\(\s*[^,]+,\s*(?:format!\()?' + S, text):
-            sites.append((name, m.group(1)))
-        for m in re.finditer(r'self\.err\(\s*[^,]+,\s*[^,]+,\s*(?:format!\()?' + S, text):
-            sites.append((name, m.group(1)))
-        for m in re.finditer(r'expect\(&Tok::\w+, ' + S, text):
-            sites.append((name, 'expected ' + m.group(1)))
-        for m in re.finditer(r'self\.(?:ident|int_lit|bound_ref)\(' + S + r'\)', text):
-            sites.append((name, 'expected ' + m.group(1) + ', found'))
-        for m in re.finditer(r'self\.where_refused\(' + S + r'\)', text):
-            sites.append((name, m.group(1) + ' has no `where` clause'))
-        for m in re.finditer(r'error_here\(if [^{]*\{\s*' + S + r'\s*\}\s*else\s*\{\s*' + S, text):
-            sites += [(name, 'expected ' + m.group(1)), (name, 'expected ' + m.group(2))]
-        for m in re.finditer(r'let msg = if [^{]*\{\s*' + S + r'[^}]*\}\s*else\s*\{\s*' + S, text):
-            sites += [(name, m.group(1)), (name, m.group(2))]
-    out = []
-    for name, s in sites:
-        s = s.replace('\\\\', '\\').replace('\\"', '"')
-        parts = re.split(r'\{[^}]*\}', s)
-        k = max(parts, key=len).strip()
-        if len(k) >= 6 and (name, k) not in out:
-            out.append((name, k))
-    return out
-
-
-def merge_sites():
-    """The `Diag::error`s of `merge` and what it calls (from `fn merge` to the
-    end of src/modules.rs, or its tests): (line, the message's longest literal part), the
-    line `--sites` gives for a diagnostic made there."""
-    lines = open(os.path.join(REPO, 'src/modules.rs')).read().split('\n')
-    start = next(i for i, l in enumerate(lines) if l.startswith('fn merge('))
-    end = next((i for i, l in enumerate(lines) if l.startswith('#[cfg(test)]')), len(lines))
-    out = []
-    for i in range(start, end):
-        m = re.search(r'Diag::error\([^,]+,\s*(?:format!\()?"((?:[^"\\]|\\.)*)"', lines[i])
-        if m:
-            parts = re.split(r'\{[^}]*\}', m.group(1).replace('\\\\', '\\').replace('\\"', '"'))
-            out.append((i + 1, max(parts, key=len).strip()))
-        elif 'Diag::error(' in lines[i]:
-            out.append((i + 1, lines[i].strip()))
-    return out
-
-
-SIGS_FILES = ('src/names.rs', 'src/names/regions.rs', 'src/attrs.rs', 'src/names/traits.rs')
-
-
-# The functions of SIGS_FILES that run only in the checker (hook A's `pass`
-# items), their sites reached in the hir form.
-HOOK_A_FNS = {('src/names/traits.rs', 'missing_methods'), ('src/names/traits.rs', 'impl_rules'), ('src/names/traits.rs', 'impl_method_wheres')}
-
-
-def sigs_sites():
-    """The diagnostic sites of the files the sigs form ports (the SH2a1
-    built review's MINOR 1): each `Diag::error(`, `Diag::warning(` or
-    `diags.error(` line before the tests, as (file, line, the message's
-    longest literal part, whether the line is in a `#[track_caller]`
-    function, the function's name). `--sigs`'s `sites` gives a line for each diagnostic: the
-    site's, or for a `#[track_caller]` function's its caller's, so those
-    are reached by their message instead. A line with no literal part (a
-    message made elsewhere) is keyed by its text; one that opens the call
-    (`Diag::error(` at its end) by the literal on the next two lines."""
-    out = []
-    for f in SIGS_FILES:
-        lines = open(os.path.join(REPO, f)).read().split('\n')
-        end = next((i for i, l in enumerate(lines) if l.startswith('#[cfg(test)]') and i > 100), len(lines))
-        tc = pend = False
-        fname = ''
-        for i in range(end):
-            l = lines[i]
-            if l.strip() == '#[track_caller]':
-                pend = True
-            elif re.match(r'\s*(pub(\([a-z]+\))? )?fn \w+', l):
-                tc, pend = pend, False
-                fname = re.match(r'\s*(?:pub(?:\([a-z]+\))? )?fn (\w+)', l).group(1)
-            if not re.search(r'Diag::(error|warning)\(|diags\.error\(', l):
-                continue
-            text = ' '.join(lines[i:i + 3]) if l.rstrip().endswith('(') else l
-            m = re.search(r'"((?:[^"\\]|\\.)*)"', text)
-            if m:
-                parts = re.split(r'\{[^}]*\}', m.group(1).replace('\\\\', '\\').replace('\\"', '"'))
-                k = max(parts, key=len).strip()
-            else:
-                k = l.strip()
-            out.append((f, i + 1, k, tc, fname))
-    return out
-
 
 # ---- comparing -----------------------------------------------------------------
 
@@ -447,7 +268,6 @@ def main():
     ap.add_argument('--per-file', type=int, default=12)
     ap.add_argument('--stack', type=int, default=64, help="klk's stack limit in MB (0: the default; 64 by default). Since KF9 klk runs on a thread with klc's stack, which this doesn't bound")
     ap.add_argument('--only', help='a regex: only inputs whose path matches')
-    ap.add_argument('--coverage-exit', action='store_true')
     ap.add_argument('--max-show', type=int, default=40)
     ap.add_argument('--stop-after', type=int, default=0, help='stop after this many differences (0: never)')
     a = ap.parse_args()
@@ -460,13 +280,11 @@ def main():
 
     guide = [rel(p) for p in guide_blocks(os.path.join(out, 'guide'))]
     probes = review_probes()
-    unit, unit_loader = unit_sources(os.path.join(out, 'unit'))
-    files = repo_files() + guide + probes + [rel(p) for p in unit]
+    files = repo_files() + guide + probes
     edges = [rel(p) for p in edge_files(os.path.join(out, 'edge'))]
     import edge
     import sigs
     import hirform
-    import tags
     known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
@@ -484,10 +302,9 @@ def main():
     for form in ('modules', 'merged'):
         if form not in forms:
             continue
-        # Every edge file, the unit-test inputs of jlib.rs and modules.rs,
-        # and every 8th mutant, besides the programs.
+        # Every edge file and every 8th mutant, besides the programs.
         loader_muts = muts[::8]
-        for f in progs + [e for e in edges if not e.endswith('/m.kl')] + [rel(p) for p in unit_loader] + loader_muts:
+        for f in progs + [e for e in edges if not e.endswith('/m.kl')] + loader_muts:
             jobs.append((form, f, None))
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
@@ -517,7 +334,7 @@ def main():
     h = hashlib.sha256()
     for p in probes:
         h.update(open(p, 'rb').read())
-    print(f'inputs: {len(files)} files ({len(probes)} of them review probes on this machine, digest {h.hexdigest()[:12]}), {len(edges)} edge files, {len(unit_loader)} loader unit inputs, {len(muts)} mutants, {len(progs)} programs; {len(jobs)} comparisons', flush=True)
+    print(f'inputs: {len(files)} files ({len(probes)} of them review probes on this machine, digest {h.hexdigest()[:12]}), {len(edges)} edge files, {len(muts)} mutants, {len(progs)} programs; {len(jobs)} comparisons', flush=True)
 
     def one(j):
         form, f, var = j
@@ -563,29 +380,15 @@ def main():
         e = dict(env)
         if var:
             e[var] = '1'
-        # (`merged`: klc says where it made each diagnostic, for the
-        # coverage; the comparison is of the rest.)
-        sites = ['--sites'] if form == 'merged' else []
-        r1 = run([a.klc, 'dump-ast'] + flags + sites + [f], e)
+        r1 = run([a.klc, 'dump-ast'] + flags + [f], e)
         r2 = run([a.klk, 'dump-ast'] + flags + [f], e, a.stack)
-        if sites and r1[0] != 'timeout':
-            k = r1[1].rfind(b'\nsites\n')
-            if k >= 0:
-                for m in re.finditer(rb'^site \d+ src/modules\.rs:(\d+)$', r1[1][k:], re.M):
-                    site_lines.add(int(m.group(1)))
-                r1 = (r1[0], r1[1][:k + 1], r1[2], r1[3])
         return j, r1, r2
 
-    site_lines = set()
-    sigs_lines = set()
-    sigs_emitted = set()
     sigs_stats = {}
     hir_stats = {}
     diffs = []
     known_seen = {}
     times = {}
-    emitted = set()
-    msgre = re.compile(rb'^(?:diag \d+ \d+ \w+ |  note \S+ \S+ |  help )(.*)$', re.M)
 
     def quiet(r):
         """klk's stderr less a `--leak-check` build's report: of no
@@ -616,20 +419,11 @@ def main():
             t[0] += 1
             t[1] += r1[3]
             t[2] += r2[3]
-            if form == 'sigs' and r1[0] != 'timeout':
-                k = r1[1].rfind(b'\nsites\n')
-                if k >= 0:
-                    for m in re.finditer(rb'^site \d+ (\S+):(\d+)$', r1[1][k:], re.M):
-                        sigs_lines.add((m.group(1).decode(), int(m.group(2))))
-                for m in msgre.finditer(r1[1]):
-                    sigs_emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
             if form == 'hir' and r1[0] != 'timeout' and r2[0] != 'timeout':
                 hirform.compare(r1[1], r2[1], hir_stats)
             if form == 'sigs' and r1[0] == 0 and r2[0] == 0:
                 for k_, v_ in sigs.stats(r1[1], r2[1]).items():
                     sigs_stats[k_] = sigs_stats.get(k_, 0) + v_
-            for m in msgre.finditer(r1[1]):
-                emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
             kk = (form, os.path.basename(j[1]))
             if kk in known and j[2] is None:
                 known_seen[kk] = differs(r1, r2, form)
@@ -652,16 +446,6 @@ def main():
     if 'hir' in times:
         st = hir_stats
         rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ, {st.get('diag outside', 0)} of klk's outside every function item (not compared); {st.get('handler', 0)} handlers compared, {st.get('handler differ', 0)} inputs' differ")
-    if 'hir' in times:
-        # (A measurement, not gated: check.rs's message sites outside the
-        # functions tags.CHECK_FNS gives a later step, and how many klk
-        # reached in a function it checked, its diagnostics equal.)
-        lines = open(os.path.join(REPO, 'src/check.rs')).read().split('\n')
-        later = {n for ns in tags.CHECK_FNS.values() for n in ns}
-        b1 = [i + 1 for i, l in enumerate(lines) if re.search(r'Diag::(?:error|warning)\(|diags\.error\(|self\.error\(', l)
-              and tags.check_fn_at(i + 1) not in later]
-        got = {int(x.split(':')[1]) for x in hir_stats.get('sites', set()) if x.startswith('src/check.rs:')}
-        rep.append(f"hir sites: {len(hir_stats.get('sites', set()))} klc sites reached in checked functions; check.rs: {len(b1)} sites outside later steps' functions, {sum(1 for n in b1 if n in got)} reached")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + ((f' ({var[5:]})' if var.startswith('ARGS:') else f' ({var}=1)') if var else '') + f': status klc {r1[0]} klk {r2[0]}')
@@ -684,53 +468,13 @@ def main():
     stale = [k for k, d in known_seen.items() if not d]
     for k, d in sorted(known_seen.items()):
         rep.append(f'known difference {k[0]} {k[1]}: ' + ('differs, as recorded: ' if d else 'STALE, now equal: ') + known[k])
-    # Coverage of the message sites.
-    blob = b'\n'.join(sorted(emitted)).decode(errors='replace')
-    listed = {}
-    ul = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'unreachable.txt')
-    if os.path.exists(ul):
-        for line in open(ul):
-            if line.strip() and not line.startswith('#'):
-                k, _, why = line.rstrip('\n').partition('\t')
-                listed[k] = why
-    sites = message_sites()
-    missing = [(n, k) for n, k in sites if k not in blob and k not in listed]
-    for name in ('lexer', 'parser', 'modules'):
-        ss = [k for n, k in sites if n == name]
-        rep.append(f'{name} message sites: {len(ss)}, reached {sum(1 for k in ss if k in blob)}, listed unreachable {sum(1 for k in ss if k not in blob and k in listed)}, missing {sum(1 for k in ss if k not in blob and k not in listed)}')
-    for n, k in missing:
-        rep.append(f'  NOT REACHED {n}: {k[:120]}')
-    if 'merged' in forms:
-        ms = merge_sites()
-        miss = [(ln, k) for ln, k in ms if ln not in site_lines and k not in listed]
-        missing += [('modules', k) for _, k in miss]
-        rep.append(f'merge message sites: {len(ms)}, reached {sum(1 for ln, _ in ms if ln in site_lines)}, listed unreachable {sum(1 for ln, k in ms if ln not in site_lines and k in listed)}, missing {len(miss)}')
-        for ln, k in miss:
-            rep.append(f'  NOT REACHED modules.rs:{ln}: {k[:120]}')
-    if 'sigs' in forms:
-        ss = sigs_sites()
-        sblob = b'\n'.join(sorted(sigs_emitted)).decode(errors='replace')
-        # (A site is listed by its message, or by its function, `FILE fn
-        # NAME`, for a function `--sigs` never runs.)
-        # (names/traits.rs's check-side passes run after collection, not
-        # `--sigs`: their sites are reached in the hook-A form, an item
-        # whose diagnostics are equal; SH2b2.)
-        hsites = hir_stats.get('sites', set())
-        for f in SIGS_FILES:
-            mine = [(ln, k if f'{f} fn {fn}' not in listed else f'{f} fn {fn}') for g, ln, k, tc, fn in ss if g == f]
-            hit = {ln for g, ln, k, tc, fn in ss if g == f and (((f, ln) in sigs_lines if not tc else k in sblob) or ((f, fn) in HOOK_A_FNS and f'{f}:{ln}' in hsites))}
-            miss = [(ln, k) for ln, k in mine if ln not in hit and k not in listed]
-            missing += [(f, k) for _, k in miss]
-            rep.append(f'{f} message sites: {len(mine)}, reached {len(hit)}, listed unreachable {sum(1 for ln, k in mine if ln not in hit and k in listed)}, missing {len(miss)}')
-            for ln, k in miss:
-                rep.append(f'  NOT REACHED {f}:{ln}: {k[:120]}')
     text = '\n'.join(rep)
     open(os.path.join(out, 'report.txt'), 'w').write(text + '\n')
     with open(os.path.join(out, 'diffs.txt'), 'w') as fh:
         for j, r1, r2 in diffs:
             fh.write(f'{j[0]} {j[1]} {j[2] or ""}\n')
     print(text)
-    ok = not diffs and not stale and (not a.coverage_exit or not missing)
+    ok = not diffs and not stale
     sys.exit(0 if ok else 1)
 
 

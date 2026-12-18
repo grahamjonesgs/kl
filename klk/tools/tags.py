@@ -26,6 +26,10 @@ Two forms:
 
 With no FILE, every program of the corpus (oracle.py's `program_files` and the guide's
 blocks). Prints, per step, the share of items expected to be pending when it is built.
+
+History: nothing pends since SH5h-2 (the pending machinery went in SH6s-3), and since h2
+(SELF_HOSTING_PLAN §85) the compiler read is a Kl klc (default build/klc); the table that tagged
+a function by the Rust klc's source file of its diagnostics (`--sites`) went with src/.
 """
 import argparse, concurrent.futures as cf, os, re, subprocess, sys
 
@@ -626,167 +630,6 @@ def source_tags(text):
         for k, t in blocks:
             if call.search(t):
                 out[k] = out.get(k, set()) | {'b2'}
-    return out
-
-
-# ---- the functions' diagnostics' sites (SH2b1) ---------------------------------------
-
-# (Decided by Claude, for Graham to review.) A refused use of a later
-# step's feature leaves no trace in the HIR (an error expression), so a
-# function is also tagged by where klc made the diagnostics pushed while it
-# was checked (`items`, `sites`): a later step's file, or one of check.rs's
-# functions that a later step ports.
-SITE_FILES = {
-    'src/check/coverage.rs': 'b2', 'src/check/option.rs': 'b2', 'src/check/float.rs': 'b2',
-    'src/check/ranges.rs': 'b2', 'src/check/range_values.rs': 'b2', 'src/check/tuples.rs': 'b2',
-    'src/check/assert.rs': 'b2', 'src/check/varargs.rs': 'b2', 'src/check/c_globals.rs': 'b2',
-    'src/check/generic.rs': 'c', 'src/check/traits.rs': 'c', 'src/check/user_ops.rs': 'c',
-    'src/check/convert.rs': 'c', 'src/check/plainargs.rs': 'c', 'src/check/callonly.rs': 'c',
-    'src/check/viewparams.rs': 'c',
-    'src/check/closures.rs': 'd', 'src/check/combinators.rs': 'd', 'src/check/iter_for.rs': 'd',
-    'src/check/collect.rs': 'd', 'src/check/sorts.rs': 'd',
-    'src/check/dyn_.rs': 'SH4b', 'src/names/dyntrait.rs': 'SH4b',
-}
-# (The SH2b1 built review's MAJOR 1.) Files SH2b1 ported in part: b1's
-# functions' sites are b1's (no tag); the rest, by function, a later
-# step's. dyn_methods.rs is milestone E's `[dyn]T` methods: b1 up to the
-# library helpers' calls (from `fid.expect`), c's after. cdata.rs: b1's
-# `union_access`, `bit_fits` and `bitfield_no_view`; `union_compare`
-# (`==` on a union) b2's.
-PART_FILES = {
-    'src/check/dyn_methods.rs': ('let fid = fid.expect("a helper");', 'c'),
-}
-PART_FNS = {
-    'src/check/cdata.rs': {'union_compare': 'b2', 'holds_union': 'b2'},
-}
-_part_lines = {}
-
-
-def _file_lines(f):
-    if f not in _part_lines:
-        try:
-            _part_lines[f] = open(os.path.join(REPO, f)).read().split('\n')
-        except OSError:
-            _part_lines[f] = []
-    return _part_lines[f]
-
-
-def _fn_at(f, line):
-    name = None
-    for n, l in enumerate(_file_lines(f), 1):
-        if n > line:
-            break
-        m = re.match(r'^\s*(?:pub(?:\(\w+\))? )?fn ([a-z_0-9]+)', l)
-        if m:
-            name = m.group(1)
-    return name
-
-
-# A refusal's operand type in klc's message is built in (`i64`, `str`,
-# `[]u8`, `*T`, ...): b1's own refusal, not a user type's operators (c's).
-BUILTIN_SHOWN = re.compile(r'^(?:[iu](?:8|16|32|64|128)|isize|usize|bool|str|f64|String|Formatter|\(|\[|\*|!|\{error\})')
-# check.rs's functions a later step ports (the rest are b1's).
-CHECK_FNS = {
-    'b2': ['pattern', 'struct_pattern', 'range_pattern', 'bind_name', 'match_expr', 'let_else', 'variant', 'find_variant',
-           'bare_variant', 'enum_name', 'const_global', 'const_value_ok', 'const_deps_first', 'global',
-           'int_const', 'array_len', 'length_ok', 'len_in_range', 'fold_const', 'c_global', 'tuple', 'range',
-           'if_let', 'while_let', 'try_expr'],
-    'c': ['assoc_call', 'method_value', 'trait_call', 'type_args_value', 'qualified_value', 'trait_compound',
-          'implicit_call_ok', 'targs_ok'],
-    'd': ['closure', 'for_loop_iter'],
-    'SH4b': ['wait_change', 'atomic', 'atomic_orders', 'ordering_const', 'reg_write', 'reg_read', 'reg_path',
-             'find_reg', 'check_linux', 'trigger', 'write_value', 'warn_consuming', 'critical',
-             'handler_body', 'misaligned', 'misaligned_no_view', 'shared_root', 'dyn_block', 'dyn_closure_hint'],
-}
-_check_map = None
-
-
-_check_lines = None
-
-
-def check_line(line):
-    """src/check.rs's line `line` (from 1)."""
-    global _check_lines
-    if _check_lines is None:
-        _check_lines = open(os.path.join(REPO, 'src/check.rs')).read().split('\n')
-    return _check_lines[line - 1] if 0 < line <= len(_check_lines) else ''
-
-
-def check_fn_at(line):
-    """The check.rs function holding `line` (by `fn NAME` starts)."""
-    global _check_map
-    if _check_map is None:
-        _check_map = []
-        for n, l in enumerate(open(os.path.join(REPO, 'src/check.rs')), 1):
-            m = re.match(r'^\s*(?:pub(?:\(crate\))? )?fn ([a-z_0-9]+)', l)
-            if m:
-                _check_map.append((n, m.group(1)))
-    name = None
-    for n, f in _check_map:
-        if n > line:
-            break
-        name = f
-    return name
-
-
-def site_step(site, msg=''):
-    """A diagnostic's step from where klc made it (`site`) and its message
-    (`msg`)."""
-    f, _, ln = site.rpartition(':')
-    if f in SITE_FILES:
-        return SITE_FILES[f]
-    if f in PART_FILES and ln.isdigit():
-        mark, step = PART_FILES[f]
-        lines = _file_lines(f)
-        at = next((n for n, l in enumerate(lines, 1) if mark in l), None)
-        return step if at is not None and int(ln) > at else None
-    if f in PART_FNS and ln.isdigit():
-        return PART_FNS[f].get(_fn_at(f, int(ln)))
-    if f == 'src/check.rs' and ln.isdigit():
-        # A device register's refusals in b1's functions (`recv_not_place`'s
-        # "register" case): the register paths are SH4b's. So are views
-        # of `shared` and misaligned (packed) places.
-        ln_text = check_line(int(ln))
-        if 'a device register' in ln_text or 'misaligned_no_view(' in ln_text or 'shared_no_view(' in ln_text:
-            return 'SH4b'
-        # An operator refused on a type of the program's (or a type
-        # parameter): its message comes with user_ops.rs's helps (c's). On
-        # a built-in type it is b1's own refusal.
-        m = re.search(r"operator `[^`]*` can't be applied to (.*)$|^cannot \w+ a value of type (.*)$", msg)
-        if m:
-            t = m.group(1) or m.group(2)
-            return None if BUILTIN_SHOWN.match(t) else 'c'
-        # "has no method": reached when no trait's method was found either,
-        # and method lookup through traits is c's. ("has no field" is
-        # b1's.)
-        if 'has no method' in msg or re.search(r'has no function `\w+` here', msg):
-            return 'c'
-        # A trait's associated constant in a constant's value (`fold_const`):
-        # resolving it is traits.rs's, c's.
-        if "a trait's associated constant isn't one here" in msg:
-            return 'c'
-        fn = check_fn_at(int(ln))
-        for step, names in CHECK_FNS.items():
-            if fn in names:
-                return step
-    return None
-
-
-def fn_site_tags(text, kind='fn'):
-    """Each function item's tags from its diagnostics' sites: {KEY: tags}.
-    (`kind` 'let|global|extern': the top-level variables' items, SH2b2.)"""
-    sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', text, re.M)}
-    k = text.find('\ndiagnostics\n')
-    e = text.find('\nrendered\n', k) if k >= 0 else -1
-    msgs = re.findall(r'^diag \S+ \S+ \w+ (.*)$', text[k:e] if k >= 0 else '', re.M)
-    out = {}
-    for lab, a, b in re.findall(r'^item (?:' + kind + r') (.*) (\d+) (\d+)$', text, re.M):
-        t = set()
-        for n in range(int(a), int(b)):
-            s = site_step(sites.get(n, ''), msgs[n] if n < len(msgs) else '')
-            if s:
-                t.add(s)
-        out[lab] = t
     return out
 
 

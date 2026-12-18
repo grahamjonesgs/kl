@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """The stored expected results of the repository's corpus (SELF_HOSTING_PLAN §70,
-SH6s-1): what a user sees of a Kl compiler, recorded once (with klc, while it is the
-reference) and checked against any compiler, klk included, with nothing else needed.
+SH6s-1): what a user sees of a Kl compiler, recorded once (with the Rust klc, while it was the
+reference, then with klk since h2: §85) and checked against a klc with nothing else needed.
 
   klk/tools/expect.py [--compiler K] [--only F,...] [--match TEXT] [--against K0]
                       [--update KEY... | --update-all [--force]] ...
 
-K is the compiler judged (default $KLC, else target/release/klc, else build/klc). klk is the `klc` that
-klk/tools/build-tools.sh builds (with `klc-tools` beside it): `--kind klk` (found by
-itself from `klc-tools`) sets KLK_LIB to this tree's lib/ and reads the word `klk` as
-`klc` in what klk writes on stderr (on stdout too for the command-line usage), the one
-difference until klk takes klc's name at the switch (SH6h).
+K is the compiler judged (default $KLC, else build/klc: bootstrap/build.sh's, with `klc-tools`
+beside it). KLK_LIB is set to this tree's lib/, and the word `klk` is read as `klc` in what K
+writes on stderr (on stdout too for the command-line usage): the records were stored with the
+Rust klc's name.
 
 What is stored, under tests/expect/ (one text file per family and directory, records
 sorted by key; tests/expect/README says how to read them):
@@ -173,12 +172,10 @@ class Ctx:
 
     def __init__(self, a):
         self.compiler = a.compiler
-        self.kind = a.kind
         self.tmp = a.tmp
         self.env = clean_env()
         self.cli_env = clean_env(toolchain=False)
-        if self.kind == 'klk':
-            self.env['KLK_LIB'] = self.cli_env['KLK_LIB'] = os.path.join(REPO, 'lib')
+        self.env['KLK_LIB'] = self.cli_env['KLK_LIB'] = os.path.join(REPO, 'lib')
         self.baremetal = baremetal_available()
 
 
@@ -211,12 +208,10 @@ _QUOTED = re.compile(rb'^ *[0-9]* *\|')
 
 
 def named(ctx, b):
-    """klk's name read as klc's (until the switch, SH6h): the word, not a path's
+    """klk's name read as klc's (the records are the Rust klc's): the word, not a path's
     `klk/` (klk/tools/stage-edge's programs), and not in a diagnostic's quoted source
     lines (`NNN | ...`), which are the program's own text (frozen.py's fmt mutant of
     klk/main.kl quotes klk's `"klk stage ..."` strings)."""
-    if ctx.kind != 'klk':
-        return b
     return b''.join(ln if _QUOTED.match(ln) else re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', ln)
                     for ln in b.splitlines(keepends=True))
 
@@ -1456,8 +1451,6 @@ def driver_kit(ctx):
 
 
 def driver_job(ctx, jd, t, mode):
-    if t == 'klausscpu-none' and ctx.kind != 'klk':
-        return Result(skip='klausscpu-none\'s driver records are klk\'s (klc compiles the bare-metal runtime in one clang call)')
     kit = driver_kit(ctx)
     w = os.path.join(jd, 'w')
     os.makedirs(os.path.join(jd, 't'))
@@ -1577,8 +1570,7 @@ def run_full(a, compiler, j, tag):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()), help='the compiler judged (default $KLC, else target/release/klc, else build/klc)')
-    ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto', help='klk: KLK_LIB, and its name read as klc (auto: klk if klc-tools is beside the compiler)')
+    ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()), help='the compiler judged (default $KLC, else build/klc)')
     ap.add_argument('--only', default=','.join(FAMILIES), help=f'the families run, comma-separated (default all: {",".join(FAMILIES)})')
     ap.add_argument('--match', action='append', default=[], help='only the records whose key contains TEXT (more than one: any)')
     ap.add_argument('--every', type=int, default=1, help='every Nth job (a sample)')
@@ -1598,8 +1590,6 @@ def main():
     if err:
         print(err, file=sys.stderr)
         return 2
-    if a.kind == 'auto':
-        a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
         if f not in JOBS:
@@ -1628,7 +1618,7 @@ def main():
             print(f'{j.shard}\t{j.key}')
         return 0
     full = not a.match and a.every == 1 and not a.update_keys
-    print(f'expect.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler} ({a.kind}), {a.jobs} at a time', file=sys.stderr)
+    print(f'expect.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler}, {a.jobs} at a time', file=sys.stderr)
 
     done = [0]
     lock = threading.Lock()

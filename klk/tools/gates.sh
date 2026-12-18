@@ -1,7 +1,7 @@
 #!/bin/bash
-# klk/tools/gates.sh: the gates that stand after h2 (SELF_HOSTING_PLAN §81; SH6's design §6.2),
-# run with the Kl klc alone: build/klc and build/klc-tools (bootstrap/build.sh's), no Rust klc,
-# no cargo build of src/. klc's answers are the stored ones.
+# klk/tools/gates.sh: the merge gates since h2 (SELF_HOSTING_PLAN §81, §85; SH6's design §6.2),
+# run with the Kl klc alone: build/klc and build/klc-tools (bootstrap/build.sh's). The Rust klc's
+# answers are the stored ones (tests/expect), updated with klc since (`--update KEY...`).
 #
 #   klk/tools/gates.sh [--klc K] [--only G,G...] [--skip G,G...] [--quick] [--log DIR]
 #                      [--no-probes] [--allow-skips]
@@ -23,8 +23,8 @@
 #               tests/frozen/sh5-corpus.tar.xz, unpacked into ~/.cache/kl-sh5-corpus)
 #   selfcheck   stages.py selfcheck --klk K --guide DIR (--probes 10 where the corpus is): klc's
 #               debug checks, ported (§75)
-#   props       sh6.py sessions, then sh6.py props --klc /nonexistent --new K --kind klk (§75.4)
-#   applyfix    sh6.py applyfix --klc K --kind klk: every quick fix the server offers on the
+#   props       sh6.py sessions, then sh6.py props --klc K (§75.4)
+#   applyfix    sh6.py applyfix --klc K: every quick fix the server offers on the
 #               repository's files applied and the file checked again (KF16, §83.2; the known
 #               exceptions in applyfix-known.txt)
 #   fixedpoint  klk/tools/fixedpoint.sh --klc K --dumps (stage 1 built by K; --quick with --quick)
@@ -74,7 +74,7 @@ PROBES=0
 NOTES=()
 EVERY=1
 [ $QUICK = 1 ] && EVERY=10
-# (Nothing here may reach a Rust klc: every tool is given K, and $KLC is K for those that read it.)
+# (Every tool is given K, and $KLC is K for those that read it.)
 export KLC=$K
 WORK=$LOG/work
 mkdir -p "$WORK"
@@ -116,8 +116,8 @@ build_info() {
 
 props() {
     local s=$WORK/sessions
-    python3 klk/tools/sh6.py sessions --klc /nonexistent --sessions "$s" --probes "$PROBES" --tmp "$WORK/sh6" || return 2
-    python3 klk/tools/sh6.py props --klc /nonexistent --new "$K" --kind klk --sessions "$s" --tmp "$WORK/sh6" \
+    python3 klk/tools/sh6.py sessions --sessions "$s" --probes "$PROBES" --tmp "$WORK/sh6" || return 2
+    python3 klk/tools/sh6.py props --klc "$K" --sessions "$s" --tmp "$WORK/sh6" \
         --every $([ $QUICK = 1 ] && echo 4 || echo 1)
 }
 
@@ -128,7 +128,7 @@ selfcheck() {
 }
 
 applyfix() {
-    python3 klk/tools/sh6.py applyfix --klc "$K" --kind klk --tmp "$WORK/applyfix" --jobs 12
+    python3 klk/tools/sh6.py applyfix --klc "$K" --tmp "$WORK/applyfix" --jobs 12
 }
 
 fixedpoint() {

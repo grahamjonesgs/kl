@@ -1,5 +1,5 @@
 # SH5's probe corpus (SH5a0; SH5 design §2.3, R6): the sha256 (16 hex digits) of each distinct
-# probe; the files are in ~/.cache/kl-sh5-corpus/probes/DIGEST/ (sh5.py snapshot).
+# probe; the files are in ~/.cache/kl-sh5-corpus/probes/DIGEST/ (snapshotted by the retired sh5.py; frozen.py --ensure-corpus unpacks them from their archive).
 00022c12d246b595
 0003012adc31c9ea
 00038dcbf94706fd

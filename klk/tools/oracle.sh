@@ -1,14 +1,15 @@
 #!/bin/bash
-# The oracle of klk's front end (self-hosting SH1; `merge`, SH2a0): builds klk with the
-# checkout's release klc, then compares `klk dump-ast` with `klc dump-ast` on
-# the whole corpus (oracle.py; its options pass through, e.g. --forms tokens).
+# The oracle of klk's front end (self-hosting SH1; `merge`, SH2a0): builds klk from this tree with
+# a klc ($KLC, default build/klc), then compares the new klk's `dump-ast` with that klc's on the
+# whole corpus (oracle.py; its options pass through, e.g. --forms tokens): a front-end change
+# against the build before it.
 #   klk/tools/oracle.sh [--out DIR] [oracle.py options...]
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=${ORACLE_OUT:-$HOME/.cache/kl-sh2-tmp/oracle}
 mkdir -p "$out"
-klc=${KLC:-$repo/target/release/klc}
-[ -x "$klc" ] || klc=$repo/build/klc
+klc=${KLC:-$repo/build/klc}
+[ -x "$klc" ] || { echo "oracle.sh: no klc at $klc (bootstrap/build.sh)" >&2; exit 1; }
 klk=$out/klk
 echo "klk: $(cat "$repo"/klk/*.kl | wc -l) lines of Kl in $(ls "$repo"/klk/*.kl | wc -l) files"
 start=$(date +%s.%N)
@@ -16,5 +17,5 @@ start=$(date +%s.%N)
 end=$(date +%s.%N)
 echo "klc builds klk in $(echo "$end - $start" | bc) s"
 (ulimit -v 8000000; timeout 900 "$klc" test "$repo/klk/main.kl" --target x86_64-linux | tail -1)
-"$klc" fmt --check "$repo/klk" >/dev/null || echo "klk/ isn't formatted (klc fmt --check klk)"
+"$klc" fmt --check "$repo"/klk/*.kl >/dev/null || echo "klk/ isn't formatted (klc fmt --check klk/*.kl)"
 python3 "$repo/klk/tools/oracle.py" --klc "$klc" --klk "$klk" --out "$out" "$@"

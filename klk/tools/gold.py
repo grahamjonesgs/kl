@@ -66,15 +66,10 @@ def check_args(a, tool):
     return None
 
 
-def kind_of(compiler):
-    return 'klk' if os.path.exists(os.path.join(os.path.dirname(compiler), 'klc-tools')) else 'klc'
-
-
 def other(a, compiler):
-    """A copy of the arguments judging COMPILER (its kind found by itself)."""
+    """A copy of the arguments judging COMPILER."""
     b = argparse.Namespace(**vars(a))
     b.compiler = compiler
-    b.kind = kind_of(compiler)
     return b
 
 

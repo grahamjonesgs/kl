@@ -2,10 +2,10 @@
 """klc's frozen answers on generated and outside inputs (SELF_HOSTING_PLAN §81, h2's preparation):
 the answers the comparison forms took from the Rust klc that neither expect.py (the repository's
 corpus), unitgold.py (the checker unit tests' programs) nor lspgold.py (the language server)
-store. Recorded once with klc, while it is the reference, and checked against any compiler, so
-that after h2 these forms' inputs are judged with klk alone.
+store. Recorded once with the Rust klc, while it was the reference, and checked against a klc,
+so that since h2 (§85) these forms' inputs are judged with klk alone.
 
-  klk/tools/frozen.py [--compiler K] [--kind auto|klc|klk] [--only F,...] [--match TEXT]...
+  klk/tools/frozen.py [--compiler K] [--only F,...] [--match TEXT]...
                       [--every N] [--update KEY... | --update-all [--force]] [--against K0]
                       [--no-probes] [--ensure-corpus] [--twice] [--jobs N] [--list] [--tmp DIR]
 
@@ -13,14 +13,14 @@ The families (tests/expect/frozen-FAMILY.txt; one line a job: `KEY<TAB>FIELD<TAB
 
   probes   SH5's probe corpus (tests/frozen/sh5-corpus.tar.xz, unpacked into ~/.cache/kl-sh5-corpus;
            the digests are klk/tools/sh5-corpus.lst): `build --emit-ll -o -` at
-           x86_64-linux (sh5.py's probe jobs): `s` the status, `e` stderr's digest, `i` the IR's
+           x86_64-linux (stages.py's probe_jobs): `s` the status, `e` stderr's digest, `i` the IR's
            (FNV-1a). The corpus is checked against tests/expect/frozen-probes.source (its tree's
            digest) and, where it is missing, unpacked from the repository's archive named there (its
            sha256 checked on every run: a different archive FAILS); a missing or different corpus FAILS, unless --no-probes (a warning)
   ownmut   SH5m's seeded ownership mutants of tests/run (ownmut.py gen at its pinned seed; the
            judge's jobs: the program's x86_64-linux, every 8th also at klausscpu-linux): the
-           same fields. Under `--kind klk` also `klk check`, whose status and stderr must be the
-           stored build's (ownmut.py judge's rule)
+           same fields; also `check`, whose status and stderr must be the stored build's (the
+           rule of ownmut.py's judge, gone at h2)
   fmtmut   sh6.py fmt-mut's kind of mutant (sh6.py `mutate`, one to three times), one of each
            .kl file of the repository under 60,000 bytes, seeded by its path (klk's own sources,
            klk/*.kl and klk/tools/*.kl, from their frozen copies, tests/fmtmut/klk-sources.txt,
@@ -37,7 +37,7 @@ The families (tests/expect/frozen-FAMILY.txt; one line a job: `KEY<TAB>FIELD<TAB
            mutants of the two, and the usage errors: `s`, `o`, `e`
 
 Digests are sha256's first 12 hex digits of the output with this checkout's path `{repo}` and
-the run's directory `{tmp}` masked, and klk's name read as klc's (`--kind klk`, expect.py's
+the run's directory `{tmp}` masked, and klk's name read as klc's (expect.py's
 `named`). A difference prints the stored and the new line and the new stderr's and output's
 first lines; with `--against K0` (a previous build) the job run again with K0 and K in full (the
 stderr, the output, the IR themselves) as one diff. Exit 0 when everything matches, 1 on a
@@ -126,8 +126,8 @@ def build_res(ctx, path, opts, jd, check=True):
     err = masked(ctx, err, jd)
     fields = [f's {st}'] + dig('e', err) + dig('i', masked(ctx, out, jd) if st == 0 else b'', ir=True)
     also = None
-    if ctx.kind == 'klk' and check:
-        # (ownmut.py judge: `klk check` gives the build's status and stderr.)
+    if check:
+        # (ownmut.py judge's rule: `check` gives the build's status and stderr.)
         cst, _, cerr = expect.kl(ctx, ['check', os.path.basename(path)] + opts, os.path.dirname(path))
         cerr = masked(ctx, cerr, jd)
         also = [f's {cst}', f'e {sha12(cerr) if cerr else "-"}']
@@ -466,7 +466,6 @@ def run_full(a, compiler, j, tag):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
-    ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
     ap.add_argument('--only', default=','.join(FAMILIES))
     ap.add_argument('--match', action='append', default=[])
     ap.add_argument('--every', type=int, default=1)
@@ -494,8 +493,6 @@ def main():
     if err:
         print(err, file=sys.stderr)
         return 2
-    if a.kind == 'auto':
-        a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
         if f not in JOBS:
@@ -525,7 +522,7 @@ def main():
             print(f'frozen-{j.family}\t{j.key}')
         return 0
     full = not a.match and a.every == 1 and not a.update_keys
-    print(f'frozen.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler} ({a.kind}), {a.jobs} at a time', file=sys.stderr)
+    print(f'frozen.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler}, {a.jobs} at a time', file=sys.stderr)
     done = [0]
     lock = threading.Lock()
 
