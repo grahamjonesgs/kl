@@ -1,4 +1,5 @@
-//! The Kl test suite (`cargo test`).
+//! The Kl test suite (`cargo test --release --manifest-path tests/Cargo.toml`, with `$KLC` the
+//! klc under test, default build/klc).
 //!
 //! - `tests/run/*.kl`, `tests/hw/*.kl` (hardware) and `examples/*.kl` (the
 //!   demos) are programs, run on the targets their `// targets:` line
@@ -118,8 +119,8 @@
 //! debugger, `debug`; `ir.sums`; `klctest`; `klc fmt`; `klc doc`;
 //! `checked/paths.kl`)
 //! run when NAME is part of that key (`cargo test -- lsp`), and the
-//! remaining few only without a NAME. With `$KLC` another klc (klk), `bridge`
-//! runs klk's bridge guards through its hidden `KLK_BRIDGE_FAULT`.
+//! remaining few only without a NAME. `bridge` runs klc's bridge guards
+//! through its hidden `KLK_BRIDGE_FAULT`.
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
@@ -132,11 +133,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Mutex;
 
-/// The klc the suite runs: `$KLC` if set (SH6h: `KLC=build/klc cargo test --release --test suite`
-/// runs it against the Kl klc that bootstrap/build.sh installs; a relative path is taken from the
-/// directory cargo runs the suite in, the checkout), else the Rust klc cargo built, else (the
-/// suite's own crate, tests/Cargo.toml, which has no klc to build: SELF_HOSTING_PLAN §81)
-/// the checkout's build/klc.
+/// The klc the suite runs: `$KLC` if set (a relative path is taken from the checkout, the
+/// directory the suite runs in), else the checkout's build/klc, which bootstrap/build.sh builds
+/// from the seed (SELF_HOSTING_PLAN §81, §85).
 const KLC: Klc = Klc;
 
 #[derive(Clone, Copy)]
@@ -146,36 +145,22 @@ fn klc_path() -> &'static str {
     static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     P.get_or_init(|| match std::env::var("KLC") {
         Ok(k) if !k.is_empty() => std::path::absolute(&k).map(|p| p.to_string_lossy().into_owned()).unwrap_or(k),
-        _ => option_env!("CARGO_BIN_EXE_klc").map_or_else(|| repo().join("build/klc").to_string_lossy().into_owned(), str::to_string),
+        _ => repo().join("build/klc").to_string_lossy().into_owned(),
     })
 }
 
-/// Is the klc under test cargo's, the Rust klc (no `$KLC`)?
-fn rust_klc() -> bool {
-    option_env!("CARGO_BIN_EXE_klc") == Some(klc_path())
-}
-
-/// The checkout: the manifest's directory when it is the repository's root (Cargo.toml, the
-/// Rust klc's package), else its parent (tests/Cargo.toml, the suite's own package, which
-/// builds without src/: SELF_HOSTING_PLAN §81).
+/// The checkout: the parent of the suite's package, tests/Cargo.toml.
 fn repo() -> &'static Path {
-    static R: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    R.get_or_init(|| {
-        let m = Path::new(env!("CARGO_MANIFEST_DIR"));
-        if m.join("lib/prelude.kl").exists() { m.to_path_buf() } else { m.parent().expect("tests/Cargo.toml's parent").to_path_buf() }
-    })
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("tests/Cargo.toml's parent")
 }
 
 /// Why `$KLC` is stale, if it is: a klc with a BUILD-INFO beside it (bootstrap/build.sh's,
 /// klk/tools/build-tools.sh's) whose `sources` aren't this tree's klk/*.kl, lib/*.kl and
-/// runtime/klrt.c. The Kl klc embeds its library, so after an edit of lib/ it would test the old
-/// one with no message (cargo rebuilds the Rust klc; the SH6h review's m1). The digest is
+/// runtime/klrt.c. klc embeds its library, so after an edit of lib/ it would test the old
+/// one with no message (the SH6h review's m1). The digest is
 /// bootstrap/sources_digest.py's: sha256 (by sha256sum) over each file's "NAME SIZE\n" and bytes,
 /// names sorted, runtime/klrt.c last, its first 32 hex digits.
 fn stale_klc() -> Option<String> {
-    if rust_klc() {
-        return None;
-    }
     let info = Path::new(klc_path()).parent()?.join("BUILD-INFO");
     let text = std::fs::read_to_string(&info).ok()?;
     let built = text.lines().find_map(|l| l.strip_prefix("sources "))?.trim().to_string();
@@ -1372,112 +1357,6 @@ fn bridge_fault() -> Result<(), String> {
         let want = format!("error: internal error in klk: bridge {reason} (please report this)\n");
         if o.status.code() != Some(70) || show(&o.stderr) != want {
             return Err(format!("{args:?} with KLK_BRIDGE_FAULT={reason}: status {:?}, stderr\n{}\nwanted 70 and\n{want}", o.status.code(), show(&o.stderr)));
-        }
-    }
-    Ok(())
-}
-
-/// `klc dump-ast --merged` and `--sites`, and `klc dump-hir` (hidden;
-/// self-hosting SH2): they run and print their sections; a diagnostic's
-/// site is where klc made it; the phases' counts and the item ranges are
-/// there.
-fn dump_hir_cli() -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/dump-hir");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("t.kl"), "use os;\nuse m.{g};\nstruct P { x: i64 }\nfn f(p: P) -> i64 { p.x + 1 }\nfn main() { let q: i64 = \"a\"; os.exit(f(P { x: 1 }) as i32); }\n").unwrap();
-    std::fs::write(dir.join("m.kl"), "fn g() {}\n").unwrap();
-    let t = dir.join("t.kl");
-    let t = t.to_str().unwrap();
-    let o = klc(&["dump-ast", "--merged", "--digest-builtin", "--sites", t]);
-    let out = show(&o.stdout);
-    for want in ["\nitem Fn(FnDecl { name: Ident { name: \"main\"", "\ndigest ", "\nimport 0 \"g\" \"m.g\" ", "\nkey \"m.g\"\n", "\nmeta \"m.g\" ItemMeta { module: 3, name: \"g\", public: false", "error the function `g` is private to module `m`", "\nsites\nsite 0 src/modules.rs:"] {
-        if !o.status.success() || !out.contains(want) {
-            return Err(format!("--merged: no `{want}` in {out}"));
-        }
-    }
-    let o = klc(&["dump-hir", "--sigs", "--target", "x86_64-linux", t]);
-    let out = show(&o.stdout);
-    for want in ["\nsigs\n", "\nstruct P name \"P\" fields [x: i64]", "\nfnsig 0 \"f\" params (S[P]) names [\"p\"] ret i64", "\nphases names 1 A - B - C - D -\n"] {
-        if !o.status.success() || !out.contains(want) {
-            return Err(format!("--sigs: no `{want}` in {out}"));
-        }
-    }
-    let o = klc(&["dump-hir", "--digest-builtin", "--target", "x86_64-linux", t]);
-    let out = show(&o.stdout);
-    for want in ["\nhook A\nfn 0 \"f\" params [0] ret i64", "  tail (Binary :i64 @", " digest ", "\nphases names 1 A 3 B - C - D -\n", "\nitem fn main 1 3\n", "\nsite 1 src/check.rs:"] {
-        if !o.status.success() || !out.contains(want) {
-            return Err(format!("dump-hir: no `{want}` in {out}"));
-        }
-    }
-    // `--layouts` (the SH2a1 built review, MAJOR 2): klc's layouts.
-    for args in [&["dump-hir", "--layouts", "--target", "x86_64-linux", t][..], &["dump-hir", "--sigs", "--layouts", "--target", "x86_64-linux", t]] {
-        let out = show(&klc(args).stdout);
-        if !out.contains("\nlayout P size 8 align 8 offsets [0]\n") || !out.contains("\nlayout Option<str> size 24 align 8 payload 16 8 variants [[] [0]]\n") {
-            return Err(format!("{args:?}: no layouts in {out}"));
-        }
-    }
-    let o = klc(&["dump-hir", "--bogus", t]);
-    if o.status.code() != Some(2) {
-        return Err(format!("an unknown option: {:?}", o.status.code()));
-    }
-    // The raw dumps (SH3a0): hooks B, C and D, by id, drops and instances.
-    std::fs::write(dir.join("r.kl"), "fn id<T>(x: T) -> T { x }\nfn main() { var s: String = []; append(&s, \"a\"); print(id(1), s, \"\\n\"); }\n").unwrap();
-    let r = dir.join("r.kl");
-    let r = r.to_str().unwrap();
-    for (at, wants) in [
-        ("B", &["raw B\ntarget x86_64-linux mmio mock test false lib false\nfile 0 base 0 ", "\nhook B\n", "\nfn 0 \"id\" params [0] ret P", "\ninputs F1 gate false active false ", " lt2x_now false ", "\nrendered\nphases B 0 C 0 D 0\ndiagnostics 0 errors 0\n"][..]),
-        ("C", &["\nhook C\nat-hook diagnostics 0\n", "  body :() @98-99 drops [0:(L0 temp false (end W exits []))]\n", "\nstatic_edges ["][..]),
-        ("D", &["\nhook D\n", "\n  inst F0 <i64> sym \"\\\"kl::id<i64>\\\"\" \"id<i64>\" param_drops []\n", "\nreached "][..]),
-    ] {
-        let o = klc(&["dump-hir", "--raw", "--at", at, "--target", "x86_64-linux", r]);
-        let out = show(&o.stdout);
-        for want in wants {
-            if !o.status.success() || !out.contains(want) {
-                return Err(format!("--raw --at {at}: no `{want}` in {out}"));
-            }
-        }
-    }
-    let o = klc(&["dump-hir", "--raw", "--at", "B", "--target", "x86_64-linux", t]);
-    if o.status.code() != Some(1) || !show(&o.stdout).contains("\nhook B not reached\n") {
-        return Err(format!("--raw, not reached: {:?}", o.status.code()));
-    }
-    for bad in [&["dump-hir", "--at", "B", r][..], &["dump-hir", "--raw", r], &["dump-hir", "--raw", "--at", "E", r], &["dump-hir", "--raw", "--at", "B", "--sigs", r]] {
-        if klc(bad).status.code() != Some(2) {
-            return Err(format!("{bad:?}: not a usage error"));
-        }
-    }
-    Ok(())
-}
-
-/// The order of `held_classes`' runs (KF8, self-hosting plan §56): the
-/// worklist reruns a changed candidate's callers in ascending order, so
-/// `--sh5`'s `cfg # .. at classes` runs are the same in every run of klc.
-/// (klc kept the callees in a `HashMap` and queued `a1`'s callers `a2`
-/// and `a4` in a new order each process: the corpus's fx2.kl.)
-fn sh5_classes_order() -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/sh5-classes-order");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("fx2.kl"),
-        "struct L<'a> { src: str, buf: String, pos: i64 }\n\
-         fn a1(l: *const L, n: i64) -> str { if n == 0 { l.src } else { a2(l, n - 1) } }\n\
-         fn a2(l: *const L, n: i64) -> str { if n == 0 { a3(l, 0) } else { a1(l, n - 1) } }\n\
-         fn a3(l: *const L, n: i64) -> str { if n == 0 { a4(l, 1) } else { l.src } }\n\
-         fn a4(l: *const L, n: i64) -> str { if n == 1 { a5(l) } else { a1(l, 0) } }\n\
-         fn a5(l: *const L) -> str { let p = &l.buf; p[..] }\n\
-         fn main() {\n    let t = format(\"text\");\n    var l = L { src: t[..], buf: format(\"buffer\"), pos: 7 };\n    let s = a1(&l, 1);\n    print(s, \"\\n\");\n}\n",
-    )
-    .unwrap();
-    let p = dir.join("fx2.kl");
-    let p = p.to_str().unwrap();
-    for _ in 0..8 {
-        let o = klc(&["dump-hir", "--raw", "--at", "B", "--sh5", "--target", "x86_64-linux", p]);
-        let out = show(&o.stdout);
-        let runs: Vec<&str> = out.lines().filter(|l| l.starts_with("cfg #") && l.contains(" at classes ")).filter_map(|l| l.split(' ').nth(2)).collect();
-        if !o.status.success() || runs != ["F4", "F3", "F2", "F1", "F0", "F1", "F3"] {
-            return Err(format!("the classes runs {runs:?}, not [F4 F3 F2 F1 F0 F1 F3] (status {:?})", o.status.code()));
         }
     }
     Ok(())
@@ -2715,9 +2594,8 @@ fn main() {
     // klc on the PC must behave as on the PC: board_host sets KLC_HOST
     // itself. (Nothing else runs yet, so changing the environment is safe.)
     unsafe { std::env::remove_var("KLC_HOST") };
-    // The checkout is the working directory, whichever package runs the suite (cargo runs it in
-    // the manifest's directory: tests/ for tests/Cargo.toml), so a relative `$KLC` is taken from
-    // the checkout (SELF_HOSTING_PLAN §81).
+    // The checkout is the working directory (cargo runs the suite in its manifest's directory,
+    // tests/), so a relative `$KLC` is taken from the checkout (SELF_HOSTING_PLAN §81).
     std::env::set_current_dir(repo()).expect("the checkout");
     // Ignore libtest-style flags; a bare word filters by file name.
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
@@ -2878,8 +2756,8 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
     }
-    // (klk's own hidden hook, `KLK_BRIDGE_FAULT`: no klc counterpart.)
-    if !rust_klc() && filter.as_ref().is_none_or(|f| "bridge".contains(f.as_str())) {
+    // (klc's hidden hook, `KLK_BRIDGE_FAULT`.)
+    if filter.as_ref().is_none_or(|f| "bridge".contains(f.as_str())) {
         jobs.push(("klk's bridge guards (KLK_BRIDGE_FAULT): build, check, test exit 70".into(), Box::new(bridge_fault)));
         jobs.push(("klk's bridge guards (KLK_BRIDGE_FAULT): the editor goes on".into(), Box::new(lsp::bridge_fault)));
     }
@@ -2959,14 +2837,6 @@ fn main() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
-        // (The Rust klc's own oracles for klk, in its Debug formats: not a klc's behaviour, so
-        // not asked of another klc ($KLC, SH6h).)
-        if rust_klc() {
-            jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
-            jobs.push(("--sh5's classes runs in one order (KF8)".into(), Box::new(sh5_classes_order)));
-        } else {
-            println!("skip  the Rust klc's oracles (dump-ast --merged, dump-hir, --sh5): KLC is another klc");
-        }
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {

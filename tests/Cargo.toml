@@ -1,6 +1,5 @@
-# The test suite as a package of its own (SELF_HOSTING_PLAN §81, h2's preparation): it builds
-# tests/suite.rs and tests/kf10.rs with no compiler to build (the Rust klc's package is the
-# repository's Cargo.toml, whose src/ h2 removes). The klc they run is `$KLC`, else
+# The test suite, the repository's only Rust package (SELF_HOSTING_PLAN §81, §85): it builds
+# tests/suite.rs and tests/kf10.rs and no compiler. The klc they run is `$KLC`, else
 # <repo>/build/klc (bootstrap/build.sh's):
 #   KLC=build/klc cargo test --release --manifest-path tests/Cargo.toml --test suite
 [package]

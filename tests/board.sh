@@ -55,16 +55,15 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/target/kl-board$SUFFIX}
 case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
 
-# The klc: KLC if set; else the Kl klc, build/klc, when bootstrap/build.sh has made it; else the
-# Rust klc (cargo build, target/debug/klc).
+# The klc: KLC if set, else build/klc (bootstrap/build.sh makes it).
 if [ -n "${KLC:-}" ]; then
 	[ -x "$KLC" ] || { echo "$(basename "$0"): no klc at KLC=$KLC" >&2; exit 1; }
 	KLC=$(realpath "$KLC")
 elif [ -x "$ROOT/build/klc" ]; then
 	KLC=$ROOT/build/klc
 else
-	cargo build -q --manifest-path "$ROOT/Cargo.toml"
-	KLC=$ROOT/target/debug/klc
+	echo "$(basename "$0"): no build/klc: build it with bootstrap/build.sh (or set KLC)" >&2
+	exit 1
 fi
 echo "$(basename "$0"): klc is $KLC" >&2
 # The C compiler for the `// c-main:` programs (a library's C program).

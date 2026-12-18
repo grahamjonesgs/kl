@@ -1,3 +1,4 @@
 /target
 .kl-build/
 /build
+/tests/target

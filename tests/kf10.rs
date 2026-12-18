@@ -7,15 +7,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// The klc under test: `$KLC`, else the Rust klc cargo built, else (tests/Cargo.toml, the
-/// suite's own package without src/: SELF_HOSTING_PLAN §81) the checkout's build/klc.
-/// A relative `$KLC` is taken from the checkout, as the suite takes it.
+/// The klc under test: `$KLC`, else the checkout's build/klc (bootstrap/build.sh's). A relative
+/// `$KLC` is taken from the checkout, as the suite takes it.
 fn klc_bin() -> PathBuf {
-    let m = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let repo = if m.join("lib/prelude.kl").exists() { m } else { m.parent().unwrap() };
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     match std::env::var("KLC") {
         Ok(k) if !k.is_empty() => repo.join(k),
-        _ => option_env!("CARGO_BIN_EXE_klc").map_or_else(|| repo.join("build/klc"), PathBuf::from),
+        _ => repo.join("build/klc"),
     }
 }
 
