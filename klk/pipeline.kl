@@ -1242,11 +1242,15 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     // diagnostics start and its passes' ranges.)
     var mono_at = -1;
     var mono_marks: [dyn]i64 = [];
-    var bugs: [dyn]String = [];
     if !front_refused {
         var b = bridge(ck);
         rec = take(&b.rec);
-        bugs = take(&b.bugs);
+        let bugs = take(&b.bugs);
+        if bugs.len > 0 {
+            // (A state only a klk bug makes: an internal error, at once.)
+            var sink = Sink.new(false);
+            os.exit(bridge_bugs(bugs[..], &sink));
+        }
         var p = b.prog;
         p.verdicts = ckd.vd;
         p.view_verdicts = ckd.vv;
@@ -1410,10 +1414,6 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     }
     if refused {
         os.exit(1);
-    }
-    if bugs.len > 0 {
-        var sink = Sink.new(false);
-        os.exit(bridge_bugs(bugs[..], &sink));
     }
 }
 
@@ -2528,6 +2528,11 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
     if !front_refused {
         var b = bridge(ck);
         rec = take(&b.rec);
+        // (A state only a klk bug makes: the editor's analysis says so and
+        // stops before the later passes, rather than ending the server.)
+        for x in b.bugs.iter() {
+            ds.push(diag.Diag.error(diag.Span.new(0, 0), format("internal error in klk: bridge ", x, " (please report this)")));
+        }
         var p = b.prog;
         p.verdicts = ckd.vd;
         p.view_verdicts = ckd.vv;
