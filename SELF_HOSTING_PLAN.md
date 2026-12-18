@@ -10525,7 +10525,7 @@ Branch `sh6h` from main 2c6f0c5. SH6's design §6 (§6.1 the seed and the audit 
 and `klc-tools` (klk/main.kl, klk/tools.kl), built by `bootstrap/build.sh` into `<repo>/build/`,
 are the compiler and the tools; the Rust klc stays beside them as `klc-rust` (`cargo build
 --release`, target/release/klc), the oracle, until Graham's short trial (§60.2). h2 retires it
-in a later step, and tags its source `rust-klc-final` then.
+in a later step, and tags its source commit `seed-1` then (§76.7; first planned as `rust-klc-final`).
 
 ### 76.1 What was built
 
@@ -10657,9 +10657,13 @@ The board (§45.9) runs stage 2 capped by its RAM, so the PC's peak is a weak pr
 
 ### 76.5 Notes and decisions
 
-- The seed's audit chain needs the commit's Rust sources until h2. After h2 removes src/*.rs,
-  `--verify-seed` for seed 1 needs the tag `rust-klc-final` (h2 tags it). Each later seed
-  checks against its previous one by the previous commit's own bootstrap/build.sh.
+- The seed's audit chain needs each seed's source commit to stay reachable: seed 1's for the
+  Rust sources after h2 removes src/*.rs, and each later seed's for its own bootstrap/build.sh.
+  `--verify-seed` checks out the commit hashes in SEED, not a tag; merges stay merge commits and
+  no history rewrite may touch these commits. So each seed's source commit is tagged when it is
+  merged: `seed-1` (f921a91) at h2, `seed-2` at the next re-seed, and so on (§76.7; this replaces
+  the earlier `rust-klc-final`). Each later seed checks against its previous one by the previous
+  commit's own bootstrap/build.sh.
 - The version handshake covers lib/ and runtime/ only (§76.1). A klc and klc-tools from
   different klk sources but the same library aren't caught. Both scripts build the pair
   together.
@@ -10673,3 +10677,91 @@ The board (§45.9) runs stage 2 capped by its RAM, so the PC's peak is a weak pr
 - `bootstrap/build.sh` runs on x86_64 Linux only. The board takes the pair cross-built by
   tools/build-board-klc.sh. Installing it on the board's system was not part of h1 and wasn't
   done.
+
+### 76.7 Review fix-ups (2026-12-18)
+
+The SH6h review (~/.cache/kl-sh6h-review/review.md: approve, M1 as a follow-up needing no
+re-seed) found one MAJOR, four MINORs and nine NITs. main was merged in first (1c3a65c, the
+ceiling at 131,072 KiB, §45.10, which settles §76.4). Fixed:
+
+- **M1, `--verify-seed` compared bitcode bytes.** Bitcode carries the llvm-as build that wrote
+  it (byte 17, the identification block, already differs between Ubuntu's llvm-as 21 and
+  klausscpu-llvm's 23.0.0git for the same module), so a clang update would have reported a sound
+  seed as "ISN'T the seed". Now `same_as_seed` decides through one LLVM per target: its llvm-dis
+  of the committed bitcode against its llvm-as then llvm-dis of the rebuilt IR, the same text
+  but for the first line (`; ModuleID = '<file>'`). Any LLVM that reads the seed verifies it. The
+  byte compare stays as information, printed when the llvm-as is the one SEED records ("and its
+  bitcode is the seed's byte for byte"), else "not compared: this llvm-as isn't the seed's".
+  `KLC_LLVM_AS_X86`/`KLC_LLVM_AS_KLAUSSCPU` name an llvm-as; llvm-dis is taken beside it.
+  - **SEED records the toolchain**: `llvm-as-T` (the --version's version and build lines and the
+    revision the binary embeds, build.sh's and reseed.sh's `llvm_ver`), `package-x86_64-linux`
+    (dpkg), `klausscpu-llvm` (the checkout's commit, `+dirty` if its tracked files changed), and
+    for the first seed `rustc`. Seed 1's lines were filled in from the record, its bitcode and
+    archive unchanged: Ubuntu llvm-21 1:21.1.8-6ubuntu1 (installed 2026-10-16, before the seed);
+    klausscpu-llvm's build/bin/llvm-as built 2026-11-17 at a01260d9 (the revision in the binary;
+    `--version` says only 23.0.0git), in the checkout at 94b044cb, unchanged since 2026-11-23;
+    rustc 1.99.1 (58cf8f9c3 2026-10-13), stable since 2026-10-16. reseed.sh writes the same lines
+    (checked in a throwaway clone: a seed 2 entry whose `llvm-as-T` lines equal seed 1's).
+  - **The demonstration**: seed 1 verified twice, in full (the self check and the Rust klc of
+    f921a91), once with the host's llvm-as 21 for the x86_64 part (SEED's: "byte for byte" too)
+    and once with klausscpu-llvm's llvm-as and llvm-dis for it (KLC_LLVM_AS_X86): both hold. The
+    old byte compare fails the second (llvm-dis-21 of the seed's x86_64 part, llvm-as again:
+    21's gives the seed's bytes, klausscpu's differs at byte 17). A different module is still
+    refused (this tree's klk IR against seed 1: "ISN'T the seed: llvm-dis shows another
+    module").
+- **n9**: `--verify-seed` checks llvm-as and llvm-dis of both targets (and the `--rust-klc` or
+  cargo) before any chain work, and prints each target's LLVM against the seed's.
+- **m1, a stale build/klc.** BUILD-INFO's `sources` (now bootstrap/sources_digest.py, the one
+  Python definition: build.sh, build-tools.sh and sh6.py use it) is checked by tests/suite.rs
+  when `KLC` names a klc with a BUILD-INFO beside it: a mismatch prints a warning at the start and
+  again above the totals (it warns, it doesn't refuse). The VS Code extension (0.16.1,
+  `util.staleBuild`) logs the same warning in the Kl output channel when the server starts on a
+  `<kl>/build/klc`. Both compute the digest themselves (sha256sum in Rust; Node's crypto), and a
+  unit test checks the JS against the Python on a fixture with a non-ASCII byte.
+- **m2**: libpin.py reads the names from klk/modules.kl's `LIBRARY_NAMES` line (plus prelude and
+  slice), refusing a line it can't read; `--check` also fails on a lib/*.kl that isn't embedded.
+  build.sh, reseed.sh and fixedpoint.sh run `--check`.
+- **m3**: a toolchain program missing at a `./../klausscpu-…` path (klc found no checkout: it
+  isn't `<kl>/build/klc`) now ends "(this klc isn't a kl checkout's build/klc, so it looks for
+  the KlaussCPU toolchain beside the current directory: set KLC_KLAUSSCPU_RUNTIME and
+  KLAUSSCPU_LLVM_BIN, or make klc a symbolic link to <kl>/build/klc instead of a copy)". The
+  bare-metal path already had its own message. "." itself is unchanged (see below).
+- **m4**: the guide's chapter 1 builds with bootstrap/build.sh; README names
+  `bootstrap/klc-seed.bc.xz`, says how `--verify-seed` compares and that a copy needs the
+  variables; tests/board.sh and tests/board-baremetal.sh take `KLC` (made absolute), default
+  build/klc when it exists, else the Rust klc as before (not run on the board); the VS Code
+  README's language-server paragraph and the vim README (build/klc in the Neovim example).
+- **NITs**: n1, background steps are waited for by PID (`bg`/`wait_all`; the review's race
+  script is caught in both orders); n2, `--jobs N` limits the steps at once (`--jobs 2` checked);
+  n3, Needs lists python3 and /usr/bin/time, both checked at the start, and the digest no longer
+  imports sh6.py; n4, `.work` is removed by an EXIT trap (unless `--keep`); n6,
+  build-board-klc.sh makes `KLC` absolute; n7, the extension's `klCheckout` asks for
+  `<kl>/lib/prelude.kl` for a build/klc, as klc does.
+- **n5, tags**: each seed's source commit is to be tagged when it is merged: **h2 tags f921a91
+  `seed-1`** (in place of the planned `rust-klc-final`), and each re-seed's merge tags its
+  commit `seed-N`. The audit uses the hashes in SEED, so what matters is that the commits stay
+  reachable (merge commits kept; no history rewrite, e.g. a filter-repo to shed the ~12 MB per
+  seed, may touch them); the tags make that visible. No tag was made here. SEED's and reseed.sh's
+  texts say the same (§76.5 reworded).
+
+Left, as the review allows:
+- n8: `--help-klk` still says "usage: klk build …": intended (hidden developer usage).
+- m3's larger option, a checkout of "none" so the current directory is never consulted: not
+  done; a copy outside a checkout still resolves `./../klausscpu-*` from where it runs (now with
+  the hint).
+- README's "klc on the board" section still ends "Self-hosting (klc written in Kl) is not
+  started" (not in the review's list; for h2's docs pass).
+
+Gates (sources at 064482c; `KLC=build/klc` etc. with the build of that commit):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh`, a fresh clone (~/.cache/kl-sh6h-fix/clone) and this worktree | the fixed point holds (93,362,811 / 93,363,520 bytes); the two give byte-identical klc and klc-tools (3448ac0b…, fd5c6525…) |
+| the same sources as before: the merge 1c3a65c (sources = 38d4f10's) with the new bootstrap/, `--jobs 2` | klc 2b8b4072…, klc-tools 836ada2f…, IR f6de42c9…/2cdc0a29…: SH6h's binaries and IR exactly (§76.3's build) |
+| `--verify-seed --rust-klc target/release/klc` (the Rust klc of src/ = f921a91's), host llvm-as 21 | **holds**: the self check and the Rust klc, both targets, "and its bitcode is the seed's byte for byte" |
+| the same with `KLC_LLVM_AS_X86` = klausscpu-llvm's llvm-as (M1's demonstration) | **holds**: x86_64-linux "is the seed (its bitcode's bytes not compared: this llvm-as isn't the seed's)", klausscpu-linux byte for byte too |
+| `KLC=build/klc cargo test --release --test suite` | 16,136 passed, 3 failed: the known three (the lsp scripted session, SH6g; gtraits and types, KF13); no stale warning (BUILD-INFO current). The warning itself checked with stale_klc compiled alone against a BUILD-INFO with another `sources` |
+| sh6.py cli (`--kind klk`) / fmt | 341 jobs, 0 differ / 4,187 jobs, 0 differ (0 harness failures) |
+| `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; peak 120,560 / 121,992 KiB, under 131,072 |
+| VS Code unit tests (gjs: syntax, test-pure, test-tasks) | 102 + 13 passed (5 new: klCheckout, staleBuild) |
+| `sh6.py sites` | unchanged (klk/build.kl has no site) |
