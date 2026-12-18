@@ -72,9 +72,12 @@ def text():
     rows = [(n, open(os.path.join(REPO, "lib", n + ".kl"), "rb").read()) for n in NAMES]
     rt = open(os.path.join(REPO, "runtime", "klrt.c"), "rb").read()
     ver = fnv(b''.join(b'%s %016x %d\n' % (n.encode(), fnv(b), len(b)) for n, b in rows) + b'klrt.c %016x %d\n' % (fnv(rt), len(rt)))
-    o = ["//! klc's library, embedded (SH6h): made by klk/tools/libpin.py from lib/*.kl and",
-         "//! runtime/klrt.c; don't edit. modules.kl reads the library from here, never from the disk",
-         "//! (`--libdir DIR` and KLK_LIB only check a directory against these texts).",
+    o = ["//! The library, embedded: lib/*.kl and runtime/klrt.c as string constants.",
+         "//!",
+         "//! Stage: support, generated; don't edit. Made by klk/tools/libpin.py from lib/*.kl",
+         "//! and runtime/klrt.c. `FILES` names the library files; modules.kl reads the library",
+         "//! from here, never from the disk (`--libdir DIR` and KLK_LIB only check a directory",
+         "//! against these texts).",
          "",
          f"pub let FILES: [{len(rows)}]str = [{', '.join(lit((n + '.kl').encode()) for n, _ in rows)}];",
          f"pub let DIGESTS: [{len(rows)}]u64 = [{', '.join(f'0x{fnv(b):016x}' for _, b in rows)}];",
