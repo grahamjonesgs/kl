@@ -1,0 +1,12 @@
+// KF16: "add the bound `T: Copy`" for a parameter bounded in a `where`: in
+// its `<...>` (the Fable review's 3.3, `sh6.py applyfix`).
+
+fn f<T>(x: T) -> bool where T: Eq {
+    let a = x;
+    let b = x;
+    a == b
+}
+
+fn main() {
+    print(f(1), "\n");
+}

@@ -335,7 +335,7 @@ impl Merger {
     }
 
     fn run(var self, parsed: [dyn]Module, infos: [dyn]ModInfo) -> Merged {
-        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [] };
+        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [] };
         var uses_of: [dyn][dyn]ast.Use = [];
         var parsed = parsed;
         for m in 0..parsed.len {
@@ -352,6 +352,7 @@ impl Merger {
             }
             out.impls.extend_from_slice(pm.impls[..]);
             out.move_names.extend_from_slice(pm.move_names[..]);
+            out.lt_cuts.extend_from_slice(pm.lt_cuts[..]);
             uses_of.push(take(&pm.uses));
         }
         // `use m.{a, b}`, and module names that clash.

@@ -205,9 +205,11 @@ fn parse_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, role
         bound_subject: None,
         move_decl: move_decl,
         move_names: [],
+        lt_cuts: [],
     };
     var m = p.module();
     m.move_names = take(&p.move_names);
+    m.lt_cuts = take(&p.lt_cuts);
     *diags = take(&p.diags);
     *table = take(&p.sy);
     *tree = take(&p.tree);
@@ -315,6 +317,8 @@ struct Parser {
     /// The file names a value `move` (`move_scan`).
     move_decl: Option<Span>,
     move_names: [dyn]SpanPair,
+    /// `Module.lt_cuts`.
+    lt_cuts: [dyn]SpanPair,
 }
 
 impl Parser {
@@ -753,7 +757,7 @@ impl Parser {
                 }
             }
         }
-        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [] }
+        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [], lt_cuts: [] }
     }
 
     /// Does any of the attributes `attrs` have a name other than `derive`
@@ -1561,7 +1565,12 @@ impl Parser {
                 } else if out.len > 0 {
                     del.lo = self.tree.generics[out[out.len - 1]].span.hi;
                 } else if lts.len > 0 {
-                    del.lo = self.tree.lifetimes[lts[lts.len - 1]].name.span.hi;
+                    // (After a lifetime its bounds too: KF16.)
+                    let lp = self.tree.lifetimes[lts[lts.len - 1]];
+                    del.lo = if lp.bounds.len > 0 { self.tree.idents[self.tree.ids[lp.bounds.start + lp.bounds.len - 1]].span.hi } else { lp.name.span.hi };
+                } else if self.peek_at(1) == Tok.Gt {
+                    // (Alone: its `<>` too, KF16.)
+                    del = Span { lo: open.lo, hi: self.peek_span_at(1).hi };
                 }
                 let first_at = Span { lo: open.hi, hi: open.hi };
                 var err: Option<Diag> = None;
@@ -1583,8 +1592,21 @@ impl Parser {
                 // and kept, so its uses aren't "undeclared".)
                 let twice = self.declares(lts[..], l);
                 let keep = !marked && out.len > 0 && l != symtab.W_STATIC && l != symtab.W_UNDERSCORE && !twice;
+                let k0 = self.pos;
                 self.bump();
                 let bounds = self.lifetime_bounds();
+                // (What deleting it deletes, for the fix "write `'static`
+                // for `'a`": KF16.)
+                var static_bound = false;
+                for j in 0..bounds.len {
+                    if self.tree.idents[self.tree.ids[bounds.start + j]].name == symtab.W_STATIC {
+                        static_bound = true;
+                    }
+                }
+                if static_bound {
+                    let cut = self.item_cut(k0, self.pos - 1);
+                    self.lt_cuts.push(SpanPair { a: at, b: cut });
+                }
                 match err {
                     Some(d) => {
                         self.push(d);
@@ -3246,13 +3268,48 @@ impl Parser {
         let at = self.bump().span;
         if self.body_depth > 0 {
             if l != symtab.W_UNDERSCORE {
+                let del = self.item_cut(self.pos - 1, self.pos - 1);
                 let d = Diag.error(at, format("lifetimes are inferred in a body: delete `'", self.name(l), "`")).note(None, format("a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives"))
-                    .fix(format("delete the lifetime"), edit1(at, format("")), "fix/parser.rs:view_lifetime#1");
+                    .fix(format("delete the lifetime"), edit1(del, format("")), "fix/parser.rs:view_lifetime#1");
                 self.push(d);
             }
             return;
         }
+        // (What deleting it deletes, for the checker's quick fixes: KF16.)
+        let cut = self.item_cut(self.pos - 1, self.pos - 1);
+        if cut.lo != at.lo || cut.hi != at.hi {
+            self.lt_cuts.push(SpanPair { a: at, b: cut });
+        }
         lts.push(self.new_ident(Ident { name: l, span: at }));
+    }
+
+    /// klc's `item_cut` (KF16): what deleting the tokens `k0` to `k1`
+    /// deletes so that what is left still parses: after a `+` (`dyn Tr +
+    /// 'a`) the `+` too; alone in a `<...>` list the `<>` too; one of
+    /// several its comma; else the tokens.
+    fn item_cut(self, k0: i64, k1: i64) -> Span {
+        let last = self.toks.len - 1;
+        let lo = self.toks[k0].span.lo;
+        let hi = self.toks[k1].span.hi;
+        let prev = if k0 > 0 { self.toks[k0 - 1].tok } else { Tok.Eof };
+        let next = self.toks[if k1 + 1 < last { k1 + 1 } else { last }].tok;
+        let closes = match next {
+            Tok.Gt | Tok.Shr | Tok.Ge | Tok.ShrEq => true,
+            _ => false,
+        };
+        if prev == Tok.Plus && k0 >= 2 {
+            return Span { lo: self.toks[k0 - 2].span.hi, hi: hi };
+        }
+        if prev == Tok.Lt && closes {
+            return Span { lo: self.toks[k0 - 1].span.lo, hi: self.toks[k1 + 1].span.lo + 1 };
+        }
+        if next == Tok.Comma {
+            return Span { lo: lo, hi: self.toks[if k1 + 2 < last { k1 + 2 } else { last }].span.lo };
+        }
+        if prev == Tok.Comma && closes && k0 >= 2 {
+            return Span { lo: self.toks[k0 - 2].span.hi, hi: hi };
+        }
+        Span { lo: lo, hi: hi }
     }
 
     /// `const` or `raw` after `*` or `[]`.

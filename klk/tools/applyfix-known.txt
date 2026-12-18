@@ -1,0 +1,8 @@
+# sh6.py applyfix's known exceptions (KF16): quick fixes that, applied, legitimately
+# leave a syntax error or the diagnostic they fix. One per line, tab-separated:
+# FILE (in the repository, or guide/NAME), the fix's title, syntax|still, and why.
+# A full run fails on an entry it no longer meets: delete it then.
+tests/fail/gtraits_decl.kl	add the missing constant	syntax	a placeholder on purpose: `let SIDES: T;` asks for its value ("give SIDES its value"), which only the writer knows
+tests/lsp/sites/impl_items.kl	add the missing constant	still	the item goes at the impl's end, after `fn are(self: &Self)`, a syntax error on purpose whose recovery skips to the `}`, so the parser never sees it; in a file that parses (gtraits_decl.kl) it is added
+tests/lsp/sites/impl_items.kl	add the missing type	still	the item goes at the impl's end, after `fn are(self: &Self)`, a syntax error on purpose whose recovery skips to the `}`, so the parser never sees it; in a file that parses (gtraits_decl.kl) it is added
+tests/fail/lifetimes_static_bound_t08.kl	write `'static` for `'b`	still	a chain: `fn g<'b: 'static, 'a: 'b>` becomes `fn g<'a: 'static>`, the same error on `'a`, which the same fix then removes

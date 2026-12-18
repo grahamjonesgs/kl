@@ -1081,11 +1081,29 @@ impl FnChecker<'_> {
         let pd = &self.g.params[p];
         let text = self.g.inst_text(bi, &Type::Param(p));
         if matches!(pd.of, ParamOf::Projection(_)) {
-            return (format!("add `where {}: {text}`", pd.name), Vec::new());
+            return (format!("add `where {}: {text}`", pd.name), self.bound_edits(p, &text));
         }
-        let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
-        let edit = if pd.written.is_empty() { format!(": {text}") } else { format!(" + {text}") };
-        (format!("add the bound: `{}: {text}`", pd.name), vec![(at, edit)])
+        (format!("add the bound: `{}: {text}`", pd.name), self.bound_edits(p, &text))
+    }
+
+    /// The edit adding the bound `text` to parameter `p` (KF16):
+    /// `ParamDef::bound_edit`'s, or for a projection's a `where` on the
+    /// function being checked, after its predicate on the projection or its
+    /// last (none in a trait's `impl`, whose methods may not ask more than
+    /// the trait's).
+    pub(super) fn bound_edits(&self, p: ParamId, text: &str) -> Vec<(Span, String)> {
+        let pd = &self.g.params[p];
+        if !matches!(pd.of, ParamOf::Projection(_)) {
+            return vec![pd.bound_edit(self.g.text_after(pd.decl.hi), text)];
+        }
+        let Some((body, wheres)) = &self.own_where else { return Vec::new() };
+        if let Some((_, pred)) = wheres.iter().find(|(ty, _)| self.g.text_of(*ty).is_some_and(|t| t == pd.name)) {
+            return vec![(Span { lo: pred.hi, hi: pred.hi }, format!(" + {text}"))];
+        }
+        match wheres.last() {
+            Some((_, pred)) => vec![(Span { lo: pred.hi, hi: pred.hi }, format!(", {}: {text}", pd.name))],
+            None => vec![(Span { lo: *body, hi: *body }, format!("where {}: {text} ", pd.name))],
+        }
     }
 
     /// Does the type argument `t` of parameter `p` have `p`'s bounds (`who`
@@ -1195,9 +1213,7 @@ impl FnChecker<'_> {
     /// and edit.
     pub(super) fn bound_fix(&self, p: ParamId, b: Bound) -> (String, Vec<(Span, String)>) {
         let pd = &self.g.params[p];
-        let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
         let bn = self.g.trait_name(b);
-        let edit = if pd.written.is_empty() { format!(": {bn}") } else { format!(" + {bn}") };
         // The list the parameter is in, with the bound.
         let list: Vec<String> = self
             .g
@@ -1234,7 +1250,7 @@ impl FnChecker<'_> {
             ParamOf::TraitParam(t) => format!("trait {}", self.g.trait_name(t)),
             ParamOf::Projection(_) => format!("where {}: {bn}", pd.name),
         };
-        (format!("add the bound: `{head}`"), vec![(at, edit)])
+        (format!("add the bound: `{head}`"), self.bound_edits(p, &bn))
     }
 
     /// An operation on a value of a type holding a type parameter, which

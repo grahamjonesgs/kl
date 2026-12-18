@@ -34,6 +34,11 @@ pub struct Module {
     /// tokens from `move` on, and the declaration that made `move` an
     /// ordinary name there. The first error in such a span gets a note.
     pub move_names: Vec<(Span, Span)>,
+    /// What a quick fix deleting a lifetime deletes, where that is more
+    /// than the lifetime (KF16, the parser's `item_cut`): by the
+    /// lifetime's start, a lifetime written in a signature's type, and a
+    /// lifetime parameter bounded by `'static` (with its bounds).
+    pub lt_cuts: Vec<(u32, Span)>,
 }
 
 /// An `impl` block's header: `impl Name`, or `impl<T: Ord> Name<T>`

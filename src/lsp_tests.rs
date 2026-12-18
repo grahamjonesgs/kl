@@ -2959,3 +2959,51 @@ fn lt2x_quick_fixes() {
     let actions = h.request("textDocument/codeAction", params).unwrap();
     assert!(!actions.to_string().contains("write `+ 'a`"), "{actions}");
 }
+
+/// KF16 (the Fable review's 3.3): quick fixes that left a syntax error,
+/// edited the wrong place or changed nothing. Each, applied, leaves a
+/// program without diagnostics (`quick_fix`'s check), and the text is as
+/// written here.
+#[test]
+fn kf16_quick_fixes() {
+    // "delete the lifetime" in a body: `+ 'a` with its `+`, a lone `<'a>`
+    // with its `<>`, one of two with its comma.
+    let t = fix1(&format!("{LT2X_REST}fn total<'a>(r: Rest<'a>) -> i64 {{\n    let b: box dyn Show + 'a = box r;\n    b.show()\n}}\nfn main() {{\n    let t = format(\"abc\");\n    print(total(Rest {{ s: t[..], n: 1 }}), \"\\n\");\n}}\n"), "lifetimes are inferred in a body", "delete the lifetime");
+    assert!(t.contains("    let b: box dyn Show = box r;\n"), "{t}");
+    let lone = "struct L<'a> { s: str }\nfn first<'a>(l: L<'a>) -> str<'a> {\n    let m: L<'a> = l;\n    m.s\n}\nfn main() {\n    print(first(L { s: \"x\" }), \"\\n\");\n}\n";
+    let t = fix1(lone, "lifetimes are inferred in a body", "delete the lifetime");
+    assert!(t.contains("    let m: L = l;\n"), "{t}");
+    // "delete the lifetime" of one not declared, in a signature.
+    let t = fix1("fn f(x: str<'b>) -> i64 {\n    x.len\n}\nfn main() {\n    print(f(\"ab\"), \"\\n\");\n}\n", "`'b` isn't declared", "delete the lifetime");
+    assert!(t.contains("fn f(x: str) -> i64 {"), "{t}");
+    // "write `'static` for `'a`": the parameter gone and `'static` in its
+    // places; with another parameter, its comma gone.
+    let t = fix1("fn f<'a: 'static>(x: str<'a>) -> str<'static> {\n    x\n}\nfn main() {\n    print(f(\"x\"), \"\\n\");\n}\n", "as a lifetime's bound", "write `'static` for `'a`");
+    assert!(t.contains("fn f(x: str<'static>) -> str<'static> {"), "{t}");
+    let t = fix1("fn f<'a: 'static, T>(x: str<'a>, t: T) -> str<'static> {\n    x\n}\nfn main() {\n    print(f(\"x\", 1), \"\\n\");\n}\n", "as a lifetime's bound", "write `'static` for `'a`");
+    assert!(t.contains("fn f<T>(x: str<'static>, t: T) -> str<'static> {"), "{t}");
+    // "delete it" of a lone `<'static>`: its `<>` too.
+    let t = fix1("fn a<'static>(x: i64) -> i64 {\n    x\n}\nfn main() {\n    print(a(1), \"\\n\");\n}\n", "is no lifetime parameter", "delete it");
+    assert!(t.contains("fn a(x: i64) -> i64 {"), "{t}");
+    // "add the bound: `where Self.A: PartialOrd`": the `where` on the
+    // method, or after its predicate on the projection.
+    let proj = "trait Tr {\n    type A;\n    fn get(self: Self) -> Self.A;\n    fn lt(self: Self, o: Self.A) -> bool WHERE{\n        self.get() < o\n    }\n}\nstruct W {}\nimpl Tr for W {\n    type A = i64;\n    fn get(self: Self) -> i64 {\n        1\n    }\n}\nfn main() {\n    print(W {}.lt(2), \"\\n\");\n}\n";
+    let t = fix1(&proj.replace("WHERE", ""), "needs `Self.A: PartialOrd`", "add the bound: `where Self.A: PartialOrd`");
+    assert!(t.contains("fn lt(self: Self, o: Self.A) -> bool where Self.A: PartialOrd {"), "{t}");
+    let t = fix1(&proj.replace("WHERE", "where Self.A: Copy "), "needs `Self.A: PartialOrd`", "add the bound: `where Self.A: PartialOrd`");
+    assert!(t.contains("where Self.A: Copy + PartialOrd {"), "{t}");
+    // A trait's `Self`: after its supertraits.
+    let t = fix1("trait Tr: Eq {\n    fn lt(self: Self, o: Self) -> bool {\n        self < o\n    }\n}\nfn main() {}\n", "needs `Self: PartialOrd`", "add the bound: `trait Tr`");
+    assert!(t.contains("trait Tr: Eq + PartialOrd {"), "{t}");
+    // A parameter bounded in a `where`: the bound in its `<...>`.
+    let t = fix1("fn f<T>(a: T, b: T) -> bool where T: Eq {\n    a < b\n}\nfn main() {\n    print(f(1, 2), \"\\n\");\n}\n", "needs `T: PartialOrd`", "add the bound");
+    assert!(t.contains("fn f<T: PartialOrd>(a: T, b: T) -> bool where T: Eq {"), "{t}");
+    let t = fix1("fn g<T>(x: T, y: T) -> T where T: Copy {\n    x + y\n}\nfn main() {\n    print(g(1, 2), \"\\n\");\n}\n", "can't be applied to T", "add the bound `ops.Add<Output = T>`");
+    assert!(t.contains("fn g<T: ops.Add<Output = T>>(x: T, y: T) -> T where T: Copy {"), "{t}");
+    let t = fix1("fn f<T>(x: T) -> bool where T: Eq {\n    let a = x;\n    let b = x;\n    a == b\n}\nfn main() {\n    print(f(1), \"\\n\");\n}\n", "moved here after it was moved", "add the bound `T: Copy`");
+    assert!(t.contains("fn f<T: Copy>(x: T) -> bool where T: Eq {"), "{t}");
+    // "copy into a `let` first": before the statement that makes the
+    // closure, not the call's.
+    let t = fix1("fn keep<F: Fn(i64) -> i64>(f: F) -> F {\n    var v: [dyn]F = [];\n    v.push(f);\n    v.pop().unwrap()\n}\nfn main() {\n    var n = 1;\n    n += 1;\n    let r = |x: i64| x + n;\n    let h = keep(r);\n    print(h(2), \"\\n\");\n}\n", "keeps its `F`", "copy into a `let` first");
+    assert!(t.contains("    let n = n;\n    let r = |x: i64| x + n;\n    let h = keep(r);\n"), "{t}");
+}

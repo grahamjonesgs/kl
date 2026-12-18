@@ -2665,6 +2665,25 @@ pub struct ParamDef {
 }
 
 impl ParamDef {
+    /// Where a quick fix adds the bound `bound` to this parameter, and the
+    /// text (KF16; not a projection's, whose bound is a `where`): after its
+    /// bounds in its `<...>`, else `: bound` after its name there (bounds
+    /// in a `where` stay as they are); a trait's `Self` after the trait's
+    /// header, its supertraits' if it has some. `after`: the text of the
+    /// file from the end of its declaration.
+    pub fn bound_edit(&self, after: &str, bound: &str) -> (crate::diag::Span, String) {
+        const WS: [char; 4] = [' ', '\t', '\n', '\r'];
+        let mut at = self.decl.hi;
+        let more = if let ParamOf::Trait(_) = self.of {
+            let head = after.find('{').map_or("", |i| &after[..i]).trim_end_matches(WS);
+            at += head.len() as u32;
+            head.contains(':')
+        } else {
+            self.decl.hi > self.span.hi || after.trim_start_matches(WS).starts_with(':')
+        };
+        (crate::diag::Span { lo: at, hi: at }, format!("{}{bound}", if more { " + " } else { ": " }))
+    }
+
     /// A parameter with the bounds `written` (traits without arguments).
     pub fn new(name: String, written: Vec<Bound>, bounds: Bounds, span: crate::diag::Span, decl: crate::diag::Span, of: ParamOf) -> ParamDef {
         let written_insts = written.iter().map(|&t| TraitInst::bare(t)).collect();

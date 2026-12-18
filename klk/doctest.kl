@@ -1110,7 +1110,13 @@ test fn transcript_helpers_as_rust() {
     assert(signal_name(24) == " (SIGXCPU)");
     assert(signal_name(31) == " (SIGSYS)");
     assert(signal_name(34) == "");
-    assert(seconds("1e305"));
+    // `seconds`: under 2^64 s, as klc's `Duration` (KF11; tests/kf10.rs
+    // `kf11_timeout_past_a_duration`, whose times these are; KF16: this
+    // test still took 1e305).
+    assert(seconds("1e19"));
+    assert(seconds("18446744073709549568"));
+    assert(!seconds("18446744073709551616"));
+    assert(!seconds("1e305"));
     assert(!seconds("inf"));
     assert(!seconds("0"));
 }

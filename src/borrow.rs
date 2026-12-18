@@ -7524,8 +7524,7 @@ impl<'a> Moves<'a> {
         {
             let pd = &self.prog.params[p];
             let n = &pd.name;
-            let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
-            let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+            let (at, edit) = pd.bound_edit(self.prog.text_around(pd.decl.hi).1, b.name());
             let mut d = d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)));
             // (Another method's own `where` on it: milestone I-b, the
             // verification's MAJOR 1.)
@@ -8065,8 +8064,8 @@ fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
     let pd = &prog.params[p];
     let n = &pd.name;
     // (The quick fix the use-after-move error has, the review's N1.)
-    let edit = if pd.written.is_empty() { ": Copy".to_string() } else { " + Copy".to_string() };
-    let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(Span { lo: pd.decl.hi, hi: pd.decl.hi }, edit)]);
+    let (at, edit) = pd.bound_edit(prog.text_around(pd.decl.hi).1, "Copy");
+    let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]);
     let at = d.span.lo;
     let d = d
         .note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))

@@ -1018,7 +1018,7 @@ impl Walk<'_> {
                         Diag::error(w.span, format!("`'{}` isn't declared: add it to the function's generics, `fn {fname}<'{}>`", w.name, w.name))
                             .note(None, "every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)")
                             .fix(format!("declare `'{}`", w.name), vec![(at, text)])
-                            .fix("delete the lifetime", vec![(w.span, String::new())]),
+                            .fix("delete the lifetime", vec![(self.g.lt_cut(w.span), String::new())]),
                     );
                     return None;
                 }
@@ -1258,6 +1258,52 @@ pub fn around(g: &Globals, dl: &DeclLts, f: &ast::FnDecl) -> Vec<String> {
     out
 }
 
+/// The fix "write `'static` for `'a`" of `'a: 'static` (KF16): the
+/// parameter deleted (`item_cut`), and `'static` written for each `'a` in
+/// the rest of the signature.
+fn static_for(g: &Globals, f: &ast::FnDecl, lp: &ast::LifetimeParam) -> Vec<(Span, String)> {
+    let name = &lp.name.name;
+    let last = lp.bounds.last().map_or(lp.name.span.hi, |b| b.span.hi);
+    let mut out = vec![(g.lt_cut(Span { lo: lp.name.span.lo, hi: last }), String::new())];
+    let mut ls = Vec::new();
+    for p in &f.params {
+        written(&p.ty, &mut ls);
+    }
+    if let Some(r) = &f.ret {
+        written(r, &mut ls);
+    }
+    for gp in &f.generics {
+        for b in &gp.bounds {
+            bound_written(b, &mut ls);
+        }
+    }
+    for w in &f.wheres {
+        written(&w.ty, &mut ls);
+        for b in &w.bounds {
+            bound_written(b, &mut ls);
+        }
+    }
+    for x in f.lifetimes.iter().filter(|x| x.name.name != *name) {
+        ls.extend(x.bounds.iter().cloned());
+    }
+    ls.extend(f.t_outlives.iter().map(|(_, l)| l.clone()));
+    let mut at: Vec<Span> = ls.into_iter().filter(|l| l.name == *name).map(|l| l.span).collect();
+    at.sort_by_key(|s| (s.lo, s.hi));
+    at.dedup();
+    out.extend(at.into_iter().map(|s| (s, "'static".to_string())));
+    out
+}
+
+/// A bound's written lifetimes (its arguments' and bindings').
+fn bound_written(b: &ast::BoundRef, out: &mut Vec<Ident>) {
+    for a in &b.args {
+        written(a, out);
+    }
+    for (_, t) in &b.bindings {
+        written(t, out);
+    }
+}
+
 /// Function `id`'s regions (E1′–E9), with the names-level errors of its
 /// written lifetimes. None for a function no lifetime routing applies to
 /// (no view parameter or result).
@@ -1313,7 +1359,7 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
                 "static" => w.diags.push(
                     not_yet(b.span, "static", "as a lifetime's bound")
                         .note(None, "a lifetime that outlives `'static` is `'static`: write `'static` in its place")
-                        .fix(format!("write `'static` for `'{}`", lp.name.name), vec![(b.span, String::new())]),
+                        .fix(format!("write `'static` for `'{}`", lp.name.name), static_for(g, f, lp)),
                 ),
                 n => match w.env.iter().find(|(x, _)| x == n) {
                     Some(&(_, bl)) => w.pairs.push((a, bl)),

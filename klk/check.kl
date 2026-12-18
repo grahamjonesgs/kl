@@ -159,6 +159,11 @@ pub struct Fs {
     stmt_los: [dyn]Option<u32>,
     body_first: Option<(u32, u32)>,
     fixed_params: [dyn]Span,
+    /// The function's body (its `{`; None outside a function and in a
+    /// trait's `impl`) and its own `where` predicates (each its type and
+    /// itself): a quick fix's `where` on a projection goes there (KF16).
+    own_body: Option<u32>,
+    own_wheres: [dyn](Span, Span),
 }
 
 /// closures.rs's `Frame`: a closure whose body is being checked.
@@ -252,6 +257,8 @@ pub fn new_fs(ret: i64) -> Fs {
         stmt_los: [],
         body_first: None,
         fixed_params: [],
+        own_body: None,
+        own_wheres: [],
     }
 }
 
@@ -670,6 +677,20 @@ impl Ck {
         // (LT2x, X2: a branch of the body's value is coerced for its
         // result.)
         self.dpos.outer_pos = self.boxed_view_ok(DestKind.Return, 0);
+        // Where a fix's `where` goes (KF16): not in a trait's `impl`.
+        var in_impl = false;
+        if let Some(m) = f.method {
+            if let Some(ast.TraitPart.Impl(_)) = m.trait_ {
+                in_impl = true;
+            }
+        }
+        if !in_impl {
+            self.f.own_body = Some(self.g.tree.blocks[f.body].span.lo);
+            for k in 0..f.wheres.len {
+                let wp = self.g.tree.wheres[self.g.tree.ids[f.wheres.start + k]];
+                self.f.own_wheres.push((self.g.tree.types[wp.ty].span, wp.span));
+            }
+        }
         // Where the body's first statement starts (the fix `var f = f;`
         // for a parameter called as `FnMut` goes there).
         let bopen = self.g.tree.blocks[f.body].span.lo;
@@ -5798,6 +5819,9 @@ impl Ck {
     /// A closure expression (closures.rs `closure`).
     fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
         let cl = self.g.tree.closures[c];
+        if let Some(lo) = self.stmt_lo_now() {
+            self.g.closure_stmts.push(types.Pair { a: cl.head.lo as i64, b: lo as i64 });
+        }
         let hint = take(&self.f.closure_hint);
         var fn_ps: Option<i64> = None;
         var fn_r = 0;
@@ -24916,9 +24940,8 @@ impl Ck {
                     _ => false,
                 };
                 if !proj {
-                    let decl = self.g.tys.params[p].decl;
-                    let e = if self.g.tys.params[p].written.len == 0 { format(": ", bound) } else { format(" + ", bound) };
-                    let fix = self.with_use_ops(Span { lo: decl.hi, hi: decl.hi }, e, span);
+                    let be = types.bound_edit(&self.g.tys.params[p], self.g.text_after(self.g.tys.params[p].decl.hi), bound[..]);
+                    let fix = self.with_use_ops(be.a, be.b, span);
                     d = d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check/user_ops.rs:op_error#1");
                 } else {
                     d = d.help(format("add `where ", pn, ": ", bound, "` (with `use ops;`)"));
@@ -24978,8 +25001,8 @@ impl Ck {
                 let bound = format("ops.", tn, "<Output = ", shown, ">");
                 let pn = self.g.tys.params[p].name.clone();
                 let decl = self.g.tys.params[p].decl;
-                let e = if self.g.tys.params[p].written.len == 0 { format(": ", bound) } else { format(" + ", bound) };
-                let fix = self.with_use_ops(Span { lo: decl.hi, hi: decl.hi }, e, decl);
+                let be = types.bound_edit(&self.g.tys.params[p], self.g.text_after(decl.hi), bound[..]);
+                let fix = self.with_use_ops(be.a, be.b, decl);
                 d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check/user_ops.rs:op_help#1")
             }
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
@@ -26984,22 +27007,41 @@ impl Ck {
     /// generic.rs `bound_fix_inst`'s edits: the bound after `p`'s
     /// declaration (none for a projection's, a `where`).
     fn bound_fix_inst_edits(var self, p: i64, bi: i64) -> [dyn]diag.Edit {
-        if let types.ParamOf.Projection(_) = self.g.tys.params[p].of {
-            return [];
-        }
         let pt = self.g.tys.mk(Type.Param(p));
         let text = self.g.inst_text(bi, pt);
-        let pd = &self.g.tys.params[p];
-        let e = if pd.written.len == 0 { format(": ", text) } else { format(" + ", text) };
-        diag.edit1(Span { lo: pd.decl.hi, hi: pd.decl.hi }, e)
+        self.bound_edits(p, text[..])
     }
 
     /// generic.rs `bound_fix`'s edit: the bound after `p`'s declaration.
     fn bound_fix_edits(self, p: i64, b: i64) -> [dyn]diag.Edit {
         let bn = self.g.trait_name(b);
+        self.bound_edits(p, bn[..])
+    }
+
+    /// generic.rs `bound_edits` (KF16): the edit adding the bound `text` to
+    /// parameter `p`, `types.bound_edit`'s, or for a projection's a `where`
+    /// on the function being checked, after its predicate on the projection
+    /// or its last (none in a trait's `impl`).
+    fn bound_edits(self, p: i64, text: str) -> [dyn]diag.Edit {
         let pd = &self.g.tys.params[p];
-        let e = if pd.written.len == 0 { format(": ", bn) } else { format(" + ", bn) };
-        diag.edit1(Span { lo: pd.decl.hi, hi: pd.decl.hi }, e)
+        let types.ParamOf.Projection(_) = pd.of else {
+            let e = types.bound_edit(pd, self.g.text_after(pd.decl.hi), text);
+            return diag.edit1(e.a, e.b);
+        };
+        let Some(body) = self.f.own_body else { return [] };
+        for x in self.f.own_wheres.iter() {
+            if let Some(t) = self.g.text_of(x.0) {
+                if t == pd.name[..] {
+                    return diag.edit1(Span { lo: x.1.hi, hi: x.1.hi }, format(" + ", text));
+                }
+            }
+        }
+        let n = self.f.own_wheres.len;
+        if n > 0 {
+            let hi = self.f.own_wheres[n - 1].1.hi;
+            return diag.edit1(Span { lo: hi, hi: hi }, format(", ", pd.name, ": ", text));
+        }
+        diag.edit1(Span { lo: body, hi: body }, format("where ", pd.name, ": ", text, " "))
     }
 
     fn bound_fix_inst_help(var self, p: i64, bi: i64) -> String {

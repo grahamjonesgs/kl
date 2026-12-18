@@ -1,0 +1,45 @@
+// KF16: a quick fix adding a bound puts it where it holds (the Fable
+// review's 3.3, `sh6.py applyfix`): a projection's in a `where` on the
+// function (after its predicate on the projection, or its last), a trait's
+// `Self` after its supertraits, a parameter bounded in a `where` in its
+// `<...>`.
+
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn lt(self: Self, o: Self.A) -> bool {
+        self.get() < o
+    }
+    fn le(self: Self, o: Self.A) -> bool where Self.A: Copy {
+        self.get() <= o
+    }
+    fn gt(self: Self, o: Self.A) -> bool
+    where
+        Self.A: Copy,
+        Self: Copy,
+    {
+        self.get() > o
+    }
+}
+
+trait Ordered: Eq {
+    fn less(self: Self, o: Self) -> bool {
+        self < o
+    }
+}
+
+trait Plain {
+    fn less(self: Self, o: Self) -> bool {
+        self < o
+    }
+}
+
+fn f<T>(a: T, b: T) -> bool where T: Eq {
+    a < b
+}
+
+fn g<T>(x: T, y: T) -> T where T: Copy {
+    x + y
+}
+
+fn main() {}

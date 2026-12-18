@@ -337,6 +337,12 @@ pub struct Globals {
     /// `()` to a result parameter, accepted pending the verdicts (milestone
     /// J, check/callonly.rs).
     pub obligations: RefCell<Vec<crate::check::Obligation>>,
+    /// The parser's `lt_cuts` (KF16): what a quick fix deleting a
+    /// lifetime deletes, by the lifetime's start.
+    pub lt_cuts: Vec<(u32, Span)>,
+    /// Where the statement making each closure starts, by the closure's
+    /// head (KF16: the quick fix's `let` copies go there).
+    pub closure_stmts: RefCell<HashMap<u32, u32>>,
     /// The closure-held views given as type arguments (milestone V-a,
     /// check/viewparams.rs), checked once the verdicts are known.
     pub view_obligations: RefCell<Vec<crate::check::ViewObligation>>,
@@ -398,6 +404,12 @@ impl Globals {
             Some((base, text)) => text.get(..pos - base).unwrap_or(""),
             None => "",
         }
+    }
+
+    /// What a quick fix deleting the lifetime at `span` deletes (KF16):
+    /// the parser's `lt_cuts`, or `span`.
+    pub fn lt_cut(&self, span: Span) -> Span {
+        self.lt_cuts.iter().find(|(lo, _)| *lo == span.lo).map_or(span, |x| x.1)
     }
 
     /// The indentation of the line `pos` is on, when only white space is
@@ -1740,6 +1752,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         closure_funcs: RefCell::new(Vec::new()),
         closure_dead: RefCell::new(Vec::new()),
         obligations: RefCell::new(Vec::new()),
+        closure_stmts: RefCell::new(HashMap::new()),
+        lt_cuts: module.lt_cuts.clone(),
         view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),

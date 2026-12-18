@@ -86,7 +86,7 @@ fn tree_lines(m: &ast::Module) -> String {
 /// `--merged`: the merged tree, then `Modules` (SH2).
 fn merged_lines(out: &mut String, m: &ast::Module, digest: bool) {
     // (Whole: a new field is a compile error here until it is printed.)
-    let ast::Module { items: m_items, uses, mods, broken, impls, move_names } = m;
+    let ast::Module { items: m_items, uses, mods, broken, impls, move_names, lt_cuts: _ } = m;
     // The items of built-in modules as one digest (they are the same in
     // every program); the program's own modules' items in full.
     let mut lib = String::new();
