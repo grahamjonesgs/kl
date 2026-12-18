@@ -11879,3 +11879,142 @@ correct, 25 imprecise, 2 wrong). Comments, ARCHITECTURE.md and one generator onl
 | `sh6.py sites` | regenerated (286 sites; only klk line numbers changed) |
 | `expect.py`, klc | 19,878 jobs, 0 differ, 0 stale |
 | `expect.py --kind klk` (build-tools.sh pair from this tree) | 19,878 jobs, 0 differ, 0 stale |
+
+## 82. KF15: three open klc/klk bugs (2026-12-18)
+
+Three items left open by KF14's review and by SH6s-3 (OPEN_ITEMS "KF14 merged", "SH6s-3 merged").
+Branch `kf15` from main 238e108. Built by Opus. Two are fixed in both compilers; the third would
+change which programs are accepted, so it is reported, not fixed (§82.2).
+
+### 82.1 `local_param_copies` was linear in all the parameters per method (KF14 review, MINOR 1)
+
+After the body of a function with its own `where` on a shared projection, `local_param_copies`
+(klc names/traits.rs; klk check.kl) makes the body's own copies of those parameters and of their
+projections, found by owner. klc built that owner map over every parameter of the program for
+each such method (a `HashMap` rebuilt, 47% of the time in hashing and allocation); klk scanned
+every parameter for each parameter it copied, with no allocation. Both were methods × parameters:
+perf/mixA_inplace.kl (the suite's `many_projections`, 8,000 generic functions, then a trait with
+2,000 default methods `fn cN<U: Tr>(self, u: U) -> Self.A where Self.A: From<U>`) took klc 47 s.
+
+Both now keep the map as the parameters grow, as `proj_roots` is kept (KF13): klc
+`Globals.proj_children` and klk `Names.proj_children`/`proj_children_params`, a watermark and the
+projection parameters (not copies) by owner, in parameter order, brought up to date at each call.
+It is exact because a parameter's `proj` owner and `copy_of` never change once it is pushed, but
+for the copies' own (which the map leaves out): the in-place replacements (`push_local_bounds`,
+`bounded_defs`, the impl-method checks) only change bounds and instances, and the one `pop`
+(names phase, trait placeholders) is before the first call. The output is unchanged: IR and
+diagnostics byte-identical before and after, klc and klk, on the four perf inputs.
+
+| input (release, `--emit-ll`) | klc before | klc after | klk before | klk after |
+|---|---|---|---|---|
+| mixA_inplace (8,000 fns + 2,000 methods) | 46.6 s | 1.31 s | 2.32 s | 0.80 s |
+| mixA_half (8,000 + 1,000) | 23.0 s | 0.98 s | 1.63 s | 0.73 s |
+| many_mixed | 54.6 s | 1.51 s | 2.53 s | 1.07 s |
+| many_projections (8,000 fns) | 0.94 s | 0.85 s | 0.64 s | 0.64 s |
+
+(Inputs in ~/.cache/kl-kf14-review/perf; one run for klc before, the best of two otherwise. The
+review measured 32 s for klc on a quieter machine.)
+
+### 82.2 The stale "doesn't convert" message through an in-place bound's copies: not fixed
+
+The cause (probes b4/b4r, ~/.cache/kl-kf14-review/probes): the copies `local_param_copies` makes
+after `fn conv(..) where Self.A: From<Self.B>` carry the bound `From<Self.B>` and are ordinary
+parameters to `index_bound_args`, which indexes (From, `Self.B`) for good at the next function. A
+later sibling's `b.into()` on `Self.B` then finds `Into` by rule, and the conversion check refuses
+it with "`Self.A` doesn't convert from a `Self.B`" instead of "the method `into` needs `Self.B:
+Into<Self.A>`". The same in klc, KF14's klk and main's klk before KF13 (whose full scan read the
+copies too): a klc bug klk copied.
+
+The fix is one line in both (`index_bound_args` skips parameters with `copy_of`, which are a body's
+own, as `proj_roots` skips them). Tried in klc: b4 then gets b4r's message, and b8/b8r stay
+accepted. **But it changes a verdict**, so it is not made (the language is frozen):
+
+```kl
+struct S<T> { x: T }
+impl<T> From<T> for S<T> { fn from(x: T) -> S<T> { S { x: x } } }
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+trait K {
+    type A;
+    type B;
+    fn conv(self, b: Self.B) -> Self.A where Self.A: From<Self.B> { b.into() }
+    fn other(self, b: Self.B) -> S<Self.B> { b.into() }
+}
+struct W {}
+impl K for W { type A = C; type B = i64; }
+fn main() { let w = W {}; print(w.conv(3).d, " ", w.other(4).x, "\n"); }
+```
+
+klc and klk accept it today and print `3 4`: the stale entry gives `other`'s `b.into()` the `Into`
+method, and `S<Self.B>: From<Self.B>` holds by the written `impl`. With the two methods swapped,
+both refuse it ("the method `into` needs `Self.B: Into<S<Self.B>>`"), as they refuse a plain
+`fn f<T>(b: T) -> S<T> { b.into() }`. The fix makes the first order refused too (consistent, and
+Kl's rule for `x.into()` on a type parameter), so it refuses a program both compilers accept.
+Rust accepts both orders (its blanket `Into` for every `From`). Probes v2_generic_impl.kl,
+v2r_generic_impl.kl in ~/.cache/kl-kf15-tmp/probes. Nothing in the corpus relies on it: klc with
+the one-line fix, over the whole of tests/expect (19,935 jobs), differs only in 33 jobs that need
+the toolchain beside the checkout (the trial klc was built outside it): no diagnostics, status or
+IR digest changed. A decision for Graham: OPEN_ITEMS, KF15.
+
+### 82.3 Both language servers overflowed their stacks on one generated session
+
+The session (`sh6.py sessions`, probe a8a0e2cbf5b0fce6 over f08_mixed_elem_sibling.kl, seed
+5335) breaks the text into `struct R<'a> { s: [dyn]*const R, wr: *[dyn]i64 }`: a view struct
+holding an owner of views of its own type. Not an IDE problem: `klc build` of `struct R<'a> { s:
+[dyn]*const R } fn main() {}` overflowed too, in klc (abort) and klk (SIGSEGV), on main as well.
+
+A real infinite recursion, not deep input (klc's backtrace, types.rs): `lts_elem(*const R)` (may
+`*const R` be a rule 1 owner's element?) runs `held_closures` and `holds_view_instance`, fresh
+walks that go through `*const R` into `R`'s fields and ask `view_like([dyn]*const R)`, so
+`view_targets` of the owner, so `lts_elem(*const R)` again, with the same view structs open, for
+ever. `view_targets`' cycle cut (KF3) is only at view structs, and `view_like(R)` answers `true`
+for a view struct without entering it. Every shape of it overflowed: `Option<[dyn]*const R>`,
+`[dyn](*const R, i64)`, `box *const R`, `[2]*R`, `[dyn]Option<*const R>`, `[dyn][dyn]*const R`,
+`enum E<'a> { A([dyn]*const E), B }`, and `P`/`Q` holding owners of views of each other. With a
+view struct between (`struct R<'a> { s: Option<V> }`, `struct V<'a> { x: [dyn]*const R }`) it
+ended: the inner walk is cut at `V`.
+
+The fix (klc types.rs, klk types.kl, the same): `lts_elem` keeps the elements it is deciding, each
+with the number of view structs `view_targets` has open (klc thread-local `LTS_OPEN`, popped on
+unwind as `view_targets`' `Open`; klk `Tys.lts_open`). Asked again of the same element with the
+same number open, it answers `true`: the walk already open decides it (the greatest fixed point).
+That condition is the one that recursed for ever: with no view struct opened on the way, the
+inner call repeats the outer one's walk and meets the same question again; with one opened, the
+inner walk is cut there and the old answer stands, so no program that compiled before is
+affected. Such programs now compile and run in both compilers (tests/run below), with the same IR
+and diagnostics, and the session's answers are byte-identical between the two servers.
+
+### 82.4 Tests
+
+- src/kf15_tests.rs `many_methods_with_their_own_where_are_quick` (mixA_inplace generated; 10 s in
+  release, 100 s in debug; it takes about 1 s) and the suite's "gtraits: many default methods
+  with their own where on a projection" (20 s, as `many_projections`; under `KLC=build/klc` too).
+- tests/run/kf15_view_struct_owns_views_of_itself.kl: `R` (a tree, counted), `O`, `T`, `E`, `P`/`Q`
+  (`3 b`, `o1`, `t1 7`, `2 1`, `pq`); its records in tests/expect and tests/ir.sums
+  (`expect.py --update --match kf15_`).
+- lsp::tests::view_struct_owning_views_of_itself (open, diagnostics, hover, completion; the
+  session's broken text, a code action, hover) and its session
+  tests/lsp/sessions/view_struct_owning_views_of_itself.log (`sh6.py import`: replay equal). Main's
+  klk dies on it with SIGSEGV.
+- No test for §82.2 (not fixed).
+- klk/tools/sh6-sites.txt regenerated (`sh6.py sites`; klk line numbers only).
+
+### 82.5 Gates
+
+Binaries: klc `cargo build --release` at 7afb521 (sha256 2b25357f…); klk by build-tools.sh at
+7afb521, tree clean (~/.cache/kl-kf15-tmp/fx, sources digest 0611efbe…); ac49175 changes only
+sh6-sites.txt. Logs in ~/.cache/kl-kf15-tmp/gates.
+
+| gate | result |
+|---|---|
+| `stages.py build --every 4` | 1,318 programs x targets: IR identical 896, differ 0, B parts differ 0, klk failed 0, timed out 0; klc refuses: both 413, klk builds 0 (UNSOUND) |
+| `stages.py fail` (full) | 5,010 jobs, the same 5,010; stderr differs 0, other exits 0, wrong 0; baseline (0 entries): 0 new |
+| `expect.py`, klc and klk | 19,935 jobs each: 0 differ, 0 stale, 0 unstable |
+| `unitgold.py check` (klk) | 777 programs (453 clean, 324 refused), 0 differ |
+| `sh6.py ide --every 10` (klk) | 672 jobs, 0 differ, 0 harness failures (after `sh6.py sites`: the first run's 672 harness failures were the line shifts) |
+| `sh6.py lsp` (klk, sessions made for this checkout: 6,598) | 6,798 jobs, 1 differ, 0 harness failures: the session on klk/main.kl, klc out of the harness' 4 GiB (status −6), as in §79 |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical both targets; dumps B, C, D identical; peaks 118,584 / 118,388 KiB (ceiling 131,072) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `KLC=build/klc cargo test --release --test suite` | 16,240 passed, 0 failed (the new perf case among them) |
+| `cargo test --release` | unit 414 passed (the two new; the lsp fuzz 3,881 s), kf10 4 passed; suite 16,239 passed, 1 failed: every_fast_tick -O2 checked ("7 ms ran at least 4 times: false"), the `every` timer test whose output depends on scheduling, at a load average of ~40; it passes on rerun (8 of 8 cases) |
+| the session of probe a8a0e2cbf5b0fce6 (seed 5335) and the new session | klc and klk replay both to the end, answers byte-identical; main's klc aborts and main's klk dies of SIGSEGV on both |
