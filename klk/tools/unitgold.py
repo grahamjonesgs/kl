@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""The golden dumps of klc's checker unit tests' programs (SELF_HOSTING_PLAN §75, SH6i): what
-the checker concluded of each program the tests give klc's front end, stored so that a compiler
-can be judged without klc's Rust tests (judgement in place of their assertions: SH6's design §7
-decision 4).
+"""The golden dumps of the checker unit tests' programs (SELF_HOSTING_PLAN §75, SH6i): what
+the checker concluded of each program the Rust klc's unit tests gave its front end (captured
+before h2 removed them, §85), stored so that a compiler is judged without those tests (judgement
+in place of their assertions: SH6's design §7 decision 4).
 
-  klk/tools/unitgold.py import --capture DIR         the programs, from a `cargo test` run
-                                                      with KLC_TEST_CAPTURE=DIR (SH6a0)
   klk/tools/unitgold.py [check] [--compiler K] [--update KEY... | --update-all [--force]] [--match TEXT]
                                                       judge K against tests/expect/unit-*.txt
 
@@ -20,16 +18,16 @@ field lines) holds
 
     status N         `build --emit-ll -o /dev/null OPTIONS FILE`'s exit status
     err| TEXT        its diagnostics, line by line (this checkout's path {repo})
-    dump D N SHA     where it builds: the hook D dump (klc `dump-hir --raw --at D`,
-                     klk `build --dump-at D`, fixedpoint.sh's cut): its lines and digest
+    dump D N SHA     where it builds: the hook D dump (`build --dump-at D`, fixedpoint.sh's
+                     cut): its lines and digest
     hir| TEXT        the dump's records of the program's own code (its functions, structs
                      and enums, and the instances made of them) and of what the checker
                      admitted and recorded (`admitted`, `own_instances`, `marks`, `f8`,
                      `index_calls`, `lost_at`, `proj_stops`, `own_wheres`, `reached`,
                      `last_call_id`)
 
-K is klc, or klk's `klc` (with `klc-tools` beside it: KLK_LIB is this tree's lib/, and the
-word `klk` in what it writes on stderr is read as `klc`). Exit 0 when every record matches, 1
+K is a klc (default build/klc; KLK_LIB is this tree's lib/, and the word `klk` that starts a
+line it writes on stderr is read as `klc`, as the records were stored). Exit 0 when every record matches, 1
 on a difference (each shown), 2 when the harness fails. `--update KEY...` (`unit FILE` or FILE)
 stores what K gives for those programs, `--update-all` for the changes (new records
 only: a changed one, or past --max-changes, is refused unless --force), each difference printed first (SELF_HOSTING_PLAN §81.7).
@@ -54,13 +52,6 @@ import gold  # noqa: E402
 PROGRAMS = os.path.join(REPO, 'tests/unit/programs.txt')
 EXPECT = os.path.join(REPO, 'tests/expect')
 
-# The in-crate tests whose programs aren't the checker's (by the test thread's module path):
-# the language server's, the doc tools' and fmt's feed tests/lsp/sessions, tests/doc/md and
-# tests/fmt (sh6.py's import); `-` is off a test thread (the property tests' files and their
-# mutants). Every other module's are the checker unit tests' (src/*_tests.rs, drops.rs's,
-# mono.rs's generics_tests.rs, check.rs's closures_tests.rs and viewparams_tests.rs, jlib.rs's).
-NOT_CHECKER = ('lsp', 'doc', 'fmt', 'markdown', '-')
-
 # The dump's records kept whole (`hir|`): what the checker admitted and recorded.
 SUMMARY = ('admitted ', 'own_instances ', 'marks ', 'f8 ', 'index_calls ', 'lost_at ', 'proj_stops ', 'own_wheres ', 'reached ', 'last_call_id ')
 
@@ -71,58 +62,6 @@ def limits():
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
     want = 4 << 30 if hard == resource.RLIM_INFINITY else min(4 << 30, hard)
     resource.setrlimit(resource.RLIMIT_AS, (want, hard))
-
-
-# ---- import ----------------------------------------------------------------------------------
-
-def form_import(a):
-    """The checker unit tests' programs of a capture: each test's distinct programs (its
-    thread's `front` inputs), single-file ones checked as programs (not the language server's
-    modules nor `klc test`'s test programs: none of the checker tests' are)."""
-    src = os.path.join(a.capture, 'front')
-    if not os.path.isdir(src):
-        sys.exit(f'unitgold.py: no {src} (cargo test with KLC_TEST_CAPTURE={a.capture})')
-    rows, skipped = [], {}
-    # (A test that checks the repository's own files, as some loop over tests/run: those
-    # programs are the corpus', which the corpus gates judge.)
-    repo = set()
-    for d in ('tests', 'examples', 'lib', 'klk'):
-        for r, _, fs in os.walk(os.path.join(REPO, d)):
-            for f in fs:
-                if f.endswith('.kl'):
-                    repo.add(hashlib.sha256(open(os.path.join(r, f), 'rb').read()).digest())
-    for t in sorted(os.listdir(src)):
-        mod, test = t.rsplit('.', 1) if '.' in t else (t, t)
-        if mod.split('.', 1)[0] in NOT_CHECKER:
-            skipped[mod] = skipped.get(mod, 0) + 1
-            continue
-        metas = {}
-        for ln in open(os.path.join(src, t, 'index.tsv')):
-            d, meta = ln.rstrip('\n').split('\t', 1)
-            metas[d] = meta.split('\t')
-        n = 0
-        for d in sorted(metas):
-            path, target, mmio, module_ok, test_, c_library, files = metas[d]
-            if module_ok != 'module_ok=false' or test_ != 'test=false' or files != 'files=':
-                skipped['not a plain program'] = skipped.get('not a plain program', 0) + 1
-                continue
-            if hashlib.sha256(open(os.path.join(src, t, d + '.kl'), 'rb').read()).digest() in repo:
-                skipped['a repository file'] = skipped.get('a repository file', 0) + 1
-                continue
-            n += 1
-            rel = f'{mod}/{test}.{n}.kl'
-            opts = ['--target', target, '--mmio', mmio.lower()]
-            if c_library == 'c_library=true':
-                opts.append('--lib')
-            rows.append((rel, t, ' '.join(opts), open(os.path.join(src, t, d + '.kl'), 'rb').read()))
-    os.makedirs(os.path.dirname(PROGRAMS), exist_ok=True)
-    with open(PROGRAMS, 'wb') as f:
-        f.write(b"# The checker unit tests' programs (klk/tools/unitgold.py import; SELF_HOSTING_PLAN \xc2\xa775):\n"
-                b'# `== FILE<TAB>TEST<TAB>OPTIONS<TAB>BYTES`, then the text (BYTES bytes) and a newline.\n')
-        for rel, t, opts, text in rows:
-            f.write(f'== {rel}\t{t}\t{opts}\t{len(text)}\n'.encode() + text + b'\n')
-    print(f'import: {len(rows)} programs of {len(set(r[1] for r in rows))} tests;', ', '.join(f'{k} {v}' for k, v in sorted(skipped.items())) or 'none skipped')
-    return 0
 
 
 # ---- judging -------------------------------------------------------------------------------
@@ -193,9 +132,8 @@ def own_records(ls):
 
 def text_lines(b, a):
     t = b.decode(errors='replace').replace(a.work, '{work}').replace(REPO, '{repo}')
-    if a.kind == 'klk':
-        # (NIT 7: only the program-name prefix, not `klk` quoted from a program.)
-        t = re.sub(r'^klk:', 'klc:', t, flags=re.M)
+    # (NIT 7: only the program-name prefix, not `klk` quoted from a program.)
+    t = re.sub(r'^klk:', 'klc:', t, flags=re.M)
     ls = t.split('\n')
     if ls and ls[-1] == '':
         ls.pop()
@@ -207,9 +145,8 @@ def record(a, rel, opts):
     cwd, base = os.path.dirname(path), os.path.basename(path)
     # (Not the caller's KLC_*, KLK_* and KL_* variables: §81.7.)
     env = {k: v for k, v in os.environ.items() if not k.startswith(('KLC_', 'KLK_', 'KL_'))}
-    if a.kind == 'klk':
-        env['KLK_LIB'] = os.path.join(REPO, 'lib')
-    pin = ['--pinned', '--libdir', os.path.join(REPO, 'lib')] if a.kind == 'klk' else []
+    env['KLK_LIB'] = os.path.join(REPO, 'lib')
+    pin = ['--pinned', '--libdir', os.path.join(REPO, 'lib')]
     try:
         r = subprocess.run([a.compiler, 'build'] + pin + ['--emit-ll', '-o', os.devnull] + opts + [base], cwd=cwd, capture_output=True, timeout=TIMEOUT, preexec_fn=limits, env=env)
     except subprocess.TimeoutExpired:
@@ -218,10 +155,7 @@ def record(a, rel, opts):
     if r.returncode != 0:
         return rec
     dopts = [o for o in opts if o != '--lib'] + (['--lib'] if '--lib' in opts else [])
-    if a.kind == 'klk':
-        cmd = [a.compiler, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'D', '-o', '-'] + dopts + [base]
-    else:
-        cmd = [a.compiler, 'dump-hir', '--raw', '--at', 'D'] + dopts + [base]
+    cmd = [a.compiler, 'build'] + pin + ['--dump-at', 'D', '-o', '-'] + dopts + [base]
     try:
         d = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=TIMEOUT, preexec_fn=limits, env=env)
     except subprocess.TimeoutExpired:
@@ -271,8 +205,6 @@ def form_check(a):
     if not os.access(a.compiler, os.X_OK):
         print(f'unitgold.py: no compiler at {a.compiler}', file=sys.stderr)
         return 2
-    if a.kind == 'auto':
-        a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
     own_tmp = a.tmp is None
     a.work = os.path.realpath(a.tmp or tempfile.mkdtemp(prefix='kl-unitgold-'))
     js = [j for j in jobs(a) if (not a.match or any(m in j[0] for m in a.match)) and gold.wanted(a, 'unit ' + j[0], j[0])]
@@ -319,26 +251,21 @@ def form_check(a):
     bad = len(changes) - len(accepted)
     clean = sum(1 for r in got.values() if r[0] == 'status 0')
     print(f'unitgold: {len(got)} programs ({clean} checked clean, {len(got) - clean} refused), {len(changes)} differ, '
-          f'{len(accepted)} stored{" (an update REFUSED)" if refused else ""} ({a.kind} {a.compiler})')
+          f'{len(accepted)} stored{" (an update REFUSED)" if refused else ""} ({a.compiler})')
     return 1 if bad else 0
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd')
-    s = sub.add_parser('import', help="the programs of a cargo test run's capture")
-    s.add_argument('--capture', required=True)
     for s in (ap, sub.add_parser('check', help='judge a compiler (the default)')):
         s.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
-        s.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
         s.add_argument('--match', action='append', default=[])
         s.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
         s.add_argument('--diff-lines', type=int, default=40)
         s.add_argument('--tmp', default=None, help='the scratch directory the programs are written to (default a new one, removed after)')
         gold.add_args(s)
     a = ap.parse_args()
-    if a.cmd == 'import':
-        return form_import(a)
     err = gold.check_args(a, 'unitgold.py')
     if err or a.against:
         print(err or 'unitgold.py: no --against (its records are text already)', file=sys.stderr)
