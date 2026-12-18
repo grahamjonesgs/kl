@@ -7425,6 +7425,18 @@ err|   = note: type arguments are inferred from the arguments, then from the typ
 err|   = help: give them: `.<TYPE, TYPE>` after the name (`pick` takes `<A, B>`), or give the result a type (`let x: ... = ...`)
 err| 6 errors found
 
+== build tests/fail/kf14_into_assumption_out_of_scope.kl
+status 1
+err| tests/fail/kf14_into_assumption_out_of_scope.kl:11:30: error: the method `into` needs `T: Into<C>`
+err| 11 |     fn b(self) -> C { self.x.into() }
+err|    |                              ^^^^
+err| tests/fail/kf14_into_assumption_out_of_scope.kl:9:6: note: `T` is declared here, with the bounds `Copy`
+err| 9 | impl<T: Copy> S<T> {
+err|   |      ^
+err|   = note: a generic function may do with a `T` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `T: Into<C>`
+err| 1 error found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use

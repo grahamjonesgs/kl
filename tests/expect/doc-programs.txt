@@ -10413,6 +10413,118 @@ tree| out/integers.html file 644 n1 300ca099f479a638
 tree| out/integers.kl.html file 644 n1 0434ffe5fc97a81e
 tree| prog/integers.kl file 644 n1 0f8b47de23576261
 
+== doc tests/run/kf14_into_after_local_assumptions.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 955775dd49c1d633
+tree| out/index.html file 644 n1 9d54567335bb240c
+tree| out/kf14_into_after_local_assumptions.html file 644 n1 3b2fff842a1a081f
+tree| out/kf14_into_after_local_assumptions.kl.html file 644 n1 2502e2b9e981786f
+tree| prog/kf14_into_after_local_assumptions.kl file 644 n1 554843f22f5dadb0
+
+== doc tests/run/kf14_into_after_local_assumptions.kl --fragment
+status 0
+tree| frag.html file 644 n1 1aed9e13e136f613
+tree| prog dir 755
+tree| prog/kf14_into_after_local_assumptions.kl file 644 n1 554843f22f5dadb0
+
+== doc tests/run/kf14_into_after_local_assumptions.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 10 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 1cc4d3b19f225454
+tree| out/index.html file 644 n1 123ab3485ea940b9
+tree| out/kf14_into_after_local_assumptions.html file 644 n1 d23cdb6e81bba400
+tree| out/kf14_into_after_local_assumptions.kl.html file 644 n1 d67a5e9e28284f52
+tree| prog/kf14_into_after_local_assumptions.kl file 644 n1 554843f22f5dadb0
+
+== doc tests/run/kf14_into_default_method_assumption.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 800d81e4893aea02
+tree| out/index.html file 644 n1 cd532436b8f27a69
+tree| out/kf14_into_default_method_assumption.html file 644 n1 011b462281ba7779
+tree| out/kf14_into_default_method_assumption.kl.html file 644 n1 132af97748400779
+tree| prog/kf14_into_default_method_assumption.kl file 644 n1 fc4eeaafd6752863
+
+== doc tests/run/kf14_into_default_method_assumption.kl --fragment
+status 0
+tree| frag.html file 644 n1 bb089d6df21fa54e
+tree| prog dir 755
+tree| prog/kf14_into_default_method_assumption.kl file 644 n1 fc4eeaafd6752863
+
+== doc tests/run/kf14_into_default_method_assumption.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 5 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 33a4a2f7c2dc8657
+tree| out/index.html file 644 n1 9e0dbea59def2101
+tree| out/kf14_into_default_method_assumption.html file 644 n1 acf3bd1f805de05e
+tree| out/kf14_into_default_method_assumption.kl.html file 644 n1 e99a32d5858ac3c1
+tree| prog/kf14_into_default_method_assumption.kl file 644 n1 fc4eeaafd6752863
+
+== doc tests/run/kf14_into_local_projection_bound.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6d31bd08de346fcb
+tree| out/index.html file 644 n1 9befaf6972a5049f
+tree| out/kf14_into_local_projection_bound.html file 644 n1 1ee5cdb3159e9c93
+tree| out/kf14_into_local_projection_bound.kl.html file 644 n1 314133adac40a49f
+tree| prog/kf14_into_local_projection_bound.kl file 644 n1 357000ba3486b4f5
+
+== doc tests/run/kf14_into_local_projection_bound.kl --fragment
+status 0
+tree| frag.html file 644 n1 086e208a8b752679
+tree| prog dir 755
+tree| prog/kf14_into_local_projection_bound.kl file 644 n1 357000ba3486b4f5
+
+== doc tests/run/kf14_into_local_projection_bound.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 6 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6463d4b379cb539f
+tree| out/index.html file 644 n1 6ccfb234a25a4ec4
+tree| out/kf14_into_local_projection_bound.html file 644 n1 2d84af5a97f7c9a0
+tree| out/kf14_into_local_projection_bound.kl.html file 644 n1 69936fbe2615f8f8
+tree| prog/kf14_into_local_projection_bound.kl file 644 n1 357000ba3486b4f5
+
+== doc tests/run/kf14_into_other_impl.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 1cbbaf67e6d4a182
+tree| out/index.html file 644 n1 14dd97cb186dc3e7
+tree| out/kf14_into_other_impl.html file 644 n1 68161c770be568ec
+tree| out/kf14_into_other_impl.kl.html file 644 n1 395e52b8f68ad359
+tree| prog/kf14_into_other_impl.kl file 644 n1 29861e9d0e76bb97
+
+== doc tests/run/kf14_into_other_impl.kl --fragment
+status 0
+tree| frag.html file 644 n1 11196de47f410491
+tree| prog dir 755
+tree| prog/kf14_into_other_impl.kl file 644 n1 29861e9d0e76bb97
+
+== doc tests/run/kf14_into_other_impl.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 9 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 3a1be96d6f867c60
+tree| out/index.html file 644 n1 51d1840c4bae4acb
+tree| out/kf14_into_other_impl.html file 644 n1 82356db0eff1ed95
+tree| out/kf14_into_other_impl.kl.html file 644 n1 c0b590ad4aaddfb6
+tree| prog/kf14_into_other_impl.kl file 644 n1 29861e9d0e76bb97
+
 == doc tests/run/kf7_held_class_source.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

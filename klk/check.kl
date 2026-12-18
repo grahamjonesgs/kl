@@ -539,7 +539,9 @@ impl Ck {
             self.f = new_fs(self.g.funcs[id].ret);
             self.f.closure_base = key.clone();
             let n_closures = self.closure_funcs.len;
-            // (Its `where` on its trait's `Self.Item`: in force here only.)
+            // (Its `where` on its trait's `Self.Item`: in force here only;
+            // `x.into()`'s index first, as declared, KF14.)
+            self.g.index_bound_args();
             let saved = self.g.push_local_bounds(id);
             // (Milestone J's library regions: what they make is theirs,
             // `Enums.j_ctx`, as check.rs's loop sets it; the enums' `j_lazy`
@@ -26472,41 +26474,21 @@ impl Ck {
     /// assumption says `U: From<st>` (`TryFrom<st>`): Rust's blanket rule.
     fn into_by_rule(var self, st: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
-        // (Indexed as the parameters and assumptions grow, klc's
-        // `bound_args`, whose counts it keeps: a scan per call was
-        // quadratic in the number of generic functions; KF13.)
-        let np = self.g.tys.params.len;
-        for q in self.g.bound_args_params..np {
-            let ni = self.g.tys.params[q].insts.len;
-            for k in 0..ni {
-                let i = self.g.tys.params[q].insts[k];
-                let al = self.g.tys.elems(self.g.tys.inst_args(i));
-                if al.len > 0 {
-                    self.g.bound_args.insert(hir.IdPair { a: self.g.tys.inst_trait(i), b: al[0] });
-                }
-            }
-        }
-        let na = self.g.tys.traits.assumptions.len;
-        let from_a = if self.g.bound_args_assumed < na { self.g.bound_args_assumed } else { na };
-        for j in from_a..na {
-            let a = self.g.tys.traits.assumptions[j];
-            let al = self.g.tys.elems(self.g.tys.inst_args(a.inst));
-            if al.len > 0 {
-                self.g.bound_args.insert(hir.IdPair { a: self.g.tys.inst_trait(a.inst), b: al[0] });
-            }
-        }
-        self.g.bound_args_params = np;
-        self.g.bound_args_assumed = na;
+        // (Indexed as the parameters and global assumptions grow, klc's
+        // `bound_args`, whose counts it keeps, the function's own read
+        // where they are: a scan per call was quadratic in the number of
+        // generic functions; KF13, KF14.)
+        self.g.index_bound_args();
         let l = self.g.tys.traits.lang;
         if let (Some(from), Some(into)) = (l.from, l.into) {
             let key = hir.IdPair { a: from, b: st };
-            if self.g.bound_args.contains(&key) {
+            if self.g.bound_args.contains(&key) || self.g.local_bound_arg(from, st) {
                 out.push(into);
             }
         }
         if let (Some(from), Some(into)) = (l.try_from, l.try_into) {
             let key = hir.IdPair { a: from, b: st };
-            if self.g.bound_args.contains(&key) {
+            if self.g.bound_args.contains(&key) || self.g.local_bound_arg(from, st) {
                 out.push(into);
             }
         }

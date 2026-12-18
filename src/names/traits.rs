@@ -2973,6 +2973,7 @@ impl Globals {
         // verification's MAJOR 5), after the global ones.
         let n = self.traits.assumptions.len();
         self.traits.assumptions.extend(self.funcs[id].local_assumptions.clone());
+        self.local_on = (saved.iter().map(|(p, _)| *p).collect(), n);
         (saved, n)
     }
 
@@ -2983,6 +2984,43 @@ impl Globals {
             self.params[p] = d;
         }
         self.traits.assumptions.truncate(n);
+        self.local_on = (Vec::new(), usize::MAX);
+    }
+
+    /// `bound_args` brought up to date: the parameters added since, and the
+    /// global assumptions (not those of the function being checked, which
+    /// `pop_local_bounds` takes away again). The checker calls it before
+    /// each `push_local_bounds`, so a parameter is indexed as declared,
+    /// never with a function's local bounds on it (KF14: the count of
+    /// assumptions passed a function's own, and a later function's, put
+    /// at the same places, were never read).
+    pub fn index_bound_args(&self) {
+        let mut ix = self.bound_args.borrow_mut();
+        for q in ix.0..self.params.len() {
+            for i in &self.params[q].insts {
+                if let Some(a) = i.args.first() {
+                    ix.2.insert((i.trait_, a.clone()));
+                }
+            }
+        }
+        let n = self.local_on.1.min(self.traits.assumptions.len());
+        for (_, i) in &self.traits.assumptions[ix.1.min(n)..n] {
+            if let Some(a) = i.args.first() {
+                ix.2.insert((i.trait_, a.clone()));
+            }
+        }
+        ix.0 = self.params.len();
+        ix.1 = n;
+    }
+
+    /// Whether the function being checked's own local bounds or
+    /// assumptions say some type is `trait_<st, ..>` (what `bound_args`
+    /// leaves out, KF14).
+    pub fn local_bound_arg(&self, trait_: crate::types::TraitId, st: &Type) -> bool {
+        let (on, n) = &self.local_on;
+        let n = (*n).min(self.traits.assumptions.len());
+        on.iter().any(|&p| self.params[p].insts.iter().any(|i| i.trait_ == trait_ && i.args.first() == Some(st)))
+            || self.traits.assumptions[n..].iter().any(|(_, i)| i.trait_ == trait_ && i.args.first() == Some(st))
     }
 
     /// After function `id`'s body is checked: a parameter of its own for
