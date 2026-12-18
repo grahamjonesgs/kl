@@ -54,3 +54,18 @@ Who updates: a change that alters what users see (a diagnostic's words, a new te
 file, a new library function's doc page) runs `expect.py --update` with the compiler
 that has the change, reviews `git diff tests/expect tests/ir.sums`, and commits the
 records with the change. A new test file always needs it (its records are new).
+
+Other tools' shards in this directory (each its own reader; SELF_HOSTING_PLAN.md §75, §81):
+
+    unit-*.txt     klk/tools/unitgold.py: the checker unit tests' programs
+                   (tests/unit/programs.txt): status, diagnostics, hook D digests
+    lsp-*.txt      klk/tools/lspgold.py: the language server's answers to
+                   tests/lsp/sessions (whole: `<| MESSAGE` lines) and to generated
+                   sessions (digests: `msgs N D`, `blk I D...` per 16 messages)
+    frozen-*.txt   klk/tools/frozen.py: one line a job, `KEY<TAB>s N<TAB>e D...`:
+                   SH5's probes (outside the repository), SH5m's mutants, fmt's,
+                   Markdown's and gen-board's seeded mutants (tests/genboard holds
+                   gen-board's frozen inputs)
+
+klk/tools/gates.sh runs them all, and the gates that need no stored answer, with
+build/klc alone.

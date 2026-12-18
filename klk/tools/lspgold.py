@@ -368,7 +368,7 @@ def jobs_fault(ctx):
     out = []
     for name, groups, extra in fault_sessions(ctx):
         have = [k.split(' | ', 1)[1] for k in stored if k.startswith(f'fault {name} | ') and not k.endswith(' | base')]
-        if not have and ctx.a.update:
+        if not have and ctx.a.update and (not ctx.a.match or any(m in f'fault {name} |' for m in ctx.a.match)):
             have = specs_of(ctx, name, groups, extra)
         out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1))
         for spec in have:
@@ -451,7 +451,7 @@ def jobs_batch(ctx):
     out = []
     for name, groups, extra in batch_sessions(ctx):
         have = [k.split(' | ', 1)[1] for k in stored if k.startswith(f'batch {name} | ') and not k.endswith(' | base')]
-        if not have and ctx.a.update:
+        if not have and ctx.a.update and (not ctx.a.match or any(m in f'batch {name} |' for m in ctx.a.match)):
             have = batch_specs(ctx, name, groups, extra)
         for spec in [''] + have:
             out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1))
