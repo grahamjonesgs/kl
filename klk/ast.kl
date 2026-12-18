@@ -622,6 +622,12 @@ pub struct Module {
     broken: [dyn]String,
     impls: [dyn]ImplHeader,
     move_names: [dyn]SpanPair,
+    /// What a quick fix deleting a lifetime deletes, where that is more
+    /// than the lifetime (KF16, the parser's `item_cut`; `a.lo` the
+    /// lifetime's start, `b` the text): a lifetime written in a
+    /// signature's type, and a lifetime parameter bounded by `'static`
+    /// (with its bounds).
+    lt_cuts: [dyn]SpanPair,
 }
 
 /// `Exprs`' chunks: 2^16 expressions, 4 MiB (measured on klk/main.kl:

@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 250
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn g<T>(x: T, y: T) -> T where T: Copy {\n    x + y\n}\nfn main() {\n    print(g(1, 2), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 458
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":9}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":9}},"severity":1,"source":"klc","message":"operator `+` can't be applied to T\n= help: add the bound: `T: ops.Add<Output = T>` (with `use ops;`)"}],"only":["quickfix"]}}}
+> 286
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use ops;\nfn g<T: ops.Add<Output = T>>(x: T, y: T) -> T where T: Copy {\n    x + y\n}\nfn main() {\n    print(g(1, 2), \"\\n\");\n}\n"}]}}
+p

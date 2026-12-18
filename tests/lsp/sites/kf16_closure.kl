@@ -1,0 +1,16 @@
+// KF16: "copy into a `let` first" goes before the statement that makes the
+// closure, not the call's (the Fable review's 3.3, `sh6.py applyfix`).
+
+fn keep<F: Fn(i64) -> i64>(f: F) -> F {
+    var v: [dyn]F = [];
+    v.push(f);
+    v.pop().unwrap()
+}
+
+fn main() {
+    var n = 1;
+    n += 1;
+    let r = |x: i64| x + n;
+    let h = keep(r);
+    print(h(2), "\n");
+}

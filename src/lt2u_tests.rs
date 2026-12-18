@@ -344,7 +344,7 @@ fn gate_sites_tripwire() {
     // closure returning a view) and mono_dyn.rs's (invariant 3). own.rs,
     // borrow.rs and loans.rs run on the instances unchanged: no mirror.)
     let files: [(&str, &str, usize, u64); 17] = [
-        ("names.rs", include_str!("names.rs"), 34, 0x12ce_c4cf_8722_46af),
+        ("names.rs", include_str!("names.rs"), 36, 0x3d5a_da11_76eb_49de),
         ("names/traits.rs", include_str!("names/traits.rs"), 4, 0x870f_7728_7603_b2e7),
         ("mono_dyn.rs", include_str!("mono_dyn.rs"), 3, 0xcccb_38e6_030b_0d03),
         ("check.rs", include_str!("check.rs"), 32, 0xd3c0_2196_f733_a0a0),

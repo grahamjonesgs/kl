@@ -1,0 +1,42 @@
+// KF16: quick fixes that delete a lifetime leave a program that parses (the
+// Fable review's 3.3, `sh6.py applyfix`): `+ 'a` with its `+`, a lone `<'a>`
+// with its `<>`, one of two with its comma; `'a: 'static` written `'static`
+// in its places; a lone `<'static>` with its `<>`.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct L<'a> { s: str }
+struct Two<'a, T> { s: str, t: T }
+
+fn total<'a>(r: Rest<'a>) -> i64 {
+    let b: box dyn Show + 'a = box r;
+    b.show()
+}
+
+fn first<'a>(l: L<'a>, w: Two<'a, i64>) -> str<'a> {
+    let m: L<'a> = l;
+    let v: Two<'a, i64> = w;
+    m.s
+}
+
+fn undeclared(x: str<'b>, y: Two<'c, i64>) -> i64 {
+    x.len
+}
+
+fn stat<'a: 'static>(x: str<'a>) -> str<'static> {
+    x
+}
+
+fn stat2<'b: 'static, T>(x: str<'b>, t: T) -> str<'static> {
+    x
+}
+
+fn lone<'static>(x: i64) -> i64 {
+    x
+}
+
+fn main() {
+    let t = format("abc");
+    print(total(Rest { s: t[..], n: 1 }), first(L { s: "x" }, Two { s: "y", t: 1 }), undeclared("ab", Two { s: "y", t: 1 }), stat("x"), stat2("y", 1), lone(1), "\n");
+}

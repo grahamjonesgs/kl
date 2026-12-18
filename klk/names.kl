@@ -349,13 +349,29 @@ pub struct Names {
     /// KF13): indexed as the parameters grow, up to this count.
     proj_roots: collections.HashMap<i64, [dyn]i64>,
     proj_roots_params: i64,
+    /// The projection parameters (not a method's own copies) by their
+    /// owner parameter, for check.kl's `local_param_copies` (klc's
+    /// `Globals.proj_children`, KF15): indexed as the parameters grow, up
+    /// to this count.
+    proj_children: collections.HashMap<i64, [dyn]i64>,
+    proj_children_params: i64,
     f8_sig: bool,
+    /// While the structs' and enums' fields are resolved, the owners'
+    /// elements `no_view_in_owner` took as a rule 1 owner's, asked again
+    /// once every field is known (klc's `Globals.owner_rechecks`, KF15's
+    /// review, MAJOR 1).
+    owner_rechecking: bool,
+    owner_rechecks: [dyn]OwnerRecheck,
     /// The calls accepted pending J's verdicts (callonly.rs's
     /// `Globals.obligations`), and V-a's (viewparams.rs's
     /// `view_obligations`): recorded while checking, checked between hooks
     /// A and B (callonly.kl, viewparams.kl; SH5b).
     obligations: [dyn]Obligation,
     view_obligations: [dyn]ViewObligation,
+    /// Where the statement making each closure starts (`a`: the closure's
+    /// head, `b`: the statement; the last for a head counts), klc's
+    /// `closure_stmts` (KF16: the quick fix's `let` copies go there).
+    closure_stmts: [dyn]types.Pair,
     lib_callee: bool,
     /// `call_id`'s count: the last call id given (0: none yet; klc's
     /// `CallId(0)` is none).
@@ -377,6 +393,14 @@ pub struct Names {
     /// What the language server learns from the checker (ide.kl, SH6e):
     /// recording only when `opts.record`.
     rec: ide.Index,
+}
+
+/// An owner's element taken while the fields were resolved, where it was
+/// written and what it is (`owner_rechecks`').
+pub struct OwnerRecheck {
+    t: i64,
+    span: Span,
+    what: String,
 }
 
 /// A dyn type and where it was written (`dyn_pending`'s).
@@ -575,9 +599,14 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         local_from: i64.MAX,
         proj_roots: collections.HashMap.new(),
         proj_roots_params: 0,
+        proj_children: collections.HashMap.new(),
+        proj_children_params: 0,
         obligations: [],
         view_obligations: [],
+        closure_stmts: [],
         f8_sig: false,
+        owner_rechecking: false,
+        owner_rechecks: [],
         lib_callee: false,
         call_ids: 0,
         lt_two: collections.HashSet.new(),
@@ -868,6 +897,32 @@ impl Names {
             return "";
         }
         f.text[..p]
+    }
+
+    /// `text_after`: the text of `pos`'s file from it (empty before the
+    /// checker has the source).
+    pub fn text_after(self, pos: u32) -> str {
+        if self.src.files.len == 0 {
+            return "";
+        }
+        let k = self.src.file_at(pos);
+        let f = &self.src.files[k];
+        let p = pos as i64 - f.base;
+        if p < 0 || p > f.text.len {
+            return "";
+        }
+        f.text[p..]
+    }
+
+    /// `lt_cut` (KF16): what a quick fix deleting the lifetime at `span`
+    /// deletes, the parser's `lt_cuts`, or `span`.
+    pub fn lt_cut(self, span: Span) -> Span {
+        for x in self.m.lt_cuts.iter() {
+            if x.a.lo == span.lo {
+                return x.b;
+            }
+        }
+        span
     }
 
     /// `word_before`: the keyword `word` just before `pos` (white space
@@ -1792,9 +1847,30 @@ impl Names {
 
     pub fn no_view_in_owner(var self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
         if self.tys.lts_elem(t) {
+            // (Not yet known for good while the fields are resolved: asked
+            // again after them, `recheck_owners`.)
+            if self.owner_rechecking {
+                self.owner_rechecks.push(OwnerRecheck { t: t, span: span, what: format(what) });
+            }
             return self.valueless(t, span, what, diags);
         }
         self.no_view_in(t, span, what, diags)
+    }
+
+    /// An owner's element taken as a rule 1 owner's while the fields were
+    /// resolved, asked again now that every field is known (klc's step
+    /// 2b', KF15's review, MAJOR 1): `lts_elem(*const S)` walked `S` empty
+    /// when `S` is the struct being declared or a later one. Refused now as
+    /// with `S` declared first, once per element written.
+    pub fn recheck_owners(var self, diags: *Diags) {
+        self.owner_rechecking = false;
+        var rs: [dyn]OwnerRecheck = [];
+        swap(&rs, &self.owner_rechecks);
+        for r in rs.iter() {
+            if !self.tys.lts_elem(r.t) {
+                self.no_view_in(r.t, r.span, r.what[..], diags);
+            }
+        }
     }
 
     pub fn valueless(self, t: i64, span: Span, what: str, diags: *Diags) -> bool {

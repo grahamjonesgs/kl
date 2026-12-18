@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 438
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Tr {\n    type A;\n    fn get(self: Self) -> Self.A;\n    fn lt(self: Self, o: Self.A) -> bool {\n        self.get() < o\n    }\n}\nstruct W {}\nimpl Tr for W {\n    type A = i64;\n    fn get(self: Self) -> i64 {\n        1\n    }\n}\nfn main() {\n    print(W {}.lt(2), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 789
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":22}},"context":{"diagnostics":[{"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":22}},"severity":1,"source":"klc","message":"`<` on two values of type `Self.A` needs `Self.A: PartialOrd`\n= note: a generic function may do with a `Self.A` only what its bounds allow, so that every type its callers give works\n= help: add the bound: `where Self.A: PartialOrd`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":6},"end":{"line":0,"character":8}}},"message":"`Self.A` is declared here, with no bounds"}]}],"only":["quickfix"]}}}
+> 468
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Tr {\n    type A;\n    fn get(self: Self) -> Self.A;\n    fn lt(self: Self, o: Self.A) -> bool where Self.A: PartialOrd {\n        self.get() < o\n    }\n}\nstruct W {}\nimpl Tr for W {\n    type A = i64;\n    fn get(self: Self) -> i64 {\n        1\n    }\n}\nfn main() {\n    print(W {}.lt(2), \"\\n\");\n}\n"}]}}
+p

@@ -925,10 +925,9 @@ impl Moves {
                     // (A projection's bound goes in a `where`, not at its
                     // owner.)
                     if b.p.tys.params[pp].proj.is_none() {
-                        let pd = &b.p.tys.params[pp];
-                        let bname = types.prelude_name(bd);
-                        let e = if pd.written.len == 0 { format(": ", bname) } else { format(" + ", bname) };
-                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(Span { lo: pd.decl.hi, hi: pd.decl.hi }, e), "fix/borrow.rs:check_use#1");
+                        let after = b.p.text_after(b.p.tys.params[pp].decl.hi as i64);
+                        let be = types.bound_edit(&b.p.tys.params[pp], after, types.prelude_name(bd));
+                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/borrow.rs:check_use#1");
                     }
                     out.push(d2);
                     return;

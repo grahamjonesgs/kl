@@ -462,6 +462,49 @@ pub struct ParamDef {
     copy_of: Option<i64>,
 }
 
+/// `ParamDef::bound_edit`'s result: where the bound goes, and the text.
+pub struct BoundEdit {
+    a: Span,
+    b: String,
+}
+
+/// `ParamDef::bound_edit` (KF16): where a quick fix adds the bound `bound`
+/// to parameter `pd`, and the text (not a projection's, whose bound is a
+/// `where`): after its bounds in its `<...>`, else `: bound` after its name
+/// there (bounds in a `where` stay as they are); a trait's `Self` after the
+/// trait's header, its supertraits' if it has some. `after`: the text of
+/// the file from the end of its declaration.
+pub fn bound_edit(pd: *const ParamDef, after: str, bound: str) -> BoundEdit {
+    var at = pd.decl.hi;
+    var more = false;
+    if let ParamOf.Trait(_) = pd.of {
+        var open = -1;
+        for i in 0..after.len {
+            if after[i] == '{' {
+                open = i;
+                break;
+            }
+        }
+        var n = if open < 0 { 0 } else { open };
+        while n > 0 && (after[n - 1] == ' ' || after[n - 1] == '\t' || after[n - 1] == '\n' || after[n - 1] == '\r') {
+            n -= 1;
+        }
+        at = at + n as u32;
+        for i in 0..n {
+            if after[i] == ':' {
+                more = true;
+            }
+        }
+    } else {
+        var i = 0;
+        while i < after.len && (after[i] == ' ' || after[i] == '\t' || after[i] == '\n' || after[i] == '\r') {
+            i += 1;
+        }
+        more = pd.decl.hi > pd.span.hi || (i < after.len && after[i] == ':');
+    }
+    BoundEdit { a: Span { lo: at, hi: at }, b: format(if more { " + " } else { ": " }, bound) }
+}
+
 /// The prelude's traits, by id (`TraitId`'s constants).
 pub let COPY: i64 = 0;
 pub let CLONE: i64 = 1;
@@ -911,6 +954,10 @@ pub struct Tys {
     vt_ids: collections.HashMap<i64, i64>,
     vt_stack: [dyn]i64,
     vt_on: [dyn]u64,
+    /// The elements `lts_elem` is deciding, each with the number of view
+    /// structs `view_targets` had open when it was asked (klc's
+    /// `LTS_OPEN`, KF15).
+    lts_open: [dyn]Pair,
     /// `view_writes`' walk (klc's `ViewWrites`, KF3; ported by KF13): the
     /// types it met in the outermost call, and the calls open.
     vw_seen: collections.HashSet<i64>,
@@ -968,6 +1015,7 @@ impl Tys {
             vt_ids: collections.HashMap.new(),
             vt_stack: [],
             vt_on: [],
+            lts_open: [],
             vw_seen: collections.HashSet.new(),
             vw_open: 0,
             proj_ix: collections.HashMap.new(),
@@ -1029,6 +1077,7 @@ impl Tys {
             vt_ids: collections.HashMap.new(),
             vt_stack: [],
             vt_on: [],
+            lts_open: [],
             vw_seen: collections.HashSet.new(),
             vw_open: 0,
             proj_ix: self.proj_ix.clone(),
@@ -3238,9 +3287,27 @@ impl Tys {
                 return true;
             }
         }
+        // (Asked again of the same element with the same view structs open,
+        // through `held_closures`' or `holds_view_instance`'s walk of a view
+        // struct holding an owner of views of itself, `struct R<'a> { s:
+        // [dyn]*const R }`: the element is taken as one, the greatest fixed
+        // point; it asked again for ever before, KF15. If the walk open
+        // answers `false`, `view_targets` entries memoized inside it under
+        // the assumed `true` keep their larger answer, stricter; the owner's
+        // field is then refused, collect.kl after `fill_instances`, so only
+        // in a refused program.)
+        let open = self.vt_stack.len;
+        for x in self.lts_open.iter() {
+            if x.a == e && x.b == open {
+                return true;
+            }
+        }
+        self.lts_open.push(Pair { a: e, b: open });
         var cs: [dyn]i64 = [];
         self.held_closures(e, &cs);
-        cs.len == 0 && !self.holds_view_instance(e)
+        let r = cs.len == 0 && !self.holds_view_instance(e);
+        let _ = self.lts_open.pop();
+        r
     }
 
     pub fn lts_owner(var self, t: i64) -> bool {

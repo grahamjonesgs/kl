@@ -3043,18 +3043,21 @@ impl Globals {
         // shared parameters' own projections, found once by owner: other
         // methods' copies are never copied again (the third
         // verification's MAJOR 1: klc's time grew as N^4).
-        let mut children: std::collections::HashMap<ParamId, Vec<ParamId>> = std::collections::HashMap::new();
-        for (r, pd) in self.params.iter().enumerate() {
-            if pd.copy_of.is_none()
-                && let Some((Type::Param(o), _, _)) = &pd.proj
+        // (Indexed as the parameters grow, KF15: a parameter's owner and
+        // `copy_of` never change once it is pushed, but for the copies'.)
+        let mut children = std::mem::take(&mut self.proj_children);
+        for r in children.0..self.params.len() {
+            if self.params[r].copy_of.is_none()
+                && let Some((Type::Param(o), _, _)) = &self.params[r].proj
             {
-                children.entry(*o).or_default().push(r);
+                children.1.entry(*o).or_default().push(r);
             }
         }
+        children.0 = self.params.len();
         let mut k = 0;
         while k < map.len() {
             let (p, copy) = map[k].clone();
-            for &r in children.get(&p).map(Vec::as_slice).unwrap_or(&[]) {
+            for &r in children.1.get(&p).map(Vec::as_slice).unwrap_or(&[]) {
                 if map.iter().any(|(x, _)| *x == r) {
                     continue;
                 }
@@ -3069,6 +3072,7 @@ impl Globals {
             }
             k += 1;
         }
+        self.proj_children = children;
         // (A copy of a projection whose owner was copied too is owned by
         // the owner's copy.)
         for (_, c) in &map {

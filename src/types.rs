@@ -865,9 +865,45 @@ pub fn lts_elem(e: &Type, d: &Defs) -> bool {
     if view_struct(e, d) && view_inst_args(e, d).is_none() && !matches!(e, Type::Struct(id) if d.structs[*id].inst.is_some()) && !matches!(e, Type::Tagged(id) | Type::Enum(id) if d.enums[*id].inst.is_some()) {
         return true;
     }
+    // (A view struct that holds an owner of views of itself, `struct R<'a>
+    // { s: [dyn]*const R }` (KF15): `held_closures` and
+    // `holds_view_instance` walk `R`'s fields, ask `view_like` of the owner,
+    // and so ask this again, of the same element with the same view structs
+    // open, so it asked again for ever and the stack overflowed. Asked again
+    // so, the element is taken as one (the greatest fixed point): the walk
+    // already open answers for it. With a view struct opened between the
+    // two, the inner walk is cut there and ends, as before. If that walk
+    // answers `false`, `view_targets` entries memoized inside it under the
+    // assumed `true` keep their larger answer (stricter, never laxer); the
+    // owner's field is then refused (names.rs, step 2b', KF15's review), so
+    // that happens only in a refused program.)
+    let open = VT.with(|m| m.borrow().stack.len());
+    if LTS_OPEN.with(|o| o.borrow().iter().any(|(t, n)| t == e && *n == open)) {
+        return true;
+    }
+    LTS_OPEN.with(|o| o.borrow_mut().push((e.clone(), open)));
+    /// Pops this call's entry when it returns or unwinds (the language
+    /// server catches panics and keeps its thread).
+    struct Open;
+    impl Drop for Open {
+        fn drop(&mut self) {
+            LTS_OPEN.with(|o| {
+                if let Ok(mut o) = o.try_borrow_mut() {
+                    o.pop();
+                }
+            });
+        }
+    }
+    let _open = Open;
     let mut cs = Vec::new();
     held_closures(e, d, &mut cs);
     cs.is_empty() && !holds_view_instance(e, d)
+}
+
+thread_local! {
+    /// The elements `lts_elem` is deciding, each with the number of view
+    /// structs `view_targets` had open when it was asked (KF15).
+    static LTS_OPEN: RefCell<Vec<(Type, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Is `t` a rule 1 owner (milestone LT-S, plan §38.5.11): an owner whose
@@ -2665,6 +2701,25 @@ pub struct ParamDef {
 }
 
 impl ParamDef {
+    /// Where a quick fix adds the bound `bound` to this parameter, and the
+    /// text (KF16; not a projection's, whose bound is a `where`): after its
+    /// bounds in its `<...>`, else `: bound` after its name there (bounds
+    /// in a `where` stay as they are); a trait's `Self` after the trait's
+    /// header, its supertraits' if it has some. `after`: the text of the
+    /// file from the end of its declaration.
+    pub fn bound_edit(&self, after: &str, bound: &str) -> (crate::diag::Span, String) {
+        const WS: [char; 4] = [' ', '\t', '\n', '\r'];
+        let mut at = self.decl.hi;
+        let more = if let ParamOf::Trait(_) = self.of {
+            let head = after.find('{').map_or("", |i| &after[..i]).trim_end_matches(WS);
+            at += head.len() as u32;
+            head.contains(':')
+        } else {
+            self.decl.hi > self.span.hi || after.trim_start_matches(WS).starts_with(':')
+        };
+        (crate::diag::Span { lo: at, hi: at }, format!("{}{bound}", if more { " + " } else { ": " }))
+    }
+
     /// A parameter with the bounds `written` (traits without arguments).
     pub fn new(name: String, written: Vec<Bound>, bounds: Bounds, span: crate::diag::Span, decl: crate::diag::Span, of: ParamOf) -> ParamDef {
         let written_insts = written.iter().map(|&t| TraitInst::bare(t)).collect();

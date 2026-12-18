@@ -732,6 +732,7 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
         let Item.Enum(e) = g.m.items[edecls[id]] else { continue };
         g.enum_def(id, e, diags);
     }
+    g.owner_rechecking = true;
     for id in 0..sdecls.len {
         let Item.Struct(s) = g.m.items[sdecls[id]] else { continue };
         g.struct_fields(id, s, diags);
@@ -742,6 +743,7 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     }
     g.type_expansion(sdecls[..], edecls[..], diags);
     g.fill_instances();
+    g.recheck_owners(diags);
     g.check_marks(sdecls[..], edecls[..], diags);
     g.method_clashes(diags);
     traits.collect_derives(&g, diags);

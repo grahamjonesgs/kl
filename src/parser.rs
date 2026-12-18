@@ -168,9 +168,10 @@ pub fn set_height(h: u32) {
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
     let move_decl = move_scan(&tokens);
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), t_outlives: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, height: 0, too_long: false, bound_subject: None, move_decl, move_names: Vec::new() };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), t_outlives: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, height: 0, too_long: false, bound_subject: None, move_decl, move_names: Vec::new(), lt_cuts: Vec::new() };
     let mut m = p.module();
     m.move_names = std::mem::take(&mut p.move_names);
+    m.lt_cuts = std::mem::take(&mut p.lt_cuts);
     (m, p.roles)
 }
 
@@ -242,6 +243,8 @@ struct Parser<'a> {
     move_decl: Option<Span>,
     /// `ast::Module::move_names`.
     move_names: Vec<(Span, Span)>,
+    /// `ast::Module::lt_cuts`.
+    lt_cuts: Vec<(u32, Span)>,
 }
 
 impl Parser<'_> {
@@ -627,7 +630,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, uses, broken, mods: Default::default(), impls: std::mem::take(&mut self.impls), move_names: Vec::new() }
+        Module { items, uses, broken, mods: Default::default(), impls: std::mem::take(&mut self.impls), move_names: Vec::new(), lt_cuts: Vec::new() }
     }
 
     /// Attributes before an item (milestone H): `#[name]`, `#[name(args)]`,
@@ -1186,8 +1189,14 @@ impl Parser<'_> {
                 let del = if after {
                     Span { lo: span.lo, hi: self.peek_span_at(2).lo }
                 } else {
-                    let prev = out.last().map(|g: &GenericParam| g.span.hi).or_else(|| lts.last().map(|g| g.name.span.hi)).unwrap_or(span.lo);
-                    Span { lo: prev, hi: span.hi }
+                    // (After a lifetime its bounds too; alone, its `<>` too:
+                    // KF16.)
+                    let prev = out.last().map(|g: &GenericParam| g.span.hi).or_else(|| lts.last().map(|g| g.bounds.last().map_or(g.name.span.hi, |b| b.span.hi)));
+                    match prev {
+                        Some(prev) => Span { lo: prev, hi: span.hi },
+                        None if *self.peek_at(1) == Tok::Gt => Span { lo: open.lo, hi: self.peek_span_at(1).hi },
+                        None => span,
+                    }
                 };
                 let err = match &mark {
                     Some(_) if l == "static" => Some(Diag::error(span, "`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")
@@ -1205,8 +1214,15 @@ impl Parser<'_> {
                 // (Out of order in a function's or `impl`'s list: reported,
                 // and kept, so its uses aren't "undeclared", LT1f-4.)
                 let keep = mark.is_none() && !out.is_empty() && l != "static" && l != "_" && !lts.iter().any(|x| x.name.name == l);
+                let k0 = self.pos;
                 self.bump();
                 let bounds = self.lifetime_bounds();
+                // (What deleting it deletes, for the fix "write `'static`
+                // for `'a`": KF16.)
+                if bounds.iter().any(|b| b.name == "static") {
+                    let cut = self.item_cut(k0, self.pos - 1);
+                    self.lt_cuts.push((span.lo, cut));
+                }
                 match err {
                     Some(d) => {
                         self.diags.push(d);
@@ -2705,15 +2721,39 @@ impl Parser<'_> {
         let span = self.bump().span;
         if self.body_depth > 0 {
             if l != "_" {
+                let del = self.item_cut(self.pos - 1, self.pos - 1);
                 self.diags.push(
                     crate::diag::Diag::error(span, format!("lifetimes are inferred in a body: delete `'{l}`"))
                         .note(None, "a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives")
-                        .fix("delete the lifetime", vec![(span, String::new())]),
+                        .fix("delete the lifetime", vec![(del, String::new())]),
                 );
             }
             return;
         }
+        // (What deleting it deletes, for the checker's quick fixes: KF16.)
+        let cut = self.item_cut(self.pos - 1, self.pos - 1);
+        if cut != span {
+            self.lt_cuts.push((span.lo, cut));
+        }
         lts.push(Ident { name: l, span });
+    }
+
+    /// What deleting the tokens `k0` to `k1` deletes so that what is left
+    /// still parses (KF16): after a `+` (`dyn Tr + 'a`) the `+` too; alone
+    /// in a `<...>` list the `<>` too; one of several its comma; else the
+    /// tokens.
+    fn item_cut(&self, k0: usize, k1: usize) -> Span {
+        let tok = |i: usize| &self.toks[i.min(self.toks.len() - 1)];
+        let (lo, hi) = (tok(k0).span.lo, tok(k1).span.hi);
+        let (prev, next) = (if k0 > 0 { &tok(k0 - 1).tok } else { &Tok::Eof }, &tok(k1 + 1).tok);
+        let closes = matches!(next, Tok::Gt | Tok::Shr | Tok::Ge | Tok::ShrEq);
+        match prev {
+            Tok::Plus if k0 >= 2 => Span { lo: tok(k0 - 2).span.hi, hi },
+            Tok::Lt if closes => Span { lo: tok(k0 - 1).span.lo, hi: tok(k1 + 1).span.lo + 1 },
+            _ if *next == Tok::Comma => Span { lo, hi: tok(k1 + 2).span.lo },
+            Tok::Comma if closes && k0 >= 2 => Span { lo: tok(k0 - 2).span.hi, hi },
+            _ => Span { lo, hi },
+        }
     }
 
     fn view_kw(&mut self) -> ViewKw {

@@ -1637,6 +1637,42 @@ tree| frag.html file 644 n1 505b597241d7dd72
 tree| prog dir 755
 tree| prog/kf14_into_assumption_out_of_scope.kl file 644 n1 a7da0f732b08fd07
 
+== doc tests/fail/kf15_owner_elem_declared_first.kl --fragment
+status 0
+tree| frag.html file 644 n1 e83df2cb0fcdf668
+tree| prog dir 755
+tree| prog/kf15_owner_elem_declared_first.kl file 644 n1 745869df0f36e678
+
+== doc tests/fail/kf15_owner_elem_declared_later.kl --fragment
+status 0
+tree| frag.html file 644 n1 bf9689422088b504
+tree| prog dir 755
+tree| prog/kf15_owner_elem_declared_later.kl file 644 n1 b6de26ac0b2519d2
+
+== doc tests/fail/kf15_owner_elem_mutual_first.kl --fragment
+status 0
+tree| frag.html file 644 n1 f37dd120c9ea413e
+tree| prog dir 755
+tree| prog/kf15_owner_elem_mutual_first.kl file 644 n1 60287d7354b53a46
+
+== doc tests/fail/kf15_owner_elem_mutual_later.kl --fragment
+status 0
+tree| frag.html file 644 n1 2dd607f37c3c9f6b
+tree| prog dir 755
+tree| prog/kf15_owner_elem_mutual_later.kl file 644 n1 c367d921cdd2abf8
+
+== doc tests/fail/kf15_owner_elem_of_itself_view_instance.kl --fragment
+status 0
+tree| frag.html file 644 n1 3cb2832ddd8900ea
+tree| prog dir 755
+tree| prog/kf15_owner_elem_of_itself_view_instance.kl file 644 n1 69432a7136a33f12
+
+== doc tests/fail/kf15_owner_elem_two_fields.kl --fragment
+status 0
+tree| frag.html file 644 n1 ba65cd479e488dde
+tree| prog dir 755
+tree| prog/kf15_owner_elem_two_fields.kl file 644 n1 c670399693a3685c
+
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0
 tree| frag.html file 644 n1 52926f26740b698c

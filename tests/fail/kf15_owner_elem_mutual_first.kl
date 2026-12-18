@@ -1,0 +1,19 @@
+// KF15's review, MAJOR 1 (SELF_HOSTING_PLAN §82.6): kf15_owner_elem_mutual_later.kl
+// with `P` declared before `Q`: the same one error, at `Q.ps`.
+struct W<T> { x: T }
+struct P<'a> { w: W<*const i64>, qs: [dyn]*const Q, name: str }
+struct Q<'a> { ps: [dyn]*const P, name: str }
+fn main() {
+    let n = 5;
+    var q = Q { ps: [], name: "q" };
+    {
+        var hs: [dyn]P = [];
+        hs.push(P { w: W { x: &n }, qs: [], name: "p" });
+        q.ps.push(&hs[0]);
+    }
+    let k = q.ps[0];
+    print(k.name, "\n");
+}
+
+// error: kf15_owner_elem_mutual_first.kl:5:25: error: a [dyn] array's elements can't be a view (*const P)
+// error: 1 error found
