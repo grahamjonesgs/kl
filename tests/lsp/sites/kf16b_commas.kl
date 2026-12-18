@@ -1,0 +1,26 @@
+// KF16b: a trailing comma in a `<...>` list: the quick fixes that delete the
+// lifetime (or the `'static` parameter) leave no `<>` (the KF16 review's
+// MINOR 1): `L<'b,>` becomes `L`, `fn s<'a: 'static,>` becomes `fn s`.
+
+struct L<'a> { s: str }
+
+fn u(x: L<'b,>) -> i64 {
+    x.s.len
+}
+
+fn body<'a>(l: L<'a>) -> i64 {
+    let c: L<'a,> = l;
+    c.s.len
+}
+
+fn s<'a: 'static,>(x: str<'a>) -> str<'static> {
+    x
+}
+
+fn e<'static,>(x: i64) -> i64 {
+    x
+}
+
+fn main() {
+    print(u(L { s: "ab" }), body(L { s: "c" }), s("x"), e(1), "\n");
+}

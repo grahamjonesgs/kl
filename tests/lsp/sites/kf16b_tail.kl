@@ -1,0 +1,22 @@
+// KF16b: "copy into a `let` first" with the closure as a block's tail puts
+// the `let` inside the block, before the tail (the KF16 review's MINOR 4).
+
+fn keep<F: Fn(i64) -> i64>(f: F) -> F {
+    var v: [dyn]F = [];
+    v.push(f);
+    v.pop().unwrap()
+}
+
+fn main() {
+    let q = {
+        var m = 1;
+        m += 1;
+        keep(|x: i64| x + m)
+    };
+    let w = keep({
+        var n = 1;
+        n += 1;
+        |x: i64| x + n
+    });
+    print(q(1), w(2), "\n");
+}

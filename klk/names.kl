@@ -925,6 +925,17 @@ impl Names {
         span
     }
 
+    /// A trait's `head` (KF16b): the parser's `lt_cuts` entry keyed by the
+    /// trait's name, or the name's end.
+    pub fn trait_head(self, name: Span) -> Span {
+        for x in self.m.lt_cuts.iter() {
+            if x.a.lo == name.lo {
+                return x.b;
+            }
+        }
+        Span { lo: name.hi, hi: name.hi }
+    }
+
     /// `word_before`: the keyword `word` just before `pos` (white space
     /// between), if it is there as a word (quick fixes).
     pub fn word_before(self, pos: u32, word: str) -> Option<Span> {

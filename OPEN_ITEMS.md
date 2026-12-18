@@ -4345,7 +4345,9 @@ Open from KF15:
 
 Fixed in klc and klk (plan §83): "delete the lifetime" (dangling `+`, `<>` or comma), "write `'static` for `'a`" (drops the parameter, rewrites its uses), "add the bound" (one shared `bound_edit`; also the trait-`Self` bound before supertraits and `fn f<T + B>`), "copy into a `let` first" (before the closure's statement), and klk's stale doctest.kl unit test. New `sh6.py applyfix`: applies every offered quick fix and rechecks (24 failures on main → 0 of 479; four listed exceptions). Review (~/.cache/kl-kf16-review/review.md): approve, 0 BLOCKER, 0 MAJOR.
 
-Open from the review (KF16b, minor):
+KF16b (plan §84) fixed the trailing comma, `bound_edit`'s text scan, applyfix's scope check (and CRLF, usage), and the block-tail `let`; still open from it: the quick fix "remove the mark" on `struct H<'a> { b: box dyn Show + 'a }` leaves `'a` undeclared (known in applyfix-known.txt: the field's `+ 'a` isn't in the AST), and NIT 1 (`item_cut` drops comments inside the cut).
+
+Open from the review (KF16b, minor): (done in KF16b, below as it was)
 - `item_cut`'s comma rule leaves `<>` for a trailing comma: `M<'b,>` → `M<>`, `fn s<'a: 'static,>` → `fn s<>`, and "delete it" on `<'static,>`.
 - `bound_edit` finds the trait header's end by scanning raw text: a comment before `{` gets the bound inside the comment; `trait C1<T: Copy> {` gets `> + PartialOrd {`. Record the header end in the AST.
 - `applyfix` misses a fix that swaps one error for another; flag new "isn't declared" / "unknown name" errors (37 fixes would trip a blanket rule). That rule finds an older broken fix: "remove the mark" on `struct H<'a> { b: box dyn Show + 'a }` leaves `'a` undeclared (tests/fail/lt2x_c08_marked_field.kl).

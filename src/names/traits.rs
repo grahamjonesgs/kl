@@ -187,6 +187,10 @@ pub(super) fn collect_traits(g: &mut Globals, module: &ast::Module, diags: &mut 
             super_insts: Vec::new(),
             assoc,
             consts,
+            head: match g.lt_cuts.iter().find(|(lo, _)| *lo == t.name.span.lo) {
+                Some(x) => x.1,
+                None => Span { lo: t.name.span.hi, hi: t.name.span.hi },
+            },
         });
         // For the editor (milestone I): the declarations of its associated
         // items.

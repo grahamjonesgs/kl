@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 243
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait C8 // a note\n{\n    fn less(self: Self, o: Self) -> bool { self < o }\n}\nfn main() {}\n"}}}
+p
+p
+d
+p
+> 773
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":43},"end":{"line":2,"character":51}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":43},"end":{"line":2,"character":51}},"severity":1,"source":"klc","message":"`<` on two values of type `Self` needs `Self: PartialOrd`\n= note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works\n= help: add the bound: `trait C8`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":6},"end":{"line":0,"character":8}}},"message":"`Self` is declared here, with the bounds `C8`"}]}],"only":["quickfix"]}}}
+> 260
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait C8: PartialOrd // a note\n{\n    fn less(self: Self, o: Self) -> bool { self < o }\n}\nfn main() {}\n"}]}}
+p

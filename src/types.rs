@@ -2374,6 +2374,10 @@ pub struct TraitDef {
     /// Its associated types and constants (milestone I).
     pub assoc: Vec<AssocType>,
     pub consts: Vec<AssocConst>,
+    /// The end of its header (KF16b, the parser's `lt_cuts`): where a quick
+    /// fix adds a bound on `Self`, from the `:` of its supertraits (`lo`
+    /// is `hi` with none).
+    pub head: crate::diag::Span,
 }
 
 impl TraitDef {
@@ -2705,15 +2709,15 @@ impl ParamDef {
     /// text (KF16; not a projection's, whose bound is a `where`): after its
     /// bounds in its `<...>`, else `: bound` after its name there (bounds
     /// in a `where` stay as they are); a trait's `Self` after the trait's
-    /// header, its supertraits' if it has some. `after`: the text of the
+    /// header (`TraitDef::head`), its supertraits' if it has some. `after`: the text of the
     /// file from the end of its declaration.
-    pub fn bound_edit(&self, after: &str, bound: &str) -> (crate::diag::Span, String) {
+    pub fn bound_edit(&self, traits: &Traits, after: &str, bound: &str) -> (crate::diag::Span, String) {
         const WS: [char; 4] = [' ', '\t', '\n', '\r'];
         let mut at = self.decl.hi;
-        let more = if let ParamOf::Trait(_) = self.of {
-            let head = after.find('{').map_or("", |i| &after[..i]).trim_end_matches(WS);
-            at += head.len() as u32;
-            head.contains(':')
+        let more = if let ParamOf::Trait(t) = self.of {
+            let head = traits.defs[t.0].head;
+            at = head.hi;
+            head.lo != head.hi
         } else {
             self.decl.hi > self.span.hi || after.trim_start_matches(WS).starts_with(':')
         };

@@ -2648,7 +2648,7 @@ impl Rd {
         if id != self.p.tys.traits.defs.len {
             c.fail("the next trait id");
         }
-        self.p.tys.traits.defs.push(TraitDef { name: name, public: public, span: span, module: module, supers: supers, methods: [], self_param: sp, view_targets: vt, params: ps, defaults: defaults, super_insts: si, assoc: [], consts: [] });
+        self.p.tys.traits.defs.push(TraitDef { name: name, public: public, span: span, module: module, supers: supers, methods: [], self_param: sp, view_targets: vt, params: ps, defaults: defaults, super_insts: si, assoc: [], consts: [], head: Span.new(0, 0) });
     }
 
     /// A trait's `  method`, `  assoc` and `  const` lines.

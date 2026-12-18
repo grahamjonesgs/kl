@@ -654,7 +654,11 @@ impl FnChecker<'_> {
 
     /// A closure expression (plan §30.3–§30.5).
     pub(super) fn closure(&mut self, c: &ast::Closure, expected: Option<&Type>, span: Span) -> hir::Expr {
-        if let Some(lo) = self.stmt_los.last().copied().flatten() {
+        let stmt = match self.tail_los.last() {
+            Some((depth, lo)) if *depth == self.stmt_los.len() => Some(*lo),
+            _ => self.stmt_los.last().copied().flatten(),
+        };
+        if let Some(lo) = stmt {
             self.g.closure_stmts.borrow_mut().insert(c.head.lo, lo);
         }
         let hint = self.closure_hint.take();

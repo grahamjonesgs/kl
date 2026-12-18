@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 388
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn keep<F: Fn(i64) -> i64>(f: F) -> F {\n    var v: [dyn]F = [];\n    v.push(f);\n    v.pop().unwrap()\n}\nfn main() {\n    let q = {\n        var m = 1;\n        m += 1;\n        keep(|x: i64| x + m)\n    };\n    print(q(1), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 1258
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":9,"character":8},"end":{"line":9,"character":28}},"context":{"diagnostics":[{"range":{"start":{"line":9,"character":8},"end":{"line":9,"character":28}},"severity":1,"source":"klc","message":"`keep` keeps its `F`, so the closure given for it can't hold a view\n= note: the closure (`{closure@main.kl:10:14}`) holds a view, so it can be given only to a function that only calls it\n= help: write `move` to copy (or move) `m` into the closure\n= help: or copy it into a `let` first: `let m = m;`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":8},"end":{"line":0,"character":9}}},"message":"`keep` keeps it: the result `F` holds `F`"},{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}},"message":"`keep` can't hold one here: `v` is a `[dyn]F`, which holds `F` in another type"},{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":9,"character":26},"end":{"line":9,"character":27}}},"message":"the closure holds a read-only view of `m`: it reads `m`"}]}],"only":["quickfix"]}}}
+> 413
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn keep<F: Fn(i64) -> i64>(f: F) -> F {\n    var v: [dyn]F = [];\n    v.push(f);\n    v.pop().unwrap()\n}\nfn main() {\n    let q = {\n        var m = 1;\n        m += 1;\n        let m = m;\n        keep(|x: i64| x + m)\n    };\n    print(q(1), \"\\n\");\n}\n"}]}}
+p

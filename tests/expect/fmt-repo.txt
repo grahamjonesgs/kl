@@ -8196,6 +8196,34 @@ err| 35 | fn lone<'static>(x: i64) -> i64 {
 err|    |         ^^^^^^^
 err| 4 errors found
 
+== fmt tests/lsp/sites/kf16b_commas.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:12:14: error: lifetimes are inferred in a body: delete `'a`
+err| 12 |     let c: L<'a,> = l;
+err|    |              ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| <stdin>:20:5: error: `<>` declares no type parameters
+err| 20 | fn e<'static,>(x: i64) -> i64 {
+err|    |     ^^^^^^^^^^
+err|   = help: leave out `<>`, or name the parameters: `<T>`
+err| <stdin>:20:6: error: `'static` is no lifetime parameter: it is always there, and needs no declaring
+err| 20 | fn e<'static,>(x: i64) -> i64 {
+err|    |      ^^^^^^^
+err| 3 errors found
+
+== fmt tests/lsp/sites/kf16b_header.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:19:11: error: a trait's type parameter takes no bounds: the function or `impl` that needs `T` bounded says so
+err| 19 | trait C1<T: Copy> {
+err|    |           ^^^^^^
+err|   = note: as a struct's parameters, a trait's are bounded where they are used (`impl<T: Copy> Tr<T> for S<T>`, `fn f<T: Copy, X: Tr<T>>`)
+err| 1 error found
+
+== fmt tests/lsp/sites/kf16b_tail.kl
+same
+
 == fmt tests/lsp/sites/methods.kl
 same
 

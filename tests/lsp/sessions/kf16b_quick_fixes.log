@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 272
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a> { s: str }\nfn u(x: L<'b,>) -> i64 {\n    x.s.len\n}\nfn main() {\n    print(u(L { s: \"ab\" }), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 537
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":10},"end":{"line":1,"character":12}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":10},"end":{"line":1,"character":12}},"severity":1,"source":"klc","message":"`'b` isn't declared: add it to the function's generics, `fn u<'b>`\n= note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)"}],"only":["quickfix"]}}}
+> 272
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct L<'a> { s: str }\nfn u(x: L) -> i64 {\n    x.s.len\n}\nfn main() {\n    print(u(L { s: \"ab\" }), \"\\n\");\n}\n"}]}}
+p

@@ -1022,7 +1022,7 @@ fn admitted_text(c: &Canon, a: &hir::Admitted, lt2x: Option<bool>) -> String {
 fn traits(o: &mut String, c: &Canon) {
     let crate::types::Traits { defs, impls, table, multi, assumptions, values, proj_index, lang } = c.d.traits;
     for (k, t) in defs.iter().enumerate() {
-        let crate::types::TraitDef { name, public, span, module, supers, methods, self_param, view_targets, params, defaults, super_insts, assoc, consts } = t;
+        let crate::types::TraitDef { name, public, span, module, supers, methods, self_param, view_targets, params, defaults, super_insts, assoc, consts, head: _ } = t;
         let _ = writeln!(
             o,
             "trait {k} {name:?} public {public} @{} module {module} supers {supers:?} self {} params [{}] defaults [{}] view_targets [{}] super_insts [{}]",

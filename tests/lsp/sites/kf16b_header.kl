@@ -1,0 +1,23 @@
+// KF16b: "add the bound" on a trait's `Self` goes after the header the
+// parser saw, not after the first `{` in the text (the KF16 review's
+// MINOR 2): a comment before the `{`, a bounded type parameter.
+
+trait C8 // a note
+{
+    fn less(self: Self, o: Self) -> bool { self < o }
+}
+
+trait C9: Eq // why: x
+{
+    fn less(self: Self, o: Self) -> bool { self < o }
+}
+
+trait C7 /* { */ {
+    fn less(self: Self, o: Self) -> bool { self < o }
+}
+
+trait C1<T: Copy> {
+    fn less(self: Self, o: Self) -> bool { self < o }
+}
+
+fn main() {}

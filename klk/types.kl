@@ -474,27 +474,13 @@ pub struct BoundEdit {
 /// there (bounds in a `where` stay as they are); a trait's `Self` after the
 /// trait's header, its supertraits' if it has some. `after`: the text of
 /// the file from the end of its declaration.
-pub fn bound_edit(pd: *const ParamDef, after: str, bound: str) -> BoundEdit {
+pub fn bound_edit(pd: *const ParamDef, traits: *const Traits, after: str, bound: str) -> BoundEdit {
     var at = pd.decl.hi;
     var more = false;
-    if let ParamOf.Trait(_) = pd.of {
-        var open = -1;
-        for i in 0..after.len {
-            if after[i] == '{' {
-                open = i;
-                break;
-            }
-        }
-        var n = if open < 0 { 0 } else { open };
-        while n > 0 && (after[n - 1] == ' ' || after[n - 1] == '\t' || after[n - 1] == '\n' || after[n - 1] == '\r') {
-            n -= 1;
-        }
-        at = at + n as u32;
-        for i in 0..n {
-            if after[i] == ':' {
-                more = true;
-            }
-        }
+    if let ParamOf.Trait(t) = pd.of {
+        let head = traits.defs[t].head;
+        at = head.hi;
+        more = head.lo != head.hi;
     } else {
         var i = 0;
         while i < after.len && (after[i] == ' ' || after[i] == '\t' || after[i] == '\n' || after[i] == '\r') {
@@ -594,6 +580,10 @@ pub struct TraitDef {
     super_insts: [dyn]i64,
     assoc: [dyn]AssocType,
     consts: [dyn]AssocConst,
+    /// The end of its header (KF16b, the parser's `lt_cuts`): where a quick
+    /// fix adds a bound on `Self`, from the `:` of its supertraits (`lo`
+    /// is `hi` with none).
+    head: Span,
 }
 
 pub enum Head {

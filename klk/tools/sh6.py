@@ -55,14 +55,11 @@ nothing differs, 1 on a difference or a harness failure.
   sh6.py props      properties, not klc: rename keeps the IR (three kinds of
                     name), fmt idempotent and keeps the tokens, no crash at
                     every position or on broken text, doc on every program
-  sh6.py applyfix   properties too (KF16): every quick fix the server offers
-                    on the repo's files (klk's own left out) applied, the file
-                    checked again: no new syntax error, the diagnostic fixed
-                    gone; the known exceptions in applyfix-known.txt
   sh6.py applyfix   every quick fix the server offers on the repo's files
                     (klk's own left out) applied and the file checked again:
-                    no new syntax error, the diagnostic fixed gone; known
-                    exceptions in applyfix-known.txt, a reason each (KF16)
+                    no new syntax error, no new "isn't declared" or "unknown
+                    name", the diagnostic fixed gone; known exceptions in
+                    applyfix-known.txt, a reason each (KF16, KF16b)
   sh6.py sites      writes klk/tools/sh6-sites.txt (the static map); with
                     --count, the sites klc (the reference) reached over the
                     corpus (dump-ide, --fixes): klk's reach is shown there only
@@ -3340,7 +3337,7 @@ def form_props(a):
 
 # The fixes allowed to fail the check, each with its reason: lines
 # `FILE<TAB>TITLE<TAB>WHY<TAB>reason` (FILE relative to the repository, WHY
-# `syntax` or `still`); `#` starts a comment.
+# `syntax`, `still` or `scope`); `#` starts a comment.
 APPLYFIX_KNOWN = os.path.join(REPO, 'klk/tools/applyfix-known.txt')
 
 
@@ -3352,8 +3349,8 @@ def applyfix_known():
             if not ln.strip() or ln.startswith('#'):
                 continue
             f = ln.split('\t')
-            if len(f) != 4 or f[2] not in ('syntax', 'still') or not f[3].strip():
-                raise SystemExit(f'sh6.py: {APPLYFIX_KNOWN}: a line is FILE<TAB>TITLE<TAB>syntax|still<TAB>reason: {ln!r}')
+            if len(f) != 4 or f[2] not in ('syntax', 'still', 'scope') or not f[3].strip():
+                raise SystemExit(f'sh6.py: {APPLYFIX_KNOWN}: a line is FILE<TAB>TITLE<TAB>syntax|still|scope<TAB>reason: {ln!r}')
             out[(f[0], f[1], f[2])] = f[3]
     return out
 
@@ -3417,7 +3414,7 @@ def parse_errors(k, text, name, tmp):
     messages, a list; None if it timed out."""
     d = os.path.join(tmp, 'parse-' + digest(f'{threading.get_ident()} {name}'.encode()))
     fresh(d)
-    open(os.path.join(d, name), 'w', encoding='utf-8').write(text)
+    open(os.path.join(d, name), 'w', encoding='utf-8', newline='').write(text)
     r = run([k, 'dump-ast', name], d, read=OUT_MAX)
     shutil.rmtree(d, ignore_errors=True)
     if r[0] == 'timeout':
@@ -3492,7 +3489,7 @@ def form_applyfix(a):
         # (A session serves many files: each has the time a live session has.)
         s.deadline = time.time() + LIVE_DEADLINE
         try:
-            text = open(p, encoding='utf-8').read()
+            text = open(p, encoding='utf-8', newline='').read()
         except UnicodeDecodeError:
             return True
         uri = uri_of(p)
@@ -3529,7 +3526,7 @@ def form_applyfix(a):
                         judge(p, title, 'syntax', f'an edit of {u}, which is not a file')
                         texts = None
                         break
-                    src = text if u == uri else open(path_of(u), encoding='utf-8').read()
+                    src = text if u == uri else open(path_of(u), encoding='utf-8', newline='').read()
                     spans = sorted((e['range']['start']['line'], e['range']['start']['character'], e['range']['end']['line'], e['range']['end']['character']) for e in edits)
                     if any((x[2], x[3]) > (y[0], y[1]) for x, y in zip(spans, spans[1:])):
                         judge(p, title, 'syntax', f'overlapping edits in {u}')
@@ -3547,7 +3544,7 @@ def form_applyfix(a):
                             parsed0 = parse_errors(k, text, os.path.basename(p), tmp)
                         was = parsed0
                     else:
-                        was = parse_errors(k, open(up, encoding='utf-8').read(), os.path.basename(up), tmp)
+                        was = parse_errors(k, open(up, encoding='utf-8', newline='').read(), os.path.basename(up), tmp)
                     now = parse_errors(k, t, os.path.basename(up), tmp)
                     if was is None or now is None:
                         bad = ''
@@ -3588,6 +3585,12 @@ def form_applyfix(a):
                 for f in fixes:
                     if after.get(f, 0) >= before.get(f, 0):
                         judge(p, title, 'still', f[1][:160])
+                        break
+                # (A fix that trades its error for a scope error: a name or a
+                # lifetime it left undeclared. KF16b.)
+                for kk, nn in after.items():
+                    if kk[0] == 1 and ("isn't declared" in kk[1] or 'unknown name' in kk[1]) and nn > before.get(kk, 0):
+                        judge(p, title, 'scope', kk[1][:160])
                         break
         s.note('textDocument/didClose', {'textDocument': {'uri': uri}})
         return True
