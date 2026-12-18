@@ -11526,7 +11526,7 @@ klc is retired. This step is comments and one document; no code changed.
   klk/tools/docb_head.kl (the head of docb.kl). `libpin.py --check` holds, and regenerating gives
   no diff. debugesc.kl's and unicode.kl's headers are hand-written (their generator is a Rust
   program that writes only the tables).
-- klk/ARCHITECTURE.md (about 560 lines): the two programs; the pipeline from source to executable
+- klk/ARCHITECTURE.md (about 530 lines): the two programs; the pipeline from source to executable
   in the order pipeline.kl runs it (lexer, parser, modules, merge, collect/names, check and its
   whole-program follow-ups, bridge, the view walks, ownstage, mono with instcheck, lower, build);
   the data between stages; the ownership stages; mono and lowering; the language server's process
