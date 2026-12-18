@@ -104,13 +104,6 @@ msgs 123 70c4e6ffab4d49e9
 blk 0 18d179f89d69 6db23bfe0d2b 6bf51880846f d4404d089db6 d417b817a0a0 6c1ee4c2263d 78309a14a0a3 37f8822aae0f
 tree 4 4112c4c14406d991
 
-== gen klk/main.kl
-status 0
-msgs 150 be1597dc865d72c0
-blk 0 9e2629344c92 780b71331382 46fcec34aec0 6a976f902ac1 c0c3a124d7e6 c65714753e48 990156ed220b e4bef4bde2d0
-blk 8 cb32ea6fafdb 12aa14f9dcb5
-tree 4 f7d1cea41fd56ff6
-
 == gen klk/tools/stage-edge/chain6000.kl
 status 0
 msgs 132 99083737b8970573

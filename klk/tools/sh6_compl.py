@@ -201,7 +201,8 @@ def unicode_corpus(out, base, every, seed, big=False, stable_mode=False):
     `stable_mode` (lspgold.py): the programs, seeds and kinds by `stable`, not by index."""
     progs = sorted({p for p, _ in stages.corpus(REPO) + sh6.sh6_programs() if (20000 <= os.path.getsize(p) < 120000 if big else os.path.getsize(p) < 20000)})
     if stable_mode:
-        progs = [p for p in progs if stable(p, seed) % every == 0]
+        # (Not the whole compiler's programs: lspgold.py's WHOLE_COMPILER.)
+        progs = [p for p in progs if stable(p, seed) % every == 0 and os.path.relpath(p, REPO) not in ('klk/main.kl', 'klk/tools.kl')]
     else:
         progs = [p for i, p in enumerate(progs) if (i + seed) % every == 0]
     n = base
@@ -250,7 +251,7 @@ def split_sessions(out, base, every, seed, stable_mode=False):
     n = base
     for i, p in enumerate(progs):
         if stable_mode:
-            if stable(p, seed) % every:
+            if stable(p, seed) % every or os.path.relpath(p, REPO) in ('klk/main.kl', 'klk/tools.kl'):
                 continue
             i = stable(p, seed) // every
         elif (i + seed) % every:

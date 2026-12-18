@@ -194,11 +194,18 @@ def write_log(jd, name, data):
 
 # ---- the session sets -----------------------------------------------------------------------
 
+# The whole compiler's programs: their sessions analyse all of klk, and klc's replay of the
+# generated klk/main.kl session sits at the harness's 4 GiB address-space cap (SH6s-3 found it
+# over the cap once edits moved its probe positions, klc 3.75 GB, klk 3.5 GB): a stored answer
+# must not depend on a session at the memory cliff, so these are left out (SELF_HOSTING_PLAN §81).
+WHOLE_COMPILER = ('klk/main.kl', 'klk/tools.kl')
+
+
 def gen_programs():
     """sh6.py sessions' programs (the corpus and tests/lsp/sites, under SESSION_MAX; not the
-    probes, which are outside the repository): (relative path, path)."""
+    probes, which are outside the repository, nor WHOLE_COMPILER): (relative path, path)."""
     progs = sorted({p for p, _ in stages.corpus(REPO) + sh6.sh6_programs() if os.path.getsize(p) < sh6.SESSION_MAX})
-    return [(os.path.relpath(p, REPO), p) for p in progs]
+    return [(os.path.relpath(p, REPO), p) for p in progs if os.path.relpath(p, REPO) not in WHOLE_COMPILER]
 
 
 def gen_session(p, rel):

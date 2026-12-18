@@ -86,14 +86,14 @@ def masked(ctx, b, jd=None):
     return expect.named(ctx, expect.subs_of(ctx, b))
 
 
-def build_res(ctx, path, opts, jd):
+def build_res(ctx, path, opts, jd, check=True):
     """`build F --emit-ll -o - OPTS` in F's directory: s, e, i."""
     st, out, err = expect.kl(ctx, ['build', os.path.basename(path), '--emit-ll', '-o', '-'] + opts, os.path.dirname(path), read=expect.OUT_MAX)
     err = masked(ctx, err, jd)
     ir = expect.fnv1a(masked(ctx, out, jd)) if st == 0 and out else '-'
     fields = [f's {st}', f'e {sha12(err) if err else "-"}', f'i {ir}']
     also = None
-    if ctx.kind == 'klk':
+    if ctx.kind == 'klk' and check:
         # (ownmut.py judge: `klk check` gives the build's status and stderr.)
         cst, _, cerr = expect.kl(ctx, ['check', os.path.basename(path)] + opts, os.path.dirname(path))
         cerr = masked(ctx, cerr, jd)
@@ -118,9 +118,7 @@ def jobs_probes(ctx):
         p = os.path.join(SH5_CORPUS, 'probes', d, nm[d])
 
         def fn(c, jd, p=p):
-            r = build_res(c, p, ['--target', 'x86_64-linux'], jd)
-            r.also = None
-            return r
+            return build_res(c, p, ['--target', 'x86_64-linux'], jd, check=False)
         out.append(Job('probes', 'p-' + d, fn))
     return out
 
