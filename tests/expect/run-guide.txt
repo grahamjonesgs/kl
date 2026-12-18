@@ -4,13 +4,13 @@
 == run guide/guide-00-introduction-L27.kl
 exit 0
 
-== run guide/guide-01-getting-started-L23.kl
+== run guide/guide-01-getting-started-L34.kl
 exit 0
 
-== run guide/guide-01-getting-started-L47.kl
+== run guide/guide-01-getting-started-L58.kl
 exit 3
 
-== run guide/guide-01-getting-started-L63.kl
+== run guide/guide-01-getting-started-L74.kl
 exit 0
 
 == run guide/guide-02-values-and-types-L108.kl
@@ -857,5 +857,5 @@ exit 0
 == run guide/guide-21-reference-L1293.kl
 exit 0
 
-== run guide/guide-22-editing-and-debugging-L551.kl
+== run guide/guide-22-editing-and-debugging-L550.kl
 exit 0

@@ -1,81 +1,81 @@
 # Expected results (build-other): klk/tools/expect.py writes this file (--update) and checks
 # it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
 
-== build README.md/readme_1177.kl x86_64-linux
+== build README.md/readme_1020.kl x86_64-linux
 status 0
-ir 042b2531a6e8a2e6
+ir eb60baef7a279390
 
-== build README.md/readme_1792.kl x86_64-linux
+== build README.md/readme_1216.kl x86_64-linux
 status 0
-ir 420b172a266622bd
+ir 65246f9b54a0d52e
 
-== build README.md/readme_1871.kl x86_64-linux
+== build README.md/readme_1831.kl x86_64-linux
 status 0
-ir 9c9e2e454640c252
+ir 52ad5f5f66e3e817
 
-== build README.md/readme_1950.kl x86_64-linux
+== build README.md/readme_1910.kl x86_64-linux
 status 0
-ir 499dd6fd9d0df3c7
+ir a7b9a7d782a450dc
 
-== build README.md/readme_2029.kl x86_64-linux
+== build README.md/readme_1989.kl x86_64-linux
 status 0
-ir 5ecf4e6687dabf76
+ir 5b6ac758c3c5a319
 
-== build README.md/readme_2099.kl klausscpu-none
+== build README.md/readme_2068.kl x86_64-linux
 status 0
-ir bb47714db1fb808f
+ir 2f6866a9c7c6ee2b
 
-== build README.md/readme_2181.kl x86_64-linux
+== build README.md/readme_2138.kl klausscpu-none
 status 0
-ir 9116403e44bfa04c
+ir 1bd1f7ed231650ef
 
-== build README.md/readme_2244.kl x86_64-linux
+== build README.md/readme_2220.kl x86_64-linux
 status 0
-ir 7b1507eab2280cb0
+ir c5a49e56ab6195b8
 
-== build README.md/readme_2293.kl x86_64-linux
+== build README.md/readme_2283.kl x86_64-linux
 status 0
-ir 8f7abb549fa09034
+ir 33aad7f98f64cffd
 
-== build README.md/readme_2340.kl x86_64-linux
+== build README.md/readme_2332.kl x86_64-linux
 status 0
-ir 8f3e36f4b17d700d
+ir bc76db127a2c3526
 
-== build README.md/readme_2397.kl x86_64-linux
+== build README.md/readme_2379.kl x86_64-linux
 status 0
-ir 902450fa57d97ae0
+ir 627d2d72a9fa109d
 
-== build README.md/readme_2585.kl x86_64-linux
+== build README.md/readme_2436.kl x86_64-linux
 status 0
-ir 62196c2658679d6e
+ir 5d4555a2d62b7cc4
 
-== build README.md/readme_2665.kl x86_64-linux
+== build README.md/readme_2624.kl x86_64-linux
 status 0
-ir 70731866a7b5e688
+ir 33e75aaec1a39066
 
-== build README.md/readme_2800.kl x86_64-linux
+== build README.md/readme_2704.kl x86_64-linux
 status 0
-ir 24112fa79c657685
+ir 4fc4034b01a68102
 
-== build README.md/readme_2901.kl x86_64-linux
+== build README.md/readme_2839.kl x86_64-linux
 status 0
-ir ba72839a94df3681
+ir eae59c5cf1e2fe79
 
-== build README.md/readme_551.kl x86_64-linux
+== build README.md/readme_2940.kl x86_64-linux
 status 0
-ir a7e0384533278e9f
+ir b5b71a0fa0d5dce5
 
-== build README.md/readme_71.kl x86_64-linux
+== build README.md/readme_590.kl x86_64-linux
 status 0
-ir 2fb81e811eb92941
+ir 18f5ffc5467e1d78
 
-== build README.md/readme_953.kl klausscpu-none
+== build README.md/readme_74.kl x86_64-linux
 status 0
-ir 00a5810dbd4481dc
+ir b250d8ae752fd2b8
 
-== build README.md/readme_981.kl x86_64-linux
+== build README.md/readme_992.kl klausscpu-none
 status 0
-ir 89042b0bc6374129
+ir 1ef31e88f268f37f
 
 == build klk/tools/stage-edge/chain16384.kl x86_64-linux
 status 0
