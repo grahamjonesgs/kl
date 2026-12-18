@@ -12217,3 +12217,23 @@ code. All are fixed but the known list:
 - klk/tools/sh6-sites.txt regenerated (`sh6.py sites`; line numbers only).
 
 ### 83.4 Gates
+
+All on the merge with main 75002fd (KF15), 5c81f7e: klc `cargo build --release` (sha256
+82713397…); klk `bootstrap/build.sh` (build/klc and build/klc-tools, tree clean, sources digest
+851fc4ec…). Logs in ~/.cache/kl-kf16-tmp/gates (before the merge: pre-merge/, the same results).
+
+| gate | result |
+|---|---|
+| `sh6.py applyfix` (klk alone, build/klc) | 3,604 files (1,930 with diagnostics), 479 fixes: 0 differ, 0 harness failures; known: 3 still, 1 syntax, all met |
+| `sh6.py applyfix --kind klc` (klc) | the same: 0 differ |
+| `sh6.py fixes` (full, klk) | 10,276 jobs, 0 differ, 0 harness failures, 526 fixes |
+| `sh6.py ide --every 10` (klk) | 675 jobs, 0 differ, 0 harness failures |
+| `stages.py fail` (full) | 5,028 jobs, the same 5,028; stderr differs 0, other exits 0, wrong 0; baseline 0 new |
+| `expect.py`, klc and klk | 19,971 jobs each: 0 differ, 0 stale, 0 unstable |
+| `unitgold.py check` (klk) | 777 programs (453 clean, 324 refused), 0 differ |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical both targets; dumps B, C, D identical; peaks 118,448 / 119,268 KiB (ceiling 131,072) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `build/klc test klk/tools.kl`, `klk/main.kl` | 35 passed, 0 failed; 27 passed, 0 failed |
+| `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
+| `cargo test --release` | unit 415 passed (kf16_quick_fixes among them; the lsp fuzz 2,900 s), kf10 4 passed, suite 16,257 passed; 0 failed |
+| `sh6.py sites` | regenerated after the merge (286 sites; klk line numbers only) |
