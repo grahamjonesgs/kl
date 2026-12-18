@@ -2,7 +2,7 @@
 // `<enclosing>.{closure#N}`, numbered in source order within its directly
 // enclosing function or closure; a generic one per instance of the
 // parameters it uses; a top-level constant's after the global (with its
-// module). src/generics_tests.rs `closures_names_symbols` checks them.
+// module). The suite's `unit: generics_tests.closures_names_symbols` checks them.
 use util;
 
 let TWICE: fn(i64) -> i64 = |x| x * 2;

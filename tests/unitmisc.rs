@@ -527,7 +527,7 @@ impl Loaded {
     }
 }
 
-// The scan's lists (src/jlib.rs, klk/jlib.kl): the names that load each region set.
+// The scan's lists (the Rust klc's jlib.rs, klk/jlib.kl): the names that load each region set.
 const ITER_METHODS: [&str; 21] = [
     "map", "filter", "filter_map", "take_while", "skip_while", "map_while", "inspect", "flat_map", "scan", "for_each", "fold", "reduce", "any", "all", "find", "find_map", "position", "max_by_key", "min_by_key", "max_by", "min_by",
 ];
@@ -543,7 +543,7 @@ const ALL_REGIONS: &str = "\nstruct KlUnitRegionsZz<KlZzT> { t: KlZzT }\nimpl<Kl
 
 // ---- Part A: the tests whose programs unitgold.py didn't capture --------------------------
 
-/// JD36 (src/check/closures_tests.rs): lib/slice.kl's functions take `T = str`, sound
+/// JD36 (the Rust klc's check/closures_tests.rs): lib/slice.kl's functions take `T = str`, sound
 /// because each uses `T` only as its sequence's element type and behind `*const T`. The walk
 /// over the file's tokens (E's region cut out), now `klc dump-ast --tokens`'s.
 fn slice_str_walk(d: &Path) {
@@ -582,7 +582,7 @@ fn slice_str_walk(d: &Path) {
     }
 }
 
-/// src/diag.rs's `suggest`, through the diagnostics that use it (`did you mean`): each case
+/// The Rust klc's diag.rs's `suggest`, through the diagnostics that use it (`did you mean`): each case
 /// a program whose names in scope are the candidates. (The band's agreement with the full
 /// distance was a check of `distance_within` itself: klk's own `test fn suggestions`,
 /// klk/diag.kl, is run too.)
@@ -695,7 +695,7 @@ fn traits_names_symbols(_d: &Path) {
     }
 }
 
-/// Blanking a region keeps every offset (src/jlib.rs's `blank`): with no region loaded
+/// Blanking a region keeps every offset (the Rust klc's jlib.rs's `blank`): with no region loaded
 /// (`KLC_NO_J_LIBS=1`), with J's and with all of them, each library module is as long, and
 /// every item outside a region is where it is with all loaded; a region's items are there
 /// exactly when it is loaded.
@@ -870,7 +870,7 @@ fn regions_define_the_scan_list(d: &Path) {
     }
 }
 
-/// src/jlib.rs's scan: which names load which regions, seen in the modules loaded.
+/// The Rust klc's jlib.rs's scan: which names load which regions, seen in the modules loaded.
 fn scan_finds_names(d: &Path) {
     let mut k = 0;
     let mut want = |text: &str| {
@@ -919,7 +919,7 @@ fn views_region(d: &Path) {
     }
 }
 
-/// src/json.rs's round trip: klk's JSON (klk/json.kl) has the same test, with the same text and
+/// The Rust klc's json.rs's round trip: klk's JSON (klk/json.kl) has the same test, with the same text and
 /// assertions (`test fn json_round_trip`); run through `klc test`.
 fn json_round_trip(_d: &Path) {
     let o = klc_in(repo(), &["test", "klk/json.kl", "--filter", "json_round_trip", "--exact"], &[]);
@@ -1091,7 +1091,7 @@ fn writable_dest_deep(d: &Path) {
     judged(d, "dyns_ptr", &deep_h(&dyns("*i64", N)), Some(HOLDS_VIEWS));
 }
 
-/// Markdown's Kl colouring (src/markdown.rs): `trait`, `impl`, `for` and `derive` are
+/// Markdown's Kl colouring (the Rust klc's markdown.rs): `trait`, `impl`, `for` and `derive` are
 /// keywords, a bound's traits types; `trait` not before a name is plain. (`klc doc --markdown`'s
 /// HTML: `tok-kw`, `tok-type`.)
 fn traits_colour_as_keywords_and_types(d: &Path) {
@@ -1107,7 +1107,7 @@ fn traits_colour_as_keywords_and_types(d: &Path) {
     assert_eq!(html.matches(&span("kw", "trait")).count(), 1, "{html}");
 }
 
-// ---- the parser (src/parser.rs's tests, through `klc dump-ast`) ---------------------------
+// ---- the parser (the Rust klc's parser.rs's tests, through `klc dump-ast`) ---------------------------
 
 /// `box e` is a prefix operator (plan §36.3.3): `box x.f()` boxes the call, `box a + b` adds
 /// to the box, a closure extends as far as it can, `box x as T` casts the box.
@@ -1366,7 +1366,7 @@ fn unused_libraries_lower_nothing(d: &Path) {
 /// region blanked (`KLC_NO_J_LIBS=1`), builds with the IR it has with them all loaded (the
 /// program with `ALL_REGIONS` after it).
 fn libraries_need_no_region(d: &Path) {
-    // src/driver.rs's LIBRARY_NAMES.
+    // the Rust klc's driver.rs's LIBRARY_NAMES.
     const LIBS: [&str; 21] = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
     assert_eq!(loaded(d, "probe.kl", ALL_REGIONS, false).want(), (true, true, true), "ALL_REGIONS loads every region");
     let mut n = 0;

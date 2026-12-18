@@ -4,7 +4,7 @@
 // a second trait with a method of the same name: every instance its own
 // symbol (`Shape<geo.Point>.area`, `Named<geo.Point>.area`,
 // `Shape<geo.Wrap<Point>>.describe`; tests/ir.sums holds them), each
-// called where it should be (src/generics_tests.rs `traits_names_symbols`
+// called where it should be (the suite's `unit: generics_tests.traits_names_symbols`
 // checks the symbols); values of the modules' types printed by their own
 // names, as Rust's `{:?}` does.
 use shapes.{Shape};
