@@ -76,9 +76,9 @@ Other tools' shards in this directory (each its own reader; SELF_HOSTING_PLAN.md
     lsp-specs.txt  the fault and batch sessions' spec lists (each spec a record of
                    lsp-fault.txt or lsp-batch.txt)
     frozen-*.txt   klk/tools/frozen.py: one line a job, `KEY<TAB>s N<TAB>e D...`:
-                   SH5's probes (outside the repository: frozen-probes.source names
-                   its archive, ~/Documents/src/kl-corpus, and digests; a missing or
-                   different corpus fails), SH5m's mutants, fmt's, Markdown's and
+                   SH5's probes (tests/frozen/sh5-corpus.tar.xz, unpacked into
+                   ~/.cache/kl-sh5-corpus; frozen-probes.source holds its digests; a
+                   missing or different archive or corpus fails), SH5m's mutants, fmt's, Markdown's and
                    gen-board's seeded mutants (tests/genboard, tests/fmtmut and
                    tests/mdmut hold their frozen inputs)
 

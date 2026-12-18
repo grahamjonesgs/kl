@@ -11963,7 +11963,8 @@ the first block that differs**, which is what a reviewer judges once klc is gone
 
 - `probes`: SH5's 36,914 probes (~/.cache/kl-sh5-corpus, 299 MB, stays outside; its digest list
   klk/tools/sh5-corpus.lst was already in the repository): `build --emit-ll` at x86_64-linux,
-  status, stderr digest, IR digest. Skipped, and said so, where the corpus isn't there.
+  status, stderr digest, IR digest. Skipped, and said so, where the corpus isn't there. (§81.7:
+  now archived in the repository, tests/frozen/sh5-corpus.tar.xz, and a missing corpus fails.)
 - `ownmut`: SH5m's mutants (ownmut.py gen at its pinned seed 5058; the judge's jobs: x86_64-linux,
   about one in 8 also klausscpu-linux, by the mutant id's digest): the same fields, every mutant (not only the kept ones). With klk
   also `klk check`, whose status and stderr must be the build's (ownmut's rule).
@@ -12196,24 +12197,25 @@ MINORs, five NITs). All are fixed here, no compiler change (klk/*.kl and src/*.r
 **MAJOR-1: the probe corpus.** The 36,914 probe records' inputs (~/.cache/kl-sh5-corpus, made by
 `sh5.py snapshot` from agents' scratch files) can't be made again, and frozen.py skipped them, exit 0,
 where they were missing.
-- Archived: `~/Documents/src/kl-corpus/sh5-corpus-2026-12-18.tar.xz` (probes.lst and probes/,
-  37,274 files, 50 MB of text, 4.6 MB compressed: the probes are near copies of each other). Not
-  in git. **Graham: keep a backup of that archive** (another disk or machine): the probe records
-  can't be checked without it, and it can't be rebuilt.
-- tests/expect/frozen-probes.source holds its path, sha256, size, the file count and the unpacked
-  tree's digest (each file's path and sha256, sorted).
-- frozen.py checks the corpus against the tree digest (about 2 s); where it is missing it checks the
-  archive's sha256 and unpacks it (4 s), then checks the tree. A missing corpus, a missing or
-  different archive, or a changed corpus **fails** (`frozen.py: FAIL: ...`, exit 2) unless
-  `--no-probes`, which prints a warning that the probes were not checked. `KL_SH5_CORPUS_ARCHIVE`
-  names another copy of the archive; `--ensure-corpus` only checks or unpacks.
+- Archived in the repository (Graham, 12-18: it is small, and the seed is in git already):
+  tests/frozen/sh5-corpus.tar.xz (probes.lst and probes/, 37,274 files, 50 MB of text, 4.6 MB
+  compressed: the probes are near copies of each other).
+- tests/expect/frozen-probes.source holds its path (relative to the repository's root), size,
+  sha256, the file count and the unpacked tree's digest (each file's path and sha256, sorted).
+- frozen.py checks the archive's size and sha256 on every run (a different archive **fails**),
+  then the corpus in ~/.cache/kl-sh5-corpus against the tree digest (about 2 s); where the corpus
+  is missing it unpacks the archive there (4 s) and checks the tree. A missing or different archive
+  or a changed corpus **fails** (`frozen.py: FAIL: ...`, exit 2) unless `--no-probes`, which prints
+  a warning that the probes were not checked. `KL_SH5_CORPUS_ARCHIVE` names another copy of the
+  archive; `--ensure-corpus` only checks or unpacks. Nothing reads ~/Documents/src/kl-corpus (the
+  first copy, kept there for now).
 - gates.sh: a `corpus` gate (frozen.py --ensure-corpus) before the gates that use the probes; it
   fails the run where the corpus can't be had, and selfcheck and props sample the probes only when it
   passed. `gates.sh --no-probes` leaves them out of frozen, selfcheck and props and says so under
   the summary.
-- Checked: with an empty `$HOME` (no corpus, no archive) FAIL; with the archive named, unpacked and
-  the check passes; one byte added to a probe: FAIL (tree differs); one byte added to the archive:
-  FAIL (sha256).
+- Checked, with an empty `$HOME` (no corpus): the repository's archive unpacked and the check
+  passes, and again with the corpus there; an archive one byte longer: FAIL (size); one bit
+  flipped: FAIL (sha256); no archive: FAIL; one byte added to a probe: FAIL (tree differs).
 
 **MAJOR-2: safe updates.**
 - klk's inputs frozen: frozen fmtmut's 74 records of klk's own sources (klk/*.kl and

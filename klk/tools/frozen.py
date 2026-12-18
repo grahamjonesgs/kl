@@ -11,12 +11,12 @@ that after h2 these forms' inputs are judged with klk alone.
 
 The families (tests/expect/frozen-FAMILY.txt; one line a job: `KEY<TAB>FIELD<TAB>...`, sorted):
 
-  probes   SH5's probe corpus (~/.cache/kl-sh5-corpus; the digests are klk/tools/sh5-corpus.lst,
-           the probes themselves are outside the repository): `build --emit-ll -o -` at
+  probes   SH5's probe corpus (tests/frozen/sh5-corpus.tar.xz, unpacked into ~/.cache/kl-sh5-corpus;
+           the digests are klk/tools/sh5-corpus.lst): `build --emit-ll -o -` at
            x86_64-linux (sh5.py's probe jobs): `s` the status, `e` stderr's digest, `i` the IR's
            (FNV-1a). The corpus is checked against tests/expect/frozen-probes.source (its tree's
-           digest) and, where it is missing, unpacked from the archive named there (its sha256
-           checked); a missing or different corpus FAILS, unless --no-probes (a warning)
+           digest) and, where it is missing, unpacked from the repository's archive named there (its
+           sha256 checked on every run: a different archive FAILS); a missing or different corpus FAILS, unless --no-probes (a warning)
   ownmut   SH5m's seeded ownership mutants of tests/run (ownmut.py gen at its pinned seed; the
            judge's jobs: the program's x86_64-linux, every 8th also at klausscpu-linux): the
            same fields. Under `--kind klk` also `klk check`, whose status and stderr must be the
@@ -169,12 +169,21 @@ def file_sha256(p):
 
 
 def ensure_corpus(log=print):
-    """The probe corpus in ~/.cache/kl-sh5-corpus, as frozen-probes.source describes it: checked
-    where it is (its tree's digest), else unpacked from the archive (its sha256 checked first).
-    None when it is ready, else why not (a gate failure: §81.7)."""
+    """The probe corpus in ~/.cache/kl-sh5-corpus, as frozen-probes.source describes it: the
+    repository's archive (tests/frozen/sh5-corpus.tar.xz) checked against its sha256, then the
+    corpus checked where it is (its tree's digest), else unpacked from the archive. None when it
+    is ready, else why not (a gate failure: §81.7)."""
     src = corpus_source()
     want_n, want_tree = int(src['files']), src['tree']
-    archive = os.environ.get('KL_SH5_CORPUS_ARCHIVE') or os.path.expanduser(src['archive'])
+    archive = os.environ.get('KL_SH5_CORPUS_ARCHIVE') or os.path.join(REPO, src['archive'])
+    if not os.path.exists(archive):
+        return (f'no probe corpus archive at {archive} ({os.path.relpath(CORPUS_SOURCE, REPO)}; '
+                f'KL_SH5_CORPUS_ARCHIVE names another copy)')
+    if os.path.getsize(archive) != int(src['bytes']):
+        return f'the archive {archive} has {os.path.getsize(archive)} bytes, not {src["bytes"]} ({os.path.relpath(CORPUS_SOURCE, REPO)})'
+    d = file_sha256(archive)
+    if d != src['sha256']:
+        return f'the archive {archive} has sha256 {d}, not {src["sha256"]} ({os.path.relpath(CORPUS_SOURCE, REPO)})'
     if os.path.exists(os.path.join(SH5_CORPUS, 'probes.lst')):
         n, d = corpus_tree(SH5_CORPUS)
         if (n, d) != (want_n, want_tree):
@@ -184,12 +193,6 @@ def ensure_corpus(log=print):
         return None
     if os.path.exists(os.path.join(SH5_CORPUS, 'probes')):
         return f'{SH5_CORPUS}/probes is there but probes.lst is not (a partial corpus): move it aside and run again to unpack {archive}'
-    if not os.path.exists(archive):
-        return (f'no probe corpus at {SH5_CORPUS}, and no archive at {archive} to unpack it from '
-                f'({os.path.relpath(CORPUS_SOURCE, REPO)}; KL_SH5_CORPUS_ARCHIVE names another copy)')
-    d = file_sha256(archive)
-    if d != src['sha256']:
-        return f'the archive {archive} has sha256 {d}, not {src["sha256"]} ({os.path.relpath(CORPUS_SOURCE, REPO)})'
     log(f'frozen.py: unpacking the probe corpus from {archive} into {SH5_CORPUS}')
     parent = os.path.dirname(SH5_CORPUS)
     os.makedirs(parent, exist_ok=True)

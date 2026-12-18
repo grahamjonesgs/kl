@@ -19,8 +19,8 @@
 #               review found no gate ran them)
 #   lspgold     klk/tools/lspgold.py --compiler K: the language server's stored answers (§81)
 #   frozen      klk/tools/frozen.py --compiler K: klc's answers on the probes, SH5m's mutants,
-#               fmt's, Markdown's and gen-board's mutants (§81; the probes where
-#               ~/.cache/kl-sh5-corpus is)
+#               fmt's, Markdown's and gen-board's mutants (§81; the probes from the repository's
+#               tests/frozen/sh5-corpus.tar.xz, unpacked into ~/.cache/kl-sh5-corpus)
 #   selfcheck   stages.py selfcheck --klk K --guide DIR (--probes 10 where the corpus is): klc's
 #               debug checks, ported (§75)
 #   props       sh6.py sessions, then sh6.py props --klc /nonexistent --new K --kind klk (§75.4)
