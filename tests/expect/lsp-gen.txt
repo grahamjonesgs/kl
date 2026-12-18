@@ -12501,6 +12501,27 @@ blk 0 a38d22b7e241 6801cdda6532 5db3ec08a4a4 ad7e037d7dfd d5140c5140f2 c580e9350
 blk 8 11fee792d096
 tree 0 e3b0c44298fc1c14
 
+== gen tests/lsp/sites/kf16b_commas.kl
+status 0
+msgs 147 05bb10b521cd1a0c
+blk 0 cbc548f364d6 3d0789ee3d36 cf3e0eb2c2ec 8b43c539d6b9 1dff82a7b6bc 1b9d88dd8f7a 78e0172c6483 dc826dc9ad20
+blk 8 5890f8c70e12 0a3e48601aca
+tree 0 e3b0c44298fc1c14
+
+== gen tests/lsp/sites/kf16b_header.kl
+status 0
+msgs 171 c2874faa01698113
+blk 0 ab4bbaace486 d115b688f2a0 315d66355ddc 87f3b5b10921 3157a01b10a7 2dd8d4bee43f fe7fdfde7e87 c60fe7bbb9e3
+blk 8 e89f4007cd66 ed9f5376cefd d60ab930aa97
+tree 0 e3b0c44298fc1c14
+
+== gen tests/lsp/sites/kf16b_tail.kl
+status 0
+msgs 131 d7366b5c71a49b0b
+blk 0 d63de5d96ecc 75dfe5d72fe6 76128346f275 4f4f42b86c76 94bbd8f0a837 9b62d22dbd56 e699ab3dd161 7a188c1a6c20
+blk 8 186999be2b90
+tree 0 e3b0c44298fc1c14
+
 == gen tests/lsp/sites/methods.kl
 status 0
 msgs 130 8f773aa275711bce

@@ -31,8 +31,8 @@ field lines) holds
 K is klc, or klk's `klc` (with `klc-tools` beside it: KLK_LIB is this tree's lib/, and the
 word `klk` in what it writes on stderr is read as `klc`). Exit 0 when every record matches, 1
 on a difference (each shown), 2 when the harness fails. `--update KEY...` (`unit FILE` or FILE)
-stores what K gives for those programs, `--update-all` for every changed one (refused past
---max-changes unless --force), each difference printed first (SELF_HOSTING_PLAN §81.7).
+stores what K gives for those programs, `--update-all` for the changes (new records
+only: a changed one, or past --max-changes, is refused unless --force), each difference printed first (SELF_HOSTING_PLAN §81.7).
 """
 import argparse
 import concurrent.futures as cf
@@ -299,7 +299,8 @@ def form_check(a):
             if k not in names and (full or k in a.update_keys):
                 changes[k] = (p, None)
                 print(f'STALE {os.path.relpath(p, REPO)}: `{k}` has no program')
-    accepted, refused = gold.decide(a, 'unitgold.py', list(changes), {k: [k[len('unit '):]] for k in changes})
+    accepted, refused = gold.decide(a, 'unitgold.py', list(changes), {k: [k[len('unit '):]] for k in changes},
+                                    existing={k for recs in stored.values() for k in recs})
     touched = set()
     for k in accepted:
         p, lines = changes[k]

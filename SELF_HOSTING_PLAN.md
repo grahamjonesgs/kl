@@ -12235,7 +12235,8 @@ where they were missing.
     `--against K0` the old and the new text (MINOR-6). Each stored record is marked `(stored)`.
   - `--update-all` is refused when more than `--max-changes` (default 50) records would change,
     unless `--force`: nothing is written, exit 1. Checked in the second clone: mutant I1's 1,105
-    changed records, `--update-all`: REFUSED, the tree unchanged.
+    changed records, `--update-all`: REFUSED, the tree unchanged. (Since the re-check, below,
+    `--update-all` without `--force` stores new records only.)
   - Unstable records (`--twice`) are never stored.
 
 **MINOR-1: the completion filter.** `no_modules` now strips only a reply whose items are all
@@ -12359,15 +12360,49 @@ the first try (logs ~/.cache/kl-h2prep-tmp/fix/logs/gates):
 The suite's first failure was the runner's, not the tree's: tests/libtests' `extra_descriptors`
 and `only_the_standard_descriptors_reach_the_child` count the descriptors a child gets, with one
 to spare, and the run inherited two (the corpus lock my wrapper held on fd 9, and the cargo slot's
-lock). gates.sh now closes every descriptor above 2 it is given, and the wrapper takes the lock
-with `flock -o`; `gates.sh --only build-info,suite` again with target/release/klc hidden: PASS.
-(The cargo slot's lock still reaches the suite: that is the one spare.)
+lock). gates.sh closed every descriptor above 2 it was given (since the re-check: only the suite's
+cargo command's, below), and the wrapper takes the lock with `flock -o`; `gates.sh --only
+build-info,suite` again with target/release/klc hidden: PASS. (The cargo slot's lock still
+reaches the suite: that is the one spare.)
 
 **Portability** (a second clone at ~/.cache/kl-h2prep-tmp/fix/p2/kl, the siblings linked beside it,
 build/klc copied in): expect.py 25,506 jobs, 0 differ (124 s); lspgold.py
 4,959 jobs, 0 differ (224 s); expect.py again with KLAUSSCPU_LLVM_BIN, KLC_* and KL_* variables set
 in the caller's environment: 0 differ; the refusal: mutant I1's build with `--update-all`, 1,107
 records would change, `REFUSED`, exit 1, `git status` of the clone empty.
+
+**The re-check** (review.md, "Re-check", at b23bc769: MERGE; L2–L3 and N1–N6 new mutants, all
+caught but L3). Its items:
+- **The archive in git** (Graham, answering the re-check's backup condition): MAJOR-1 above.
+- **MINOR-R1: the `use` listing's completeness.** lspgold.py reads the client's messages of each
+  job (the session log, its placeholders made paths, or the groups), and for each completion
+  request notes its document and the documents open then. A stripped listing is checked against
+  the `.kl` files of the document's directory and the open documents there, less the document,
+  by stem: `listing-bad I: not the .kl files beside the document: N missing [...], M not there
+  [...]`. No record changed (klc's and klk's listings are complete). Mutant L3 (files starting
+  with `w` left out): gen/compl/sessions over tests/run 1,035 of 1,087 records, `2 missing
+  ['wait_until_views', 'word_count']`; live, fault and batch (1-in-7) 118 of 209.
+- **NIT-R1: `--update-all`.** I chose: without `--force` it stores **new records only** (at most
+  `--max-changes`, 50); a change to a stored record, or its removal, refuses the whole update
+  (`REFUSED: N stored records would change or go`). A lower limit still lets a few regressions
+  through to a reader skimming a merge's output; new records are what new tests bring, and a
+  changed one is a change of the compiler's behaviour, to be named (`--update KEY...`, after
+  reading it) or forced. Checked: mutant D1's 16 build-fail records, `--update-all`: REFUSED;
+  unitgold's 6: REFUSED.
+- **NIT-R2: the descriptors.** gates.sh no longer closes its own inherited descriptors; the
+  suite's cargo command alone runs in a subshell that closes those above 2, so a lock held
+  through an inherited descriptor stays held for the other gates.
+
+**After merging main 0d34f04 (KF16b).** No conflicts. target/release/klc and build/klc rebuilt
+(the fixed point holds); every family again `--update-all --force --against` the pre-merge klc
+(logs ~/.cache/kl-h2prep-tmp/fix/logs/N): expect 25,512 jobs, 0 differ (KF16b brought its
+records); unitgold 0; lspgold 23 new and no other change: the kf16b sessions (8), live's records
+of them (8), the three kf16b sites in gen (3), columns (3) and compl (1); KF16b's quick-fix
+changes changed no stored reply; frozen 52,363 jobs, 3 new (fmtmut of the three kf16b sites), no other change.
+
+**Gates, final** (gates.sh whole, one run, target/release/klc moved aside, ~/.cache/kl-sh5-corpus's
+probes moved aside so the corpus gate unpacks them from tests/frozen/sh5-corpus.tar.xz; logs
+~/.cache/kl-h2prep-tmp/fix/logs/gates3): @@GATES3@@
 
 ## 82. KF15: three open klc/klk bugs (2026-12-18)
 

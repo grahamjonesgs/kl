@@ -2973,6 +2973,62 @@ msgs 6 a1c31ca3684a6d91
 blk 0 a1c31ca3684a
 tree 0 e3b0c44298fc1c14
 
+== live sessions kf16b_quick_fixes.2.log
+status 1
+ran-to-end 1
+msgs 6 f911d0baf9413a2f
+blk 0 f911d0baf941
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.3.log
+status 1
+ran-to-end 1
+msgs 6 cafa81326054e7a9
+blk 0 cafa81326054
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.4.log
+status 1
+ran-to-end 1
+msgs 6 9e1762e5c255b4af
+blk 0 9e1762e5c255
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.5.log
+status 1
+ran-to-end 1
+msgs 6 b6b0a6a65ad2d811
+blk 0 b6b0a6a65ad2
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.6.log
+status 1
+ran-to-end 1
+msgs 6 49aaad5cb615bb3c
+blk 0 49aaad5cb615
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.7.log
+status 1
+ran-to-end 1
+msgs 6 3c62b6edf7537892
+blk 0 3c62b6edf753
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.8.log
+status 1
+ran-to-end 1
+msgs 6 7e748830cd13d3f3
+blk 0 7e748830cd13
+tree 0 e3b0c44298fc1c14
+
+== live sessions kf16b_quick_fixes.log
+status 1
+ran-to-end 1
+msgs 6 ce0a81bbcd231778
+blk 0 ce0a81bbcd23
+tree 0 e3b0c44298fc1c14
+
 == live sessions lifetime_hover_definition_references.log
 status 1
 ran-to-end 1

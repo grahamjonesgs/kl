@@ -2296,6 +2296,9 @@ tests/lsp/sites/kf16_bounds.kl	s 1	o -	e 9e759727c916
 tests/lsp/sites/kf16_closure.kl	s 1	o -	e 278ac9ca03a9
 tests/lsp/sites/kf16_copy.kl	s 0	o a12a759f0605	e -
 tests/lsp/sites/kf16_lifetimes.kl	s 1	o -	e a782a6b1f3b3
+tests/lsp/sites/kf16b_commas.kl	s 1	o -	e 614393c46fe8
+tests/lsp/sites/kf16b_header.kl	s 1	o -	e a7d6eff0c911
+tests/lsp/sites/kf16b_tail.kl	s 0	o 791d3b0cfc50	e -
 tests/lsp/sites/methods.kl	s 1	o -	e 8b50e6495031
 tests/lsp/sites/modules.kl	s 0	o fbf3c69148a9	e -
 tests/lsp/sites/names.kl	s 1	o -	e d2c98970f470

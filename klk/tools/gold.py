@@ -4,10 +4,10 @@ updates and their differences (SELF_HOSTING_PLAN §81.7, the h2prep review's MAJ
 Updating. A stored answer changes only by an update its reviewer reads:
   --update KEY...   store what the compiler gives for these records only (exact keys; the run
                     is narrowed to them); every change is printed first, as a check prints it
-  --update-all      store every record of the run that changed (narrow it with --only and
-                    --match); refused when more than --max-changes records would change
-                    (default MAX_CHANGES) unless --force, so a blanket update can't bless a
-                    regression unread
+  --update-all      store the run's new records (narrow it with --only and --match); refused
+                    when a stored record would change or go, or more than --max-changes
+                    (default MAX_CHANGES) are new, unless --force: a blanket update can't bless
+                    a regression unread (a changed record is named, or forced)
 A change is a record that differs, a new record, or (a whole run) a stale one removed.
 
 Reviewing. `--against K0` (a previous build: its klc, e.g. main's or the merge base's
@@ -43,8 +43,8 @@ def add_args(ap):
     g.add_argument('--update', nargs='+', metavar='KEY', default=None,
                    help='store what the compiler gives for these records (exact keys; the run is narrowed to them); each change is printed')
     g.add_argument('--update-all', action='store_true',
-                   help='store every record of the run that changed, each printed; refused past --max-changes unless --force')
-    g.add_argument('--force', action='store_true', help='--update-all even past --max-changes')
+                   help='store the run\'s new records, each printed; refused when a stored record would change, or past --max-changes, unless --force')
+    g.add_argument('--force', action='store_true', help='--update-all of changed records too, and past --max-changes')
     g.add_argument('--max-changes', type=int, default=MAX_CHANGES, help=f'--update-all\'s limit (default {MAX_CHANGES})')
     g.add_argument('--against', metavar='K0', default=None,
                    help='a previous build\'s klc: each differing job is run again with K0 and K in full (no digests) and the outputs diffed')
@@ -83,10 +83,13 @@ def wanted(a, *keys):
     return not a.update_keys or any(k in a.update_keys for k in keys)
 
 
-def decide(a, tool, changed, names=None):
+def decide(a, tool, changed, names=None, existing=None):
     """The records an update stores, of CHANGED (their keys, in order): (accepted, refused).
-    NAMES: key -> the other names a record answers to (frozen.py's `FAMILY KEY`). Prints why
-    a named key stores nothing, and a refusal."""
+    NAMES: key -> the other names a record answers to (frozen.py's `FAMILY KEY`). EXISTING: the
+    keys stored before the run. Prints why a named key stores nothing, and a refusal.
+    `--update-all` without `--force` stores new records only (at most --max-changes): a change
+    to a stored record, or its removal, is a change of behaviour, named (--update KEY...) or
+    forced (§81.7, the re-check's NIT-R1)."""
     if not a.updating:
         return [], False
     if a.update_keys:
@@ -101,6 +104,12 @@ def decide(a, tool, changed, names=None):
             else:
                 print(f'{tool}: --update {n}: no change to store (the record matches, or no job has this key)')
         return list(dict.fromkeys(acc)), False
+    old = [k for k in changed if existing is None or k in existing]
+    if old and not a.force:
+        print(f'{tool}: --update-all REFUSED: {len(old)} stored records would change or go ({len(changed) - len(old)} new), '
+              f'e.g. {old[0]!r}. --update-all stores only new records; read the differences above, then name the records '
+              f'(--update KEY...) or add --force. Nothing was stored.')
+        return [], True
     if len(changed) > a.max_changes and not a.force:
         print(f'{tool}: --update-all REFUSED: {len(changed)} records would change, more than --max-changes {a.max_changes}. '
               f'Read the differences above, then name the records (--update KEY...), narrow the run (--only, --match), '

@@ -43,7 +43,8 @@ A digest record holds `status S`, `msgs N SHA` (the messages and the digest of a
 ...` (16 messages per digest, 8 digests a line: a difference shows which block), `err| ...`
 (stderr, panics as `<panic>`, when short; else `err N SHA`), `listing-bad I: WHY` when the
 directory listing of an import completion (left out of the digest: `no_modules`) is not one
-module item per .kl file by stem, sorted, `tree N SHA` (the library copies
+module item per .kl file by stem, sorted, or not every .kl file beside the document and open
+there, less the document (§81.7, the re-check's MINOR-R1), `tree N SHA` (the library copies
 in the server's XDG_CACHE_HOME: path, mode, digest), and `rest`/`odd` when there are bytes after
 the last message or headers that aren't `Content-Length: N`. Paths are masked: this checkout
 `$REPO` (tests/lsp/sessions `$SESSIONS`), the server's cache `$XDG`, the job's directory
@@ -54,9 +55,9 @@ first differ); for a digest record, also the new messages of the first block tha
 cut at 400 characters); with `--against K0` (a previous build) the job run again with K0 and K in
 full, every message, as one diff. `NEW`: no record stored; `STALE` (a whole run): a record no job
 makes. Exit 0 when everything matches, 1 on a difference, 2 when the harness fails. `--update
-KEY...` stores what the compiler gives for those records, `--update-all` for every changed record
-of the run (refused past --max-changes unless --force), each change printed first (SELF_HOSTING_PLAN
-§81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
+KEY...` stores what the compiler gives for those records, `--update-all` for the run's changes
+(new records only: a changed one, or past --max-changes, is refused unless --force), each change
+printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
 `--twice`: every job twice, reporting the records that differ between the runs.
 
 K is the compiler judged (default $KLC, else target/release/klc, else build/klc). `--kind klk` (found by
@@ -74,6 +75,7 @@ import re
 import select
 import shutil
 import signal
+import urllib.parse
 import subprocess
 import sys
 import tempfile
@@ -166,7 +168,7 @@ def err_lines(err):
 LIB_DETAIL = "klc's library ("
 
 
-def no_modules(m):
+def no_modules(m, wants=None):
     """A reply to completion at a `use` (klk's `module_names`: every item a module, `module (F.kl)`
     or `klc's library (...)`) without its `module (F.kl)` items: they list the program's
     directory, so every file added to tests/run or tests/fail would change the record of each
@@ -192,7 +194,10 @@ def no_modules(m):
         r['items'] = keep
     else:
         o['result'] = keep
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode(), listing_problem(listing)
+    why = listing_problem(listing)
+    if not why and wants and json.dumps(o.get('id')) in wants:
+        why = listing_incomplete(listing, *wants[json.dumps(o.get('id'))])
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode(), why
 
 
 def listing_problem(listing):
@@ -211,8 +216,80 @@ def listing_problem(listing):
     return None
 
 
-def digest_record(status, msgs, err, tree, rest=b'', odd=()):
-    got = [no_modules(m) for m in msgs]
+def uri_path(u):
+    return urllib.parse.unquote(u[7:]) if isinstance(u, str) and u.startswith('file://') else None
+
+
+def client_of(src, jd):
+    """The client's messages of a job, in order (dicts): from a session log or groups, the
+    placeholders made this run's paths."""
+    subs = sh6.placeholders(os.path.join(jd, 'xdg'))
+    raw = []
+    if isinstance(src, str):
+        try:
+            raw = [b for t, b in sh6.read_log(open(src, 'rb').read()) if t == '>']
+        except (OSError, ValueError):
+            return []
+    elif src:
+        raw = [json.dumps(m).encode() for g in src for m in g if isinstance(m, dict)]
+    out = []
+    for b in raw:
+        try:
+            out.append(json.loads(sh6.to_paths(b, subs)))
+        except ValueError:
+            pass
+    return out
+
+
+def listing_wants(client):
+    """{the id (JSON): (the document's path, the open documents' paths)} of each completion
+    request, the open documents as they were when it was sent."""
+    opened, out = {}, {}
+    for m in client:
+        if not isinstance(m, dict):
+            continue
+        p = m.get('params') if isinstance(m.get('params'), dict) else {}
+        td = p.get('textDocument') if isinstance(p.get('textDocument'), dict) else {}
+        path = uri_path(td.get('uri'))
+        if not path:
+            continue
+        meth = m.get('method')
+        if meth == 'textDocument/didOpen':
+            opened[path] = 1
+        elif meth == 'textDocument/didClose':
+            opened.pop(path, None)
+        elif meth == 'textDocument/completion' and 'id' in m:
+            out[json.dumps(m['id'])] = (path, tuple(opened))
+    return out
+
+
+def listing_incomplete(listing, doc, opened):
+    """The listing against the files it lists (the review's MINOR-R1): the .kl files of the
+    document's directory, and the open documents there, less the document itself, by stem.
+    None when they agree."""
+    d = os.path.dirname(doc)
+    try:
+        names = os.listdir(d) if d else []
+    except OSError:
+        return None
+    me = os.path.normpath(doc)
+    want = set()
+    for q in [os.path.join(d, n) for n in names] + [o for o in opened if os.path.dirname(o) == d]:
+        f = os.path.basename(q)
+        if not f.endswith('.kl') or len(f) < 4 or os.path.normpath(q) == me:
+            continue
+        want.add(f[:-3].encode('utf-8', 'surrogateescape').decode('utf-8', 'replace'))
+    got = {str(x.get('label', '')) for x in listing}
+    if got == want:
+        return None
+    miss, extra = sorted(want - got), sorted(got - want)
+    return (f'not the .kl files beside the document: {len(miss)} missing {miss[:4]!r}, '
+            f'{len(extra)} not there {extra[:4]!r}')
+
+
+def digest_record(status, msgs, err, tree, rest=b'', odd=(), client=None):
+    wants = listing_wants(client) if client else None
+    got = [no_modules(m, wants) for m in msgs]
     msgs = [m for m, _ in got]
     bad = [f'listing-bad {i}: {p}' for i, (_, p) in enumerate(got) if p]
     if gold.full():
@@ -258,7 +335,7 @@ def replay_job(ctx, jd, logf, full=False):
         lines += text_lines('err| ', err)
         lines += ['tree| ' + t for t in tree.split('\n') if t]
         return Result(lines, msgs)
-    return Result(digest_record(st, msgs, err, tree, rest, odd), msgs)
+    return Result(digest_record(st, msgs, err, tree, rest, odd, client_of(logf, jd)), msgs)
 
 
 def write_log(jd, name, data):
@@ -342,18 +419,18 @@ def jobs_columns(ctx):
             for name, data in sh6.columns_sessions(stable_every={'fail': 196, 'run': 42})]
 
 
-def live_result(ctx, jd, r):
+def live_result(ctx, jd, r, src=None):
     """sh6.live_one's result as a digest record: the transcript's lines (`== METHOD` before
     each message sent, then what the server sent up to the syncs' answers)."""
     st, tr, ok, err, odd, tree = r
     lines = [ctx.mask(x, jd) for x in tr.split(b'\n')] if tr else []
-    rec = digest_record(st, lines, ctx.mask(err, jd), tree, b'', odd)
+    rec = digest_record(st, lines, ctx.mask(err, jd), tree, b'', odd, client_of(src, jd))
     rec.insert(1, f'ran-to-end {int(bool(ok))}')
     return Result(rec, lines)
 
 
 def live_job(ctx, jd, logf, extra):
-    return live_result(ctx, jd, sh6.live_one(ctx.k, logf, jd, extra, 'live'))
+    return live_result(ctx, jd, sh6.live_one(ctx.k, logf, jd, extra, 'live'), logf)
 
 
 def jobs_live(ctx):
@@ -427,19 +504,19 @@ def fault_run(ctx, jd, name, groups, spec):
 
 def fault_job(ctx, jd, name, groups, spec):
     if not spec:
-        return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''))
+        return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''), groups)
     if sh6.klk_only(spec):
         if ctx.kind != 'klk':
             return Result(['same-as base'], skip="a klk-only fault (klc ignores it)")
         r = fault_run(ctx, jd, name, groups, spec)
         fired = b'<panic>' in r[3]
         r = r[:3] + (r[3].replace(b'<panic>\n', b''),) + r[4:]
-        res = live_result(ctx, jd, r)
+        res = live_result(ctx, jd, r, groups)
         res.same_as_base = res.lines
         res.lines = ['same-as base'] + ([] if fired else ['not fired'])
         return res
     r = fault_run(ctx, jd, name, groups, spec)
-    res = live_result(ctx, jd, r)
+    res = live_result(ctx, jd, r, groups)
     if b'<panic>' not in r[3]:
         res.lines.append('not fired')
     return res
@@ -531,7 +608,7 @@ def batch_job(ctx, jd, groups, spec):
         # (klc ignores the klk-only part: klk reports one more panic for each that fires.)
         panics -= sum(1 for x in spec.split(',') if sh6.KLK_ONLY.match(x))
     msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
-    rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '')
+    rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '', client=client_of(groups, jd))
     if not gold.full():
         rec = rec[:-1]  # (no tree)
     if mixed:
@@ -819,7 +896,7 @@ def main():
             msgs[k] += '\n' + t
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
-    accepted, refused = gold.decide(a, 'lspgold.py', changed)
+    accepted, refused = gold.decide(a, 'lspgold.py', changed, existing={k for recs in stored.values() for k in recs})
     touched = set()
     kept_back = []
     for k in accepted:

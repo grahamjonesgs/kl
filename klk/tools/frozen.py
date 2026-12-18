@@ -42,8 +42,8 @@ the run's directory `{tmp}` masked, and klk's name read as klc's (`--kind klk`, 
 first lines; with `--against K0` (a previous build) the job run again with K0 and K in full (the
 stderr, the output, the IR themselves) as one diff. Exit 0 when everything matches, 1 on a
 difference, 2 when the harness fails. `--update KEY...` (KEY or `FAMILY KEY`) stores what the
-compiler gives for those records, `--update-all` for every changed record of the run (refused
-past --max-changes unless --force), each change printed first (SELF_HOSTING_PLAN §81.7).
+compiler gives for those records, `--update-all` for the run's changes (new records
+only: a changed one, or past --max-changes, is refused unless --force), each change printed first (SELF_HOSTING_PLAN §81.7).
 """
 import argparse
 import concurrent.futures as cf
@@ -594,7 +594,7 @@ def main():
     unstable_keys = {u.split(':', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
     names = {k: [v[1]] for k, v in list(changes.items()) + list(stale.items())}
-    accepted, refused = gold.decide(a, 'frozen.py', changed, names)
+    accepted, refused = gold.decide(a, 'frozen.py', changed, names, existing={f'{f} {k}' for f in stored for k in stored[f]})
     touched = set()
     for k in accepted:
         if k in stale:

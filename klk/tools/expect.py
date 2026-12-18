@@ -56,8 +56,8 @@ Exit 0 when everything matches, 1 on a difference (each printed with the stored 
 the new record), 2 when the harness itself fails. `--against K0` reruns each differing
 job with K0 (a previous build) and K in full, the IR and long outputs written out, and
 prints the two as a diff. `--update KEY...` stores what the compiler gives for those
-records, `--update-all` for every changed record of the run (refused past --max-changes
-unless --force); both print every change first (gold.py; SELF_HOSTING_PLAN §81.7).
+records, `--update-all` for the run's changes (new records only:
+a changed one, or past --max-changes, is refused unless --force); both print every change first (gold.py; SELF_HOSTING_PLAN §81.7).
 """
 import argparse
 import concurrent.futures as cf
@@ -1732,7 +1732,7 @@ def main():
             msgs[k] += '\n' + t
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
     changed = [k for k in changes if k not in unstable_keys] + list(stale)
-    accepted, refused = gold.decide(a, 'expect.py', changed)
+    accepted, refused = gold.decide(a, 'expect.py', changed, existing={k for recs in stored.values() for k in recs})
     for k in accepted:
         if k in stale:
             del stored[stale[k]][k]
