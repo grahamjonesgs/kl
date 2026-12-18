@@ -84,10 +84,11 @@ EXPECT = os.path.join(REPO, 'tests/expect')
 FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress']
 BLOCK = 16
 PER_LINE = 8
-# The fault form's generated sessions: this many, the first by path digest.
-FAULT_GEN = 12
-# The batch form's generated sessions.
-BATCH_GEN = 8
+# The fault form's generated sessions: one in FAULT_EVERY by path digest (about ten; a threshold, not
+# the first N, so that a new test file doesn't move the others; SELF_HOSTING_PLAN §81).
+FAULT_EVERY = 300
+# The batch form's generated sessions: one in BATCH_EVERY, the same way (about eleven).
+BATCH_EVERY = 300
 # The live family: one generated session in LIVE_EVERY (by path digest).
 LIVE_EVERY = 10
 ERR_INLINE = (12, 2048)
@@ -230,7 +231,7 @@ def compl_sessions(tmp):
 
 
 def fault_gen(progs):
-    return sorted(progs, key=lambda x: (stable(x[0], ' fault'), x[0]))[:FAULT_GEN]
+    return [x for x in progs if stable(x[0], ' fault') % FAULT_EVERY == 0]
 
 
 def live_gen(progs):
@@ -264,7 +265,7 @@ def jobs_compl(ctx):
 
 def jobs_columns(ctx):
     return [Job('columns', 'columns ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 2)
-            for name, data in sh6.columns_sessions()]
+            for name, data in sh6.columns_sessions(stable_every={'fail': 196, 'run': 42})]
 
 
 def live_result(ctx, jd, r):
@@ -389,7 +390,7 @@ def batch_sessions(ctx):
     """[(name, groups, fixture specs or None)]: sh6.py batch's sessions, regrouped (the
     fixture `batch` as it is)."""
     out = []
-    progs = sorted(gen_programs(), key=lambda x: (stable(x[0], ' batch'), x[0]))[:BATCH_GEN]
+    progs = [x for x in gen_programs() if stable(x[0], ' batch') % BATCH_EVERY == 0]
     for rel, p in progs:
         groups = [[json.loads(b)] for t, b in sh6.read_log(gen_session(p, rel)) if t == '>']
         out.append(('gen ' + rel, sh6.regroup(groups), None))

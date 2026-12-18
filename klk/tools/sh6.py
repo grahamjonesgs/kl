@@ -3591,7 +3591,7 @@ def astral_of(text):
     return '\n'.join(out)
 
 
-def columns_sessions():
+def columns_sessions(stable_every=None):
     """[(name, log bytes)]: the fixed sample (each file swept at every column)
     and the scenarios (unsaved modules, edits between analyses, the module
     before its program, a library file open with unsaved text)."""
@@ -3647,7 +3647,13 @@ def columns_sessions():
     # Failing programs and ordinary ones: every Nth file (by name) under 6,000 bytes.
     for d, n in (('fail', 8), ('run', 24)):
         fs = sorted(f for f in os.listdir(os.path.join(T, d)) if f.endswith('.kl') and os.path.getsize(os.path.join(T, d, f)) < 6000)
-        for f in fs[::max(1, len(fs) // n)][:n]:
+        if stable_every:
+            # (lspgold.py: the files by their path's digest, so that a new test file
+            # doesn't move the sample; about the same number.)
+            fs = [f for f in fs if int(hashlib.sha256(f'tests/{d}/{f} columns'.encode()).hexdigest()[:8], 16) % stable_every[d] == 0]
+        else:
+            fs = fs[::max(1, len(fs) // n)][:n]
+        for f in fs:
             single(os.path.join(T, d, f))
     # CR LF sent exactly (read with newline=''; the repository's own CR LF file
     # and two programs made CR LF), a lone CR, and astral characters.

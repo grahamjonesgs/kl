@@ -37,6 +37,7 @@ fails. `--update` stores what the compiler gives.
 """
 import argparse
 import concurrent.futures as cf
+import hashlib
 import os
 import random
 import re
@@ -141,7 +142,10 @@ def jobs_ownmut(ctx):
             finally:
                 sys.stdout.close()
                 sys.stdout = out
-            _OWNMUT['jobs'] = ownmut.mutant_jobs(d, 8)[1]
+            # Every mutant at x86_64-linux and about one in eight also at klausscpu-linux, chosen by
+            # its id's digest (ownmut.py's every-8th by position moved when the corpus grew).
+            _OWNMUT['jobs'] = [(p, o, m) for p, o, m in ownmut.mutant_jobs(d, 1)[1]
+                               if o[1] != 'klausscpu-linux' or int(hashlib.sha256(f'{m} linux'.encode()).hexdigest()[:8], 16) % 8 == 0]
     out = []
     for path, opts, mid in _OWNMUT['jobs']:
         out.append(Job('ownmut', f'{mid} {opts[1]}', lambda c, jd, path=path, opts=opts: build_res(c, path, opts, os.path.dirname(path))))
