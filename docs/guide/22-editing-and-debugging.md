@@ -60,7 +60,9 @@ server's messages; look there first when something doesn't start.
 
 With the default `kl.klcPath` and no klc on PATH, the extension runs the
 installing checkout's klc: `build/klc`, which `bootstrap/build.sh` installs,
-and the server restarts when a new build replaces it. An explicit
+and the server restarts when a new build replaces it. (Before h2 the script
+could record the earlier klc, written in Rust; that compiler is retired, and
+kept at the git tag seed-1.) An explicit
 `kl.klcPath` is used, and watched, as it is.
 
 ## Editing

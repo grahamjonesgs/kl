@@ -150,47 +150,11 @@ those variables.
   --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
   the next re-seeds and may use it).
-- **The Rust klc** was retired at h2: `src/*.rs` and the root `Cargo.toml`
-  are gone. The git tag `seed-1` names its last commit (f921a91), where the
-  seed's audit chain starts. To check the seed against it, run
-  `bootstrap/build.sh --verify-seed`: it builds the Rust klc in a temporary
-  worktree of that tag, or takes `--rust-klc KLC`, a klc built with
-  `cargo build --release` in a checkout of the tag.
+- **The Rust klc** was retired at h2 (src/*.rs and the root Cargo.toml went); the git tag `seed-1`
+  (f921a91) keeps it. `--verify-seed` builds it in a worktree of the tag, or takes `--rust-klc
+  KLC`, built by `cargo build --release` in a checkout of the tag.
 
-**Testing.** `klk/tools/gates.sh` is the merge gate. It runs, with
-`build/klc` and `build/klc-tools` alone: the stored answers (below), klk's
-own `test fn`s, the language server's stored answers, the frozen probes and
-mutants, the debug checks, the fixed point and the suite. `--quick` thins
-the corpus gates; `--only` and `--skip` pick gates; `--klc K` tests another
-klc. It takes about an hour on a busy machine. The suite alone (tests/suite.rs,
-which also checks the guide and README.md; package `kl-suite`, the only Rust
-package left, which builds no compiler) runs against `build/klc`, or against
-another klc with `KLC`:
-
-```
-cargo test --release --manifest-path tests/Cargo.toml
-KLC=/path/to/klc cargo test --release --manifest-path tests/Cargo.toml --test suite -- NAME
-```
-
-**Stored answers** (tests/expect; tests/expect/README says what each file
-holds). klc's answers on the repository's programs are stored as text, so a
-compiler is checked with nothing but itself. klk/tools/expect.py, unitgold.py,
-lspgold.py and frozen.py share the options of klk/tools/gold.py:
-
-- `--compiler K` checks K against the stored answers.
-- `--update KEY...` stores what K gives for exactly those records, each
-  change printed first. Use it after a change meant to alter an answer, once
-  the printed differences have been read: it can store nothing else.
-- `--update-all` stores the run's new records only (narrow the run with
-  `--only` and `--match`). It is refused when a stored record would change
-  or go, or when more than `--max-changes` (50) are new, unless `--force`.
-  A blanket update can't bless a regression nobody read, so prefer
-  `--update KEY`.
-- `--against K0` takes a previous build's klc (main's, or the merge base's
-  `build/klc`). Each job that differs is run again with K0 and with K in
-  full mode, where the records keep the text they otherwise digest (the IR,
-  the formatted output, the server's messages), and the two are shown as
-  one unified diff: the change itself, not its digest.
+Testing, the merge gate and the stored answers: "Tests" below.
 
 Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
@@ -3739,6 +3703,41 @@ the dispatcher, and under Linux the runtime's `every_dispatch` calls the
 bodies from the table `@kl.every.bodies` (milestone Q2).
 
 ## Tests
+
+**Testing.** `klk/tools/gates.sh` is the merge gate. It runs, with
+`build/klc` and `build/klc-tools` alone: the stored answers (below), klk's
+own `test fn`s, the language server's stored answers, the frozen probes and
+mutants, the debug checks, the fixed point and the suite. `--quick` thins
+the corpus gates; `--only` and `--skip` pick gates; `--klc K` tests another
+klc. It takes about an hour on a busy machine. The suite alone (tests/suite.rs,
+which also checks the guide and README.md; package `kl-suite`, the only Rust
+package left, which builds no compiler) runs against `build/klc`, or against
+another klc with `KLC`:
+
+```
+cargo test --release --manifest-path tests/Cargo.toml
+KLC=/path/to/klc cargo test --release --manifest-path tests/Cargo.toml --test suite -- NAME
+```
+
+**Stored answers** (tests/expect; tests/expect/README says what each file
+holds). klc's answers on the repository's programs are stored as text, so a
+compiler is checked with nothing but itself. klk/tools/expect.py, unitgold.py,
+lspgold.py and frozen.py share the options of klk/tools/gold.py:
+
+- `--compiler K` checks K against the stored answers.
+- `--update KEY...` stores what K gives for exactly those records, each
+  change printed first. Use it after a change meant to alter an answer, once
+  the printed differences have been read: it can store nothing else.
+- `--update-all` stores the run's new records only (narrow the run with
+  `--only` and `--match`). It is refused when a stored record would change
+  or go, or when more than `--max-changes` (50) are new, unless `--force`.
+  A blanket update can't bless a regression nobody read, so prefer
+  `--update KEY`.
+- `--against K0` takes a previous build's klc (main's, or the merge base's
+  `build/klc`). Each job that differs is run again with K0 and with K in
+  full mode, where the records keep the text they otherwise digest (the IR,
+  the formatted output, the server's messages), and the two are shown as
+  one unified diff: the change itself, not its digest.
 
 - `tests/run/*.kl`: programs with their expected stdout (`// out:` lines),
   exit status (`// exit:`) and stderr substrings (`// stderr:`) in comments
