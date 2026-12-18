@@ -381,8 +381,9 @@ violation looks like. The references name klk modules; the plans' wording is in 
    `dyn_nodes`/`no_view_boxed`, on each `box` and owning `dyn` coercion: a view-like content (a
    static `str`, an LT-S element and the checker's `admitted.boxed_views` aside) is refused, as a
    user error in an instance of a program's template given a plain view, else as `klc bug: a box
-   holds a view`. Alignment is not part of the rule (no Kl type is aligned past 8 bytes). Relied
-   on: the borrow check, which follows a view only through parameters, locals and temporaries, so a
+   holds a view`. Alignment is not part of the rule: a non-generic `#[repr(align(N))]` struct may be
+   a type argument (names.kl's note at the generic-`#[repr]` refusal), and the heap takes
+   over-aligned types (tests/run/heap_aligned.kl). Relied on: the borrow check, which follows a view only through parameters, locals and temporaries, so a
    view stored in a box or behind a generic item's `T` would outlive its loan unchecked; instcheck.kl
    rechecks the admitted instances for that reason.
 
