@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 251
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f<T>(a: T, b: T) -> bool where T: Eq {\n    a < b\n}\nfn main() {\n    print(f(1, 2), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 773
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":9}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":9}},"severity":1,"source":"klc","message":"`<` on two values of type `T` needs `T: PartialOrd`\n= note: a generic function may do with a `T` only what its bounds allow, so that every type its callers give works\n= help: add the bound: `fn f<T: Eq + PartialOrd>`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":5},"end":{"line":0,"character":6}}},"message":"`T` is declared here, with the bounds `Eq`"}]}],"only":["quickfix"]}}}
+> 268
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f<T: PartialOrd>(a: T, b: T) -> bool where T: Eq {\n    a < b\n}\nfn main() {\n    print(f(1, 2), \"\\n\");\n}\n"}]}}
+p

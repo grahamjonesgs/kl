@@ -152,6 +152,7 @@ impl<'a> FnChecker<'a> {
             slice_str: None,
             stmt_los: Vec::new(),
             body_first: None,
+            own_where: None,
             fixed_params: Vec::new(),
             closure_param: false,
             stmt_errs: 0,
@@ -1565,6 +1566,10 @@ struct FnChecker<'a> {
     stmt_los: Vec<Option<u32>>,
     /// The function's body (its `{`) and where its first statement starts.
     body_first: Option<(u32, u32)>,
+    /// The function's body (its `{`) and its own `where` predicates (each
+    /// its type and itself): a quick fix's `where` on a projection goes
+    /// there (KF16); None outside a function and in a trait's `impl`.
+    own_where: Option<(u32, Vec<(Span, Span)>)>,
     /// The parameters given the fix `var f = f;` already (once each).
     fixed_params: Vec<Span>,
     /// A closure's parameter's pattern is being bound (its message).
@@ -3029,6 +3034,10 @@ impl FnChecker<'_> {
         self.closure_base = f.name.name.clone();
         // Where the body's first statement starts (milestone J: the fix
         // `var f = f;` for a parameter called as `FnMut` goes there).
+        self.own_where = match f.method.as_ref().and_then(|m| m.trait_.as_ref()) {
+            Some(ast::TraitPart::Impl { .. }) => None,
+            _ => Some((f.body.span.lo, f.wheres.iter().map(|w| (w.ty.span, w.span)).collect())),
+        };
         self.body_first = match (f.body.stmts.first(), &f.body.tail) {
             (Some(st), _) => self.stmt_lo(st).map(|lo| (f.body.span.lo, lo)),
             (None, Some(t)) => Some((f.body.span.lo, t.span.lo)),

@@ -12114,3 +12114,126 @@ instead; y3 (a local, refused before) gets the field's error too. No accepted pr
 | `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
 | `sh6.py lsp` (klk, sessions made for this checkout: 6,605) | 6,805 jobs, 1 differ, 0 harness failures: the session on klk/main.kl, klc out of the harness' 4 GiB (status −6), as in §79 and §82.5 |
 | `cargo test --release` | unit 413 passed, 1 failed: `lt2u_tests::gate_sites_tripwire` (above), the lsp fuzz among the passed (3,555 s); with the new fingerprint it passes, then kf10 4 passed and suite 16,257 passed, 0 failed (cargo stops at the failed unit binary, so those two were run after it) |
+
+## 83. KF16: quick fixes that broke the program or changed nothing (2026-12-18)
+
+The Fable review's 3.3 (~/.cache/kl-fable2/review.md; probes qf.py, qfshow.py): four quick fixes
+gave a wrong edit, and a klk unit test was stale. Branch `kf16` from main 238e108. Built by Opus.
+klc's and klk's fixes are compared byte for byte (`sh6.py fixes`), so each was the same bug in
+both, ported: each is fixed in both, the same way. **No language change**: only quick fixes'
+edits (and one klk unit test) change; diagnostics, verdicts and IR are the same.
+
+### 83.1 The fixes
+
+1. **"delete the lifetime" left a syntax error.** In a body (klc parser.rs `view_lifetime`, klk
+   parser.kl) the edit deleted the lifetime token alone: `box dyn Show + 'a` became `box dyn
+   Show +  =`, `L<'a>` became `L<>`. Both parsers now have `item_cut(k0, k1)`, what deleting
+   tokens `k0..k1` deletes so that what is left still parses: after a `+` the `+` too, alone in a
+   `<...>` the `<>` too, one of several its comma (and the space after it), the last of several
+   the comma before it. The same fix of an undeclared lifetime in a signature (regions.rs/kl,
+   "`'b` isn't declared") left `str<>`. The regions pass runs in `names::collect`, before the
+   sources are kept (`Globals.texts`, `Names.src`), so it can't read the text: the parser records
+   the cut of each lifetime written in a signature's type whose cut is more than the lifetime
+   (`Module.lt_cuts`, by the lifetime's start; merged across modules as `move_names` is), and
+   regions looks it up (`lt_cut`). Also "delete it" of a lone `<'static>` (parser.rs:
+   `generic_params_marked`) left `fn a<>`: it takes the `<>` now.
+2. **"write `'static` for `'a`" left `fn f<'a: >`.** The edit deleted the bound alone. It now
+   deletes the parameter with its bounds (the parser's `item_cut`, recorded in `lt_cuts` for each
+   lifetime parameter bounded by `'static`) and writes `'static` for each use of `'a` in the
+   signature: the parameters' and result's types, the type parameters' bound arguments, the
+   `where`s, the other lifetimes' bounds and the `T: 'a` outlives (`static_for`, regions.rs/kl).
+   `fn f<'a: 'static>(x: *'a const i64) -> *'static const i64` becomes `fn f(x: *'static const
+   i64) -> *'static const i64`.
+3. **"add the bound: `where Self.A: PartialOrd`" added a supertrait.** The edit for every
+   parameter was `: B` (or ` + B`) at the parameter's declaration, which for a projection is the
+   trait's name: `trait Tr: PartialOrd`, the error unchanged and every implementer asked for
+   more. Now (`bound_edits`, klc check/generic.rs, klk check.kl): a projection's bound is a
+   `where` on the function being checked: ` + B` after its predicate on that projection, else
+   `, Self.A: B` after its last predicate, else `where Self.A: B ` before its body (the
+   function's own `where`s are kept as it is checked: klc `FnChecker.own_where`, klk
+   `own_body`/`own_wheres`); in a trait's `impl` none (its methods may not ask more than the
+   trait's). The projection's `add `where ..`` fix of a type argument (`bound_fix_inst`) had no
+   edit; it has this one now. The same review found two more of the kind (`sh6.py applyfix`,
+   §83.2, and probing it): a trait's `Self` bound went before its supertraits (`trait Ord +
+   PartialOrd: Eq`), and a parameter bounded in a `where` (`fn f<T>(..) where T: Eq`) got `fn f<T + B>`, a
+   syntax error (its `where` bounds counted as written at the parameter). `ParamDef::bound_edit` (klc types.rs, klk types.kl `bound_edit`) is the one edit
+   for a declared parameter, used by every "add the bound" fix (generic.rs, user_ops.rs,
+   borrow.rs's two `Copy` fixes; klk check.kl, moves.kl, graph.kl): a trait's `Self` after the
+   header's supertraits (` + B`, or `: B` with none); else at the parameter's declaration, ` + B`
+   if it has bounds written there (or a `:` follows), else `: B`.
+4. **"copy into a `let` first" changed nothing.** The `let x = x;` went before the statement of
+   the call that keeps the closure (`keep(r)`), after the closure was made (`let r = |..| ..x..`).
+   The checker now records the start of the statement that makes each closure (klc
+   `Globals.closure_stmts`, by the closure's start, in `closure()`; klk `Names.closure_stmts`, in
+   `closure_expr`), and callonly.rs/kl put the `let` before it.
+5. **The stale unit test.** klk/doctest.kl's `transcript_helpers_as_rust` asserted
+   `seconds("1e305")`, true before KF11 capped `--timeout` at 2^64 s; the code was right. The test
+   now takes tests/kf10.rs `kf11_timeout_past_a_duration`'s times (`1e19` and
+   `18446744073709549568` taken; `18446744073709551616`, `1e305`, `inf`, `0` not). klc has no unit
+   test of its own of the parse (main.rs; tests/kf10.rs is its test, and right);
+   src/kf10_tests.rs `run_limited_takes_any_limit` gives `run_limited` `1e305` on purpose (a
+   limit past a `Duration`'s is no limit), not stale.
+
+### 83.2 The gate: `sh6.py applyfix`
+
+`python3 klk/tools/sh6.py applyfix --klc build/klc --kind klk` (klk alone; `--kind klc` with klc
+works too): over every .kl file of the repository but klk's own and lib/prelude.kl, the guide's
+programs, and `--probes N`, each file opened in a live server, every quick fix offered on the
+whole document asked for, and each applied: a fix fails if the edited text has a parser error
+the file didn't (`dump-ast`), or, the edited text given to the server, the diagnostic it names is
+still there (as many with its severity and first line as before). Known exceptions are in
+klk/tools/applyfix-known.txt, a reason each; a full run fails on one it no longer meets. FILE
+arguments run those alone. 12 servers, about 15 s.
+
+(lib/prelude.kl is left out: opened as a file its traits clash with the prelude's own, and its
+"add the bound" fixes name the other `PartialOrd`.)
+
+**What it found on main** (main's klk, 3,593 files, 463 fixes): 24 failures. The review's four
+(lt2x_r07 and lt2w_s23_boxed_pusher; lifetimes_static_bound_s15 and t08; gtraits_where_own;
+closures_views, twice); "delete the lifetime" left `<>` (lifetimes_syntax, the guide's
+06-ownership-and-borrowing, tests/fmt 2de4b2fa2f50fcb5 and 331e8a32a3cededb, each twice: `str<>`,
+`Lexer<>`); "delete it" of `<'static>` (tests/lsp/sites/parse.kl); the prelude's (a trait's `Self`
+bound before its supertraits, `trait Ord + PartialOrd: Eq`; the rest its clashes with itself); and
+the placeholders below. The `where`-bounded parameter (§83.1 3) was found by probing the same
+code. All are fixed but the known list:
+
+| file | fix | why it stays |
+|---|---|---|
+| tests/fail/gtraits_decl.kl | "add the missing constant" (syntax) | a placeholder on purpose: `let SIDES: T;` asks the writer for the value |
+| tests/lsp/sites/impl_items.kl | "add the missing constant", "add the missing type" (still) | the item goes at the impl's end, after `fn are(self: &Self)`, a syntax error on purpose whose recovery skips to the `}`; in a file that parses it is added |
+| tests/fail/lifetimes_static_bound_t08.kl | "write `'static` for `'b`" (still) | a chain: `fn g<'b: 'static, 'a: 'b>` becomes `fn g<'a: 'static>`, the same error on `'a`, which the same fix then removes |
+
+### 83.3 Tests
+
+- lsp::tests::kf16_quick_fixes (src/lsp_tests.rs; `fix1`, SH6g's style: each fix applied leaves
+  no diagnostics, and the text is as written): the five "delete the lifetime" shapes, both
+  "write `'static`" shapes, "delete it", the projection's `where` (none, and after its own
+  predicate), a trait's `Self`, a `where`-bounded parameter (PartialOrd, `ops.Add`, `Copy`),
+  "copy into a `let` first". Its 13 sessions in tests/lsp/sessions (`sh6.py import`, replay equal).
+- tests/lsp/sites/kf16_lifetimes.kl, kf16_bounds.kl, kf16_copy.kl, kf16_closure.kl: the same
+  shapes for `sh6.py fixes` (klc against klk) and `applyfix`; their records in tests/expect
+  (`expect.py --update --match kf16_`, with klc).
+- klk/doctest.kl `transcript_helpers_as_rust` (§83.1 5).
+- klk/tools/sh6-sites.txt regenerated (`sh6.py sites`; line numbers only).
+
+### 83.4 Gates
+
+All on the merge with main 75002fd (KF15), 5c81f7e: klc `cargo build --release` (sha256
+82713397…); klk `bootstrap/build.sh` (build/klc and build/klc-tools, tree clean, sources digest
+851fc4ec…). Logs in ~/.cache/kl-kf16-tmp/gates (before the merge: pre-merge/, the same results).
+
+| gate | result |
+|---|---|
+| `sh6.py applyfix` (klk alone, build/klc) | 3,604 files (1,930 with diagnostics), 479 fixes: 0 differ, 0 harness failures; known: 3 still, 1 syntax, all met |
+| `sh6.py applyfix --kind klc` (klc) | the same: 0 differ |
+| `sh6.py fixes` (full, klk) | 10,276 jobs, 0 differ, 0 harness failures, 526 fixes |
+| `sh6.py ide --every 10` (klk) | 675 jobs, 0 differ, 0 harness failures |
+| `stages.py fail` (full) | 5,028 jobs, the same 5,028; stderr differs 0, other exits 0, wrong 0; baseline 0 new |
+| `expect.py`, klc and klk | 19,971 jobs each: 0 differ, 0 stale, 0 unstable |
+| `unitgold.py check` (klk) | 777 programs (453 clean, 324 refused), 0 differ |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical both targets; dumps B, C, D identical; peaks 118,448 / 119,268 KiB (ceiling 131,072) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `build/klc test klk/tools.kl`, `klk/main.kl` | 35 passed, 0 failed; 27 passed, 0 failed |
+| `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
+| `cargo test --release` | unit 415 passed (kf16_quick_fixes among them; the lsp fuzz 2,900 s), kf10 4 passed, suite 16,257 passed; 0 failed |
+| `sh6.py sites` | regenerated after the merge (286 sites; klk line numbers only) |

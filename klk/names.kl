@@ -368,6 +368,10 @@ pub struct Names {
     /// A and B (callonly.kl, viewparams.kl; SH5b).
     obligations: [dyn]Obligation,
     view_obligations: [dyn]ViewObligation,
+    /// Where the statement making each closure starts (`a`: the closure's
+    /// head, `b`: the statement; the last for a head counts), klc's
+    /// `closure_stmts` (KF16: the quick fix's `let` copies go there).
+    closure_stmts: [dyn]types.Pair,
     lib_callee: bool,
     /// `call_id`'s count: the last call id given (0: none yet; klc's
     /// `CallId(0)` is none).
@@ -599,6 +603,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         proj_children_params: 0,
         obligations: [],
         view_obligations: [],
+        closure_stmts: [],
         f8_sig: false,
         owner_rechecking: false,
         owner_rechecks: [],
@@ -892,6 +897,32 @@ impl Names {
             return "";
         }
         f.text[..p]
+    }
+
+    /// `text_after`: the text of `pos`'s file from it (empty before the
+    /// checker has the source).
+    pub fn text_after(self, pos: u32) -> str {
+        if self.src.files.len == 0 {
+            return "";
+        }
+        let k = self.src.file_at(pos);
+        let f = &self.src.files[k];
+        let p = pos as i64 - f.base;
+        if p < 0 || p > f.text.len {
+            return "";
+        }
+        f.text[p..]
+    }
+
+    /// `lt_cut` (KF16): what a quick fix deleting the lifetime at `span`
+    /// deletes, the parser's `lt_cuts`, or `span`.
+    pub fn lt_cut(self, span: Span) -> Span {
+        for x in self.m.lt_cuts.iter() {
+            if x.a.lo == span.lo {
+                return x.b;
+            }
+        }
+        span
     }
 
     /// `word_before`: the keyword `word` just before `pos` (white space

@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 275
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f<T>(x: T) -> bool where T: Eq {\n    let a = x;\n    let b = x;\n    a == b\n}\nfn main() {\n    print(f(1), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 870
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":12},"end":{"line":2,"character":13}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":12},"end":{"line":2,"character":13}},"severity":1,"source":"klc","message":"`x` is moved here after it was moved\n= help: require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":1,"character":12},"end":{"line":1,"character":13}}},"message":"`x` is moved here"},{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":5},"end":{"line":0,"character":6}}},"message":"`T` isn't `Copy`, so a `T` may own memory (a String, a `[dyn]` array), and using it moves it"}]}],"only":["quickfix"]}}}
+> 286
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f<T: Copy>(x: T) -> bool where T: Eq {\n    let a = x;\n    let b = x;\n    a == b\n}\nfn main() {\n    print(f(1), \"\\n\");\n}\n"}]}}
+p

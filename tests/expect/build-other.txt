@@ -2574,6 +2574,135 @@ err|    |                ^^^
 err|   = note: `Sq` is a type: `Sq.f` names one of its functions, declared in `impl Sq { ... }`
 err| 13 errors found
 
+== build tests/lsp/sites/kf16_bounds.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16_bounds.kl:11:9: error: `<` on two values of type `Self.A` needs `Self.A: PartialOrd`
+err| 11 |         self.get() < o
+err|    |         ^^^^^^^^^^^^^^
+err| tests/lsp/sites/kf16_bounds.kl:7:7: note: `Self.A` is declared here, with no bounds
+err| 7 | trait Tr {
+err|   |       ^^
+err|   = note: a generic function may do with a `Self.A` only what its bounds allow, so that every type its callers give works
+err|   = note: `Tr.le`'s `where Self.A: Copy` and `Tr.gt`'s `where Self.A: Copy` are those methods' own, as in Rust (Kl before I-b let every method rely on them): write the `where` on this method too, or, for every method of the trait, bound the associated type where the trait declares it (`type A: ...;`)
+err|   = help: add the bound: `where Self.A: PartialOrd`
+err| tests/lsp/sites/kf16_bounds.kl:14:9: error: `<=` on two values of type `Self.A` needs `Self.A: PartialOrd`
+err| 14 |         self.get() <= o
+err|    |         ^^^^^^^^^^^^^^^
+err| tests/lsp/sites/kf16_bounds.kl:7:7: note: `Self.A` is declared here, with no bounds
+err| 7 | trait Tr {
+err|   |       ^^
+err|   = note: a generic function may do with a `Self.A` only what its bounds allow, so that every type its callers give works
+err|   = note: `Tr.le`'s `where Self.A: Copy` and `Tr.gt`'s `where Self.A: Copy` are those methods' own, as in Rust (Kl before I-b let every method rely on them): write the `where` on this method too, or, for every method of the trait, bound the associated type where the trait declares it (`type A: ...;`)
+err|   = help: add the bound: `where Self.A: PartialOrd`
+err| tests/lsp/sites/kf16_bounds.kl:21:9: error: `>` on two values of type `Self.A` needs `Self.A: PartialOrd`
+err| 21 |         self.get() > o
+err|    |         ^^^^^^^^^^^^^^
+err| tests/lsp/sites/kf16_bounds.kl:7:7: note: `Self.A` is declared here, with no bounds
+err| 7 | trait Tr {
+err|   |       ^^
+err|   = note: a generic function may do with a `Self.A` only what its bounds allow, so that every type its callers give works
+err|   = note: `Tr.le`'s `where Self.A: Copy` and `Tr.gt`'s `where Self.A: Copy` are those methods' own, as in Rust (Kl before I-b let every method rely on them): write the `where` on this method too, or, for every method of the trait, bound the associated type where the trait declares it (`type A: ...;`)
+err|   = help: add the bound: `where Self.A: PartialOrd`
+err| tests/lsp/sites/kf16_bounds.kl:27:9: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 27 |         self < o
+err|    |         ^^^^^^^^
+err| tests/lsp/sites/kf16_bounds.kl:25:7: note: `Self` is declared here, with the bounds `Ordered`
+err| 25 | trait Ordered: Eq {
+err|    |       ^^^^^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ordered`
+err| tests/lsp/sites/kf16_bounds.kl:33:9: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 33 |         self < o
+err|    |         ^^^^^^^^
+err| tests/lsp/sites/kf16_bounds.kl:31:7: note: `Self` is declared here, with the bounds `Plain`
+err| 31 | trait Plain {
+err|    |       ^^^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Plain`
+err| tests/lsp/sites/kf16_bounds.kl:38:5: error: `<` on two values of type `T` needs `T: PartialOrd`
+err| 38 |     a < b
+err|    |     ^^^^^
+err| tests/lsp/sites/kf16_bounds.kl:37:6: note: `T` is declared here, with the bounds `Eq`
+err| 37 | fn f<T>(a: T, b: T) -> bool where T: Eq {
+err|    |      ^
+err|   = note: a generic function may do with a `T` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `fn f<T: Eq + PartialOrd>`
+err| tests/lsp/sites/kf16_bounds.kl:42:5: error: operator `+` can't be applied to T
+err| 42 |     x + y
+err|    |     ^^^^^
+err|   = help: add the bound: `T: ops.Add<Output = T>` (with `use ops;`)
+err| 7 errors found
+
+== build tests/lsp/sites/kf16_closure.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16_closure.kl:14:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
+err| 14 |     let h = keep(r);
+err|    |             ^^^^^^^
+err|   = note: the closure (`{closure@kf16_closure.kl:13:13}`) holds a view, so it can be given only to a function that only calls it
+err| tests/lsp/sites/kf16_closure.kl:4:9: note: `keep` keeps it: the result `F` holds `F`
+err| 4 | fn keep<F: Fn(i64) -> i64>(f: F) -> F {
+err|   |         ^
+err| tests/lsp/sites/kf16_closure.kl:5:9: note: `keep` can't hold one here: `v` is a `[dyn]F`, which holds `F` in another type
+err| 5 |     var v: [dyn]F = [];
+err|   |         ^
+err| tests/lsp/sites/kf16_closure.kl:13:26: note: the closure holds a read-only view of `n`: it reads `n`
+err| 13 |     let r = |x: i64| x + n;
+err|    |                          ^
+err|   = help: write `move` to copy (or move) `n` into the closure
+err|   = help: or copy it into a `let` first: `let n = n;`
+err| 1 error found
+
+== build tests/lsp/sites/kf16_copy.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16_copy.kl:6:13: error: `x` is moved here after it was moved
+err| 6 |     let b = x;
+err|   |             ^
+err| tests/lsp/sites/kf16_copy.kl:5:13: note: `x` is moved here
+err| 5 |     let a = x;
+err|   |             ^
+err| tests/lsp/sites/kf16_copy.kl:4:6: note: `T` isn't `Copy`, so a `T` may own memory (a String, a `[dyn]` array), and using it moves it
+err| 4 | fn f<T>(x: T) -> bool where T: Eq {
+err|   |      ^
+err|   = help: require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
+err| 1 error found
+
+== build tests/lsp/sites/kf16_lifetimes.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16_lifetimes.kl:13:27: error: lifetimes are inferred in a body: delete `'a`
+err| 13 |     let b: box dyn Show + 'a = box r;
+err|    |                           ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| tests/lsp/sites/kf16_lifetimes.kl:18:14: error: lifetimes are inferred in a body: delete `'a`
+err| 18 |     let m: L<'a> = l;
+err|    |              ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| tests/lsp/sites/kf16_lifetimes.kl:19:16: error: lifetimes are inferred in a body: delete `'a`
+err| 19 |     let v: Two<'a, i64> = w;
+err|    |                ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| tests/lsp/sites/kf16_lifetimes.kl:23:22: error: `'b` isn't declared: add it to the function's generics, `fn undeclared<'b>`
+err| 23 | fn undeclared(x: str<'b>, y: Two<'c, i64>) -> i64 {
+err|    |                      ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| tests/lsp/sites/kf16_lifetimes.kl:23:34: error: `'c` isn't declared: add it to the function's generics, `fn undeclared<'c>`
+err| 23 | fn undeclared(x: str<'b>, y: Two<'c, i64>) -> i64 {
+err|    |                                  ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| tests/lsp/sites/kf16_lifetimes.kl:27:13: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
+err| 27 | fn stat<'a: 'static>(x: str<'a>) -> str<'static> {
+err|    |             ^^^^^^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
+err| tests/lsp/sites/kf16_lifetimes.kl:31:14: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
+err| 31 | fn stat2<'b: 'static, T>(x: str<'b>, t: T) -> str<'static> {
+err|    |              ^^^^^^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
+err| tests/lsp/sites/kf16_lifetimes.kl:35:9: error: `'static` is no lifetime parameter: it is always there, and needs no declaring
+err| 35 | fn lone<'static>(x: i64) -> i64 {
+err|    |         ^^^^^^^
+err| 8 errors found
+
 == build tests/lsp/sites/methods.kl x86_64-linux
 status 1
 err| tests/lsp/sites/methods.kl:18:37: error: `T.K` could be `Two`'s or `One`'s: say which

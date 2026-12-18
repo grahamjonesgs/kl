@@ -462,6 +462,49 @@ pub struct ParamDef {
     copy_of: Option<i64>,
 }
 
+/// `ParamDef::bound_edit`'s result: where the bound goes, and the text.
+pub struct BoundEdit {
+    a: Span,
+    b: String,
+}
+
+/// `ParamDef::bound_edit` (KF16): where a quick fix adds the bound `bound`
+/// to parameter `pd`, and the text (not a projection's, whose bound is a
+/// `where`): after its bounds in its `<...>`, else `: bound` after its name
+/// there (bounds in a `where` stay as they are); a trait's `Self` after the
+/// trait's header, its supertraits' if it has some. `after`: the text of
+/// the file from the end of its declaration.
+pub fn bound_edit(pd: *const ParamDef, after: str, bound: str) -> BoundEdit {
+    var at = pd.decl.hi;
+    var more = false;
+    if let ParamOf.Trait(_) = pd.of {
+        var open = -1;
+        for i in 0..after.len {
+            if after[i] == '{' {
+                open = i;
+                break;
+            }
+        }
+        var n = if open < 0 { 0 } else { open };
+        while n > 0 && (after[n - 1] == ' ' || after[n - 1] == '\t' || after[n - 1] == '\n' || after[n - 1] == '\r') {
+            n -= 1;
+        }
+        at = at + n as u32;
+        for i in 0..n {
+            if after[i] == ':' {
+                more = true;
+            }
+        }
+    } else {
+        var i = 0;
+        while i < after.len && (after[i] == ' ' || after[i] == '\t' || after[i] == '\n' || after[i] == '\r') {
+            i += 1;
+        }
+        more = pd.decl.hi > pd.span.hi || (i < after.len && after[i] == ':');
+    }
+    BoundEdit { a: Span { lo: at, hi: at }, b: format(if more { " + " } else { ": " }, bound) }
+}
+
 /// The prelude's traits, by id (`TraitId`'s constants).
 pub let COPY: i64 = 0;
 pub let CLONE: i64 = 1;

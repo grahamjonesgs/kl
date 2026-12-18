@@ -654,6 +654,9 @@ impl FnChecker<'_> {
 
     /// A closure expression (plan §30.3–§30.5).
     pub(super) fn closure(&mut self, c: &ast::Closure, expected: Option<&Type>, span: Span) -> hir::Expr {
+        if let Some(lo) = self.stmt_los.last().copied().flatten() {
+            self.g.closure_stmts.borrow_mut().insert(c.head.lo, lo);
+        }
         let hint = self.closure_hint.take();
         let fn_want = match expected {
             Some(Type::Fn(ps, r)) => Some((ps.clone(), (**r).clone())),

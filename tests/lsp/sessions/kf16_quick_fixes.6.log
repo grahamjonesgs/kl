@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 237
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f(x: str<'b>) -> i64 {\n    x.len\n}\nfn main() {\n    print(f(\"ab\"), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 537
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":12},"end":{"line":0,"character":14}},"context":{"diagnostics":[{"range":{"start":{"line":0,"character":12},"end":{"line":0,"character":14}},"severity":1,"source":"klc","message":"`'b` isn't declared: add it to the function's generics, `fn f<'b>`\n= note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)"}],"only":["quickfix"]}}}
+> 238
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(x: str) -> i64 {\n    x.len\n}\nfn main() {\n    print(f(\"ab\"), \"\\n\");\n}\n"}]}}
+p

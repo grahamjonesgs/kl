@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 482
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Rest<'a> { s: str, n: i64 }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }\nfn total<'a>(r: Rest<'a>) -> i64 {\n    let b: box dyn Show + 'a = box r;\n    b.show()\n}\nfn main() {\n    let t = format(\"abc\");\n    print(total(Rest { s: t[..], n: 1 }), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 527
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":4,"character":26},"end":{"line":4,"character":28}},"context":{"diagnostics":[{"range":{"start":{"line":4,"character":26},"end":{"line":4,"character":28}},"severity":1,"source":"klc","message":"lifetimes are inferred in a body: delete `'a`\n= note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives"}],"only":["quickfix"]}}}
+> 482
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Rest<'a> { s: str, n: i64 }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }\nfn total<'a>(r: Rest<'a>) -> i64 {\n    let b: box dyn Show = box r;\n    b.show()\n}\nfn main() {\n    let t = format(\"abc\");\n    print(total(Rest { s: t[..], n: 1 }), \"\\n\");\n}\n"}]}}
+p

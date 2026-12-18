@@ -8167,6 +8167,35 @@ err| 12 |     fn are(self: &Self) -> i64 { self.s * self.s }
 err|    |                  ^
 err| 4 errors found
 
+== fmt tests/lsp/sites/kf16_bounds.kl
+same
+
+== fmt tests/lsp/sites/kf16_closure.kl
+same
+
+== fmt tests/lsp/sites/kf16_copy.kl
+same
+
+== fmt tests/lsp/sites/kf16_lifetimes.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:13:27: error: lifetimes are inferred in a body: delete `'a`
+err| 13 |     let b: box dyn Show + 'a = box r;
+err|    |                           ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| <stdin>:18:14: error: lifetimes are inferred in a body: delete `'a`
+err| 18 |     let m: L<'a> = l;
+err|    |              ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| <stdin>:19:16: error: lifetimes are inferred in a body: delete `'a`
+err| 19 |     let v: Two<'a, i64> = w;
+err|    |                ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| <stdin>:35:9: error: `'static` is no lifetime parameter: it is always there, and needs no declaring
+err| 35 | fn lone<'static>(x: i64) -> i64 {
+err|    |         ^^^^^^^
+err| 4 errors found
+
 == fmt tests/lsp/sites/methods.kl
 same
 

@@ -679,6 +679,7 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
         }
         out.impls.extend(pm.impls);
         out.move_names.extend(pm.move_names);
+        out.lt_cuts.extend(pm.lt_cuts);
         uses_of.push(pm.uses);
     }
     // `use m.{a, b}`, and module names that clash.

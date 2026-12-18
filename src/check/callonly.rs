@@ -899,7 +899,9 @@ pub(crate) fn closure_helps(g: &Globals, t: &Type, stmt_lo: Option<u32>, written
         }
         // A `let` copy of each viewed `var` the closure would then copy (a
         // `Copy` one of at most 16 bytes, the capture rule's: the tools
-        // review's MINOR 4), before the statement.
+        // review's MINOR 4), before the statement that makes the closure
+        // (KF16: not the call's, which may be a later one).
+        let stmt_lo = g.closure_stmts.borrow().get(&c.span.lo).copied().or(stmt_lo);
         let copies: Vec<&str> = views
             .iter()
             // (Not when the `var` is written after the closure: the `let`

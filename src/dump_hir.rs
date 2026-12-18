@@ -1272,6 +1272,8 @@ fn sigs(o: &mut String, g: &Globals) {
         closure_funcs: _,
         closure_dead: _,
         obligations: _,
+        closure_stmts: _,
+        lt_cuts: _,
         view_obligations: _,
         proj_roots: _,
         proj_children: _,

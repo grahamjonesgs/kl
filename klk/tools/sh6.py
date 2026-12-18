@@ -55,6 +55,14 @@ nothing differs, 1 on a difference or a harness failure.
   sh6.py props      properties, not klc: rename keeps the IR (three kinds of
                     name), fmt idempotent and keeps the tokens, no crash at
                     every position or on broken text, doc on every program
+  sh6.py applyfix   properties too (KF16): every quick fix the server offers
+                    on the repo's files (klk's own left out) applied, the file
+                    checked again: no new syntax error, the diagnostic fixed
+                    gone; the known exceptions in applyfix-known.txt
+  sh6.py applyfix   every quick fix the server offers on the repo's files
+                    (klk's own left out) applied and the file checked again:
+                    no new syntax error, the diagnostic fixed gone; known
+                    exceptions in applyfix-known.txt, a reason each (KF16)
   sh6.py sites      writes klk/tools/sh6-sites.txt (the static map); with
                     --count, the sites klc (the reference) reached over the
                     corpus (dump-ide, --fixes): klk's reach is shown there only
@@ -3308,6 +3316,299 @@ def form_props(a):
     return rep.done()
 
 
+# ---- applyfix: every quick fix applied and the file checked again (KF16) ----------------
+
+# The fixes allowed to fail the check, each with its reason: lines
+# `FILE<TAB>TITLE<TAB>WHY<TAB>reason` (FILE relative to the repository, WHY
+# `syntax` or `still`); `#` starts a comment.
+APPLYFIX_KNOWN = os.path.join(REPO, 'klk/tools/applyfix-known.txt')
+
+
+def applyfix_known():
+    out = {}
+    if os.path.exists(APPLYFIX_KNOWN):
+        for ln in open(APPLYFIX_KNOWN, encoding='utf-8'):
+            ln = ln.rstrip('\n')
+            if not ln.strip() or ln.startswith('#'):
+                continue
+            f = ln.split('\t')
+            if len(f) != 4 or f[2] not in ('syntax', 'still') or not f[3].strip():
+                raise SystemExit(f'sh6.py: {APPLYFIX_KNOWN}: a line is FILE<TAB>TITLE<TAB>syntax|still<TAB>reason: {ln!r}')
+            out[(f[0], f[1], f[2])] = f[3]
+    return out
+
+
+class FixSession(Live):
+    """A live server for applyfix: messages parsed, requests answered by id."""
+
+    def __init__(self, k, tmp, env):
+        super().__init__(k, tmp, env)
+        self.next_id = 0
+
+    def note(self, method, params):
+        return self.send(json.dumps({'jsonrpc': '2.0', 'method': method, 'params': params}).encode())
+
+    def request(self, method, params):
+        """(the answer, the messages before it); None when the server
+        didn't answer (its end, a timeout)."""
+        self.next_id += 1
+        rid = f'kf16-{self.next_id}'
+        if not self.send(json.dumps({'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params}).encode()):
+            return None
+        before = []
+        while True:
+            m = self.read()
+            if m is None or isinstance(m, str):
+                return None
+            j = json.loads(m)
+            if j.get('id') == rid and 'method' not in j:
+                return j, before
+            before.append(j)
+
+    def settle(self):
+        """The messages the server sends before it answers a request after
+        the last change (an unknown method: -32601 in both servers)."""
+        out = []
+        # (Two: a batch may take the first before or after a publish, as
+        # Live.sync.)
+        for _ in range(2):
+            r = self.request('kl/sync', None)
+            if r is None:
+                return None
+            out += r[1]
+        return out
+
+
+def published(msgs, uri):
+    """The last diagnostics published for `uri` among `msgs` (None: none)."""
+    out = None
+    for m in msgs or []:
+        if m.get('method') == 'textDocument/publishDiagnostics' and m['params']['uri'] == uri:
+            out = m['params']['diagnostics']
+    return out
+
+
+def diag_key(d):
+    return (d.get('severity'), d['message'].split('\n')[0])
+
+
+def parse_errors(k, text, name, tmp):
+    """The parser's errors in `text` (`dump-ast` of it as `name`): their
+    messages, a list; None if it timed out."""
+    d = os.path.join(tmp, 'parse-' + digest(f'{threading.get_ident()} {name}'.encode()))
+    fresh(d)
+    open(os.path.join(d, name), 'w', encoding='utf-8').write(text)
+    r = run([k, 'dump-ast', name], d, read=OUT_MAX)
+    shutil.rmtree(d, ignore_errors=True)
+    if r[0] == 'timeout':
+        return None
+    out = []
+    for ln in r[1].split(b'\n'):
+        f = ln.split(b' ', 4)
+        if len(f) == 5 and f[0] == b'diag' and f[3] == b'error':
+            out.append(f[4].decode('utf-8', 'replace'))
+    return out
+
+
+def applyfix_files(a):
+    """The repository's .kl files but klk's own (the compiler's modules:
+    large, slow to check, and without diagnostics) and lib/prelude.kl (opened
+    as a file, its traits clash with the prelude's own, so its fixes name
+    the other `PartialOrd`), the guide's, and the probes (--probes)."""
+    if a.files:
+        return [os.path.abspath(p) for p in a.files]
+    klk = os.path.join(REPO, 'klk') + os.sep
+    prelude = os.path.join(REPO, 'lib', 'prelude.kl')
+    return [p for p in kl_files(a) if not p.startswith(klk) and p != prelude]
+
+
+def form_applyfix(a):
+    """Every quick fix the language server offers, applied and the file
+    checked again (the Fable review's 3.3, KF16). A fix fails when its
+    edit leaves a syntax error the file didn't have (an error of the
+    parser's, by `dump-ast`, that it didn't give before), or the diagnostic
+    it fixes is still there (as many with its message as before). The
+    known ones, each with its reason, are in applyfix-known.txt; one not
+    met fails a full run. Only `--new` runs (klk alone: `--klc build/klc
+    --kind klk`)."""
+    from urllib.parse import unquote
+    rep = Report('applyfix', a)
+    tmp = tmpdir(a, 'applyfix')
+    k = a.new
+    known = applyfix_known()
+    met = set()
+    lock = threading.Lock()
+    files = applyfix_files(a)
+    shards = [files[i::a.jobs] for i in range(a.jobs)]
+
+    guide_dir = tmpdir(a, 'guide') + os.sep
+
+    def rel(p):
+        # (The guide's programs as `guide/NAME`: kl_files writes them in --tmp.)
+        if p.startswith(guide_dir):
+            return 'guide/' + p[len(guide_dir):]
+        return os.path.relpath(p, REPO) if p.startswith(REPO + os.sep) else p
+
+    def judge(p, title, why, detail):
+        key = (rel(p), title, why)
+        with lock:
+            if key in known:
+                met.add(key)
+                rep.count(f'known {why}')
+            else:
+                rep.differ(f'{why} {rel(p)} "{title}"', detail)
+
+    def count(what):
+        with lock:
+            rep.count(what)
+
+    def path_of(u):
+        return unquote(u[len('file://'):])
+
+    def one(s, p):
+        """False when the session broke (a harness failure, reported)."""
+        with lock:
+            rep.n += 1
+        # (A session serves many files: each has the time a live session has.)
+        s.deadline = time.time() + LIVE_DEADLINE
+        try:
+            text = open(p, encoding='utf-8').read()
+        except UnicodeDecodeError:
+            return True
+        uri = uri_of(p)
+        s.note('textDocument/didOpen', {'textDocument': {'uri': uri, 'languageId': 'kl', 'version': 1, 'text': text}})
+        msgs = s.settle()
+        if msgs is None:
+            rep.failed(rel(p), 'the server ended at the open')
+            return False
+        d0 = published(msgs, uri) or []
+        count('files with diagnostics' if d0 else 'files without')
+        v = 1
+        if d0:
+            end = {'line': text.count('\n') + 1, 'character': 0}
+            r = s.request('textDocument/codeAction', {'textDocument': {'uri': uri}, 'range': {'start': {'line': 0, 'character': 0}, 'end': end},
+                                                     'context': {'diagnostics': [], 'only': ['quickfix']}})
+            if r is None or 'result' not in r[0]:
+                rep.failed(rel(p), f'codeAction: {r and r[0]}')
+                return False
+            before = {}
+            for x in d0:
+                before[diag_key(x)] = before.get(diag_key(x), 0) + 1
+            parsed0 = None
+            for act in r[0]['result'] or []:
+                title = act.get('title', '')
+                ed = act.get('edit') or {}
+                ch = ed.get('changes') or {x['textDocument']['uri']: x['edits'] for x in ed.get('documentChanges') or []}
+                count('fixes')
+                if not ch:
+                    count('fixes without an edit')
+                    continue
+                texts = {}
+                for u, edits in ch.items():
+                    if u != uri and not os.path.isfile(path_of(u)):
+                        judge(p, title, 'syntax', f'an edit of {u}, which is not a file')
+                        texts = None
+                        break
+                    src = text if u == uri else open(path_of(u), encoding='utf-8').read()
+                    spans = sorted((e['range']['start']['line'], e['range']['start']['character'], e['range']['end']['line'], e['range']['end']['character']) for e in edits)
+                    if any((x[2], x[3]) > (y[0], y[1]) for x, y in zip(spans, spans[1:])):
+                        judge(p, title, 'syntax', f'overlapping edits in {u}')
+                        texts = None
+                        break
+                    texts[u] = apply_edits(src, edits)
+                if texts is None:
+                    continue
+                # A syntax error the file didn't have.
+                bad = None
+                for u, t in texts.items():
+                    up = p if u == uri else path_of(u)
+                    if u == uri:
+                        if parsed0 is None:
+                            parsed0 = parse_errors(k, text, os.path.basename(p), tmp)
+                        was = parsed0
+                    else:
+                        was = parse_errors(k, open(up, encoding='utf-8').read(), os.path.basename(up), tmp)
+                    now = parse_errors(k, t, os.path.basename(up), tmp)
+                    if was is None or now is None:
+                        bad = ''
+                        break
+                    left = list(was)
+                    for m in now:
+                        if m in left:
+                            left.remove(m)
+                        elif bad is None:
+                            bad = f'{os.path.basename(up)}: {m[:160]}'
+                if bad == '':
+                    rep.failed(f'{rel(p)} "{title}"', 'dump-ast timed out')
+                    continue
+                if bad is not None:
+                    judge(p, title, 'syntax', bad)
+                # The diagnostic it fixes, checked again with the edits.
+                fixes = [diag_key(x) for x in act.get('diagnostics') or []]
+                others = [u for u in texts if u != uri]
+                v += 1
+                s.note('textDocument/didChange', {'textDocument': {'uri': uri, 'version': v}, 'contentChanges': [{'text': texts.get(uri, text)}]})
+                for u in others:
+                    s.note('textDocument/didOpen', {'textDocument': {'uri': u, 'languageId': 'kl', 'version': 1, 'text': texts[u]}})
+                msgs = s.settle()
+                for u in others:
+                    s.note('textDocument/didClose', {'textDocument': {'uri': u}})
+                v += 1
+                s.note('textDocument/didChange', {'textDocument': {'uri': uri, 'version': v}, 'contentChanges': [{'text': text}]})
+                if msgs is None or s.settle() is None:
+                    rep.failed(f'{rel(p)} "{title}"', 'the server ended')
+                    return False
+                d1 = published(msgs, uri)
+                if d1 is None:
+                    rep.failed(f'{rel(p)} "{title}"', 'no diagnostics published after the edit')
+                    continue
+                after = {}
+                for x in d1:
+                    after[diag_key(x)] = after.get(diag_key(x), 0) + 1
+                for f in fixes:
+                    if after.get(f, 0) >= before.get(f, 0):
+                        judge(p, title, 'still', f[1][:160])
+                        break
+        s.note('textDocument/didClose', {'textDocument': {'uri': uri}})
+        return True
+
+    def shard(fs):
+        xdg = os.path.join(tmp, 'xdg-' + digest(fs[0].encode()))
+        fresh(xdg)
+        s = None
+        for p in fs:
+            if s is None:
+                s = FixSession(k, tmp, env_of({'XDG_CACHE_HOME': xdg}))
+                if s.request('initialize', {'processId': None, 'rootUri': None, 'capabilities': {}}) is None or not s.note('initialized', {}):
+                    rep.failed(rel(p), 'the server did not start')
+                    s.kill()
+                    s = None
+                    continue
+            try:
+                ok = one(s, p)
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                ok = False
+                rep.failed(rel(p), f'{type(e).__name__}: {e}')
+            if not ok:
+                s.kill()
+                s = None
+        if s is not None:
+            s.request('shutdown', None)
+            s.note('exit', None)
+            s.finish([], True)
+        shutil.rmtree(xdg, ignore_errors=True)
+
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        list(ex.map(shard, [x for x in shards if x]))
+    stale = sorted(set(known) - met)
+    if stale and a.every == 1 and not a.files:
+        for x in stale:
+            rep.differ(f'known but not met: {x[2]} {x[0]} "{x[1]}"', known[x])
+    elif stale:
+        rep.count('known not met (not a full run)', len(stale))
+    return rep.done()
+
+
 def apply_edits(text, edits):
     """Apply LSP text edits (UTF-16 positions) to a text."""
     lines_start = [0] + [i + 1 for i, c in enumerate(text) if c == '\n']
@@ -3798,7 +4099,7 @@ def form_columns(a):
 
 FORMS = {'roles': form_roles, 'fmt': form_fmt, 'fmt-mut': form_fmt_mut, 'md': form_md, 'doc': form_doc, 'doctest': form_doctest, 'test': form_test,
          'buildg': form_buildg, 'gen-board': form_gen_board, 'cli': form_cli, 'ide': form_ide, 'fixes': form_fixes, 'onoff': form_onoff,
-         'lsp': form_lsp, 'columns': form_columns, 'lsp-live': form_lsp_live, 'fault': form_fault, 'batch': form_batch, 'stress': form_stress, 'props': form_props, 'sites': form_sites,
+         'lsp': form_lsp, 'columns': form_columns, 'lsp-live': form_lsp_live, 'fault': form_fault, 'batch': form_batch, 'stress': form_stress, 'props': form_props, 'applyfix': form_applyfix, 'sites': form_sites,
          'sessions': form_sessions, 'import': form_import, 'nochange': form_nochange}
 
 
@@ -3824,6 +4125,8 @@ def add_args(s, name):
         s.add_argument('--xdg')
     if name == 'nochange':
         s.add_argument('--old', required=True)
+    if name == 'applyfix':
+        s.add_argument('files', nargs='*', metavar='FILE', help='only these (a partial run: applyfix-known.txt not judged for stale entries)')
     if name == 'props':
         s.add_argument('--parts', default='fmt,doc,lsp,rename', help='the properties judged (SH6b: fmt alone, before doc and the server are ported)')
 

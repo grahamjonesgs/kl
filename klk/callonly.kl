@@ -1245,10 +1245,20 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
         }
         // A `let` copy of each viewed `var` the closure would then copy (a
         // `Copy` one of at most 16 bytes, the capture rule's: the tools
-        // review's MINOR 4), before the statement. (Not when the `var` is
-        // written after the closure: the `let` would shadow it there, the
-        // verification's MINOR 2.)
+        // review's MINOR 4), before the statement that makes the closure
+        // (KF16: not the call's, which may be a later one). (Not when the
+        // `var` is written after the closure: the `let` would shadow it
+        // there, the verification's MINOR 2.)
         let clo = g.tys.closures[ci].span.lo;
+        var at = stmt_lo;
+        var k = g.closure_stmts.len;
+        while k > 0 {
+            k -= 1;
+            if g.closure_stmts[k].a == clo as i64 {
+                at = Some(g.closure_stmts[k].b as u32);
+                break;
+            }
+        }
         var copies: [dyn]String = [];
         for k in views.iter() {
             let x = g.tys.closures[ci].captures[*k].clone();
@@ -1273,7 +1283,7 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
             }
             let text = join(lets[..], " ");
             d = d.help(format("or copy it into a `let` first: `", text, "`"));
-            if let Some(lo) = stmt_lo {
+            if let Some(lo) = at {
                 if let Some(ind) = g.line_indent_before(lo) {
                     d = d.fix(format("copy into a `let` first: `", text, "`"), diag.edit1(Span { lo: lo, hi: lo }, format(text, "\n", ind)), "fix/check/callonly.rs:closure_helps#2");
                 }
