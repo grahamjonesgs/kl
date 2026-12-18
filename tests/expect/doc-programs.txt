@@ -10525,6 +10525,34 @@ tree| out/kf14_into_other_impl.html file 644 n1 82356db0eff1ed95
 tree| out/kf14_into_other_impl.kl.html file 644 n1 c0b590ad4aaddfb6
 tree| prog/kf14_into_other_impl.kl file 644 n1 29861e9d0e76bb97
 
+== doc tests/run/kf15_view_struct_owns_views_of_itself.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 3972d915401c22a9
+tree| out/index.html file 644 n1 d0d089170d0b05d2
+tree| out/kf15_view_struct_owns_views_of_itself.html file 644 n1 8750f71c2bd44f77
+tree| out/kf15_view_struct_owns_views_of_itself.kl.html file 644 n1 b700694881bb52c3
+tree| prog/kf15_view_struct_owns_views_of_itself.kl file 644 n1 8da7f0796e587804
+
+== doc tests/run/kf15_view_struct_owns_views_of_itself.kl --fragment
+status 0
+tree| frag.html file 644 n1 c06542759474ff61
+tree| prog dir 755
+tree| prog/kf15_view_struct_owns_views_of_itself.kl file 644 n1 8da7f0796e587804
+
+== doc tests/run/kf15_view_struct_owns_views_of_itself.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 9 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 2e56774c0fa8c16e
+tree| out/index.html file 644 n1 bd21b49c8ab700c4
+tree| out/kf15_view_struct_owns_views_of_itself.html file 644 n1 ecfd109170e14850
+tree| out/kf15_view_struct_owns_views_of_itself.kl.html file 644 n1 dca3be0d30d18f33
+tree| prog/kf15_view_struct_owns_views_of_itself.kl file 644 n1 8da7f0796e587804
+
 == doc tests/run/kf7_held_class_source.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

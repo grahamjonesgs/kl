@@ -25037,24 +25037,36 @@ impl Ck {
             let qt = self.g.tys.param(q);
             map.push(Sub { p: bd[k].p, t: qt });
         }
-        // (The shared parameters' own projections, found once by owner.)
+        // (The shared parameters' own projections, found once by owner:
+        // indexed as the parameters grow, klc's `proj_children`, KF15; a
+        // scan of every parameter per method was linear in all of them.)
         let n0 = self.g.tys.params.len;
+        for r in self.g.proj_children_params..n0 {
+            if self.g.tys.params[r].copy_of.is_some() {
+                continue;
+            }
+            let Some(pj) = self.g.tys.params[r].proj else { continue };
+            let Type.Param(o) = self.g.tys.ty(pj.owner) else { continue };
+            if let Some(v) = self.g.proj_children.get_mut(&o) {
+                v.push(r);
+            } else {
+                var v: [dyn]i64 = [];
+                v.push(r);
+                self.g.proj_children.insert(o, v);
+            }
+        }
+        self.g.proj_children_params = n0;
         var k = 0;
         while k < map.len {
             let p = map[k].p;
             let copy = map[k].t;
-            for r in 0..n0 {
-                if self.g.tys.params[r].copy_of.is_some() {
-                    continue;
-                }
+            let rs = match self.g.proj_children.get(&p) {
+                Some(v) => v.clone(),
+                None => [],
+            };
+            for r in rs.iter() {
+                let r = *r;
                 let Some(pj) = self.g.tys.params[r].proj else { continue };
-                let owned = match self.g.tys.ty(pj.owner) {
-                    Type.Param(o) => o == p,
-                    _ => false,
-                };
-                if !owned {
-                    continue;
-                }
                 var seen = false;
                 for x in map.iter() {
                     if x.p == r {

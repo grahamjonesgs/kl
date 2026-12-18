@@ -2365,6 +2365,36 @@ fn many_projections(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The same 8,000 functions, then 2,000 default methods of another trait,
+/// each with its own `where Self.A: From<U>` (KF15, the KF14 review's
+/// perf/mixA_inplace.kl): `local_param_copies` gathered every parameter's
+/// projections by owner again after each such method, methods x
+/// parameters (klc 32 s, klk 2.8 s); now kept as the parameters grow, about
+/// 1 s in both. Built within 20 s.
+fn many_own_wheres(out_dir: &Path) -> Result<(), String> {
+    let mut src = String::from("trait G: Copy { type Up: G; fn up(self: Self) -> Self.Up; }\n#[derive(Copy)]\nstruct E {}\nimpl G for E { type Up = E; fn up(self: Self) -> E { self } }\n");
+    for i in 0..8000 {
+        src.push_str(&format!("fn f{i}<P: G>(c: P) -> i64 {{ f{}(c.up()) }}\n", (i + 1) % 8000));
+    }
+    src.push_str("struct C { d: i64 }\nimpl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }\ntrait Tr { fn t(self) -> i64; }\nimpl Tr for i64 { fn t(self) -> i64 { *self } }\ntrait K {\n    type A;\n");
+    for i in 0..2000 {
+        src.push_str(&format!("    fn c{i}<U: Tr>(self, u: U) -> Self.A where Self.A: From<U> {{ u.t(); u.into() }}\n"));
+    }
+    src.push_str("}\nstruct W {}\nimpl K for W { type A = C; }\nfn main() { let w = W {}; print(w.c1999(8).d, \"\\n\"); }\n");
+    let f = out_dir.join("many_own_wheres.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("klc refused it:\n{}", show(&o.stderr)));
+    }
+    let t = start.elapsed();
+    if t > std::time::Duration::from_secs(20) {
+        return Err(format!("it took {t:?}"));
+    }
+    Ok(())
+}
+
 /// KF2: iterator adapter chains as deep as mono takes (17 `filter`s; 10
 /// `enumerate().map(..)`s, `filter(..).map(..)`s; 8 `zip(..).map(..)`s)
 /// compile in well under a second: `types::view_targets` asked `view_like`
@@ -2804,6 +2834,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "gtraits: many default methods with their own where on a projection".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("gtraits: many default methods with their own where on a projection".into(), Box::new(move || many_own_wheres(&d))));
     }
     if filter.as_ref().is_none_or(|f| "types: deep iterator adapter chains compile quickly".contains(f.as_str())) {
         let d = out_dir.clone();

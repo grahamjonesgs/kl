@@ -873,6 +873,9 @@ f11e90b0e60138b9 klausscpu-linux tests/run/kf14_into_local_projection_bound.kl
 fc2e45d1dc8b68ee x86_64-linux tests/run/kf14_into_other_impl.kl
 9bb5b950ffe491ac klausscpu-linux tests/run/kf14_into_other_impl.kl
 e92fe4891d696e54 klausscpu-none tests/run/kf14_into_other_impl.kl
+fa168c9d1126e0ac x86_64-linux tests/run/kf15_view_struct_owns_views_of_itself.kl
+84b6958b7e577cee klausscpu-linux tests/run/kf15_view_struct_owns_views_of_itself.kl
+9f04fd34d22e8dd6 klausscpu-none tests/run/kf15_view_struct_owns_views_of_itself.kl
 834fef03bb8cd7fc x86_64-linux tests/run/kf7_held_class_source.kl
 92685ad2a6af3ada klausscpu-linux tests/run/kf7_held_class_source.kl
 fd697988214b9be6 klausscpu-none tests/run/kf7_held_class_source.kl

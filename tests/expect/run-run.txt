@@ -1084,6 +1084,9 @@ exit 0
 == run tests/run/kf14_into_other_impl.kl
 exit 0
 
+== run tests/run/kf15_view_struct_owns_views_of_itself.kl
+exit 0
+
 == run tests/run/kf7_held_class_source.kl
 exit 0
 

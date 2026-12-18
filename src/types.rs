@@ -865,9 +865,41 @@ pub fn lts_elem(e: &Type, d: &Defs) -> bool {
     if view_struct(e, d) && view_inst_args(e, d).is_none() && !matches!(e, Type::Struct(id) if d.structs[*id].inst.is_some()) && !matches!(e, Type::Tagged(id) | Type::Enum(id) if d.enums[*id].inst.is_some()) {
         return true;
     }
+    // (A view struct that holds an owner of views of itself, `struct R<'a>
+    // { s: [dyn]*const R }` (KF15): `held_closures` and
+    // `holds_view_instance` walk `R`'s fields, ask `view_like` of the owner,
+    // and so ask this again, of the same element with the same view structs
+    // open, so it asked again for ever and the stack overflowed. Asked again
+    // so, the element is taken as one (the greatest fixed point): the walk
+    // already open answers for it. With a view struct opened between the
+    // two, the inner walk is cut there and ends, as before.)
+    let open = VT.with(|m| m.borrow().stack.len());
+    if LTS_OPEN.with(|o| o.borrow().iter().any(|(t, n)| t == e && *n == open)) {
+        return true;
+    }
+    LTS_OPEN.with(|o| o.borrow_mut().push((e.clone(), open)));
+    /// Pops this call's entry when it returns or unwinds (the language
+    /// server catches panics and keeps its thread).
+    struct Open;
+    impl Drop for Open {
+        fn drop(&mut self) {
+            LTS_OPEN.with(|o| {
+                if let Ok(mut o) = o.try_borrow_mut() {
+                    o.pop();
+                }
+            });
+        }
+    }
+    let _open = Open;
     let mut cs = Vec::new();
     held_closures(e, d, &mut cs);
     cs.is_empty() && !holds_view_instance(e, d)
+}
+
+thread_local! {
+    /// The elements `lts_elem` is deciding, each with the number of view
+    /// structs `view_targets` had open when it was asked (KF15).
+    static LTS_OPEN: RefCell<Vec<(Type, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Is `t` a rule 1 owner (milestone LT-S, plan §38.5.11): an owner whose

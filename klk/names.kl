@@ -349,6 +349,12 @@ pub struct Names {
     /// KF13): indexed as the parameters grow, up to this count.
     proj_roots: collections.HashMap<i64, [dyn]i64>,
     proj_roots_params: i64,
+    /// The projection parameters (not a method's own copies) by their
+    /// owner parameter, for check.kl's `local_param_copies` (klc's
+    /// `Globals.proj_children`, KF15): indexed as the parameters grow, up
+    /// to this count.
+    proj_children: collections.HashMap<i64, [dyn]i64>,
+    proj_children_params: i64,
     f8_sig: bool,
     /// The calls accepted pending J's verdicts (callonly.rs's
     /// `Globals.obligations`), and V-a's (viewparams.rs's
@@ -575,6 +581,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         local_from: i64.MAX,
         proj_roots: collections.HashMap.new(),
         proj_roots_params: 0,
+        proj_children: collections.HashMap.new(),
+        proj_children_params: 0,
         obligations: [],
         view_obligations: [],
         f8_sig: false,

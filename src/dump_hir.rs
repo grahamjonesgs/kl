@@ -1273,6 +1273,7 @@ fn sigs(o: &mut String, g: &Globals) {
         obligations: _,
         view_obligations: _,
         proj_roots: _,
+        proj_children: _,
         bound_args: _,
         local_on: _,
         traits: _,

@@ -344,6 +344,11 @@ pub struct Globals {
     /// call's bounds check visits only its own, the fifth verification's
     /// MINOR 3), indexed as `params` grows.
     pub proj_roots: RefCell<(usize, HashMap<ParamId, Vec<ParamId>>)>,
+    /// The projection parameters (not a method's own copies) of each
+    /// owner parameter, for `local_param_copies`, indexed as `params` grows
+    /// (KF15: rebuilt for each method with its own bounds, it was linear in
+    /// all the parameters per method).
+    pub proj_children: (usize, HashMap<ParamId, Vec<ParamId>>),
     /// The (trait, first argument) pairs of every parameter's bounds and
     /// every `where` assumption, indexed as they grow: `x.into()` by rule
     /// looks up `From<T>` bounds in O(1) (milestone I). Only what holds
@@ -1742,6 +1747,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         obligations: RefCell::new(Vec::new()),
         view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
+        proj_children: (0, HashMap::new()),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
         local_on: (Vec::new(), usize::MAX),
         dyn_pending: RefCell::new(Vec::new()),
