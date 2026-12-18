@@ -11507,3 +11507,63 @@ tests/expect and sh6-sites.txt). Logs in ~/.cache/kl-kf14.
 | `fixedpoint.sh --quick --dumps` | holds; peaks 122,124 / 121,700 KiB (ceiling 131,072); s2 IR identical both targets; dumps B, C, D identical |
 | tests/expect, klc and klk | 19,878 jobs each: 0 differ, 0 stale |
 | `cargo test --release` | unit 412 passed (the lsp fuzz 3,341 s), kf10 4 passed; suite 16,195 passed, 2 failed: every_fast_tick -O2 and every_several -O0, `every` timer tests whose output depends on scheduling, at a load average of ~40 from other gates; both pass on rerun (8 and 11 cases). The new tests pass at every build |
+
+## 80. SH6s-2: module headers and an architecture note, in klk's own terms (2026-12-18)
+
+§60.1 item 2. klk's comments explained code as "klc's X" or by step codes, which mean nothing once
+klc is retired. This step is comments and one document; no code changed.
+
+**What was done.**
+- All 96 `klk/*.kl` have a new leading header (`//!`): what the module does, its stage (front end,
+  names, check, ownership, mono, lower, build, tools, support), its main types and entry points,
+  what it relies on and who uses it, and an `Invariants:` paragraph where another stage depends on
+  something it establishes (or the other way round). Provenance is one line ("ported from
+  src/x.rs"); step codes are references in parentheses only. Headers that mention the pending
+  machinery or `--trust` say it is being removed (branch sh6s3). Only header lines were touched (a
+  diff with comment lines removed is empty).
+- The generated files' headers come from their generators, so the generators were changed to emit
+  the new text: klk/tools/libpin.py (libtext.kl), klk/tools/gen_docb.py (dochtml_data.kl),
+  klk/tools/docb_head.kl (the head of docb.kl). `libpin.py --check` holds, and regenerating gives
+  no diff. debugesc.kl's and unicode.kl's headers are hand-written (their generator is a Rust
+  program that writes only the tables).
+- klk/ARCHITECTURE.md (about 560 lines): the two programs; the pipeline from source to executable
+  in the order pipeline.kl runs it (lexer, parser, modules, merge, collect/names, check and its
+  whole-program follow-ups, bridge, the view walks, ownstage, mono with instcheck, lower, build);
+  the data between stages; the ownership stages; mono and lowering; the language server's process
+  model; the bootstrap, the embedded library and the fixed point; the test hooks (tests/expect,
+  `--self-check`, the unit tests, the fixed point); 33 cross-stage invariants, each with where it
+  is established and where relied on; and where to start for a language feature or a checker bug.
+
+**Invariants found** (the plan's design sections, and the modules' comments, were searched for
+"invariant", "relies", "must", "assumes"): the stack slot of every local for the whole function
+(the one §60.1 names; lower.kl against the borrow check, guarded by
+tests/run/vareview_core_b34d.kl); the untracked loan of a view value (graph.kl); no view as a type
+argument (checker, mono); no abstract instance reaches lower; mono's once-only, deterministic
+order and unique symbols; an instance's view sources are its template's; hoist, exit numbers and
+call regions before any graph, and plans applied before mono copies them; `Program.admitted`;
+interned drop plans; stable ids; one position space; output independent of table order (the fixed
+point); the tools/compiler split and `is_tool`; self-check hooks; the ide recorder and the sites
+map; libtext against lib/; C parameter lists; stack depth; fmt idempotence; the character
+tables; type interning; `collect`'s step order; the vtable slot order; symbol ids of keywords; blanked
+library regions; node forwarding; array lengths; the freed AST; the view walks before ownstage; the
+verdicts; the worker's control lines; the language server's capture hook; markdown as a leaf.
+Two were stated from the plans and the old comments without tracing both ends of the code, and
+want a reviewer's eye: lsp_lifetimes' `a.labels` (built while bodies still exist) and
+`modules.READ_HOOK` (set in `lsp_base.analyze`).
+
+**Notes for the sh6s3 merge.** Header text only; where a header names `pend`, `pending`, `trust`
+(check, collect, pipeline, ownstage, loans, lower, mono, drops, graph headers), the lines go with
+the code. `loans.pend_group`, `classify_pend` and `Loans.pend` are leftovers the loans header marks
+for removal.
+
+**Gates.**
+
+| gate | result |
+|---|---|
+| diff of the 96 files with comment lines removed | empty |
+| `klc fmt --check klk/*.kl` | clean |
+| `libpin.py --check`, `gen_docb.py` | current; no diff |
+| `fixedpoint.sh --quick` (klc built from this tree) | holds; s2 IR identical both targets; peaks 122,352 / 121,992 KiB (ceiling 131,072) |
+| `expect.py`, klc | 19,878 jobs, 0 differ, 0 stale (the fmt-repo records did not change: no line counts are stored) |
+| `expect.py --kind klk` (klk built from this tree by build-tools.sh) | 19,878 jobs, 0 differ, 0 stale |
+| `sh6.py sites` | regenerated (286 sites), committed |
