@@ -6633,6 +6633,9 @@ same
 == fmt tests/fail/sh6s3_len_const_unknown.kl
 same
 
+== fmt tests/fail/sh6s3_len_order.kl
+same
+
 == fmt tests/fail/sh6s3_qualified_len_nofn.kl
 same
 

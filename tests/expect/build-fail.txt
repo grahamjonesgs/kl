@@ -23962,6 +23962,19 @@ err| 7 | let A: [K2 + 1]u8 = [0, 0, 0];
 err|   |         ^^
 err| 1 error found
 
+== build tests/fail/sh6s3_len_order.kl
+status 1
+err| tests/fail/sh6s3_len_order.kl:19:13: error: unknown type `Nope`
+err| 19 |     let x: (Nope, [K2 + 1]u8) = (1, [0, 0, 0]);
+err|    |             ^^^^
+err| tests/fail/sh6s3_len_order.kl:19:20: error: unknown name `K2`
+err| 19 |     let x: (Nope, [K2 + 1]u8) = (1, [0, 0, 0]);
+err|    |                    ^^
+err| tests/fail/sh6s3_len_order.kl:20:20: error: unknown type `Gone`
+err| 20 |     print(<Z as Tr<Gone, [K3 + 1]u8>>.n(), "\n");
+err|    |                    ^^^^
+err| 3 errors found
+
 == build tests/fail/sh6s3_qualified_len_nofn.kl
 status 1
 err| tests/fail/sh6s3_qualified_len_nofn.kl:19:32: error: trait `Tr` has no function `m`

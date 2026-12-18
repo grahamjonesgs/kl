@@ -8176,6 +8176,12 @@ tree| frag.html file 644 n1 89b775c7ce0a98fc
 tree| prog dir 755
 tree| prog/sh6s3_len_const_unknown.kl file 644 n1 8df1220883fe5281
 
+== doc tests/fail/sh6s3_len_order.kl --fragment
+status 0
+tree| frag.html file 644 n1 eb578c749e97a63c
+tree| prog dir 755
+tree| prog/sh6s3_len_order.kl file 644 n1 b646701e55f1514f
+
 == doc tests/fail/sh6s3_qualified_len_nofn.kl --fragment
 status 0
 tree| frag.html file 644 n1 2aa017d59de44b38
