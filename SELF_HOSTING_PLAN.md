@@ -12119,7 +12119,37 @@ the committed sessions, stored whole, keep them). Checked: two copies of the tre
 the eleven files 238e108 added, give the same gen, compl, live and columns records for every
 program in both (2,898, 373, 481 and 89 records, 0 differ).
 
-@@GATES4@@
+With the new selections stored (`--twice` with klc, 0 unstable), `gates.sh --only
+build-info,lspgold,frozen` klc-free: lspgold 4,912 jobs 0 differ, frozen 52,311 jobs 0 differ
+(gates4: PASS).
+
+**The h2 rehearsal** (after the Fable review, ~/.cache/kl-fable2/review.md): src/ **and**
+target/release/klc moved aside (put back by a trap; the root Cargo.toml left in place), at
+abdd13f7 plus the `sites` fix:
+
+- the tools with no `--compiler`: expect.py (`--every 50`, 509 jobs), unitgold.py, lspgold.py
+  (`--every 50`, 99 jobs), frozen.py (`--every 200`, 262 jobs) each took build/klc as klk and found
+  0 differ;
+- `sh6.py sites` rewrote sh6-sites.txt from its own keys byte for byte (the first try failed at
+  its summary line, which still counted the src/ scan's sites: fixed);
+- `gen_docb.py --check` says the Kl files are the master copies and exits 0;
+- gates.sh whole (the `unittests` gate new):
+
+| gate | time | result |
+|---|---|---|
+| build-info | 0 s | PASS |
+| expect | 385 s | PASS: 25,401 jobs, 0 differ, 0 fail their own lines |
+| unitgold | 7 s | PASS: 777 programs, 0 differ |
+| unittests | 259 s | **FAIL**: klk/main.kl 27 passed; klk/tools.kl 34 passed, 1 failed: `doctest.transcript_helpers_as_rust` (doctest.kl:1113, `seconds("1e305")`, the stale test the review found; KF16 fixes it) |
+| lspgold | 313 s | PASS: 4,912 jobs, 0 differ |
+| frozen | 1,012 s | PASS: 52,311 jobs, 0 differ |
+| selfcheck | 129 s | PASS: 10,090 jobs, 10,072 clean, 18 skipped |
+| props | 587 s | PASS: 19,822 jobs, 0 differ |
+| fixedpoint | 206 s | PASS: holds |
+| suite | 1,569 s | PASS: 16,229 passed, 0 failed; kf10 4 passed (built with src/ gone; part of the time waiting for a cargo slot) |
+
+Every gate but `unittests` passes with neither src/ nor a Rust klc; `unittests` fails only on the
+known stale assertion, which is klk's own test, not a klc dependency.
 
 ### 81.5 Gates
 
@@ -12127,7 +12157,7 @@ program in both (2,898, 373, 481 and 89 records, 0 differ).
 |---|---|
 | every new expectation passes with klc | every family stored `--twice` with klc, 0 unstable; then checked with klc: expect.py 25,346 jobs 0 differ, unitgold 0 differ, lspgold 5,014 0 differ (before the merge); after the merge and the stable selections, the updates `--twice` again, 0 unstable; expect.py's new build records changed no old record |
 | ... and with klk | klc-free runs: expect 25,401 jobs 0 differ, unitgold 0 differ, lspgold 4,912 0 differ, frozen 52,311 0 differ (gates3, gates4 at the merged tree) |
-| the runner end to end without the Rust klc | @@E2E@@ |
+| the runner end to end without the Rust klc | PASS before the merge (gates, with gates2 rerunning the two gates whose harness was fixed); PASS at the merged tree (gates3, then gates4 for the reselected families); the h2 rehearsal with src/ hidden too: every gate PASS but the new `unittests` (KF16's stale test) |
 | `expect.py` with klc / with klk: 0 differ | klc: 25,346 jobs, 0 differ, 0 fail their own lines (after expect.py's last change); klk: 25,346 and, merged, 25,401 jobs, 0 differ, 0 fail their own lines |
 | the suite builds without src/ | the tests/ package builds in a copy of the tree with no src/ (with and without the root Cargo.toml) and runs with build/klc |
 | the root package unchanged | `cargo test --release --no-run` builds; kf9 test 6 passed with both compilers, kf10 4 passed with build/klc |
