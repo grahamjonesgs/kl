@@ -123,7 +123,7 @@ def against(a, tool, items, run_full, k0, k):
                 out.append([f'HARNESS {type(e).__name__}: {e}'])
             finally:
                 set_full(False)
-        d = list(difflib.unified_diff(out[0], out[1], f'K0 {k0}', f'K {k}', lineterm='', n=3))
+        d = intraline(list(difflib.unified_diff(out[0], out[1], f'K0 {k0}', f'K {k}', lineterm='', n=3)))
         if not d:
             return label, '  (--against: K0 and K give the same full output: the stored record is not K0\'s)'
         n = a.against_lines
