@@ -41,6 +41,12 @@
 # 4-9, frozen 13-51 with the probes, selfcheck 3, props 11, fixedpoint 3, the suite 11: about an hour
 # to 1.5); run it under the machine's heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each.
 set -u
+# The caller's descriptors beyond 0-2 (a lock held by a wrapper, say) are closed: the suite's
+# process tests count the descriptors a child is given, with one to spare.
+for fd in /proc/$$/fd/*; do
+    fd=${fd##*/}
+    [ "$fd" -gt 2 ] 2>/dev/null && eval "exec $fd>&-" 2>/dev/null
+done
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
 K=$REPO/build/klc

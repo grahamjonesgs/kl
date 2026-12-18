@@ -12187,6 +12187,186 @@ known stale assertion, which is klk's own test, not a klc dependency.
 6. Docs: README's "Self-hosting ... not started", the guide's chapters 0 and 22, the merge gates
    (gates.sh in place of the klc comparisons).
 
+
+### 81.7 Review fix-ups (2026-12-18)
+
+The h2prep review (~/.cache/kl-h2prep-review/review.md: approve; two MAJORs to fix before h2, six
+MINORs, five NITs). All are fixed here, no compiler change (klk/*.kl and src/*.rs untouched).
+
+**MAJOR-1: the probe corpus.** The 36,914 probe records' inputs (~/.cache/kl-sh5-corpus, made by
+`sh5.py snapshot` from agents' scratch files) can't be made again, and frozen.py skipped them, exit 0,
+where they were missing.
+- Archived: `~/Documents/src/kl-corpus/sh5-corpus-2026-12-18.tar.xz` (probes.lst and probes/,
+  37,274 files, 50 MB of text, 4.6 MB compressed: the probes are near copies of each other). Not
+  in git. **Graham: keep a backup of that archive** (another disk or machine): the probe records
+  can't be checked without it, and it can't be rebuilt.
+- tests/expect/frozen-probes.source holds its path, sha256, size, the file count and the unpacked
+  tree's digest (each file's path and sha256, sorted).
+- frozen.py checks the corpus against the tree digest (about 2 s); where it is missing it checks the
+  archive's sha256 and unpacks it (4 s), then checks the tree. A missing corpus, a missing or
+  different archive, or a changed corpus **fails** (`frozen.py: FAIL: ...`, exit 2) unless
+  `--no-probes`, which prints a warning that the probes were not checked. `KL_SH5_CORPUS_ARCHIVE`
+  names another copy of the archive; `--ensure-corpus` only checks or unpacks.
+- gates.sh: a `corpus` gate (frozen.py --ensure-corpus) before the gates that use the probes; it
+  fails the run where the corpus can't be had, and selfcheck and props sample the probes only when it
+  passed. `gates.sh --no-probes` leaves them out of frozen, selfcheck and props and says so under
+  the summary.
+- Checked: with an empty `$HOME` (no corpus, no archive) FAIL; with the archive named, unpacked and
+  the check passes; one byte added to a probe: FAIL (tree differs); one byte added to the archive:
+  FAIL (sha256).
+
+**MAJOR-2: safe updates.**
+- klk's inputs frozen: frozen fmtmut's 74 records of klk's own sources (klk/*.kl and
+  klk/tools/docb_head.kl under 60,000 bytes) take their text from frozen copies,
+  tests/fmtmut/klk-sources.txt (1.77 MB, the files at 097550f3, one packed file as
+  tests/unit/programs.txt is, so no walker of .kl files finds them). Same keys and seeds: the
+  records did not change (checked: 0 differ). A klk module added later adds no record. The review's
+  "lsp-gen 58, lsp-live 6 klk/ records" are klk/tools/stage-edge's programs, test programs that
+  don't move with the compiler: kept. No stored family now depends on klk/*.kl's current text.
+- Updates (klk/tools/gold.py, shared by expect.py, lspgold.py, frozen.py, unitgold.py):
+  - `--update KEY...` stores the named records only (exact keys; the run is narrowed to them; a
+    stale record is removed by naming it); `--update-all` stores every changed record of the run
+    (narrow it with --only and --match). `--update` alone is an error.
+  - Every change is printed first, as a check prints it: text records as a unified diff (long lines
+    marked where they first differ), digest records as the old and new digest lines, lspgold's with
+    the new messages of the first differing block, frozen's with the new stderr and output; with
+    `--against K0` the old and the new text (MINOR-6). Each stored record is marked `(stored)`.
+  - `--update-all` is refused when more than `--max-changes` (default 50) records would change,
+    unless `--force`: nothing is written, exit 1. Checked in the second clone: mutant I1's 1,105
+    changed records, `--update-all`: REFUSED, the tree unchanged.
+  - Unstable records (`--twice`) are never stored.
+
+**MINOR-1: the completion filter.** `no_modules` now strips only a reply whose items are all
+modules (`module (F.kl)` or `klc's library (...)`), which is klk's `module_names`: the completion at
+a `use`. Name completion's module items (the program's imports) stay in the digest. What is
+stripped is checked instead: each item `STEM` with detail `module (STEM.kl)`, sorted by stem
+(bytes), once each; a violation is a record line `listing-bad I: WHY`. Re-stored with klc
+(`--update-all --force --twice`, 0 unstable): 134 records changed (gen 78, compl 13, fault 33, live
+9, and live's record of the new session); a wrapper checked that under the old filter every one of
+the 4,529 records' messages digest was the stored one, so the filter is the only change, and no
+klc reply breaks the listing property. A committed session, tests/lsp/sessions/import_completion.log
+(tests/lsp/mods/main.kl: a name completion, then a `use ` line and a completion there), is stored
+whole.
+
+**MINOR-2: the retry.** expect.py retries only the records in `TIMING` (`run
+tests/run/every_several.kl`); any other program that fails its own lines fails at once. The
+review's flaky compiler (hello.kl miscompiled every other build) now fails expect.
+
+**MINOR-3: clang's arguments.** klk has no `-v` or dry run, so expect.py has a new family,
+`driver` (tests/expect/driver.txt, 51 records): `build` of three small programs (hello, one with
+f64, a `--lib` one) at the three targets with -O0..-O3, the default, -g, --checked, --leak-check,
+--lib, -l m and a C file, with logging stand-ins for the whole toolchain (KLC_CLANG,
+KLC_KLAUSSCPU_CLANG, KLAUSSCPU_LLVM_BIN's clang, ld.lld and llvm-ar, a bare-metal kit of empty files
+in KLC_KLAUSSCPU_RUNTIME): `cmd| TOOL ARGS` for each command in order, the temporary directory
+masked. No toolchain needed. klc and klk give the same hosted records (34, stored with klc); at
+klausscpu-none klc compiles the runtime's five files in one clang call and klk one call each, so
+those 17 records are klk's (stored with build/klc; klc skips them). Mutant OPT now fails 43 of 51.
+81.2's -O2 row is corrected.
+
+**MINOR-4: the environment.** expect.py (and frozen.py, which uses its Ctx) clears every `KLC_*`,
+`KLK_*`, `KL_*` and `KLAUSSCPU_*` variable, keeping only the toolchain's locations
+(KLAUSSCPU_LLVM_BIN, KLC_KLAUSSCPU_RUNTIME, KLC_KLAUSSCC, KLC_CLANG, KLC_KLAUSSCPU_CLANG) and giving
+no `cli` job even those. unitgold.py drops KLC_*, KLK_*, KL_*. Checked: cli and driver with the
+toolchain variables, KLC_HOST and KLC_CLANG=false set: 0 differ; the whole of expect.py in the
+second clone with the variables set: 25,506 jobs, 0 differ.
+
+**MINOR-5: skipped suite tests.** gates.sh's suite gate counts the suite's `note: ... skipped`
+categories (klausscpu builds, bare-metal runs, debug information), lists them and the `skip`
+lines, and fails when any category is skipped unless `--allow-skips` (then a warning under the
+summary).
+
+**MINOR-6: reviewable failures.** `--against K0` (expect.py, lspgold.py, frozen.py): the
+differing jobs run again with K0 and K in *full* mode, where nothing is digested (the IR as `ir|`
+lines, long outputs and doc trees' files written out, every server message, fmt's and doc's output,
+gen-board's), and the two printed as one unified diff. With it I1's failure is the one `!DILocation`
+line, MD1's the `<i>`/`<em>` line, Q2's the code action. unitgold has no --against (its records are
+text).
+
+**NITs.** `default_klc()` is in klk/tools/klpaths.py, imported by the nine tools. mdmut has frozen
+copies of two guide chapters (tests/mdmut: 05 and 19, from docs/guide at 58ed6697), each whole and
+three seeded mutants (8 records, stored with klc): MD1 now fails frozen too. The fault and batch
+spec lists are tests/expect/lsp-specs.txt (29 sessions, 826 specs), not the records' keys: a record
+removed from lsp-fault.txt is now `NEW`, a failure. (klk-only death points added later are still
+not added to the sessions stored: an update that wants them deletes the session's entry in
+lsp-specs.txt and stores again.) NIT-4 (unittests red until KF16) and NIT-5 (re-serialised JSON
+in the filtered replies) are left as they are.
+
+**The mutants again** (the review's binaries, ~/.cache/kl-h2prep-review/bins, against the updated
+gates; logs ~/.cache/kl-h2prep-tmp/fix/logs/mut, `--against build/klc` throughout):
+
+| # | mutant | review | now | records that fail | the message |
+|---|---|---|---|---|---|
+| D1 | a note's wording (loans.kl) | caught | **caught** | expect build 16; unitgold 6; frozen ownmut 10 of the 1-in-4 sample (each with its `check` line) | a diff of the diagnostic lines |
+| I1 | `-g` at klausscpu-none: main's DILocation one line off | caught (new records) | **caught** | expect build 1,105 | `ir A` -> `ir B`, and with --against the one `!DILocation(line: 6` -> `line: 7` line |
+| I2 | `test --checked`: attribute #2 gains `cold` | caught (new records) | **caught** | expect build 14 | with --against the `attributes #2` line |
+| OPT | clang always `-O0` (build.kl, 7 sites) | **missed** | **caught** | expect driver 43 of 51 (every record whose level isn't -O0, and the bare-metal program's) | `cmd| clang -O2 ...` -> `cmd| clang -O0 ...` |
+| H1 | hover wording | caught | **caught** | lsp-sessions 1 | whole messages, the column where they differ marked |
+| H2 | hover of `Self` in a trait | caught | **caught** | gen 20, columns 7, live 1 | the new block; with --against the hover message |
+| Q1 | quick fix inserts `(&*` | caught | **caught** | lsp-sessions 4 | whole messages |
+| Q2 | collect_strings's type edit `[dyn]string` | caught, thinly | **caught** | gen 1 | with --against: the old code action (`collect String`s ...`) against `"result":[]` |
+| F1 | `unsafe (` gets a space (klfmt.kl) | caught | **caught** | expect fmt 7; frozen fmtmut 1 | expect a diff; frozen with --against the formatted line |
+| O1 | publishDiagnostics in reverse URI order | caught | **caught** | lsp-sessions 5 | whole messages |
+| O2 | references reversed | caught | **caught** | lsp-sessions 1 | whole messages |
+| R1 | a request's death answered -32603 | caught | **caught** | fault 217, batch 121 | the new block; with --against the -32603 message |
+| R2 | a second error answer after `answered:` | caught | **caught** | fault 68, batch 69 (`same-as base`) | against the base: the extra -32803 message |
+| MD1 | `*x*` opens with `<i>` | caught by expect only | **caught** | expect doc 7; frozen mdmut 8 (the frozen chapters) | expect a diff; frozen with --against the `<i>` line |
+| G1 | one generated comment line (genboard.kl) | caught | **caught** | frozen genboard 171 | with --against the comment line |
+| C1 | name completion drops the imported modules | missed by lspgold (suite only) | **caught** | lsp-sessions 1 (import_completion.log); gen, compl, columns, live 101 | the reply without `{"label":"shapes","kind":9,"detail":"module (shapes.kl)"}`, the column marked |
+| C2 | the import listing reversed | **missed** | **caught** | lsp-sessions 1; gen, compl, columns, live 3,339 (`listing-bad`) | `listing-bad 139: not sorted and once each: 'uart_hello' before 'switch_watch'` |
+| flaky | hello.kl's stdout wrong every other build | passed | **fails** | expect run: 1 fails its own lines | the stdout diff; no retry (not in TIMING) |
+
+All 17 are caught, and every failure can be read: the digest families' with `--against build/klc`.
+
+**After merging main 9f5449b (KF15, KF16, the sh5.py race fix).** Conflicts: tests/suite.rs
+(both sides added a timing test at one place: both kept), this plan (§81 and §82–83: both kept),
+tests/expect/build-run.txt (h2prep's taken, the new files' records stored again). target/release/klc
+rebuilt from the merged src/, build/klc by bootstrap/build.sh (the fixed point holds). Every stored
+family then updated with the merged klc through the new update path (`--update-all --force
+--against` the pre-merge klc, every change printed; logs ~/.cache/kl-h2prep-tmp/fix/logs/M):
+- expect: 25,506 jobs, 18 NEW (the two tests/run/kf15 files' build records at -g and --checked;
+  their plain records came with the merge), 0 DIFF.
+- lspgold (`--twice`, 0 unstable): 64. DIFF 19: gen 17 and live 2, every one KF16's quick-fix
+  changes (an inserted ` + Counter` where `: Counter` was, a bound added after the existing ones, a
+  lifetime's deletion widened by a column), shown against the pre-merge klc. NEW 45: the kf16
+  sessions (14), the tests/lsp/sites/kf16 files in gen (12), live (14), columns (4) and compl (1).
+- frozen: 52,360 jobs, 41 NEW (fmtmut 12 and ownmut 29, the new tests' files), 0 DIFF; no probe
+  changed.
+- unitgold: 0.
+
+gates.sh gains `applyfix` (KF16's `sh6.py applyfix --klc K --kind klk`: klk alone, as the
+coordinator suggested), after props.
+
+**Gates** (gates.sh whole, target/release/klc moved aside, at the merged tree): every gate passes but the suite at
+the first try (logs ~/.cache/kl-h2prep-tmp/fix/logs/gates):
+
+| gate | result |
+|---|---|
+| build-info | PASS (current) |
+| corpus | PASS (the corpus is the stored one) |
+| expect | PASS: 25,506 jobs, 0 differ (143 s) |
+| unitgold | PASS: 777 programs, 0 differ |
+| unittests | PASS: 35 passed (KF16's doctest fix) |
+| lspgold | PASS: 4,959 jobs, 0 differ (234 s) |
+| frozen | PASS: 52,360 jobs with the probes, 0 differ (1,288 s) |
+| selfcheck | PASS: 10,102 jobs, 10,084 clean, 18 skipped (406 s) |
+| props | PASS: 20,024 jobs, 0 differ (617 s) |
+| applyfix | PASS: 3,604 files, 479 fixes, 0 differ; known: 3 still, 1 syntax (12 s) |
+| fixedpoint | PASS (172 s) |
+| suite | FAIL at first, then **PASS**: 0 categories skipped (656 s; logs .../fix/logs/gates2) |
+
+The suite's first failure was the runner's, not the tree's: tests/libtests' `extra_descriptors`
+and `only_the_standard_descriptors_reach_the_child` count the descriptors a child gets, with one
+to spare, and the run inherited two (the corpus lock my wrapper held on fd 9, and the cargo slot's
+lock). gates.sh now closes every descriptor above 2 it is given, and the wrapper takes the lock
+with `flock -o`; `gates.sh --only build-info,suite` again with target/release/klc hidden: PASS.
+(The cargo slot's lock still reaches the suite: that is the one spare.)
+
+**Portability** (a second clone at ~/.cache/kl-h2prep-tmp/fix/p2/kl, the siblings linked beside it,
+build/klc copied in): expect.py 25,506 jobs, 0 differ (124 s); lspgold.py
+4,959 jobs, 0 differ (224 s); expect.py again with KLAUSSCPU_LLVM_BIN, KLC_* and KL_* variables set
+in the caller's environment: 0 differ; the refusal: mutant I1's build with `--update-all`, 1,107
+records would change, `REFUSED`, exit 1, `git status` of the clone empty.
+
 ## 82. KF15: three open klc/klk bugs (2026-12-18)
 
 Three items left open by KF14's review and by SH6s-3 (OPEN_ITEMS "KF14 merged", "SH6s-3 merged").
