@@ -11329,12 +11329,19 @@ adds its own parameters and projection parameters):
   assumption. klc (check/traits.rs, milestone I) keeps `Globals.bound_args`: a set of (trait,
   first argument) filled as the parameters and the assumptions grow, with the counts already
   indexed. klk now keeps the same set and counts on `Names` (`bound_args`, `bound_args_params`,
-  `bound_args_assumed`) and indexes exactly as klc does. (klc's index is a watermark: an entry is
-  never removed, and a parameter replaced in place below the count, `push_local_bounds`, isn't
-  read again. klk copies that, so the answer is klc's wherever the two compilers' parameters and
-  assumptions grow alike, which the gates check; the old full scan agreed with it on the corpus,
-  and on 1,424 tests/run and tests/fail programs with conversions, `where`s, projections and
-  generic structs the new klk's IR and diagnostics are the old one's, byte for byte.)
+  `bound_args_assumed`) and indexes exactly as klc does. (klc's index is a watermark, and klk
+  copies its quirks, which change verdicts. The case that matters, found by the KF13 review
+  (MAJOR 1): `pop_local_bounds` takes a function's own assumptions away but never lowers the
+  count, so once an earlier function with its own assumptions has made a method call on a type
+  parameter, a later function's own `where C: From<T>` sits below the count and is never read,
+  and a valid `x.into()` is refused with "the method `into` needs `T: Into<C>`". Small, ordinary
+  programs that the old full scan accepted are refused: the review's probes p02, p02b, p13, p14
+  in ~/.cache/kl-kf13-review/probes. Also: an entry is never removed, so a popped assumption
+  changes a sibling's message (p04), and a parameter replaced in place below the count isn't read
+  again. None of it showed in the corpus: the old full scan agreed with the index there, and on
+  1,424 tests/run and tests/fail programs with conversions, `where`s, projections and generic
+  structs the new klk's IR and diagnostics are the old one's, byte for byte. **Fixed in both
+  compilers by KF14, §78.**)
 - `check_bounds` (check.kl; at each call of a generic function) scanned every parameter for the
   projection parameters rooted at the callee's. klc (check/generic.rs) keeps
   `Globals.proj_roots`: root to its projection parameters (not a method's own copies), filled as
@@ -11388,3 +11395,115 @@ the two cases were run by hand, from the repository root, as the suite runs them
 | `sh6.py ide` / `fixes`, `--kind klk --every 10` | 673 / 1,022 jobs (59 fixes), 0 differ, 0 harness failures |
 | `fixedpoint.sh --quick --dumps` | holds; peaks 116,728 / 117,956 KiB (ceiling 120,832, not raised); dumps B, C, D identical |
 | `cargo test --release` | unit 411 passed (the lsp fuzz 3,785 s), kf10 4 passed; suite 16,141 passed, 0 failed (klc's, as on main) |
+
+## 78. KF14: `x.into()` under a function's own `where`, refused after an earlier function's (2026-12-18)
+
+The KF13 review's MAJOR 1 (~/.cache/kl-kf13-review/review.md), a klc bug that KF13 ported to klk
+for byte identity. Fixed in both compilers under Graham's rule. Branch `kf14` from int4 0e9f342.
+Built by Opus.
+
+### 78.1 The bug
+
+`x.into()` on a type parameter `T` finds `Into<C>` by Rust's rule when some bound or assumption
+says `C: From<T>` (`into_by_rule`). klc keeps the (trait, first argument) pairs of every
+parameter's bounds and every assumption in an index, `Globals.bound_args`, with the counts of
+parameters and assumptions already indexed (milestone I). A function's own bounds and assumptions
+are in force only while its body is checked: `push_local_bounds` puts its bounds on shared
+projections in place on their parameters and appends its assumptions (on types holding a shared
+parameter) after the global ones, and `pop_local_bounds` takes both away again. The index didn't
+follow either:
+
+- **The count of assumptions was never lowered** after `pop_local_bounds` truncated them. Once an
+  earlier function with k ≥ 1 own assumptions had made a method call on a type parameter (which
+  runs `into_by_rule`, which indexes), a later function's own `where C: From<T>` landed at the
+  same places, below the count, and was never read: a valid `self.x.into()` was refused with "the
+  method `into` needs `T: Into<C>`". Two methods of one `impl`, trait default methods, and two
+  `impl`s all showed it (review probes p02, p02b, p13, p14).
+- **An entry was never removed**, so a popped assumption stayed in force for the rest of the
+  program: a sibling method without the `where` got "`C` doesn't convert from a `T`" instead of
+  "the method `into` needs `T: Into<C>`" with its add-the-bound help (p04; refused either way, and
+  no stale entry made a program accepted, since the conversion is checked again after).
+- **A parameter replaced in place** below the parameter count was never read again: a default
+  method's `where Self.A: From<U>` (a local bound on the shared projection `Self.A`) was missed
+  after any earlier method call on a type parameter had indexed the parameters (§77's case; my
+  probe ~/.cache/kl-kf14/probes/q1_inplace_proj.kl, refused by klc and KF13's klk, accepted by
+  main's klk).
+
+Before KF13 klk scanned every parameter and every assumption live at each call, which is the
+right answer; KF13 copied klc's index to remove that scan's quadratic cost (§77).
+
+### 78.2 The fix (klc and klk alike)
+
+The index now holds only what is in force everywhere, and the function being checked's own are
+read where they are:
+
+- `Globals.local_on` (klk `Names.local_on`, `local_from`): the parameters `push_local_bounds` put
+  the function's local bounds on, and where its own assumptions begin (`usize::MAX` / `i64.MAX`
+  outside a function). Set by `push_local_bounds`, cleared by `pop_local_bounds`.
+- `index_bound_args` (names/traits.rs; klk names.kl), moved out of `into_by_rule`: indexes the
+  parameters added since and the assumptions below the function's own. The checker calls it
+  before each `push_local_bounds` (check.rs; klk check.kl), so a parameter is always indexed as
+  declared, never with a function's local bounds on it, and the assumption count never passes a
+  function's own.
+- `local_bound_arg`: the function's replaced parameters' bound instances and its own assumptions,
+  scanned directly (a handful), consulted when the index has no entry.
+
+So `into_by_rule` answers exactly what the old full scan answered (the parameters as they stand,
+local bounds included, and every assumption in force), at KF13's cost: the index is still filled
+once, incrementally, and the per-call scan is over one function's own few. The reviewer's
+one-line form (`ix.1 = ix.1.min(n)` on pop) would have fixed the miss only; p04's stale message
+and the in-place parameter case needed the split, and it was as cheap. klc's
+names-phase `push_local_bounds` (signatures) doesn't index: `into_by_rule` isn't asked there.
+
+### 78.3 Tests and klc's output
+
+- tests/run/kf14_into_after_local_assumptions.kl (p02 with p02b's one-assumption sibling as well,
+  `5 6 5`), kf14_into_default_method_assumption.kl (p13, `4 4`), kf14_into_other_impl.kl (p14,
+  `1 2`), kf14_into_local_projection_bound.kl (the in-place case, `3 7`): refused by klc before.
+- tests/fail/kf14_into_assumption_out_of_scope.kl (p04): "the method `into` needs `T: Into<C>`"
+  with its help, at the sibling's `into`, and nothing about the method that has the `where`.
+- p02c (the control, no method call in the earlier method) adds nothing the run cases don't
+  cover, so it stays a probe.
+
+Every review probe (p00–p14, r_range, t1, w1, w2, x1) and mine (q1–q3, x2) gives the same exit
+status, stderr and IR in klc and klk, and the same stderr and IR as main's klk before KF13
+(~/.cache/kl-kf13-review/out/*/base.*). **klc's output on the corpus didn't change**: its full
+tests/expect run (19,878 jobs) differed only in the new tests' records (`--update --match kf14_`
+stored them and their tests/ir.sums lines), so the quirks never showed in the corpus, as §77 found.
+(The first run also showed int4's own stale records, README/guide line shifts and lsp_base.kl,
+which int4 regenerated in ad11ab0b; kf14 merges that.)
+
+### 78.4 The sibling bound leak: recorded, not fixed
+
+The review's out-of-scope finding (probes/x1_sibling_bound_leak.kl): `impl<T> S<T> { fn a(self)
+.. fn m<U>(self, u: U) -> T where T: From<U> { u.into() } }` refuses a call of the sibling `a`
+with `T = C` ("`C` isn't `From<U>`, which `S.a` needs of `T`"); Rust accepts it. names/traits.rs
+`where_pred` keeps a method's `where` the method's own only on a shared projection (`local_bounds`)
+or on a type holding a shared parameter (`local_assumptions`); on the shared parameter itself it
+becomes the parameter's bound (`bound_param`, `written_insts`), so the whole `impl`'s. It leaks both
+ways: siblings' calls are asked for it, and siblings' bodies may use it (my probe x2_sibling_body.kl:
+`fn a(self) -> T where T: Copy`, then `fn b(self) -> T { let y = self.x; let z = self.x; y }` is
+accepted in both compilers; Rust refuses `b`). Older than KF13, identical in klc and both klks.
+
+Not fixed here: the fix makes such a `where` local through the I-b machinery, whose body copies
+(`local_param_copies`) and call-site checks are built for projections, not for an `impl`'s own
+parameters; it also refuses sibling bodies that lean on the bound today, so it is a language-
+visible change with its own review, not a one-liner. Recorded in OPEN_ITEMS (1h, the klc fix
+stream list) as a KF candidate with both probes (~/.cache/kl-kf14/probes).
+
+### 78.5 Gates
+
+Binaries: klc `cargo build --release` at 222f4e1 (sha256 640e4fcd…); klk by build-tools.sh
+(~/.cache/kl-kf14/new, sources digest d7c089b5…, the same at the later commits, which change only
+tests/expect and sh6-sites.txt). Logs in ~/.cache/kl-kf14.
+
+| gate | result |
+|---|---|
+| review probes p00–p14, r_range, t1, w1, w2, x1 and mine q1–q3, x2 | klc = klk (status, stderr, IR); stderr and IR = main's klk before KF13 |
+| `stages.py build --every 4` | 1,313 programs x targets: IR identical 893, differ 0, B parts differ 0, WRONG 0, failed 0, timed out 0, UNSOUND 0 (klc refuses both 411) |
+| `stages.py fail` (full) | 4,983 jobs, the same 4,983; stderr differs 0, other exits 0, wrong 0; baseline (0 entries): 0 new |
+| `stages.py own --every 8` | 5,413 jobs: fn-diags equal 318,130, own-diags equal 317,177, graph classes equal 5,453, final xpart equal 4,794; exit 0 |
+| `sh6.py ide` / `fixes`, `--kind klk --every 10` | 669 / 1,023 jobs (49 fixes), 0 differ, 0 harness failures (after sh6-sites.txt was regenerated for the line shifts) |
+| `fixedpoint.sh --quick --dumps` | holds; peaks 122,124 / 121,700 KiB (ceiling 131,072); s2 IR identical both targets; dumps B, C, D identical |
+| tests/expect, klc and klk | 19,878 jobs each: 0 differ, 0 stale |
+| `cargo test --release` | unit 412 passed (the lsp fuzz 3,341 s), kf10 4 passed; suite 16,195 passed, 2 failed: every_fast_tick -O2 and every_several -O0, `every` timer tests whose output depends on scheduling, at a load average of ~40 from other gates; both pass on rerun (8 and 11 cases). The new tests pass at every build |
