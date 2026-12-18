@@ -126,10 +126,10 @@
 
 mod debug;
 mod doc;
-/// The Rust klc's src/doc_tests.rs, through the binary (h2).
+/// The Rust klc's doc_tests.rs, through the binary (h2).
 #[path = "doc/unit.rs"]
 mod doc_unit;
-/// The Rust klc's src/fmt_tests.rs, through the binary (h2).
+/// The Rust klc's fmt_tests.rs, through the binary (h2).
 mod fmtunit;
 mod guide;
 mod lsp;
@@ -2262,8 +2262,8 @@ fn many_projections(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// KF9's inputs (SELF_HOSTING_PLAN §63), moved here from src/kf9_tests.rs, which ran them in klc's
-/// process and goes with src/ at h2 (§81): C2, 6,000 structs each holding the one before,
+/// KF9's inputs (SELF_HOSTING_PLAN §63), moved here from the Rust klc's kf9_tests.rs, which ran them in its
+/// process and went with it at h2 (§81, §85): C2, 6,000 structs each holding the one before,
 /// declared in order and the other way round, and a ring of 6,000 (one cycle, reported once at
 /// its first struct); C3, a `match` of 12,000 literal arms, and one of 2,000 tuples of a literal
 /// and an alternative, some guarded, with a repeat at the end (one error: the repeat is never
@@ -2527,8 +2527,8 @@ fn wide_tuples(out_dir: &Path) -> Result<(), String> {
 /// Every .kl file in the repository and every Kl fence of the guide (not a
 /// `fragment`) is formatted (`klc fmt --check`); only files and fences that
 /// must fail to compile may have syntax errors, which klc fmt leaves alone.
-/// (Formatting twice changes nothing: src/fmt_tests.rs checks that over
-/// the same files.)
+/// (Formatting twice changes nothing: `fmt unit: repository_formats_idempotently`
+/// checks that over the same files.)
 fn fmt_repository() -> Result<(), String> {
     let repo = crate::repo();
     let mut problems = Vec::new();

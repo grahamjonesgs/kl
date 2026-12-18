@@ -1,4 +1,4 @@
-// The suite's own JSON value (the Rust klc's src/json.rs, at the git tag seed-1; klk/json.kl is klc's),
+// The suite's own JSON value (the Rust klc's json.rs, at the git tag seed-1; klk/json.kl is klc's),
 // so that the suite builds no compiler (tests/Cargo.toml; SELF_HOSTING_PLAN §81). Only the suite reads it: lsp/mod.rs's answers.
 //! A small JSON value, parser and printer, for the language server's
 //! JSON-RPC messages (klk/lsp.kl). klc has no dependencies.

@@ -1,4 +1,4 @@
-//! The Rust klc's unit tests of `klc fmt` (src/fmt_tests.rs), moved here for h2 (src/ goes):
+//! The Rust klc's unit tests of `klc fmt` (fmt_tests.rs, at the git tag seed-1), moved here at h2:
 //! each test is a job `fmt unit: NAME` that runs the klc under test (`$KLC`) instead of calling
 //! fmt.rs. `format(src)` is `klc fmt --stdin`; a syntax error is its status 1 and "has syntax
 //! errors" (an internal error says "internal error"); the CR LF output and the range hunks are
@@ -12,7 +12,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::{Job, KLC};
 
-/// The JSON reader of tests/lsp (a copy of src/json.rs).
+/// The JSON reader of tests/lsp (a copy of the Rust klc's json.rs).
 #[allow(dead_code, unused_imports)]
 #[path = "lsp/json.rs"]
 mod json;
@@ -1036,7 +1036,7 @@ pub fn caught(f: impl FnOnce()) -> Result<(), String> {
     })
 }
 
-/// The tests, a job each: `fmt unit: NAME`, NAME the test's in src/fmt_tests.rs.
+/// The tests, a job each: `fmt unit: NAME`, NAME the test's in the Rust klc's fmt_tests.rs.
 pub fn jobs(out_dir: &Path) -> Vec<Job> {
     let tests: &[(&str, fn(&Path))] = &[
         ("comments_everywhere", comments_everywhere),

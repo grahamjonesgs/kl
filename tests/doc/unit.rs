@@ -1,5 +1,5 @@
-//! The Rust klc's unit tests of `klc doc` (src/doc_tests.rs: doc.rs, doc_html.rs, markdown.rs),
-//! moved here for h2 (src/ goes): each test is a job `doc unit: NAME` that runs the klc under test
+//! The Rust klc's unit tests of `klc doc` (doc_tests.rs at the git tag seed-1: doc.rs, doc_html.rs, markdown.rs),
+//! moved here at h2: each test is a job `doc unit: NAME` that runs the klc under test
 //! (`$KLC`) instead of calling klc's functions.
 //!
 //! - `to_html`, `inline` and `summary` are the hidden `klc doc --markdown FILE`'s three parts
@@ -1167,7 +1167,7 @@ fn store_effect_line(o: &Path) {
     assert!(!get.contains("Stores"), "{get}");
 }
 
-/// The tests, a job each: `doc unit: NAME`, NAME the test's in src/doc_tests.rs.
+/// The tests, a job each: `doc unit: NAME`, NAME the test's in the Rust klc's doc_tests.rs.
 pub fn jobs(out_dir: &Path) -> Vec<Job> {
     let tests: &[(&str, fn(&Path))] = &[
         ("html_in_doc_comments_is_text", html_in_doc_comments_is_text),
