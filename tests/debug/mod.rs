@@ -81,7 +81,7 @@ pub fn dwarf_ok(file: &Path, linked_by_ld: bool) -> Result<(), String> {
 /// klc's IR makes and the executables, at -O0 and -O2, for x86_64 and
 /// bare metal (linked by ld.lld, so strictly).
 pub fn dwarf_verifies(out_dir: &Path, baremetal: bool) -> Result<(), String> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/locals.kl");
+    let src = crate::repo().join("tests/debug/locals.kl");
     let mut problems = Vec::new();
     for opt in ["-O0", "-O2"] {
         let exe = out_dir.join(format!("locals{opt}.g"));
@@ -203,7 +203,7 @@ fn in_order(out: &str, expect: &[String]) -> Result<(), String> {
 }
 
 fn formatters() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("editors/vscode/lldb/kl_lldb.py")
+    crate::repo().join("editors/vscode/lldb/kl_lldb.py")
 }
 
 fn lldb(script: &[String], out_dir: &Path, name: &str) -> Result<String, String> {
@@ -217,7 +217,7 @@ fn lldb(script: &[String], out_dir: &Path, name: &str) -> Result<String, String>
 
 /// lldb debugs the x86_64 `-g` build of tests/debug/locals.kl.
 pub fn lldb_pc(out_dir: &Path) -> Result<(), String> {
-    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/locals.kl");
+    let src_path = crate::repo().join("tests/debug/locals.kl");
     let src = std::fs::read_to_string(&src_path).unwrap();
     let exe = out_dir.join("locals.lldb-pc");
     let b = Command::new(KLC).args(["build", src_path.to_str().unwrap(), "-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
@@ -240,7 +240,7 @@ pub fn lldb_pc(out_dir: &Path) -> Result<(), String> {
 
 /// The emulator's gdbserver: lldb debugs the bare-metal `-g` build.
 pub fn lldb_emulator(out_dir: &Path) -> Result<(), String> {
-    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/locals.kl");
+    let src_path = crate::repo().join("tests/debug/locals.kl");
     let src = std::fs::read_to_string(&src_path).unwrap();
     let elf = out_dir.join("locals.lldb-emu.elf");
     let b = Command::new(KLC).args(["build", src_path.to_str().unwrap(), "-g", "--target", "klausscpu-none", "-o"]).arg(&elf).output().unwrap();
@@ -312,7 +312,7 @@ fn on_emulator(elf: &Path, script: Vec<String>, out_dir: &Path, name: &str) -> R
 /// a checked build) and, on the emulator's gdbserver, bare metal
 /// (tests/debug/entry).
 pub fn lldb_entry(out_dir: &Path, baremetal: bool) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/entry");
+    let dir = crate::repo().join("tests/debug/entry");
     let stops = vec![
         "b Counter.bump".to_string(),
         "b Counter.eat".into(),
@@ -402,7 +402,7 @@ pub fn lldb_entry(out_dir: &Path, baremetal: bool) -> Result<(), String> {
 /// its types `geo.Point` and `geo.Shape`, which the formatters show as
 /// they show the program's own.
 pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/modules/main.kl");
+    let src = crate::repo().join("tests/debug/modules/main.kl");
     let exe = out_dir.join("modules.lldb-pc");
     let b = Command::new(KLC).args(["build", src.to_str().unwrap(), "-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -457,7 +457,7 @@ pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
 /// `breakpoint set --name shapes.Rect.area`) and by line, `bt` showing
 /// them so, and `self` and what it points to.
 pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/methods");
+    let dir = crate::repo().join("tests/debug/methods");
     let exe = out_dir.join("methods.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -516,7 +516,7 @@ pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
 /// with a location per instance, `bt` naming instances, and the values of
 /// instance types (`Stack<i64>`, `Tree<i64>`, `Stack<geo.Point>`).
 pub fn lldb_generics(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/generics");
+    let dir = crate::repo().join("tests/debug/generics");
     let exe = out_dir.join("generics.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -576,7 +576,7 @@ pub fn lldb_generics(out_dir: &Path) -> Result<(), String> {
 /// its name `Trait<Type>.m`, a module's type's, a provided body's line hit
 /// by two instances, `bt` through a trait call, a value in an `impl`.
 pub fn lldb_traits(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/traits");
+    let dir = crate::repo().join("tests/debug/traits");
     let exe = out_dir.join("traits.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -625,7 +625,7 @@ pub fn lldb_traits(out_dir: &Path) -> Result<(), String> {
 /// their variant and value (`Some(3)`, `None`, `Ok(42)`, `Err(Bad)`,
 /// `Some("hi")`), each instantiation under its own type name.
 pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/option");
+    let dir = crate::repo().join("tests/debug/option");
     let exe = out_dir.join("option.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -670,7 +670,7 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
 /// `every_dispatch` calls (milestone Q2; before, the bodies were inlined
 /// into klc's dispatcher, `kl_every_body`).
 pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/every");
+    let dir = crate::repo().join("tests/debug/every");
     let exe = out_dir.join("every.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "-O2", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -703,7 +703,7 @@ pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
 /// tuple formatter shows `(3, 4)`, `(7,)`, `("hi", true)`, and the
 /// elements are `_0`, `_1`.
 pub fn lldb_tuple(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/tuple");
+    let dir = crate::repo().join("tests/debug/tuple");
     let exe = out_dir.join("tuple.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -739,7 +739,7 @@ pub fn lldb_tuple(out_dir: &Path) -> Result<(), String> {
 /// tests/debug/viewstructs/main.kl; a `Lexer` is a struct, its `str` field
 /// shown as any str, a view of it as a pointer.
 pub fn lldb_viewstructs(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/viewstructs");
+    let dir = crate::repo().join("tests/debug/viewstructs");
     let exe = out_dir.join("viewstructs.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -773,7 +773,7 @@ pub fn lldb_viewstructs(out_dir: &Path) -> Result<(), String> {
 /// lldb on `x @ p` bindings (milestone Q2): tests/debug/patterns/main.kl;
 /// the name of the whole and the names inside it are locals of the arm.
 pub fn lldb_patterns(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/patterns");
+    let dir = crate::repo().join("tests/debug/patterns");
     let exe = out_dir.join("patterns.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -797,7 +797,7 @@ pub fn lldb_patterns(out_dir: &Path) -> Result<(), String> {
 /// is a struct named as written (`Range<i64>`), its fields `start` and
 /// `end`, shown by kl_lldb.py's summary as Kl prints it.
 pub fn lldb_range(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/range");
+    let dir = crate::repo().join("tests/debug/range");
     let exe = out_dir.join("range.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -834,7 +834,7 @@ pub fn lldb_range(out_dir: &Path) -> Result<(), String> {
 /// lldb on `#[repr(packed(N))]` structs (milestone Q2):
 /// tests/debug/packed/main.kl; each field read at its packed offset.
 pub fn lldb_packed(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/packed");
+    let dir = crate::repo().join("tests/debug/packed");
     let exe = out_dir.join("packed.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -870,7 +870,7 @@ pub fn lldb_packed(out_dir: &Path) -> Result<(), String> {
 /// lldb on C unions and bitfields (milestone Q2): tests/debug/unions/main.kl;
 /// a union's fields all read the same bytes, a bitfield its own bits.
 pub fn lldb_unions(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/unions");
+    let dir = crate::repo().join("tests/debug/unions");
     let exe = out_dir.join("unions.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -913,7 +913,7 @@ pub fn lldb_unions(out_dir: &Path) -> Result<(), String> {
 /// of `double`, and kl_lldb.py's summary writes it as Kl does inside a
 /// value (`2.0`, `1e300`).
 pub fn lldb_float(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/float");
+    let dir = crate::repo().join("tests/debug/float");
     let exe = out_dir.join("float.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -951,7 +951,7 @@ pub fn lldb_float(out_dir: &Path) -> Result<(), String> {
 /// frame's locals, a C global Kl declares (`target variable`, from C's
 /// debug information; milestone Q2), and `step` from Kl into C.
 pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/ffi");
+    let dir = crate::repo().join("tests/debug/ffi");
     let exe = out_dir.join("ffi.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).arg(dir.join("drive.c")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1009,7 +1009,7 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
 /// (kl_lldb.py's step-avoid) into the program's `Drop`, which `bt` shows
 /// called from the helper at that brace.
 pub fn lldb_autodrop(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/autodrop");
+    let dir = crate::repo().join("tests/debug/autodrop");
     let exe = out_dir.join("autodrop.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1053,7 +1053,7 @@ pub fn lldb_autodrop(out_dir: &Path) -> Result<(), String> {
 /// `partial_cmp` from the comparison function; `bt` names each helper for
 /// its type.
 pub fn lldb_traits_review_d(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/traits_review_d");
+    let dir = crate::repo().join("tests/debug/traits_review_d");
     let exe = out_dir.join("traits_review_d.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1096,7 +1096,7 @@ pub fn lldb_traits_review_d(out_dir: &Path) -> Result<(), String> {
 /// (`Scale<i64,i64>.tag`, `Scale<i64,bool>.tag`), and kl_lldb.py's
 /// `fixed.Fixed` summary.
 pub fn lldb_gtraits(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/gtraits");
+    let dir = crate::repo().join("tests/debug/gtraits");
     let exe = out_dir.join("gtraits.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1145,7 +1145,7 @@ pub fn lldb_gtraits(out_dir: &Path) -> Result<(), String> {
 /// `Iterator<iter.Enumerate<Fib>>.count`), and an adapter's value
 /// (`iter.Enumerate<Fib>`).
 pub fn lldb_iter(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/iter");
+    let dir = crate::repo().join("tests/debug/iter");
     let exe = out_dir.join("iter.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1194,7 +1194,7 @@ pub fn lldb_iter(out_dir: &Path) -> Result<(), String> {
 /// its fields, and a `[dyn]String` after `pop` (one shorter, the popped
 /// element in the `Option` given out).
 pub fn lldb_collect(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/collect");
+    let dir = crate::repo().join("tests/debug/collect");
     let exe = out_dir.join("collect.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1234,7 +1234,7 @@ pub fn lldb_collect(out_dir: &Path) -> Result<(), String> {
 /// a body showing the captures by their names (a viewed `var` through its
 /// view, with the caller's writes) and the receiver's summary.
 pub fn lldb_closures(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/closures");
+    let dir = crate::repo().join("tests/debug/closures");
     let exe = out_dir.join("closures.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1286,7 +1286,7 @@ pub fn lldb_closures(out_dir: &Path) -> Result<(), String> {
 /// `Iterator.sum`, its capture by name; a closure given to `sort_by` hit
 /// inside lib/slice.kl's sort.
 pub fn lldb_closures_lib(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/closures_lib");
+    let dir = crate::repo().join("tests/debug/closures_lib");
     let exe = out_dir.join("closures_lib.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1334,7 +1334,7 @@ pub fn lldb_closures_lib(out_dir: &Path) -> Result<(), String> {
 /// are distinct DWARF types, so the second instance's captures show with
 /// its own layout after the first's were seen.
 pub fn lldb_closures_generic(out_dir: &Path) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/closures_generic");
+    let dir = crate::repo().join("tests/debug/closures_generic");
     let exe = out_dir.join("closures_generic.lldb-pc");
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {
@@ -1375,7 +1375,7 @@ pub fn lldb_closures_generic(out_dir: &Path) -> Result<(), String> {
 /// On the PC and, on the emulator's gdbserver, bare metal (the built
 /// review's tools NIT 6).
 pub fn lldb_dyn(out_dir: &Path, baremetal: bool) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/dyn");
+    let dir = crate::repo().join("tests/debug/dyn");
     let (exe, target) = if baremetal { (out_dir.join("dyn.lldb-emu.elf"), "klausscpu-none") } else { (out_dir.join("dyn.lldb-pc"), "x86_64-linux") };
     let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", target, "-o"]).arg(&exe).output().unwrap();
     if !b.status.success() {

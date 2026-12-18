@@ -16,6 +16,7 @@ Writes OUT/gen/*.log (and OUT/files/odd/, a directory with a non-UTF-8 file name
 
 usage: sh6_compl.py OUT [--every N] [--seed S]   (default every 10)"""
 import argparse
+import hashlib
 import os
 import random
 import re
@@ -78,6 +79,12 @@ D3 = ['d.', 'it.', 'x.', 'x.unwrap().', 'D.', 'D.In.', 'D.In.Item.', 'let y: D.I
 D4 = ['s.', 't.', 'T.', 'T.Output.', 'let u: T.Output = s; u.', 'let f = |q: T.Output| q.']
 TOP_D = ['impl<T: Copy> Wrap<T> where T: ', 'impl<T: Keyed> Keyed for Wrap<T> {\n    ', 'impl Deep for Plain {\n    ',
          'impl Deep for Plain {\n    type In = ', 'fn g<D: Deep>(d: D) where D.In: ', 'fn g<D: Deep>(d: D) where D.In.Item: Keyed { d.inner().next().unwrap().']
+
+def stable(p, seed):
+    """A number of the program's path in the checkout (lspgold.py's stable mode: which programs a
+    set takes and their seeds don't move when a file is added; SELF_HOSTING_PLAN §81)."""
+    return int(hashlib.sha256((os.path.relpath(p, REPO) + f' {seed}').encode()).hexdigest()[:8], 16)
+
 
 ASTRAL = ['😀', '𝄞', '\U0001F600\U0001F601', 'é', '中文', '​']
 
@@ -188,19 +195,24 @@ def targeted(out, seed):
 DOT = re.compile(r'\.')
 
 
-def unicode_corpus(out, base, every, seed, big=False):
+def unicode_corpus(out, base, every, seed, big=False, stable_mode=False):
     """Corpus programs, transformed: astral characters in a comment at the end of each line
-    before a `.`, CRLF, no final newline; completion after the dots and at the end."""
+    before a `.`, CRLF, no final newline; completion after the dots and at the end.
+    `stable_mode` (lspgold.py): the programs, seeds and kinds by `stable`, not by index."""
     progs = sorted({p for p, _ in stages.corpus(REPO) + sh6.sh6_programs() if (20000 <= os.path.getsize(p) < 120000 if big else os.path.getsize(p) < 20000)})
-    progs = [p for i, p in enumerate(progs) if (i + seed) % every == 0]
+    if stable_mode:
+        progs = [p for p in progs if stable(p, seed) % every == 0]
+    else:
+        progs = [p for i, p in enumerate(progs) if (i + seed) % every == 0]
     n = base
     for i, p in enumerate(progs):
         text = open(p, encoding='utf-8', errors='replace').read()
-        g = sh6.Gen(i * 13 + seed)
+        h = stable(p, seed) // every if stable_mode else i
+        g = sh6.Gen(h * 13 + seed)
         rng = g.rng
         uri = sh6.uri_of(p)
         g.init(rng.choice([None, 'klausscpu-linux', 'klausscpu-none']), False)
-        kind = ('astral', 'crlf', 'noeol')[i % 3]
+        kind = ('astral', 'crlf', 'noeol')[h % 3]
         if kind == 'astral':
             # An astral string at the start of each line with a `.` (a comment so it parses).
             lines = text.split('\n')
@@ -217,7 +229,7 @@ def unicode_corpus(out, base, every, seed, big=False):
         # Typing at the end: an expression after the last line.
         for sn in ['\nfn zz() { let q = 1; q.', '\nimpl ', '\nuse ', '\n#[derive(', '\nfn zz<T: ']:
             new = t + sn
-            g.change(uri, new, 2 + n)
+            g.change(uri, new, 2 if stable_mode else 2 + n)
             g.at(C, uri, new, len(new))
         g.end()
         name = f'{n:05d}-uni{kind}{"-big" if big else ""}_' + os.path.relpath(p, REPO).replace('/', '_') + '.log'
@@ -231,12 +243,17 @@ def unicode_corpus(out, base, every, seed, big=False):
 SPLIT_HEAD = re.compile(r'[(\[,]\s*(move\s+)?\|[^|\n]*\|[ \t]*(?=\S)')
 
 
-def split_sessions(out, base, every, seed):
-    """Closure probes on valid documents (SH6f3's review, splitgen.py)."""
+def split_sessions(out, base, every, seed, stable_mode=False):
+    """Closure probes on valid documents (SH6f3's review, splitgen.py). `stable_mode`: as
+    unicode_corpus's."""
     progs = sorted({p for p, _ in stages.corpus(REPO) + sh6.sh6_programs() if os.path.getsize(p) < 60000})
     n = base
     for i, p in enumerate(progs):
-        if (i + seed) % every:
+        if stable_mode:
+            if stable(p, seed) % every:
+                continue
+            i = stable(p, seed) // every
+        elif (i + seed) % every:
             continue
         text = open(p, encoding='utf-8', errors='replace').read()
         ms = [m for m in SPLIT_HEAD.finditer(text) if text[m.end()] not in '\n{']

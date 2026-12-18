@@ -19,7 +19,7 @@ fn at_pos(p: (usize, usize)) -> String {
 }
 
 pub(super) fn traits_review_c(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/traits_review_c");
+    let dir = crate::repo().join("tests/lsp/traits_review_c");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     let guri = format!("file://{}", dir.join("geo.kl").display());
@@ -218,7 +218,7 @@ pub(super) fn traits_review_c(s: &mut Session) -> Result<(), String> {
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
 
     // A program with its own cmp.kl: its `max` offered once, not klc's.
-    let cdir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/traits_review_c_cmp");
+    let cdir = crate::repo().join("tests/lsp/traits_review_c_cmp");
     let ctext = std::fs::read_to_string(cdir.join("main.kl")).unwrap();
     let curi = format!("file://{}", cdir.join("main.kl").display());
     let typed = ctext.replace("    print(max(3, 4)", "    m\n    print(max(3, 4)");

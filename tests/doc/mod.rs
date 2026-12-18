@@ -19,7 +19,7 @@ fn text(o: &[u8]) -> String {
 }
 
 fn sample() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doc/sample/main.kl")
+    crate::repo().join("tests/doc/sample/main.kl")
 }
 
 /// The `href`s and `id`s of a page, outside its script.

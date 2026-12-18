@@ -5,7 +5,6 @@
 //! The program asked about is tests/lsp/sample.kl.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::KLC;
@@ -15,7 +14,6 @@ mod traits_review_c;
 
 /// klc's JSON value, to read the answers of milestone L's requests.
 #[allow(dead_code, unused_imports)]
-#[path = "../../src/json.rs"]
 mod json;
 use json::Json;
 
@@ -177,7 +175,7 @@ pub fn session() -> Result<(), String> {
 }
 
 fn script(s: &mut Session) -> Result<(), String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/sample.kl");
+    let path = crate::repo().join("tests/lsp/sample.kl");
     let text = std::fs::read_to_string(&path).unwrap();
     let uri = format!("file://{}", path.display());
 
@@ -422,7 +420,7 @@ fn script(s: &mut Session) -> Result<(), String> {
 /// definition and references of a type parameter; its rename, and a
 /// refused one; signature help; the quick fix that adds a missing bound.
 fn generics(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics");
+    let dir = crate::repo().join("tests/lsp/generics");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -491,7 +489,7 @@ fn generics(s: &mut Session) -> Result<(), String> {
 /// trait's methods (on a value, on a bounded `T`) and of traits as bounds,
 /// the outline.
 fn traits(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/traits");
+    let dir = crate::repo().join("tests/lsp/traits");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -543,7 +541,7 @@ fn traits(s: &mut Session) -> Result<(), String> {
 /// it; and the prelude's (the review's MINOR 4): `Tree.<i64>.clone`,
 /// `D.eq(...)`.
 fn fixes_x(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/fixes_x");
+    let dir = crate::repo().join("tests/lsp/fixes_x");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -574,7 +572,7 @@ fn fixes_x(s: &mut Session) -> Result<(), String> {
 /// header, `max.<u8>` as a value, an `offset_of` field), no `T = T` on
 /// `Self`, the outline's type parameters, and workspace symbols.
 fn generics_review(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics_review");
+    let dir = crate::repo().join("tests/lsp/generics_review");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -691,7 +689,7 @@ fn generics_review(s: &mut Session) -> Result<(), String> {
 /// An instance's error in a generic module is shown at the call in the
 /// program's own file (tests/lsp/generics_instance), not at the `use`.
 fn generics_instance(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics_instance");
+    let dir = crate::repo().join("tests/lsp/generics_instance");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -706,7 +704,7 @@ fn generics_instance(s: &mut Session) -> Result<(), String> {
 /// `klc fmt` makes, one per changed run of lines; `rangeFormatting` only
 /// those touching the range; a document with a syntax error gets none.
 fn formatting(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let uri = format!("file://{}", dir.join("unformatted.kl").display());
     let text = "fn main() {\nlet x=1;\n    print(x);\n\n\n    let y=[1,2];\n    print(y[0]); // ok\n}\n";
     open(s, &uri, text);
@@ -780,7 +778,7 @@ fn formatting(s: &mut Session) -> Result<(), String> {
 /// methods after `p.` (a module's private ones left out) and of
 /// associated functions after `Point.` and `geo.Vec2.`, and the outline.
 fn methods(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/methods");
+    let dir = crate::repo().join("tests/lsp/methods");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     let geo_text = std::fs::read_to_string(dir.join("geo.kl")).unwrap();
@@ -855,7 +853,7 @@ fn methods(s: &mut Session) -> Result<(), String> {
 /// element), `from_int` on a C-like enum, names bound by nested patterns,
 /// `for` patterns and `let (a, b)`.
 fn quick(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "enum Color { Red, Green }\n\nfn pair() -> (i64, bool) {\n    (1, true)\n}\n\nfn main() {\n    let t = pair();\n    let (n, w) = t;\n    if let Some((k, Color.Red)) = Some((n, Color.Green)) { print(k); }\n    for (i, c) in [(1, 'a')] { print(i, c); }\n    print(t.0, w, Color.from_int(1));\n}\n";
     let uri = format!("file://{}", dir.join("quick.kl").display());
     open(s, &uri, text);
@@ -890,7 +888,7 @@ fn quick(s: &mut Session) -> Result<(), String> {
 /// and an intrinsic their descriptions (the last from lib/cpu.kl's doc
 /// comment above its `#[intrinsic]`); attributes don't upset the analysis.
 fn hardware(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use cpu;\n\n#[repr(C, packed)]\nstruct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n#[repr(align(32))]\nstruct Line {\n    x: u64,\n}\n\nshared var hits: u32 = 0;\n\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\nvar BUF: [8]Line = [Line { x: 0 }; 8];\n\nfn main() {\n    let h = Hdr { kind: 1, len: 2 };\n    hits.fetch_add(1);\n    print(size_of(Hdr), h.len, cpu.cycle(), BUF[0].x);\n}\n";
     let uri = format!("file://{}", dir.join("hardware.kl").display());
     open(s, &uri, text);
@@ -916,7 +914,7 @@ fn hardware(s: &mut Session) -> Result<(), String> {
 /// a view), on `u8.MAX` as a range's bound; rename of an `@` binding from
 /// a use; completion unaffected inside a pattern's arm.
 fn patterns_q2(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "fn show(p: *const Option<String>) {\n    match *p {\n        w @ Some(_) => print(*w),\n        None => {}\n    }\n}\n\nfn main() {\n    let o: Option<u8> = Some(7);\n    match o {\n        v @ Some(1..=9) => print(v),\n        Some(n @ 10..=u8.MAX) => print(n),\n        _ => {}\n    }\n    let (a, ..) = (1, true, 'c');\n    print(a);\n}\n";
     let uri = format!("file://{}", dir.join("patterns_q2.kl").display());
     open(s, &uri, text);
@@ -951,7 +949,7 @@ fn patterns_q2(s: &mut Session) -> Result<(), String> {
 /// `Range`'s fields and methods, a `RangeInclusive`'s methods only);
 /// signature help for `contains`; no rename of a built-in field.
 fn range_values(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "fn span(n: u8) -> RangeInclusive<u8> {\n    0..=n\n}\n\nfn main() {\n    let r = 0..10;\n    let q = span(9);\n    print(r.start, r.contains(3), q.end(), q.len());\n    for i in r.rev() {\n        print(i);\n    }\n}\n";
     let uri = format!("file://{}", dir.join("range_values.kl").display());
     open(s, &uri, text);
@@ -988,7 +986,7 @@ fn range_values(s: &mut Session) -> Result<(), String> {
 /// `cpu.syscall`, signature help for `syscall`, completion after `cpu.`;
 /// hover on a `packed(N)` struct.
 fn hardware_q2(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use cpu;\n\n#[repr(packed(4))]\nstruct Wire {\n    tag: u8,\n    big: u64,\n}\n\nfn main() {\n    let w = Wire { tag: 1, big: 2 };\n    print(w.big);\n    unsafe {\n        cpu.tlbwi();\n        let pid = cpu.syscall(172, 0, 0, 0, 0, 0, 0);\n        print(pid);\n    }\n}\n";
     let uri = format!("file://{}", dir.join("hardware_q2.kl").display());
     open(s, &uri, text);
@@ -1014,7 +1012,7 @@ fn hardware_q2(s: &mut Session) -> Result<(), String> {
 /// a bool's `fetch_nand`; signature help with an ordering; completion of
 /// the orderings after `Ordering.`.
 fn atomics_q2(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use atomic.{Ordering};\n\nshared var on: bool = false;\n\nfn main() {\n    on.store(true, Ordering.Release);\n    let was = on.fetch_nand(true, Ordering.AcqRel);\n    print(was);\n}\n";
     let uri = format!("file://{}", dir.join("atomics_q2.kl").display());
     open(s, &uri, text);
@@ -1039,7 +1037,7 @@ fn atomics_q2(s: &mut Session) -> Result<(), String> {
 /// f64 (milestone N): hover on its type, methods and constants; completion
 /// of its methods after `x.` and of its constants after `f64.`.
 fn floats(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "fn main() {\n    let x: f64 = 2.5;\n    let r = x.sqrt() * f64.PI;\n    print(r, u8.MAX, f64.DIGITS);\n}\n";
     let uri = format!("file://{}", dir.join("floats.kl").display());
     open(s, &uri, text);
@@ -1075,7 +1073,7 @@ fn floats(s: &mut Session) -> Result<(), String> {
 /// it out, as rust-analyzer does: the field to `P { aa: a }`, the binding
 /// to `P { a: q }`.
 fn shorthand_rename(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "struct P { a: i64, b: i64 }\n\nfn main() {\n    let p = P { a: 1, b: 2 };\n    let P { a, b: x } = p;\n    match p {\n        P { a, .. } if a > 0 => print(a),\n        _ => {}\n    }\n    print(a, x);\n}\n";
     let uri = format!("file://{}", dir.join("shorthand.kl").display());
     open(s, &uri, text);
@@ -1098,7 +1096,7 @@ fn shorthand_rename(s: &mut Session) -> Result<(), String> {
 }
 
 fn option(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use text;\n\nfn half(n: i64) -> Option<i64> {\n    if n % 2 == 0 { Some(n / 2) } else { None }\n}\n\nfn main() {\n    let o = half(4);\n    let r = text.parse_int(\"7\");\n    let q = Some(r);\n    if let Some(h) = o { print(h); }\n    let Some(k) = o else { return; };\n    print(o.unwrap(), q.is_some(), k);\n}\n";
     let uri = format!("file://{}", dir.join("option.kl").display());
     open(s, &uri, text);
@@ -1142,7 +1140,7 @@ fn option(s: &mut Session) -> Result<(), String> {
 /// types and the built-in `eprint`) and after a File's `.`, hovers with
 /// signatures and doc comments, `()` in a result.
 fn os_module(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use os;\n\nfn main() -> Result<(), os.Error> {\n    var f = os.open(\"x.txt\")?;\n    var line: String = [];\n    let more = f.read_line(&line)?;\n    os.eprint(\"read \", more, \"\\n\");\n    free(line);\n    f.close()\n}\n";
     let uri = format!("file://{}", dir.join("osmod.kl").display());
     open(s, &uri, text);
@@ -1174,7 +1172,7 @@ fn os_module(s: &mut Session) -> Result<(), String> {
 /// completion of `format`, `assert`, `assert_eq` and `assert_ne`, and a
 /// file of tests without `main` checked without error.
 fn testing(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "struct P { x: i64 }\n\nfn double(n: i64) -> i64 {\n    n * 2\n}\n\n/// Doubling works.\ntest fn doubles() {\n    let s = format(P { x: 1 });\n    assert(s.len > 0);\n    assert_eq(double(2), 4);\n    assert_ne(double(2), 5);\n    free(s);\n}\n";
     let uri = format!("file://{}", dir.join("testing.kl").display());
     open(s, &uri, text);
@@ -1209,7 +1207,7 @@ fn testing(s: &mut Session) -> Result<(), String> {
 /// declaration, library C functions (`c.free`) in completion and hover,
 /// and the `unsafe` error as a diagnostic.
 fn c_interop(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use c;\n\n/// C's string length.\nextern fn strlen(s: *const u8) -> u64;\n\n/// What C calls back.\nexport fn kl_tick(n: i64) -> i64 {\n    n + 1\n}\n\nfn main() {\n    let s = c.string(\"hi\");\n    let n = unsafe { strlen(c.ptr(s)) };\n    print(n, kl_tick(1));\n    unsafe { c.free(c.malloc(1)); }\n    print(unsafe { c.str(c.ptr(s)) });\n    free(s);\n}\n";
     let uri = format!("file://{}", dir.join("ffi.kl").display());
     open(s, &uri, text);
@@ -1248,7 +1246,7 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
 /// named ones); a C global's hover (at a use and its declaration),
 /// definition, rename refused, and its `unsafe` error.
 fn c_interop_q2(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "use c;\n\n/// C's printf.\nextern fn printf(fmt: *const u8, ...) -> i32;\n\n/// What C counts.\nextern var counter: i32;\n\nfn main() {\n    let n = unsafe { printf(c.ptr(\"%d %d\\n\\0\"), 1, 2) };\n    print(n, unsafe { counter });\n}\n";
     let uri = format!("file://{}", dir.join("ffi_q2.kl").display());
     open(s, &uri, text);
@@ -1285,7 +1283,7 @@ fn c_interop_q2(s: &mut Session) -> Result<(), String> {
 /// is written (literal, assignment, read); document symbols; the
 /// diagnostic for reading a union's field outside `unsafe`.
 fn unions_q2(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "/// A number, as bits or as an f64.\nunion Num { i: i64, f: f64 }\n\n/// A C struct's flags.\nstruct Flags {\n    ready: bool bits 1,\n    mode: u8 bits 3,\n    _: u32 bits 0,\n    level: i16 bits 9,\n}\n\nfn main() {\n    var n = Num { f: 1.5 };\n    n.i = 3;\n    var fl = Flags { ready: true, mode: 2, level: -4 };\n    fl.mode = 5;\n    print(unsafe { n.i }, fl.mode, fl.level);\n}\n";
     let uri = format!("file://{}", dir.join("unions_q2.kl").display());
     open(s, &uri, text);
@@ -1329,7 +1327,7 @@ fn unions_q2(s: &mut Session) -> Result<(), String> {
 /// problems in modules shown on the module's document when it is open,
 /// else at the `use`.
 fn modules(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/mods");
+    let dir = crate::repo().join("tests/lsp/mods");
     let main_path = dir.join("main.kl");
     let text = std::fs::read_to_string(&main_path).unwrap();
     let uri = format!("file://{}", main_path.display());
@@ -1502,7 +1500,7 @@ fn refused(s: &mut Session, id: u32, what: &str, uri: &str, p: (usize, usize), n
 /// that isn't open, and in `use m.{x}` lists), from the program's
 /// document and from the module's; and every refusal.
 fn rename(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/rename");
+    let dir = crate::repo().join("tests/lsp/rename");
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (main, util, other) = (read("main.kl"), read("util.kl"), read("other.kl"));
     let uri = |f: &str| format!("file://{}", dir.join(f).display());
@@ -1641,7 +1639,7 @@ fn sig_label(r: &Json) -> String {
 /// variants, the built-ins, nested calls, on text that doesn't parse, and
 /// nothing outside a call's parentheses or in a string.
 fn signature_help(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "extern fn labs(x: i64) -> i64;\n\nenum Shape { Dot, Circle(i64), Rect(i64, i64) }\n\nstruct P { x: i64 }\n\nimpl P {\n    /// A point at `x`.\n    fn at(x: i64) -> P {\n        P { x: x }\n    }\n\n    /// Moves it by `d` and `e`.\n    fn shift(var self, d: i64, e: i64) {\n        self.x += d + e;\n    }\n}\n\n/// Adds three numbers.\nfn add3(a: i64, b: i64, c: i64) -> i64 {\n    a + b + c\n}\n\nfn main() {\n    let f: fn(i64, i64, i64) -> i64 = add3;\n    var p = P.at(1);\n    p.shift(1, 2);\n    P.shift(&p, 3, 4);\n    let s = Shape.Rect(1, 2);\n    let n = add3(1, f(1, 2, 3), unsafe { labs(-1) });\n    assert_eq(n, 9);\n    print(\"(a, b\", s, n);\n    var xs: [dyn]i64 = [];\n    append(&xs, 1, 2);\n    let b = alloc([]i64, 4);\n    free(b);\n    free(xs);\n}\n";
     let uri = format!("file://{}", dir.join("sig.kl").display());
     open(s, &uri, text);
@@ -1706,7 +1704,7 @@ fn signature_help(s: &mut Session) -> Result<(), String> {
 /// with its diagnostic and edit, for a document and for a module's
 /// document; none outside the diagnostic's range.
 fn quick_fixes(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let dir = crate::repo().join("tests/lsp");
     let text = "fn main() {\n    let total = 1;\n    total = 2;\n    print(totl);\n}\n";
     let uri = format!("file://{}", dir.join("fixes.kl").display());
     open(s, &uri, text);
@@ -1757,7 +1755,7 @@ fn quick_fixes(s: &mut Session) -> Result<(), String> {
 /// `impl` of its arguments; the outline names an `impl` with its
 /// arguments.
 fn gtraits(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/gtraits");
+    let dir = crate::repo().join("tests/lsp/gtraits");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -1782,7 +1780,7 @@ fn gtraits(s: &mut Session) -> Result<(), String> {
 /// admits views (or why it keeps its values), and what a local holding a
 /// view instance views.
 fn viewadapters(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/viewadapters");
+    let dir = crate::repo().join("tests/lsp/viewadapters");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -1808,7 +1806,7 @@ fn viewadapters(s: &mut Session) -> Result<(), String> {
 /// that does through a call (`first`), and none on one that doesn't
 /// (`next_word`).
 fn xpart(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/xpart");
+    let dir = crate::repo().join("tests/lsp/xpart");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -1832,7 +1830,7 @@ fn xpart(s: &mut Session) -> Result<(), String> {
 /// local holding one and a view of one; the mark's quick fixes (marking a
 /// struct with a view field, deleting a lifetime in a use).
 fn viewstructs(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/viewstructs");
+    let dir = crate::repo().join("tests/lsp/viewstructs");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -1873,7 +1871,7 @@ fn viewstructs(s: &mut Session) -> Result<(), String> {
 }
 
 fn closures_lib(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures_lib");
+    let dir = crate::repo().join("tests/lsp/closures_lib");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -1941,7 +1939,7 @@ fn closures_lib(s: &mut Session) -> Result<(), String> {
 /// `partition` and `rev` on iterators (`rev` only where the iterator goes
 /// backwards).
 fn collect(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/collect");
+    let dir = crate::repo().join("tests/lsp/collect");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);
@@ -2000,7 +1998,7 @@ fn collect(s: &mut Session) -> Result<(), String> {
 /// `var f = f;` for a parameter called as `FnMut`, `Fn(i64)` for
 /// `Fn<(i64,)>`.
 fn closures(s: &mut Session) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/closures");
+    let dir = crate::repo().join("tests/lsp/closures");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
     let uri = format!("file://{}", dir.join("main.kl").display());
     open(s, &uri, &text);

@@ -1,0 +1,116 @@
+# lib/board.overrides: what the tables of klaussCPU's MMIO_MAP.md don't say.
+#
+#   klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
+#
+# Only the sections named here are generated. Each register of their tables
+# is generated, with its offset, access mode (R, W, RW; a register listed
+# once for reads and once for writes gets both) and width from the table,
+# and fields from a "Bits" column. A register whose offset is a range, or
+# whose width isn't a number, is left out (and listed in board.kl).
+#
+#   device NAME "SECTION" [strip PREFIX...]
+#       The section whose heading starts with SECTION (before "— base")
+#       becomes `device NAME`. A register's Kl name is its table name in
+#       lower case, without the first PREFIX it starts with.
+#
+# Indented under a device: a register's table name, then any of
+#       name N          its Kl name
+#       type T          its value type (`u8`, `u3`...), where the table has
+#                       no width
+#       consuming       a read has a side effect (pops a FIFO)
+#       trigger         any write acts; the value is ignored
+#       shadowed        klc keeps a copy, so field writes don't read it
+#       linux           /dev/klausscpu-mmio allows it (klausscpu-runtime
+#                       linux/arch/klausscpu/kernel/klausscpu_mmio.c)
+#       waitable        the driver's KLMMIO_WAIT takes it (KLMMIO_WAITABLE
+#                       there), so `wait change` works on it under Linux
+#       fields { ... }  its fields, in Kl syntax (to the end of the line)
+#       skip            leave it out
+#
+# Also indented under a device, an interrupt source (K5):
+#   interrupt NAME N [ack DEVICE.REG = VALUE]
+#       `interrupt Device.NAME { ... }` handles source N. With `ack`, the
+#       handler starts by writing VALUE to DEVICE.REG: the acknowledge a
+#       level-triggered source needs (MMIO_MAP.md "Timers / interrupts").
+#
+# No register here is `shadowed`: the write-only registers with bit fields
+# (BLIT_CTRL, AES_CTRL, CACHE_CTRL...) have self-clearing command bits that
+# a copy would send again. Registers whose bits are write-1-to-clear
+# (BLIT_STATUS) get no fields, since a field write would read-modify-write
+# them.
+
+device Rgb "RGB LED"
+    RGB1 name led1 linux
+    RGB2 name led2 linux
+
+device Seg7 "7-Segment Display" strip SEG_
+    SEG_LOW linux
+    SEG_HIGH linux
+    SEG_ALL linux
+    SEG_BLANK trigger linux
+    SEG_RAW linux
+    SEG_MODE linux
+
+device Board "LEDs and switches"
+    LEDS linux
+    SWITCHES linux waitable fields { sw0: bit 0, sw1: bit 1, sw2: bit 2, sw3: bit 3, sw4: bit 4, sw5: bit 5, sw6: bit 6, sw7: bit 7, sw8: bit 8, sw9: bit 9, sw10: bit 10, sw11: bit 11, sw12: bit 12, sw13: bit 13, sw14: bit 14, sw15: bit 15 }
+
+device Uart "UART"
+    TX_DATA type u8
+    RX_DATA type u8 consuming
+    STATUS type u3 fields { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 }
+
+device Timer "Timers / interrupts" strip INT_ TIMER_
+    INT_MASK fields { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 }
+    INT_PENDING fields { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 }
+    TIMER_COUNT linux
+    CLOCK_MS linux
+    CPU_FEATURES linux fields { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27, user_step: bit 28, watchpoints: bit 29, seg_raw: bit 30 }
+    INT2_EN fields { eth: bit 0, sd: bit 1 }
+    INT2_PENDING fields { eth: bit 0, sd: bit 1 }
+    # The sources (CPU_ARCHITECTURE.md §13.1). The timer's pending bit is
+    # cleared by the dispatch itself; the blitter's DONE and VGA's
+    # VSYNC_PENDING are levels that the handler must clear (W1C), so klc
+    # writes them first. Source 2 (Ethernet and the native SD controller,
+    # through INT2_EN) is acknowledged at those devices, by the handler.
+    interrupt tick 0
+    interrupt blitter 1 ack Blit.status = 2
+    interrupt int2 2
+    interrupt vsync 3 ack Vga.status = 2
+
+device Cache "Cache controller" strip CACHE_ CNT_
+    # The table says 4 bits, but its description has bits [6:4] too (the
+    # range operations).
+    CACHE_CTRL type u7
+    CACHE_INFO fields { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 }
+    CACHE_STATUS fields { mnt_busy: bit 0 }
+    ICACHE_INFO fields { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 }
+    L2_INFO fields { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 }
+
+device Perf "Performance counters" strip PERF_
+
+device Trng "Crypto: TRNG" strip TRNG_
+    TRNG_CTRL fields { enable: bit 0, reseed: bit 1 }
+    TRNG_STATUS fields { ready: bit 0, health_ok: bit 1 }
+    TRNG_DATA consuming
+
+device Blit "2D DMA blitter" strip BLIT_
+
+device Aes "Crypto: AES-128" strip AES_
+    AES_STATUS fields { busy: bit 0, done: bit 1 }
+
+device Gcm "AES-GCM / GHASH" strip GCM_
+    GCM_STATUS fields { busy: bit 0, done: bit 1 }
+
+# The table has no Width column. VGA_STATUS reads and writes different
+# bits (W: bit 1 clears VSYNC_PENDING, bit 2 the underflow count), so it
+# gets no fields: a field write would read-modify-write it.
+device Vga "VGA output" strip VGA_
+    VGA_CTRL type u6 fields { scanout_en: bit 0, double: bit 1, bpp8: bit 2, test_pattern: bit 3, vsync_irq_en: bit 4, palette_view: bit 5 }
+    VGA_FB_BASE type u32
+    VGA_STRIDE type u16
+    VGA_STATUS type u64
+    VGA_BORDER type u12
+    VGA_VSTART type u10
+    VGA_FB_ACTIVE type u32
+    VGA_HEIGHT type u10

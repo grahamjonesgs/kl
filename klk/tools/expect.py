@@ -607,11 +607,17 @@ def build_jobs(ctx):
                     return ir_record(ctx, res, None if checked else key)
                 jobs.append(Job('build', shard, f'build {r} {t}', fn, [] if checked else [key]))
             if d != 'tests/hw' and not checked:
-                # The checked build's IR and -g's, at x86_64-linux (sh6.py's buildg).
-                for extra in (['--checked'], ['-g']):
-                    def fn(ctx, jd, r=r, flags=flags, extra=extra):
-                        return ir_record(ctx, kl(ctx, ['build', r, '--target', 'x86_64-linux', '--emit-ll', '-o', '-'] + flags + extra, REPO, read=OUT_MAX))
-                    jobs.append(Job('build', shard, f'build {r} x86_64-linux {extra[0]}', fn))
+                # The checked build's IR and -g's, at x86_64-linux (sh6.py's buildg); h2's
+                # preparation (SELF_HOSTING_PLAN §81) the rest of buildg's: -g at the other two
+                # targets, --checked at klausscpu-linux (not a C library's), -g --checked at
+                # x86_64-linux.
+                more = [('x86_64-linux', ['--checked']), ('x86_64-linux', ['-g']), ('klausscpu-linux', ['-g']), ('klausscpu-none', ['-g'])]
+                if '--lib' not in flags:
+                    more += [('klausscpu-linux', ['--checked']), ('x86_64-linux', ['-g', '--checked'])]
+                for t, extra in more:
+                    def fn(ctx, jd, r=r, flags=flags, extra=extra, t=t):
+                        return ir_record(ctx, kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, REPO, read=OUT_MAX))
+                    jobs.append(Job('build', shard, f'build {r} {t} {" ".join(extra)}', fn))
     # tests/fail: fail_test's builds.
     for p in kl_files(os.path.join(REPO, 'tests/fail')):
         r = rel(p)
@@ -672,7 +678,48 @@ def build_jobs(ctx):
             def fn(ctx, jd, g=g, t=t, flags=flags):
                 return ir_record(ctx, kl(ctx, ['build', g] + (['--target', t] if t else []) + ['--emit-ll', '-o', '-'] + flags, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX))
             jobs.append(Job('build', 'build-guide', f'build guide/{g}' + (f' {t}' if t else ''), fn))
+        # (h2's preparation, SELF_HOSTING_PLAN §81: sh6.py buildg's -g at the program's
+        # targets, --checked at the hosted ones.)
+        if e.errors or not tgs or None in tgs:
+            continue
+        more = [(t, ['-g']) for t in tgs] + [(t, ['--checked']) for t in tgs if t != 'klausscpu-none' and '--lib' not in flags]
+        for t, extra in more:
+            def fn(ctx, jd, g=g, t=t, flags=flags, extra=extra):
+                return ir_record(ctx, kl(ctx, ['build', g, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX))
+            jobs.append(Job('build', 'build-guide', f'build guide/{g} {t} {extra[0]}', fn))
+    # `test`'s IR with -g and --checked at x86_64-linux (sh6.py buildg's `test_ir`; h2's
+    # preparation): tests/klctest's programs and lib/'s tests, the IR `test` gives clang caught
+    # by a stand-in clang that keeps it and fails.
+    tprogs = [p for p in kl_files(os.path.join(REPO, 'tests/klctest'))] + [os.path.join(REPO, 'lib', f) for f in sorted(os.listdir(os.path.join(REPO, 'lib'))) if f.endswith('.kl')]
+    for p in tprogs:
+        r = rel(p)
+        for extra in (['-g'], ['--checked']):
+            def fn(ctx, jd, p=p, extra=extra):
+                return test_ir_record(ctx, jd, p, extra)
+            jobs.append(Job('build', 'build-other', f'build {r} test x86_64-linux {extra[0]}', fn))
     return jobs
+
+
+_CATCH = threading.Lock()
+
+
+def test_ir_record(ctx, jd, p, extra):
+    """`test P --target x86_64-linux EXTRA`'s status, stderr and the IR it gives clang (a
+    stand-in clang, KLC_CLANG, keeps the prog.ll it is given and fails: sh6.py's test_ir)."""
+    catcher = os.path.join(ctx.tmp, 'catch-clang.sh')
+    with _CATCH:
+        if not os.path.exists(catcher):
+            with open(catcher + '.new', 'w') as f:
+                f.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+            os.chmod(catcher + '.new', 0o755)
+            os.replace(catcher + '.new', catcher)
+    out = os.path.join(jd, 'caught.ll')
+    env = dict(ctx.env, KLC_CLANG=catcher, KLK_CATCH_LL=out)
+    st, _, err = kl(ctx, ['test', os.path.basename(p), '--target', 'x86_64-linux'] + extra, os.path.dirname(p), env=env)
+    res = Result([status(st)] + text('err', named(ctx, mask_times(subs_of(ctx, err)))))
+    if os.path.exists(out):
+        res.lines.append(f'ir {fnv1a(subs_of(ctx, open(out, "rb").read()))}')
+    return res
 
 
 _GUIDE = {}
