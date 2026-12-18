@@ -126,6 +126,11 @@
 
 mod debug;
 mod doc;
+/// The Rust klc's src/doc_tests.rs, through the binary (h2).
+#[path = "doc/unit.rs"]
+mod doc_unit;
+/// The Rust klc's src/fmt_tests.rs, through the binary (h2).
+mod fmtunit;
 mod guide;
 mod lsp;
 
@@ -2814,6 +2819,8 @@ fn main() {
         jobs.push(("klc fmt: nesting too deep is an error, not a crash".into(), Box::new(move || deep_nesting(&d))));
         jobs.push(("klc fmt: every .kl file and guide fence is formatted".into(), Box::new(fmt_repository)));
     }
+    // The Rust klc's unit tests of fmt and doc (h2): `-- "fmt unit"`, `-- "doc unit"`, or a job's name.
+    jobs.extend(fmtunit::jobs(&out_dir).into_iter().chain(doc_unit::jobs(&out_dir)).filter(|j| filter.as_ref().is_none_or(|f| j.0.contains(f.as_str()))));
     if filter.as_ref().is_none_or(|f| "klc doc".contains(f.as_str())) {
         // klc doc and klc test --doc (milestone G).
         let d = out_dir.clone();
