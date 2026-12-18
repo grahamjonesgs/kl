@@ -4330,6 +4330,17 @@ Open from this step:
   be checked then), or leave it until the sibling-leak KF candidate (§78.4) reworks methods' own
   `where`s.
 
+## KF15 merged (2026-12-18)
+
+Fixed in klc and klk (plan §82):
+- `local_param_copies` kept its projection-children map up to date instead of rebuilding it per method: perf/mixA_inplace.kl 46.6 s → 1.3 s in klc, 2.3 → 0.8 s in klk.
+- An infinite recursion in `lts_elem` (a view struct owning views of itself) that crashed both compilers and both language servers.
+- Review MAJOR (older than KF15): an owner of views of a struct declared later was accepted, a use after free under `run --checked` (probes y7, x4, m4 in ~/.cache/kl-kf15-review). Owner elements are now rechecked after every struct's fields are known; the verdict no longer depends on declaration order. 10 unsound probes refused; re-check: merge, no over-refusal.
+
+Open from KF15:
+- **Decision for Graham:** the stale "doesn't convert" message via in-place bound copies (§82.2). The one-line fix refuses a program both compilers accept today only by method order (~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl); recommended: handle with the sibling bound leak after the switch.
+- `holds_view_instance` doesn't look inside a non-generic enum's variants: an owner of `*const F` with `F`'s payload `W<*const i64>` is accepted in either order (re-check probe r3). The dangling probe r3b is still refused, so nothing unsound found; whether LD62 should cover enum payloads is for a later look.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
