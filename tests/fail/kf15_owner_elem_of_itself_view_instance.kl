@@ -1,0 +1,26 @@
+// KF15's review, MAJOR 1 (SELF_HOSTING_PLAN §82.6): a struct owning views of
+// itself while holding a view instance (`W<*const i64>`). Its own fields
+// were still empty when `kids` was checked, so `[dyn]*const R` was taken as
+// a rule 1 owner; once the fields are in it isn't one, and it isn't
+// view-like either, so the loan of `hs[0]` went untracked and `c.kids[0]`
+// read freed memory (it crashed the compiler before KF15). Refused once
+// every field is known.
+struct W<T> { x: T }
+struct R<'a> { w: W<*const i64>, name: str, kids: [dyn]*const R }
+fn main() {
+    let n = 5;
+    var c = R { w: W { x: &n }, name: "c", kids: [] };
+    {
+        var hs: [dyn]R = [];
+        hs.push(R { w: W { x: &n }, name: "a", kids: [] });
+        c.kids.push(&hs[0]);
+    }
+    var junk: [dyn]i64 = [];
+    for i in 0..64 { junk.push(i); }
+    print(c.kids.len, "\n");
+    let k = c.kids[0];
+    print(k.name, "\n");
+}
+
+// error: kf15_owner_elem_of_itself_view_instance.kl:9:56: error: a [dyn] array's elements can't be a view (*const R)
+// error: 1 error found

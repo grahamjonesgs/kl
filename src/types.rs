@@ -872,7 +872,11 @@ pub fn lts_elem(e: &Type, d: &Defs) -> bool {
     // open, so it asked again for ever and the stack overflowed. Asked again
     // so, the element is taken as one (the greatest fixed point): the walk
     // already open answers for it. With a view struct opened between the
-    // two, the inner walk is cut there and ends, as before.)
+    // two, the inner walk is cut there and ends, as before. If that walk
+    // answers `false`, `view_targets` entries memoized inside it under the
+    // assumed `true` keep their larger answer (stricter, never laxer); the
+    // owner's field is then refused (names.rs, step 2b', KF15's review), so
+    // that happens only in a refused program.)
     let open = VT.with(|m| m.borrow().stack.len());
     if LTS_OPEN.with(|o| o.borrow().iter().any(|(t, n)| t == e && *n == open)) {
         return true;

@@ -1,0 +1,16 @@
+// KF15 (SELF_HOSTING_PLAN §82.3, NIT 3 of its review): a view struct `R`
+// whose field holds a view struct `V` owning views of `R`. The declarations
+// alone compiled before KF15, but a program using them, as this one, crashed
+// both compilers (stack overflow): `lts_elem(*const R)` asked again of
+// itself through `V`'s `[dyn]*const R`.
+struct R<'a> { name: str, v: Option<V> }
+struct V<'a> { x: [dyn]*const R }
+fn main() {
+    let a = R { name: "a", v: None };
+    var xs: [dyn]*const R = [];
+    xs.push(&a);
+    let c = R { name: "c", v: Some(V { x: xs }) };
+    match c.v { Some(v) => print(v.x[0].name, "\n"), None => {} }
+}
+
+// out: a

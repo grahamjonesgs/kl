@@ -1,0 +1,26 @@
+// KF15's review, MAJOR 1 (SELF_HOSTING_PLAN §82.6): an owner's element whose
+// struct is declared later. `R.kids` was checked while the fields were
+// resolved, when `S` had none yet, so `[dyn]*const S` was taken as a rule 1
+// owner although `S` holds a view instance (`W<*const i64>`), and the loans
+// of the views pushed into it were never followed: `c.kids[0]` read freed
+// memory. Refused as with `S` declared first
+// (kf15_owner_elem_declared_first.kl).
+struct W<T> { x: T }
+struct R<'a> { name: str, kids: [dyn]*const S }
+struct S<'a> { w: W<*const i64>, name: str }
+fn main() {
+    let n = 5;
+    var c = R { name: "c", kids: [] };
+    {
+        var hs: [dyn]S = [];
+        hs.push(S { w: W { x: &n }, name: "a" });
+        c.kids.push(&hs[0]);
+    }
+    var junk: [dyn]i64 = [];
+    for i in 0..64 { junk.push(i); }
+    let k = c.kids[0];
+    print(k.name, "\n");
+}
+
+// error: kf15_owner_elem_declared_later.kl:9:38: error: a [dyn] array's elements can't be a view (*const S)
+// error: 1 error found

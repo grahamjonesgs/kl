@@ -3248,7 +3248,11 @@ impl Tys {
         // through `held_closures`' or `holds_view_instance`'s walk of a view
         // struct holding an owner of views of itself, `struct R<'a> { s:
         // [dyn]*const R }`: the element is taken as one, the greatest fixed
-        // point; it asked again for ever before, KF15.)
+        // point; it asked again for ever before, KF15. If the walk open
+        // answers `false`, `view_targets` entries memoized inside it under
+        // the assumed `true` keep their larger answer, stricter; the owner's
+        // field is then refused, collect.kl after `fill_instances`, so only
+        // in a refused program.)
         let open = self.vt_stack.len;
         for x in self.lts_open.iter() {
             if x.a == e && x.b == open {

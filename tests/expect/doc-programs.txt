@@ -10525,6 +10525,34 @@ tree| out/kf14_into_other_impl.html file 644 n1 82356db0eff1ed95
 tree| out/kf14_into_other_impl.kl.html file 644 n1 c0b590ad4aaddfb6
 tree| prog/kf14_into_other_impl.kl file 644 n1 29861e9d0e76bb97
 
+== doc tests/run/kf15_view_struct_between_owner.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 a62611ca5f910d10
+tree| out/index.html file 644 n1 de380188184d7901
+tree| out/kf15_view_struct_between_owner.html file 644 n1 38c08f1f2a1f2155
+tree| out/kf15_view_struct_between_owner.kl.html file 644 n1 2c7c6ac6ec94e22b
+tree| prog/kf15_view_struct_between_owner.kl file 644 n1 4890dd8ab700c43d
+
+== doc tests/run/kf15_view_struct_between_owner.kl --fragment
+status 0
+tree| frag.html file 644 n1 b55baad20e3678a1
+tree| prog dir 755
+tree| prog/kf15_view_struct_between_owner.kl file 644 n1 4890dd8ab700c43d
+
+== doc tests/run/kf15_view_struct_between_owner.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 3 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 6117526ee5158e13
+tree| out/index.html file 644 n1 46980281843bcdfc
+tree| out/kf15_view_struct_between_owner.html file 644 n1 c0251bf34cc966ec
+tree| out/kf15_view_struct_between_owner.kl.html file 644 n1 0e349d5ab6205222
+tree| prog/kf15_view_struct_between_owner.kl file 644 n1 4890dd8ab700c43d
+
 == doc tests/run/kf15_view_struct_owns_views_of_itself.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

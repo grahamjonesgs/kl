@@ -1261,6 +1261,7 @@ fn sigs(o: &mut String, g: &Globals) {
         f8_forms: _,
         f8_written: _,
         f8_sig,
+        owner_rechecks: _,
         lib_callee,
         lt_leaves: _,
         proj_stops,
