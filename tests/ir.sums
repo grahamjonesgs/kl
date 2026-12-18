@@ -2386,9 +2386,9 @@ eae7440947b63928 x86_64-linux tests/run/sh5g_static_placeholder.kl
 761dcc981e82895c x86_64-linux tests/run/sh5g_static_placeholder_beside.kl
 f2a59fd35770cc5e klausscpu-linux tests/run/sh5g_static_placeholder_beside.kl
 40aa91999501d836 klausscpu-none tests/run/sh5g_static_placeholder_beside.kl
-bb48996051f781f5 x86_64-linux tests/run/sh6s3_len_const_type.kl
-556111f1dbcf3cb3 klausscpu-linux tests/run/sh6s3_len_const_type.kl
-6f26c7eafdba5e19 klausscpu-none tests/run/sh6s3_len_const_type.kl
+47ff86c8addd2ee1 x86_64-linux tests/run/sh6s3_len_const_type.kl
+53acf037ed817d87 klausscpu-linux tests/run/sh6s3_len_const_type.kl
+7e70cb97a4f88e8d klausscpu-none tests/run/sh6s3_len_const_type.kl
 f8d4cfbacaad4285 x86_64-linux tests/run/sh6s3_qualified_len.kl
 3a4593afb41b7e87 klausscpu-linux tests/run/sh6s3_qualified_len.kl
 0f524b6d50f365a1 klausscpu-none tests/run/sh6s3_qualified_len.kl

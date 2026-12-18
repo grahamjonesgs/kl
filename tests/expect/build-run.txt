@@ -14852,11 +14852,11 @@ status 0
 
 == build tests/run/sh6s3_len_const_type.kl x86_64-linux --checked
 status 0
-ir 67cd57eb3d6f47e5
+ir e57f15584929da4d
 
 == build tests/run/sh6s3_len_const_type.kl x86_64-linux -g
 status 0
-ir 33cdd3e1641c7c6c
+ir 16381ce07073b312
 
 == build tests/run/sh6s3_qualified_len.kl klausscpu-linux
 status 0

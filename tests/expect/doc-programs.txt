@@ -25286,14 +25286,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 2a705fc5c1766235
 tree| out/index.html file 644 n1 bd19514d98206935
 tree| out/sh6s3_len_const_type.html file 644 n1 9c3fd0f3f7567b9e
-tree| out/sh6s3_len_const_type.kl.html file 644 n1 e554872f22cc215a
-tree| prog/sh6s3_len_const_type.kl file 644 n1 80526b053c0d7aef
+tree| out/sh6s3_len_const_type.kl.html file 644 n1 cd87b55edcce9cd6
+tree| prog/sh6s3_len_const_type.kl file 644 n1 08443a767eb33a47
 
 == doc tests/run/sh6s3_len_const_type.kl --fragment
 status 0
 tree| frag.html file 644 n1 e9380cd561c15e3b
 tree| prog dir 755
-tree| prog/sh6s3_len_const_type.kl file 644 n1 80526b053c0d7aef
+tree| prog/sh6s3_len_const_type.kl file 644 n1 08443a767eb33a47
 
 == doc tests/run/sh6s3_len_const_type.kl --private
 status 0
@@ -25303,8 +25303,8 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 111faa2141ddb692
 tree| out/index.html file 644 n1 287c6dcbb4debf9c
 tree| out/sh6s3_len_const_type.html file 644 n1 59598b4ca63c039c
-tree| out/sh6s3_len_const_type.kl.html file 644 n1 f6fc900cf22a78e8
-tree| prog/sh6s3_len_const_type.kl file 644 n1 80526b053c0d7aef
+tree| out/sh6s3_len_const_type.kl.html file 644 n1 a19fb7c449895734
+tree| prog/sh6s3_len_const_type.kl file 644 n1 08443a767eb33a47
 
 == doc tests/run/sh6s3_qualified_len.kl
 status 0

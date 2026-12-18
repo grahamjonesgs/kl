@@ -50,6 +50,10 @@ fn main() {
         E.Y => print(0, "\n"),
     }
     print(f(P { v: [1, 2, 3] }), " ", A.len, " ", G.a[2], "\n");
+    // (A computed length after a name in a body's type: the editor's index
+    // records `K` after `S`, where klc's nested FnChecker does.)
+    let y: (S, [K + 1]u8) = (s, [0, 0, 5]);
+    print(y.1[2], "\n");
 }
 
 // out: 3 3
@@ -60,3 +64,4 @@ fn main() {
 // out: 2
 // out: 3
 // out: 3 3 9
+// out: 5
