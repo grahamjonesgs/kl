@@ -1287,10 +1287,6 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             for f in cd.flowing.iter() {
                 append(&fl_line, " ", q.funcs[*f].span.lo, "-", q.funcs[*f].end.hi);
             }
-            // (`?`: not known, R2; nothing reads it.)
-            for f in cd.flow_unk.iter() {
-                append(&fl_line, " ?", q.funcs[*f].span.lo, "-", q.funcs[*f].end.hi);
-            }
             append(&fl_line, "\n");
         }
         for d in cd.own.iter() {
@@ -1336,7 +1332,6 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             // Mono (check.rs from hook C): the instance check seeded with
             // the whole program's xpart and flowing sets; then the
             // handlers' rules.
-            mono.BUILD_CAP = 0;
             var seed = instcheck.Seed.none();
             seed.xp = take(&cd.xpart);
             seed.given = true;
@@ -2109,9 +2104,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         dump_out(dc, out_path);
         return 0;
     }
-    // Mono (SH3c). (E3, SH2d3: with the checker's edges, `may_grow` and
-    // the budget are klc's, so a build has no cap.)
-    mono.BUILD_CAP = 0;
+    // Mono (SH3c).
     // (The instance check's seed: the whole program's xpart and flowing
     // sets, SH5d, SH5h-2.)
     var seed = instcheck.Seed.none();
@@ -2466,7 +2459,6 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
         return None;
     }
     let flowing = cd.flowing.clone();
-    mono.BUILD_CAP = 0;
     var seed = instcheck.Seed.none();
     seed.xp = take(&cd.xpart);
     seed.given = true;
@@ -2591,7 +2583,6 @@ pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, cont
             }
         }
         if !ds.has_errors() {
-            mono.BUILD_CAP = 0;
             var seed = instcheck.Seed.none();
             seed.xp = take(&cd.xpart);
             seed.given = true;

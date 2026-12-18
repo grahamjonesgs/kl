@@ -4,7 +4,7 @@
 //! function's regions and their outlives relation), `around` and `f8_sig`.
 //! A label is an index into `FnRegions.names`; 0 is `'static`. A `DeclKey`
 //! is an owner code (`2 id` a struct, `2 id + 1` an enum). Trait items'
-//! lifetimes are SH2a2's (their functions are pending `a2`).
+//! lifetimes are SH2a2's.
 
 use collections;
 use diag.{Diag, Diags, Span, find_from};

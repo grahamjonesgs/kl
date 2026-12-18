@@ -473,8 +473,7 @@ pub struct Outlined {
 /// `any_flow`, `errors` and the side tables (`hws`, `flows`, `eas`, `ows`,
 /// `dropx`, `caps`, `elems`). The passes after the build (drops.kl,
 /// moves.kl, loans.kl, ownstage.kl) read only those, the inputs (`p`, `f`,
-/// `classes`, `xpart`, `flowing`) and the build's status (`pending`,
-/// `class_read`), never the builder's own state, which no gate compares
+/// `classes`, `xpart`, `flowing`) and `class_read`, never the builder's own state, which no gate compares
 /// (the SH5a1 built review's MINOR 2).
 pub struct Bd {
     o: Outlined,
@@ -571,15 +570,9 @@ pub struct Bd {
     dropx: [dyn]DropX,
     held_pairs: [dyn]IdPair,
     place_vars: [dyn]i64,
-    /// Why the function is pending (SH5's tags), empty when it isn't.
-    pending: String,
     /// The callees whose class the graph read (`classes`; the own form's
     /// replay of `held_classes`' runs).
     class_read: collections.HashSet<i64>,
-    /// The callees whose class the graph used (a held result, `has_class
-    /// && one_held`; SH5c: a function reading a class klk doesn't know
-    /// pends, R2).
-    class_used: collections.HashSet<i64>,
 }
 
 pub fn no_span() -> Span {
@@ -675,9 +668,7 @@ impl Bd {
             dropx: [],
             held_pairs: [],
             place_vars: [],
-            pending: format(""),
             class_read: collections.HashSet.new(),
-            class_used: collections.HashSet.new(),
         };
         b.o = outlined();
         b
@@ -762,9 +753,7 @@ impl Bd {
         self.dropx = [];
         self.held_pairs = [];
         self.place_vars = [];
-        self.pending = format("");
         self.class_read = collections.HashSet.new();
-        self.class_used = collections.HashSet.new();
     }
 
     // ---- the pools ----
@@ -7482,7 +7471,6 @@ impl Bd {
         }
         // A held result (V-b, plan §37.4.3, VB28, VB42).
         if has_class && one_held {
-            self.class_used.insert(callee);
             let cr = self.classes.get(&callee).unwrap().clone();
             var h = self.held_lend_of(hl_v[..], hl_h[..], from[0]);
             if let Some(x) = swap.get(&h) {

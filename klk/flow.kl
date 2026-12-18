@@ -2,8 +2,7 @@
 //! the loans' (loans.kl's `flow` is F2's and F5's transfer): F6's gate,
 //! `flowing_gates`, and its error. The flow passes themselves are
 //! `run_checked`'s (ownstage.kl, `flow_passes`), with the direct calls
-//! they follow (F3) and the functions anything reads the membership of
-//! (R2) from ownstage.kl's `direct_callees` and `referenced`, SH5d's (the
+//! they follow (F3) from ownstage.kl's `direct_callees`, SH5d's (the
 //! copies SH5f-2 had here went at the merge, §53).
 
 use collections;

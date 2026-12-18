@@ -7546,7 +7546,7 @@ impl Ck {
     // ---- SH2d: `into_iter`, `iter`, `iter_mut`, `bytes` (iter_for.rs) ----
 
     /// `into_iter_call` and `views_method`'s `iter`, `iter_mut` and
-    /// `bytes`; None: not one of these (pends, the rest being d's).
+    /// `bytes`; None: not one of these.
     fn seq_method(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> Option<i64> {
         let m = format(self.text(name.name));
         let bt = self.ty_of(b);
@@ -20225,12 +20225,6 @@ impl Ck {
 
 impl Ck {
     // ---- SH2c1: generic calls (check/generic.rs) ----
-    //
-    // What SH2c1 leaves to its next part (SH2c2: traits.rs, user_ops.rs,
-    // convert.rs, R1's c) pends c where klc's code goes there: a plain
-    // view or `()` as a type argument (plainargs.rs, callonly.rs,
-    // viewparams.rs), an `Fn`-family or binding bound to learn from, a
-    // projection's or a `where`'s bound unmet. A closure argument pends d.
 
     /// `subst_known`: `t` with the parameters of `gens` whose type is known
     /// substituted.
@@ -20590,7 +20584,7 @@ impl Ck {
     /// `generic_args`: the arguments of a call of the generic function
     /// `fid` (parameter types `params`, all or those after the receiver;
     /// result `ret`) and its type arguments, `known` ones given. None after
-    /// an error (reported, or the function pending).
+    /// an error (reported).
     fn generic_args(var self, fid: i64, params: []const i64, ret: i64, args: ast.List, known: [dyn]Option<i64>, expected: Option<i64>, what: str, fname: str, pnames: []const String, span: Span) -> Option<([dyn]i64, [dyn]i64)> {
         self.generic_args_own(fid, params, ret, args, known, expected, what, fname, pnames, 0, span)
     }
@@ -20960,8 +20954,8 @@ impl Ck {
         }
     }
 
-    /// `targs_ok`: may the type arguments be given? A plain view or `()`
-    /// (plainargs.rs, callonly.rs, viewparams.rs: R1's c) pends c.
+    /// `targs_ok`: may the type arguments be given? (A plain view or `()`:
+    /// plainargs.rs, callonly.rs, viewparams.rs.)
     fn targs_ok(var self, gens: []const i64, targs: []const i64, span: Span) -> bool {
         var ok = true;
         // The call these type arguments are given at, if it may admit a
@@ -21482,8 +21476,7 @@ impl Ck {
 
     /// At the admitted call `cid` of `fid`: R3′ (LT2, LD240) on its whole
     /// result; R9 (LD239), the closures it hands a view of a plain view
-    /// (`r9_args`, `closure_structs`): c's still. False after an error or
-    /// a pend.
+    /// (`r9_args`, `closure_structs`). False after an error.
     fn admitted_after(var self, fid: i64, cid: i64, ret: i64, gens: []const i64, targs: []const i64, what: str, span: Span) -> bool {
         let rt = self.subst_all(ret, gens, targs);
         if !self.admitted_result_ok(cid, rt, what, span) {
@@ -22850,8 +22843,8 @@ impl Ck {
     //
     // A generic trait's call (its arguments' hint, `trait_hint_for`), the
     // messages when no trait gives the method (an `impl`'s bounds, a
-    // missing bound, a trait not seen), two traits' one method: SH2c2's,
-    // pending c. `Iterator`'s J and E methods: SH2d's, pending d.
+    // missing bound, a trait not seen), two traits' one method: SH2c2's.
+    // `Iterator`'s J and E methods: SH2d's.
 
     /// `not_a_function`: can't be a function, whatever its type.
     fn not_a_function(self, a: i64) -> bool {
@@ -24156,8 +24149,8 @@ impl Ck {
     /// `dyn_path_call`'s question: is `args`' first a local holding a trait
     /// object (`Shape.area(d)`, through its vtable: SH4b's)? Looser than
     /// klc's `dyn_receiver` (it takes a box of a `box dyn` too, and doesn't
-    /// ask whether the object has the trait): it can only pend SH4b where
-    /// klc would check, which the gate allows (the SH2c2a review's NIT 2).
+    /// ask whether the object has the trait), as the SH2c2a review's NIT 2
+    /// allowed when a dyn call pended SH4b.
     fn dyn_first_arg(self, args: ast.List) -> bool {
         if args.len == 0 {
             return false;
