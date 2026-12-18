@@ -12,7 +12,7 @@
 //! Main items: `Ast` (the arenas and the push helpers), `Item`, `FnDecl`,
 //! `StructDecl`, `EnumDecl`, `TraitDecl`, `ImplDecl`, `DeviceDecl`, `TypeKind`,
 //! `ExprKind`, `PatKind`, `Stmt`, `Module`; `Ast.clone_expr` and its kin copy a
-//! subtree (used by the later desugarings).
+//! subtree (used by parser.kl to copy a written type).
 //!
 //! Shape: tuple variants where ast.rs has struct variants (dump.kl prints them
 //! with ast.rs's field names); `Wide` for ast.rs's u128 and i128.

@@ -13,7 +13,7 @@
 //! temporary directory, removed at the end. The commands, their order, their
 //! options and the error messages are klc's (`klk:` for `klc:`).
 //!
-//! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`). Relies on: lower.kl
+//! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`), testrun.kl. Relies on: lower.kl
 //! (`Ir`, whose `double` and `atomics` flags say which runtime pieces are
 //! needed), process.kl and fs.kl, paths.kl, dump.kl.
 use os;

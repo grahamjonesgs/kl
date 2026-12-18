@@ -25,8 +25,8 @@
 //!
 //! Invariants: `f8_locals` and `f8_fns` are filled here (pipeline.kl calls `walk`
 //! before `ownstage.run_checked`) and read by holders.kl (`through_f8`, its own
-//! `ret_f8`/`param_f8`) and graph.kl (`Bd.f8_fn`); the graphs are wrong if the
-//! walk did not run first.
+//! `ret_f8`/`param_f8`; `Program.f8_fn`, read by holders.kl `holder_info` for the
+//! graph builder); the graphs are wrong if the walk did not run first.
 //!
 //! Relies on: hir.kl `Program`, types.kl, diag.kl, collections.
 

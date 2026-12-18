@@ -9,10 +9,9 @@
 //! program's functions (`user_fns`, `func_refs`, `reachable`, per-expression
 //! `expr`/`block`) and returns the refusals. Also `AstMarks`/`ast_marks`
 //! (source-level marks it needs), `HInfo` (each handler's place and name),
-//! `emitted`/`Emitted`, `linux_library_uses`, and, after monomorphization,
-//! `handler_checks`/`handler_post`: a conservative stand-in for what klc's
-//! `handler_drops`, `handler_auto_drops` and `handler_lang_calls` check on the
-//! instances.
+//! `emitted`/`Emitted`, `linux_library_uses`, and `handler_checks`, after
+//! monomorphization: `handler_drops`, `handler_auto_drops`, then (if they found
+//! nothing) `handler_lang_calls`, on the instances.
 //!
 //! Relies on: hir.kl, types.kl, names.kl (`Names`, `TraitFn`), check.kl,
 //! dynobj.kl (vtable slots), device, wide, ast, diag.

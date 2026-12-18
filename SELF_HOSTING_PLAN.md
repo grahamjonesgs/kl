@@ -11524,8 +11524,8 @@ klc is retired. This step is comments and one document; no code changed.
 - The generated files' headers come from their generators, so the generators were changed to emit
   the new text: klk/tools/libpin.py (libtext.kl), klk/tools/gen_docb.py (dochtml_data.kl),
   klk/tools/docb_head.kl (the head of docb.kl). `libpin.py --check` holds, and regenerating gives
-  no diff. debugesc.kl's and unicode.kl's headers are hand-written (their generator is a Rust
-  program that writes only the tables).
+  no diff. debugesc.kl's header is hand-written (esc_ranges.rs prints only the ranges); unicode.kl's
+  comes from klk/tools/unicode_tables.rs, changed to match (review corrections, below).
 - klk/ARCHITECTURE.md (about 530 lines): the two programs; the pipeline from source to executable
   in the order pipeline.kl runs it (lexer, parser, modules, merge, collect/names, check and its
   whole-program follow-ups, bridge, the view walks, ownstage, mono with instcheck, lower, build);
@@ -11567,3 +11567,35 @@ for removal.
 | `expect.py`, klc | 19,878 jobs, 0 differ, 0 stale (the fmt-repo records did not change: no line counts are stored) |
 | `expect.py --kind klk` (klk built from this tree by build-tools.sh) | 19,878 jobs, 0 differ, 0 stale |
 | `sh6.py sites` | regenerated (286 sites), committed |
+
+**Review corrections** (2026-12-18; review ~/.cache/kl-sh6s2-review/review.md: 6 invariants
+correct, 25 imprecise, 2 wrong). Comments, ARCHITECTURE.md and one generator only; no code changed.
+- §9's invariants rewritten after tracing each in the code: 3 (type arguments and boxes: the
+  checker's admissions, mono's `no_view_boxed`; no alignment rule) and 26 (hoist moves a node's
+  content to a new id; there is no forward, and mono moves nothing) were wrong; the 25 imprecise
+  ones now name where each is established and relied on. Added 34 (module `var`s live per
+  process), 35 (call ids and `last_call_id`) and 36 (span-keyed `boxed_views`): 36 invariants.
+- §1's module split (klc-tools holds every compiler module but main.kl); the pipeline diagram and
+  §2.3-§5 (regions in collect, regcheck in the checker, lt2x in the ownership stages, the
+  follow-ups after hook A, hook B after the view walks, `decide` private to `apply`, instcheck on
+  the admitted instances only, `MonoOut`, mono's roots, `--checked` is memory checking); §2.4's
+  error stop is before the bridge, and the bridge's guards (`sh5-admitted`, `unchecked-function`,
+  `unchecked-global`) are live; §8 (unitgold.py owns the unit-* goldens; the unit tests' modules;
+  fmt-repo records hold only `same`) and §10 (`klc build FILE --dump-at B`).
+- 29 module headers corrected as the review listed (graph, pipeline, check, merge, contexts,
+  cabi, lower, hir, instcheck, mono, types, f8walk, collect, super, lsp_base, docmain,
+  docb_head.kl then docb.kl, ide, dumpide, selfcheck, lsp_log, doc, doctest, unicode, and the
+  minor drops, moves, loans, ast, build).
+- unicode.kl's header comes from klk/tools/unicode_tables.rs, which wrote the old one: the
+  generator now writes the corrected header (users: the language server and super.kl), and
+  rerunning it reproduces klk/unicode.kl byte for byte.
+
+| gate | result |
+|---|---|
+| diff of klk/*.kl against a402a2a with comment and blank lines removed | empty (96 files) |
+| `klc fmt --check klk/*.kl` | clean |
+| `libpin.py --check`, `gen_docb.py --check` | current |
+| unicode_tables.rs (rustc 1.99.1) | reproduces klk/unicode.kl |
+| `sh6.py sites` | regenerated (286 sites; only klk line numbers changed) |
+| `expect.py`, klc | 19,878 jobs, 0 differ, 0 stale |
+| `expect.py --kind klk` (build-tools.sh pair from this tree) | 19,878 jobs, 0 differ, 0 stale |

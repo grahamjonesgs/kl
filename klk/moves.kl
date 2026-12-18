@@ -12,7 +12,7 @@
 //! `s_same`, `s_union`, `s_add_all`) are shared with loans.kl and ownstage.kl.
 //!
 //! Callers: ownstage.kl (`pre_diags`, `check_with_xf`); loans.kl (the path
-//! helpers).
+//! helpers); instcheck.kl (the sorted-set helpers).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`, `Place`), drops.kl (`FnDrops`),
 //! hir.kl, types.kl, markdown.kl (fix texts).

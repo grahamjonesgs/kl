@@ -1,11 +1,11 @@
-//! Unicode for klc's tools: Rust's `char::is_whitespace`, `is_control` and
+//! Unicode for the language server: Rust's `char::is_whitespace`, `is_control` and
 //! `is_alphanumeric`, `str::trim` and its kin, and `str::to_lowercase` (with its
 //! final-sigma rule), on UTF-8 text: a `str` is bytes, and a char is its code point
 //! as a `u32`.
 //!
-//! Stage: support for the tools only (fmt, doc, lsp: tools.kl, lsp_*.kl, doctest.kl,
-//! dump.kl); the compiler doesn't use it. The text given is valid UTF-8 (klc's are
-//! Rust `str`s).
+//! Stage: support for the language server only (lsp.kl, lsp_*.kl, super.kl; tools.kl's
+//! tests); neither the compiler nor the formatter uses it. The text given is valid UTF-8
+//! (klc's are Rust `str`s).
 //!
 //! Generated, don't edit: by klk/tools/unicode_tables.rs from the char tables of rustc
 //! 1.99.1, the toolchain that builds klc (rerun it when that changes,

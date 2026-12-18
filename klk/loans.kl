@@ -27,7 +27,7 @@
 //! Results out of `run`: the diagnostics, `cross` (a store accepted across a
 //! parameter's parts, which makes the function xpart) and `flows`.
 //!
-//! Callers: ownstage.kl only (`check_with_xf`, `check_run`, `held_classes`).
+//! Callers: ownstage.kl (`check_with_xf`, `check_run`, `held_classes`) and selfcheck.kl.
 //! `pend_group` / `classify_pend` and the `pend` field are leftovers of the
 //! staged port; this pending machinery is being removed (branch sh6s3).
 //!

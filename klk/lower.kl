@@ -31,7 +31,7 @@
 //!
 //! Callers: pipeline.kl (`lower_ir`, `plain`, `PENDED`), main.kl (`klk stage
 //! lower`), mono.kl (`func_symbol`). Relies on: hir.kl `Program`, types.kl,
-//! cabi.kl (C classification), machine.kl, dynobj.kl, wide.kl (128-bit ints),
+//! cabi.kl (`in_list`, `f64_libm`; the classifier itself is here, `c_sig`), machine.kl, dynobj.kl, wide.kl (128-bit ints),
 //! debuginfo.kl, spill.kl, names.kl, dump.kl.
 //!
 //! Invariants: every drop plan, instance and region the lowering reads was

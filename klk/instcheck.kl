@@ -20,8 +20,8 @@
 //! main.kl, selfcheck.kl. Ported from lt2u.rs's `check_instances`.
 //!
 //! Invariants:
-//! - Needs the whole-program ownership run first: `Seed` carries its xpart set
-//!   and gates. Established in ownstage.kl (`run_checked`), relied on here.
+//! - Needs the whole-program ownership run first: `Seed` carries its xpart and
+//!   flowing sets (pipeline.kl fills it from ownstage's `Checked`), relied on here.
 
 use collections;
 use diag.{Span, Diag};

@@ -36,7 +36,8 @@
 //! Invariants:
 //!  - The probe numbering is per request: `probe_start` counts the probes of the request being
 //!    handled, and `Q N` on fd 3 gives the supervisor the number it later names in `fail`
-//!    (established here, relied on in super.kl and lsp_base.kl `probe_analysis`).
+//!    (counted here, reset for each request in lsp.kl's request handler; relied on in super.kl
+//!    and lsp_base.kl `probe_analysis`).
 use os;
 use c;
 use fs;

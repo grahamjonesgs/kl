@@ -6,9 +6,10 @@
 //! read; lexer and parser (ast.kl arenas); `modules.load_files`; `merge.merge`; `collect.collect`
 //! and `check.check` (names, then bodies, giving hir.kl's program); the AST dropped (`phase
 //! "ast"`); the checker's follow-ups (`checked_parts`: call-only, view parameters, obligations;
-//! then `contexts`, `expand`, `recviews`); `bridge` (the checker's result made into the
-//! `hir.Program`); `ownstage.run_checked` (ownership checks, the borrow check with graph,
-//! loans, holders, moves, f8walk and r9walk, then the drops: hoist, exits, plans, apply);
+//! then `linux_library_uses`, `expand`, `recviews`, `contexts`); `bridge` (the checker's result
+//! made into the `hir.Program`); `r9walk`/`f8walk` (the view walks); `ownstage.run_checked`
+//! (hoist, exits, call regions; holders, the graphs, the drops' analysis and the borrow check
+//! with moves and loans; `drops.apply`);
 //! `mono.run_handled` (with the instance checks, instcheck.kl); `lower.lower_ir` (LLVM IR text,
 //! spilled to a file function by function: spill.kl); `build.link` (clang). `klk check` stops
 //! before the lowering and judges the program. `KLK_PHASES=1` prints each stage's time and
@@ -32,8 +33,9 @@
 //!    what it needs from the AST before then (`contexts.ast_marks`). Established in `front_rec`;
 //!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
 //!  - `Program.admitted` (the plain views a call may take, plainargs.rs's admissions) is recorded
-//!    by the checker and read by the drops and the holders; a checked call that would admit a
-//!    plain view without a record is refused (`bridge`, reason `sh5-admitted`).
+//!    by the checker and read by holders, graph, r9walk, lt2x, instreg and mono; a checked call
+//!    that would admit a plain view without a record is refused (`bridge`, reason
+//!    `sh5-admitted`).
 //!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
 //!    by `front_rec` and read by `check_file` for `klk check`'s per-pass keys.
 use jlib;
@@ -2975,7 +2977,7 @@ pub struct Analyzed {
 /// after it and after mono. A file without `fn main` is checked as a module
 /// (`module_ok`), with `context`, the other modules of the open program it
 /// belongs to (klc's `Files.context`). The modules are read from the open
-/// documents first (modules.kl `READ_HOOK`, which the server sets).
+/// documents first (modules.kl `READ_HOOK`, which lsp_base.kl `analyze` sets).
 pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, context: [dyn]String) -> Analyzed {
     let m = if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
     var why = Why.new();

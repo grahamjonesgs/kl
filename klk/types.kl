@@ -24,7 +24,7 @@
 //! lower, the ownership stages, lsp_*, doc).
 //!
 //! Invariants:
-//! - Type equality is id equality: every constructor goes through `Tys.mk`.
+//! - Type equality is id equality: every constructor goes through `Tys.node`, the hash-consing table.
 //!   Relied on by every stage that keys tables or compares types by `Ty`.
 //! - Dump readers (hirio.kl) must not depend on interner order; ids are not
 //!   stable across runs, only the types' meaning is.

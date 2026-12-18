@@ -3,9 +3,9 @@
 //!
 //! `analyse` runs a dataflow over a function's graph in reverse post-order
 //! (`rpo`): which paths have been moved, which parts are surely not held, which
-//! temporaries are surely made. `decide` gives each owner a plan by exit
-//! (drop whole, drop parts, none), merged over the exits; `FnDrops` (its
-//! `points`, `Point` and `Escape` records) is the result. `apply` writes the
+//! temporaries are surely made; `FnDrops` (its `points`, `Point` and `Escape`
+//! records) is the result. `apply` gives each owner a plan by exit (drop whole,
+//! drop parts, none), merged over the exits by its private `decide`, and writes the
 //! plans into the tree, which mono.kl copies into instances and lower.kl reads
 //! when it emits drops. `number_exits` numbers a function's exits (return,
 //! break, continue, `?`, block ends); `run` is check's step from hook B to
@@ -19,8 +19,8 @@
 //! machinery (`PENDED`, `PEND_WHY`) is being removed (branch sh6s3).
 //!
 //! Callers: ownstage.kl (`analyse`, `apply`, `number_exits`; moves.kl's
-//! `escape_warnings` and loans.kl's live set read the `FnDrops`), pipeline.kl
-//! (`hover_texts`), main.kl (`run`).
+//! `escape_warnings` and loans.kl's live set read the `FnDrops`), instcheck.kl
+//! (`analyse`), pipeline.kl (`hover_texts`), main.kl (`run`).
 //!
 //! Invariants: plans are written into the tree (`apply`) only when no error was
 //! found; mono.kl and lower.kl treat a missing plan as "no drop".

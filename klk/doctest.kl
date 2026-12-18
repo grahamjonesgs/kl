@@ -18,7 +18,7 @@
 //! The built example runs as testrun.kl's `run_limited` runs a test (the `child` library; the
 //! lines are testrun.kl's own, copied here).
 //!
-//! Relies on: doc.kl and docb.kl (the examples and the prelude text), markdown.kl, modules.kl,
+//! Relies on: doc.kl, docb.kl (the built-ins' examples), markdown.kl, modules.kl,
 //! pipeline.kl, docfs.kl, child/process/fs.
 use os;
 use diag.{Diags};

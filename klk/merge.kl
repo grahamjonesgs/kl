@@ -2,8 +2,9 @@
 //!
 //! Stage: front end, after modules.kl, before names (collect.kl, names.kl).
 //! `merge(l, env, diags, table, tree)` takes the `Loaded` modules and returns
-//! `Merged`: `Modules` (the item table and its lookups), `module_clashes`,
-//! `check_ref`, and the `Rewriter` of qualified names.
+//! `Merged { m, mods }`: the merged module and `Modules` (the item table and its
+//! lookups); `module_clashes` and `check_ref` check the uses and qualified names
+//! on the way.
 //!
 //! The modules' items become one tree, each named by its key (`f` in the program's
 //! file, `m.f` in module `m`; a method `Type::f`, a trait impl's `impl#N::f`);

@@ -8,7 +8,7 @@
 //! `Local`, `InstRec`, `Verdict`/`ViewVerdict`, `Call`, `Sig` and the other
 //! records are the tables. The reporting functions (`use_`, `expr`, `local`,
 //! `note`, `inst`, `retype`, `verdicts`, `forget`, ...) are what check.kl,
-//! names.kl, expand.kl and pipeline.kl call.
+//! names.kl, traits.kl and pipeline.kl call (ownstage.kl reads `STORE_EFFECT`).
 //! Recording is on only where the front end is asked to record
 //! (`CheckOptions.record`: `klk dump-ide`, `klk check --record`, the language
 //! server); every hook is written `if g.rec.on { ide.REPORT(&g.rec, ...) }`, so

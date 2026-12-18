@@ -7,8 +7,8 @@
 //! `tools_main` calls `install` and then `compiler`, which runs the compiler's command (`build`,
 //! `check`, `test`, `run`, `dump-ide`) through the same pipeline.kl functions klk's `klc` runs.
 //! The checks live here, in klc-tools' program only; the compiler's passes reach them through
-//! hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`, `mono.SC_MONO`) that are None in klk's
-//! `klc`, and a few one-line checks in place under `diag.SELF_CHECK`. klk's `klc` (klk/main.kl,
+//! hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`, `mono.SC_MONO`, and
+//! `holders.SC_OWNING` while `mono_recheck` runs) that are None in klk's `klc`, and a few one-line checks in place under `diag.SELF_CHECK`. klk's `klc` (klk/main.kl,
 //! whose self-build the fixed point's peak ratchet limits) carries only the hooks' calls: off,
 //! each is one load and branch. `KLK_SELFCHECK_TRACE` makes each check say once that it had
 //! something to check (`ran`), so that a check that never meets its case shows (stages.py
@@ -24,7 +24,8 @@
 //! the commands. Called from tools.kl only.
 //!
 //! Invariants:
-//!  - Each hook is a `pub var` set only by `install`: the compiler's passes must call it at
+//!  - Each hook is a `pub var`: `install` sets the first four; `holders.SC_OWNING` is set
+//!    only for the duration of `mono_recheck`'s ownership run. The compiler's passes must call it at
 //!    the points the checks assume (established in hir.kl, graph.kl, loans.kl, mono.kl at each
 //!    `if let Some(h) = SC_...`; relied on here: a check meets the state its hook's caller
 //!    leaves, e.g. `mono_recheck` runs for the instances from `first`).

@@ -23,7 +23,7 @@
 //!   what earlier ones set (`g.tys.traits.lang` before `bound_instances`;
 //!   `dispatch` after the impl heads). Established here, relied on in traits.kl.
 //! - A non-literal array length is left for the checker, which works lengths out
-//!   itself (check.kl `give_lens`); `len_hook` is cleared when hook A starts.
+//!   itself (check.kl `give_lens`); `len_hook` is cleared when `check.check` starts.
 
 use collections;
 use diag.{Diag, Diags, Span, find_from, starts_with};

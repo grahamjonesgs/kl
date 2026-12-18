@@ -12,15 +12,15 @@
 //! (private-in-public, missing methods ...) are all here, as methods of `Ck`.
 //!
 //! Output: typed HIR per function (`hir.Func` bodies), with each call's
-//! resolution, obligations the ownership stages read (`Obligation` lists in
-//! `Names`), generic edges (expand.kl's `call_edges`/`trait_edges`) and the
+//! resolution, obligations checked after hook A (callonly.kl `check_obligations`;
+//! `Obligation` lists in `Names`), generic edges (expand.kl's `call_edges`/`trait_edges`) and the
 //! editor's records (`ide`). `check` is "hook A"; pipeline.kl then runs expand,
 //! hoist/drops/graph/loans/... (hook B to C), mono (C to D) and lower.
 //!
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, cover.kl,
 //! expand.kl, dynobj.kl, wide, ovf, cabi, regcheck, uses, device, attrs, jlib,
 //! process, ide, dump.
-//! Used by: pipeline.kl (`check_file`), main.kl, doc.kl, genboard.kl, lsp_*,
+//! Used by: pipeline.kl (`front_rec`), main.kl, doc.kl, genboard.kl, lsp_*,
 //! dumphir.kl, and later stages that call its helpers (mono, instcheck, graph,
 //! loans, ownstage, viewparams, callonly, contexts).
 //! Ported from src/check.rs and src/check/*.rs.

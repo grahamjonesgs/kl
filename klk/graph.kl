@@ -23,15 +23,16 @@
 //!
 //! The arms of `expr_kind` are their own functions, called through a table
 //! (`Outlined`): an expression's recursion would hold their frames at every
-//! level, which overflows klk's 8 MB stack on very deep bodies.
+//! level, which would multiply the stack a deep body needs (stage-edge's deep
+//! and chain programs).
 //!
 //! Settings: `GQUIET` (no builder lines on stderr), `REC`/`NOTES` (record the
 //! hover notes for the language server), `SC_GRAPH` (the self-check hook). The
 //! builder's pending machinery (`pending`) is being removed (branch sh6s3).
 //!
 //! Invariants: the program has had `hoist.hoist_lends`, `drops.number_exits` and
-//! `instreg.fill_call_regions` applied and f8walk.kl / r9walk.kl run (all in
-//! ownstage.kl `run_checked`); the builder relies on those marks and on
+//! `instreg.fill_call_regions` applied (ownstage.kl `run_checked`), and
+//! pipeline.kl has run f8walk.kl / r9walk.kl before it; the builder relies on those marks and on
 //! holders.kl's `holder_info`, `r9_root` and `param_f8`.
 //!
 //! Relies on: hir.kl (`Program`, expressions, patterns), types.kl, holders.kl,

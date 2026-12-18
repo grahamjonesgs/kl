@@ -11,8 +11,9 @@
 //! (`ctl`, fd 3) and the fault specs; child.kl (processes, `poll`), json.kl, unicode.kl.
 //!
 //! Invariants:
-//!  - The fd 3 lines and `Klk-Mark` frames below are written by lsp_server.kl (`send`, `ctl`)
-//!    and parsed here; the two must change together. A worker that writes a message without its
+//!  - The fd 3 lines and `Klk-Mark` frames below are written by lsp.kl's worker loop,
+//!    lsp_server.kl `Server.tell`/`mark` (and `state_line`) and lsp_log.kl
+//!    `probe_start`/`probe_end`, and parsed here; the two must change together. A worker that writes a message without its
 //!    mark, or an `S` line that disagrees with its documents, makes a restore wrong.
 //!
 //! **The client's side.** stdin is read on fd 0 directly and framed as klc's reader frames it

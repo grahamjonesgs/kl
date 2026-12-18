@@ -7,8 +7,8 @@
 //! text), `find_index`/`find` (a code span's text to its built-in), `first_paragraph`,
 //! `lsp` (`Lsp`: the editor's view of a built-in), `LOGO_B64` (dochtml.kl's logo),
 //! `prelude_trait`, `PreludeTrait` and `PreludeMethod` (the prelude's traits, parsed from
-//! lib/prelude.kl's text, which the caller reads from the library directory, where klc embeds
-//! it) and `replace`. Used by doc.kl,
+//! lib/prelude.kl's text, which the caller passes: the embedded library's, docmain.kl
+//! `prelude_text`) and `replace`. Used by doc.kl,
 //! dochtml.kl, doctest.kl and lsp_common.kl, lsp_hover.kl, lsp_complete.kl,
 //! lsp_complete_traits.kl and lsp_sig.kl.
 //!

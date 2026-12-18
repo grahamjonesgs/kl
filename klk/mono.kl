@@ -30,7 +30,8 @@
 //! Invariants:
 //! - The program's drops are planned and applied before mono (ownstage.kl),
 //!   because instances copy the templates' plans. Relied on here.
-//! - Trees are deep: all walks use an explicit stack, not recursion.
+//! - Trees are deep: the instance copy and the body walks use an explicit stack;
+//!   the remaining recursion is over types and constant initialisers.
 
 use collections;
 use diag.{Span, Diag, Diags};
