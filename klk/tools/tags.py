@@ -34,6 +34,9 @@ sys.dont_write_bytecode = True
 import oracle  # noqa: E402
 
 REPO = oracle.REPO
+
+
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 STEPS = ['a1', 'a2', 'const', 'b1', 'b2', 'c', 'd', 'SH4b']
 
 
@@ -817,7 +820,7 @@ def one(klc, f, forms):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    ap.add_argument('--klc', default=default_klc())
     ap.add_argument('--forms', default='sigs,fns')
     ap.add_argument('--only')
     ap.add_argument('--jobs', type=int, default=8)

@@ -8,6 +8,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=${ORACLE_OUT:-$HOME/.cache/kl-sh2-tmp/oracle}
 mkdir -p "$out"
 klc=${KLC:-$repo/target/release/klc}
+[ -x "$klc" ] || klc=$repo/build/klc
 klk=$out/klk
 echo "klk: $(cat "$repo"/klk/*.kl | wc -l) lines of Kl in $(ls "$repo"/klk/*.kl | wc -l) files"
 start=$(date +%s.%N)

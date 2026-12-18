@@ -7,7 +7,17 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const KLC: &str = env!("CARGO_BIN_EXE_klc");
+/// The klc under test: `$KLC`, else the Rust klc cargo built, else (tests/Cargo.toml, the
+/// suite's own package without src/: SELF_HOSTING_PLAN §81) the checkout's build/klc.
+/// A relative `$KLC` is taken from the checkout, as the suite takes it.
+fn klc_bin() -> PathBuf {
+    let m = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo = if m.join("lib/prelude.kl").exists() { m } else { m.parent().unwrap() };
+    match std::env::var("KLC") {
+        Ok(k) if !k.is_empty() => repo.join(k),
+        _ => option_env!("CARGO_BIN_EXE_klc").map_or_else(|| repo.join("build/klc"), PathBuf::from),
+    }
+}
 
 const MESSY: &str = "fn main()\n{\nlet x=1;\n    print(x, \"\\n\");\n}\n";
 const DOC: &str = "/// Adds.\n///\n/// ```\n/// print(1 + 1, \"\\n\");\n/// ```\npub fn add(a: i64, b: i64) -> i64 { a + b }\ntest fn adds() { assert(add(1, 2) == 3); }\nfn main() { print(add(1, 2), \"\\n\"); }\n";
@@ -24,7 +34,7 @@ fn dir(name: &str) -> PathBuf {
 }
 
 fn klc(d: &Path, args: &[&OsStr], stdout: Stdio) -> Output {
-    Command::new(KLC).args(args).current_dir(d).stdin(Stdio::null()).stdout(stdout).stderr(Stdio::piped()).output().unwrap()
+    Command::new(klc_bin()).args(args).current_dir(d).stdin(Stdio::null()).stdout(stdout).stderr(Stdio::piped()).output().unwrap()
 }
 
 fn os(args: &[&str]) -> Vec<&'static OsStr> {
@@ -144,7 +154,7 @@ fn kf10_review_stderr_failures() {
                 drop(r);
                 Stdio::from(w)
             };
-            let o = Command::new(KLC).args(*cmd).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(err).output().unwrap();
+            let o = Command::new(klc_bin()).args(*cmd).current_dir(&d).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(err).output().unwrap();
             assert_eq!(o.status.code(), Some(*want), "{cmd:?} {sink}");
         }
     }

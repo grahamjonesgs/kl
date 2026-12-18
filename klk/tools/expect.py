@@ -3,9 +3,10 @@
 SH6s-1): what a user sees of a Kl compiler, recorded once (with klc, while it is the
 reference) and checked against any compiler, klk included, with nothing else needed.
 
-  klk/tools/expect.py [--compiler K] [--only F,...] [--match TEXT] [--update] ...
+  klk/tools/expect.py [--compiler K] [--only F,...] [--match TEXT] [--against K0]
+                      [--update KEY... | --update-all [--force]] ...
 
-K is the compiler judged (default $KLC, else target/release/klc). klk is the `klc` that
+K is the compiler judged (default $KLC, else target/release/klc, else build/klc). klk is the `klc` that
 klk/tools/build-tools.sh builds (with `klc-tools` beside it): `--kind klk` (found by
 itself from `klc-tools`) sets KLK_LIB to this tree's lib/ and reads the word `klk` as
 `klc` in what klk writes on stderr (on stdout too for the command-line usage), the one
@@ -40,14 +41,23 @@ sorted by key; tests/expect/README says how to read them):
             unchanged
   cli       the command line: usage, unknown commands and options, the environment
             (sh6.py's cli matrix for build, run, test and the top level)
+  driver    the commands `build` runs (clang, ld.lld, llvm-ar) at each target and
+            -O, -g, --checked, --lib, -l, C files: logging stand-ins, no toolchain
+            (§81.7: the IR doesn't depend on -O, so nothing else sees it reach clang)
 
 Times (`0.12 s`), temporary paths and this checkout's path are masked; the few
 outputs that vary from run to run are masked or left out by name below.
 
+The caller's KLC_*, KLK_*, KL_* and KLAUSSCPU_* variables are cleared (the toolchain's
+locations kept, but not for `cli`). A program that fails its own lines is a failure; only
+the known timing tests (TIMING) are run once more first.
+
 Exit 0 when everything matches, 1 on a difference (each printed with the stored and
-the new record), 2 when the harness itself fails. `--update` writes what the compiler
-gives as the new expectations (for a deliberate change: review `git diff tests/expect
-tests/ir.sums` before committing).
+the new record), 2 when the harness itself fails. `--against K0` reruns each differing
+job with K0 (a previous build) and K in full, the IR and long outputs written out, and
+prints the two as a diff. `--update KEY...` stores what the compiler gives for those
+records, `--update-all` for the run's changes (new records only:
+a changed one, or past --max-changes, is refused unless --force); both print every change first (gold.py; SELF_HOSTING_PLAN §81.7).
 """
 import argparse
 import concurrent.futures as cf
@@ -65,13 +75,19 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gold  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
 IR_SUMS = os.path.join(REPO, 'tests/ir.sums')
 IR_SUMS_HEAD = "# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)"
 TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none']
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
-FAMILIES = ['build', 'run', 'test', 'fmt', 'doc', 'doctest', 'cli']
+FAMILIES = ['build', 'run', 'test', 'fmt', 'doc', 'doctest', 'cli', 'driver']
 
 # What a command may write (bytes): past this it is killed by SIGXFSZ. Of an output at
 # most OUT_READ bytes are read back, then its size and digest (sh6.py's limits).
@@ -79,9 +95,15 @@ OUT_MAX = 512 << 20
 OUT_READ = 16 << 20
 # A text output longer than this is stored as its size and digest.
 INLINE_MAX = 16 << 10
+# In full mode (--against) a digested output is written out whole up to this size.
+FULL_MAX = 8 << 20
 COMPILE_TIMEOUT = 300
 # suite.rs's RUN_TIMEOUT.
 RUN_TIMEOUT = 60
+# The run records that may be retried once when they fail their own lines (§81.7, the h2prep
+# review's MINOR-2): programs whose output order depends on timers due at the same moment. No
+# other program is retried.
+TIMING = {'run tests/run/every_several.kl'}
 
 # ---- outputs that vary from run to run --------------------------------------------------
 
@@ -131,6 +153,21 @@ def read_out(f, most):
     return head + f'\n[output of {n} bytes, sha256 {h.hexdigest()[:16]}]\n'.encode()
 
 
+# The caller's environment is not the records' (the h2prep review's MINOR-4): every KLC_*,
+# KLK_*, KL_* and KLAUSSCPU_* variable is cleared before a job runs, but the toolchain's
+# locations, which only say where clang and the KlaussCPU kit are (the documented way to find
+# them when the siblings aren't beside the checkout). No `cli` job gets even those: it sets
+# what it tests itself.
+TOOLCHAIN_VARS = ('KLAUSSCPU_LLVM_BIN', 'KLC_KLAUSSCPU_RUNTIME', 'KLC_KLAUSSCC', 'KLC_CLANG', 'KLC_KLAUSSCPU_CLANG')
+
+
+def clean_env(toolchain=True):
+    e = {k: v for k, v in os.environ.items() if not k.startswith(('KLC_', 'KLK_', 'KL_', 'KLAUSSCPU_'))}
+    if toolchain:
+        e.update({k: os.environ[k] for k in TOOLCHAIN_VARS if k in os.environ})
+    return e
+
+
 class Ctx:
     """The compiler judged and the run's settings."""
 
@@ -138,11 +175,10 @@ class Ctx:
         self.compiler = a.compiler
         self.kind = a.kind
         self.tmp = a.tmp
-        self.env = dict(os.environ)
-        for k in ('KLC_HOST', 'KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE', 'KL_MMIO_LOG', 'KL_MMIO_MOCK'):
-            self.env.pop(k, None)
+        self.env = clean_env()
+        self.cli_env = clean_env(toolchain=False)
         if self.kind == 'klk':
-            self.env['KLK_LIB'] = os.path.join(REPO, 'lib')
+            self.env['KLK_LIB'] = self.cli_env['KLK_LIB'] = os.path.join(REPO, 'lib')
         self.baremetal = baremetal_available()
 
 
@@ -171,10 +207,18 @@ def kl(ctx, args, cwd, **kw):
     return run([ctx.compiler] + args, cwd, env=kw.pop('env', ctx.env), **kw)
 
 
+_QUOTED = re.compile(rb'^ *[0-9]* *\|')
+
+
 def named(ctx, b):
     """klk's name read as klc's (until the switch, SH6h): the word, not a path's
-    `klk/` (klk/tools/stage-edge's programs)."""
-    return re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', b) if ctx.kind == 'klk' else b
+    `klk/` (klk/tools/stage-edge's programs), and not in a diagnostic's quoted source
+    lines (`NNN | ...`), which are the program's own text (frozen.py's fmt mutant of
+    klk/main.kl quotes klk's `"klk stage ..."` strings)."""
+    if ctx.kind != 'klk':
+        return b
+    return b''.join(ln if _QUOTED.match(ln) else re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', ln)
+                    for ln in b.splitlines(keepends=True))
 
 
 # ---- FNV-1a, as tests/ir.sums ---------------------------------------------------------------
@@ -232,7 +276,7 @@ def text(tag, b, inline=True):
     characters but tab are written \\xNN."""
     if not b:
         return []
-    if not inline or len(b) > INLINE_MAX:
+    if (not inline or len(b) > INLINE_MAX) and not (gold.full() and len(b) <= FULL_MAX):
         return [f'{tag}# {len(b)} bytes sha256 {sha(b)}']
     s = b.decode('utf-8', 'backslashreplace')
     s = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', lambda m: f'\\x{ord(m.group(0)):02x}', s)
@@ -577,7 +621,10 @@ def ir_record(ctx, r, sums_key=None, extra=()):
     when SUMS_KEY is given: not in the record then)."""
     st, out, err = r
     res = Result([status(st)] + text('err', named(ctx, subs_of(ctx, err, extra))))
-    if st == 0 and out:
+    if st == 0 and out and gold.full():
+        # (--against: the IR itself.)
+        res.lines += text('ir', subs_of(ctx, out, extra))
+    elif st == 0 and out:
         h = fnv1a(subs_of(ctx, out, extra))
         if sums_key:
             res.sums[sums_key] = h
@@ -607,11 +654,17 @@ def build_jobs(ctx):
                     return ir_record(ctx, res, None if checked else key)
                 jobs.append(Job('build', shard, f'build {r} {t}', fn, [] if checked else [key]))
             if d != 'tests/hw' and not checked:
-                # The checked build's IR and -g's, at x86_64-linux (sh6.py's buildg).
-                for extra in (['--checked'], ['-g']):
-                    def fn(ctx, jd, r=r, flags=flags, extra=extra):
-                        return ir_record(ctx, kl(ctx, ['build', r, '--target', 'x86_64-linux', '--emit-ll', '-o', '-'] + flags + extra, REPO, read=OUT_MAX))
-                    jobs.append(Job('build', shard, f'build {r} x86_64-linux {extra[0]}', fn))
+                # The checked build's IR and -g's, at x86_64-linux (sh6.py's buildg); h2's
+                # preparation (SELF_HOSTING_PLAN §81) the rest of buildg's: -g at the other two
+                # targets, --checked at klausscpu-linux (not a C library's), -g --checked at
+                # x86_64-linux.
+                more = [('x86_64-linux', ['--checked']), ('x86_64-linux', ['-g']), ('klausscpu-linux', ['-g']), ('klausscpu-none', ['-g'])]
+                if '--lib' not in flags:
+                    more += [('klausscpu-linux', ['--checked']), ('x86_64-linux', ['-g', '--checked'])]
+                for t, extra in more:
+                    def fn(ctx, jd, r=r, flags=flags, extra=extra, t=t):
+                        return ir_record(ctx, kl(ctx, ['build', r, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, REPO, read=OUT_MAX))
+                    jobs.append(Job('build', shard, f'build {r} {t} {" ".join(extra)}', fn))
     # tests/fail: fail_test's builds.
     for p in kl_files(os.path.join(REPO, 'tests/fail')):
         r = rel(p)
@@ -672,7 +725,49 @@ def build_jobs(ctx):
             def fn(ctx, jd, g=g, t=t, flags=flags):
                 return ir_record(ctx, kl(ctx, ['build', g] + (['--target', t] if t else []) + ['--emit-ll', '-o', '-'] + flags, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX))
             jobs.append(Job('build', 'build-guide', f'build guide/{g}' + (f' {t}' if t else ''), fn))
+        # (h2's preparation, SELF_HOSTING_PLAN §81: sh6.py buildg's -g at the program's
+        # targets, --checked at the hosted ones.)
+        if e.errors or not tgs or None in tgs:
+            continue
+        more = [(t, ['-g']) for t in tgs] + [(t, ['--checked']) for t in tgs if t != 'klausscpu-none' and '--lib' not in flags]
+        for t, extra in more:
+            def fn(ctx, jd, g=g, t=t, flags=flags, extra=extra):
+                return ir_record(ctx, kl(ctx, ['build', g, '--target', t, '--emit-ll', '-o', '-'] + flags + extra, os.path.join(ctx.tmp, 'guide'), read=OUT_MAX))
+            jobs.append(Job('build', 'build-guide', f'build guide/{g} {t} {extra[0]}', fn))
+    # `test`'s IR with -g and --checked at x86_64-linux (sh6.py buildg's `test_ir`; h2's
+    # preparation): tests/klctest's programs and lib/'s tests, the IR `test` gives clang caught
+    # by a stand-in clang that keeps it and fails.
+    tprogs = [p for p in kl_files(os.path.join(REPO, 'tests/klctest'))] + [os.path.join(REPO, 'lib', f) for f in sorted(os.listdir(os.path.join(REPO, 'lib'))) if f.endswith('.kl')]
+    for p in tprogs:
+        r = rel(p)
+        for extra in (['-g'], ['--checked']):
+            def fn(ctx, jd, p=p, extra=extra):
+                return test_ir_record(ctx, jd, p, extra)
+            jobs.append(Job('build', 'build-other', f'build {r} test x86_64-linux {extra[0]}', fn))
     return jobs
+
+
+_CATCH = threading.Lock()
+
+
+def test_ir_record(ctx, jd, p, extra):
+    """`test P --target x86_64-linux EXTRA`'s status, stderr and the IR it gives clang (a
+    stand-in clang, KLC_CLANG, keeps the prog.ll it is given and fails: sh6.py's test_ir)."""
+    catcher = os.path.join(ctx.tmp, 'catch-clang.sh')
+    with _CATCH:
+        if not os.path.exists(catcher):
+            with open(catcher + '.new', 'w') as f:
+                f.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+            os.chmod(catcher + '.new', 0o755)
+            os.replace(catcher + '.new', catcher)
+    out = os.path.join(jd, 'caught.ll')
+    env = dict(ctx.env, KLC_CLANG=catcher, KLK_CATCH_LL=out)
+    st, _, err = kl(ctx, ['test', os.path.basename(p), '--target', 'x86_64-linux'] + extra, os.path.dirname(p), env=env)
+    res = Result([status(st)] + text('err', named(ctx, mask_times(subs_of(ctx, err)))))
+    if os.path.exists(out):
+        ir = subs_of(ctx, open(out, "rb").read())
+        res.lines += text('ir', ir) if gold.full() else [f'ir {fnv1a(ir)}']
+    return res
 
 
 _GUIDE = {}
@@ -827,7 +922,7 @@ def checked_paths(ctx, jd):
 
 
 def udiff(a, b, n=40):
-    d = list(difflib.unified_diff(a.split('\n'), b.split('\n'), 'expected', 'got', lineterm='', n=1))
+    d = gold.intraline(list(difflib.unified_diff(a.split('\n'), b.split('\n'), 'expected', 'got', lineterm='', n=1)))
     if len(d) > n:
         d = d[:n] + [f'... ({len(d) - n} more lines)']
     return '\n'.join(d)
@@ -854,10 +949,10 @@ _USAGE = {}
 
 def usage(ctx):
     with _GUIDE_LOCK:
-        if 'u' not in _USAGE:
+        if ctx.compiler not in _USAGE:
             st, out, _ = kl(ctx, ['--help'], ctx.tmp)
-            _USAGE['u'] = named(ctx, out) if st == 0 and len(out) > 200 else None
-        return _USAGE['u']
+            _USAGE[ctx.compiler] = named(ctx, out) if st == 0 and len(out) > 200 else None
+        return _USAGE[ctx.compiler]
 
 
 def copy_files(src_dir, dst):
@@ -1066,6 +1161,9 @@ def tree(root, mask=lambda t: t):
                 b = open(p, 'rb').read()
                 d = 'binary' if b.startswith(b'\x7fELF') or b.startswith(b'!<arch>\n') else sha(b)
                 out.append(f'{rp} file {st.st_mode & 0o7777:o} n{st.st_nlink} {d}')
+                if gold.full() and d != 'binary':
+                    # (--against: the contents, not their digest.)
+                    out += text(f'  {rp}', mask(b.decode('utf-8', 'surrogateescape')).encode('utf-8', 'surrogateescape'))
     return [ln.encode('utf-8', 'surrogateescape').decode('utf-8', 'backslashreplace') for ln in out]
 
 
@@ -1302,7 +1400,7 @@ def cli_jobs(ctx):
         seen.add(name)
 
         def fn(ctx, jd, args=args, env=env):
-            e = dict(ctx.env)
+            e = dict(ctx.cli_env)
             e['XDG_CACHE_HOME'] = os.path.join(jd, 'xdg')
             e.update(env)
             return scenario(ctx, jd, build, args, b'', env=e, cli=True)
@@ -1310,7 +1408,89 @@ def cli_jobs(ctx):
     return jobs
 
 
-JOBS = {'build': build_jobs, 'run': run_jobs, 'test': test_jobs, 'fmt': fmt_jobs, 'doc': doc_jobs, 'doctest': doctest_jobs, 'cli': cli_jobs}
+# ---- driver ---------------------------------------------------------------------------------------
+#
+# What the compiler asks of clang, the linker and the archiver (§81.7, the h2prep review's
+# MINOR-3): the IR does not depend on -O, so no IR record sees whether `-O2` reaches clang.
+# Each job builds a small program with stand-ins for the whole toolchain (KLC_CLANG,
+# KLC_KLAUSSCPU_CLANG, KLAUSSCPU_LLVM_BIN's clang, ld.lld and llvm-ar, a bare-metal kit of empty
+# files in KLC_KLAUSSCPU_RUNTIME) that log their arguments and make the files asked for, so the
+# records need no toolchain and are this compiler's command lines alone: `cmd| TOOL ARGS` in
+# order (the kit `{kit}`, the job `{job}`, the compiler's temporary directory `{ktmp}`).
+# At klausscpu-none the Rust klc compiles the bare-metal runtime's files in one clang call and
+# klk one call a file: those records are klk's (stored with build/klc; klc skips them).
+
+DRIVER_FAKE = r'''#!/bin/sh
+{ printf '%s' "${0##*/}"; for x in "$@"; do printf ' %s' "$x"; done; printf '\n'; } >> "$KLK_DRIVER_LOG"
+prev=
+for x in "$@"; do
+    if [ "$prev" = -o ] && [ "$x" != - ]; then : > "$x"; fi
+    if [ "$prev" = rcs ]; then : > "$x"; fi
+    prev=$x
+done
+exit 0
+'''
+DRIVER_KIT_FILES = ['picolibc-install/lib/libc.a', 'picolibc-install/include/.keep', 'klausscpu.ld', 'src/crt0.c', 'src/uart_stubs.c', 'src/syscalls.c',
+                    'src/stdio_handles.c', 'src/atomic.c', 'exc.h', 'lib/libclang_rt.builtins.a']
+FLOAT = 'fn main() {\n    let x = 1.5;\n    print(x * 2.0, "\\n");\n}\n'
+DRIVER_MODES = [[], ['-O0'], ['-O1'], ['-O2'], ['-O3'], ['-g'], ['-g', '-O2'], ['--checked'], ['--checked', '-O3'], ['--leak-check'], ['--lib'],
+                ['--lib', '-O2', '-g'], ['-l', 'm'], ['x.c'], ['x.c', '-O2', '-g'], ['float.kl'], ['float.kl', '-O3']]
+_DRIVER = threading.Lock()
+
+
+def driver_kit(ctx):
+    kit = os.path.join(ctx.tmp, 'driver-kit')
+    with _DRIVER:
+        if not os.path.exists(kit):
+            os.makedirs(kit + '.new/bin')
+            fake = os.path.join(kit + '.new/bin', 'fake')
+            open(fake, 'w').write(DRIVER_FAKE)
+            os.chmod(fake, 0o755)
+            for t in ('clang', 'ld.lld', 'llvm-ar', 'klausscpu-clang'):
+                os.symlink('fake', os.path.join(kit + '.new/bin', t))
+            for f in DRIVER_KIT_FILES:
+                os.makedirs(os.path.dirname(os.path.join(kit + '.new/rt', f)), exist_ok=True)
+                open(os.path.join(kit + '.new/rt', f), 'w').close()
+            os.rename(kit + '.new', kit)
+    return kit
+
+
+def driver_job(ctx, jd, t, mode):
+    if t == 'klausscpu-none' and ctx.kind != 'klk':
+        return Result(skip='klausscpu-none\'s driver records are klk\'s (klc compiles the bare-metal runtime in one clang call)')
+    kit = driver_kit(ctx)
+    w = os.path.join(jd, 'w')
+    os.makedirs(os.path.join(jd, 't'))
+    os.makedirs(w)
+    open(os.path.join(w, 'hello.kl'), 'w').write(HELLO)
+    open(os.path.join(w, 'float.kl'), 'w').write(FLOAT)
+    open(os.path.join(w, 'x.c'), 'w').write('int x(void) { return 1; }\n')
+    open(os.path.join(w, 'lib.kl'), 'w').write('export fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n')
+    log = os.path.join(jd, 'driver.log')
+    env = dict(ctx.cli_env, TMPDIR=os.path.join(jd, 't'), KLK_DRIVER_LOG=log, KLC_CLANG=os.path.join(kit, 'bin/clang'),
+               KLC_KLAUSSCPU_CLANG=os.path.join(kit, 'bin/klausscpu-clang'), KLAUSSCPU_LLVM_BIN=os.path.join(kit, 'bin'),
+               KLC_KLAUSSCPU_RUNTIME=os.path.join(kit, 'rt'), XDG_CACHE_HOME=os.path.join(jd, 'xdg'))
+    prog = 'float.kl' if 'float.kl' in mode else 'lib.kl' if '--lib' in mode else 'hello.kl'
+    rest = [m for m in mode if m != 'float.kl']
+    out = 'libx.a' if '--lib' in rest else 'out'
+    st, _, err = run([ctx.compiler, 'build', prog, '--target', t, '-o', out] + rest, w, env=env)
+
+    def mask(b):
+        b = b.replace(kit.encode(), b'{kit}').replace(jd.encode(), b'{job}')
+        return subs_of(ctx, re.sub(rb'\{job\}/t/klc-[^/\s]*|/tmp/klc-[^/\s]*', b'{ktmp}', b))
+    cmds = open(log, 'rb').read() if os.path.exists(log) else b''
+    return Result([status(st)] + text('err', named(ctx, mask(err))) + text('cmd', mask(cmds), inline=True))
+
+
+def driver_jobs(ctx):
+    jobs = []
+    for t in TARGETS:
+        for mode in DRIVER_MODES:
+            jobs.append(Job('driver', 'driver', f'driver build {t} {" ".join(mode)}'.rstrip(), lambda ctx, jd, t=t, mode=mode: driver_job(ctx, jd, t, mode)))
+    return jobs
+
+
+JOBS = {'build': build_jobs, 'run': run_jobs, 'test': test_jobs, 'fmt': fmt_jobs, 'doc': doc_jobs, 'doctest': doctest_jobs, 'cli': cli_jobs, 'driver': driver_jobs}
 
 
 # ---- the stored records -------------------------------------------------------------------------------
@@ -1372,24 +1552,51 @@ def write_sums(order, sums):
 
 # ---- main ------------------------------------------------------------------------------------------
 
+_CTXS = {}
+
+
+def run_full(a, compiler, j, tag):
+    """--against: job J run with COMPILER in full mode (gold.full()), its record's lines."""
+    with _GUIDE_LOCK:
+        if compiler not in _CTXS:
+            _CTXS[compiler] = Ctx(gold.other(a, compiler))
+        ctx = _CTXS[compiler]
+    jd = tempfile.mkdtemp(prefix=f'against-{tag}-', dir=a.tmp)
+    try:
+        r = j.fn(ctx, jd)
+        return r.lines + [f'ir.sums {k} {v}' for k, v in r.sums.items()] if not r.skip else [f'skipped: {r.skip}']
+    finally:
+        for r_, ds, fs in os.walk(jd):
+            for x in ds:
+                try:
+                    os.chmod(os.path.join(r_, x), 0o755)
+                except OSError:
+                    pass
+        shutil.rmtree(jd, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--compiler', default=os.environ.get('KLC', os.path.join(REPO, 'target/release/klc')), help='the compiler judged (default $KLC, else target/release/klc)')
+    ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()), help='the compiler judged (default $KLC, else target/release/klc, else build/klc)')
     ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto', help='klk: KLK_LIB, and its name read as klc (auto: klk if klc-tools is beside the compiler)')
     ap.add_argument('--only', default=','.join(FAMILIES), help=f'the families run, comma-separated (default all: {",".join(FAMILIES)})')
     ap.add_argument('--match', action='append', default=[], help='only the records whose key contains TEXT (more than one: any)')
     ap.add_argument('--every', type=int, default=1, help='every Nth job (a sample)')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
-    ap.add_argument('--update', action='store_true', help='store what the compiler gives as the expectations')
     ap.add_argument('--twice', action='store_true', help='run each job twice; report the records that differ between the runs')
     ap.add_argument('--list', action='store_true', help='print the jobs\' keys and shards, run nothing')
     ap.add_argument('--tmp', default=None, help='the working directory (default a new one under $TMPDIR, removed after)')
     ap.add_argument('--keep-tmp', action='store_true')
     ap.add_argument('--diff-lines', type=int, default=60, help='lines of each difference shown (0: all)')
+    gold.add_args(ap)
     a = ap.parse_args()
     a.compiler = os.path.abspath(a.compiler)
     if not os.access(a.compiler, os.X_OK):
         print(f'expect.py: no compiler at {a.compiler}', file=sys.stderr)
+        return 2
+    err = gold.check_args(a, 'expect.py')
+    if err:
+        print(err, file=sys.stderr)
         return 2
     if a.kind == 'auto':
         a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
@@ -1414,20 +1621,22 @@ def main():
             print(f'expect.py: two jobs with the key `{j.key}`', file=sys.stderr)
             return 2
         keys[j.key] = j
-    jobs = [j for j in all_jobs if not a.match or any(m in j.key for m in a.match)]
+    jobs = [j for j in all_jobs if (not a.match or any(m in j.key for m in a.match)) and gold.wanted(a, j.key)]
     jobs = [j for i, j in enumerate(jobs) if i % a.every == 0]
     if a.list:
         for j in jobs:
             print(f'{j.shard}\t{j.key}')
         return 0
-    full = not a.match and a.every == 1
+    full = not a.match and a.every == 1 and not a.update_keys
     print(f'expect.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler} ({a.kind}), {a.jobs} at a time', file=sys.stderr)
 
     done = [0]
     lock = threading.Lock()
     # Long jobs first (the doc tests, the tests), so the end isn't one slow job.
-    order = {'doctest': 0, 'test': 1, 'run': 2, 'doc': 3, 'build': 4, 'fmt': 5, 'cli': 6}
+    order = {'doctest': 0, 'test': 1, 'run': 2, 'doc': 3, 'build': 4, 'fmt': 5, 'cli': 6, 'driver': 7}
     queue = sorted(range(len(jobs)), key=lambda i: order.get(jobs[i].family, 9))
+
+    retried = []
 
     def one(i):
         j = jobs[i]
@@ -1448,6 +1657,22 @@ def main():
                             pass
                 shutil.rmtree(jd, ignore_errors=True)
             outs.append(r)
+        if outs[0].problems and not a.twice and j.key in TIMING:
+            # A known timing test that fails its own lines once is run once more before it is
+            # reported: tests/run/every_several.kl's two `every` handlers due at once can lose
+            # their order under a full machine (§81.4). Its record must not change. Any other
+            # program is not retried (§81.7: a wrong output half the time is a bug).
+            jd = os.path.join(a.tmp, 'j', f'{i}.again')
+            os.makedirs(jd)
+            try:
+                r = j.fn(ctx, jd)
+                if r.lines == outs[0].lines and not r.problems:
+                    with lock:
+                        retried.append(j.key)
+                    outs[0] = r
+            except Exception:  # noqa: BLE001 (the first run's problems stand)
+                pass
+            shutil.rmtree(jd, ignore_errors=True)
         with lock:
             done[0] += 1
             if done[0] % 500 == 0:
@@ -1458,7 +1683,7 @@ def main():
     results = [got[i] for i in range(len(jobs))]
     elapsed = time.time() - t0
 
-    # Compare (or store).
+    # Compare; then, under --update KEY... or --update-all, store the changes accepted.
     shards = {}
     for j in all_jobs:
         shards.setdefault(j.shard, None)
@@ -1466,8 +1691,10 @@ def main():
     sums = read_sums()
     sum_order = [k for j in all_jobs for k in j.sums]
     diffs, problems, unstable, harness = [], [], [], []
-    new_sums = dict(sums)
+    changes = {}  # key -> (shard, lines, sums): the records the compiler gives that differ
+    msgs = {}     # key -> its difference as printed
     skipped = {}
+    jobs_by_key = {}
     for j, outs in zip(jobs, results):
         r = outs[0]
         if r.skip:
@@ -1480,42 +1707,62 @@ def main():
         for p in r.problems:
             problems.append(f'OWN {j.key}: {p}')
         old = stored[j.shard].get(j.key)
-        if a.update:
-            stored[j.shard][j.key] = r.lines
-        elif old is None:
-            diffs.append(f'NEW {j.key} ({j.shard}): no expectation stored (run with --update)')
+        m = []
+        if old is None:
+            m.append(f'NEW {j.key} ({j.shard}): no expectation stored; the compiler gives\n' + udiff('', '\n'.join(r.lines), a.diff_lines or 10 ** 9))
         elif old != r.lines:
-            diffs.append(f'DIFF {j.key} ({j.shard})\n' + udiff('\n'.join(old), '\n'.join(r.lines), a.diff_lines or 10 ** 9))
+            m.append(f'DIFF {j.key} ({j.shard})\n' + udiff('\n'.join(old), '\n'.join(r.lines), a.diff_lines or 10 ** 9))
         for k, h in r.sums.items():
-            if a.update:
-                new_sums[k] = h
-            elif h is None and k in sums:
-                diffs.append(f'DIFF {j.key} (tests/ir.sums): {k} recorded, but no IR now')
+            if h is None and k in sums:
+                m.append(f'DIFF {j.key} (tests/ir.sums): {k} recorded, but no IR now')
             elif h is not None and sums.get(k) != h:
-                diffs.append(f'DIFF {j.key} (tests/ir.sums): {k}: the IR\'s digest {h}, recorded {sums.get(k)}')
-    stale = []
-    if full:
-        for s, recs in stored.items():
-            for k in list(recs):
-                if k not in keys:
-                    stale.append(f'STALE {k} ({s}): stored, but no job has this key')
-                    if a.update:
-                        del recs[k]
-    if a.update:
-        for s in shards:
-            write_shard(s, stored[s])
-        if 'build' in fams:
+                m.append(f'DIFF {j.key} (tests/ir.sums): {k}: the IR\'s digest {h}, recorded {sums.get(k)}')
+        if m:
+            changes[j.key] = (j.shard, r.lines, r.sums)
+            msgs[j.key] = '\n'.join(m)
+            jobs_by_key[j.key] = j
+    stale = {}
+    for s_, recs in stored.items():
+        for k in recs:
+            if k not in keys and (full or k in a.update_keys):
+                stale[k] = s_
+    if a.against and changes:
+        texts = gold.against(a, 'expect.py', [(k, jobs_by_key[k]) for k in changes], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler)
+        for k, t in texts.items():
+            msgs[k] += '\n' + t
+    unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
+    changed = [k for k in changes if k not in unstable_keys] + list(stale)
+    accepted, refused = gold.decide(a, 'expect.py', changed, existing={k for recs in stored.values() for k in recs})
+    for k in accepted:
+        if k in stale:
+            del stored[stale[k]][k]
+            continue
+        sh, lines, rs = changes[k]
+        stored[sh][k] = lines
+        sums.update(rs)
+    if accepted:
+        for s_ in sorted({changes[k][0] if k in changes else stale[k] for k in accepted}):
+            write_shard(s_, stored[s_])
+        if any(k in changes and changes[k][2] for k in accepted):
             # (In suite.rs's order, so `KL_BLESS_IR=1 cargo test` writes the same file.)
-            write_sums(sum_order, new_sums)
-    for x in diffs + problems + stale + unstable + harness:
+            write_sums(sum_order, sums)
+    done_ = set(accepted)
+    for k in changes:
+        print(msgs[k] + ('\n  (stored)' if k in done_ else ''))
+    for k, s_ in stale.items():
+        print(f'STALE {k} ({s_}): stored, but no job has this key' + (' (removed)' if k in done_ else ''))
+    for x in problems + unstable + harness:
         print(x)
-    n_diff = len(diffs) + len(problems) + len(unstable) + len(harness) + (0 if a.update else len(stale))
+    left = [k for k in changed if k not in done_]
+    n_diff = len(left) + len(problems) + len(unstable) + len(harness)
     size = sum(os.path.getsize(shard_path(s)) for s in shards if os.path.exists(shard_path(s)))
-    what = 'stored' if a.update else 'checked'
-    print(f'expect.py: {len(jobs)} jobs {what}; {len(diffs)} differ, {len(problems)} fail their own lines, {len(stale)} stale, '
-          f'{len(unstable)} unstable, {len(harness)} harness failures; {elapsed:.0f} s; the shards {size / 1e6:.1f} MB', flush=True)
+    print(f'expect.py: {len(jobs)} jobs checked; {len(changes)} differ, {len(problems)} fail their own lines, {len(stale)} stale, '
+          f'{len(unstable)} unstable, {len(harness)} harness failures; {len(accepted)} stored{" (an update REFUSED)" if refused else ""}; '
+          f'{elapsed:.0f} s; the shards {size / 1e6:.1f} MB', flush=True)
     for why, n in sorted(skipped.items()):
         print(f'expect.py: {n} jobs skipped: {why}')
+    for k in sorted(retried):
+        print(f'expect.py: {k} (a known timing test) failed its own lines once and passed when run again')
     if own_tmp and not a.keep_tmp:
         for r_, ds, fs in os.walk(a.tmp):
             for x in ds:

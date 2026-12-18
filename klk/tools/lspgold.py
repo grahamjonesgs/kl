@@ -1,0 +1,977 @@
+#!/usr/bin/env python3
+"""The language server's stored answers (SELF_HOSTING_PLAN §81, h2's preparation): what a Kl
+compiler's `klc lsp` answers to a fixed, deterministic set of sessions, recorded once (with the
+Rust klc, while it is the reference) and checked against any compiler, so that after h2 the
+server is judged without klc. In tests/expect/lsp-*.txt, expect.py's form (`== KEY`, then field
+lines; records sorted by key).
+
+  klk/tools/lspgold.py [--compiler K] [--kind auto|klc|klk] [--only F,...] [--match TEXT]...
+                       [--every N] [--update KEY... | --update-all [--force]] [--against K0]
+                       [--twice] [--jobs N] [--list] [--tmp DIR]
+
+The families (each its shard, tests/expect/lsp-FAMILY.txt):
+
+  sessions  tests/lsp/sessions/*.log through `lsp --replay` (sh6.py lsp's replay): every
+            message the server sends, whole (`<| ` lines), stderr, the library copies' tree
+  gen       the generated session of every corpus program (sh6.py's generator `gen_program`,
+            seeded by the program's path, not its index: a new file adds one record and moves no
+            other), through `--replay`: digests
+  compl     sh6_compl.py's sets (targeted, unicode, big, split, odd names) in its stable mode
+            (programs and seeds by path), through `--replay`: digests
+  columns   sh6.py columns' sessions (every column of a fixed sample, and the scenarios), through
+            `--replay`: digests
+  live      every tenth generated session (by path) and every committed one through a live
+            `klc lsp` in lockstep (sh6.py lsp-live's driver: each message, then sync requests):
+            digests
+  fault     sh6.py fault's sessions (twelve generated sessions, by path, and the supervisor's
+            fixtures) live in lockstep, with no fault (`| base`) and under each fault spec
+            (`| SPEC`; KLC_LSP_FAULT for klc, KLK_LSP_FAULT for klk): digests. A spec of klk's
+            own (`answered:`, `published:`, `restore:`) is `same-as base`: klk's transcript with
+            its fault, its panic report taken out, must be the base's (klc ignores it: skipped)
+  batch     sh6.py batch's sessions (eight generated sessions, by path, and the fixtures) in
+            multi-message groups (sh6.py `regroup`), with no fault (`| base`) and under each of
+            the session's specs: klc's `--replay` of the groups (the reference: klc's live
+            batching is its reader thread's race), klk's live server given each group at once.
+            A spec of klk's own is `same-as base`; a klc fault with klk-only parts stores klc's
+            panic count, and klk must report one more for each klk-only part that fires
+  stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
+            300,000 and all bytes: the status and the bytes read
+
+The fault and batch sessions' spec lists are tests/expect/lsp-specs.txt (one entry a session).
+
+A digest record holds `status S`, `msgs N SHA` (the messages and the digest of all), `blk I H H
+...` (16 messages per digest, 8 digests a line: a difference shows which block), `err| ...`
+(stderr, panics as `<panic>`, when short; else `err N SHA`), `listing-bad I: WHY` when the
+directory listing of an import completion (left out of the digest: `no_modules`) is not one
+module item per .kl file by stem, sorted, or not every .kl file beside the document and open
+there, less the document (§81.7, the re-check's MINOR-R1), `tree N SHA` (the library copies
+in the server's XDG_CACHE_HOME: path, mode, digest), and `rest`/`odd` when there are bytes after
+the last message or headers that aren't `Content-Length: N`. Paths are masked: this checkout
+`$REPO` (tests/lsp/sessions `$SESSIONS`), the server's cache `$XDG`, the job's directory
+`$JOB`, the run's `$TMP`. `serverInfo.version` is `V` (sh6.py's norm_version).
+
+A difference prints the stored and the new record (a unified diff, long lines marked where they
+first differ); for a digest record, also the new messages of the first block that differs (each
+cut at 400 characters); with `--against K0` (a previous build) the job run again with K0 and K in
+full, every message, as one diff. `NEW`: no record stored; `STALE` (a whole run): a record no job
+makes. Exit 0 when everything matches, 1 on a difference, 2 when the harness fails. `--update
+KEY...` stores what the compiler gives for those records, `--update-all` for the run's changes
+(new records only: a changed one, or past --max-changes, is refused unless --force), each change
+printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
+`--twice`: every job twice, reporting the records that differ between the runs.
+
+K is the compiler judged (default $KLC, else target/release/klc, else build/klc). `--kind klk` (found by
+itself from `klc-tools` beside K) sets KLK_LIB to this tree's lib/ and uses KLK_LSP_FAULT.
+Imports sh6.py and sh6_compl.py (the generators and the drivers), which stay after h2 for the
+props gate.
+"""
+import argparse
+import concurrent.futures as cf
+import difflib
+import hashlib
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import urllib.parse
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import gold  # noqa: E402
+import sh6  # noqa: E402
+import sh6_compl  # noqa: E402
+import stages  # noqa: E402
+
+REPO = sh6.REPO
+
+
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+EXPECT = os.path.join(REPO, 'tests/expect')
+FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress']
+BLOCK = 16
+PER_LINE = 8
+# The fault form's generated sessions: one in FAULT_EVERY by path digest (about ten; a threshold, not
+# the first N, so that a new test file doesn't move the others; SELF_HOSTING_PLAN §81).
+FAULT_EVERY = 300
+# The batch form's generated sessions: one in BATCH_EVERY, the same way (about eleven).
+BATCH_EVERY = 300
+# The live family: one generated session in LIVE_EVERY (by path digest).
+LIVE_EVERY = 10
+ERR_INLINE = (12, 2048)
+
+
+def h(b, n=16):
+    return hashlib.sha256(b).hexdigest()[:n]
+
+
+def stable(rel, salt=''):
+    return int(hashlib.sha256((rel + salt).encode()).hexdigest()[:8], 16)
+
+
+class Result:
+    def __init__(self, lines, msgs=None, skip=None):
+        self.lines = lines
+        self.msgs = msgs or []
+        self.skip = skip
+
+
+class Ctx:
+    def __init__(self, a):
+        self.a = a
+        self.k = a.compiler
+        self.kind = a.kind
+        self.tmp = a.tmp
+        self.var = 'KLK_LSP_FAULT' if a.kind == 'klk' else 'KLC_LSP_FAULT'
+        self.lock = threading.Lock()
+        self._fx = None
+        self.specs = read_shard('lsp-specs')
+        self.new_specs = []
+        self.sessions_seen = set()
+
+    def mask(self, b, jd, xdg=None):
+        if xdg:
+            b = b.replace(xdg.encode(), b'$XDG')
+        b = b.replace(sh6.SESSIONS_DIR.encode(), b'$SESSIONS')
+        b = b.replace(jd.encode(), b'$JOB').replace(self.tmp.encode(), b'$TMP')
+        return b.replace(REPO.encode(), b'$REPO')
+
+    def fixtures(self):
+        """sh6.py's supervisor fixtures, written once into TMP/fx (their URIs, `$TMP`)."""
+        with self.lock:
+            if self._fx is None:
+                self._fx = sh6.lsp_fixtures(self.tmp)
+            return self._fx
+
+
+def text_lines(tag, b):
+    s = b.decode('utf-8', 'replace')
+    ls = s.split('\n')
+    if ls and ls[-1] == '':
+        ls.pop()
+    return [tag + ln for ln in ls]
+
+
+def err_lines(err):
+    ls = text_lines('err| ', err)
+    if len(ls) <= ERR_INLINE[0] and len(err) <= ERR_INLINE[1]:
+        return ls
+    return [f'err {len(ls)} {h(err)}']
+
+
+LIB_DETAIL = "klc's library ("
+
+
+def no_modules(m, wants=None):
+    """A reply to completion at a `use` (klk's `module_names`: every item a module, `module (F.kl)`
+    or `klc's library (...)`) without its `module (F.kl)` items: they list the program's
+    directory, so every file added to tests/run or tests/fail would change the record of each
+    generated session there that completes at an import (the merge of 238e108 changed 2,600).
+    Only such a reply: name completion's module items, the program's own imports, depend on its
+    `use`s alone and are kept (§81.7, the h2prep review's MINOR-1). What is left out is checked
+    instead (`listing_problem`); the committed sessions keep it (lsp-sessions, whole)."""
+    if b'"kind":9' not in m or b'module (' not in m:
+        return m, None
+    try:
+        o = json.loads(m)
+    except ValueError:
+        return m, None
+    r = o.get('result') if isinstance(o, dict) else None
+    items = r.get('items') if isinstance(r, dict) else r
+    if not isinstance(items, list) or not items:
+        return m, None
+    if not all(isinstance(x, dict) and x.get('kind') == 9 and str(x.get('detail', '')).startswith(('module (', LIB_DETAIL)) for x in items):
+        return m, None
+    listing = [x for x in items if str(x.get('detail', '')).startswith('module (')]
+    keep = [x for x in items if not str(x.get('detail', '')).startswith('module (')]
+    if isinstance(r, dict):
+        r['items'] = keep
+    else:
+        o['result'] = keep
+    why = listing_problem(listing)
+    if not why and wants and json.dumps(o.get('id')) in wants:
+        why = listing_incomplete(listing, *wants[json.dumps(o.get('id'))])
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode(), why
+
+
+def listing_problem(listing):
+    """What is wrong with the directory listing an import completion gave (klk's `module_names`,
+    klc's): each item `STEM` with detail `module (STEM.kl)`, by stem (bytes) and once each. None
+    when nothing is."""
+    stems = []
+    for x in listing:
+        lab, det = str(x.get('label', '')), str(x.get('detail', ''))
+        if det != f'module ({lab}.kl)':
+            return f'the item {lab!r} has detail {det!r}, not {"module (" + lab + ".kl)"!r}'
+        stems.append(lab.encode('utf-8', 'surrogatepass'))
+    for i in range(1, len(stems)):
+        if stems[i - 1] >= stems[i]:
+            return f'not sorted and once each: {stems[i - 1].decode("utf-8", "replace")!r} before {stems[i].decode("utf-8", "replace")!r}'
+    return None
+
+
+def uri_path(u):
+    return urllib.parse.unquote(u[7:]) if isinstance(u, str) and u.startswith('file://') else None
+
+
+def client_of(src, jd):
+    """The client's messages of a job, in order (dicts): from a session log or groups, the
+    placeholders made this run's paths."""
+    subs = sh6.placeholders(os.path.join(jd, 'xdg'))
+    raw = []
+    if isinstance(src, str):
+        try:
+            raw = [b for t, b in sh6.read_log(open(src, 'rb').read()) if t == '>']
+        except (OSError, ValueError):
+            return []
+    elif src:
+        raw = [json.dumps(m).encode() for g in src for m in g if isinstance(m, dict)]
+    out = []
+    for b in raw:
+        try:
+            out.append(json.loads(sh6.to_paths(b, subs)))
+        except ValueError:
+            pass
+    return out
+
+
+def listing_wants(client):
+    """{the id (JSON): (the document's path, the open documents' paths)} of each completion
+    request, the open documents as they were when it was sent."""
+    opened, out = {}, {}
+    for m in client:
+        if not isinstance(m, dict):
+            continue
+        p = m.get('params') if isinstance(m.get('params'), dict) else {}
+        td = p.get('textDocument') if isinstance(p.get('textDocument'), dict) else {}
+        path = uri_path(td.get('uri'))
+        if not path:
+            continue
+        meth = m.get('method')
+        if meth == 'textDocument/didOpen':
+            opened[path] = 1
+        elif meth == 'textDocument/didClose':
+            opened.pop(path, None)
+        elif meth == 'textDocument/completion' and 'id' in m:
+            out[json.dumps(m['id'])] = (path, tuple(opened))
+    return out
+
+
+def listing_incomplete(listing, doc, opened):
+    """The listing against the files it lists (the review's MINOR-R1): the .kl files of the
+    document's directory, and the open documents there, less the document itself, by stem.
+    None when they agree."""
+    d = os.path.dirname(doc)
+    try:
+        names = os.listdir(d) if d else []
+    except OSError:
+        return None
+    me = os.path.normpath(doc)
+    nd = os.path.normpath(d)
+
+    def same(q):
+        # (The document under another name: a symlink to it, as the servers' same_file.)
+        try:
+            return os.path.normpath(q) == me or os.path.samefile(q, doc)
+        except OSError:
+            return False
+    want = set()
+    for q in [os.path.join(d, n) for n in names] + [o for o in opened if os.path.normpath(os.path.dirname(os.path.normpath(o))) == nd]:
+        q = os.path.normpath(q)
+        f = os.path.basename(q)
+        if not f.endswith('.kl') or len(f) < 4 or same(q):
+            continue
+        want.add(f[:-3].encode('utf-8', 'surrogateescape').decode('utf-8', 'replace'))
+    got = {str(x.get('label', '')) for x in listing}
+    if got == want:
+        return None
+    miss, extra = sorted(want - got), sorted(got - want)
+    return (f'not the .kl files beside the document: {len(miss)} missing {miss[:4]!r}, '
+            f'{len(extra)} not there {extra[:4]!r}')
+
+
+def digest_record(status, msgs, err, tree, rest=b'', odd=(), client=None):
+    wants = listing_wants(client) if client else None
+    got = [no_modules(m, wants) for m in msgs]
+    msgs = [m for m, _ in got]
+    bad = [f'listing-bad {i}: {p}' for i, (_, p) in enumerate(got) if p]
+    if gold.full():
+        # (--against: the messages themselves.)
+        out = [f'status {status}'] + ['<| ' + m.decode('utf-8', 'replace') for m in msgs] + bad
+        out += text_lines('rest| ', rest) if rest else []
+        out += [f'odd| {i} {hd!r}' for i, hd in odd]
+        out += text_lines('err| ', err)
+        out += ['tree| ' + t for t in tree.split('\n') if t]
+        return out
+    allm = b'\n'.join(msgs)
+    out = [f'status {status}', f'msgs {len(msgs)} {h(allm)}']
+    blocks = [h(b'\n'.join(msgs[i:i + BLOCK]), 12) for i in range(0, len(msgs), BLOCK)]
+    for i in range(0, len(blocks), PER_LINE):
+        out.append(f'blk {i} ' + ' '.join(blocks[i:i + PER_LINE]))
+    out += bad
+    if rest:
+        out.append(f'rest {len(rest)} {h(rest)}')
+    if odd:
+        out.append(f'odd {len(odd)} {h(repr(odd).encode())}')
+    out += err_lines(err)
+    tl = tree.split('\n') if tree else []
+    out.append(f'tree {len(tl)} {h(tree.encode())}')
+    return out
+
+
+def replay_job(ctx, jd, logf, full=False):
+    """A session log (with `$` placeholders or this checkout's paths) through `lsp --replay`."""
+    xdg = os.path.join(jd, 'xdg')
+    sh6.fresh(xdg)
+    lf = sh6.instantiate(logf, jd, xdg)
+    st, out, err = sh6.run([ctx.k, 'lsp', '--replay', lf], jd, env=sh6.env_of({'XDG_CACHE_HOME': xdg}), timeout=1800, read=sh6.OUT_MAX)
+    odd = []
+    msgs, rest = sh6.split_frames(out, odd)
+    msgs = [ctx.mask(sh6.norm_version(m), jd, xdg) for m in msgs]
+    err = ctx.mask(sh6.norm_stderr(err), jd, xdg)
+    tree = sh6.tree(xdg)
+    rest = ctx.mask(rest, jd, xdg)
+    if full:
+        lines = [f'status {st}'] + ['<| ' + m.decode('utf-8', 'replace') for m in msgs]
+        lines += text_lines('rest| ', rest) if rest else []
+        lines += [f'odd| {i} {hd!r}' for i, hd in odd]
+        lines += text_lines('err| ', err)
+        lines += ['tree| ' + t for t in tree.split('\n') if t]
+        return Result(lines, msgs)
+    return Result(digest_record(st, msgs, err, tree, rest, odd, client_of(logf, jd)), msgs)
+
+
+def write_log(jd, name, data):
+    f = os.path.join(jd, 'session-' + h(name.encode()) + '.log')
+    open(f, 'wb').write(data)
+    return f
+
+
+# ---- the session sets -----------------------------------------------------------------------
+
+# The whole compiler's programs: their sessions analyse all of klk, and klc's replay of the
+# generated klk/main.kl session sits at the harness's 4 GiB address-space cap (SH6s-3 found it
+# over the cap once edits moved its probe positions, klc 3.75 GB, klk 3.5 GB): a stored answer
+# must not depend on a session at the memory cliff, so these are left out (SELF_HOSTING_PLAN §81).
+WHOLE_COMPILER = ('klk/main.kl', 'klk/tools.kl')
+
+
+def gen_programs():
+    """sh6.py sessions' programs (the corpus and tests/lsp/sites, under SESSION_MAX; not the
+    probes, which are outside the repository, nor WHOLE_COMPILER): (relative path, path)."""
+    progs = sorted({p for p, _ in stages.corpus(REPO) + sh6.sh6_programs() if os.path.getsize(p) < sh6.SESSION_MAX})
+    return [(os.path.relpath(p, REPO), p) for p in progs if os.path.relpath(p, REPO) not in WHOLE_COMPILER]
+
+
+def gen_session(p, rel):
+    return sh6.gen_program(p, stable(rel))
+
+
+def compl_sessions(tmp):
+    """sh6_compl.py's sets in its stable mode: [(name, log bytes)], written under TMP/compl."""
+    out = os.path.join(tmp, 'compl', 'gen')
+    os.makedirs(out, exist_ok=True)
+    every, seed = 10, 5
+    n = sh6_compl.targeted(out, seed)
+    n = sh6_compl.unicode_corpus(out, n, every, seed, stable_mode=True)
+    n = sh6_compl.unicode_corpus(out, n, every * 4, seed, big=True, stable_mode=True)
+    n = sh6_compl.split_sessions(out, n, every // 2, seed, stable_mode=True)
+    sh6_compl.odd_sessions(out, n, os.path.join(tmp, 'compl', 'files'))
+    res = []
+    for f in sorted(os.listdir(out)):
+        # (The file's number is its place in the run: the name without it is the key.)
+        res.append((f[6:-4], open(os.path.join(out, f), 'rb').read()))
+    return res
+
+
+def fault_gen(progs):
+    return [x for x in progs if stable(x[0], ' fault') % FAULT_EVERY == 0]
+
+
+def live_gen(progs):
+    return [x for x in progs if stable(x[0], ' live') % LIVE_EVERY == 0]
+
+
+# ---- the families' jobs ---------------------------------------------------------------------
+
+class Job:
+    def __init__(self, family, key, fn, slow=0):
+        self.family, self.key, self.fn, self.slow = family, key, fn, slow
+        self.shard = 'lsp-' + family
+
+
+def jobs_sessions(ctx):
+    out = []
+    for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
+        p = os.path.join(sh6.SESSIONS_DIR, f)
+        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p: replay_job(c, jd, p, full=True)))
+    return out
+
+
+def jobs_gen(ctx):
+    return [Job('gen', 'gen ' + rel, lambda c, jd, p=p, rel=rel: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel)))) for rel, p in gen_programs()]
+
+
+def jobs_compl(ctx):
+    return [Job('compl', 'compl ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 1)
+            for name, data in compl_sessions(ctx.tmp)]
+
+
+def jobs_columns(ctx):
+    return [Job('columns', 'columns ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 2)
+            for name, data in sh6.columns_sessions(stable_every={'fail': 196, 'run': 42})]
+
+
+def live_result(ctx, jd, r, src=None):
+    """sh6.live_one's result as a digest record: the transcript's lines (`== METHOD` before
+    each message sent, then what the server sent up to the syncs' answers)."""
+    st, tr, ok, err, odd, tree = r
+    lines = [ctx.mask(x, jd) for x in tr.split(b'\n')] if tr else []
+    rec = digest_record(st, lines, ctx.mask(err, jd), tree, b'', odd, client_of(src, jd))
+    rec.insert(1, f'ran-to-end {int(bool(ok))}')
+    return Result(rec, lines)
+
+
+def live_job(ctx, jd, logf, extra):
+    return live_result(ctx, jd, sh6.live_one(ctx.k, logf, jd, extra, 'live'), logf)
+
+
+def jobs_live(ctx):
+    out = []
+    for rel, p in live_gen(gen_programs()):
+        out.append(Job('live', 'live gen ' + rel, lambda c, jd, p=p, rel=rel: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), {}), 1))
+    for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
+        p = os.path.join(sh6.SESSIONS_DIR, f)
+        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, {})))
+    return out
+
+
+# -- fault --
+
+def fault_sessions(ctx):
+    """[(name, groups, fixture spec list or None)]: the generated sessions (lockstep groups of
+    one message each) and the fixtures."""
+    out = []
+    for rel, p in fault_gen(gen_programs()):
+        groups = [[json.loads(b)] for t, b in sh6.read_log(gen_session(p, rel)) if t == '>']
+        out.append(('gen ' + rel, groups, None))
+    for name, groups in sorted(ctx.fixtures().items()):
+        out.append(('fixture ' + name, groups, sh6.FIXTURE_FAULTS.get(name, [])))
+    return out
+
+
+def fires(ctx, logf, tmp, spec):
+    st, _, err = sh6.run([ctx.k, 'lsp', '--replay', logf], tmp, env=sh6.env_of({ctx.var: spec}, tmp), timeout=600)
+    return ctx.var.encode() in err
+
+
+def count_of(ctx, logf, tmp, what):
+    hi = 1
+    while hi <= 4096 and fires(ctx, logf, tmp, f'{what}:{hi}'):
+        hi *= 2
+    lo = hi // 2
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if fires(ctx, logf, tmp, f'{what}:{mid}'):
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def specs_of(ctx, name, groups, extra):
+    """sh6.py fault's specs for a session (its `fault_sessions` with lockstep): the fixed
+    FAULTS for a generated one, the late, probe and klk specs from the compiler's replay."""
+    d = tempfile.mkdtemp(prefix='spec-', dir=ctx.tmp)
+    try:
+        lf = os.path.join(d, 'groups.log')
+        open(lf, 'wb').write(sh6.groups_log(groups, True))
+        count = count_of(ctx, lf, d, 'analysis')
+        probes = count_of(ctx, lf, d, 'probe')
+        extra = [x for x in (extra or []) if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
+        reqs = sh6.req_counts(groups)
+        specs = (sh6.FAULTS if name.startswith('gen ') else []) + sh6.late_specs(count, reqs) + sh6.probe_specs(count, probes) + extra + sh6.klk_specs(reqs)
+        return list(dict.fromkeys(specs))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def fault_run(ctx, jd, name, groups, spec):
+    """A fault session live in lockstep (sh6.live_one), with `spec` under the compiler's
+    variable ('' none)."""
+    lf = os.path.join(jd, 'groups.log')
+    open(lf, 'wb').write(sh6.groups_log(groups, True))
+    extra = {ctx.var: spec} if spec else {}
+    return sh6.live_one(ctx.k, lf, jd, extra, 'fault')
+
+
+def fault_job(ctx, jd, name, groups, spec):
+    if not spec:
+        return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''), groups)
+    if sh6.klk_only(spec):
+        if ctx.kind != 'klk':
+            return Result(['same-as base'], skip="a klk-only fault (klc ignores it)")
+        r = fault_run(ctx, jd, name, groups, spec)
+        fired = b'<panic>' in r[3]
+        r = r[:3] + (r[3].replace(b'<panic>\n', b''),) + r[4:]
+        res = live_result(ctx, jd, r, groups)
+        res.same_as_base = res.lines
+        res.lines = ['same-as base'] + ([] if fired else ['not fired'])
+        return res
+    r = fault_run(ctx, jd, name, groups, spec)
+    res = live_result(ctx, jd, r, groups)
+    if b'<panic>' not in r[3]:
+        res.lines.append('not fired')
+    return res
+
+
+def spec_list(ctx, form, name, compute):
+    """A fault or batch session's spec list: stored in tests/expect/lsp-specs.txt (§81.7, the h2prep
+    review's NIT-2: not read from the records' keys, so a record taken out of lsp-fault.txt is
+    missed, not silently unchecked). A session with none is given one computed with the compiler
+    under an update (sh6.py fault's way), written with the records."""
+    key = f'{form} {name}'
+    if key in ctx.specs:
+        return ctx.specs[key]
+    if ctx.a.updating and (not ctx.a.match or any(m in f'{key} |' for m in ctx.a.match)) and (
+            not ctx.a.update_keys or any(k.startswith(f'{key} | ') for k in ctx.a.update_keys)):
+        got = compute()
+        with ctx.lock:
+            ctx.specs[key] = got
+            ctx.new_specs.append(key)
+        return got
+    return []
+
+
+def jobs_fault(ctx):
+    out = []
+    for name, groups, extra in fault_sessions(ctx):
+        have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
+        out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1))
+        for spec in have:
+            out.append(Job('fault', f'fault {name} | {spec}', lambda c, jd, name=name, groups=groups, spec=spec: fault_job(c, jd, name, groups, spec), 1))
+    return out
+
+
+# -- batch --
+
+def batch_sessions(ctx):
+    """[(name, groups, fixture specs or None)]: sh6.py batch's sessions, regrouped (the
+    fixture `batch` as it is)."""
+    out = []
+    progs = [x for x in gen_programs() if stable(x[0], ' batch') % BATCH_EVERY == 0]
+    for rel, p in progs:
+        groups = [[json.loads(b)] for t, b in sh6.read_log(gen_session(p, rel)) if t == '>']
+        out.append(('gen ' + rel, sh6.regroup(groups), None))
+    for name, groups in sorted(ctx.fixtures().items()):
+        out.append(('fixture ' + name, groups if name == 'batch' else sh6.regroup(groups), sh6.FIXTURE_FAULTS.get(name, [])))
+    return out
+
+
+def batch_specs(ctx, name, groups, extra):
+    """sh6.py batch's specs (`fault_sessions` without lockstep): late, probe (with the probes'
+    owners, klc's KLC_LSP_LOG: computed with klc only) and klk specs."""
+    d = tempfile.mkdtemp(prefix='bspec-', dir=ctx.tmp)
+    try:
+        lf = os.path.join(d, 'groups.log')
+        open(lf, 'wb').write(sh6.groups_log(groups, False))
+        count = count_of(ctx, lf, d, 'analysis')
+        probes = count_of(ctx, lf, d, 'probe')
+        extra = [x for x in (extra or []) if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
+        owner = (lambda n: sh6.probe_owner(ctx.k, lf, d, n)) if ctx.kind == 'klc' else None
+        reqs = sh6.req_counts(groups)
+        return list(dict.fromkeys(sh6.late_specs(count, reqs) + sh6.probe_specs(count, probes, owner) + extra + sh6.klk_specs(reqs)))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def batch_job(ctx, jd, groups, spec):
+    """klc: its replay of the groups (a publish after each); klk: its live server, each group
+    written at once (sh6.py `live_groups`)."""
+    xdg = os.path.join(jd, 'xdg')
+    sh6.fresh(xdg)
+    e = {'XDG_CACHE_HOME': xdg}
+    if spec:
+        e[ctx.var] = spec
+    own = bool(spec) and sh6.klk_only(spec)
+    if own and ctx.kind != 'klk':
+        return Result(['same-as base'], skip="a klk-only fault (klc ignores it)")
+    if ctx.kind == 'klk':
+        st, tr, err = sh6.live_groups(ctx.k, groups, jd, sh6.env_of(e))
+    else:
+        lf = os.path.join(jd, 'groups.log')
+        open(lf, 'wb').write(sh6.groups_log(groups, False))
+        st, tr, err = sh6.replay_groups(ctx.k, lf, groups, jd, sh6.env_of(e))
+    panics = err.count(b'<panic>')
+    fired = panics > 0
+    mixed = bool(spec) and not own and any(sh6.KLK_ONLY.match(x) for x in spec.split(','))
+    if own or mixed:
+        err = err.replace(b'<panic>\n', b'')
+    if mixed and ctx.kind == 'klk':
+        # (klc ignores the klk-only part: klk reports one more panic for each that fires.)
+        panics -= sum(1 for x in spec.split(',') if sh6.KLK_ONLY.match(x))
+    msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
+    rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '', client=client_of(groups, jd))
+    if not gold.full():
+        rec = rec[:-1]  # (no tree)
+    if mixed:
+        rec.append(f'panics {panics}')
+    res = Result(rec, msgs)
+    if own:
+        res.same_as_base = rec
+        res.lines = ['same-as base'] + ([] if fired else ['not fired'])
+    elif spec and not fired:
+        res.lines.append('not fired')
+    return res
+
+
+def jobs_batch(ctx):
+    out = []
+    for name, groups, extra in batch_sessions(ctx):
+        have = spec_list(ctx, 'batch', name, lambda name=name, groups=groups, extra=extra: batch_specs(ctx, name, groups, extra))
+        for spec in [''] + have:
+            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1))
+    return out
+
+
+# -- stress --
+
+def stress(k, tmp, close_after):
+    """sh6.py's stress with a fixed document URI (the bytes read don't depend on the run's
+    directory): the status and the bytes read."""
+    env = sh6.env_of(None, tmp)
+    close_after = min(close_after, sh6.LIVE_MAX)
+    deadline = time.time() + sh6.LIVE_DEADLINE
+    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env,
+                         preexec_fn=sh6.limit_out, start_new_session=True)
+    big = sh6.big_program(30000, 1)
+    uri = 'file:///kl-nowhere/big.kl'
+    msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'capabilities': {}}},
+            {'jsonrpc': '2.0', 'method': 'initialized', 'params': {}},
+            {'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': uri, 'languageId': 'kl', 'version': 1, 'text': big[:len(big) // 2]}}},
+            {'jsonrpc': '2.0', 'method': 'textDocument/didOpen', 'params': {'textDocument': {'uri': uri + '2', 'languageId': 'kl', 'version': 1, 'text': big}}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'textDocument/documentSymbol', 'params': {'textDocument': {'uri': uri}}}]
+    got = bytearray()
+
+    def reader():
+        fd = p.stdout.fileno()
+        while len(got) < close_after:
+            r, _, _ = select.select([fd], [], [], max(0, min(600, deadline - time.time())))
+            if not r:
+                break
+            c = os.read(fd, min(1 << 16, close_after - len(got)))
+            if not c:
+                break
+            got.extend(c)
+        p.stdout.close()
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    os.set_blocking(p.stdin.fileno(), False)
+    sh6.write_all(p.stdin.fileno(), b''.join(sh6.frame(json.dumps(m).encode()) for m in msgs), deadline)
+    try:
+        p.stdin.close()
+    except OSError:
+        pass
+    t.join(max(1, deadline - time.time()))
+    try:
+        st = p.wait(max(1, deadline - time.time()))
+    except subprocess.TimeoutExpired:
+        st = 'timeout'
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    if st == 'timeout':
+        p.wait()
+    return st, sh6.norm_version(bytes(got))
+
+
+def jobs_stress(ctx):
+    def one(c, jd, n):
+        st, got = stress(c.k, jd, n)
+        if gold.full():
+            return Result([f'status {st}'] + text_lines('read| ', got))
+        return Result([f'status {st}', f'read {len(got)} {h(got)}'])
+    return [Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
+
+
+JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress}
+
+
+# ---- the stored records (expect.py's form) ----------------------------------------------------
+
+def shard_path(shard):
+    return os.path.join(EXPECT, shard + '.txt')
+
+
+def read_shard(shard):
+    out, cur = {}, None
+    p = shard_path(shard)
+    if not os.path.exists(p):
+        return out
+    for ln in open(p, encoding='utf-8').read().split('\n'):
+        if ln.startswith('== '):
+            cur = ln[3:]
+            if cur in out:
+                raise SystemExit(f'lspgold.py: {p}: the key `{cur}` twice')
+            out[cur] = []
+        elif ln and cur is not None and not ln.startswith('#'):
+            out[cur].append(ln)
+    return out
+
+
+HEAD = '''# Expected results ({shard}): klk/tools/lspgold.py writes this file (--update) and checks it;
+# its docstring and SELF_HOSTING_PLAN.md §81 say what each record holds.
+'''
+
+
+SPECS_HEAD = '''# The fault and batch sessions' spec lists (lsp-specs): klk/tools/lspgold.py writes this file (an update
+# of a session that has none computes it with the compiler, as sh6.py fault does) and reads it; each
+# spec is a record of lsp-fault.txt or lsp-batch.txt (`SESSION | SPEC`), besides `| base`.
+'''
+
+
+def write_shard(shard, recs):
+    os.makedirs(EXPECT, exist_ok=True)
+    with open(shard_path(shard), 'w', encoding='utf-8') as f:
+        f.write(SPECS_HEAD if shard == 'lsp-specs' else HEAD.format(shard=shard))
+        for k in sorted(recs):
+            f.write(f'\n== {k}\n')
+            for ln in recs[k]:
+                f.write(ln + '\n')
+
+
+def udiff(a, b, n):
+    d = gold.intraline(list(difflib.unified_diff(a, b, 'stored', 'now', lineterm='', n=1)))
+    return '\n'.join('  ' + x for x in d[:n])
+
+
+def first_block(old, new_lines, msgs):
+    """The new messages of the first digest block that differs (old and new records' blk lines)."""
+    ob = [x for ln in old if ln.startswith('blk ') for x in ln.split()[2:]]
+    nb = [x for ln in new_lines if ln.startswith('blk ') for x in ln.split()[2:]]
+    for i in range(max(len(ob), len(nb))):
+        if i >= len(ob) or i >= len(nb) or ob[i] != nb[i]:
+            ms = msgs[i * BLOCK:(i + 1) * BLOCK]
+            return f'  the messages {i * BLOCK}..{i * BLOCK + len(ms) - 1} now:\n' + '\n'.join('    ' + m.decode('utf-8', 'replace')[:400] for m in ms)
+    return ''
+
+
+# ---- main ---------------------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
+    ap.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
+    ap.add_argument('--only', default=','.join(FAMILIES))
+    ap.add_argument('--match', action='append', default=[])
+    ap.add_argument('--every', type=int, default=1)
+    ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
+    ap.add_argument('--twice', action='store_true')
+    ap.add_argument('--list', action='store_true')
+    ap.add_argument('--tmp', default=None)
+    ap.add_argument('--keep-tmp', action='store_true')
+    ap.add_argument('--diff-lines', type=int, default=40)
+    gold.add_args(ap)
+    a = ap.parse_args()
+    a.compiler = os.path.abspath(a.compiler)
+    if not os.access(a.compiler, os.X_OK):
+        print(f'lspgold.py: no compiler at {a.compiler}', file=sys.stderr)
+        return 2
+    err = gold.check_args(a, 'lspgold.py')
+    if err:
+        print(err, file=sys.stderr)
+        return 2
+    if a.kind == 'auto':
+        a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
+    if a.kind == 'klk':
+        os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
+    fams = [f for f in a.only.split(',') if f]
+    for f in fams:
+        if f not in JOBS:
+            print(f'lspgold.py: no family `{f}` ({", ".join(FAMILIES)})', file=sys.stderr)
+            return 2
+    own_tmp = a.tmp is None
+    a.tmp = os.path.realpath(a.tmp or tempfile.mkdtemp(prefix='kl-lspgold-'))
+    os.makedirs(a.tmp, exist_ok=True)
+    os.umask(0o022)
+    ctx = Ctx(a)
+    t0 = time.time()
+    all_jobs = []
+    for f in fams:
+        all_jobs += JOBS[f](ctx)
+    keys = {}
+    for j in all_jobs:
+        if j.key in keys:
+            print(f'lspgold.py: two jobs with the key `{j.key}`', file=sys.stderr)
+            return 2
+        keys[j.key] = j
+    jobs = [j for j in all_jobs if (not a.match or any(m in j.key for m in a.match)) and gold.wanted(a, j.key)]
+    jobs = [j for i, j in enumerate(jobs) if i % a.every == 0]
+    if a.list:
+        for j in jobs:
+            print(f'{j.shard}\t{j.key}')
+        return 0
+    full = not a.match and a.every == 1 and not a.update_keys
+    print(f'lspgold.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler} ({a.kind}), {a.jobs} at a time', file=sys.stderr)
+    done = [0]
+    lock = threading.Lock()
+    queue = sorted(range(len(jobs)), key=lambda i: -jobs[i].slow)
+
+    def one(i):
+        j = jobs[i]
+        outs = []
+        for k in range(2 if a.twice else 1):
+            jd = os.path.join(a.tmp, 'j', f'{i}.{k}')
+            os.makedirs(jd)
+            try:
+                r = j.fn(ctx, jd)
+            except Exception as e:  # noqa: BLE001
+                r = Result([f'HARNESS {type(e).__name__}: {e}'])
+            if not a.keep_tmp:
+                shutil.rmtree(jd, ignore_errors=True)
+            outs.append(r)
+        with lock:
+            done[0] += 1
+            if done[0] % 250 == 0:
+                print(f'lspgold.py: {done[0]} of {len(jobs)} ({time.time() - t0:.0f} s)', file=sys.stderr)
+        return outs
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        got = dict(zip(queue, ex.map(one, queue)))
+    elapsed = time.time() - t0
+    shards = sorted({j.shard for j in all_jobs} | {'lsp-' + f for f in fams})
+    stored = {s: read_shard(s) for s in shards}
+    unstable, harness, skipped = [], [], {}
+    changes, msgs, job_of = {}, {}, {}
+    for i, j in enumerate(jobs):
+        outs = got[i]
+        r = outs[0]
+        if r.skip:
+            skipped[r.skip] = skipped.get(r.skip, 0) + 1
+            if j.key not in stored[j.shard]:
+                changes[j.key] = (j.shard, r.lines)
+                msgs[j.key] = f'NEW {j.key} ({j.shard}): no expectation stored (`{" ".join(r.lines)}`; not run here: {r.skip})'
+            continue
+        if any(ln.startswith('HARNESS ') for ln in r.lines):
+            harness.append(f'HARNESS {j.key}: {r.lines[-1]}')
+            continue
+        if a.twice and outs[1].lines != r.lines:
+            unstable.append(f'UNSTABLE {j.key}\n' + udiff(r.lines, outs[1].lines, a.diff_lines or 10 ** 9))
+        if 'not fired' in r.lines:
+            harness.append(f'HARNESS {j.key}: the fault never fired (no panic report in the server\'s stderr)')
+        old = stored[j.shard].get(j.key)
+        # (klk's own fault: its transcript, the report taken out, against the base's.)
+        base_cmp = getattr(r, 'same_as_base', None)
+        if base_cmp is not None:
+            bk = j.key.rsplit(' | ', 1)[0] + ' | base'
+            want = stored[j.shard].get(bk)
+            if old != r.lines:
+                changes[j.key] = (j.shard, r.lines)
+                msgs[j.key] = f'NEW {j.key} ({j.shard}): no expectation stored' if old is None else f'DIFF {j.key} ({j.shard})\n' + udiff(old, r.lines, a.diff_lines or 10 ** 9)
+            if want is not None and want != base_cmp:
+                harness_like = f'DIFF {j.key} ({j.shard}) against `{bk}`\n' + udiff(want, base_cmp, a.diff_lines or 10 ** 9) + '\n' + first_block(want, base_cmp, r.msgs)
+                if j.key in changes:
+                    msgs[j.key] += '\n' + harness_like
+                else:
+                    changes[j.key] = (j.shard, r.lines)
+                    msgs[j.key] = harness_like
+                # (Not storable: the base's record is the expectation.)
+                changes[j.key] = (j.shard, None)
+            if j.key in changes:
+                job_of[j.key] = j
+            continue
+        if old is None:
+            changes[j.key] = (j.shard, r.lines)
+            msgs[j.key] = f'NEW {j.key} ({j.shard}): no expectation stored; the compiler gives\n' + udiff([], r.lines, a.diff_lines or 10 ** 9) + '\n' + first_block([], r.lines, r.msgs)
+        elif old != r.lines:
+            changes[j.key] = (j.shard, r.lines)
+            msgs[j.key] = f'DIFF {j.key} ({j.shard})\n' + udiff(old, r.lines, a.diff_lines or 10 ** 9) + '\n' + first_block(old, r.lines, r.msgs)
+        if j.key in changes:
+            job_of[j.key] = j
+    stale = {}
+    for s_, recs in stored.items():
+        for k in recs:
+            if k not in keys and (full or k in a.update_keys):
+                stale[k] = s_
+    if a.against and job_of:
+        texts = gold.against(a, 'lspgold.py', [(k, job_of[k]) for k in changes if k in job_of], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler)
+        for k, t in texts.items():
+            msgs[k] += '\n' + t
+    unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
+    changed = [k for k in changes if k not in unstable_keys] + list(stale)
+    accepted, refused = gold.decide(a, 'lspgold.py', changed, existing={k for recs in stored.values() for k in recs})
+    touched = set()
+    kept_back = []
+    for k in accepted:
+        if k in stale:
+            del stored[stale[k]][k]
+            touched.add(stale[k])
+            continue
+        sh, lines = changes[k]
+        if lines is None:
+            kept_back.append(k)
+            continue
+        stored[sh][k] = lines
+        touched.add(sh)
+    accepted = [k for k in accepted if k not in kept_back]
+    for s_ in sorted(touched):
+        write_shard(s_, stored[s_])
+    if a.updating and (ctx.new_specs or (full and a.update_all)):
+        # (The spec lists: new sessions' computed ones; a whole update drops those of sessions gone.)
+        if full and a.update_all and not refused:
+            live = {j.key.split(' | ', 1)[0] for j in all_jobs if j.family in ('fault', 'batch')}
+            for k in [k for k in ctx.specs if k not in live and (k.split(' ', 1)[0] in fams)]:
+                print(f'STALE lsp-specs {k}: no such session (removed)')
+                del ctx.specs[k]
+        for k in ctx.new_specs:
+            print(f'SPECS {k}: {len(ctx.specs[k])} specs computed with {a.compiler} (stored in lsp-specs.txt)')
+        if not refused:
+            write_shard('lsp-specs', ctx.specs)
+    done_ = set(accepted)
+    for k in changes:
+        print(msgs[k] + ('\n  (stored)' if k in done_ else '\n  (the base\'s record is the expectation: not stored)' if k in kept_back else ''))
+    for k, s_ in stale.items():
+        print(f'STALE {k} ({s_}): stored, but no job has this key' + (' (removed)' if k in done_ else ''))
+    for x in unstable + harness:
+        print(x)
+    left = [k for k in changed if k not in done_]
+    n_bad = len(left) + len(unstable) + len(harness)
+    size = sum(os.path.getsize(shard_path(s)) for s in shards if os.path.exists(shard_path(s)))
+    print(f'lspgold.py: {len(jobs)} jobs checked; {len(changes)} differ, {len(stale)} stale, {len(unstable)} unstable, '
+          f'{len(harness)} harness failures; {len(accepted)} stored{" (an update REFUSED)" if refused else ""}; {elapsed:.0f} s; the shards {size / 1e6:.2f} MB', flush=True)
+    for why, n in sorted(skipped.items()):
+        print(f'lspgold.py: {n} jobs skipped: {why}')
+    if own_tmp and not a.keep_tmp:
+        shutil.rmtree(a.tmp, ignore_errors=True)
+    if harness:
+        return 2
+    return 1 if n_bad else 0
+
+
+_CTXS = {}
+_CL = threading.Lock()
+
+
+def run_full(a, compiler, j, tag):
+    """--against: job J with COMPILER in full mode (gold.full()): its record's lines (a klk-only
+    fault's: the transcript compared with the base's)."""
+    with _CL:
+        if compiler not in _CTXS:
+            _CTXS[compiler] = Ctx(gold.other(a, compiler))
+        ctx = _CTXS[compiler]
+    jd = tempfile.mkdtemp(prefix=f'against-{tag}-', dir=a.tmp)
+    try:
+        r = j.fn(ctx, jd)
+        return getattr(r, 'same_as_base', None) or r.lines
+    finally:
+        shutil.rmtree(jd, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

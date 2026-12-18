@@ -1,0 +1,19 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+> 490
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/mods/main.kl","languageId":"kl","version":1,"text":"// tests/lsp/mod.rs: a program of modules in the language server.\nuse board;\nuse shapes;\nuse shapes.{square};\n\nfn twice(n: i64) -> i64 {\n    2 * n\n}\n\nfn main() {\n    let r = square(3);\n    let a = shapes.area(&r);\n    let k = shapes.Kind.Wide;\n    print(twice(a), \" \", k as i64, \" \", shapes.LIMIT, \"\\n\");\n}\n"}}}
+> 169
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/mods/main.kl"},"position":{"line":10,"character":12}}}
+> 501
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/mods/main.kl","version":2},"contentChanges":[{"text":"// tests/lsp/mod.rs: a program of modules in the language server.\nuse board;\nuse shapes;\nuse shapes.{square};\nuse \n\nfn twice(n: i64) -> i64 {\n    2 * n\n}\n\nfn main() {\n    let r = square(3);\n    let a = shapes.area(&r);\n    let k = shapes.Kind.Wide;\n    print(twice(a), \" \", k as i64, \" \", shapes.LIMIT, \"\\n\");\n}\n"}]}}
+> 167
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/mods/main.kl"},"position":{"line":4,"character":4}}}
+> 169
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://$REPO/tests/lsp/mods/main.kl"},"position":{"line":11,"character":12}}}
+> 44
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+> 33
+{"jsonrpc":"2.0","method":"exit"}

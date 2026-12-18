@@ -134,7 +134,9 @@ use std::sync::Mutex;
 
 /// The klc the suite runs: `$KLC` if set (SH6h: `KLC=build/klc cargo test --release --test suite`
 /// runs it against the Kl klc that bootstrap/build.sh installs; a relative path is taken from the
-/// directory cargo runs the suite in, the checkout), else the Rust klc cargo built.
+/// directory cargo runs the suite in, the checkout), else the Rust klc cargo built, else (the
+/// suite's own crate, tests/Cargo.toml, which has no klc to build: SELF_HOSTING_PLAN §81)
+/// the checkout's build/klc.
 const KLC: Klc = Klc;
 
 #[derive(Clone, Copy)]
@@ -144,13 +146,24 @@ fn klc_path() -> &'static str {
     static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     P.get_or_init(|| match std::env::var("KLC") {
         Ok(k) if !k.is_empty() => std::path::absolute(&k).map(|p| p.to_string_lossy().into_owned()).unwrap_or(k),
-        _ => env!("CARGO_BIN_EXE_klc").to_string(),
+        _ => option_env!("CARGO_BIN_EXE_klc").map_or_else(|| repo().join("build/klc").to_string_lossy().into_owned(), str::to_string),
     })
 }
 
 /// Is the klc under test cargo's, the Rust klc (no `$KLC`)?
 fn rust_klc() -> bool {
-    klc_path() == env!("CARGO_BIN_EXE_klc")
+    option_env!("CARGO_BIN_EXE_klc") == Some(klc_path())
+}
+
+/// The checkout: the manifest's directory when it is the repository's root (Cargo.toml, the
+/// Rust klc's package), else its parent (tests/Cargo.toml, the suite's own package, which
+/// builds without src/: SELF_HOSTING_PLAN §81).
+fn repo() -> &'static Path {
+    static R: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let m = Path::new(env!("CARGO_MANIFEST_DIR"));
+        if m.join("lib/prelude.kl").exists() { m.to_path_buf() } else { m.parent().expect("tests/Cargo.toml's parent").to_path_buf() }
+    })
 }
 
 /// Why `$KLC` is stale, if it is: a klc with a BUILD-INFO beside it (bootstrap/build.sh's,
@@ -166,7 +179,7 @@ fn stale_klc() -> Option<String> {
     let info = Path::new(klc_path()).parent()?.join("BUILD-INFO");
     let text = std::fs::read_to_string(&info).ok()?;
     let built = text.lines().find_map(|l| l.strip_prefix("sources "))?.trim().to_string();
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo = crate::repo();
     let mut names = Vec::new();
     for d in ["klk", "lib"] {
         for e in std::fs::read_dir(repo.join(d)).ok()? {
@@ -792,7 +805,7 @@ fn klausscc() -> PathBuf {
 
 /// A path in a checkout next to this repository.
 fn sibling(p: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p)
+    crate::repo().join("..").join(p)
 }
 
 /// klausscc and the bare-metal toolchain (klausscpu-llvm, klausscpu-runtime
@@ -898,7 +911,7 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Resu
 
 /// lib/board.kl is what klc gen-board makes of the current MMIO_MAP.md.
 fn board_kl_current() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::repo();
     let map = sibling("klaussCPU/MMIO_MAP.md");
     let o = Command::new(KLC)
         .arg("gen-board")
@@ -948,7 +961,7 @@ fn gen_board_errors() -> Result<(), String> {
 /// The registers lib/board.kl marks `linux`, with their access, are the
 /// klausscpu-mmio driver's whitelist.
 fn board_kl_whitelist() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::repo();
     let header = std::fs::read_to_string(sibling("klausscpu-runtime/linux/arch/klausscpu/include/uapi/asm/klausscpu-mmio.h")).unwrap();
     let driver = std::fs::read_to_string(sibling("klausscpu-runtime/linux/arch/klausscpu/kernel/klausscpu_mmio.c")).unwrap();
     let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x").trim_end_matches("ULL").replace('_', "").as_str(), 16).ok();
@@ -1087,7 +1100,7 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     c.current_dir(&dir).env("KLC_HOST", "klausscpu-linux").env_remove("KLC_CLANG").env("PATH", &path).args(["build", "hello.kl"]);
     let o = c.output().unwrap();
     let args = std::fs::read_to_string(&log).unwrap_or_default();
-    let repo = env!("CARGO_MANIFEST_DIR");
+    let repo = crate::repo().to_str().unwrap();
     let klrt = args.lines().find(|a| a.ends_with("klrt.c")).unwrap_or("");
     if !o.status.success() || !dir.join("hello").exists() || !klrt.contains("/klc-") || args.contains(repo) || !args.lines().any(|a| a == "-static") {
         return Err(format!("`klc build hello.kl` with clang from PATH: status {:?}, clang's arguments:\n{args}{}", o.status.code(), show(&o.stderr)));
@@ -1175,7 +1188,7 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
 fn linux_backend() -> Result<(), String> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/shim");
     std::fs::create_dir_all(&dir).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/shim");
+    let root = crate::repo().join("tests/shim");
     let clang = std::env::var_os("KLC_CLANG").unwrap_or_else(|| "clang".into());
     let so = dir.join("klmmio.so");
     let o = Command::new(&clang).args(["-shared", "-fPIC", "-O1", "-o"]).arg(&so).arg(root.join("klmmio.c")).arg("-ldl").output().map_err(|e| format!("can't run clang: {e}"))?;
@@ -1220,7 +1233,7 @@ fn linux_backend() -> Result<(), String> {
 /// line marked `<N>`. On x86_64 (the mock's switches), and with `bare` on
 /// the klausscc emulator.
 fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let root = crate::repo().join("tests");
     let src = std::fs::read_to_string(root.join("checked/paths.kl")).unwrap();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/checked");
     std::fs::create_dir_all(&dir).unwrap();
@@ -1555,7 +1568,7 @@ fn lib_header_cli() -> Result<(), String> {
 /// ... // b.c`) are illustrations, not programs, and are skipped. (The
 /// review of Q2 found README's hardware example not compiling.)
 fn readme_programs() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::repo();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/readme");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -1606,7 +1619,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/rt-syms");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let klrt = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/klrt.c");
+    let klrt = crate::repo().join("runtime/klrt.c");
     let bin = debug::llvm_bin();
     let rt = sibling("klausscpu-runtime");
     let hosted = [vec!["-DKL_MMIO_MOCK"], vec!["-DKL_MMIO_LINUX"], vec!["-DKL_MMIO_MOCK", "-DKL_LEAK_CHECK", "-DKL_CHECKED"], vec!["-DKL_MMIO_LINUX", "-DKL_LEAK_CHECK", "-DKL_CHECKED"]];
@@ -1692,7 +1705,7 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     // Milestone N's review: the functions klc's f64 code calls (libm's,
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::repo();
     let mut fsyms: Vec<String> = Vec::new();
     for prog in ["tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
         for (target, cc, triple) in [("x86_64-linux", PathBuf::from("clang"), "x86_64-unknown-linux-gnu"), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
@@ -1744,7 +1757,7 @@ fn fnv1a(b: &[u8]) -> u64 {
 /// the file is only noted. After an intended change of the generated
 /// code, `KL_BLESS_IR=1 cargo test` rewrites the file.
 fn ir_unchanged() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::repo();
     let sums_path = root.join("tests/ir.sums");
     let bless = std::env::var_os("KL_BLESS_IR").is_some();
     let old = std::fs::read_to_string(&sums_path).unwrap_or_default();
@@ -1801,7 +1814,7 @@ fn ir_unchanged() -> Result<(), String> {
 /// `klc test` (milestone P) on the samples in tests/klctest, run there so
 /// that the locations it prints are relative: its output and exit status.
 fn klc_test_cli(baremetal: bool) -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/klctest");
+    let dir = crate::repo().join("tests/klctest");
     let run = |sub: &str, args: &[&str]| -> (String, String, Option<i32>) {
         let o = Command::new(KLC).arg("test").args(args).current_dir(dir.join(sub)).stdin(std::process::Stdio::null()).output().expect("klc runs");
         (show(&o.stdout), show(&o.stderr), o.status.code())
@@ -1958,7 +1971,7 @@ fn klc_test_file(path: &Path, name: &str, out_dir: &Path) -> Result<(), String> 
 /// library with tests, run as the program (a copy in a directory of its
 /// own, so that its `use` of other libraries finds klc's).
 fn library_tests(out_dir: &Path) -> Result<(), String> {
-    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("lib");
+    let lib = crate::repo().join("lib");
     let mut problems = Vec::new();
     let mut ran = 0;
     for p in kl_files(&lib, &None) {
@@ -1987,7 +2000,7 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
     // SH0: tests/libtests/*.kl are the tests of the libraries whose own files must carry no
     // test-only items (klc emits every function and struct of a loaded library into each
     // program that uses it): ordinary programs that `use` the library, run as `klc test`.
-    for p in kl_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libtests"), &None) {
+    for p in kl_files(&crate::repo().join("tests/libtests"), &None) {
         for extra in [&[][..], &["--checked"][..]] {
             let o = Command::new(KLC).arg("test").arg(&p).args(extra).stdin(std::process::Stdio::null()).output().expect("klc runs");
             let out = show(&o.stdout);
@@ -2027,7 +2040,7 @@ fn tests_not_lowered(out_dir: &Path) -> Result<(), String> {
 
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
+        || crate::repo().join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
         PathBuf::from,
     );
     p.exists()
@@ -2365,6 +2378,55 @@ fn many_projections(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// KF9's inputs (SELF_HOSTING_PLAN §63), moved here from src/kf9_tests.rs, which ran them in klc's
+/// process and goes with src/ at h2 (§81): C2, 6,000 structs each holding the one before,
+/// declared in order and the other way round, and a ring of 6,000 (one cycle, reported once at
+/// its first struct); C3, a `match` of 12,000 literal arms, and one of 2,000 tuples of a literal
+/// and an alternative, some guarded, with a repeat at the end (one error: the repeat is never
+/// reached). Each was quadratic or worse; both compilers take well under a second (0.1–0.8 s on
+/// 2026-12-18). The in-process limit was 2 s; a process and a loaded machine get 20 s, as the
+/// suite's other timing tests.
+fn kf9_limits(out_dir: &Path) -> Result<(), String> {
+    let n = 6000;
+    let chain: String = (1..=n).map(|i| format!("struct S{i} {{ x: S{} }}\n", i - 1)).collect();
+    let main = format!("fn main() {{ print(size_of(S{n}), \"\\n\"); }}\n");
+    let back: String = (1..=n).rev().map(|i| format!("struct S{i} {{ x: S{} }}\n", i - 1)).collect();
+    let ring: String = (0..n).map(|i| format!("struct R{i} {{ x: R{} }}\n", (i + 1) % n)).collect();
+    let m = 12000;
+    let arms: String = (0..m).map(|i| format!("        {i} => {},\n", i + 1)).collect();
+    let tuples: String = (0..m / 6).map(|i| format!("        ({i}, 1 | 2){} => {i},\n", if i % 7 == 0 { " if x > 2" } else { "" })).collect();
+    let cases: [(&str, String, Option<(&str, usize)>); 5] = [
+        ("a chain of structs", format!("struct S0 {{ x: i64 }}\n{chain}{main}"), None),
+        ("a chain of structs declared backwards", format!("{back}struct S0 {{ x: i64 }}\n{main}"), None),
+        ("a ring of structs", format!("{ring}fn main() {{}}\n"), Some(("struct `R0` contains itself", 1))),
+        ("a match of literals", format!("fn f(x: i64) -> i64 {{\n    match x {{\n{arms}        _ => 0,\n    }}\n}}\nfn main() {{ print(f(5), \"\\n\"); }}\n"), None),
+        (
+            "a match of tuples",
+            format!("fn f(x: i64, b: u8) -> i64 {{\n    match (x, b) {{\n{tuples}        (5, 2) => 0,\n        _ => 0,\n    }}\n}}\nfn main() {{ print(f(5, 1), \"\\n\"); }}\n"),
+            Some(("this pattern is never reached: the patterns above match every value it does", 1)),
+        ),
+    ];
+    for (k, (what, text, refused)) in cases.into_iter().enumerate() {
+        let f = out_dir.join(format!("kf9_{k}.kl"));
+        std::fs::write(&f, text).map_err(|e| e.to_string())?;
+        let start = std::time::Instant::now();
+        let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+        let t = start.elapsed();
+        let err = show(&o.stderr);
+        match refused {
+            None if !o.status.success() => return Err(format!("{what}: klc refused it:\n{err}")),
+            Some((msg, n)) if o.status.code() != Some(1) || !err.contains(msg) || err.matches("error:").count() != n => {
+                return Err(format!("{what}: status {:?}, want one error `{msg}`:\n{err}", o.status.code()));
+            }
+            _ => {}
+        }
+        if t > std::time::Duration::from_secs(20) {
+            return Err(format!("{what}: it took {t:?}"));
+        }
+    }
+    Ok(())
+}
+
 /// The same 8,000 functions, then 2,000 default methods of another trait,
 /// each with its own `where Self.A: From<U>` (KF15, the KF14 review's
 /// perf/mixA_inplace.kl): `local_param_copies` gathered every parameter's
@@ -2584,7 +2646,7 @@ fn wide_tuples(out_dir: &Path) -> Result<(), String> {
 /// (Formatting twice changes nothing: src/fmt_tests.rs checks that over
 /// the same files.)
 fn fmt_repository() -> Result<(), String> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo = crate::repo();
     let mut problems = Vec::new();
     let o = Command::new(KLC).args(["fmt", "--check", "examples", "lib", "tests", "docs", "editors"]).current_dir(repo).output().expect("klc runs");
     let err = String::from_utf8_lossy(&o.stderr);
@@ -2653,9 +2715,13 @@ fn main() {
     // klc on the PC must behave as on the PC: board_host sets KLC_HOST
     // itself. (Nothing else runs yet, so changing the environment is safe.)
     unsafe { std::env::remove_var("KLC_HOST") };
+    // The checkout is the working directory, whichever package runs the suite (cargo runs it in
+    // the manifest's directory: tests/ for tests/Cargo.toml), so a relative `$KLC` is taken from
+    // the checkout (SELF_HOSTING_PLAN §81).
+    std::env::set_current_dir(repo()).expect("the checkout");
     // Ignore libtest-style flags; a bare word filters by file name.
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let root = crate::repo().join("tests");
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests");
     std::fs::create_dir_all(&out_dir).unwrap();
 
@@ -2854,6 +2920,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("lexer: many unknown escapes and bad characters lex in linear time".into(), Box::new(move || many_bad_chars(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "kf9: long struct chains and long matches compile quickly".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("kf9: long struct chains and long matches compile quickly".into(), Box::new(move || kf9_limits(&d))));
     }
     if filter.as_ref().is_none_or(|f| "globals: a large [v; n] global is built in little memory".contains(f.as_str())) {
         let d = out_dir.clone();

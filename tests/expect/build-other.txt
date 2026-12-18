@@ -1295,6 +1295,1094 @@ ir 4f2ada91d769a01d
 status 0
 ir 34ac3457cb7fd26b
 
+== build lib/ascii.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 056e0c23122d1cfa
+
+== build lib/ascii.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 48f33549553204a4
+
+== build lib/atomic.kl test x86_64-linux --checked
+status 1
+err| atomic.kl:66:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 66 | #[intrinsic]
+err|    | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| atomic.kl:73:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 73 | #[intrinsic]
+err|    | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| 2 errors found
+
+== build lib/atomic.kl test x86_64-linux -g
+status 1
+err| atomic.kl:66:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 66 | #[intrinsic]
+err|    | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| atomic.kl:73:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 73 | #[intrinsic]
+err|    | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| 2 errors found
+
+== build lib/board.kl test x86_64-linux --checked
+status 0
+
+== build lib/board.kl test x86_64-linux -g
+status 0
+
+== build lib/c.kl test x86_64-linux --checked
+status 1
+err| c.kl:29:15: error: `free` is a built-in function and can't be redefined
+err| 29 | pub extern fn free(p: *raw u8);
+err|    |               ^^^^
+err|   = note: a module's `extern fn` may have a built-in's name, since it is called qualified
+err|   = help: C's `free` is `c.free` (`use c;`)
+err| 1 error found
+
+== build lib/c.kl test x86_64-linux -g
+status 1
+err| c.kl:29:15: error: `free` is a built-in function and can't be redefined
+err| 29 | pub extern fn free(p: *raw u8);
+err|    |               ^^^^
+err|   = note: a module's `extern fn` may have a built-in's name, since it is called qualified
+err|   = help: C's `free` is `c.free` (`use c;`)
+err| 1 error found
+
+== build lib/child.kl test x86_64-linux --checked
+status 0
+
+== build lib/child.kl test x86_64-linux -g
+status 0
+
+== build lib/cmp.kl test x86_64-linux --checked
+status 0
+
+== build lib/cmp.kl test x86_64-linux -g
+status 0
+
+== build lib/collections.kl test x86_64-linux --checked
+status 0
+
+== build lib/collections.kl test x86_64-linux -g
+status 0
+
+== build lib/cpu.kl test x86_64-linux --checked
+status 1
+err| cpu.kl:117:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 117 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:125:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 125 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:131:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 131 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:139:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 139 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:144:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 144 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:150:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 150 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:157:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 157 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:163:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 163 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:169:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 169 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:176:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 176 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:182:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 182 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:187:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 187 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:194:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 194 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:221:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 221 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:228:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 228 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:236:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 236 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:243:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 243 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:273:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 273 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| 18 errors found
+
+== build lib/cpu.kl test x86_64-linux -g
+status 1
+err| cpu.kl:117:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 117 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:125:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 125 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:131:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 131 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:139:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 139 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:144:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 144 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:150:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 150 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:157:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 157 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:163:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 163 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:169:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 169 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:176:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 176 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:182:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 182 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:187:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 187 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:194:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 194 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:221:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 221 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:228:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 228 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:236:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 236 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:243:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 243 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| cpu.kl:273:1: error: `#[intrinsic]` is for klc's own libraries: klc builds the function's body itself
+err| 273 | #[intrinsic]
+err|     | ^^^^^^^^^^^^
+err|   = help: the CPU's intrinsics are in `use cpu;`
+err| 18 errors found
+
+== build lib/display.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 261b8f4d02c10561
+
+== build lib/display.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 87777f9695ab91f0
+
+== build lib/fixed.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 09b1a162f2c36d4b
+
+== build lib/fixed.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir f453ef7114829e64
+
+== build lib/fmt.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 6c31553a13bf8e23
+
+== build lib/fmt.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 2467503b62b8f9f9
+
+== build lib/fs.kl test x86_64-linux --checked
+status 0
+
+== build lib/fs.kl test x86_64-linux -g
+status 0
+
+== build lib/hash.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 325d3d9c82465cc2
+
+== build lib/hash.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir edde4e6ef55d959e
+
+== build lib/iter.kl test x86_64-linux --checked
+status 1
+err| iter.kl:625:17: error: `Item` can't be a `*const T`: an associated type's value is stored, as a type argument is
+err| 625 |     type Item = *const T;
+err|     |                 ^^^^^^^^
+err|   = note: it may not be a view (or hold one), `()` or `!`
+err| iter.kl:654:17: error: `Item` can't be a `*T`: an associated type's value is stored, as a type argument is
+err| 654 |     type Item = *T;
+err|     |                 ^^
+err|   = note: it may not be a view (or hold one), `()` or `!`
+err| iter.kl:697:24: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 697 |     I: Iterator<Item = *const T>,
+err|     |                        ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:702:27: error: the method `next` needs `I: Iterator`
+err| 702 |         let x = self.iter.next()?;
+err|     |                           ^^^^
+err| iter.kl:695:6: note: `I` is declared here, with no bounds
+err| 695 | impl<I, T> Iterator for Copied<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: Iterator, T: Copy> Iterator for Copied<I, T>`
+err| iter.kl:709:35: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 709 |     I: DoubleEndedIterator<Item = *const T>,
+err|     |                                   ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:713:27: error: the method `next_back` needs `I: DoubleEndedIterator`
+err| 713 |         let x = self.iter.next_back()?;
+err|     |                           ^^^^^^^^^
+err| iter.kl:707:6: note: `I` is declared here, with no bounds
+err| 707 | impl<I, T> DoubleEndedIterator for Copied<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: DoubleEndedIterator, T: Copy> DoubleEndedIterator for Copied<I, T>`
+err| iter.kl:723:24: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 723 |     I: Iterator<Item = *const T>,
+err|     |                        ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:728:27: error: the method `next` needs `I: Iterator`
+err| 728 |         let x = self.iter.next()?;
+err|     |                           ^^^^
+err| iter.kl:721:6: note: `I` is declared here, with no bounds
+err| 721 | impl<I, T> Iterator for Cloned<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: Iterator, T: Clone> Iterator for Cloned<I, T>`
+err| iter.kl:735:35: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 735 |     I: DoubleEndedIterator<Item = *const T>,
+err|     |                                   ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:739:27: error: the method `next_back` needs `I: DoubleEndedIterator`
+err| 739 |         let x = self.iter.next_back()?;
+err|     |                           ^^^^^^^^^
+err| iter.kl:733:6: note: `I` is declared here, with no bounds
+err| 733 | impl<I, T> DoubleEndedIterator for Cloned<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: DoubleEndedIterator, T: Clone> DoubleEndedIterator for Cloned<I, T>`
+err| iter.kl:767:65: error: `*const S` is a view, and a type parameter stands for a type that can be stored
+err| 767 | fn sum_ref_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, zero: S) -> S {
+err|     |                                                                 ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:770:17: error: cannot dereference a value of type I.Item (not a pointer)
+err| 770 |         s = s + *x;
+err|     |                 ^^
+err| iter.kl:775:69: error: `*const S` is a view, and a type parameter stands for a type that can be stored
+err| 775 | fn product_ref_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, one: S) -> S {
+err|     |                                                                     ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:778:17: error: cannot dereference a value of type I.Item (not a pointer)
+err| 778 |         p = p * *x;
+err|     |                 ^^
+err| 14 errors found
+
+== build lib/iter.kl test x86_64-linux -g
+status 1
+err| iter.kl:625:17: error: `Item` can't be a `*const T`: an associated type's value is stored, as a type argument is
+err| 625 |     type Item = *const T;
+err|     |                 ^^^^^^^^
+err|   = note: it may not be a view (or hold one), `()` or `!`
+err| iter.kl:654:17: error: `Item` can't be a `*T`: an associated type's value is stored, as a type argument is
+err| 654 |     type Item = *T;
+err|     |                 ^^
+err|   = note: it may not be a view (or hold one), `()` or `!`
+err| iter.kl:697:24: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 697 |     I: Iterator<Item = *const T>,
+err|     |                        ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:702:27: error: the method `next` needs `I: Iterator`
+err| 702 |         let x = self.iter.next()?;
+err|     |                           ^^^^
+err| iter.kl:695:6: note: `I` is declared here, with no bounds
+err| 695 | impl<I, T> Iterator for Copied<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: Iterator, T: Copy> Iterator for Copied<I, T>`
+err| iter.kl:709:35: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 709 |     I: DoubleEndedIterator<Item = *const T>,
+err|     |                                   ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:713:27: error: the method `next_back` needs `I: DoubleEndedIterator`
+err| 713 |         let x = self.iter.next_back()?;
+err|     |                           ^^^^^^^^^
+err| iter.kl:707:6: note: `I` is declared here, with no bounds
+err| 707 | impl<I, T> DoubleEndedIterator for Copied<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: DoubleEndedIterator, T: Copy> DoubleEndedIterator for Copied<I, T>`
+err| iter.kl:723:24: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 723 |     I: Iterator<Item = *const T>,
+err|     |                        ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:728:27: error: the method `next` needs `I: Iterator`
+err| 728 |         let x = self.iter.next()?;
+err|     |                           ^^^^
+err| iter.kl:721:6: note: `I` is declared here, with no bounds
+err| 721 | impl<I, T> Iterator for Cloned<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: Iterator, T: Clone> Iterator for Cloned<I, T>`
+err| iter.kl:735:35: error: `*const T` is a view, and a type parameter stands for a type that can be stored
+err| 735 |     I: DoubleEndedIterator<Item = *const T>,
+err|     |                                   ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:739:27: error: the method `next_back` needs `I: DoubleEndedIterator`
+err| 739 |         let x = self.iter.next_back()?;
+err|     |                           ^^^^^^^^^
+err| iter.kl:733:6: note: `I` is declared here, with no bounds
+err| 733 | impl<I, T> DoubleEndedIterator for Cloned<I, T>
+err|     |      ^
+err|   = note: a generic function may do with an `I` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `impl<I: DoubleEndedIterator, T: Clone> DoubleEndedIterator for Cloned<I, T>`
+err| iter.kl:767:65: error: `*const S` is a view, and a type parameter stands for a type that can be stored
+err| 767 | fn sum_ref_of<S: ops.Add<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, zero: S) -> S {
+err|     |                                                                 ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:770:17: error: cannot dereference a value of type I.Item (not a pointer)
+err| 770 |         s = s + *x;
+err|     |                 ^^
+err| iter.kl:775:69: error: `*const S` is a view, and a type parameter stands for a type that can be stored
+err| 775 | fn product_ref_of<S: ops.Mul<Output = S> + Copy, I: Iterator<Item = *const S>>(it: I, one: S) -> S {
+err|     |                                                                     ^^^^^^^^
+err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
+err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
+err| iter.kl:778:17: error: cannot dereference a value of type I.Item (not a pointer)
+err| 778 |         p = p * *x;
+err|     |                 ^^
+err| 14 errors found
+
+== build lib/num.kl test x86_64-linux --checked
+status 0
+
+== build lib/num.kl test x86_64-linux -g
+status 0
+
+== build lib/ops.kl test x86_64-linux --checked
+status 1
+err| lib/iter.kl:198:13: error: operator `+` can't be applied to S
+err| 198 |         s = s + x;
+err|     |             ^^^^^
+err| lib/iter.kl:206:13: error: operator `*` can't be applied to S
+err| 206 |         p = p * x;
+err|     |             ^^^^^
+err| lib/iter.kl:770:13: error: operator `+` can't be applied to S
+err| 770 |         s = s + *x;
+err|     |             ^^^^^^
+err| lib/iter.kl:778:13: error: operator `*` can't be applied to S
+err| 778 |         p = p * *x;
+err|     |             ^^^^^^
+err| 4 errors found
+
+== build lib/ops.kl test x86_64-linux -g
+status 1
+err| lib/iter.kl:198:13: error: operator `+` can't be applied to S
+err| 198 |         s = s + x;
+err|     |             ^^^^^
+err| lib/iter.kl:206:13: error: operator `*` can't be applied to S
+err| 206 |         p = p * x;
+err|     |             ^^^^^
+err| lib/iter.kl:770:13: error: operator `+` can't be applied to S
+err| 770 |         s = s + *x;
+err|     |             ^^^^^^
+err| lib/iter.kl:778:13: error: operator `*` can't be applied to S
+err| 778 |         p = p * *x;
+err|     |             ^^^^^^
+err| 4 errors found
+
+== build lib/os.kl test x86_64-linux --checked
+status 1
+err| os.kl:41:11: error: `kl_os_args` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 41 | extern fn kl_os_args(out: *raw []raw str);
+err|    |           ^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:42:11: error: `kl_os_getenv` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 42 | extern fn kl_os_getenv(name: *const u8) -> *raw u8;
+err|    |           ^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:43:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 43 | extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+err|    |           ^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:44:11: error: `kl_os_strerror` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 44 | extern fn kl_os_strerror(code: i64) -> *raw u8;
+err|    |           ^^^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:45:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 45 | extern fn kl_os_flush();
+err|    |           ^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:46:11: error: `kl_os_files` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 46 | extern fn kl_os_files(delta: i64);
+err|    |           ^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:47:11: error: `kl_os_exit` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 47 | extern fn kl_os_exit(code: i64) -> !;
+err|    |           ^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:128:18: error: `args` returns a view ([]const str), but has no view parameter for it to view
+err| 128 | pub fn args() -> []const str {
+err|     |                  ^^^^^^^^^^^
+err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
+err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err| 8 errors found
+
+== build lib/os.kl test x86_64-linux -g
+status 1
+err| os.kl:41:11: error: `kl_os_args` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 41 | extern fn kl_os_args(out: *raw []raw str);
+err|    |           ^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:42:11: error: `kl_os_getenv` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 42 | extern fn kl_os_getenv(name: *const u8) -> *raw u8;
+err|    |           ^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:43:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 43 | extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+err|    |           ^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:44:11: error: `kl_os_strerror` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 44 | extern fn kl_os_strerror(code: i64) -> *raw u8;
+err|    |           ^^^^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:45:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 45 | extern fn kl_os_flush();
+err|    |           ^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:46:11: error: `kl_os_files` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 46 | extern fn kl_os_files(delta: i64);
+err|    |           ^^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:47:11: error: `kl_os_exit` is a C name klc's runtime uses, so it can't be an `extern fn`
+err| 47 | extern fn kl_os_exit(code: i64) -> !;
+err|    |           ^^^^^^^^^^
+err|   = help: rename the function
+err| os.kl:128:18: error: `args` returns a view ([]const str), but has no view parameter for it to view
+err| 128 | pub fn args() -> []const str {
+err|     |                  ^^^^^^^^^^^
+err|   = note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)
+err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+err| 8 errors found
+
+== build lib/prelude.kl test x86_64-linux --checked
+status 1
+err| prelude.kl:14:11: error: `Clone` can't name a trait: the prelude has a trait `Clone`, which every file sees
+err| 14 | pub trait Clone {
+err|    |           ^^^^^
+err|   = help: pick another name
+err| prelude.kl:20:11: error: `Copy` can't name a trait: the prelude has a trait `Copy`, which every file sees
+err| 20 | pub trait Copy: Clone {}
+err|    |           ^^^^
+err|   = help: pick another name
+err| prelude.kl:23:11: error: `PartialEq` can't name a trait: the prelude has a trait `PartialEq`, which every file sees
+err| 23 | pub trait PartialEq {
+err|    |           ^^^^^^^^^
+err|   = help: pick another name
+err| prelude.kl:32:11: error: `Eq` can't name a trait: the prelude has a trait `Eq`, which every file sees
+err| 32 | pub trait Eq: PartialEq {}
+err|    |           ^^
+err|   = help: pick another name
+err| prelude.kl:36:11: error: `PartialOrd` can't name a trait: the prelude has a trait `PartialOrd`, which every file sees
+err| 36 | pub trait PartialOrd: PartialEq {
+err|    |           ^^^^^^^^^^
+err|   = help: pick another name
+err| prelude.kl:65:11: error: `Ord` can't name a trait: the prelude has a trait `Ord`, which every file sees
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = help: pick another name
+err| prelude.kl:70:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 70 |         if other < self {
+err|    |            ^^^^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:81:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 81 |         if other < self {
+err|    |            ^^^^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:92:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 92 |         if hi < lo {
+err|    |            ^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:95:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 95 |         if self < lo {
+err|    |            ^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:99:19: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 99 |         } else if hi < self {
+err|    |                   ^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:113:11: error: `Debug` can't name a trait: the prelude has a trait `Debug`, which every file sees
+err| 113 | pub trait Debug {
+err|     |           ^^^^^
+err|   = help: pick another name
+err| prelude.kl:119:11: error: `Display` can't name a trait: the prelude has a trait `Display`, which every file sees
+err| 119 | pub trait Display {
+err|     |           ^^^^^^^
+err|   = help: pick another name
+err| prelude.kl:209:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Sum.sum` needs of `I`
+err| 209 |         S.sum(self)
+err|     |         ^^^^^^^^^^^
+err| lib/iter.kl:184:15: note: the bound is here
+err| 184 |     fn sum<I: Iterator<Item = A>>(it: I) -> Self;
+err|     |               ^^^^^^^^^^^^^^^^^^
+err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
+err|   = help: add the bound: `Self: Iterator`
+err| prelude.kl:214:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Product.product` needs of `I`
+err| 214 |         P.product(self)
+err|     |         ^^^^^^^^^^^^^^^
+err| lib/iter.kl:190:19: note: the bound is here
+err| 190 |     fn product<I: Iterator<Item = A>>(it: I) -> Self;
+err|     |                   ^^^^^^^^^^^^^^^^^^
+err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
+err|   = help: add the bound: `Self: Iterator`
+err| prelude.kl:290:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 290 |     fn map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:295:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 295 |     fn filter<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.Filter<Self, P> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:300:25: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 300 |     fn filter_map<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.FilterMap<Self, F, B> {
+err|     |                         ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:305:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 305 |     fn take_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.TakeWhile<Self, P> {
+err|     |                      ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:310:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 310 |     fn skip_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.SkipWhile<Self, P> {
+err|     |                      ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:315:24: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 315 |     fn map_while<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.MapWhile<Self, F, B> {
+err|     |                        ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:320:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 320 |     fn inspect<F: FnMut(*const Self.Item)>(self: Self, f: F) -> iter.Inspect<Self, F> {
+err|     |                   ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:326:33: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 326 |     fn flat_map<U: Iterator, F: FnMut(Self.Item) -> U>(self: Self, f: F) -> iter.FlatMap<Self, F, U> {
+err|     |                                 ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:332:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 332 |     fn scan<St, B, F: FnMut(*St, Self.Item) -> Option<B>>(self: Self, state: St, f: F) -> iter.Scan<Self, St, F, B> {
+err|     |                       ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:337:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 337 |     fn for_each<F: FnMut(Self.Item)>(self: Self, f: F) {
+err|     |                    ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:341:13: error: `f` is a variable of type F, not a function
+err| 341 |             f(x);
+err|     |             ^
+err| prelude.kl:347:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+err|     |                   ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:352:19: error: `f` is a variable of type F, not a function
+err| 352 |             acc = f(acc, x);
+err|     |                   ^
+err| prelude.kl:358:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 358 |     fn reduce<F: FnMut(Self.Item, Self.Item) -> Self.Item>(self: Self, f: F) -> Option<Self.Item> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:361:14: error: `F` isn't `FnMut`, which `Iterator.fold` needs of `F`
+err| 361 |         Some(it.fold(first, f))
+err|     |              ^^^^^^^^^^^^^^^^^
+err| prelude.kl:347:19: note: the bound is here
+err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+err|     |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: add the bound: `F: FnMut`
+err| prelude.kl:365:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 365 |     fn any<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
+err|     |               ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:368:16: error: `f` is a variable of type F, not a function
+err| 368 |             if f(x) {
+err|     |                ^
+err| prelude.kl:377:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 377 |     fn all<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
+err|     |               ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:380:17: error: `f` is a variable of type F, not a function
+err| 380 |             if !f(x) {
+err|     |                 ^
+err| prelude.kl:389:16: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 389 |     fn find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
+err|     |                ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:392:16: error: `pred` is a variable of type P, not a function
+err| 392 |             if pred(&x) {
+err|     |                ^^^^
+err| prelude.kl:400:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 400 |     fn find_map<B, F: FnMut(Self.Item) -> Option<B>>(var self, f: F) -> Option<B> {
+err|     |                       ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:403:30: error: `f` is a variable of type F, not a function
+err| 403 |             if let Some(y) = f(x) {
+err|     |                              ^
+err| prelude.kl:412:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 412 |     fn position<P: FnMut(Self.Item) -> bool>(var self, pred: P) -> Option<i64> {
+err|     |                    ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:416:16: error: `pred` is a variable of type P, not a function
+err| 416 |             if pred(x) {
+err|     |                ^^^^
+err| prelude.kl:426:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 426 |     fn max_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
+err|     |                              ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:430:24: error: `f` is a variable of type F, not a function
+err| 430 |         var best_key = f(&best);
+err|     |                        ^
+err| prelude.kl:432:21: error: `f` is a variable of type F, not a function
+err| 432 |             let k = f(&x);
+err|     |                     ^
+err| prelude.kl:446:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 446 |     fn min_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
+err|     |                              ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:450:24: error: `f` is a variable of type F, not a function
+err| 450 |         var best_key = f(&best);
+err|     |                        ^
+err| prelude.kl:452:21: error: `f` is a variable of type F, not a function
+err| 452 |             let k = f(&x);
+err|     |                     ^
+err| prelude.kl:466:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 466 |     fn max_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:471:19: error: `compare` is a variable of type F, not a function
+err| 471 |             match compare(&best, &x) {
+err|     |                   ^^^^^^^
+err| prelude.kl:483:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 483 |     fn min_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:488:19: error: `compare` is a variable of type F, not a function
+err| 488 |             match compare(&best, &x) {
+err|     |                   ^^^^^^^
+err| prelude.kl:512:21: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 512 |     fn partition<F: FnMut(*const Self.Item) -> bool>(self: Self, f: F) -> ([dyn]Self.Item, [dyn]Self.Item) {
+err|     |                     ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:516:18: error: cannot iterate over Self (use an array, slice, str or a range `a..b`)
+err| 516 |         for x in self {
+err|     |                  ^^^^
+err| prelude.kl:517:16: error: `f` is a variable of type F, not a function
+err| 517 |             if f(&x) {
+err|     |                ^
+err| prelude.kl:582:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
+err| 582 |         for x in it {
+err|     |                  ^^
+err| prelude.kl:592:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
+err| 592 |         for x in it {
+err|     |                  ^^
+err| prelude.kl:639:17: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 639 |     fn rfind<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
+err|     |                 ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:642:16: error: `pred` is a variable of type P, not a function
+err| 642 |             if pred(&x) {
+err|     |                ^^^^
+err| prelude.kl:650:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 650 |     fn rfold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+err|     |                    ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:655:19: error: `f` is a variable of type F, not a function
+err| 655 |             acc = f(acc, x);
+err|     |                   ^
+err| 59 errors found
+
+== build lib/prelude.kl test x86_64-linux -g
+status 1
+err| prelude.kl:14:11: error: `Clone` can't name a trait: the prelude has a trait `Clone`, which every file sees
+err| 14 | pub trait Clone {
+err|    |           ^^^^^
+err|   = help: pick another name
+err| prelude.kl:20:11: error: `Copy` can't name a trait: the prelude has a trait `Copy`, which every file sees
+err| 20 | pub trait Copy: Clone {}
+err|    |           ^^^^
+err|   = help: pick another name
+err| prelude.kl:23:11: error: `PartialEq` can't name a trait: the prelude has a trait `PartialEq`, which every file sees
+err| 23 | pub trait PartialEq {
+err|    |           ^^^^^^^^^
+err|   = help: pick another name
+err| prelude.kl:32:11: error: `Eq` can't name a trait: the prelude has a trait `Eq`, which every file sees
+err| 32 | pub trait Eq: PartialEq {}
+err|    |           ^^
+err|   = help: pick another name
+err| prelude.kl:36:11: error: `PartialOrd` can't name a trait: the prelude has a trait `PartialOrd`, which every file sees
+err| 36 | pub trait PartialOrd: PartialEq {
+err|    |           ^^^^^^^^^^
+err|   = help: pick another name
+err| prelude.kl:65:11: error: `Ord` can't name a trait: the prelude has a trait `Ord`, which every file sees
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = help: pick another name
+err| prelude.kl:70:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 70 |         if other < self {
+err|    |            ^^^^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:81:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 81 |         if other < self {
+err|    |            ^^^^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:92:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 92 |         if hi < lo {
+err|    |            ^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:95:12: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 95 |         if self < lo {
+err|    |            ^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:99:19: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 99 |         } else if hi < self {
+err|    |                   ^^^^^^^^^
+err| prelude.kl:65:11: note: `Self` is declared here, with the bounds `Ord`
+err| 65 | pub trait Ord: Eq + PartialOrd {
+err|    |           ^^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait Ord`
+err| prelude.kl:113:11: error: `Debug` can't name a trait: the prelude has a trait `Debug`, which every file sees
+err| 113 | pub trait Debug {
+err|     |           ^^^^^
+err|   = help: pick another name
+err| prelude.kl:119:11: error: `Display` can't name a trait: the prelude has a trait `Display`, which every file sees
+err| 119 | pub trait Display {
+err|     |           ^^^^^^^
+err|   = help: pick another name
+err| prelude.kl:209:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Sum.sum` needs of `I`
+err| 209 |         S.sum(self)
+err|     |         ^^^^^^^^^^^
+err| lib/iter.kl:184:15: note: the bound is here
+err| 184 |     fn sum<I: Iterator<Item = A>>(it: I) -> Self;
+err|     |               ^^^^^^^^^^^^^^^^^^
+err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
+err|   = help: add the bound: `Self: Iterator`
+err| prelude.kl:214:9: error: `Self` isn't `Iterator<Item = Self.Item>`, which `iter.Product.product` needs of `I`
+err| 214 |         P.product(self)
+err|     |         ^^^^^^^^^^^^^^^
+err| lib/iter.kl:190:19: note: the bound is here
+err| 190 |     fn product<I: Iterator<Item = A>>(it: I) -> Self;
+err|     |                   ^^^^^^^^^^^^^^^^^^
+err|   = note: `Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module
+err|   = help: add the bound: `Self: Iterator`
+err| prelude.kl:290:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 290 |     fn map<B, F: FnMut(Self.Item) -> B>(self: Self, f: F) -> iter.Map<Self, F, B> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:295:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 295 |     fn filter<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.Filter<Self, P> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:300:25: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 300 |     fn filter_map<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.FilterMap<Self, F, B> {
+err|     |                         ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:305:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 305 |     fn take_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.TakeWhile<Self, P> {
+err|     |                      ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:310:22: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 310 |     fn skip_while<P: FnMut(*const Self.Item) -> bool>(self: Self, pred: P) -> iter.SkipWhile<Self, P> {
+err|     |                      ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:315:24: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 315 |     fn map_while<B, F: FnMut(Self.Item) -> Option<B>>(self: Self, f: F) -> iter.MapWhile<Self, F, B> {
+err|     |                        ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:320:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 320 |     fn inspect<F: FnMut(*const Self.Item)>(self: Self, f: F) -> iter.Inspect<Self, F> {
+err|     |                   ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:326:33: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 326 |     fn flat_map<U: Iterator, F: FnMut(Self.Item) -> U>(self: Self, f: F) -> iter.FlatMap<Self, F, U> {
+err|     |                                 ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:332:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 332 |     fn scan<St, B, F: FnMut(*St, Self.Item) -> Option<B>>(self: Self, state: St, f: F) -> iter.Scan<Self, St, F, B> {
+err|     |                       ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:337:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 337 |     fn for_each<F: FnMut(Self.Item)>(self: Self, f: F) {
+err|     |                    ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:341:13: error: `f` is a variable of type F, not a function
+err| 341 |             f(x);
+err|     |             ^
+err| prelude.kl:347:19: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+err|     |                   ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:352:19: error: `f` is a variable of type F, not a function
+err| 352 |             acc = f(acc, x);
+err|     |                   ^
+err| prelude.kl:358:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 358 |     fn reduce<F: FnMut(Self.Item, Self.Item) -> Self.Item>(self: Self, f: F) -> Option<Self.Item> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:361:14: error: `F` isn't `FnMut`, which `Iterator.fold` needs of `F`
+err| 361 |         Some(it.fold(first, f))
+err|     |              ^^^^^^^^^^^^^^^^^
+err| prelude.kl:347:19: note: the bound is here
+err| 347 |     fn fold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+err|     |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: add the bound: `F: FnMut`
+err| prelude.kl:365:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 365 |     fn any<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
+err|     |               ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:368:16: error: `f` is a variable of type F, not a function
+err| 368 |             if f(x) {
+err|     |                ^
+err| prelude.kl:377:15: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 377 |     fn all<F: FnMut(Self.Item) -> bool>(var self, f: F) -> bool {
+err|     |               ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:380:17: error: `f` is a variable of type F, not a function
+err| 380 |             if !f(x) {
+err|     |                 ^
+err| prelude.kl:389:16: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 389 |     fn find<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
+err|     |                ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:392:16: error: `pred` is a variable of type P, not a function
+err| 392 |             if pred(&x) {
+err|     |                ^^^^
+err| prelude.kl:400:23: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 400 |     fn find_map<B, F: FnMut(Self.Item) -> Option<B>>(var self, f: F) -> Option<B> {
+err|     |                       ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:403:30: error: `f` is a variable of type F, not a function
+err| 403 |             if let Some(y) = f(x) {
+err|     |                              ^
+err| prelude.kl:412:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 412 |     fn position<P: FnMut(Self.Item) -> bool>(var self, pred: P) -> Option<i64> {
+err|     |                    ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:416:16: error: `pred` is a variable of type P, not a function
+err| 416 |             if pred(x) {
+err|     |                ^^^^
+err| prelude.kl:426:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 426 |     fn max_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
+err|     |                              ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:430:24: error: `f` is a variable of type F, not a function
+err| 430 |         var best_key = f(&best);
+err|     |                        ^
+err| prelude.kl:432:21: error: `f` is a variable of type F, not a function
+err| 432 |             let k = f(&x);
+err|     |                     ^
+err| prelude.kl:446:30: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 446 |     fn min_by_key<B: Ord, F: FnMut(*const Self.Item) -> B>(self: Self, f: F) -> Option<Self.Item> {
+err|     |                              ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:450:24: error: `f` is a variable of type F, not a function
+err| 450 |         var best_key = f(&best);
+err|     |                        ^
+err| prelude.kl:452:21: error: `f` is a variable of type F, not a function
+err| 452 |             let k = f(&x);
+err|     |                     ^
+err| prelude.kl:466:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 466 |     fn max_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:471:19: error: `compare` is a variable of type F, not a function
+err| 471 |             match compare(&best, &x) {
+err|     |                   ^^^^^^^
+err| prelude.kl:483:18: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 483 |     fn min_by<F: FnMut(*const Self.Item, *const Self.Item) -> cmp.Ordering>(self: Self, compare: F) -> Option<Self.Item> {
+err|     |                  ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:488:19: error: `compare` is a variable of type F, not a function
+err| 488 |             match compare(&best, &x) {
+err|     |                   ^^^^^^^
+err| prelude.kl:512:21: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 512 |     fn partition<F: FnMut(*const Self.Item) -> bool>(self: Self, f: F) -> ([dyn]Self.Item, [dyn]Self.Item) {
+err|     |                     ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:516:18: error: cannot iterate over Self (use an array, slice, str or a range `a..b`)
+err| 516 |         for x in self {
+err|     |                  ^^^^
+err| prelude.kl:517:16: error: `f` is a variable of type F, not a function
+err| 517 |             if f(&x) {
+err|     |                ^
+err| prelude.kl:582:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
+err| 582 |         for x in it {
+err|     |                  ^^
+err| prelude.kl:592:18: error: cannot iterate over I (use an array, slice, str or a range `a..b`)
+err| 592 |         for x in it {
+err|     |                  ^^
+err| prelude.kl:639:17: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 639 |     fn rfind<P: FnMut(*const Self.Item) -> bool>(var self, pred: P) -> Option<Self.Item> {
+err|     |                 ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:642:16: error: `pred` is a variable of type P, not a function
+err| 642 |             if pred(&x) {
+err|     |                ^^^^
+err| prelude.kl:650:20: error: `FnMut(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses
+err| 650 |     fn rfold<B, F: FnMut(B, Self.Item) -> B>(self: Self, init: B, f: F) -> B {
+err|     |                    ^^^^^^
+err|   = help: write `FnMut<...>`
+err| prelude.kl:655:19: error: `f` is a variable of type F, not a function
+err| 655 |             acc = f(acc, x);
+err|     |                   ^
+err| 59 errors found
+
+== build lib/process.kl test x86_64-linux --checked
+status 0
+
+== build lib/process.kl test x86_64-linux -g
+status 0
+
+== build lib/random.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir f072f2d677535587
+
+== build lib/random.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir e15bbc03c9eeb5db
+
+== build lib/slice.kl test x86_64-linux --checked
+status 0
+
+== build lib/slice.kl test x86_64-linux -g
+status 0
+
+== build lib/text.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir f69aeab7da121cfd
+
+== build lib/text.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir e0302d12efbfc949
+
+== build lib/uart.kl test x86_64-linux --checked
+status 0
+
+== build lib/uart.kl test x86_64-linux -g
+status 0
+
 == build tests/debug/autodrop/main.kl klausscpu-linux
 status 0
 ir 51aadc3da5124255
@@ -1936,6 +3024,98 @@ ir 05194457f4c248a9
 == build tests/debug/viewstructs/main.kl x86_64-linux -g
 status 0
 ir 2449cf30aaca4efc
+
+== build tests/klctest/background.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 3bda263f3f1f46db
+
+== build tests/klctest/background.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 5ea906cbff0e3be5
+
+== build tests/klctest/baremetal.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir b97a701e815d2500
+
+== build tests/klctest/baremetal.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir b1ad6a3c0fa35310
+
+== build tests/klctest/broken.kl test x86_64-linux --checked
+status 1
+err| broken.kl:3:5: error: mismatched types for `==`: i64 and str
+err| 3 |     assert_eq(1, "one");
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 1 error found
+
+== build tests/klctest/broken.kl test x86_64-linux -g
+status 1
+err| broken.kl:3:5: error: mismatched types for `==`: i64 and str
+err| 3 |     assert_eq(1, "one");
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: a str or String compares with a str or String
+err| 1 error found
+
+== build tests/klctest/checked.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 5fe75281a500e84a
+
+== build tests/klctest/checked.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir f745e44a1f1eeb6c
+
+== build tests/klctest/exits.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir e9290393ca4fef7f
+
+== build tests/klctest/exits.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 2de39a2f355944cb
+
+== build tests/klctest/failing.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 8e2d0abbec3b24db
+
+== build tests/klctest/failing.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir a4053455e98f5e47
+
+== build tests/klctest/modules/main.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir e23ded31c033dd32
+
+== build tests/klctest/modules/main.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 15586c2e10c8de2c
+
+== build tests/klctest/none.kl test x86_64-linux --checked
+status 0
+
+== build tests/klctest/none.kl test x86_64-linux -g
+status 0
+
+== build tests/klctest/select.kl test x86_64-linux --checked
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir 78ddd971967ccc9d
+
+== build tests/klctest/select.kl test x86_64-linux -g
+status 1
+err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
+ir e8a2f90bbadd9422
 
 == build tests/lsp/closures/main.kl klausscpu-linux
 status 0

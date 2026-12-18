@@ -27,6 +27,9 @@ SH6s-3: klk's dumps have no pending lines, and one differs from klc's.)
 import argparse, concurrent.futures as cf, glob, os, random, re, resource, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 SEED = 20261208
 
 
@@ -434,7 +437,7 @@ def first_diff(a, b):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    ap.add_argument('--klc', default=default_klc())
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
     ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs,hir')

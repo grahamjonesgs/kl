@@ -1,0 +1,12 @@
+# Where frozen-probes.txt's inputs come from (SELF_HOSTING_PLAN §81.7): SH5's probe corpus, made by
+# `sh5.py snapshot` from agents' scratch files (it can't be made again), archived once in the
+# repository at `archive` (relative to the repository's root). frozen.py checks the archive's
+# `bytes` and `sha256` on every run, checks ~/.cache/kl-sh5-corpus against `files` and `tree` (each
+# file's path and sha256, sorted), and where it is missing unpacks it from the archive
+# (KL_SH5_CORPUS_ARCHIVE: another copy). A missing or different archive or corpus fails the run
+# (--no-probes leaves the probes out, with a warning).
+archive tests/frozen/sh5-corpus.tar.xz
+sha256 4859e67ccaad0f7ff5cd7fe063692f1f260e7b463df6d217b2109505d01edae3
+bytes 4600460
+files 37274
+tree 586e1be0295fcad98fdd4c62f59fb1a4ab80a890fec73ff19c09cea1c8a93436

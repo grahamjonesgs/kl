@@ -19,6 +19,7 @@ set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
 KLC=$REPO/target/release/klc
+[ -x "$KLC" ] || KLC=$REPO/build/klc   # (after h2: the Kl klc, SELF_HOSTING_PLAN §81)
 OUT=
 TARGET=x86_64-linux
 while [ $# -gt 0 ]; do
