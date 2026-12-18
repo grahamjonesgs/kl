@@ -1,0 +1,18 @@
+// SH6s-3 (SELF_HOSTING_PLAN §79): a closure in an associated constant's
+// value. klk's checker left it pending (`assoc-d`, exit 3) until SH6s-3
+// deleted the pending machinery; klc's error, from both.
+// error: `N` must be a constant: this isn't a constant expression
+
+trait T {
+    let N: i64;
+}
+
+struct Z {}
+
+impl T for Z {
+    let N: i64 = (|x: i64| x)(3);
+}
+
+fn main() {
+    print(Z.N);
+}

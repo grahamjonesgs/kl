@@ -8146,6 +8146,12 @@ tree| frag.html file 644 n1 67f0b2c592e895d1
 tree| prog dir 755
 tree| prog/sh5m_view_block_other_ownfix_cost_local_lit.kl file 644 n1 273e052fb1dc4cfc
 
+== doc tests/fail/sh6s3_assoc_closure.kl --fragment
+status 0
+tree| frag.html file 644 n1 2ba85fe41e87db19
+tree| prog dir 755
+tree| prog/sh6s3_assoc_closure.kl file 644 n1 78ab025fe7b00463
+
 == doc tests/fail/shared_errors.kl --fragment
 status 0
 tree| frag.html file 644 n1 7b2d5efd0aafd07a

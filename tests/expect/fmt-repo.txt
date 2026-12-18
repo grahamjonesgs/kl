@@ -6618,6 +6618,9 @@ same
 == fmt tests/fail/sh5m_view_block_other_ownfix_cost_local_lit.kl
 same
 
+== fmt tests/fail/sh6s3_assoc_closure.kl
+same
+
 == fmt tests/fail/shared_errors.kl
 same
 

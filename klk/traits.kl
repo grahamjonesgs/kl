@@ -2291,4 +2291,3 @@ fn names_self(g: *Names, f: i64, me: i64) -> bool {
     }
     false
 }
-

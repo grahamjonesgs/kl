@@ -23912,6 +23912,14 @@ err|    |             ^
 err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 err| 1 error found
 
+== build tests/fail/sh6s3_assoc_closure.kl
+status 1
+err| tests/fail/sh6s3_assoc_closure.kl:13:18: error: `N` must be a constant: this isn't a constant expression
+err| 13 |     let N: i64 = (|x: i64| x)(3);
+err|    |                  ^^^^^^^^^^^^^^^
+err|   = note: an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them
+err| 1 error found
+
 == build tests/fail/shared_errors.kl
 status 1
 err| tests/fail/shared_errors.kl:6:1: error: `shared let never` would never change, so it needs no `shared`
