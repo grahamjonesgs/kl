@@ -22,6 +22,7 @@ use stacklimit;
 use lsp;
 use super;
 use selfcheck;
+use modules;
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
 
@@ -136,6 +137,25 @@ fn startup() {
     }
     child.ignore_sigpipe();
     tie_to_klk();
+    same_version();
+}
+
+/// Run by klc (main.kl `run_tools` sets `KLC_TOOLS_VERSION` to its library's digest,
+/// libtext.kl's `VERSION`), klc-tools refuses a klc built with another library or runtime: the
+/// two must be built together (bootstrap/build.sh, klk/tools/build-tools.sh). Run directly, or as
+/// the language server's worker, nothing is checked.
+fn same_version() {
+    let Some(v) = os.getenv("KLC_TOOLS_VERSION") else { return };
+    let mine = modules.version();
+    let same = v == mine[..];
+    let (shown, _) = dump.lossy(v);
+    let name = c.string("KLC_TOOLS_VERSION");
+    let _ = unsafe { unsetenv(c.ptr(name)) };
+    free(name);
+    if !same {
+        os.eprint("klc: klc-tools (beside klc) was built with another library than klc (", shown, ", klc-tools' ", mine, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
+        os.exit(2);
+    }
 }
 
 /// Run by klk (main.kl `run_tools`, which sets `KLC_TOOLS_PARENT` to its pid), klc-tools must not

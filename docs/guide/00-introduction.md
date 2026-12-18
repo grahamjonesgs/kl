@@ -95,8 +95,10 @@ top of `tests/guide/mod.rs`.
 
 ## Conventions
 
-- `klc` means the compiler. If you built it from source and haven't put it on
-  your PATH, read `klc` as `target/debug/klc` or `target/release/klc`.
+- `klc` means the compiler. If you built it from source (`bootstrap/build.sh`,
+  which needs only xz and clang) and haven't put it on your PATH, read `klc` as
+  `build/klc`. (The Rust klc, `cargo build --release`'s `target/release/klc`,
+  gives the same results; it is kept for comparison until it is retired.)
 - "The board" means the KlaussCPU on the Nexys A7 running Linux.
 - Integers are 64-bit unless a type says otherwise, and arithmetic wraps. The
   one floating-point type is `f64` (chapter 2), software floating point on

@@ -1057,16 +1057,11 @@ pub fn test_main(o: *const TestOptions) -> i64 {
             return 1;
         }
     };
-    let libdir = match os.getenv("KLK_LIB") {
-        Some(l) => format(l),
-        None => format("lib"),
-    };
+    // (The embedded library, libtext.kl; KLK_LIB only names a directory to check it against.)
+    let libdir = modules.lib_dir(None);
     var prelude: String = [];
     if o.lib {
-        match os.read_file(format(libdir, "/prelude.kl")[..]) {
-            Ok(t) => prelude = t,
-            Err(_) => {}
-        }
+        prelude = modules.lib_text("prelude");
     }
     // The examples of the file given and its own modules (not klc's libraries'), or of the
     // libraries and the built-ins.
@@ -1087,8 +1082,8 @@ pub fn test_main(o: *const TestOptions) -> i64 {
     if has_input {
         let stem = file_stem(inp[..]);
         if modules.is_library(stem) {
-            if let (Ok(a), Ok(b)) = (os.read_file(inp[..]), os.read_file(format(libdir, "/", stem, ".kl")[..])) {
-                own_library = a == b;
+            if let Ok(a) = os.read_file(inp[..]) {
+                own_library = a == modules.lib_text(stem);
             }
         }
     }

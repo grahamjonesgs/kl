@@ -5,9 +5,12 @@ reference for what is implemented, milestone by milestone.
 
 Kl (a working name) is a small compiled language with Rust-like syntax for
 programming KlaussCPU, first under Linux on the board, later bare metal. Its
-compiler, `klc`, is written in Rust and emits LLVM IR text; clang (the
-KlaussCPU fork of LLVM for the board, the host clang for x86_64) turns that
-into an executable linked with a small C runtime.
+compiler, `klc`, is written in Kl itself (klk/, SELF_HOSTING_PLAN.md) and
+emits LLVM IR text; clang (the KlaussCPU fork of LLVM for the board, the
+host clang for x86_64) turns that into an executable linked with a small C
+runtime. It is built from a committed seed with no Rust
+(`bootstrap/build.sh`, below). The first klc, in Rust (src/), stays beside
+it as the reference, `klc-rust`, until it is retired.
 
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md);
 everything not yet done is tracked in [OPEN_ITEMS.md](OPEN_ITEMS.md).
@@ -100,22 +103,58 @@ test fn adds() {                            // `klc test` runs it
 ## Building and running
 
 ```
-cargo build                          # klc, no dependencies beyond std
-cargo test                           # the test suite (below)
+bootstrap/build.sh                   # build/klc and build/klc-tools, from the seed (about 6 minutes)
 
-target/debug/klc run prog.kl         # build for this machine (x86_64) and run
-target/debug/klc build prog.kl -o prog --target x86_64-linux
-target/debug/klc build prog.kl -o prog            # for the board's Linux (the default target)
-target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
-target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
-target/debug/klc run prog.kl helpers.c -l m       # with C files and a library (F)
-target/debug/klc build --lib lib.kl -o liblib.a  # a static library and lib.h for a C program (Q2)
-target/debug/klc test prog.kl                     # run its `test fn`s, each on its own (P)
-target/debug/klc fmt prog.kl                      # format it in place (Z; --check, --diff, --stdin)
-target/debug/klc doc prog.kl -o docs              # reference pages from doc comments (G; --lib, --private)
-target/debug/klc test --doc prog.kl               # run the doc comments' examples (G; --doc --lib)
-target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
+build/klc run prog.kl                # build for this machine (x86_64) and run
+build/klc build prog.kl -o prog --target x86_64-linux
+build/klc build prog.kl -o prog                   # for the board's Linux (the default target)
+build/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
+build/klc build prog.kl --emit-ll -o -            # print the LLVM IR
+build/klc run prog.kl helpers.c -l m              # with C files and a library (F)
+build/klc build --lib lib.kl -o liblib.a          # a static library and lib.h for a C program (Q2)
+build/klc test prog.kl                            # run its `test fn`s, each on its own (P)
+build/klc fmt prog.kl                             # format it in place (Z; --check, --diff, --stdin)
+build/klc doc prog.kl -o docs                     # reference pages from doc comments (G; --lib, --private)
+build/klc test --doc prog.kl                      # run the doc comments' examples (G; --doc --lib)
+build/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
+
+**The Kl klc** (SH6h, SELF_HOSTING_PLAN §76). `bootstrap/build.sh` needs xz,
+python3 and the host clang, no Rust: it builds the compiler of the committed
+seed (`bootstrap/klc-seed.bc.xz`, LLVM bitcode of an earlier klc at both
+targets, with `bootstrap/SEED`), which builds this tree's compiler (klk/main.kl),
+which builds itself; the two must give the same IR at both targets (the
+fixed point), and the second is installed as `build/klc`, with the tools
+(`fmt`, `doc`, `lsp`, `gen-board`, `test --doc`: klk/tools.kl) as
+`build/klc-tools` beside it. `klc fmt|doc|lsp|gen-board` and `klc test
+--doc` run klc-tools from klc's own directory, so keep the two together.
+Both embed the libraries and the runtime (klk/libtext.kl, made by
+klk/tools/libpin.py from lib/ and runtime/klrt.c): after changing either,
+run `klk/tools/libpin.py` and build again. Until then build/klc has the
+old library: `KLC=build/klc cargo test` and the VS Code extension's log
+warn when build/BUILD-INFO names other sources than the tree's. A klc in `<repo>/build/` finds
+the checkouts beside the repository by its own path (klausscpu-runtime,
+klausscpu-llvm/build/bin, klausscc, below); one anywhere else uses the
+environment variables (`KLC_KLAUSSCPU_RUNTIME`, `KLAUSSCPU_LLVM_BIN`) and,
+on the board, the board's defaults. So link klc rather than copy it
+(`ln -s $PWD/build/klc ~/bin/klc` works: klc finds klc-tools and the
+checkouts through the link's target); a copy needs klc-tools beside it and
+those variables.
+
+- `bootstrap/build.sh --verify-seed` checks the seed: rebuilt from its
+  source commit by the previous seed's compiler (the first seed: by the Rust
+  klc of that commit), it must be the committed module at both targets, as
+  one LLVM's llvm-dis shows the two (so a newer LLVM than the seed's still
+  verifies it; SEED records the exact llvm-as builds, rustc and the
+  klausscpu-llvm commit); and the seed's own chain rebuilds it. `bootstrap/reseed.sh
+  --with build/klc` makes a new seed when the compiler's source wants a
+  language feature the seed's compiler lacks (one merge adds the feature,
+  the next re-seeds and may use it).
+- **The Rust klc** (`klc-rust`): `cargo build --release` gives
+  `target/release/klc`, the reference the self-hosting gates compare with
+  (klk/tools/sh6.py, stages.py), until h2 retires it. `cargo test --release`
+  runs the unit tests and the suite against it; `KLC=build/klc cargo test
+  --release --test suite` runs the suite against the Kl klc.
 
 Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
@@ -147,8 +186,8 @@ Toolchains (on the PC; klc on the board is below):
   (`KLC_AR` overrides; else `ar` from `PATH`).
 
 The runtime (`runtime/klrt.c`) and the libraries (`lib/*.kl`) are compiled
-into klc, which builds the runtime with every program, so klc works from
-any directory.
+into klc (klk/libtext.kl), which builds the runtime with every program, so
+klc works from any directory.
 
 ## The language
 
@@ -3278,16 +3317,17 @@ klc run hello.kl                  # build for the board and run
 ```
 
 **Building it** (on the PC): `tools/build-board-klc.sh [OUTDIR]` cross-builds
-klc for `klausscpu-unknown-linux-musl` (a static executable, about 1.8 MB)
-into OUTDIR (default `target/klc-board`), with the KlaussCPU Rust
-cross-compiler (a host rustc that knows the target and has its std;
-`KLC_BOARD_RUSTC`) and klausscpu-runtime's `linux/rustc/klausscpu-clang`
-as the linker (`KLC_BOARD_LINKER`). It is cargo's ordinary
-`--target klausscpu-unknown-linux-musl` build, in its own target directory
-(`target/board`). Copy `OUTDIR/klc` to a directory on the board's PATH.
+klc and klc-tools for the board's Linux (static executables) into OUTDIR
+(default `build/board`) with the PC's Kl klc (`build/klc`; `KLC`
+overrides): `klc build --target klausscpu-linux klk/main.kl` and
+`klk/tools.kl`, linked by klausscpu-runtime's `linux/rustc/klausscpu-clang`.
+No Rust is needed (SH6h; before it, cargo cross-built the Rust klc). Copy
+both files into one directory on the board's PATH: `klc fmt`, `doc`, `lsp`,
+`gen-board` and `test --doc` run klc-tools from klc's directory.
 
 **Self-contained.** The runtime (runtime/klrt.c) and the libraries
-(lib/board.kl) are compiled into klc with `include_str!`, and each build
+(lib/*.kl) are compiled into klc and klc-tools (klk/libtext.kl), and no
+path of the PC is (the PC's and the board's IR of klc are the same), and each build
 writes the runtime to a temporary directory for clang, so klc needs no
 source tree, on the board or the PC. That directory (and `klc run`'s
 executable, inside it) is always new and private (mode 0700), so on the
@@ -3743,7 +3783,9 @@ without the formatters).
 
 `tests/board.sh [DIR]` builds the run tests for the board (at -O2 and -O0)
 into `DIR` (default `target/kl-board`) with a manifest of the expected
-results and a `check.sh` to run there:
+results and a `check.sh` to run there. It and tests/board-baremetal.sh build
+with `KLC` if set, else build/klc when bootstrap/build.sh has made it, else
+the Rust klc (`cargo build`, target/debug/klc):
 
 ```
 tests/board.sh

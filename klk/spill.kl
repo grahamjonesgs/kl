@@ -111,7 +111,7 @@ pub fn choose(dir: Option<str>, out: str) -> Result<File, String> {
     if let Some(d) = dir {
         return match create(d) {
             Ok(f) => Ok(f),
-            Err(e) => Err(format("klk: can't make the spill file in --spill-dir ", d, ": ", e.message())),
+            Err(e) => Err(format("klc: can't make the spill file in --spill-dir ", d, ": ", e.message())),
         };
     }
     var tried: String = [];
@@ -134,7 +134,7 @@ pub fn choose(dir: Option<str>, out: str) -> Result<File, String> {
         Ok(f) => Ok(f),
         Err(e) => {
             append(&tried, " . (", e.message(), ")");
-            Err(format("klk: can't make the spill file (the functions' IR) in any of:", tried, "; give a writable directory with --spill-dir DIR"))
+            Err(format("klc: can't make the spill file (the functions' IR) in any of:", tried, "; give a writable directory with --spill-dir DIR"))
         }
     }
 }

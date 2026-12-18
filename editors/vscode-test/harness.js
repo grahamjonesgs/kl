@@ -54,14 +54,27 @@ const fs = {
   realpathSync: (p) => { const e = vfs[normalize(p)]; if (!e) throw new Error('ENOENT'); return e.link || normalize(p); },
   readFileSync: (p) => { const e = vfs[normalize(p)]; if (!e || e.text === undefined) throw new Error('ENOENT ' + p); return e.text; },
   existsSync: (p) => !!vfs[normalize(p)],
+  readdirSync: (d) => {
+    const pre = normalize(d) + '/', out = [];
+    for (const k of Object.keys(vfs)) { const rest = k.startsWith(pre) ? k.slice(pre.length) : ''; if (rest && !rest.includes('/') && !out.includes(rest)) out.push(rest); }
+    return out;
+  },
   mkdirSync: () => {},
+};
+// --- crypto: sha256 only (util.staleBuild) ---
+const crypto = {
+  createHash: (alg) => {
+    if (alg !== 'sha256') throw new Error('no hash ' + alg);
+    const c = new GLib.Checksum(GLib.ChecksumType.SHA256);
+    return { update(b) { c.update(b); return this; }, digest() { return c.get_string(); } };
+  },
 };
 const os = { homedir: () => '/home/u' };
 globalThis.__vfs = vfs;
 
 const dir = ARGV[0];
 const cache = {};
-const stubs = { path, fs, os, vscode: globalThis.__vscode || {} };
+const stubs = { path, fs, os, crypto, vscode: globalThis.__vscode || {} };
 function load(file) {
   if (cache[file]) return cache[file].exports;
   const module = { exports: {} }; cache[file] = module;

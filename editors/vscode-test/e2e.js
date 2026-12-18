@@ -8,7 +8,10 @@
 const KL = EXT_DIR.replace(/\/editors\/vscode\/?$/, '');
 const TMP = imports.gi.GLib.getenv('KL_E2E_TMP') || imports.gi.GLib.get_tmp_dir();
 const HERE = KL + '/editors/vscode-test';
-const settings = { 'kl.target': 'x86_64-linux', 'kl.klcPath': KL + '/target/debug/klc', 'kl.debug.port': 0 };
+// The klc under test: the Kl klc bootstrap/build.sh installs (build/klc, with klc-tools beside
+// it), or KL_E2E_KLC (the Rust klc, target/debug/klc, for comparison).
+const KLC = imports.gi.GLib.getenv('KL_E2E_KLC') || KL + '/build/klc';
+const settings = { 'kl.target': 'x86_64-linux', 'kl.klcPath': KLC, 'kl.debug.port': 0 };
 const providers = {};
 const collections = {};
 const messages = [];
@@ -183,7 +186,7 @@ let ver = 1;
 Object.defineProperty(dfOld, 'version', { get: () => ver++ });
 const stale = await providers.format.provideDocumentFormattingEdits(dfOld, opts, tok);
 check('Format Document: edits for an older version dropped', stale === undefined, JSON.stringify(stale));
-const run2 = imports.gi.GLib.spawn_sync(TMP, [KL + '/target/debug/klc', 'fmt', '--check', fmtPath], null, 0, null);
+const run2 = imports.gi.GLib.spawn_sync(TMP, [KLC, 'fmt', '--check', fmtPath], null, 0, null);
 check('klc fmt --check lists the file', imports.byteArray.toString(run2[1]), fmtPath + '\n');
 
 // Rename (F2), signature help and quick fixes (milestone L).
@@ -341,7 +344,7 @@ check('a lens above each test fn', lenses.map((l) => [l.range.start.line, l.comm
 await providers['cmd:kl.runTest'](...lenses[1].command.arguments);
 const t1 = tasks[tasks.length - 1];
 check('Run test runs one test', t1.execution.args.join(' ') === `test ${testsPath} --filter second --exact` && t1.definition.filter === 'second', JSON.stringify(t1.execution));
-const run = imports.gi.GLib.spawn_sync(TMP, [KL + '/target/debug/klc'].concat(t1.execution.args), null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
+const run = imports.gi.GLib.spawn_sync(TMP, [KLC].concat(t1.execution.args), null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
 check('which passes', imports.byteArray.toString(run[1]), 'ok    second\n1 passed, 0 failed\n');
 
 // Debugging on the PC: build -g and a launch config.
@@ -394,7 +397,7 @@ check('a build error: in the Problems view', bd && bd.length === 1 && bd[0].rang
 // then rewrite it as a build would.
 const wrapper = TMP + '/klc-wrapper';
 const writeWrapper = (tag) => {
-  imports.gi.GLib.file_set_contents(wrapper, `#!/bin/sh\n# ${tag}\nexec ${KL}/target/debug/klc "$@"\n`);
+  imports.gi.GLib.file_set_contents(wrapper, `#!/bin/sh\n# ${tag}\nexec ${KLC} "$@"\n`);
   imports.gi.GLib.spawn_sync(null, ['chmod', '+x', wrapper], null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
 };
 writeWrapper('first');
@@ -424,7 +427,7 @@ const fkRelease = fk + '/release/klc', fkDebug = fk + '/debug/klc';
 imports.gi.GLib.mkdir_with_parents(fk + '/release', 0o755);
 imports.gi.GLib.mkdir_with_parents(fk + '/debug', 0o755);
 const writeFk = (file, tag) => {
-  imports.gi.GLib.file_set_contents(file, `#!/bin/sh\n# ${tag}\nexec ${KL}/target/debug/klc "$@"\n`);
+  imports.gi.GLib.file_set_contents(file, `#!/bin/sh\n# ${tag}\nexec ${KLC} "$@"\n`);
   imports.gi.GLib.spawn_sync(null, ['chmod', '+x', file], null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
 };
 writeFk(fkRelease, 'release 1');
@@ -445,6 +448,24 @@ await sleep(1100);
 writeFk(fkRelease, 'release 2, longer');
 await waitFor(() => inits() > before, 20000, 'the restart after a release build');
 check('a newer release build switches back to release', messages.slice(-6).some((m) => m.includes(`starting ${fkRelease} lsp`)) && messages.some((m) => m.includes(`${fkRelease} changed (rebuilt?)`)), messages.slice(-6).join('\n'));
+// 0.16.0: kl-install.json at <kl>/build/klc, the Kl klc bootstrap/build.sh installs: it runs, it
+// alone is watched, and a rebuild restarts the server on it.
+const fbKlc = TMP + '/fakekl2/build/klc';
+imports.gi.GLib.mkdir_with_parents(TMP + '/fakekl2/build', 0o755);
+writeFk(fbKlc, 'build 1');
+imports.gi.GLib.file_set_contents(TMP + '/kl-install.json', JSON.stringify({ klc: fbKlc }));
+before = inits();
+await vscode.workspace.getConfiguration('kl').update('klcPath', wrapper);
+await waitFor(() => inits() > before, 20000, 'the server on the wrapper again');
+before = inits();
+await vscode.workspace.getConfiguration('kl').update('klcPath', 'klc');
+await waitFor(() => inits() > before, 20000, 'the server on the install build/klc');
+check('install klc at <kl>/build/klc: it runs, watched alone', messages.some((m) => m.includes(`starting ${fbKlc} lsp`) && !m.includes(' and ')), messages.slice(-4).join('\n'));
+before = inits();
+await sleep(1100);
+writeFk(fbKlc, 'build 2, longer');
+await waitFor(() => inits() > before, 20000, 'the restart after build/klc was rebuilt');
+check('a rebuilt build/klc restarts the server', messages.some((m) => m.includes(`${fbKlc} changed (rebuilt?)`)), messages.slice(-4).join('\n'));
 delete process.env.KL_INSTALL_JSON;
 
 await ext.deactivate();

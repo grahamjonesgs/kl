@@ -2,7 +2,7 @@
   "name": "kl-language",
   "displayName": "Kl language",
   "description": "Kl (KlaussCPU): highlighting, klc's language server (with rename, signature help and quick fixes) and formatter, build/run/test tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.15.0",
+  "version": "0.16.1",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
@@ -60,7 +60,7 @@
         "kl.klcPath": {
           "type": "string",
           "default": "klc",
-          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). Runs the language server (`klc lsp`) and the builds. When it is `<kl>/target/<profile>/klc`, `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
+          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). Runs the language server (`klc lsp`) and the builds. When it is `<kl>/build/klc` (the Kl klc `bootstrap/build.sh` installs) or `<kl>/target/<profile>/klc` (the Rust klc), `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
         },
         "kl.restartOnKlcChange": {
           "type": "boolean",

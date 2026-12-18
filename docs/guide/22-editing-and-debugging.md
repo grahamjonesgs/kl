@@ -22,7 +22,7 @@ lldb-dap doesn't know KlaussCPU) and VS Code's **LLDB DAP** extension
 on the remote host).
 
 ```sh
-cargo build --release              # klc, at target/release/klc
+bootstrap/build.sh                 # klc, at build/klc (and build/klc-tools beside it)
 editors/install-vscode.sh          # --dry-run shows what it would do
 ```
 
@@ -43,7 +43,7 @@ search "kl"):
 
 | Setting | Default | What |
 |---|---|---|
-| `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (the newer of its `target/release/klc` and `target/debug/klc`) |
+| `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (its `build/klc`; for the Rust klc, the newer of its `target/release/klc` and `target/debug/klc`) |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (either build, with the default `kl.klcPath`) |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
 | `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 16) |
@@ -59,12 +59,11 @@ The "Kl" output channel shows what the extension runs and the language
 server's messages; look there first when something doesn't start.
 
 With the default `kl.klcPath` and no klc on PATH, the extension runs the
-installing checkout's klc, and takes whichever of `target/release/klc` and
-`target/debug/klc` was built last: a plain `cargo build` (a debug build)
-while you work on klc is picked up as a `cargo build --release` is. It
-watches both, and restarts the language server when either changes (the
-output channel says which it started). An explicit `kl.klcPath` is used, and
-watched, as it is.
+installing checkout's klc: `build/klc`, which `bootstrap/build.sh` installs,
+and the server restarts when a new build replaces it. (When the script
+recorded the Rust klc instead, it takes whichever of `target/release/klc` and
+`target/debug/klc` was built last, and watches both.) An explicit
+`kl.klcPath` is used, and watched, as it is.
 
 ## Editing
 

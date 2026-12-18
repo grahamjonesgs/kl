@@ -183,6 +183,8 @@ class KlLanguageClient {
     const cwd = folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : os.homedir();
     this.log(`starting ${klc} lsp` + (choice.watch.length > 1 ? ` (the newer of ${choice.watch.join(' and ')})` : ''));
     this.watchKlc(choice.watch);
+    const stale = util.staleBuild(klc);
+    if (stale) this.log('warning: ' + stale);
     let child;
     try {
       child = cp.spawn(klc, ['lsp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -255,9 +257,10 @@ class KlLanguageClient {
     });
   }
 
-  // Restart the server when the klc binary changes (a cargo build), so it
+  // Restart the server when the klc binary changes (bootstrap/build.sh
+  // installing a new build/klc, or a cargo build of the Rust klc), so it
   // never runs a stale compiler. FILES are the binaries to watch: just the
-  // klc that runs, or both target/release/klc and target/debug/klc when
+  // klc that runs (build/klc), or both target/release/klc and target/debug/klc when
   // that is how klc was found (util.klcChoice; the restart then runs
   // whichever is newer). It polls each file's size, mtime and inode, and
   // restarts once a change has held still for one poll (the build has

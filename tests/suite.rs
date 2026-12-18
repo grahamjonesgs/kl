@@ -131,7 +131,80 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Mutex;
 
-const KLC: &str = env!("CARGO_BIN_EXE_klc");
+/// The klc the suite runs: `$KLC` if set (SH6h: `KLC=build/klc cargo test --release --test suite`
+/// runs it against the Kl klc that bootstrap/build.sh installs; a relative path is taken from the
+/// directory cargo runs the suite in, the checkout), else the Rust klc cargo built.
+const KLC: Klc = Klc;
+
+#[derive(Clone, Copy)]
+struct Klc;
+
+fn klc_path() -> &'static str {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| match std::env::var("KLC") {
+        Ok(k) if !k.is_empty() => std::path::absolute(&k).map(|p| p.to_string_lossy().into_owned()).unwrap_or(k),
+        _ => env!("CARGO_BIN_EXE_klc").to_string(),
+    })
+}
+
+/// Is the klc under test cargo's, the Rust klc (no `$KLC`)?
+fn rust_klc() -> bool {
+    klc_path() == env!("CARGO_BIN_EXE_klc")
+}
+
+/// Why `$KLC` is stale, if it is: a klc with a BUILD-INFO beside it (bootstrap/build.sh's,
+/// klk/tools/build-tools.sh's) whose `sources` aren't this tree's klk/*.kl, lib/*.kl and
+/// runtime/klrt.c. The Kl klc embeds its library, so after an edit of lib/ it would test the old
+/// one with no message (cargo rebuilds the Rust klc; the SH6h review's m1). The digest is
+/// bootstrap/sources_digest.py's: sha256 (by sha256sum) over each file's "NAME SIZE\n" and bytes,
+/// names sorted, runtime/klrt.c last, its first 32 hex digits.
+fn stale_klc() -> Option<String> {
+    if rust_klc() {
+        return None;
+    }
+    let info = Path::new(klc_path()).parent()?.join("BUILD-INFO");
+    let text = std::fs::read_to_string(&info).ok()?;
+    let built = text.lines().find_map(|l| l.strip_prefix("sources "))?.trim().to_string();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut names = Vec::new();
+    for d in ["klk", "lib"] {
+        for e in std::fs::read_dir(repo.join(d)).ok()? {
+            let n = e.ok()?.file_name().to_string_lossy().into_owned();
+            if n.ends_with(".kl") {
+                names.push(format!("{d}/{n}"));
+            }
+        }
+    }
+    names.sort();
+    names.push("runtime/klrt.c".to_string());
+    let mut stream = Vec::new();
+    for n in &names {
+        let b = std::fs::read(repo.join(n)).ok()?;
+        stream.extend_from_slice(format!("{n} {}\n", b.len()).as_bytes());
+        stream.extend_from_slice(&b);
+    }
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let writer = std::thread::spawn(move || stdin.write_all(&stream));
+    let out = child.wait_with_output().ok()?;
+    writer.join().ok()?.ok()?;
+    let now: String = String::from_utf8_lossy(&out.stdout).chars().take(32).collect();
+    if now == built {
+        return None;
+    }
+    Some(format!(
+        "{} was built from other sources than this tree's (its BUILD-INFO's `sources` {built}, the tree's {now}): klk/, lib/ or runtime/klrt.c changed since, and this klc embeds its library, so the suite tests the old one; rebuild it with bootstrap/build.sh",
+        klc_path()
+    ))
+}
+
+impl AsRef<std::ffi::OsStr> for Klc {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        klc_path().as_ref()
+    }
+}
 
 #[derive(Default)]
 struct Expect {
@@ -2168,7 +2241,7 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     let hello = dir.join("ulimit_hello.kl");
     std::fs::write(&hello, "fn main() {\n    print(\"hello\\n\");\n}\n").unwrap();
     for lim in ["250000", "300000", "1000000"] {
-        let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, KLC, "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
+        let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, klc_path(), "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
         let o = klc(&hello);
         if !o.status.success() {
             problems.push(format!("hello world under ulimit -v {lim}: status {:?}\n{}", o.status.code(), show(&o.stderr)));
@@ -2204,7 +2277,7 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
 fn global_repeat_memory(out_dir: &Path) -> Result<(), String> {
     let f = out_dir.join("global_repeat_memory.kl");
     std::fs::write(&f, "var G: [16777216]u8 = [1; 16777216];\nfn main() { print(G[5], \"\\n\"); }\n").map_err(|e| e.to_string())?;
-    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", KLC, f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", klc_path(), f.to_str().unwrap()]), FAIL_TIMEOUT)?;
     if !o.status.success() {
         return Err(format!("status {:?}\n{}", o.status.code(), show(&o.stderr)));
     }
@@ -2521,6 +2594,11 @@ fn main() {
     let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests");
     std::fs::create_dir_all(&out_dir).unwrap();
 
+    let stale = stale_klc();
+    if let Some(why) = &stale {
+        println!("warning: {why}");
+        eprintln!("warning: {why}");
+    }
     let board = klausscpu_clang_available() && std::env::var_os("KL_SKIP_KLAUSSCPU").is_none();
     let baremetal = baremetal_available() && std::env::var_os("KL_SKIP_BAREMETAL").is_none();
     let mut jobs: Vec<Job> = Vec::new();
@@ -2737,8 +2815,14 @@ fn main() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
-        jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
-        jobs.push(("--sh5's classes runs in one order (KF8)".into(), Box::new(sh5_classes_order)));
+        // (The Rust klc's own oracles for klk, in its Debug formats: not a klc's behaviour, so
+        // not asked of another klc ($KLC, SH6h).)
+        if rust_klc() {
+            jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
+            jobs.push(("--sh5's classes runs in one order (KF8)".into(), Box::new(sh5_classes_order)));
+        } else {
+            println!("skip  the Rust klc's oracles (dump-ast --merged, dump-hir, --sh5): KLC is another klc");
+        }
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {
@@ -2803,6 +2887,9 @@ fn main() {
         println!("note: debug-information tests skipped (no opt, llvm-dwarfdump and lldb in klausscpu-llvm's build/bin or KLAUSSCPU_LLVM_BIN)");
     }
     println!("note: the guide has {} tested programs and {} untested fragments", guide.files.len(), guide.fragments);
+    if let Some(why) = &stale {
+        println!("warning: {why}");
+    }
     println!("\n{} passed, {} failed", results.len() - failed, failed);
     if failed > 0 {
         std::process::exit(1);

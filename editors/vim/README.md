@@ -24,7 +24,10 @@ symbols, rename, signature help, quick fixes (code actions) and formatting
 `:LspDocumentFormat` in vim-lsp). Without one, `:w | !klc fmt %` then `:e`
 formats the file; don't filter the buffer with `:%!klc fmt --stdin`, which
 writes nothing on a syntax error. The target (`x86_64-linux`, `klausscpu-linux` or `klausscpu-none`)
-goes in the initialization options. Not tested; adjust the klc path.
+goes in the initialization options. Not tested; adjust the klc path: the
+Kl klc that `bootstrap/build.sh` installs is `<kl>/build/klc` (with
+`klc-tools` beside it, which `klc lsp` runs); the Rust klc,
+`target/release/klc`, works the same until h2 retires it.
 
 Neovim (0.8 or later), in `~/.config/nvim/init.lua`:
 
@@ -34,7 +37,7 @@ vim.api.nvim_create_autocmd('FileType', {
   callback = function(args)
     vim.lsp.start({
       name = 'klc',
-      cmd = { vim.fn.expand('~/Documents/src/kl/target/release/klc'), 'lsp' },
+      cmd = { vim.fn.expand('~/Documents/src/kl/build/klc'), 'lsp' },
       root_dir = vim.fs.dirname(args.file),
       init_options = { target = 'x86_64-linux' },
     })

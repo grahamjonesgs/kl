@@ -21,6 +21,7 @@ use process;
 use child;
 use fs;
 use text;
+use build;
 
 /// A test of the test program (driver.rs `TestInfo`).
 pub struct TestInfo {
@@ -497,22 +498,15 @@ fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
     judge(t, passed, why_not, err[..], o.leaks, output)
 }
 
-/// The klausscc emulator: `KLC_KLAUSSCC`, else the checkout next to klk's
-/// repository's (on the PC), else `klausscc` on PATH.
+/// The klausscc emulator: `KLC_KLAUSSCC`, else the checkout next to klc's
+/// (build.kl `checkout`), else `klausscc` on PATH.
 fn klausscc(o: *const TestOpts) -> String {
     if let Some(p) = os.getenv("KLC_KLAUSSCC") {
         return format(p);
     }
-    let l = match process.canonicalize(o.libdir[..]) {
-        Ok(p) => p,
-        Err(_) => o.libdir.clone(),
-    };
-    var i = l.len;
-    while i > 0 && l[i - 1] != '/' {
-        i -= 1;
-    }
-    if i > 1 {
-        let s = format(l[0..i - 1], "/../klausscc/target/release/klausscc");
+    let r = build.checkout(o.libdir[..]);
+    if r != "." {
+        let s = format(r, "/../klausscc/target/release/klausscc");
         if process.is_file(s[..]) {
             return s;
         }
@@ -525,7 +519,7 @@ fn klausscc(o: *const TestOpts) -> String {
 fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> Outcome {
     let typed = format(dir, "/test", t.index, ".uart-in");
     if let Err(e) = os.write_file(typed[..], format(t.index, "\r")[..]) {
-        return fail(t, format("klk: can't write ", typed, ": ", fs.io_text(e)), []);
+        return fail(t, format("klc: can't write ", typed, ": ", fs.io_text(e)), []);
     }
     let em = klausscc(o);
     let cmd = child.Command.new(em[..]).arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(typed[..]).arg("--max-instructions").arg("100000000000000");

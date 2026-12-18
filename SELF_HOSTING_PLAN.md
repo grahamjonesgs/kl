@@ -11063,3 +11063,251 @@ The review's reading of 75.5, 1 stands: no soundness gap, only the audit's bookk
 `klc`'s own text grew by the one hook call in `r9_read` (peaks above are unchanged in kind).
 Not done: the debug-klc cross-check of 75.6 over every non-test job (5,185 jobs) was not rerun; the
 two programs above and the corpus's self-check run are the evidence; the 17 inline checks have no trace.
+
+## 76. SH6h: h1 of the switch — the Kl klc built from a seed, with its library inside (2026-12-17)
+
+Branch `sh6h` from main 2c6f0c5. SH6's design §6 (§6.1 the seed and the audit chain, §6.2 h1,
+§6.3 libtext.kl and exe-relative defaults) and SH6h's row in §4. After h1 the Kl programs `klc`
+and `klc-tools` (klk/main.kl, klk/tools.kl), built by `bootstrap/build.sh` into `<repo>/build/`,
+are the compiler and the tools; the Rust klc stays beside them as `klc-rust` (`cargo build
+--release`, target/release/klc), the oracle, until Graham's short trial (§60.2). h2 retires it
+in a later step, and tags its source commit `seed-1` then (§76.7; first planned as `rust-klc-final`).
+
+### 76.1 What was built
+
+- **klk/libtext.kl** (klk/tools/libpin.py, which now writes it; `--check` says whether it is
+  current; klk/libpin.kl is gone). It holds the 23 lib/*.kl files and runtime/klrt.c as string
+  constants, with each file's size and FNV-1a digest and a `VERSION` over them (357 KB of
+  source). Both programs embed it: `modules.lib_file` gives the embedded text (gen-board's
+  board.kl override aside), and `modules.klrt()` gives the runtime. So klc needs no checkout and
+  no `lib/`. `--libdir`/`KLK_LIB` stay as hidden developer flags. They no longer give the
+  library: they name a directory that must hold the same texts, or klc refuses (exit 2, "rebuild
+  klc after changing lib/ …"). They still give the checkout location, for sh6.py's runs from
+  temporary directories. `--pinned`/`KLK_PINNED` are kept as no-ops; `KLK_RUNTIME` is gone.
+  The doc logo was already embedded by SH6d (docb.kl's `LOGO_B64`), so it isn't in libtext.
+- **The klc-tools handshake.** klc passes `KLC_TOOLS_VERSION` (libtext's `VERSION`) when it
+  spawns klc-tools, and klc-tools refuses a different one: "klc-tools (beside klc) was built
+  with another library than klc …" (exit 2). It covers the library and the runtime, not
+  klk/*.kl. A committed digest of klk's own sources would change at every klk edit and conflict
+  at every merge. bootstrap/build.sh and build-tools.sh always build the two together.
+- **Exe-relative defaults** (`build.checkout`). The checkout is `<repo>` when the exe is
+  `<repo>/build/klc` and `<repo>/lib/prelude.kl` exists; else `--libdir`'s parent; else none.
+  From it come klausscpu-runtime, klausscpu-llvm/build/bin and klausscc, beside the repository
+  as before. Nothing is baked in at build time: no build of klc or klc-tools contains the PC's
+  paths (grep of /home in all four binaries: 0). The board's klc gives the PC's IR (§76.3).
+- **klc's name.** The user-facing commands (build, run, test, the top level, the usage, the
+  build errors, LIB_BAREMETAL's "give klc the C files", spill, temp dirs `klc-*`) say klc. The
+  hidden developer commands (check, stage, dump-*, KLK_USAGE, CHECK_USAGE) keep klk's name, as
+  do lower.kl's and debuginfo's internal bug texts (sh6i's files). `--trust`'s refusal says
+  "klc checks ownership, borrowing and lifetimes always" (stages.py's trust check with it).
+  This removes "the 4 baseline lines": fail_baseline.txt's four `stderr@e42ec47158a0`
+  entries, whose only difference was klk's name.
+- **bootstrap/**:
+  - `SEED`: the records.
+  - `klc-seed.bc.xz`: seed 1. It is LLVM bitcode of klk/main.kl at f921a91, at both targets,
+    made by the Rust klc of that commit and llvm-as (the host's 21.1.8 for x86_64-linux,
+    klausscpu-llvm's 23.0.0git for klausscpu-linux).
+  - `klrt.c.xz`: the seed's runtime.
+  - `build.sh`: seed → c0 (clang) → c1 → c2, then IR_b == IR_c at both targets (c1's and c2's
+    IR of klk/main.kl, byte for byte), then klc-tools by c2. It installs build/klc,
+    build/klc-tools and BUILD-INFO (commit, seed, digests, the sources' digest that sh6.py
+    checks). It needs xz, clang and python3 (libpin's check), and no Rust.
+  - `build.sh --verify-seed [--rust-klc K]`: (1) the newest seed rebuilds itself (its chain at
+    its source commit gives the seed again, through llvm-as); (2) each seed comes from its
+    previous seed, and the first from the Rust klc of its own commit (the diverse check).
+  - `reseed.sh --with KLC`: writes a new seed. Its use is one merge adding a language feature
+    and the next re-seeding.
+- **tests/suite.rs**: `KLC` is `$KLC` if set (made absolute), else cargo's klc, so `KLC=build/klc
+  cargo test --release --test suite` runs the suite against the Kl klc.
+- **sh6.py's cli form** under `--kind klk` now runs every case but the hidden dumps, the tools'
+  too (fmt, doc, gen-board, lsp, `test --doc`, through klc → klc-tools), and so do the KF12
+  cases.
+- **Editors**: vscode 0.16.0. The checkout detection takes `<kl>/build/klc`, run and watched
+  alone; install-vscode.sh records build/klc first; `kl.klcPath` is unchanged. vscode-test's
+  e2e runs against build/klc (`KL_E2E_KLC` names another) and has a new test of an install at
+  `<kl>/build/klc` (a rebuild restarts the server).
+- **tools/build-board-klc.sh**: build/klc cross-builds klc and klc-tools for klausscpu-linux
+  (`--target klausscpu-linux klk/main.kl`, `klk/tools.kl`) into build/board/ (8.8 MB and 9.6 MB,
+  static). There is no cargo cross-build any more. The bare-metal kit is unchanged.
+- **Docs**: README's "Building and running" (bootstrap/build.sh, build/klc, klc-rust), "klc on
+  the board", the guide's chapters 0 and 22, editors/vscode/README.
+
+### 76.2 The seed's size
+
+The two targets' bitcode files are 29.9 MB each. With xz -9e they are 11.67 MB apart (23.3 MB
+both), and 12.21 MB as one stream, because the two are nearly the same program. So seed 1 is
+`klc-seed.bc.xz`, 12,211,432 bytes, plus `klrt.c.xz`, 30,988 bytes: **12.24 MB**, at the top of
+the design's ~6–12 MB. For comparison, xz of x86_64-linux's IR text alone is 5.4 MB, and of both
+IR texts 10.5 MB. Text IR would need llvm-as in the chain, which bitcode doesn't, so the seed
+stays bitcode, as the design says. Each re-seed adds ~12 MB to the repository's history.
+
+### 76.3 Gates
+
+Run on the sh6h tree with the binaries that `bootstrap/build.sh` installs into build/ (sources as
+at 38d4f10; d40c8ef only changes tests, the baseline and bootstrap/build.sh). Whole-corpus runs
+held the oracle lock.
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` from a clean clone | c0 65 s, c1 60 s, c2 73 s, klc-tools 70 s; **the fixed point holds** (IR_b == IR_c at both targets, 93,356,995 / 93,357,704 bytes); 4 min 28 s |
+| `bootstrap/build.sh --verify-seed --rust-klc target/release/klc` | **holds**: seed 1 rebuilds itself, and the Rust klc of f921a91 gives seed 1's bitcode at both targets |
+| `KLC=build/klc cargo test --release --test suite` | 16,136 passed, 3 failed (below); the Rust klc's oracles skipped |
+| sh6.py cli (`--kind klk`, the tools' cases now included) | 341 jobs, 0 differ, 0 harness failures |
+| sh6.py fmt | 4,183 jobs, 0 differ |
+| sh6.py lsp (whole; sessions generated for this checkout, 6,580 + the committed; `--mask` rename, prepareRename, signatureHelp, codeAction: SH6g's) | **6,778 jobs, 0 differ, 0 harness failures** (911 s) |
+| sh6.py fault (the same mask) | **518 jobs, 0 differ, 0 harness failures** (114 klk-only faults; 1 fault the transcript doesn't show) |
+| stages.py fail (full, `--write-baseline`) | 4,980 jobs, the same; the 4 baseline entries gone (0 left) |
+| vscode-test (editors/vscode-test/run.sh) against build/klc | sh6h alone: the syntax and unit parts pass (97 + 13), and e2e stops at rename (SH6g's). sh6h with sh6g merged (a throwaway worktree, 3b46570, its bootstrap/build.sh): **63 passed, 0 failed**, the lldb-dap and emulator steps included |
+| `fixedpoint.sh --quick --dumps` | the fixed point holds, and dumps B, C, D are identical; **the peak is over the ceiling**: 121,144 / 121,476 KiB against 120,832 (§76.4). The ceiling was not raised |
+| the board (one check, /data/sh6h-run, under both board locks; removed afterwards) | build/board/klc and klc-tools: 16 of 16. `klc build hello.kl && ./hello` 50 s and `klc run` 49 s, with the board's clang. Three tests/run programs give their expected output. Their IR at both targets is the PC's build/klc's, byte for byte (no path baked in). fmt --check, doc, the x86_64 refusal and the unknown-command usage work. A first attempt had no /opt/llvm/bin on PATH (non-login ssh) and failed the clang steps; it was repeated with PATH set |
+
+**The suite's three failures**:
+- `klc lsp: a scripted session` is SH6g's rename, which klk on main doesn't have. With sh6g
+  merged (the same throwaway worktree) it passes.
+- `gtraits: many generic functions bounded by an associated type` and `types: generic instances
+  nested deep in signatures compile quickly` are klk performance gaps that predate SH6h. main's
+  klk (2c6f0c5) takes 133 s on the first (the Rust klc 0.8 s) and over 170 s on the second (the
+  Rust klc 0.09 s), against the suite's 30 s limit. A KF item, not SH6h's.
+- The first suite run had a fourth failure, child_tests' `extra_descriptors` (`count <= 6`).
+  Its cause is the harness: `flock CMD` and kl-cargo-slot.sh pass their lock descriptors to
+  the suite, the suite passes them to klc, and klc passes them to the test's child. Two inherited
+  descriptors make 7, for the Rust klc too (checked). With `flock -o` (one inherited
+  descriptor) it passes.
+
+### 76.4 The peak: over the ceiling by ~0.3–0.7 MiB (Graham's decision)
+
+The embedded library costs stage 2 about 2 MiB of peak. The texts are in klk's source (357 KB),
+then in the lexer's interned literals, then in the lowering's string table and its globals. An
+interleaved comparison, 5 rounds per target, main's klk on main against sh6h's klk on sh6h:
+
+| target | main 2c6f0c5 | sh6h | difference |
+|---|---|---|---|
+| x86_64-linux | 118,384 – 119,084 KiB | 120,932 – 121,712 KiB | +2.4 – 3.1 MiB |
+| klausscpu-linux | 119,936 – 120,796 KiB | 121,412 – 122,172 KiB | +0.7 – 2.0 MiB |
+
+main was already within 36–900 KiB of the 120,832 KiB ceiling, so any embedding passes it.
+KLK_PHASES shows the growth from parse on (+1.3 MiB at parse, +1.5 MiB by check, +1.7 MiB by
+lower). Keying the lowering's `str_values` by the constant's name instead of the text again
+(one copy fewer) didn't move the peak measurably, so it wasn't kept.
+
+The choices for Graham:
+1. **Raise the ceiling** to ~123 MiB (125,952 KiB), with this section as the reason (§45.8's
+   rule).
+2. **A memory step** first, using §45.8's levers (SHM2 parked; the other arenas ~9 MiB, the
+   source text ~6 MiB, HIR `Expr` 80 → 64 bytes ~6 MiB).
+3. **Embed the library more cheaply**, for example by letting the lowering take a literal's
+   text from the interned symbol without copying it (~0.3 MiB). The other copies are inherent
+   to a compiler compiling its own literals.
+
+The board (§45.9) runs stage 2 capped by its RAM, so the PC's peak is a weak proxy there.
+
+### 76.5 Notes and decisions
+
+- The seed's audit chain needs each seed's source commit to stay reachable: seed 1's for the
+  Rust sources after h2 removes src/*.rs, and each later seed's for its own bootstrap/build.sh.
+  `--verify-seed` checks out the commit hashes in SEED, not a tag; merges stay merge commits and
+  no history rewrite may touch these commits. So each seed's source commit is tagged when it is
+  merged: `seed-1` (f921a91) at h2, `seed-2` at the next re-seed, and so on (§76.7; this replaces
+  the earlier `rust-klc-final`). Each later seed checks against its previous one by the previous
+  commit's own bootstrap/build.sh.
+- The version handshake covers lib/ and runtime/ only (§76.1). A klc and klc-tools from
+  different klk sources but the same library aren't caught. Both scripts build the pair
+  together.
+- sh6.py's lsp and fault forms need sessions generated for the checkout they run in
+  (`sh6.py sessions --sessions DIR`); `--mask` takes full method names
+  (`textDocument/rename`, ...).
+- Merges: sh6.py's cli filter (sh6g edits sh6.py too, elsewhere), stages.py's trust line and
+  pipeline.kl's trust_gone (sh6i touches both files), and tests/suite.rs (sh6s1 has tests/expect
+  only). klk/tools/sh6-sites.txt (generated; klk line numbers) is regenerated here (pipeline.kl's
+  lines moved) and conflicts with sh6g's: resolve by running `sh6.py sites` after the merge.
+- `bootstrap/build.sh` runs on x86_64 Linux only. The board takes the pair cross-built by
+  tools/build-board-klc.sh. Installing it on the board's system was not part of h1 and wasn't
+  done.
+
+### 76.7 Review fix-ups (2026-12-18)
+
+The SH6h review (~/.cache/kl-sh6h-review/review.md: approve, M1 as a follow-up needing no
+re-seed) found one MAJOR, four MINORs and nine NITs. main was merged in first (1c3a65c, the
+ceiling at 131,072 KiB, §45.10, which settles §76.4). Fixed:
+
+- **M1, `--verify-seed` compared bitcode bytes.** Bitcode carries the llvm-as build that wrote
+  it (byte 17, the identification block, already differs between Ubuntu's llvm-as 21 and
+  klausscpu-llvm's 23.0.0git for the same module), so a clang update would have reported a sound
+  seed as "ISN'T the seed". Now `same_as_seed` decides through one LLVM per target: its llvm-dis
+  of the committed bitcode against its llvm-as then llvm-dis of the rebuilt IR, the same text
+  but for the first line (`; ModuleID = '<file>'`). Any LLVM that reads the seed verifies it. The
+  byte compare stays as information, printed when the llvm-as is the one SEED records ("and its
+  bitcode is the seed's byte for byte"), else "not compared: this llvm-as isn't the seed's".
+  `KLC_LLVM_AS_X86`/`KLC_LLVM_AS_KLAUSSCPU` name an llvm-as; llvm-dis is taken beside it.
+  - **SEED records the toolchain**: `llvm-as-T` (the --version's version and build lines and the
+    revision the binary embeds, build.sh's and reseed.sh's `llvm_ver`), `package-x86_64-linux`
+    (dpkg), `klausscpu-llvm` (the checkout's commit, `+dirty` if its tracked files changed), and
+    for the first seed `rustc`. Seed 1's lines were filled in from the record, its bitcode and
+    archive unchanged: Ubuntu llvm-21 1:21.1.8-6ubuntu1 (installed 2026-10-16, before the seed);
+    klausscpu-llvm's build/bin/llvm-as built 2026-11-17 at a01260d9 (the revision in the binary;
+    `--version` says only 23.0.0git), in the checkout at 94b044cb, unchanged since 2026-11-23;
+    rustc 1.99.1 (58cf8f9c3 2026-10-13), stable since 2026-10-16. reseed.sh writes the same lines
+    (checked in a throwaway clone: a seed 2 entry whose `llvm-as-T` lines equal seed 1's).
+  - **The demonstration**: seed 1 verified twice, in full (the self check and the Rust klc of
+    f921a91), once with the host's llvm-as 21 for the x86_64 part (SEED's: "byte for byte" too)
+    and once with klausscpu-llvm's llvm-as and llvm-dis for it (KLC_LLVM_AS_X86): both hold. The
+    old byte compare fails the second (llvm-dis-21 of the seed's x86_64 part, llvm-as again:
+    21's gives the seed's bytes, klausscpu's differs at byte 17). A different module is still
+    refused (this tree's klk IR against seed 1: "ISN'T the seed: llvm-dis shows another
+    module").
+- **n9**: `--verify-seed` checks llvm-as and llvm-dis of both targets (and the `--rust-klc` or
+  cargo) before any chain work, and prints each target's LLVM against the seed's.
+- **m1, a stale build/klc.** BUILD-INFO's `sources` (now bootstrap/sources_digest.py, the one
+  Python definition: build.sh, build-tools.sh and sh6.py use it) is checked by tests/suite.rs
+  when `KLC` names a klc with a BUILD-INFO beside it: a mismatch prints a warning at the start and
+  again above the totals (it warns, it doesn't refuse). The VS Code extension (0.16.1,
+  `util.staleBuild`) logs the same warning in the Kl output channel when the server starts on a
+  `<kl>/build/klc`. Both compute the digest themselves (sha256sum in Rust; Node's crypto), and a
+  unit test checks the JS against the Python on a fixture with a non-ASCII byte.
+- **m2**: libpin.py reads the names from klk/modules.kl's `LIBRARY_NAMES` line (plus prelude and
+  slice), refusing a line it can't read; `--check` also fails on a lib/*.kl that isn't embedded.
+  build.sh, reseed.sh and fixedpoint.sh run `--check`.
+- **m3**: a toolchain program missing at a `./../klausscpu-…` path (klc found no checkout: it
+  isn't `<kl>/build/klc`) now ends "(this klc isn't a kl checkout's build/klc, so it looks for
+  the KlaussCPU toolchain beside the current directory: set KLC_KLAUSSCPU_RUNTIME and
+  KLAUSSCPU_LLVM_BIN, or make klc a symbolic link to <kl>/build/klc instead of a copy)". The
+  bare-metal path already had its own message. "." itself is unchanged (see below).
+- **m4**: the guide's chapter 1 builds with bootstrap/build.sh; README names
+  `bootstrap/klc-seed.bc.xz`, says how `--verify-seed` compares and that a copy needs the
+  variables; tests/board.sh and tests/board-baremetal.sh take `KLC` (made absolute), default
+  build/klc when it exists, else the Rust klc as before (not run on the board); the VS Code
+  README's language-server paragraph and the vim README (build/klc in the Neovim example).
+- **NITs**: n1, background steps are waited for by PID (`bg`/`wait_all`; the review's race
+  script is caught in both orders); n2, `--jobs N` limits the steps at once (`--jobs 2` checked);
+  n3, Needs lists python3 and /usr/bin/time, both checked at the start, and the digest no longer
+  imports sh6.py; n4, `.work` is removed by an EXIT trap (unless `--keep`); n6,
+  build-board-klc.sh makes `KLC` absolute; n7, the extension's `klCheckout` asks for
+  `<kl>/lib/prelude.kl` for a build/klc, as klc does.
+- **n5, tags**: each seed's source commit is to be tagged when it is merged: **h2 tags f921a91
+  `seed-1`** (in place of the planned `rust-klc-final`), and each re-seed's merge tags its
+  commit `seed-N`. The audit uses the hashes in SEED, so what matters is that the commits stay
+  reachable (merge commits kept; no history rewrite, e.g. a filter-repo to shed the ~12 MB per
+  seed, may touch them); the tags make that visible. No tag was made here. SEED's and reseed.sh's
+  texts say the same (§76.5 reworded).
+
+Left, as the review allows:
+- n8: `--help-klk` still says "usage: klk build …": intended (hidden developer usage).
+- m3's larger option, a checkout of "none" so the current directory is never consulted: not
+  done; a copy outside a checkout still resolves `./../klausscpu-*` from where it runs (now with
+  the hint).
+- README's "klc on the board" section still ends "Self-hosting (klc written in Kl) is not
+  started" (not in the review's list; for h2's docs pass).
+
+Gates (sources at 064482c; `KLC=build/klc` etc. with the build of that commit):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh`, a fresh clone (~/.cache/kl-sh6h-fix/clone) and this worktree | the fixed point holds (93,362,811 / 93,363,520 bytes); the two give byte-identical klc and klc-tools (3448ac0b…, fd5c6525…) |
+| the same sources as before: the merge 1c3a65c (sources = 38d4f10's) with the new bootstrap/, `--jobs 2` | klc 2b8b4072…, klc-tools 836ada2f…, IR f6de42c9…/2cdc0a29…: SH6h's binaries and IR exactly (§76.3's build) |
+| `--verify-seed --rust-klc target/release/klc` (the Rust klc of src/ = f921a91's), host llvm-as 21 | **holds**: the self check and the Rust klc, both targets, "and its bitcode is the seed's byte for byte" |
+| the same with `KLC_LLVM_AS_X86` = klausscpu-llvm's llvm-as (M1's demonstration) | **holds**: x86_64-linux "is the seed (its bitcode's bytes not compared: this llvm-as isn't the seed's)", klausscpu-linux byte for byte too |
+| `KLC=build/klc cargo test --release --test suite` | 16,136 passed, 3 failed: the known three (the lsp scripted session, SH6g; gtraits and types, KF13); no stale warning (BUILD-INFO current). The warning itself checked with stale_klc compiled alone against a BUILD-INFO with another `sources` |
+| sh6.py cli (`--kind klk`) / fmt | 341 jobs, 0 differ / 4,187 jobs, 0 differ (0 harness failures) |
+| `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; peak 120,560 / 121,992 KiB, under 131,072 |
+| VS Code unit tests (gjs: syntax, test-pure, test-tasks) | 102 + 13 passed (5 new: klCheckout, staleBuild) |
+| `sh6.py sites` | unchanged (klk/build.kl has no site) |

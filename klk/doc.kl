@@ -1596,12 +1596,9 @@ fn lib_root() -> String {
     s
 }
 
-/// klc's libraries' directory: `KLK_LIB`, else `lib`.
+/// A library directory to check the embedded library against (`KLK_LIB`; "" if none).
 pub fn libdir() -> String {
-    match os.getenv("KLK_LIB") {
-        Some(l) => format(l),
-        None => format("lib"),
-    }
+    modules.lib_dir(None)
 }
 
 /// What the program's files give: its sources and tree, the merged module and the modules.
@@ -1952,17 +1949,6 @@ struct Pending {
     item: Item,
 }
 
-fn runtime_text(libdir: str) -> String {
-    let rt_path = match os.getenv("KLK_RUNTIME") {
-        Some(r) => format(r),
-        None => format(libdir, "/../runtime/klrt.c"),
-    };
-    match paths.read_to_string(rt_path[..]) {
-        Ok(t) => t,
-        Err(_) => [],
-    }
-}
-
 /// What the checker knows that the pages show.
 struct Knowledge {
     /// Per function key, its closure notes (`closure_notes`); and a trait's methods' notes keyed
@@ -1984,7 +1970,7 @@ impl Knowledge {
         let Ok(l0) = load(opts, path, tx) else { return k };
         var l = l0;
         var diags = Diags.new();
-        let klrt = runtime_text(libdir()[..]);
+        let klrt = modules.klrt();
         var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false, record: false, record_sites: false }, klrt[..], Some(check.len_hook), &diags);
         for i in 0..diags.list.len {
             if !diags.list[i].warning {
@@ -2087,7 +2073,7 @@ impl Knowledge {
         let Ok(l0) = load(opts, path, tx) else { return };
         var l = l0;
         var diags = Diags.new();
-        let klrt = runtime_text(libdir()[..]);
+        let klrt = modules.klrt();
         let c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: views_shown, record: false, record_sites: false }, klrt[..], Some(check.len_hook), &diags);
         var ck = check.check(c, take(&diags), take(&l.src));
         if ck.diags.has_errors() {

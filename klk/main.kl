@@ -51,9 +51,9 @@ fn usage() -> ! {
 }
 
 /// `klk dump-hir --sigs`: names::collect's table, as `klc dump-hir --sigs`
-/// prints it (SH2a1; dumphir.kl). klk reads klc's libraries from `--libdir`
-/// (else `KLK_LIB`, else `lib`) and the runtime's C text, whose names an
-/// `extern` can't take, from `KLK_RUNTIME` (else `DIR/../runtime/klrt.c`).
+/// prints it (SH2a1; dumphir.kl). The libraries and the runtime's C text, whose names an
+/// `extern` can't take, are the embedded ones (libtext.kl); `--libdir` (else `KLK_LIB`) only
+/// checks a directory against them.
 fn dump_hir(args: []const str) {
     var sigs = false;
     var layouts = false;
@@ -112,18 +112,8 @@ fn dump_hir(args: []const str) {
             os.exit(1);
         }
     };
-    let libdir = format(lib.unwrap_or("lib"));
-    let rt_path = match os.getenv("KLK_RUNTIME") {
-        Some(r) => format(r),
-        None => format(libdir, "/../runtime/klrt.c"),
-    };
-    let klrt = match paths.read_to_string(rt_path[..]) {
-        Ok(t) => t,
-        Err(why) => {
-            os.eprint(format("klk: can't read the runtime ", rt_path, ": ", why, "\n"));
-            os.exit(2);
-        }
-    };
+    let libdir = format(lib.unwrap_or(""));
+    let klrt = modules.klrt();
     var out: String = [];
     append(&out, "file ", path, "\n");
     var src = Source.new();
@@ -247,6 +237,8 @@ fn run_tools(args: []const str) -> ! {
     }
     let me = unsafe { getpid() };
     cmd = cmd.env("KLC_TOOLS_PARENT", format(me)[..]);
+    // (klc-tools refuses to run for a klc with another library: SH6's design §3.1.)
+    cmd = cmd.env("KLC_TOOLS_VERSION", modules.version()[..]);
     var ch = match cmd.spawn() {
         Ok(x) => x,
         Err(e) => {
@@ -286,7 +278,7 @@ fn klk_main(stack0: u64) {
         if h != "x86_64-linux" && h != "klausscpu-linux" {
             // (Shown as klc's `to_string_lossy`.)
             let (hs, _) = dump.lossy(h);
-            os.eprint(format("klk: KLC_HOST is `", hs, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
+            os.eprint(format("klc: KLC_HOST is `", hs, "`; it can be x86_64-linux or klausscpu-linux\n", USAGE, "\n"));
             os.exit(2);
         }
     }
@@ -333,7 +325,7 @@ fn klk_main(stack0: u64) {
     // (As klc: no command, or one it doesn't have, is a usage error; the
     // usage asked for goes to stdout. KF9.)
     if args.len < 2 {
-        os.eprint(format("klk: no command given\n", USAGE, "\n"));
+        os.eprint(format("klc: no command given\n", USAGE, "\n"));
         os.exit(2);
     }
     if args[1] == "-h" || args[1] == "--help" || args[1] == "help" {
@@ -346,7 +338,7 @@ fn klk_main(stack0: u64) {
     if args[1] != "dump-ast" {
         // (Shown as klc's `to_string_lossy`, KF12.)
         let (shown, _) = dump.lossy(args[1]);
-        os.eprint(format("klk: unknown command `", shown, "`\n", USAGE, "\n"));
+        os.eprint(format("klc: unknown command `", shown, "`\n", USAGE, "\n"));
         os.exit(2);
     }
     var tokens = false;
@@ -428,10 +420,9 @@ fn klk_main(stack0: u64) {
         let m = parser.parse(toks, &diags, &sy, &tree);
         dump.tree_lines(&out, dump.Ctx { a: &tree, sy: &sy }, &m);
     } else {
-        // klc embeds its libraries (`include_str!`, which Kl lacks: OPEN_ITEMS
-        // §1h, item 18); klk reads them from a directory: `--lib`,
-        // else `KLK_LIB`, else `lib` in the current directory.
-        let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
+        // (The embedded library, libtext.kl; `--lib DIR`, else `KLK_LIB`, only checks a
+        // directory against it.)
+        let env = modules.Env { lib: format(lib.unwrap_or("")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: [] };
         if let Err(why) = modules.check_lib(&env) {
             os.eprint(format(why, "\n"));
             os.exit(2);

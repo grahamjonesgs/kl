@@ -1218,11 +1218,9 @@ def form_cli(a):
         open(os.path.join(root, 'x.c'), 'w').write('int x(void) { return 1; }\n')
     cases = [c for i, c in enumerate(cli_cases()) if i % a.every == 0]
     if a.kind == 'klk':
-        # (klk is the compiler (SH6c): its commands build, run and test,
-        # the top level and the environment's cases. fmt, doc, gen-board,
-        # lsp and `test --doc` are klc-tools' (SH6b, SH6d, the cli form for
-        # the tools at SH6h); the hidden dumps are their own forms'.)
-        cases = [c for c in cases if (not c[1] or c[1][0] in ('build', 'run', 'test', 'help', '-h', '--help', 'frob')) and not (c[1] and c[1][0] == 'test' and is_doc_test(c[1]))]
+        # (klk's `klc` and the `klc-tools` beside it (SH6h, the cli form for the tools): every
+        # case but the hidden dumps, which are their own forms' and klk's own.)
+        cases = [c for c in cases if not (c[1] and c[1][0] in ('dump-ast', 'dump-hir', 'dump-ide'))]
     for name, args, env in cases:
         both(a, rep, name, lambda k: named_all(a, k, mask_times(scenario(k, tmp, build, args, b'', env=env_of(env, tmp), timeout=300))))
     # KF12: arguments that aren't UTF-8 (klc panicked; files read as given, the rest read and
@@ -1230,7 +1228,7 @@ def form_cli(a):
     def build2(root):
         build(root)
         open(os.path.join(root, 'h\udcff.kl'), 'w').write(HELLO)
-    for i, (args, sink) in enumerate(c for c in kf12_cli_cases() if a.kind != 'klk' or c[0][0] in ('build', 'run', 'test', 'help', '--help', 'frob\udcff')):
+    for i, (args, sink) in enumerate(kf12_cli_cases()):
         if i % a.every == 0:
             both(a, rep, f'kf12 {ascii(args)} {sink or ""}', lambda k: named_all(a, k, mask_times(scenario(k, tmp, build2, args, b'', env=env_of(None, tmp), timeout=300, sink=sink))))
     return rep.done()
@@ -3837,16 +3835,12 @@ def add_parsers(sub):
 
 def sources_digest():
     """The digest of the sources klk and klc-tools are built from: every
-    klk/*.kl, lib/*.kl and runtime/klrt.c, by name and contents (written to
-    BUILD-INFO by klk/tools/build-tools.sh)."""
-    h = hashlib.sha256()
-    names = sorted([os.path.join('klk', f) for f in os.listdir(os.path.join(REPO, 'klk')) if f.endswith('.kl')]
-                   + [os.path.join('lib', f) for f in os.listdir(os.path.join(REPO, 'lib')) if f.endswith('.kl')]) + ['runtime/klrt.c']
-    for n in names:
-        b = open(os.path.join(REPO, n), 'rb').read()
-        h.update(b'%s %d\n' % (n.encode(), len(b)))
-        h.update(b)
-    return h.hexdigest()[:32]
+    klk/*.kl, lib/*.kl and runtime/klrt.c, by name and contents (BUILD-INFO's
+    `sources`, written by bootstrap/build.sh and klk/tools/build-tools.sh):
+    bootstrap/sources_digest.py's."""
+    sys.path.insert(0, os.path.join(REPO, 'bootstrap'))
+    import sources_digest
+    return sources_digest.digest(REPO)
 
 
 def known_build(a):

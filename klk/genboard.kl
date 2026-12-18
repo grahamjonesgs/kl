@@ -4,10 +4,8 @@
 //! hand-written overrides (lib/board.overrides). Messages say `klc gen-board`, as klc's do.
 //!
 //! The result is compiled before it is printed, as klc does: klk's front end and checker run
-//! on `use board; fn main() {}` with the generated text as the library `board`. klk reads its
-//! libraries from a directory (`KLK_LIB`, else `lib`, as `klk check`), so the check copies it to
-//! a temporary directory with board.kl replaced (no hook in the loader), and the directory is
-//! removed afterwards. Rust's text rules are kept: `lines`, `trim` and `split_whitespace` use
+//! on `use board; fn main() {}` with the generated text as the library `board` (the embedded
+//! library with board.kl replaced in memory: modules.kl `BOARD_GIVEN`). Rust's text rules are kept: `lines`, `trim` and `split_whitespace` use
 //! Unicode white space, `{:<60}` pads by characters, numbers parse as `u32` does.
 use os;
 use paths;
@@ -1021,70 +1019,16 @@ enum Checked {
     Unable(String),
 }
 
-/// Copies the libraries of `libdir` to `tmp`, with board.kl the generated text.
-fn stage_lib(libdir: str, tmp: str, board: str) -> Result<[dyn]String, String> {
-    var made: [dyn]String = [];
-    let entries = match fs.read_dir(libdir) {
-        Ok(e) => e,
-        Err(e) => return Err(format("can't read klc's library directory ", libdir, ": ", paths.os_error(e))),
-    };
-    for k in 0..entries.len {
-        let n = entries[k].name[..];
-        if !ends(n, ".kl") {
-            continue;
-        }
-        let to = paths.join(tmp, n);
-        if n == "board.kl" {
-            if let Err(e) = os.write_file(to[..], board) {
-                return Err(format("can't write ", to, ": ", paths.os_error(e)));
-            }
-        } else {
-            let from = paths.join(libdir, n);
-            let t = match os.read_file(from[..]) {
-                Ok(t) => t,
-                Err(e) => return Err(format("can't read klc's library ", from, ": ", paths.os_error(e))),
-            };
-            if let Err(e) = os.write_file(to[..], t[..]) {
-                return Err(format("can't write ", to, ": ", paths.os_error(e)));
-            }
-        }
-        made.push(to);
-    }
-    Ok(made)
-}
-
-/// klk's front end and checker on `use board; fn main() {}`, `board` being `text`.
+/// klk's front end and checker on `use board; fn main() {}`, `board` being `text`: the embedded
+/// library with board.kl replaced (modules.kl `BOARD_GIVEN`), as klc's driver compiles it with
+/// its library overridden.
 fn check_board(text: str) -> Checked {
-    let libdir = match os.getenv("KLK_LIB") {
-        Some(l) => format(l),
-        None => format("lib"),
-    };
-    let rt_path = match os.getenv("KLK_RUNTIME") {
-        Some(r) => format(r),
-        None => format(libdir, "/../runtime/klrt.c"),
-    };
-    let klrt = match paths.read_to_string(rt_path[..]) {
-        Ok(t) => t,
-        Err(why) => return Checked.Unable(format("can't read the runtime ", rt_path, ": ", why)),
-    };
-    let tmp = match process.temp_dir("klc-gen-board-") {
-        Ok(t) => t,
-        Err(e) => return Checked.Unable(format("can't make a temporary directory: ", paths.os_error(e))),
-    };
-    let staged = stage_lib(libdir[..], tmp[..], text);
-    var result = Checked.Fine;
-    match staged {
-        Err(why) => {
-            result = Checked.Unable(why);
-        }
-        Ok(files) => {
-            result = run_check(tmp[..], klrt[..]);
-            for k in 0..files.len {
-                let _ = os.remove(files[k][..]);
-            }
-        }
-    }
-    let _ = process.remove_dir(tmp[..]);
+    let klrt = modules.klrt();
+    modules.BOARD_TEXT = format(text);
+    modules.BOARD_GIVEN = true;
+    let result = run_check(modules.lib_dir(None)[..], klrt[..]);
+    modules.BOARD_GIVEN = false;
+    modules.BOARD_TEXT = [];
     result
 }
 

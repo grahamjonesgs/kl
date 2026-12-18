@@ -37,7 +37,9 @@ function which(cmd) {
   return undefined;
 }
 
-// The kl checkout a klc lives in, when it is <kl>/target/<profile>/klc.
+// The kl checkout a klc lives in, when it is <kl>/build/klc (the Kl klc that
+// bootstrap/build.sh installs, 0.16.0; <kl>/lib/prelude.kl must be there, as
+// klc itself asks) or <kl>/target/<profile>/klc (the Rust klc, klc-rust).
 function klCheckout(klc) {
   const found = which(klc);
   if (!found) return undefined;
@@ -47,9 +49,54 @@ function klCheckout(klc) {
   } catch (e) {
     return undefined;
   }
+  if (path.basename(path.dirname(real)) === 'build') {
+    const kl = path.dirname(path.dirname(real));
+    return fs.existsSync(path.join(kl, 'lib', 'prelude.kl')) ? kl : undefined;
+  }
   const targetDir = path.dirname(path.dirname(real));
   if (path.basename(targetDir) !== 'target') return undefined;
   return path.dirname(targetDir);
+}
+
+// Why a Kl klc (<kl>/build/klc) is stale, if it is: its BUILD-INFO's `sources`
+// aren't the checkout's klk/*.kl, lib/*.kl and runtime/klrt.c (it embeds its
+// library, so after an edit of lib/ it still has the old one: the SH6h
+// review's m1). The digest is bootstrap/sources_digest.py's. undefined when
+// it isn't stale or can't tell (no BUILD-INFO, no crypto module).
+function staleBuild(klc) {
+  try {
+    const found = which(klc);
+    if (!found) return undefined;
+    const real = fs.realpathSync(found);
+    if (path.basename(path.dirname(real)) !== 'build') return undefined;
+    const kl = klCheckout(real);
+    if (!kl) return undefined;
+    const info = String(fs.readFileSync(path.join(path.dirname(real), 'BUILD-INFO'), 'utf8'));
+    const line = info.split('\n').find((l) => l.startsWith('sources '));
+    if (!line) return undefined;
+    const built = line.slice(8).trim();
+    const crypto = require('crypto');
+    if (!crypto || !crypto.createHash) return undefined;
+    const names = [];
+    for (const d of ['klk', 'lib']) {
+      for (const f of fs.readdirSync(path.join(kl, d))) if (f.endsWith('.kl')) names.push(d + '/' + f);
+    }
+    names.sort();
+    names.push('runtime/klrt.c');
+    const h = crypto.createHash('sha256');
+    for (const n of names) {
+      const b = fs.readFileSync(path.join(kl, n));
+      const size = typeof b === 'string' ? Buffer.byteLength(b) : b.length;
+      h.update(Buffer.from(`${n} ${size}\n`));
+      h.update(typeof b === 'string' ? Buffer.from(b) : b);
+    }
+    const now = h.digest('hex').slice(0, 32);
+    if (now === built) return undefined;
+    return `${real} was built from other sources than ${kl}'s (BUILD-INFO's sources ${built}, the tree's ${now}): ` +
+      'klk/, lib/ or runtime/klrt.c changed since, and klc embeds its library; rebuild it with bootstrap/build.sh';
+  } catch (e) {
+    return undefined;
+  }
 }
 
 // A tool in a checkout next to the kl checkout (e.g.
@@ -78,7 +125,9 @@ function toolPath(setting, klc, rel, name) {
 // The klc to run and the files to watch for a rebuild: {path, watch}.
 // With the default setting, `klc`, and no klc on PATH, it is the klc of the
 // checkout the extension was installed from (install-vscode.sh writes it to
-// kl-install.json). When that is <kl>/target/<release|debug>/klc, both
+// kl-install.json). When that is <kl>/build/klc (the Kl klc, 0.16.0), it is
+// run and watched (bootstrap/build.sh replaces it, with klc-tools beside it).
+// When that is <kl>/target/<release|debug>/klc (the Rust klc), both
 // profiles count: the one that exists and has the newer mtime is chosen, and
 // both are watched (so a debug-only `cargo build` is noticed). Otherwise
 // (an explicit setting, a klc on PATH, any other kl-install.json) only that
@@ -219,7 +268,7 @@ module.exports = {
   testFns,
   klcChoice,
   klcPath,
-  TARGETS, expandHome, isExecutable, which, klCheckout, siblingTool, toolPath,
+  TARGETS, expandHome, isExecutable, which, klCheckout, staleBuild, siblingTool, toolPath,
   shQuote, lldbQuote, hostOf, buildOutput, remotePath, substituteVars,
   parseDiagnostics,
 };
