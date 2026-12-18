@@ -12237,3 +12237,40 @@ All on the merge with main 75002fd (KF15), 5c81f7e: klc `cargo build --release` 
 | `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
 | `cargo test --release` | unit 415 passed (kf16_quick_fixes among them; the lsp fuzz 2,900 s), kf10 4 passed, suite 16,257 passed; 0 failed |
 | `sh6.py sites` | regenerated after the merge (286 sites; klk line numbers only) |
+
+## 84. KF16b: the KF16 review's minor items (2026-12-18)
+
+Branch `kf16b` from main 9f5449b. The review: ~/.cache/kl-kf16-review/review.md (MINOR 1-4, NIT 1-4). klc's and klk's quick fixes stay byte-identical (`sh6.py fixes`), so each fix is in both, the same way. **No language change**: quick fixes' edits (and the harness) only; diagnostics, verdicts and IR are the same.
+
+### 84.1 The fixes
+
+1. **The trailing comma (MINOR 1).** `item_cut` (parser.rs, parser.kl): alone in a `<...>` with a comma after it and the closing token next (`<'b,>`), the cut takes the `<>` too, so `M<'b,>` becomes `M` and `fn s<'a: 'static,>` becomes `fn s`. The same in `generic_params_marked`'s "delete it" (`<'static,>`).
+2. **`bound_edit` without scanning text (MINOR 2).** The parser records each trait header's end, after its supertraits, in `lt_cuts` (keyed by the trait's name, the span from the `:` of the supertraits, or the end if none, to the end), `names/traits.rs` / `traits.kl` copy it into the new field `TraitDef.head` (not dumped; hirio gives it 0), and `bound_edit` takes it (its new argument `traits`). A comment before the `{`, or a `{` in one, no longer matters; `trait C1<T: Copy> {` gets `trait C1<T: Copy>: PartialOrd {`. (Kept: a trait whose header is wrong, such as `where` on a trait, records no head: its fix goes after the name; the error stays, as it did.)
+3. **applyfix (MINOR 3, NIT 2, NIT 3).** A fix also fails (`scope`) when it adds an "isn't declared" or "unknown name" error. Files are read with `newline=''` (CRLF files are checked as CRLF); the usage lists `applyfix` once. The new rule found "remove the mark" on `struct H<'a> { b: box dyn Show + 'a }` (tests/fail/lt2x_c08_marked_field.kl, tests/lsp/sites/parse.kl): not fixed, **listed** in applyfix-known.txt with the reason: the `+ 'a` of a field's type is not in the AST (the parser keeps only `bound_lts`/`t_outlives` for signatures), so the fix cannot delete it; a fix that did would need the parser to record a cut for it, as `lt_cuts` does for signatures' lifetimes.
+4. **"copy into a `let` first" for a block's tail (MINOR 4).** The checker keeps, beside `stmt_los`, where the tail of each block being checked starts with the depth of `stmt_los` there (`tail_los`, klc check.rs, klk check.kl); `closure_stmts` takes the tail's start when the tail is the innermost (check/closures.rs, `closure_expr`). `let q = { var m = 1; m += 1; keep(|x| x + m) };` gets `let m = m;` before `keep(..)`, inside the block. Obligations' `stmt_lo` is unchanged.
+5. **NITs.** `static_for` no longer sits between `of_fn`'s doc comment and `of_fn` (klk/regions.kl). NIT 1 (`item_cut` deleting comments inside the cut) **not done**: the tokens carry no comments, so keeping them means scanning the text between tokens in both parsers; the review calls the loss acceptable.
+
+### 84.2 Tests
+
+- lsp::tests::kf16b_quick_fixes (src/lsp_tests.rs; `fix1`): trailing commas (signature, body, `'static` bound, "delete it"), three trait headers (a comment, a supertrait and a comment, a `{` in a comment), the block-tail closure. Its 8 sessions in tests/lsp/sessions (`sh6.py import`, replay equal).
+- tests/lsp/sites/kf16b_commas.kl, kf16b_header.kl, kf16b_tail.kl (`sh6.py fixes`, `applyfix`); records in tests/expect (`expect.py --update --match kf16b_`, with klc).
+- klk/tools/applyfix-known.txt: the two `scope` entries.
+
+### 84.3 Gates
+
+On the tree (main 9f5449b plus this branch): klc `cargo build --release`; klk `bootstrap/build.sh` (sources digest 8407cd58...). Logs in the scratchpad of the session.
+
+| gate | result |
+|---|---|
+| `sh6.py applyfix` (klk, build/klc) | 3,612 files (1,933 with diagnostics), 493 fixes: 0 differ, 0 harness failures; known: 2 scope, 3 still, 1 syntax, all met |
+| `sh6.py applyfix --kind klc` | the same: 0 differ |
+| `sh6.py fixes` (full, klk) | 10,302 jobs, 0 differ, 0 harness failures, 540 fixes (after `sh6.py sites`: the first run, before it, only said "sites not in the map") |
+| `sh6.py ide --every 10` (klk) | 673 jobs, 0 differ, 0 harness failures |
+| `expect.py`, klc and klk | 19,977 jobs each: 0 differ, 0 stale, 0 unstable |
+| `unitgold.py check` (klc, klk) | 777 programs (453 clean, 324 refused), 0 differ |
+| `fixedpoint.sh --quick --dumps` | holds; dumps identical |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `cargo test --release` | unit 416 passed (kf16b_quick_fixes among them), kf10 4, suite 16,257; 0 failed |
+| `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
+| `sh6.py sites` | regenerated (286 sites; line numbers only) |
+| the review's probe.py (14 files + the 3 new) | klc and klk: diagnostics and actions identical |

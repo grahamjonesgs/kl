@@ -926,7 +926,7 @@ impl Moves {
                     // owner.)
                     if b.p.tys.params[pp].proj.is_none() {
                         let after = b.p.text_after(b.p.tys.params[pp].decl.hi as i64);
-                        let be = types.bound_edit(&b.p.tys.params[pp], after, types.prelude_name(bd));
+                        let be = types.bound_edit(&b.p.tys.params[pp], &b.p.tys.traits, after, types.prelude_name(bd));
                         d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/borrow.rs:check_use#1");
                     }
                     out.push(d2);

@@ -2703,6 +2703,104 @@ err| 35 | fn lone<'static>(x: i64) -> i64 {
 err|    |         ^^^^^^^
 err| 8 errors found
 
+== build tests/lsp/sites/kf16b_commas.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16b_commas.kl:7:11: error: `'b` isn't declared: add it to the function's generics, `fn u<'b>`
+err| 7 | fn u(x: L<'b,>) -> i64 {
+err|   |           ^^
+err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
+err| tests/lsp/sites/kf16b_commas.kl:12:14: error: lifetimes are inferred in a body: delete `'a`
+err| 12 |     let c: L<'a,> = l;
+err|    |              ^^
+err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
+err| tests/lsp/sites/kf16b_commas.kl:16:10: error: `'static` as a lifetime's bound: Kl doesn't take a lifetime there yet
+err| 16 | fn s<'a: 'static,>(x: str<'a>) -> str<'static> {
+err|    |          ^^^^^^^
+err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
+err|   = note: a lifetime that outlives `'static` is `'static`: write `'static` in its place
+err| tests/lsp/sites/kf16b_commas.kl:20:5: error: `<>` declares no type parameters
+err| 20 | fn e<'static,>(x: i64) -> i64 {
+err|    |     ^^^^^^^^^^
+err|   = help: leave out `<>`, or name the parameters: `<T>`
+err| tests/lsp/sites/kf16b_commas.kl:20:6: error: `'static` is no lifetime parameter: it is always there, and needs no declaring
+err| 20 | fn e<'static,>(x: i64) -> i64 {
+err|    |      ^^^^^^^
+err| 5 errors found
+
+== build tests/lsp/sites/kf16b_header.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16b_header.kl:7:44: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 7 |     fn less(self: Self, o: Self) -> bool { self < o }
+err|   |                                            ^^^^^^^^
+err| tests/lsp/sites/kf16b_header.kl:5:7: note: `Self` is declared here, with the bounds `C8`
+err| 5 | trait C8 // a note
+err|   |       ^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait C8`
+err| tests/lsp/sites/kf16b_header.kl:12:44: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 12 |     fn less(self: Self, o: Self) -> bool { self < o }
+err|    |                                            ^^^^^^^^
+err| tests/lsp/sites/kf16b_header.kl:10:7: note: `Self` is declared here, with the bounds `C9`
+err| 10 | trait C9: Eq // why: x
+err|    |       ^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait C9`
+err| tests/lsp/sites/kf16b_header.kl:16:44: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 16 |     fn less(self: Self, o: Self) -> bool { self < o }
+err|    |                                            ^^^^^^^^
+err| tests/lsp/sites/kf16b_header.kl:15:7: note: `Self` is declared here, with the bounds `C7`
+err| 15 | trait C7 /* { */ {
+err|    |       ^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait C7`
+err| tests/lsp/sites/kf16b_header.kl:19:11: error: a trait's type parameter takes no bounds: the function or `impl` that needs `T` bounded says so
+err| 19 | trait C1<T: Copy> {
+err|    |           ^^^^^^
+err|   = note: as a struct's parameters, a trait's are bounded where they are used (`impl<T: Copy> Tr<T> for S<T>`, `fn f<T: Copy, X: Tr<T>>`)
+err| tests/lsp/sites/kf16b_header.kl:20:44: error: `<` on two values of type `Self` needs `Self: PartialOrd`
+err| 20 |     fn less(self: Self, o: Self) -> bool { self < o }
+err|    |                                            ^^^^^^^^
+err| tests/lsp/sites/kf16b_header.kl:19:7: note: `Self` is declared here, with the bounds `C1<T>`
+err| 19 | trait C1<T: Copy> {
+err|    |       ^^
+err|   = note: a generic function may do with a `Self` only what its bounds allow, so that every type its callers give works
+err|   = help: add the bound: `trait C1`
+err| 5 errors found
+
+== build tests/lsp/sites/kf16b_tail.kl x86_64-linux
+status 1
+err| tests/lsp/sites/kf16b_tail.kl:14:9: error: `keep` keeps its `F`, so the closure given for it can't hold a view
+err| 14 |         keep(|x: i64| x + m)
+err|    |         ^^^^^^^^^^^^^^^^^^^^
+err|   = note: the closure (`{closure@kf16b_tail.kl:14:14}`) holds a view, so it can be given only to a function that only calls it
+err| tests/lsp/sites/kf16b_tail.kl:4:9: note: `keep` keeps it: the result `F` holds `F`
+err| 4 | fn keep<F: Fn(i64) -> i64>(f: F) -> F {
+err|   |         ^
+err| tests/lsp/sites/kf16b_tail.kl:5:9: note: `keep` can't hold one here: `v` is a `[dyn]F`, which holds `F` in another type
+err| 5 |     var v: [dyn]F = [];
+err|   |         ^
+err| tests/lsp/sites/kf16b_tail.kl:14:27: note: the closure holds a read-only view of `m`: it reads `m`
+err| 14 |         keep(|x: i64| x + m)
+err|    |                           ^
+err|   = help: write `move` to copy (or move) `m` into the closure
+err|   = help: or copy it into a `let` first: `let m = m;`
+err| tests/lsp/sites/kf16b_tail.kl:16:13: error: `keep` keeps its `F`, so the closure given for it can't hold a view
+err| 16 |     let w = keep({
+err|    |             ^
+err|   = note: the closure (`{closure@kf16b_tail.kl:19:9}`) holds a view, so it can be given only to a function that only calls it
+err| tests/lsp/sites/kf16b_tail.kl:4:9: note: `keep` keeps it: the result `F` holds `F`
+err| 4 | fn keep<F: Fn(i64) -> i64>(f: F) -> F {
+err|   |         ^
+err| tests/lsp/sites/kf16b_tail.kl:5:9: note: `keep` can't hold one here: `v` is a `[dyn]F`, which holds `F` in another type
+err| 5 |     var v: [dyn]F = [];
+err|   |         ^
+err| tests/lsp/sites/kf16b_tail.kl:19:22: note: the closure holds a read-only view of `n`: it reads `n`
+err| 19 |         |x: i64| x + n
+err|    |                      ^
+err|   = help: write `move` to copy (or move) `n` into the closure
+err|   = help: or copy it into a `let` first: `let n = n;`
+err| 2 errors found
+
 == build tests/lsp/sites/methods.kl x86_64-linux
 status 1
 err| tests/lsp/sites/methods.kl:18:37: error: `T.K` could be `Two`'s or `One`'s: say which

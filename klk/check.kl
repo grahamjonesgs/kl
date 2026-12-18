@@ -157,6 +157,10 @@ pub struct Fs {
     /// statement starts, and the parameters a fix has made a `var` of.
     let_untyped: Option<(Span, Span)>,
     stmt_los: [dyn]Option<u32>,
+    /// Where the tails of the blocks being checked start (KF16b), with the
+    /// depth of `stmt_los` there: a closure in a tail gets its `let` copies
+    /// before the tail, inside the block.
+    tail_los: [dyn]types.Pair,
     body_first: Option<(u32, u32)>,
     fixed_params: [dyn]Span,
     /// The function's body (its `{`; None outside a function and in a
@@ -255,6 +259,7 @@ pub fn new_fs(ret: i64) -> Fs {
         block_spans: [],
         let_untyped: None,
         stmt_los: [],
+        tail_los: [],
         body_first: None,
         fixed_params: [],
         own_body: None,
@@ -2389,7 +2394,9 @@ impl Ck {
         }
         var tail: Option<i64> = None;
         if let Some(t) = bl.tail {
+            self.f.tail_los.push(types.Pair { a: self.f.stmt_los.len as i64, b: self.ast_span(t).lo as i64 });
             let x = self.expr(t, expected);
+            self.f.tail_los.pop();
             let w = self.mo.warn_tail;
             w(self, x);
             tail = Some(x);
@@ -5819,7 +5826,14 @@ impl Ck {
     /// A closure expression (closures.rs `closure`).
     fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
         let cl = self.g.tree.closures[c];
-        if let Some(lo) = self.stmt_lo_now() {
+        var stmt = self.stmt_lo_now();
+        if self.f.tail_los.len > 0 {
+            let tl = self.f.tail_los[self.f.tail_los.len - 1];
+            if tl.a == self.f.stmt_los.len as i64 {
+                stmt = Some(tl.b as u32);
+            }
+        }
+        if let Some(lo) = stmt {
             self.g.closure_stmts.push(types.Pair { a: cl.head.lo as i64, b: lo as i64 });
         }
         let hint = take(&self.f.closure_hint);
@@ -24940,7 +24954,7 @@ impl Ck {
                     _ => false,
                 };
                 if !proj {
-                    let be = types.bound_edit(&self.g.tys.params[p], self.g.text_after(self.g.tys.params[p].decl.hi), bound[..]);
+                    let be = types.bound_edit(&self.g.tys.params[p], &self.g.tys.traits, self.g.text_after(self.g.tys.params[p].decl.hi), bound[..]);
                     let fix = self.with_use_ops(be.a, be.b, span);
                     d = d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check/user_ops.rs:op_error#1");
                 } else {
@@ -25001,7 +25015,7 @@ impl Ck {
                 let bound = format("ops.", tn, "<Output = ", shown, ">");
                 let pn = self.g.tys.params[p].name.clone();
                 let decl = self.g.tys.params[p].decl;
-                let be = types.bound_edit(&self.g.tys.params[p], self.g.text_after(decl.hi), bound[..]);
+                let be = types.bound_edit(&self.g.tys.params[p], &self.g.tys.traits, self.g.text_after(decl.hi), bound[..]);
                 let fix = self.with_use_ops(be.a, be.b, decl);
                 d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)")).fix(format("add the bound `", bound, "`"), fix, "fix/check/user_ops.rs:op_help#1")
             }
@@ -27037,7 +27051,7 @@ impl Ck {
     fn bound_edits(self, p: i64, text: str) -> [dyn]diag.Edit {
         let pd = &self.g.tys.params[p];
         let types.ParamOf.Projection(_) = pd.of else {
-            let e = types.bound_edit(pd, self.g.text_after(pd.decl.hi), text);
+            let e = types.bound_edit(pd, &self.g.tys.traits, self.g.text_after(pd.decl.hi), text);
             return diag.edit1(e.a, e.b);
         };
         let Some(body) = self.f.own_body else { return [] };

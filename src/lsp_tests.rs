@@ -3035,3 +3035,29 @@ fn kf16_quick_fixes() {
     let t = fix1("fn keep<F: Fn(i64) -> i64>(f: F) -> F {\n    var v: [dyn]F = [];\n    v.push(f);\n    v.pop().unwrap()\n}\nfn main() {\n    var n = 1;\n    n += 1;\n    let r = |x: i64| x + n;\n    let h = keep(r);\n    print(h(2), \"\\n\");\n}\n", "keeps its `F`", "copy into a `let` first");
     assert!(t.contains("    let n = n;\n    let r = |x: i64| x + n;\n    let h = keep(r);\n"), "{t}");
 }
+
+/// KF16b: the review's minor items. A trailing comma leaves no `<>`; a
+/// trait's `Self` bound goes after the header the parser saw (a comment
+/// before the `{` is no part of it); a closure that is a block's tail gets
+/// its `let` inside the block.
+#[test]
+fn kf16b_quick_fixes() {
+    let t = fix1("struct L<'a> { s: str }\nfn u(x: L<'b,>) -> i64 {\n    x.s.len\n}\nfn main() {\n    print(u(L { s: \"ab\" }), \"\\n\");\n}\n", "`'b` isn't declared", "delete the lifetime");
+    assert!(t.contains("fn u(x: L) -> i64 {"), "{t}");
+    let t = fix1("struct L<'a> { s: str }\nfn first<'a>(l: L<'a>) -> i64 {\n    let c: L<'a,> = l;\n    c.s.len\n}\nfn main() {\n    print(first(L { s: \"x\" }), \"\\n\");\n}\n", "lifetimes are inferred in a body", "delete the lifetime");
+    assert!(t.contains("    let c: L = l;\n"), "{t}");
+    let t = fix1("fn s<'a: 'static,>(x: str<'a>) -> str<'static> {\n    x\n}\nfn main() {\n    print(s(\"x\"), \"\\n\");\n}\n", "as a lifetime's bound", "write `'static` for `'a`");
+    assert!(t.contains("fn s(x: str<'static>) -> str<'static> {"), "{t}");
+    let t = fix1("fn e<'static,>(x: i64) -> i64 {\n    x\n}\nfn main() {\n    print(e(1), \"\\n\");\n}\n", "is no lifetime parameter", "delete it");
+    assert!(t.contains("fn e(x: i64) -> i64 {"), "{t}");
+    // A trait's `Self`: after its header, a comment before the `{` after it.
+    let t = fix1("trait C8 // a note\n{\n    fn less(self: Self, o: Self) -> bool { self < o }\n}\nfn main() {}\n", "needs `Self: PartialOrd`", "add the bound: `trait C8`");
+    assert!(t.contains("trait C8: PartialOrd // a note\n{"), "{t}");
+    let t = fix1("trait C9: Eq // why: x\n{\n    fn less(self: Self, o: Self) -> bool { self < o }\n}\nfn main() {}\n", "needs `Self: PartialOrd`", "add the bound: `trait C9`");
+    assert!(t.contains("trait C9: Eq + PartialOrd // why: x\n{"), "{t}");
+    let t = fix1("trait C7 /* { */ {\n    fn less(self: Self, o: Self) -> bool { self < o }\n}\nfn main() {}\n", "needs `Self: PartialOrd`", "add the bound: `trait C7`");
+    assert!(t.contains("trait C7: PartialOrd /* { */ {"), "{t}");
+    // "copy into a `let` first": a closure that is a block's tail.
+    let t = fix1("fn keep<F: Fn(i64) -> i64>(f: F) -> F {\n    var v: [dyn]F = [];\n    v.push(f);\n    v.pop().unwrap()\n}\nfn main() {\n    let q = {\n        var m = 1;\n        m += 1;\n        keep(|x: i64| x + m)\n    };\n    print(q(1), \"\\n\");\n}\n", "keeps its `F`", "copy into a `let` first");
+    assert!(t.contains("        m += 1;\n        let m = m;\n        keep(|x: i64| x + m)\n"), "{t}");
+}

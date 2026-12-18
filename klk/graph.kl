@@ -5323,7 +5323,7 @@ impl Bd {
     fn drop_warning(var self, d: Diag, p: i64, free_at: Option<u32>) -> Diag {
         let n = format(self.p.tys.params[p].name);
         let span = self.p.tys.params[p].span;
-        let be = types.bound_edit(&self.p.tys.params[p], self.p.text_after(self.p.tys.params[p].decl.hi as i64), "Copy");
+        let be = types.bound_edit(&self.p.tys.params[p], &self.p.tys.traits, self.p.text_after(self.p.tys.params[p].decl.hi as i64), "Copy");
         var d = d.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/borrow.rs:drop_warning#1");
         d = d.note(Some(span), format("`", n, "` isn't `Copy`, so for ", types.a_code(n), " that owns memory (a String, a `[dyn]` array) this leaks"))
             .help(format("return or store it, give it back to the caller, or require `", n, ": Copy`"));

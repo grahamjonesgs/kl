@@ -151,6 +151,7 @@ impl<'a> FnChecker<'a> {
             rule_template: false,
             slice_str: None,
             stmt_los: Vec::new(),
+            tail_los: Vec::new(),
             body_first: None,
             own_where: None,
             fixed_params: Vec::new(),
@@ -1564,6 +1565,10 @@ struct FnChecker<'a> {
     slice_str: Option<crate::types::ParamId>,
     /// Where each statement being checked starts (innermost last).
     stmt_los: Vec<Option<u32>>,
+    /// Where the tails of the blocks being checked start (KF16b), with the
+    /// depth of `stmt_los` there: a closure in a tail gets its `let` copies
+    /// before the tail, inside the block.
+    tail_los: Vec<(usize, u32)>,
     /// The function's body (its `{`) and where its first statement starts.
     body_first: Option<(u32, u32)>,
     /// The function's body (its `{`) and its own `where` predicates (each
@@ -3573,7 +3578,12 @@ impl FnChecker<'_> {
             stmts.push(st);
             stmts.append(&mut self.pending_stmts);
         }
-        let tail = b.tail.as_ref().map(|t| Box::new(self.expr(t, expected)));
+        let tail = b.tail.as_ref().map(|t| {
+            self.tail_los.push((self.stmt_los.len(), t.span.lo));
+            let x = Box::new(self.expr(t, expected));
+            self.tail_los.pop();
+            x
+        });
         if let Some(t) = &tail {
             self.warn_consuming(&[t]);
         }

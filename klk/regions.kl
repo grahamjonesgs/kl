@@ -1483,8 +1483,6 @@ fn union_into(out: *[dyn]i64, xs: []const i64) {
     }
 }
 
-/// `of_fn`: function `id`'s regions (declaration `f`, parameter types
-/// `params`, result `ret`), or None if no view is in its signature.
 /// The fix "write `'static` for `'a`" of `'a: 'static` (KF16): the
 /// parameter deleted (`item_cut`), and `'static` written for each `'a` in
 /// the rest of the signature.
@@ -1554,6 +1552,8 @@ fn static_for(g: *const Names, f: FnDecl, lp: ast.LifetimeParam) -> [dyn]diag.Ed
     out
 }
 
+/// `of_fn`: function `id`'s regions (declaration `f`, parameter types
+/// `params`, result `ret`), or None if no view is in its signature.
 pub fn of_fn(g: *Names, dl: *const DeclLts, f: FnDecl, id: i64, params: []const i64, ret: i64, diags: *Diags) -> Option<FnRegions> {
     let trait_fn = g.funcs[id].trait_fn.is_some();
     let full = hir.shown(g.sy.text(f.name.name));

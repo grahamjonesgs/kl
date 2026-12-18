@@ -1094,7 +1094,7 @@ impl FnChecker<'_> {
     pub(super) fn bound_edits(&self, p: ParamId, text: &str) -> Vec<(Span, String)> {
         let pd = &self.g.params[p];
         if !matches!(pd.of, ParamOf::Projection(_)) {
-            return vec![pd.bound_edit(self.g.text_after(pd.decl.hi), text)];
+            return vec![pd.bound_edit(&self.g.traits, self.g.text_after(pd.decl.hi), text)];
         }
         let Some((body, wheres)) = &self.own_where else { return Vec::new() };
         if let Some((_, pred)) = wheres.iter().find(|(ty, _)| self.g.text_of(*ty).is_some_and(|t| t == pd.name)) {

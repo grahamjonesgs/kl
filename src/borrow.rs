@@ -7524,7 +7524,7 @@ impl<'a> Moves<'a> {
         {
             let pd = &self.prog.params[p];
             let n = &pd.name;
-            let (at, edit) = pd.bound_edit(self.prog.text_around(pd.decl.hi).1, b.name());
+            let (at, edit) = pd.bound_edit(&self.prog.traits, self.prog.text_around(pd.decl.hi).1, b.name());
             let mut d = d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)));
             // (Another method's own `where` on it: milestone I-b, the
             // verification's MAJOR 1.)
@@ -8064,7 +8064,7 @@ fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
     let pd = &prog.params[p];
     let n = &pd.name;
     // (The quick fix the use-after-move error has, the review's N1.)
-    let (at, edit) = pd.bound_edit(prog.text_around(pd.decl.hi).1, "Copy");
+    let (at, edit) = pd.bound_edit(&prog.traits, prog.text_around(pd.decl.hi).1, "Copy");
     let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]);
     let at = d.span.lo;
     let d = d

@@ -1186,7 +1186,10 @@ impl Parser<'_> {
                 }
                 // The text to delete: the lifetime and its comma.
                 let after = *self.peek_at(1) == Tok::Comma;
-                let del = if after {
+                let del = if after && out.is_empty() && lts.is_empty() && matches!(self.peek_at(2), Tok::Gt | Tok::Shr | Tok::Ge | Tok::ShrEq) {
+                    // (Alone with a trailing comma, `<'static,>`: the `<>` too.)
+                    Span { lo: open.lo, hi: self.peek_span_at(2).lo + 1 }
+                } else if after {
                     Span { lo: span.lo, hi: self.peek_span_at(2).lo }
                 } else {
                     // (After a lifetime its bounds too; alone, its `<>` too:
@@ -1822,6 +1825,8 @@ impl Parser<'_> {
             Vec::new()
         };
         let mut supers = Vec::new();
+        let colon = self.span().lo;
+        let has_supers = self.at(&Tok::Colon);
         if self.eat(&Tok::Colon) {
             loop {
                 if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
@@ -1851,6 +1856,10 @@ impl Parser<'_> {
             self.sync_item();
             return;
         }
+        // (Where a quick fix adding a bound to `Self` goes, KF16b: the
+        // header's end, after the supertraits; from the `:` if it has some.)
+        let head_end = self.toks[self.pos - 1].span.hi;
+        self.lt_cuts.push((name.span.lo, Span { lo: if has_supers { colon } else { head_end }, hi: head_end }));
         self.bump(); // `{`
         let ctx = ImplCtx {
             ty: name.clone(),
@@ -2750,6 +2759,8 @@ impl Parser<'_> {
         match prev {
             Tok::Plus if k0 >= 2 => Span { lo: tok(k0 - 2).span.hi, hi },
             Tok::Lt if closes => Span { lo: tok(k0 - 1).span.lo, hi: tok(k1 + 1).span.lo + 1 },
+            // (Alone with a trailing comma, `<'b,>`: the `<>` too.)
+            Tok::Lt if *next == Tok::Comma && matches!(tok(k1 + 2).tok, Tok::Gt | Tok::Shr | Tok::Ge | Tok::ShrEq) => Span { lo: tok(k0 - 1).span.lo, hi: tok(k1 + 2).span.lo + 1 },
             _ if *next == Tok::Comma => Span { lo, hi: tok(k1 + 2).span.lo },
             Tok::Comma if closes && k0 >= 2 => Span { lo: tok(k0 - 2).span.hi, hi },
             _ => Span { lo, hi },

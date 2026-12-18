@@ -155,6 +155,7 @@ pub fn collect_traits(g: *Names, diags: *Diags) {
             super_insts: [],
             assoc: assoc,
             consts: consts,
+            head: g.trait_head(t.name.span),
         });
         // For the editor (milestone I): the declarations of its associated
         // items.

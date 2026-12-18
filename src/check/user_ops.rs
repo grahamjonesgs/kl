@@ -286,7 +286,7 @@ impl FnChecker<'_> {
                 let bound = format!("ops.{tn}<{rhs}Output = {shown}>");
                 let pd = &self.g.params[*p];
                 if !matches!(pd.of, crate::types::ParamOf::Projection(_)) {
-                    let (at, edit) = pd.bound_edit(self.g.text_after(pd.decl.hi), &bound);
+                    let (at, edit) = pd.bound_edit(&self.g.traits, self.g.text_after(pd.decl.hi), &bound);
                     d = d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), self.with_use_ops(at, edit, span));
                 } else {
                     d = d.help(format!("add `where {}: {bound}` (with `use ops;`)", pd.name));
@@ -671,7 +671,7 @@ impl FnChecker<'_> {
             Type::Param(p) if !matches!(self.g.params[*p].of, crate::types::ParamOf::Projection(_)) => {
                 let pd = &self.g.params[*p];
                 let bound = if trait_name == "Not" || trait_name == "Neg" { format!("ops.{trait_name}<Output = {shown}>") } else { format!("ops.{trait_name}<Output = {shown}>") };
-                let (at, edit) = pd.bound_edit(self.g.text_after(pd.decl.hi), &bound);
+                let (at, edit) = pd.bound_edit(&self.g.traits, self.g.text_after(pd.decl.hi), &bound);
                 d.help(format!("add the bound: `{}: {bound}` (with `use ops;`)", pd.name)).fix(format!("add the bound `{bound}`"), self.with_use_ops(at, edit, pd.decl))
             }
             Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if !crate::types::is_tuple(t, &self.g.defs()) && crate::types::range_of(t, &self.g.defs()).is_none() && self.builtin_receiver(t).is_none() => {
