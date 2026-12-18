@@ -12043,7 +12043,8 @@ compiled `#[path = "../../src/json.rs"]`, and every path came from `CARGO_MANIFE
 
 `klk/tools/gates.sh [--klc K] [--only G,...] [--skip G,...] [--quick] [--log DIR]`, K default
 build/klc, runs: build-info (K's BUILD-INFO `sources` are the tree's: a stale klc stops the run),
-expect, unitgold, lspgold, frozen, selfcheck (stages.py, `--guide`, `--probes 10` where the
+expect, unitgold, unittests (`K test klk/main.kl`, `K test klk/tools.kl`; added after the Fable
+review), lspgold, frozen, selfcheck (stages.py, `--guide`, `--probes 10` where the
 corpus is), props (sh6.py sessions then props, `--klc /nonexistent`), fixedpoint (`--klc K
 --dumps`, `--quick` with --quick), suite (the tests/ package; `GATES_CARGO` wraps cargo). `$KLC`
 is K throughout. fixedpoint.sh now takes a Kl klc: its default is build/klc when there is no
