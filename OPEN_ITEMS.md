@@ -4227,6 +4227,22 @@ verdict is the same, only the text of a note changed.
 - **Open, small:** klk/lsp_base.kl line 372 has a stray blank line from KF11, so `klc fmt` changes
   the file (its fmt-repo record stores that); remove it with the next batch and regenerate the record.
 
+### SH6h (h1), KF13 and libport merged (2026-12-18, int4)
+
+- **SH6h** (SELF_HOSTING_PLAN §76, §76.7): h1 of the switch. `bootstrap/build.sh` builds the Kl
+  `klc` and `klc-tools` into build/ from seed 1 (bootstrap/klc-seed.bc.xz, 12.2 MB) and checks the
+  fixed point; `--verify-seed` checks the seed against itself and the Rust klc (through llvm-dis, so
+  toolchain updates don't break it). The library is embedded (klk/libtext.kl); the checkout is found
+  from the executable; tests/suite.rs takes `KLC`; the VS Code extension (0.16.1) uses build/klc.
+- **KF13** (§77): klk's checker and type walks at klc's complexity (176 s → 0.95 s, >600 s → 1.3 s).
+  Its review found a klc bug KF13 copies (valid `into()` refused after an earlier function's local
+  assumptions): **KF14**, in progress.
+- **libport:** tests/libtests/child_tests.kl portable to musl and busybox (29/29 on the board).
+- Validated: bootstrap fixed point + `--verify-seed`; `KLC=build/klc` suite 16,148 passed (2 timing
+  flakes under load, pass alone); every sh6.py form 0 differ; expect 0 differ under klk; selfcheck,
+  unitgold clean; fixed point 120,728 / 120,784 KiB (ceiling 131,072); VS Code harness 178/178.
+- **Next:** Graham's short trial of build/klc in VS Code (§60.2), then h2 (retire the Rust klc).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
