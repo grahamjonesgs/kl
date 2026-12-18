@@ -7,16 +7,16 @@ same
 == fmt docs/guide/00-introduction.md:42
 same
 
-== fmt docs/guide/01-getting-started.md:168
+== fmt docs/guide/01-getting-started.md:179
 same
 
-== fmt docs/guide/01-getting-started.md:23
+== fmt docs/guide/01-getting-started.md:34
 same
 
-== fmt docs/guide/01-getting-started.md:47
+== fmt docs/guide/01-getting-started.md:58
 same
 
-== fmt docs/guide/01-getting-started.md:63
+== fmt docs/guide/01-getting-started.md:74
 same
 
 == fmt docs/guide/02-values-and-types.md:108
@@ -1220,7 +1220,7 @@ err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
 err| 1 error found
 
-== fmt docs/guide/22-editing-and-debugging.md:551
+== fmt docs/guide/22-editing-and-debugging.md:550
 same
 
 == fmt examples/atomic_ticks.kl
@@ -1400,7 +1400,7 @@ same
 == fmt klk/lexer.kl
 same
 
-== fmt klk/libpin.kl
+== fmt klk/libtext.kl
 same
 
 == fmt klk/loans.kl
@@ -1413,8 +1413,7 @@ same
 same
 
 == fmt klk/lsp_base.kl
-status 0
-out# 41948 bytes sha256 fddeffeab19f8c76
+same
 
 == fmt klk/lsp_common.kl
 same

@@ -16,36 +16,36 @@ err| 4 |     Board.switches = 1;
 err|   |     ^^^^^^^^^^^^^^
 err| 1 error found
 
-== build guide/guide-01-getting-started-L168.kl x86_64-linux
+== build guide/guide-01-getting-started-L179.kl x86_64-linux
 status 1
-err| guide-01-getting-started-L168.kl:4:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-01-getting-started-L179.kl:4:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 4 |     let c = a + b;
 err|   |             ^^^^^
 err| 1 error found
 
-== build guide/guide-01-getting-started-L23.kl klausscpu-linux
+== build guide/guide-01-getting-started-L34.kl klausscpu-linux
 status 0
-ir dbc3f7a3e4a71b6a
+ir cfb1784aeadac5b2
 
-== build guide/guide-01-getting-started-L23.kl x86_64-linux
+== build guide/guide-01-getting-started-L34.kl x86_64-linux
 status 0
-ir aa5183ef1179d108
+ir fa444c9e8bfd2110
 
-== build guide/guide-01-getting-started-L47.kl klausscpu-linux
+== build guide/guide-01-getting-started-L58.kl klausscpu-linux
 status 0
-ir 9db70f01f138a80a
+ir 2fb4fb7e1ce72af6
 
-== build guide/guide-01-getting-started-L47.kl x86_64-linux
+== build guide/guide-01-getting-started-L58.kl x86_64-linux
 status 0
-ir cf08b5df1afe57ec
+ir bd999e7c6761f808
 
-== build guide/guide-01-getting-started-L63.kl klausscpu-linux
+== build guide/guide-01-getting-started-L74.kl klausscpu-linux
 status 0
-ir f5dc2a84786f83e8
+ir 3df646ec19ba9ab8
 
-== build guide/guide-01-getting-started-L63.kl x86_64-linux
+== build guide/guide-01-getting-started-L74.kl x86_64-linux
 status 0
-ir 4d8c330cf49a5f7e
+ir 2306318f45a4492e
 
 == build guide/guide-02-values-and-types-L108.kl klausscpu-linux
 status 0
@@ -3625,10 +3625,10 @@ err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found
 
-== build guide/guide-22-editing-and-debugging-L551.kl klausscpu-linux
+== build guide/guide-22-editing-and-debugging-L550.kl klausscpu-linux
 status 0
-ir 33428e6ae716febb
+ir 05b5ddc5466080d4
 
-== build guide/guide-22-editing-and-debugging-L551.kl x86_64-linux
+== build guide/guide-22-editing-and-debugging-L550.kl x86_64-linux
 status 0
-ir 23120047078e2d5d
+ir c3e94f3859a7e516
