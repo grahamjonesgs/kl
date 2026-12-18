@@ -56,6 +56,7 @@ dumped: SH5a0's built review, NIT 2).
 """
 
 import argparse
+import threading
 import collections
 import concurrent.futures as cf
 import difflib
@@ -104,7 +105,7 @@ SH5_PASSES = {p for p, g in PASSES.items() if g not in ('sh2d', 'debug', 'sh3')}
 def zstd_write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     r = subprocess.run(['zstd', '-q', '-3', '-c'], input=data, capture_output=True, check=True)
-    tmp = path + '.tmp'
+    tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'
     with open(tmp, 'wb') as f:
         f.write(r.stdout)
     os.replace(tmp, path)
