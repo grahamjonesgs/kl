@@ -1553,9 +1553,6 @@ same
 == fmt klk/tools/compl-progs/d3d/main.kl
 same
 
-== fmt klk/tools/docb_head.kl
-same
-
 == fmt klk/tools/fail-probes/c01_heap_via_fnvalue_global.kl
 same
 
