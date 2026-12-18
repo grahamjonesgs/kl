@@ -2878,6 +2878,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
         jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
     }
+    // src/lsp_tests.rs's tests, ported (h2).
+    if filter.as_ref().is_none_or(|f| "lsp unit".contains(f.as_str())) {
+        jobs.extend(lsp::unit::jobs(&out_dir));
+    }
     // (klk's own hidden hook, `KLK_BRIDGE_FAULT`: no klc counterpart.)
     if !rust_klc() && filter.as_ref().is_none_or(|f| "bridge".contains(f.as_str())) {
         jobs.push(("klk's bridge guards (KLK_BRIDGE_FAULT): build, check, test exit 70".into(), Box::new(bridge_fault)));
