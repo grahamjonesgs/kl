@@ -13,8 +13,8 @@ no npm, no build step.
   `build/klc`), the server restarts on the new one within a few seconds
   (`kl.restartOnKlcChange`). With the default `kl.klcPath`, the klc is the
   checkout's `build/klc`, the Kl klc (see "The Kl klc" below). (Until h2,
-  when the klc recorded at install was the Rust klc's `target/release/klc` or
-  `target/debug/klc`, the newer of the two ran and both were watched: 0.5.3.)
+  when the klc recorded at install was the Rust klc, the newer of its release
+  and debug builds ran and both were watched: 0.5.3.)
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
   one layout: the guide's chapter 22). A file with syntax errors isn't

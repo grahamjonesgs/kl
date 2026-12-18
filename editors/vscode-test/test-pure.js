@@ -112,7 +112,7 @@ __vfs['/src/klausscpu-llvm/build/bin/lldb-dap'] = { exec: true };
 __vfs['/usr/bin/lldb-dap'] = { exec: true };
 __vfs['/src/kl/lib/prelude.kl'] = { exec: false, text: 'x' };
 check('klCheckout', [U.klCheckout('klc'), U.klCheckout('/src/kl/build/klc'), U.klCheckout('nope')], ['/src/kl', '/src/kl', undefined]);
-check('klCheckout of a klc outside build/', U.klCheckout('/src/kl3/target/release/klc'), undefined);
+check('klCheckout of a klc outside build/', U.klCheckout('/src/kl3/bin/klc'), undefined);
 __vfs['/src/kl2/build/klc'] = { exec: true };
 check('klCheckout of build/klc without lib/prelude.kl', U.klCheckout('/src/kl2/build/klc'), undefined);
 __vfs['/src/kl2/lib/prelude.kl'] = { exec: false, text: 'x' };
@@ -127,7 +127,7 @@ __vfs['/src/kl2/build/BUILD-INFO'] = { exec: false, text: 'commit x\nsources 69f
 check('staleBuild of a current build', U.staleBuild('/src/kl2/build/klc'), undefined);
 __vfs['/src/kl2/lib/b.kl'] = { exec: false, text: '\u00e9\u00e9\n' };
 check('staleBuild after an edit of lib/', /^\/src\/kl2\/build\/klc was built from other sources .*sources 69f654c26fef6b641a1caee71196d77f, the tree's [0-9a-f]{32}\): .*bootstrap\/build.sh$/.test(U.staleBuild('/src/kl2/build/klc') || ''), true);
-check('staleBuild of a klc outside build/', U.staleBuild('/src/kl3/target/release/klc'), undefined);
+check('staleBuild of a klc outside build/', U.staleBuild('/src/kl3/bin/klc'), undefined);
 check('toolPath sibling', U.toolPath('', 'klc', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/src/klausscpu-llvm/build/bin/lldb-dap', found: true, from: 'sibling' });
 check('toolPath PATH', U.toolPath('', 'nope', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/usr/bin/lldb-dap', found: true, from: 'PATH' });
 check('toolPath none', U.toolPath('', 'klc', 'klausscc/target/release/klausscc', 'klausscc'), { path: 'klausscc', found: false, from: 'PATH' });
