@@ -4341,6 +4341,17 @@ Open from KF15:
 - **Decision for Graham:** the stale "doesn't convert" message via in-place bound copies (§82.2). The one-line fix refuses a program both compilers accept today only by method order (~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl); recommended: handle with the sibling bound leak after the switch.
 - `holds_view_instance` doesn't look inside a non-generic enum's variants: an owner of `*const F` with `F`'s payload `W<*const i64>` is accepted in either order (re-check probe r3). The dangling probe r3b is still refused, so nothing unsound found; whether LD62 should cover enum payloads is for a later look.
 
+## KF16 merged (2026-12-18)
+
+Fixed in klc and klk (plan §83): "delete the lifetime" (dangling `+`, `<>` or comma), "write `'static` for `'a`" (drops the parameter, rewrites its uses), "add the bound" (one shared `bound_edit`; also the trait-`Self` bound before supertraits and `fn f<T + B>`), "copy into a `let` first" (before the closure's statement), and klk's stale doctest.kl unit test. New `sh6.py applyfix`: applies every offered quick fix and rechecks (24 failures on main → 0 of 479; four listed exceptions). Review (~/.cache/kl-kf16-review/review.md): approve, 0 BLOCKER, 0 MAJOR.
+
+Open from the review (KF16b, minor):
+- `item_cut`'s comma rule leaves `<>` for a trailing comma: `M<'b,>` → `M<>`, `fn s<'a: 'static,>` → `fn s<>`, and "delete it" on `<'static,>`.
+- `bound_edit` finds the trait header's end by scanning raw text: a comment before `{` gets the bound inside the comment; `trait C1<T: Copy> {` gets `> + PartialOrd {`. Record the header end in the AST.
+- `applyfix` misses a fix that swaps one error for another; flag new "isn't declared" / "unknown name" errors (37 fixes would trip a blanket rule). That rule finds an older broken fix: "remove the mark" on `struct H<'a> { b: box dyn Show + 'a }` leaves `'a` undeclared (tests/fail/lt2x_c08_marked_field.kl).
+- "copy into a `let` first" with the closure as a block's tail puts the `let` outside the variable's scope (older than KF16).
+- NITs: `item_cut` deletes comments inside the cut; `applyfix` listed twice in sh6.py's usage; applyfix reads CRLF files as LF; `static_for` sits between `of_fn`'s doc comment and `of_fn`.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
