@@ -4307,6 +4307,17 @@ Open from this step:
   of itself (a view struct holding an owner of views of itself) ends instead of overflowing the
   stack (SH6s-3's open session; tests/run/kf15_view_struct_owns_views_of_itself.kl, an lsp test and
   its session, a perf test in-crate and in the suite).
+- Review (~/.cache/kl-kf15-review/review.md): 0 BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT; fixed up (§82.6):
+  - **MAJOR 1 (older than KF15), fixed in both:** an owner's element in a field was checked while
+    the fields were still being resolved, so `[dyn]*const S` with `S` declared later (or the
+    struct itself, or a mutual pair) was taken as a rule 1 owner even when `S` holds a view
+    instance, and its views' loans went untracked: use after free, accepted depending on
+    declaration order. The elements accepted then are asked again once every field is known and
+    refused as in the other order (six tests/fail kf15_owner_elem_*). It refuses programs the
+    compilers accepted, but only unsound ones of this shape; nothing in the corpus.
+  - **MINOR 2:** the stale `view_targets` memo entries remain, reached only in refused programs
+    now; comments qualified.
+  - **NIT 3:** §82.3 corrected; m8 is tests/run/kf15_view_struct_between_owner.kl.
 - **Decision for Graham: the stale "doesn't convert" message (b4/b4r) has a cause whose fix
   refuses a program both compilers accept** (§82.2). A method's own `where Self.A: From<Self.B>`
   reaches the `x.into()` index through the body's parameter copies, so a *later* sibling's

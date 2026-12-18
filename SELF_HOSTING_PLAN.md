@@ -11971,8 +11971,11 @@ ever. `view_targets`' cycle cut (KF3) is only at view structs, and `view_like(R)
 for a view struct without entering it. Every shape of it overflowed: `Option<[dyn]*const R>`,
 `[dyn](*const R, i64)`, `box *const R`, `[2]*R`, `[dyn]Option<*const R>`, `[dyn][dyn]*const R`,
 `enum E<'a> { A([dyn]*const E), B }`, and `P`/`Q` holding owners of views of each other. With a
-view struct between (`struct R<'a> { s: Option<V> }`, `struct V<'a> { x: [dyn]*const R }`) it
-ended: the inner walk is cut at `V`.
+view struct between (`struct R<'a> { s: Option<V> }`, `struct V<'a> { x: [dyn]*const R }`) the
+declarations alone compiled: the inner walk is cut at `V`. But a program using them overflowed
+too (the review's NIT 3, its probe m8_nested_vs.kl: a `name: str` field and a `main` storing `&a`
+in a `V`; base klc 134, klk 139), and KF15 fixes it as well
+(tests/run/kf15_view_struct_between_owner.kl, §82.6).
 
 The fix (klc types.rs, klk types.kl, the same): `lts_elem` keeps the elements it is deciding, each
 with the number of view structs `view_targets` has open (klc thread-local `LTS_OPEN`, popped on
@@ -11982,7 +11985,8 @@ That condition is the one that recursed for ever: with no view struct opened on 
 inner call repeats the outer one's walk and meets the same question again; with one opened, the
 inner walk is cut there and the old answer stands, so no program that compiled before is
 affected. Such programs now compile and run in both compilers (tests/run below), with the same IR
-and diagnostics, and the session's answers are byte-identical between the two servers.
+and diagnostics, and the session's answers are byte-identical between the two servers. (Those
+whose struct also holds a view instance are refused since the review fix-ups, §82.6.)
 
 ### 82.4 Tests
 
@@ -12018,3 +12022,95 @@ sh6-sites.txt. Logs in ~/.cache/kl-kf15-tmp/gates.
 | `KLC=build/klc cargo test --release --test suite` | 16,240 passed, 0 failed (the new perf case among them) |
 | `cargo test --release` | unit 414 passed (the two new; the lsp fuzz 3,881 s), kf10 4 passed; suite 16,239 passed, 1 failed: every_fast_tick -O2 checked ("7 ms ran at least 4 times: false"), the `every` timer test whose output depends on scheduling, at a load average of ~40; it passes on rerun (8 of 8 cases) |
 | the session of probe a8a0e2cbf5b0fce6 (seed 5335) and the new session | klc and klk replay both to the end, answers byte-identical; main's klc aborts and main's klk dies of SIGSEGV on both |
+
+### 82.6 Review fix-ups
+
+The review (~/.cache/kl-kf15-review/review.md; Opus, 0 BLOCKER, 1 MAJOR, 1 MINOR, 1 NIT) found
+KF15's own changes correct. Its MAJOR is older than KF15, which made new shapes reach it. Fixed in
+both compilers on `kf15` (3de209a, sites c895162).
+
+**MAJOR 1: an owner's element was checked before the fields it depends on were known.**
+`no_view_in_owner` (klc names.rs, klk names.kl) runs while a type is resolved, so for a field it
+ran while the fields were still being resolved: the struct being declared and every later struct
+had none yet (klc stores them after the loop; enums' payloads come after all structs).
+`lts_elem(*const S)` then walked an empty `S` and answered `true`, so `[dyn]*const S` was accepted
+as a rule 1 owner even when `S` holds a view instance (`w: W<*const i64>`). With the fields in, it
+answers `false`; the owner is then neither a rule 1 owner nor view-like (`view_targets_in` gives
+it nothing), and the loans of the views stored in it were never followed. Use after free,
+accepted depending on declaration order: the review's y7 (on main: `R { kids: [dyn]*const S }`
+before `S`), x4 (`R` owning views of itself, crashed both compilers before KF15) and m4 (`Q`/`P`
+mutual, `Q` first) all ran to `use after free` under `--checked`; with `S` (or `P`) declared
+first, both compilers refused them.
+
+The fix, the same in both: while the structs' fields and the enums' payloads are resolved (klc
+step 2 to 2b'; klk `struct_fields` to `fill_instances`), each element `no_view_in_owner` takes as
+a rule 1 owner's is recorded with its span and what it is (klc `Globals.owner_rechecks`, klk
+`Names.owner_rechecks`). After `fill_instances`, when every field and every instance's fields are
+known, each is asked again, `!lts_elem(e)` (for a recorded element the same as lt2u.rs's
+`view_like(e) && !lts_elem(e)`: it was view-like and not a `str`), and refused through
+`no_view_in`, which gives the message the declaration-time check gives when `S` is declared first
+("a [dyn] array's elements can't be a view (*const S)"). Only elements the declaration-time check
+accepted are recorded, so a field is reported at most once; the rechecks are pushed in the order
+written, after the field diagnostics and before the marks' check (2b''), in both compilers. The
+field's type is left as written, as the declaration-time refusal leaves it, so what follows is the
+same in either order: y7/x4/m4 and their reordered versions give exactly one error each, at the
+same field. Locals are resolved after the fields and were never affected (the review's y3).
+
+What it refuses: an owner, in a struct field or enum payload, of views of a struct or enum
+declared at or after it whose own fields hold a view instance or a view closure. Nothing in the
+corpus has one (expect.py with klc and klk: 0 differ over all 19,963 jobs; no tests/run program
+refused). tests/run/kf15_view_struct_owns_views_of_itself.kl (no view instances) is still accepted.
+Its cost: one list of the recorded elements and one `lts_elem` each (the fixed point's peaks
+below, 120,068 / 120,648 KiB, against §82.5's 118,584 / 118,388, under the ceiling).
+
+The new gate trips `lt2u_tests::gate_sites_tripwire` (names.rs's lines naming a view gate, 34 →
+36: the recheck and its comment). Revisited as it asks: lt2u.rs's `formable_one` already applies
+the same test to an instance's owners (`view_like(e) && !lts_elem(e)`), after every field is
+known, so instances given a plain view need nothing new, and §38.37.16's table (check.rs's
+gates) is unchanged; the new count and fingerprint are recorded.
+
+**MINOR 2: stale `view_targets` memo entries under the cycle's assumed `true`.** The fix doesn't
+touch the memo: in m1/m2 the outer `lts_elem(*const R)` still answers `false` and the entries
+memoized inside its walk keep `[R]`. But the outer answer can be `false` only when an owner of `R`'s
+views sits in a field reached from `R` (that is the cycle), and that field is now refused. So the
+stale entries are reached only in a refused program (klc goes on checking after the names phase's
+errors; the larger answer errs on the strict side). The comments (klc types.rs `lts_elem`, klk
+types.kl) say so.
+
+**NIT 3:** §82.3 now says that the view-struct-between shape ended only for the declarations, and
+that KF15 also fixes a program using them (the review's m8_nested_vs.kl, which crashed both base
+compilers); it is tests/run/kf15_view_struct_between_owner.kl.
+
+**Tests.** tests/fail: kf15_owner_elem_declared_later.kl / kf15_owner_elem_declared_first.kl (y7
+and its reordered version: the same error at `R.kids`), kf15_owner_elem_of_itself_view_instance.kl
+(x4), kf15_owner_elem_mutual_later.kl / kf15_owner_elem_mutual_first.kl (m4 and m3: the same error
+at `Q.ps`), kf15_owner_elem_two_fields.kl (m1: two owners in one struct, two errors in order);
+tests/run/kf15_view_struct_between_owner.kl (m8, prints `a`). Their records in tests/expect and
+tests/ir.sums (`expect.py --update --match kf15_`, additions only).
+
+**The review's 54 probes** (`~/.cache/kl-kf15-review/run.sh`, with the base pair; outputs in
+~/.cache/kl-kf15-fix/probe-out): klc and klk give the same status, byte-identical diagnostics
+and, where accepted, byte-identical IR on all 54. Against the review's run, 10 accepted probes
+are now refused, each with the one "can't be a view" error at the owner's field: m1, m2, m4, w3,
+x2, x4, y4, y6, y7, y8 (each a struct holding `W<*const i64>` and an owner of views of itself or
+of a later struct). w1, w2, x1, x3 (refused before by a later check) now get the field's error
+instead; y3 (a local, refused before) gets the field's error too. No accepted probe panics under
+`run --checked`.
+
+**Gates** (klc `cargo build --release` at 3de209a; klk by build-tools.sh at 3de209a, tree clean,
+~/.cache/kl-kf15-fix/bin, sources 6c7ec9f1…; logs in ~/.cache/kl-kf15-fix/gates):
+
+| gate | result |
+|---|---|
+| the review's probes (54) | klc == klk on all 54 (status, diagnostics, IR) |
+| `stages.py build --every 4` | 1,320 programs x targets: IR identical 898, differ 0, B parts differ 0, klk failed 0, timed out 0; klc refuses: both 412, klk builds 0 (UNSOUND) |
+| `stages.py fail` (full) | 5,028 jobs (the 6 new tests at 3 targets), the same 5,028; stderr differs 0, other exits 0, wrong 0; baseline: 0 new |
+| `expect.py`, klc and klk | 19,963 jobs each: 0 differ, 0 stale, 0 unstable |
+| `unitgold.py check` (klk) | 777 programs (453 clean, 324 refused), 0 differ |
+| `sh6.py sites` | regenerated (286 sites; klc's names.rs lines shifted), c895162 |
+| `sh6.py ide --every 10` (klk) | 671 jobs, 0 differ, 0 harness failures |
+| `fixedpoint.sh --quick --dumps` | holds; s2 IR identical both targets; dumps B, C, D identical; peaks 120,068 / 120,648 KiB (ceiling 131,072) |
+| `bootstrap/build.sh` | the fixed point holds (IR_b == IR_c at both targets) |
+| `KLC=build/klc cargo test --release --test suite` | 16,257 passed, 0 failed |
+| `sh6.py lsp` (klk, sessions made for this checkout: 6,605) | 6,805 jobs, 1 differ, 0 harness failures: the session on klk/main.kl, klc out of the harness' 4 GiB (status −6), as in §79 and §82.5 |
+| `cargo test --release` | unit 413 passed, 1 failed: `lt2u_tests::gate_sites_tripwire` (above), the lsp fuzz among the passed (3,555 s); with the new fingerprint it passes, then kf10 4 passed and suite 16,257 passed, 0 failed (cargo stops at the failed unit binary, so those two were run after it) |
