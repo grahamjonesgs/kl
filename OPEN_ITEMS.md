@@ -4213,6 +4213,20 @@ verdict is the same, only the text of a note changed.
   (`ide.held_results/check.rs:check#1`, `ide.dropped/drops.rs:hover_texts#1`), from SH6f1;
   being settled with SH6g's gates.
 
+### SH6g, SH6i, SH6s-1 merged (2026-12-18, int3)
+
+- **SH6g** (SELF_HOSTING_PLAN §74, §74.6): rename, prepareRename, signature help and quick fixes in
+  Kl; probe deaths told to the supervisor; KF11 (open documents in URI order, both compilers; klk's
+  `same_file` compares path components). The server now matches klc with nothing masked.
+- **SH6i** (§75, §75.7): `klc --self-check` (klc's debug-only checks, in klc-tools), goldens of the
+  checker unit tests (tests/expect/unit-*), props as a standing gate; KF12 (`r9_read`'s audit
+  bookkeeping, debug-only, both compilers).
+- **SH6s-1** (§70): the corpus's expected results in tests/expect, checked without klc.
+- Validated together: every form 0 differ unmasked, expect 19,835 0 differ under klk, selfcheck
+  clean, unitgold 0 differ, fixed point 119,740 / 120,348 KiB, cargo test clean.
+- **Open, small:** klk/lsp_base.kl line 372 has a stray blank line from KF11, so `klc fmt` changes
+  the file (its fmt-repo record stores that); remove it with the next batch and regenerate the record.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
