@@ -1,14 +1,27 @@
-//! The expansive-cycle test (milestone U, D11) and its edges, SH2d3:
-//! check/generic.rs `params_of`, `call_edges` and `expansion`;
-//! check/traits.rs `trait_edges`, `trait_edges_of`, `operation_edges` and
-//! `parts_edges`. Names records the edges of the generic types it
-//! resolves (names.kl); the checker those of its calls (`call_edges`,
-//! `trait_edges`, called from check.kl's sites as klc's are); after hook A
-//! `operation_edges` adds the operations' and `expansion` reports the
-//! growing cycles. The edges are hook B's `static_edges`, from which
-//! mono's `may_grow` is computed (mono.kl `static_may_grow`).
-//! (Free functions over `Names`: check.kl calls them, and Kl's modules
-//! can't be a cycle.)
+//! Expansive-cycle test: generic edges and the growth check.
+//!
+//! Stage: check / names support (hook A to B). Detects generic code whose
+//! instantiation grows without bound (a type parameter feeding a larger type
+//! through a cycle of calls or trait uses). Ported from check/generic.rs and
+//! check/traits.rs.
+//!
+//! Entry points: `params_of` (a type's parameters), `call_edges` and
+//! `trait_edges`/`trait_edges_of` (edges recorded as the checker resolves calls
+//! and trait uses; called from check.kl's sites), `operation_edges` (the
+//! operations' edges, added after hook A for every body) and `expansion`
+//! (reports the growing cycles). Names records the edges of the generic types it
+//! resolves (`Names`' `Edge`, names.kl). These are hook B's `static_edges`,
+//! from which mono.kl's `may_grow` is computed (`static_may_grow`).
+//! These are free functions over `Names` (check.kl calls them, and Kl's modules
+//! can't form a cycle).
+//!
+//! Relies on: names.kl (`Names`, `Edge`), types.kl, hir.kl, ast, diag.
+//! Used by: check.kl (`call_edges`, `trait_edges`), pipeline.kl
+//! (`operation_edges`, `expansion`), callonly.kl and viewparams.kl (`params_of`).
+//!
+//! Invariants:
+//! - `operation_edges` and `expansion` run after every body is checked, so all
+//!   call edges exist. Established in pipeline.kl, relied on here.
 use diag.{Span, Diag, Diags};
 use names.{Names, Edge};
 use types.{Tys, Type, View};

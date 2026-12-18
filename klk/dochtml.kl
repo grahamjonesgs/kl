@@ -1,14 +1,20 @@
-//! `klc doc`'s HTML (klc's src/doc_html.rs, milestone G; SH6d): a site of pages (an index, a page per
+//! `klc doc`'s HTML (ported from klc's src/doc_html.rs): a site of pages (an index, a page per
 //! module, the built-ins, each module's source), or one fragment for the guide's appendix.
+//! Stage: tools (doc).
+//!
+//! Entry points: `site` (the pages, as `SiteFile`s) and `fragment` (one HTML fragment), both
+//! taking the `doc.Set` and the text of lib/prelude.kl, which klc embeds (docb's `prelude_trait`
+//! reads it); docmain.kl calls them and writes the files. Relies on doc.kl (the `Set`, `Page`,
+//! `Item` and the rest), markdown.kl (doc comments, highlighting), docb.kl (the built-ins) and
+//! dochtml_data.kl (the constant texts).
 //!
 //! Every page is self-contained: its style sheet, script and the logo (a data URL) are in it. The
 //! constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) are dochtml_data.kl's, the logo's base64
 //! docb.kl's (both generated, klk/tools/gen_docb.py).
 //!
 //! Kl's shape: Rust's `R` (the set, the fragment flag, the source URL) is passed as `set` and `c`
-//! (a `Ctx`), since a struct can't hold the view of the set; `Option<usize>` pages and modules are
-//! -1 for None (as in doc.kl); `site` and `fragment` take the text of lib/prelude.kl, which klc
-//! embeds (docb's `prelude_trait` reads it).
+//! (a `Ctx`), since a struct can't hold the view of the set; `Option<usize>` pages and modules
+//! are -1 for None (as in doc.kl).
 use diag.{contains};
 use wide.{Wide};
 use wide;

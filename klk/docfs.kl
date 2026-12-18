@@ -1,4 +1,7 @@
-//! File-system helpers `klc doc` and `klc test --doc` need that the library hasn't (SH6d).
+//! File-system helpers `klc doc` and `klc test --doc` need that the library hasn't:
+//! `create_dir_all` (a directory and its parents, as Rust's `fs::create_dir_all`) and `parent`.
+//! Stage: tools (support). Used by docmain.kl (the pages' directory) and doctest.kl (the
+//! examples' temporary directory). Relies on: os, c (the system calls), process, paths.
 use os;
 use c;
 use process;

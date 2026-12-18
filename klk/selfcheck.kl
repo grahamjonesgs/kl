@@ -1,14 +1,34 @@
-//! `klc --self-check` (SH6i, hidden): the checks klc runs only in a debug build, ported so that they
-//! outlive klc (SELF_HOSTING_PLAN §75). A failed check is a compiler bug: `self-check: WHAT` on
-//! stderr and exit 70 (diag.kl `sc_fail`).
+//! `klc --self-check` (hidden): the internal consistency checks klc ran only in a debug build,
+//! kept so that they outlive klc (SELF_HOSTING_PLAN §75). A failed check is a compiler bug:
+//! `self-check: WHAT` on stderr and exit 70 (diag.kl `sc_fail`). Stage: tools (support for the
+//! compiler passes: hir, check, mono, graph, loans).
 //!
-//! klk's `klc` hands any command with `--self-check` to `klc-tools` (main.kl `is_tool`), which
-//! calls `install` and runs the compiler's command through the same pipeline.kl functions klk's
-//! `klc` runs (`compiler`). The checks live here, in klc-tools' program only; the compiler's
-//! passes reach them through hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`,
-//! `mono.SC_MONO`) that are None in klk's `klc`, and a few one-line checks in place under
-//! `diag.SELF_CHECK`. klk's `klc` (klk/main.kl, whose self-build the fixed point's peak ratchet
-//! limits) carries only the hooks' calls: off, each is one load and branch.
+//! klk's `klc` hands any command with `--self-check` to `klc-tools` (main.kl `is_tool`), whose
+//! `tools_main` calls `install` and then `compiler`, which runs the compiler's command (`build`,
+//! `check`, `test`, `run`, `dump-ide`) through the same pipeline.kl functions klk's `klc` runs.
+//! The checks live here, in klc-tools' program only; the compiler's passes reach them through
+//! hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`, `mono.SC_MONO`, and
+//! `holders.SC_OWNING` while `mono_recheck` runs) that are None in klk's `klc`, and a few one-line checks in place under `diag.SELF_CHECK`. klk's `klc` (klk/main.kl,
+//! whose self-build the fixed point's peak ratchet limits) carries only the hooks' calls: off,
+//! each is one load and branch. `KLK_SELFCHECK_TRACE` makes each check say once that it had
+//! something to check (`ran`), so that a check that never meets its case shows (stages.py
+//! selfcheck --trace).
+//!
+//! Checks: after the checker (`at`: every expression's type, mode and record agree; `recorded`,
+//! `own_recorded`, `elision_agrees`), before lowering (`lowered`, `routed`), on each mono
+//! instance (`mono_recheck`, `recheck_drops`), and on the borrow check's graphs and loans
+//! (`graph_check`, `loans_check`).
+//!
+//! Relies on: hir.kl's program tables and the types of types.kl, check.kl and instcheck.kl for
+//! recomputing what the passes recorded, holders/graph/loans for their states, pipeline.kl for
+//! the commands. Called from tools.kl only.
+//!
+//! Invariants:
+//!  - Each hook is a `pub var`: `install` sets the first four; `holders.SC_OWNING` is set
+//!    only for the duration of `mono_recheck`'s ownership run. The compiler's passes must call it at
+//!    the points the checks assume (established in hir.kl, graph.kl, loans.kl, mono.kl at each
+//!    `if let Some(h) = SC_...`; relied on here: a check meets the state its hook's caller
+//!    leaves, e.g. `mono_recheck` runs for the instances from `first`).
 use os;
 use text;
 use collections;

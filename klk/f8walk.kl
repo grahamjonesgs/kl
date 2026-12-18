@@ -1,27 +1,34 @@
-//! check/f8walk.rs (SH5f, the SH5 design §1.1, §2.4 and Revision 1 R3,
-//! R4): milestone LT1+'s F8 views stay on the direct-call path (plan
-//! §38.35 F8, LD532, LD542, LD544). After checking, in a program with an
-//! F8 form or position, every function's F8 views (the `&` forms the
-//! checker lifted, its F8 parameters, the results of calls at an F8 result
-//! position, and the locals given one) are found, flow-insensitively;
-//! each is allowed only as the operand of `*` (a field, an element or a
-//! method through it are read through that `*`), the value of a `let` or
-//! of an assignment to a local, an argument of a direct call at an F8
-//! position, an argument of `swap` or `take`, or the function's result at
-//! an F8 position. A block's tail, an `if`'s or `match`'s arm and a
-//! `return` take the context their value goes to. Anywhere else it is
-//! refused. A view of static storage may not go where an F8 view must
-//! (LD542, LD544).
+//! F8 view walk (ported from src/check/f8walk.rs; milestone LT1+, SH5f).
+//! Stage: ownership, a pass over the bridged `Program` before the graphs
+//! (pipeline.kl runs it after `r9walk`, only when `p.f8` is set).
 //!
-//! Fail closed (LT1p-c7): in a function where an F8 view may be
-//! (`origin`), a value of an F8 pointee's view type is an F8 view unless
-//! it is recognisably a view of static storage (`storage`). In any other
-//! function no F8 view can be.
+//! An F8 view is a `&` form the checker lifted, an F8 parameter, the result of
+//! a call at an F8 result position, or a local given one. After checking, in a
+//! program with an F8 form or position, every function's F8 views are found,
+//! flow-insensitively; each is allowed only as the operand of `*` (a field,
+//! element or method through it is read through that `*`), the value of a
+//! `let` or of an assignment to a local, an argument of a direct call at an F8
+//! position, an argument of `swap` or `take`, or the function's result at an F8
+//! position. A block's tail, an `if`'s or `match`'s arm and a `return` take the
+//! context their value goes to. Anywhere else it is refused. A view of static
+//! storage may not go where an F8 view must.
 //!
-//! `walk` fills `f8_locals` and `f8_fns` (the drops' `f8_fn`, own.rs's
-//! F9) and pushes the walk's errors, sorted by span. klk's types' `f8`
-//! flag is on through the walk (klc's `defs` with `f8` set: the walk asks
-//! about F8 types whatever the program's flag).
+//! Fails closed: in a function where an F8 view may be (`origin`), a value of an
+//! F8 pointee's view type is an F8 view unless it is recognisably a view of
+//! static storage (`storage`); in any other function no F8 view can be.
+//!
+//! Entry points: `walk(p, diags)` fills `Program.f8_locals` and `f8_fns` and
+//! pushes the errors sorted by span; `param_f8` and `ret_f8` say whether a
+//! parameter or result is at an F8 position (also used by pipeline.kl's hover
+//! notes). The types' `f8` flag is switched on through the walk so that it asks
+//! about F8 types whatever the program's flag.
+//!
+//! Invariants: `f8_locals` and `f8_fns` are filled here (pipeline.kl calls `walk`
+//! before `ownstage.run_checked`) and read by holders.kl (`through_f8`, its own
+//! `ret_f8`/`param_f8`; `Program.f8_fn`, read by holders.kl `holder_info` for the
+//! graph builder); the graphs are wrong if the walk did not run first.
+//!
+//! Relies on: hir.kl `Program`, types.kl, diag.kl, collections.
 
 use collections;
 use diag.{Diag, Diags, Span};

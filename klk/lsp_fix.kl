@@ -1,14 +1,17 @@
-//! The language server's quick fixes (klc's lsp_fix.rs, milestone L; ported in SH6g):
-//! `textDocument/codeAction` of kind `quickfix`.
+//! The language server's quick fixes (from klc's lsp_fix.rs): `textDocument/codeAction` of kind
+//! `quickfix`. Stage: tools (lsp). Entry point: `code_actions` (called by lsp.kl).
 //!
-//! Most fixes come with the diagnostics: the checker attaches a `Fix` (diag.kl) where the change is
-//! a precise text edit. Two need what only the language server knows, the files: `use m;` for a
-//! module that isn't used yet (one of klc's libraries or a file next to this one), and `pub` added
-//! to another module's item; and lsp_qfix.kl's are the server's own (lifetimes, LT3b's and LT2x's),
-//! some offered only when the program with their edits checks (`lsp_rename.fix_checks`, a probe).
-//! A fix is offered for each diagnostic shown on the document whose range meets the request's,
-//! wherever it was found (the document's own analysis or its program's), and its edits may change
-//! other files (never klc's library).
+//! Most fixes come with the diagnostics: the checker attaches a `Fix` (diag.kl) where the change
+//! is a precise text edit. Two need what only the language server knows, the files: `use m;` for
+//! a module that isn't used yet (one of klc's libraries or a file next to this one), and `pub`
+//! added to another module's item; and lsp_qfix.kl's are the server's own (lifetime fixes and
+//! the iterator fixes), some offered only when the program with their edits checks
+//! (`lsp_rename.fix_checks`, a probe). A fix is offered for each diagnostic shown on the
+//! document whose range meets the request's, wherever it was found (the document's own analysis
+//! or its program's), and its edits may change other files (never klc's library).
+//!
+//! Relies on: lsp_server.kl (`Server`, the analyses), lsp_base.kl, lsp_common.kl, lsp_qfix.kl,
+//! lsp_rename.kl (`fix_checks`), diag.kl (`Fix`, `Edit`), modules.kl and paths.kl for the files.
 use process;
 use paths;
 use unicode;

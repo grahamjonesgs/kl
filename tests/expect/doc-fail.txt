@@ -1631,6 +1631,12 @@ tree| frag.html file 644 n1 22dbc5c563c73cd8
 tree| prog dir 755
 tree| prog/kf10_z50_give_them.kl file 644 n1 1d183af2e5ee5fb7
 
+== doc tests/fail/kf14_into_assumption_out_of_scope.kl --fragment
+status 0
+tree| frag.html file 644 n1 505b597241d7dd72
+tree| prog dir 755
+tree| prog/kf14_into_assumption_out_of_scope.kl file 644 n1 a7da0f732b08fd07
+
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0
 tree| frag.html file 644 n1 52926f26740b698c

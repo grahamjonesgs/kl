@@ -1,11 +1,29 @@
-//! SH5's own form, `klk stage own --given classes,runs --only cfg` (SH5a1):
-//! the graphs of klc's dump at B, run by run. klc's `--sh5` section lists
-//! each graph borrow.rs built between hooks B and C, with the xpart and
-//! flowing functions it was built with (`--given runs`), and the held
-//! classes `held_classes` found (`--given classes`). klk builds the same
-//! graphs in the same order with graph.kl and prints each one's body as
-//! klc's section prints it (cfgdump.kl), for sh5.py to compare line for
-//! line:
+//! The ownership stage's driver (ported from check.rs between hooks B and C,
+//! with own.rs's and borrow.rs's per-function entry points). Stage:
+//! ownership; it runs every other ownership module in klc's order. Also home
+//! of `klk stage own`, the oracle dump of the graphs.
+//!
+//! `run_checked(p, regions, c, whole, borrow_whole, borrow, apply)` is the
+//! pipeline's step (pipeline.kl, mono.kl via `check_run`): `hoist_lends`,
+//! `number_exits`, `fill_call_regions` (instreg.kl); holders.kl's `own_run` on
+//! each function with a body; then (when no error came before) pass 1 of the
+//! borrow check on each function (`check_with`: graph.kl's builder, moves.kl,
+//! drops.kl's `analyse`, loans.kl, the escape and overwrite warnings);
+//! `held_value_gates` and `xpart_gates`; the xpart set, closed under direct
+//! calls; pass 2 on the callers of xpart functions; LT1+'s `flow_passes` and
+//! flow.kl's gates; and `drops.apply` when `apply` and no error. The results
+//! are `Checked`: each pass's diagnostics in klc's order (`own`, `borrow`,
+//! `gates`, `items`), `xpart`, `flowing`, and the held results' classes.
+//! Other entry points: `held_classes` / `Classes` (which view of a parameter a
+//! held result is: place, child or copy, graph.kl's `HC_*`), `view_items`
+//! (the rule for an `impl` whose associated type is a view), `check_one`,
+//! `pre_diags`, `held_texts` (the language server's hover), `hidden_names`
+//! (rewrites compiler-made names in messages).
+//!
+//! The dump: `cfg_runs` / `cfg_runs_x` (`klk stage own --given classes,runs
+//! --only cfg`, called from main.kl) lists each graph run by run, printed by
+//! cfgdump.kl line for line as klc's `--sh5` section prints it, for the
+//! oracle harness (sh5.py) to compare:
 //!
 //! ```text
 //! cfg F<id> at LABEL
@@ -15,13 +33,20 @@
 //! end-cfg
 //! ```
 //!
-//! or `cfg F<id> at LABEL pending interim-classes` (below); before them, `fill_call_regions`' `inst-regions F<g> [TARGS] REGIONS`.
+//! The replay of klc's runs prints `cfg F<id> at classes pending
+//! no-classes-line` or `... pending interim-classes` where it can't rebuild the
+//! classes klc's run had (the own form counts them as not replayed).
 //!
-//! `held_classes`' own runs (`at classes`) are built with the classes as
-//! they were then: a candidate not yet run has its first class
-//! (`Copy`, ⊤), one whose last run is past has the final class. A run that
-//! reads a candidate run before and again after it (its class then isn't
-//! in the dump) is left out: `pending interim-classes`.
+//! Callers: pipeline.kl (`run_checked`, `held_texts`, `hidden_names`),
+//! instcheck.kl (`held_classes`, `check_run`), main.kl (`cfg_runs_x`).
+//!
+//! Invariants: before `run_checked`, f8walk.kl and r9walk.kl have run (their
+//! results are read by holders.kl and graph.kl); the drop plans are written into
+//! the tree (`drops.apply`) only here, after every check passed, and mono.kl /
+//! lower.kl read them.
+//!
+//! Relies on: graph.kl, drops.kl, moves.kl, loans.kl, holders.kl, flow.kl,
+//! cfgdump.kl, hoist.kl, instreg.kl, dumphir.kl, hirio.kl, ide.kl, check.kl.
 
 use collections;
 use os;

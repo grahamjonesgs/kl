@@ -1,7 +1,21 @@
-//! SH5a2: borrow.rs's `Moves` (a use of a moved path), `overwrites` (the
-//! overwrite warnings), `escape_warnings` (a drop of what a raw pointer
-//! was made from), and the path texts the loans' messages use
-//! (`path_text`, `path_ty`), on the graph graph.kl builds.
+//! Moved-value and escape checks on the graph (ported from borrow.rs's `Moves`,
+//! `overwrites` and `escape_warnings`). Stage: ownership, over the graphs
+//! graph.kl builds, before the loans.
+//!
+//! `moves_run` finds the use of a path that was (or may have been) moved, by a
+//! dataflow over the graph, into `out`. `overwrites` gives the overwrite
+//! warnings (the builder records them as `OverwriteRec`), and
+//! `escape_warnings` the warning for a drop of what a raw pointer was made from
+//! (read with drops.kl's `FnDrops.escapes`). `DropFix` is a drop warning's fix.
+//! The path texts and types the loans' messages use (`path_text`, `path_ty`,
+//! `path_cmp`) and the sorted-set helpers (`s_has`, `s_insert`, `s_remove`,
+//! `s_same`, `s_union`, `s_add_all`) are shared with loans.kl and ownstage.kl.
+//!
+//! Callers: ownstage.kl (`pre_diags`, `check_with_xf`); loans.kl (the path
+//! helpers); instcheck.kl (the sorted-set helpers).
+//!
+//! Relies on: graph.kl (`Bd`, `Ev`, `Paths`, `Place`), drops.kl (`FnDrops`),
+//! hir.kl, types.kl, markdown.kl (fix texts).
 
 use collections;
 use diag.{Span, Diag};

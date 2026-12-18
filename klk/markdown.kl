@@ -1,5 +1,14 @@
-//! Markdown for doc comments, and Kl's syntax colouring in HTML: klc's
-//! src/markdown.rs (milestone G, `klc doc`), SH6d.
+//! Markdown for doc comments, and Kl's syntax colouring in HTML (ported from klc's
+//! src/markdown.rs). Stage: tools (doc). Also support: some of its text helpers are used by
+//! the compiler itself.
+//!
+//! Entry points: `to_html` (a doc comment's text as HTML), `inline`, `summary` (first
+//! paragraph), `code_blocks` (the fenced examples `test --doc` runs), `tokens`, `highlight`
+//! and `highlight_lines` (Kl source as coloured HTML), `class_name`, and the character helpers
+//! `trim`, `trim_start`, `trim_end`, `ws_at`, `ws_before`, `escape`. `markdown_main` is a
+//! test driver. Called by doc.kl, dochtml.kl, docmain.kl and doctest.kl; and `trim`,
+//! `trim_start` and `trim_end` by names.kl, check.kl and moves.kl (their fix texts), which is
+//! why klk's own compiler loads this module.
 //!
 //! A small subset of CommonMark, written for safety first: every character
 //! of the input is escaped. Blocks: paragraphs, fenced and indented code,
@@ -18,6 +27,9 @@
 //!   or `is_control` (trim, blank lines, rules, a link's characters) the
 //!   helpers `ws_at` and `ws_before` know White_Space, which is all of it
 //!   that these sites use.
+//!
+//! Relies on: os, text, ascii, paths, spill and diag only. It is a leaf and must stay one: the
+//! compiler loads it (for the `trim` helpers), so it must not use doc.kl or a compiler pass.
 use os;
 use text;
 use paths;

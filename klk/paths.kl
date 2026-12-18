@@ -1,5 +1,12 @@
-//! Paths and file reading as klc does them with Rust's `std::path::Path` and
-//! `std::fs` (the parts the module loader uses).
+//! Paths and file reading as klc does them with Rust's `std::path::Path` and `std::fs`
+//! (only the parts the module loader uses).
+//!
+//! Stage: support. `read_module` and `read_to_string` read a file and report why not
+//! as klc's messages do (`Read`, `os_error`); `valid_up_to` finds how much of a byte
+//! string is valid UTF-8 (a source file must be all of it); `parent`, `file_stem` and
+//! `join` are `Path`'s.
+//!
+//! Relies on: os. Called from modules.kl, merge.kl, pipeline.kl, main.kl and the tools.
 use os;
 
 /// How far `s` is valid UTF-8 (Rust's `Utf8Error::valid_up_to`): its length if

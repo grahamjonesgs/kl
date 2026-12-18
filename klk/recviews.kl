@@ -1,12 +1,20 @@
-//! lt2u.rs's `recursive_views` (SH5f, early; the SH5 design's Revision 1
-//! R3 put it at SH5a2): MAJOR 2 of LT2u's fix round 1 check. Each concrete
-//! instance of a generic struct or enum that holds views and holds itself
-//! (`List<str>` with `next: Option<box List<str>>`, `Tree<str>` with
-//! `kids: [dyn]Tree<str>`) is refused, fail closed: klc's view rules don't
-//! follow a view instance through an owner of itself. Reported at the
-//! template's declaration, once per template. A pass between hook A and B
-//! (check.rs, after `expansion`); mono's look at the instances only its
-//! bodies make is SH5h-1's (`recursive_views_in`, from mono.kl).
+//! Recursive generic types that hold views (ported from lt2u.rs's
+//! `recursive_views`; milestones LT2u and SH5f). Stage: check, run once after
+//! `expand.expansion` (pipeline.kl `check_file`).
+//!
+//! Each concrete instance of a generic struct or enum that holds views and
+//! holds itself (`List<str>` with `next: Option<box List<str>>`, `Tree<str>`
+//! with `kids: [dyn]Tree<str>`) is refused, failing closed: the view rules do
+//! not follow a view instance through an owner of itself. The error is
+//! reported at the template's declaration, once per template.
+//!
+//! Entry points: `recursive_views(g, diags)`, over the instances the checked
+//! bodies made (pipeline.kl); `recursive_views_in(tys, struct_spans,
+//! enum_spans, diags)`, the same test over the instances only monomorphisation
+//! makes (called from mono.kl).
+//!
+//! Relies on: names.kl `Names` and types.kl `Tys` (the instances, their field
+//! types and views), diag.kl.
 
 use diag.{Span, Diag, Diags};
 use types.{Type, View, Tys};

@@ -1,8 +1,16 @@
-//! check.rs's free functions of the machine (SH4b4; check.rs's "device
-//! registers" section): `consuming_reads` and `most_per_reg` for
-//! `warn_consuming`, and `interrupt_only`, `has_view` and `reads_c_global`
-//! for `wait until`. The checker's methods are check.kl's (its machine
-//! `impl Ck` block).
+//! The checker's free functions about device registers and interrupts
+//! (ported from check.rs's "device registers" section).
+//!
+//! Stage: check. Pure walks over the Hir: `consuming_reads` and `most_per_reg` find
+//! the reads of a register whose read has an effect (`RegSpan`), for the "consuming
+//! read" warning; `interrupt_only`, `has_view` and `reads_c_global` decide whether a
+//! `wait until` condition may be waited on from an interrupt handler (only an interrupt
+//! handler can change it: no register reads, calls, pointers or C globals).
+//!
+//! The checker's own methods for registers are in check.kl.
+//!
+//! Relies on: hir.kl (`Hir`, `ExprKind`), device.kl (`RegDef`), names.kl (`Names`),
+//! types.kl, ast.kl, diag.kl. Called only from check.kl.
 use diag.{Span};
 use ast;
 use hir.{Hir, ExprKind, AtomicOp};

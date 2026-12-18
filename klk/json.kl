@@ -1,11 +1,18 @@
-//! A small JSON value, parser and printer, for the language server's JSON-RPC messages (klc's
-//! src/json.rs, ported in SH6f1). Numbers are f64, as klc's: an integer prints as an integer
-//! below 9e15, any other finite number as Rust's `{}` prints it (the shortest digits that read
-//! back), and NaN or an infinity as `null`. An object keeps its members in order (lookups are
-//! linear: keys are few).
+//! A small JSON value, parser and printer, for the language server's JSON-RPC
+//! messages (ported from src/json.rs).
 //!
-//! Kl's shape: a member that isn't there is `None` (klc's `get` gives a shared `Null`, which a Kl
-//! function can't return a view of), so a path is looked up whole (`at`, `str_at`, `num_at`).
+//! Stage: tools (lsp). `Json` is the value (`Obj`, `Member`); `parse` reads text,
+//! `quote` and `push_char` write strings; `s`, `n`, `b` and `empty_arr` build values;
+//! the lookups `at`, `str_at` and `num_at` take a whole path. Numbers are f64, as
+//! klc's: an integer prints as an integer below 9e15, any other finite number as
+//! Rust's `{}` prints it (the shortest digits that read back), and NaN or an
+//! infinity as `null`. An object keeps its members in order (lookups are linear:
+//! keys are few).
+//!
+//! Shape: a member that isn't there is `None` (klc's `get` gives a shared `Null`,
+//! which a Kl function can't return a view of), so a path is looked up whole.
+//!
+//! Relies on: text, diag.kl. Used by lsp.kl, lsp_server.kl, lsp_*.kl and super.kl.
 use text;
 use diag;
 

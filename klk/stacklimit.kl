@@ -1,24 +1,25 @@
-//! klk's stack (SELF_HOSTING_PLAN §30 and §63; the SH4 design's S1,
-//! Revision 1 MAJOR 1). klk recurses on an expression's depth, and the
-//! longest chains klc accepts (16,384 links, KF2) need ~31 MB of klk's
-//! frames, past the 8 MB a shell gives.
+//! klk's stack: it runs on a thread of its own with klc's stack size (see main.kl).
 //!
-//! As klc does (main.rs `on_klc_stack`), klk runs on a thread of its own
-//! with klc's stack (`run`): 256 MB of address space, or under an address
-//! space limit a quarter of what is left, halved while the thread can't
-//! be had, and the parser's height limit follows the stack it got
-//! (`height_for`: klc's formula, so klk refuses a chain exactly where klc
-//! does). A thread's stack is a mapping, not the main thread's, so no
-//! `RLIMIT_STACK` caps it: under a hard 8 MB limit klk takes what klc
-//! takes (KF9; before, klk raised only its soft limit, up to the hard
-//! one, and died of SIGSEGV past it).
+//! Stage: support (process start-up). klk recurses on an expression's depth, and the
+//! longest chains klc accepts (16,384 links) need ~31 MB of klk's frames, past the
+//! 8 MB a shell gives.
 //!
-//! Without a thread (none can be had), klk runs on the main thread with
-//! klc's limit for it (`height_for(8 MB)`), and raises its soft limit to
-//! min(hard, 128 MB) (`raise`), giving it back before clang and the tests
-//! run (`restore`). (Kl can't size its own stack or pass a function to C:
-//! OPEN_ITEMS §1h 21; `run` reads an `export fn`'s address from its
-//! function value, which is C's pointer to it.)
+//! As klc does (main.rs `on_klc_stack`), klk runs on a thread of its own (`run`): 256 MB
+//! of address space, or under an address space limit a quarter of what is left,
+//! halved while the thread can't be had. A thread's stack is a mapping, not the main
+//! thread's, so no `RLIMIT_STACK` caps it: under a hard 8 MB limit klk takes what klc
+//! takes.
+//!
+//! Without a thread (none can be had), klk runs on the main thread with klc's limit
+//! for it (`height_for(8 MB)`), and raises its soft limit to min(hard, 128 MB)
+//! (`raise`), giving it back before clang and the tests run (`restore`). `main_stack`
+//! is that main-thread size. (Kl can't size its own stack or pass a function to C:
+//! OPEN_ITEMS §1h 21; `run` reads an `export fn`'s address from its function value,
+//! which is C's pointer to it.)
+//!
+//! Invariants: `height_for` is klc's formula for the parser's height limit; main.kl
+//! passes it to `parser.set_height` before any parse, so klk refuses a chain exactly
+//! where klc does. Called from main.kl, pipeline.kl and tools.kl.
 
 /// C's `struct rlimit` (x86-64 glibc and klausscpu's musl: two 64-bit
 /// words).

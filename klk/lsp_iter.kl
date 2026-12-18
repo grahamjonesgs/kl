@@ -1,8 +1,16 @@
-//! LT2's tools in the language server (klc's lsp_iter.rs, SH6f2's part: hover and go to
-//! definition): the borrowing iterators' built-in methods (`iter`, `iter_mut`, `bytes`,
-//! `copied`, `cloned`) with the instance a call makes (H1), what an adapter over one holds (H4),
-//! the types a program can't write yet, go to definition of the five (H7). (The quick fixes are
-//! SH6g's.)
+//! The borrowing iterators in the language server (from klc's lsp_iter.rs; the hover and go to
+//! definition parts, the quick fixes are lsp_qfix.kl's). Stage: tools (lsp). The built-in
+//! methods are `iter`, `iter_mut`, `bytes`, `copied` and `cloned`, whose results are the
+//! borrowing iterator types of lib/iter.kl.
+//!
+//! Entry points: `builtin_instance` (a built-in method's call as checked, `xs.iter() ->
+//! iter.Iter<i64>`, with its element, for the hover on the method's name), `builtin_result` (the
+//! type the call makes), `held_iterators` (the borrowing iterators a view instance holds, listed
+//! in its hover), `unwritable` (a type a program can't write yet) and `definition` (go to
+//! definition of a built-in method opens the library code that makes it). Called by lsp_hover.kl,
+//! lsp_nav.kl and lsp_sig.kl.
+//!
+//! Relies on: lsp_base.kl, lsp_common.kl (`show`, `md_code`), types.kl.
 use diag;
 use diag.{Span};
 use types;

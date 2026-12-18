@@ -1,0 +1,20 @@
+// The same through a trait's default methods (KF14): `a`'s assumption on
+// a type holding `Self` was indexed by its method call on a parameter;
+// `b`'s `C: From<Self>` then sat where the index had counted it read.
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+struct Q<T> { q: T }
+trait Foo { fn foo(self) -> i64; }
+impl<T> Foo for Q<T> { fn foo(self) -> i64 { 1 } }
+trait Tr {
+    fn t(self) -> i64;
+    fn a(self) -> i64 where Q<Self>: Foo { self.t() }
+    fn b(self) -> C where C: From<Self>, Self: Copy { (*self).into() }
+}
+impl Tr for i64 { fn t(self) -> i64 { *self } }
+fn main() {
+    let x: i64 = 4;
+    print(x.a(), " ", x.b().d, "\n");
+}
+
+// out: 4 4

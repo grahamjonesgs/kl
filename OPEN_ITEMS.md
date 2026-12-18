@@ -3472,6 +3472,25 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   after its walk), and klk segfaulted alike. **Fixed by KF9b** (SELF_HOSTING_PLAN §63.7): `owns`
   marks the struct or enum it is working out and counts one met again as owning nothing, in both;
   tests/fail/kf9b_owns_cycle_tuple.kl, kf9b_owns_cycle_array.kl.
+- **`x.into()` refused under a function's own `where C: From<T>`** (the KF13 review's MAJOR 1):
+  klc's `bound_args` index never lowered its count of assumptions when a function's own were
+  taken away, so a later function's were never read. **Fixed by KF14** (SELF_HOSTING_PLAN §78) in
+  both compilers; tests/run/kf14_*.kl, tests/fail/kf14_into_assumption_out_of_scope.kl.
+- **KF candidate: a method's `where` on its `impl`'s own parameter is the whole `impl`'s** (found by
+  the KF13 review, older than KF13, the same in klc and klk; SELF_HOSTING_PLAN §78.4).
+  `impl<T> S<T> { fn a(self) -> i64 { 1 } fn m<U>(self, u: U) -> T where T: From<U> { u.into() } }`:
+  names/traits.rs `where_pred` puts a `where` on a shared plain parameter on the parameter itself
+  (`bound_param`, `written_insts`), as an `impl`'s own bound, where only one on a shared
+  *projection* or on a type holding a shared parameter is kept the method's (`local_bounds`,
+  `local_assumptions`, milestone I-b). Both sides show: a call of the sibling `a` with `T = C` is
+  refused ("`C` isn't `From<U>`, which `S.a` needs of `T`"; Rust accepts it), and a sibling's body
+  may use the bound (`fn a(self) -> T where T: Copy`, then `fn b(self) -> T { let y = self.x; let
+  z = self.x; y }` is accepted; Rust refuses `b`). Probes ~/.cache/kl-kf14/probes/
+  x1_sibling_bound_leak.kl, x2_sibling_body.kl. Not small: the fix makes such a `where` local
+  (in force in the method's body, asked at its own calls only) through the I-b machinery, whose
+  parameter copies (`local_param_copies`) are made for projections, not for the `impl`'s
+  parameters themselves, and it refuses sibling bodies that lean on the bound today. For a KF
+  stream, in both compilers.
 - **klk misses klc's cast error inside a struct field's array length** (found by SH6s-3,
   SELF_HOSTING_PLAN §79.3; a klk difference, not klc's): `let K: i64 = 2; struct S { a: [([0u8;
   K + 1] as [K + 1]u8).len]u8 }` gets klc's "cannot cast [3]i64 to [3]u8" and "invalid digit for a
@@ -4249,6 +4268,20 @@ verdict is the same, only the text of a note changed.
   flakes under load, pass alone); every sh6.py form 0 differ; expect 0 differ under klk; selfcheck,
   unitgold clean; fixed point 120,728 / 120,784 KiB (ceiling 131,072); VS Code harness 178/178.
 - **Next:** Graham's short trial of build/klc in VS Code (§60.2), then h2 (retire the Rust klc).
+
+### KF14 merged (2026-12-18; SELF_HOSTING_PLAN §78)
+
+- Valid `x.into()` calls are no longer refused after an earlier function's local assumptions, in klc
+  and klk (KF13's copied klc bug); five new tests (tests/run/kf14_*, tests/fail/kf14_*).
+- Review (~/.cache/kl-kf14-review/review.md): 0 BLOCKER, 0 MAJOR. Open from it:
+  - **klc slowness (MINOR 1):** klc's `local_param_copies` rebuilds its `children` map for each
+    method with its own bounds: perf/mixA_inplace.kl (8,000 functions + 2,000 default methods with
+    `where Self.A: From<U>`) takes klc 32 s, klk ~2 s. Older than KF14; a KF candidate.
+  - **A stale "doesn't convert" message** can still appear through an in-place bound's copies when a
+    sibling follows `fn conv(..) where Self.A: From<Self.B>` (probes b4/b4r); verdicts unchanged.
+  - **The sibling bound leak (§78.4) also goes through `Self` in trait default methods** (probes x3,
+    x4, a9, b9 in the review dir): a method's `where Self: Tr` is used by siblings' bodies and
+    demanded of their callers. A language-visible fix; decision for Graham after the switch.
 
 ## 2. Open: the language
 

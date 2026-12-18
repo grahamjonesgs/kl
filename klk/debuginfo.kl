@@ -1,11 +1,15 @@
-//! Debug information (`klc build -g`, SH6c): the DWARF metadata of the
-//! IR, klc's src/debuginfo.rs. lower.kl asks for the nodes it needs (a
-//! subprogram per function, a location per statement and expression, a
-//! variable per local) and this module numbers them and writes them out at
-//! the end of the module, node for node as klc does.
+//! Debug information for `klk build -g` (ported from src/debuginfo.rs): the
+//! DWARF metadata of the IR. Stage: lower (a helper of lower.kl).
 //!
-//! How Kl's types appear to a debugger (DWARF, so lldb and gdb read them
-//! as C types):
+//! `Di` is the metadata writer. lower.kl asks it for the nodes it needs (`file`,
+//! `subprogram` per function, `lexical_block`, `loc` per statement and
+//! expression, `local_var` per local, `global_var`, `vtable_var`, `ty` for a
+//! type), and this module numbers them and keeps the `!N = ...` text in
+//! `Di.nodes`, which lower.kl writes at the end of the module, node for node as
+//! klc does. Types are interned, so each type's node is made once.
+//!
+//! How Kl's types appear to a debugger (DWARF, so lldb and gdb read them as C
+//! types):
 //! - integers and bool are base types named as in Kl (`i32`, `u8`, `bool`);
 //! - pointers (`*T`, `*const T`, `box T`, `*raw T`) and function values are
 //!   typedefs, named as in Kl, of a plain pointer;
@@ -16,6 +20,9 @@
 //! - a tagged union is a struct `{ tag, payload }`: the tag an enumeration
 //!   of the variants' names, the payload a union with one struct per
 //!   variant that carries values, its members `_0`, `_1`, ...
+//!
+//! Relies on: types.kl (`Tys`), wide.kl (sizes), diag.kl (`Source` positions),
+//! dump.kl. Caller: lower.kl (only when `Codegen.debug` is set).
 use collections;
 use os;
 use diag.{Source};

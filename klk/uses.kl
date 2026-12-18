@@ -1,6 +1,15 @@
-//! check/closures.rs's walk of a body's uses of the variables declared
-//! before it (`uses_in`), and `writes_through` (`for x in &v`'s lend, VB30,
-//! VB44). SH2b1 takes it for `for`; SH2d's captures use it too.
+//! A body's uses of the variables declared before a point (ported from
+//! check/closures.rs `uses_in` and `writes_through`).
+//!
+//! Stage: check (bodies). `uses_in(h, tys, b, start, lt)` walks block `b` of the Hir
+//! and lists each use (`UseAt`, of kind `Use`: `Read`, `Write`, `WriteThrough` or `Move`) of a
+//! local declared before `start`; `lt` gives the locals' types. `writes_through`
+//! tells whether a `for x in &v` body writes through `x` (so the loop lends `v` for
+//! writing). check.kl uses the first for `for` loops and closure captures, the second
+//! for the lend of a `for` source.
+//!
+//! Relies on: hir.kl (`Hir`, `ExprKind`, `Stmt`, `Pat`), types.kl, ast.kl (`List`).
+//! Called only from check.kl.
 
 use types.{Type, View, Tys, FnKind};
 use types;

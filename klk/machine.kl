@@ -1,10 +1,19 @@
-//! The machine's module-level lowering (self-hosting SH4b1): lower.rs's
-//! `handler_body_name`, `every_dispatcher`, `trampoline` and
-//! `start_handlers`, the parts of a program with handlers that aren't a
-//! function's body. lower.kl calls them; the expression arms (registers,
-//! `wait`, atomics, `critical`, intrinsics) are methods of its `Lw`.
-//! With `-g`, lower.kl makes the dispatcher's debug nodes (`every_sp`) and
-//! passes them in.
+//! The machine's module-level lowering: handlers, trampolines and starts.
+//!
+//! Stage: lower (a helper of lower.kl). It produces the parts of a program with
+//! interrupt or `every` handlers that aren't a function's body, ported from
+//! lower.rs: the handlers' linkage names, the `every` dispatcher, per-handler
+//! trampolines and the start-up code that arms them.
+//!
+//! Entry points: `handler_body_name` (the symbol a handler's body gets),
+//! `every_starts`, `every_dispatcher`, `trampoline`, `trampolines`, `sources`
+//! and `start_handlers`. The expression arms (registers, `wait`, atomics,
+//! `critical`, intrinsics) are methods of lower.kl's `Lw`, not here. With `-g`,
+//! lower.kl makes the dispatcher's debug nodes (`every_sp`) and passes them in.
+//!
+//! Relies on: hir.kl (`Program`, `HandlerKind`). Used by: lower.kl only (calls at
+//! `trampolines`, `every_starts`, `every_dispatcher`, `start_handlers` and
+//! `handler_body_name`), with the `baremetal` flag of the target.
 use hir.{Program, HandlerKind};
 
 /// The hardware's addresses (target.rs).

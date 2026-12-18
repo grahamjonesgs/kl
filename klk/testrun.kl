@@ -1,7 +1,6 @@
-//! testrun.rs (SH3e2): `klk test FILE.kl` runs each `test fn` of the test
-//! program in a process of its own (Linux) or an emulator run of its own
-//! (bare metal, klausscc --emulate), with a time limit, and prints klc
-//! test's lines:
+//! `klk test FILE.kl`'s test runner (ported from klc's testrun.rs): runs each `test fn` of
+//! the built test program in a process of its own (Linux) or an emulator run of its own (bare
+//! metal, klausscc --emulate), with a time limit, and prints klc test's lines:
 //!
 //! ```text
 //! ok    parse_negative
@@ -11,10 +10,26 @@
 //! 1 passed, 1 failed
 //! ```
 //!
-//! Each test runs as klc runs it (testrun.rs `run_limited`): the program with `KLC_TEST` set,
-//! standard input from /dev/null, standard output and error piped, in a process group of its own
-//! that is killed (with whatever the test left running) when the test ends or its time runs out.
-//! The `child` library (SH6a) does it: no `env` or `timeout` of coreutils.
+//! Stage: build (after the executable is linked). Entry points: `run` (TestOpts, TestInfo; returns
+//! the exit status) and `seconds` (checks a `--timeout` value), both called by pipeline.kl
+//! `run_cmd3` and `test_cmd`; doctest.kl copies the `run_limited` logic for its examples.
+//!
+//! Each test runs as klc runs it (`run_limited`): the program with `KLC_TEST` set, standard
+//! input from /dev/null, standard output and error piped, in a process group of its own that is
+//! killed (with whatever the test left running) when the test ends or its time runs out. The
+//! `child` library does it: no `env` or `timeout` of coreutils. `find_panic` and `leaked` read
+//! the panic location and the leak report from the output.
+//!
+//! Relies on: child.kl and process.kl (spawning, process groups), build.kl `checkout` (finds
+//! klausscc for the emulator), spill, fs.
+//!
+//! Invariants:
+//!  - The test program picks its test by the number in `KLC_TEST` (runtime klrt.c
+//!    `kl_test_index`; on bare metal klausscc types it on the UART) and `TestInfo.index` is
+//!    that test's place in the program's list (established in pipeline.kl `compile_link`, where
+//!    the `TestInfo`s are made, relied on in `run_native` and `run_emulated`).
+//!  - The runner reads the test's panic line and leak report from its output (`find_panic`,
+//!    `leaked`), as klrt.c and the lowering print them.
 use os;
 use spill;
 use process;

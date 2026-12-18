@@ -1,9 +1,26 @@
-//! names/traits.rs's steps: the traits and their implementations at the
-//! top level (milestone W, plan §25.2–§25.7, §25.11): the trait table
-//! (the prelude's nine first), the `impl`s (their heads, the orphan rule,
-//! overlap, the built-in methods' names, the methods against the trait's),
-//! the derives, and generic traits' instances (milestone I). `Globals`'
-//! trait methods are names.kl's (`resolve_in` needs them).
+//! Trait steps of the names stage: traits, impls, derives, bound instances.
+//!
+//! Stage: names (called from collect.kl's `collect`, between type collection and
+//! signature checking). Ported from src/names/traits.rs.
+//!
+//! Entry points, in the order collect.kl runs them: `collect_traits` (the trait
+//! table; the prelude's traits first), `collect_impls` and `impl_methods`
+//! (the `impl` items, their methods against the trait's), `collect_derives`,
+//! `impl_heads` (heads, orphan rule, overlap), `lang_traits` (the language items
+//! the checker looks up), `bound_instances` (generic traits' instances and
+//! bounds), `view_targets`, `dispatch` (which calls are static or `dyn`),
+//! `impl_signatures`, `impl_clashes`; also `builtin_methods`, `impl_word` and
+//! `module_of_head`, which check.kl calls. `clear_ctx` resets the per-step
+//! context between steps.
+//!
+//! Relies on: names.kl (`Names` and its trait helpers such as `resolve_in`,
+//! which traits steps use and which therefore live there), types.kl, ast,
+//! attrs, symtab, merge, parser, regions, hir, ide.
+//! Used by: collect.kl (all steps), check.kl (`impl_word`, `module_of_head`).
+//!
+//! Invariants:
+//! - Steps depend on earlier ones through `Names`/`Tys.traits` (e.g. the impl
+//!   heads before `bound_instances`); collect.kl fixes the order.
 
 use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from};

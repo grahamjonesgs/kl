@@ -3238,6 +3238,9 @@ same
 == fmt tests/fail/kf10_z50_give_them.kl
 same
 
+== fmt tests/fail/kf14_into_assumption_out_of_scope.kl
+same
+
 == fmt tests/fail/kf7_held_class_source.kl
 same
 
@@ -9186,6 +9189,18 @@ same
 same
 
 == fmt tests/run/integers.kl
+same
+
+== fmt tests/run/kf14_into_after_local_assumptions.kl
+same
+
+== fmt tests/run/kf14_into_default_method_assumption.kl
+same
+
+== fmt tests/run/kf14_into_local_projection_bound.kl
+same
+
+== fmt tests/run/kf14_into_other_impl.kl
 same
 
 == fmt tests/run/kf7_held_class_source.kl

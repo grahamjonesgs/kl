@@ -1,6 +1,14 @@
-//! Checked and saturating 64-bit arithmetic, and klc's `i128` values (an
-//! enum's variant values, `IntTy::range`) as two's-complement `Wide`s: Kl
-//! has neither `checked_*` nor 128-bit integers (OPEN_ITEMS §1h, 23).
+//! Checked and saturating 64-bit arithmetic, and klc's `i128` values (an enum's
+//! variant values, `IntTy::range`) as two's-complement `Wide`s: Kl has neither
+//! `checked_*` nor 128-bit integers (OPEN_ITEMS §1h, 23).
+//!
+//! Stage: support (names and check). `add_u64`, `mul_u64` (-> `Option`), `sat_sub`;
+//! `negative`, `slt`, `same`, `inc`, `of_i64` on `Wide`; `range_lo`, `range_hi`, `fits`
+//! give an integer type's range.
+//!
+//! Relies on: wide.kl, types.kl (`IntTy`).
+//! Called from names.kl (enum tag values), check.kl (literal range checks),
+//! device.kl, cover.kl and main.kl.
 
 use wide.{Wide};
 use wide;

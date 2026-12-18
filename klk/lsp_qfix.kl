@@ -1,9 +1,17 @@
-//! The quick fixes only the language server makes, beside the checker's (SH6g): klc's
+//! The quick fixes only the language server makes, beside the checker's: from klc's
 //! lsp_lifetimes.rs `name_it_fix` and `setter_fix` (milestones LT3a and LT1+) and lsp_iter.rs's
 //! `collect_strings`, `deref_twice`, `holder_param` and `holder_result` (milestones LT3b and
-//! LT2x). Each gives its edits unchecked; lsp_fix.kl offers those klc offers only when the program
-//! then checks (`lsp_rename.fix_checks`). Each carries its site key (`lspfix/...`), as the
-//! checker's fixes do.
+//! LT2x). Stage: tools (lsp). Entry points: `name_it_fix` (declare and write a lifetime on the
+//! parameters of a one-input error), `setter_fix` (name a view parameter's lifetime so the
+//! function can store it), `iter_fixes` (the iterator fixes), each returning `Offer`s; called by
+//! lsp_fix.kl.
+//!
+//! Each gives its edits unchecked; lsp_fix.kl offers those klc offers only when the program then
+//! checks (`lsp_rename.fix_checks`). Each carries its site key (`lspfix/...`), as the checker's
+//! fixes do.
+//!
+//! Relies on: lsp_base.kl, lsp_common.kl, lsp_lifetimes.kl (the lifetimes in scope, positions),
+//! ast.kl, hir.kl, types.kl, diag.kl (`Diag`, `Edit`).
 use unicode;
 use diag;
 use diag.{Span, Diag, Edit};

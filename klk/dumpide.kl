@@ -1,8 +1,16 @@
-//! `klk dump-ide` (hidden, SH6e): the index ide.kl records, as klc's
-//! src/dump_hir/ide.rs prints it (the oracle of sh6.py's ide form): the
-//! tables by id (raw), then each list in recorded order, each record with
-//! its site, then the calls that set or edit records. Each site is the site
-//! map's key (klk/tools/sh6-sites.txt), where klc prints its FILE:LINE.
+//! `klk dump-ide` (hidden): the index ide.kl records, printed as klc's
+//! src/dump_hir/ide.rs prints it. Stage: driver, a hidden dump in both
+//! programs (`klc dump-ide`, pipeline.kl `ide_cmd`); the oracle of sh6.py's
+//! `ide` form for the language server's data.
+//!
+//! `index_lines(o, ix, fin)` writes the tables by id (raw), then each list in
+//! recorded order, each record with its site, then the calls that set or edit
+//! records. Each site is the site map's key (klk/tools/sh6-sites.txt), where
+//! klc prints its FILE:LINE.
+//!
+//! Caller: pipeline.kl (`ide_cmd`, via `klk dump-ide`). Relies on: ide.kl
+//! (`Index` and its debug writers), dumphir.kl, hirio.kl (type writers),
+//! dump.kl, types.kl.
 
 use diag.{Span};
 use types.{Tys, ParamOf, BuiltinStruct, Builtin, CaptureMode, FnKind};

@@ -197,8 +197,8 @@ def make_docb():
 
 def make_data():
     lx = Lex(rd('src/doc_html.rs'))
-    out = ['//! doc_html.rs\'s constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS), made by',
-           '//! klk/tools/gen_docb.py; don\'t edit.', '']
+    out = ["//! doc_html.rs's constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) for `klc doc`'s pages, made by",
+           "//! klk/tools/gen_docb.py; generated, don't edit. Stage: tools (doc), data. Used by dochtml.kl.", '']
     for name in ('PAGE', 'SCRIPT', 'BASE_CSS', 'DOC_CSS'):
         lx.i = lx.s.index(f'const {name}: &str = ')
         lx.i = lx.s.index('=', lx.i) + 1

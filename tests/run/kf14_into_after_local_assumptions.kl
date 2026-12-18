@@ -1,0 +1,27 @@
+// `x.into()` under a method's own `where C: From<T>` (an assumption on a
+// type holding the impl's parameter, in force only while that method is
+// checked), after a sibling method with its own such assumptions made a
+// method call on a type parameter (KF14: klc's index of `From` bounds
+// counted the sibling's assumptions as read, and never read the later
+// method's at the same places; `b` was refused).
+trait Tr { fn t(self) -> i64; }
+impl Tr for i64 { fn t(self) -> i64 { *self } }
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+struct Q<T> { q: T }
+trait Foo { fn foo(self) -> i64; }
+trait Bar { fn bar(self) -> i64; }
+impl<T> Foo for Q<T> { fn foo(self) -> i64 { 1 } }
+impl<T> Bar for Q<T> { fn bar(self) -> i64 { 2 } }
+struct S<T> { x: T }
+impl<T: Copy + Tr> S<T> {
+    fn a(self) -> i64 where Q<T>: Foo, Q<T>: Bar { self.x.t() }
+    fn a1(self) -> i64 where Q<T>: Foo { self.x.t() + 1 }
+    fn b(self) -> C where C: From<T> { self.x.into() }
+}
+fn main() {
+    let s = S { x: 5 };
+    print(s.a(), " ", s.a1(), " ", s.b().d, "\n");
+}
+
+// out: 5 6 5

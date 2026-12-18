@@ -1,5 +1,8 @@
-//! The language server's rename (klc's lsp_rename.rs, milestone L; ported in SH6g):
-//! `textDocument/prepareRename` and `textDocument/rename`.
+//! The language server's rename (from klc's lsp_rename.rs, milestone L):
+//! `textDocument/prepareRename` and `textDocument/rename`. Stage: tools (lsp). Entry points:
+//! `prepare_rename`, `rename` (called by lsp.kl), `target_at` (what is under the cursor, a
+//! `Target`), `fix_checks` (is the program with a quick fix's edits still free of new errors:
+//! lsp_fix.kl uses it) and `same_def`.
 //!
 //! What is renamed is what the checker resolved: every use the index recorded of the definition
 //! under the cursor, its declaration, and the places the checker doesn't record (`impl T` of a
@@ -10,14 +13,18 @@
 //!
 //! A module's item is renamed in every program that uses its file (`programs_using`). Refused,
 //! with klc's messages: what isn't the program's own, `self`, `Self`, `main`, `extern fn` and
-//! `export fn`, modules, a program with syntax errors, a new name that isn't an identifier or is a
-//! keyword or built-in name, a new name that clashes (`clash`), a name in code klc didn't check
-//! (`unchecked_names`); and, as a last check, the program with the edits is analysed again: no
-//! more errors, every name referring to what it did (`verify_with`).
+//! `export fn`, modules, a program with syntax errors, a new name that isn't an identifier or is
+//! a keyword or built-in name, a new name that clashes (`clash`), a name in code klc didn't
+//! check (`unchecked_names`); and, as a last check, the program with the edits is analysed
+//! again: no more errors, every name referring to what it did (`verify_with`).
 //!
 //! The analyses this module makes besides the documents' (the fresh analysis of the document,
 //! the programs a module's item is renamed in, the edited program) are probes
 //! (`lsp_base.probe_analysis`), as klc's `analyze` outside `with_analysis` is.
+//!
+//! Relies on: lsp_server.kl (`Server`, the open documents), lsp_base.kl, lsp_common.kl,
+//! lsp_traits.kl, lsp_lifetimes.kl, lsp_complete.kl (`KEYWORDS`, `TYPES`, `visible_locals`),
+//! lsp_nav.kl (`import_at`), ide.kl, names/check/types for the clash tests.
 use os;
 use fs;
 use cmp;

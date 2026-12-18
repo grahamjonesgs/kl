@@ -1,11 +1,18 @@
-//! The language server's completion (SH6f3; klc's lsp.rs completion section: `complete`,
+//! The language server's completion (from klc's lsp.rs completion section: `complete`,
 //! `members`, `trait_members`, `complete_member` and the rest; the trait code's parts are
-//! lsp_complete_traits.kl's). klc has no completion item resolve.
+//! lsp_complete_traits.kl's). klc has no completion item resolve. Stage: tools (lsp).
+//! Entry points: `completion` (`textDocument/completion`, called by lsp.kl) and `visible_locals`
+//! (the locals in scope at a position) with the `KEYWORDS` and `TYPES` tables, which
+//! lsp_rename.kl uses to refuse a new name.
 //!
 //! Some answers come from a probe, an analysis of the document's text changed so that it parses
 //! (a closure's call closed, a name after a `.`, `use NAME;`, the line being typed left out):
 //! lsp_complete_traits.kl `probe`. Every type is an id of its own analysis' table, so a probe's
 //! types are shown through the probe.
+//!
+//! Relies on: lsp_base.kl (`Analysis`), lsp_common.kl (items, `show`, `signature`),
+//! lsp_complete_traits.kl (tokens, probes, item building), docb.kl (built-ins), dynobj.kl, names,
+//! check and ide for what the index recorded.
 use diag;
 use dump;
 use lexer;

@@ -1,5 +1,12 @@
-//! The language server's hover (klc's lsp.rs `Server::hover`, `describe`, the view and closure
-//! texts; SH6f2): what the name, operation, lifetime, closure or expression under the cursor is.
+//! The language server's hover (from klc's lsp.rs `Server::hover`, `describe`, the view and
+//! closure texts): what the name, operation, lifetime, closure or expression under the cursor
+//! is. Stage: tools (lsp). Entry points: `hover` (`textDocument/hover`, called by lsp.kl) and
+//! `describe` (a definition's hover text).
+//!
+//! Relies on: lsp_base.kl (`Analysis`), lsp_common.kl (`show`, `with_doc`, `md_code`), the
+//! index (ide.kl `Def`, `Use`, `Answer`), lsp_traits.kl (trait calls, operations), lsp_iter.kl
+//! (the borrowing iterators' built-in methods), lsp_lifetimes.kl (lifetimes and labels), docb.kl
+//! (built-ins' text).
 use diag;
 use diag.{Span};
 use ast;

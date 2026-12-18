@@ -1,13 +1,33 @@
-//! drops.rs (SH3b, the SH3 design §1 and Revision 1): `analyse` (the
-//! moves and the parts surely not held, over the graph graph.kl's builder
-//! made, in reverse post-order), `decide` (each owner's plans by exit,
-//! merged), `apply` (written into the tree), and `number_exits`. `run` is
-//! check.rs from hook B to hook C: `hoist_lends`, `number_exits`,
-//! `fill_call_regions`' keys, the graphs, `apply`. Named on stderr
-//! (`pending F<id> sh5-graph-error`): a function whose graph carries an
-//! error of the builder's: klc refuses the program, and reports the error
-//! among the moves' and the loans' (borrow.rs `check_one_in`), which `klk
-//! build` and `klk check` give (the SH5a1 built review's MAJOR 1).
+//! Drop plans: which owners are dropped where (ported from drops.rs). Stage:
+//! ownership, over the graphs graph.kl builds.
+//!
+//! `analyse` runs a dataflow over a function's graph in reverse post-order
+//! (`rpo`): which paths have been moved, which parts are surely not held, which
+//! temporaries are surely made; `FnDrops` (its `points`, `Point` and `Escape`
+//! records) is the result. `apply` gives each owner a plan by exit (drop whole,
+//! drop parts, none), merged over the exits by its private `decide`, and writes the
+//! plans into the tree, which mono.kl copies into instances and lower.kl reads
+//! when it emits drops. `number_exits` numbers a function's exits (return,
+//! break, continue, `?`, block ends); `run` is check's step from hook B to
+//! hook C: `hoist_lends`, `number_exits`, `fill_call_regions`' keys, the graphs,
+//! `apply` (used by `klk stage drops`; the pipeline's own sequence is
+//! ownstage.kl `run_checked`). `hover_texts` writes the language server's
+//! "dropped here" lines.
+//!
+//! In `run` (`klk stage drops` only), a function whose graph carries a
+//! builder error that refuses the program is named on stderr (`pending F<id>
+//! sh5-graph-error`, which stages.py's drops form reads); `klk build` and `klk
+//! check` report that error with the borrow check's (ownstage.kl).
+//!
+//! Callers: ownstage.kl (`analyse`, `apply`, `number_exits`; moves.kl's
+//! `escape_warnings` and loans.kl's live set read the `FnDrops`), instcheck.kl
+//! (`analyse`), pipeline.kl (`hover_texts`), main.kl (`run`).
+//!
+//! Invariants: plans are written into the tree (`apply`) only when no error was
+//! found; mono.kl and lower.kl treat a missing plan as "no drop".
+//!
+//! Relies on: graph.kl (`Bd`, events, paths), hoist.kl, instreg.kl, hir.kl,
+//! types.kl.
 
 use collections;
 use diag.{Span};

@@ -1,16 +1,44 @@
-//! `klk build` (SH3's pipeline join, SELF_HOSTING_PLAN §26): klk's own
-//! passes end to end on a source file: the front end and the checker (SH1,
-//! SH2), the program at hook B made from the checker's result (`bridge`),
-//! then the drops (SH3b), mono (SH3c) and the lowering (SH3d), to LLVM IR.
+//! The pipeline: klk's passes joined into the commands `klk build`, `test`, `run`, `check` and
+//! `dump-ide`, and the entry points the language server, `doc` and `test --doc` use.
+//! Stage: driver for the whole compiler; main.kl and the tools call it.
 //!
-//! Every check klc runs is run (SH5's ownership, borrowing and lifetime
-//! checks with the rest, as `klk check` runs them). `Program.admitted`
-//! (plainargs.rs's admissions, which the drops and the holders read):
-//! klk's checker records the admissions it makes (SH2c2c-1). The bridge
-//! fails closed on what only a klk bug can make (a function or global the
-//! checker didn't make, an error type no error explains, a plain-view
-//! admission without a record, a missing test): `bridge_bugs`, an internal
-//! error (exit 70), as the lowering's.
+//! Order of the passes (`front_rec`, then `check_file` for a check or `compile_link` for a build):
+//! read; lexer and parser (ast.kl arenas); `modules.load_files`; `merge.merge`; `collect.collect`
+//! and `check.check` (names, then bodies, giving hir.kl's program); the AST dropped (`phase
+//! "ast"`); the checker's follow-ups (`checked_parts`: call-only, view parameters, obligations;
+//! then `linux_library_uses`, `expand`, `recviews`, `contexts`); `bridge` (the checker's result
+//! made into the `hir.Program`); `r9walk`/`f8walk` (the view walks); `ownstage.run_checked`
+//! (hoist, exits, call regions; holders, the graphs, the drops' analysis and the borrow check
+//! with moves and loans; `drops.apply`);
+//! `mono.run_handled` (with the instance checks, instcheck.kl); `lower.lower_ir` (LLVM IR text,
+//! spilled to a file function by function: spill.kl); `build.link` (clang). `klk check` stops
+//! before the lowering and judges the program. `KLK_PHASES=1` prints each stage's time and
+//! memory (`phase`).
+//!
+//! Main entry points: `build_cmd`, `test_cmd`, `run_prog_cmd`, `check_cmd`, `ide_cmd` (all
+//! main.kl and selfcheck.kl), `ide_begin`/`ide_end` (the module state of one analysis),
+//! `build_text` (doctest.kl: a program given as text, built in memory), `analyze_text` and
+//! `LSP_FRONT_HOOK` (lsp_base.kl and lsp_server.kl: one analysis of a document, with what the
+//! index recorded), `flowing_of` and `text_arg` (doc.kl). `testrun.run` runs the built tests
+//! (testrun.kl).
+//!
+//! All of klc's checks run (ownership, borrowing, lifetimes). The bridge fails closed on a state
+//! only a klk bug makes (a function or global the checker gave no result, an error type no error
+//! explains, a plain-view admission without its record, a missing test): `bridge_bugs`, `error:
+//! internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's own
+//! (`klk check` at once; the editor's analysis as an error diagnostic). `--trust` is gone (only
+//! the message `trust_gone`); `--keep-going` is accepted and does nothing.
+//!
+//! Invariants:
+//!  - The AST is gone after `front_rec`'s `phase "ast"`: every later pass reads the HIR, or takes
+//!    what it needs from the AST before then. Established in `front_rec`;
+//!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
+//!  - `Program.admitted` (the plain views a call may take, plainargs.rs's admissions) is recorded
+//!    by the checker and read by holders, graph, r9walk, lt2x, instreg and mono; a checked call
+//!    that would admit a plain view without a record is refused (`bridge`, reason
+//!    `sh5-admitted`).
+//!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
+//!    by `front_rec` and read by `check_file` for `klk check`'s per-pass keys.
 use jlib;
 use os;
 use collections;
@@ -2502,7 +2530,7 @@ pub struct Analyzed {
 /// after it and after mono. A file without `fn main` is checked as a module
 /// (`module_ok`), with `context`, the other modules of the open program it
 /// belongs to (klc's `Files.context`). The modules are read from the open
-/// documents first (modules.kl `READ_HOOK`, which the server sets).
+/// documents first (modules.kl `READ_HOOK`, which lsp_base.kl `analyze` sets).
 pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, context: [dyn]String) -> Analyzed {
     let m = if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" };
     var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

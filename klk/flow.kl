@@ -1,9 +1,17 @@
-//! SH5f2: milestone LT1+'s program-wide parts (plan §38.35) that aren't
-//! the loans' (loans.kl's `flow` is F2's and F5's transfer): F6's gate,
-//! `flowing_gates`, and its error. The flow passes themselves are
-//! `run_checked`'s (ownstage.kl, `flow_passes`), with the direct calls
-//! they follow (F3) from ownstage.kl's `direct_callees`, SH5d's (the
-//! copies SH5f-2 had here went at the merge, §53).
+//! Program-wide gates for flowing functions (milestone LT1+, F6). Stage:
+//! ownership, after the per-function loan checks.
+//!
+//! A *flowing* function is one found (F3) to let a flow reach what a parameter
+//! points to. `flowing_gates` refuses a flowing function used as a function
+//! value in any body (a closure's or an instance's included; a global's or
+//! constant's value is ownstage.kl's `held_value_gates`), and `flowing_value`
+//! builds that error. Both are called from ownstage.kl. The flow passes
+//! themselves are ownstage.kl's `flow_passes`, with the direct calls they
+//! follow and the functions whose flow membership anything reads (R2) from
+//! `direct_callees` and `referenced` there; loans.kl's `flow` is the
+//! per-function transfer (F2, F5).
+//!
+//! Relies on: hir.kl `Program` (`FuncRef` expressions), diag.kl.
 
 use collections;
 use diag.{Span, Diag};

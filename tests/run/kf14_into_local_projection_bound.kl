@@ -1,0 +1,22 @@
+// `u.into()` under a default method's own `where Self.A: From<U>` (a local
+// bound, put on the shared projection `Self.A` in place while the method
+// is checked), after a method call on a type parameter had indexed the
+// parameters (KF14: the index never read the parameter again, and `conv`
+// was refused).
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+trait Tr { fn t(self) -> i64; }
+impl Tr for i64 { fn t(self) -> i64 { *self } }
+fn g<T: Tr>(x: T) -> i64 { x.t() }
+trait K {
+    type A;
+    fn conv<U>(self, u: U) -> Self.A where Self.A: From<U> { u.into() }
+}
+struct W {}
+impl K for W { type A = C; }
+fn main() {
+    let w = W {};
+    print(g(3), " ", w.conv(7).d, "\n");
+}
+
+// out: 3 7

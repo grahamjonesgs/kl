@@ -1,9 +1,25 @@
-//! check.rs's rules for code that runs in an interrupt or `every` handler
-//! (SH4b5; check.rs's "handlers and the main program" section): `Facts`,
-//! what a function does that matters for handlers, and `contexts`, the
-//! rules over the program's functions, run after the checker. And, after
-//! monomorphization, a conservative stand-in for `handler_drops`,
-//! `handler_auto_drops` and `handler_lang_calls` (`handler_post`).
+//! Handler and main-program rules, and the checks on handlers after mono.
+//!
+//! Stage: check, after hook A, plus a post-mono part. Ported from check.rs's
+//! "handlers and the main program" section.
+//!
+//! Rules for code that runs in an interrupt or `every` handler: what such code
+//! may call or touch (heap, globals, blocking waits, `main`-only items).
+//! `Facts` records what each function does that matters; `contexts` walks the
+//! program's functions (`user_fns`, `func_refs`, `reachable`, per-expression
+//! `expr`/`block`) and reports the refusals. Also `HInfo` (each handler's place and name),
+//! `emitted`/`Emitted`, `linux_library_uses`, and `handler_checks`, after
+//! monomorphization: `handler_drops`, `handler_auto_drops`, then (if they found
+//! nothing) `handler_lang_calls`, on the instances.
+//!
+//! Relies on: hir.kl, types.kl, names.kl (`Names`, `TraitFn`), check.kl,
+//! dynobj.kl (vtable slots), device, wide, ast, diag.
+//! Used by: pipeline.kl (`contexts` after check), mono.kl (`handler_checks`
+//! from `run_handled`).
+//!
+//! Invariants:
+//! - `handler_checks` needs the instances (run inside mono's `run_handled`),
+//!   and `HInfo` (handler places and names) from pipeline.kl before mono.
 use diag.{Span, Diag, Diags};
 use diag;
 use ast.{FnAbi};

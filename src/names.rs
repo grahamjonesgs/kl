@@ -346,8 +346,15 @@ pub struct Globals {
     pub proj_roots: RefCell<(usize, HashMap<ParamId, Vec<ParamId>>)>,
     /// The (trait, first argument) pairs of every parameter's bounds and
     /// every `where` assumption, indexed as they grow: `x.into()` by rule
-    /// looks up `From<T>` bounds in O(1) (milestone I).
+    /// looks up `From<T>` bounds in O(1) (milestone I). Only what holds
+    /// everywhere: the parameters as declared and the global assumptions
+    /// (`index_bound_args`); the function being checked's own are read
+    /// where they are, `local_on` (KF14).
     pub bound_args: RefCell<(usize, usize, std::collections::HashSet<(crate::types::TraitId, Type)>)>,
+    /// The parameters `push_local_bounds` gave the function being checked
+    /// its local bounds on, and where its own assumptions begin
+    /// (`usize::MAX` outside one): what `bound_args` leaves out (KF14).
+    pub local_on: (Vec<ParamId>, usize),
     /// The traits and their implementations (milestone W), and the traits
     /// by key.
     pub traits: crate::types::Traits,
@@ -1736,6 +1743,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         view_obligations: RefCell::new(Vec::new()),
         proj_roots: RefCell::new((0, HashMap::new())),
         bound_args: RefCell::new((0, 0, std::collections::HashSet::new())),
+        local_on: (Vec::new(), usize::MAX),
         dyn_pending: RefCell::new(Vec::new()),
         headers_ready: false,
         traits: crate::types::Traits::default(),

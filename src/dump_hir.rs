@@ -1274,6 +1274,7 @@ fn sigs(o: &mut String, g: &Globals) {
         view_obligations: _,
         proj_roots: _,
         bound_args: _,
+        local_on: _,
         traits: _,
         trait_ids,
         impl_ids,

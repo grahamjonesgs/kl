@@ -1,0 +1,695 @@
+# klk architecture
+
+klk is the Kl compiler written in Kl. It builds, checks, runs and tests Kl programs, and a second
+program built from the same sources, `klc-tools`, holds the formatter, the documentation
+generator, the language server and the compiler's own debug checks. This note says how the
+pieces fit, what each stage promises the next one, and where to start when you change something.
+It is written for someone who has never seen the Rust compiler klk was ported from, and doesn't
+need it.
+
+Companion documents: SELF_HOSTING_PLAN.md (history and decisions, by step code), KL_LANGUAGE_PLAN.md
+(the language, its rules and their design notes), and each module's header comment (`klk/NAME.kl`,
+the first lines of the file), which says what the module does, what it relies on, and its
+invariants. Step codes in parentheses (SH5h, LT2x, KF9) are only references into those plans.
+
+Contents
+
+1. The two programs
+2. The pipeline, from source to executable
+3. The data that flows between stages
+4. The ownership and borrow stages
+5. Monomorphization and lowering
+6. The language server's process model
+7. Bootstrap, the embedded library, and how klk builds itself
+8. The test hooks
+9. Cross-stage invariants
+10. Where to start
+
+## 1. The two programs
+
+| program | main file | commands | built as |
+|---|---|---|---|
+| `klc` | klk/main.kl | `build`, `run`, `test`, `check`, hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `stage`), the usage | `klc build klk/main.kl` |
+| `klc-tools` | klk/tools.kl | `fmt`, `doc`, `test --doc`, `gen-board`, `lsp`, and any command given `--self-check` | `klc build klk/tools.kl` |
+
+The split exists to keep the compiler small. `klc` is what runs on the board (the memory ceiling of
+the self build is a ratchet in klk/tools/peak-ceiling.txt), so it never loads the tools' modules.
+The tools program shares the whole compiler by `use`, not by copying: klk/pipeline.kl is the one
+place where the compiler's commands are made of passes, and klc-tools calls the same functions.
+
+`klc` finds `klc-tools` beside its own executable and hands it any command in the tools' set
+(main.kl `is_tool` decides; `run_tools` runs the child with the arguments as given, sets
+`KLC_TOOLS_PARENT` to its own pid so the child dies with it, and `KLC_TOOLS_VERSION` to
+`libtext.VERSION`; a `klc-tools` built with another embedded library refuses to run). A child killed
+by a signal kills `klc` with the same signal, so a caller sees one program.
+
+What lives where:
+
+- `klc` (klk/main.kl and what it `use`s, transitively: 64 modules): the whole compiler: the front
+  end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
+  cheader, testrun, pipeline and the hidden dumps.
+- `klc-tools` (klk/tools.kl, 95 modules): every module of `klc` but main.kl (it reaches them by
+  `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: klfmt (the
+  formatter), doc, docb, dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
+  --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
+  supervisor), unicode (the language server's character tables), json, selfcheck (the debug
+  checks).
+- markdown.kl is in both: the compiler uses its `trim` helpers for the text around a place (quick
+  fixes and messages in names.kl, check.kl and moves.kl), and `doc` renders with it (invariant
+  33).
+
+Hidden commands (`dump-ast`, `dump-hir`, `dump-ide`, `stage`, the `hirio` readers, `cfgdump`) were
+built as comparison tooling against the Rust compiler. They are scheduled to move out of the
+compiler once the stored expected results (section 8) are the only test hook; until then they are
+part of main.kl.
+
+## 2. The pipeline, from source to executable
+
+The real order is in klk/pipeline.kl: `front_rec` (everything up to and including the checker
+and its whole-program follow-ups: `checked_parts`, `linux_library_uses`, expand, recviews,
+contexts), `check_file` (`klc check`), and `compile_link` (`klc build`, `run`, `test`). Each
+stage below is one module family.
+
+```
+source text
+  |  modules.kl          loads the files a program `use`s and the embedded library (libtext.kl),
+  |    lexer.kl            each file's tokens, at the file's base in one position space
+  |    parser.kl           ast.kl: arenas of nodes, one Ast for every module of the program
+  |  merge.kl            one tree; every item named by a key; qualified names resolved
+  |  collect.kl          names: structs, enums, functions and their regions (regions.kl),
+  |    names.kl, traits.kl, device.kl, attrs.kl, cabi.kl, cdata.kl, dynobj.kl; types.kl interns
+  |  check.kl            each function body checked: hir.kl (typed tree), diagnostics
+  |    cover.kl, expand.kl (call edges), regcheck.kl, instreg.kl     (called from the checker)
+  v  hook A: all bodies checked, then the AST is dropped
+  |  pipeline.checked_parts  callonly.kl, viewparams.kl: verdicts, obligations, the mixed rule
+  |  contexts.linux_library_uses, expand.kl (operation edges, the expansive-cycle test),
+  |  recviews.kl, contexts.kl (the handler rules)    (an error ends `klc build` here, before
+  |                                                   the bridge)
+  |  pipeline.bridge      the checker's state becomes a `hir.Program`
+  |  r9walk.kl, f8walk.kl whole-program walks of views (see section 4)
+  v  hook B               (cheader.kl writes the `--lib` header here)
+  |  ownstage.run_checked hoist, exit numbers, call regions; holders.own_run on every function;
+  |                        then per function graph.kl (control-flow graph), drops.analyse and
+  |                        the borrow check (moves.kl, loans.kl, lt2x.kl); xpart pass 2; flow
+  |                        passes (flow.kl); drops.apply
+  v  hook C: drop plans applied to the tree
+  |  mono.kl             instances of generic functions; instcheck.kl on the admitted ones;
+  |                        contexts.handler_checks
+  v  hook D
+  |  lower.kl            LLVM IR text (debuginfo.kl for `-g`, C calls and `export fn` wrappers)
+  |  build.kl            clang and ld.lld, the runtime (klrt.c, embedded), `--lib` archive
+  v  executable / library / .ll
+```
+
+Hooks A to D are the points where the hidden `--dump-at` form and the stage runner can stop and
+print the program. They are not extension points: there is nothing to register.
+
+### 2.1 Front end
+
+lexer.kl turns bytes into tokens; parser.kl builds an `Ast` (ast.kl). The AST has no pointers. Every
+`Expr`, `Stmt`, `Pattern`, `TypeExpr` and `Block` is an element of an arena named by its index (an
+`i64`), lists are runs of ids in a shared pool, and names and literal bytes are symbols
+(symtab.kl). A node copies as a value, and one `Ast` holds every module of the program, with all
+files sharing one position space so that a `Span` (diag.kl) alone names a place in any file.
+
+modules.kl loads the program's files (`use NAME;` finds NAME.kl beside the importing file, else
+the library) and the library, lexing and parsing each as it is read (`load_files`). The library
+text is embedded in the executable (libtext.kl): no library is read from the disk, so a `klc` is
+one self-contained file. merge.kl joins the modules
+into a single tree: each item gets a key (`f`, `m.f`, a method `Type::f`, an `impl`'s `impl#N::f`),
+`use m.{a}` lists become imports, and every qualified name is checked and replaced by its key.
+
+### 2.2 Names
+
+collect.kl and names.kl resolve everything that is not a function body: struct and enum
+definitions and layouts, function and method signatures, constants and globals, traits and
+`impl`s with their bound instances, `dyn` dispatch tables (dynobj.kl), devices and registers
+(device.kl), attributes (attrs.kl), and the C view of types (cabi.kl, cdata.kl). Types are interned
+in `Tys` (types.kl): a type is an id, equal ids are equal types, and lists of types are interned
+cons cells. The result is `names.Names`, which the checker owns until the bridge: the bridge
+moves its type table into the `hir.Program`, and the rest is dropped.
+
+### 2.3 Check
+
+check.kl is the large one (about 30,000 lines). `check.check` walks every function, constant and
+global initialiser with a checker `Ck` that owns the `Names`, the diagnostics and the arenas of the
+typed tree (`hir.Hir`), and a per-function state `Fs`. It produces the typed tree: every
+expression has a type, every method call is resolved to a function or a trait method, every
+binding has a mode, coercions are explicit. Generic bodies are checked once, against their bounds.
+Helper modules called from check.kl: cover.kl (the match usefulness algorithm, over hash-consed
+pattern nodes), expand.kl (the checker records the generic call edges, `call_edges` and
+`trait_edges`, for the expansive-cycle test after hook A), regcheck.kl (consuming register reads,
+and which `wait until` conditions only an interrupt handler can change), instreg.kl (`classes_t`,
+the region classes of a callee's type parameters).
+
+After every body is checked (hook A) and the AST is dropped, `front_rec` runs the checks that need
+all bodies: pipeline.kl `checked_parts` (callonly.kl `analyse`, which type parameters are only
+called or only returned, by a fixpoint over calls, and `impls_keep`; viewparams.kl `check_views`;
+callonly.kl `check_obligations`; viewparams.kl `mixed_in`), then contexts.kl
+`linux_library_uses`, expand.kl (`operation_edges`, `expansion`: a cycle of generic calls whose
+type arguments grow is refused), recviews.kl `recursive_views` (recursive view types) and, when
+there is no error, contexts.kl `contexts` (what code in an interrupt or `every` handler may do).
+regcheck.kl is called by check.kl during the bodies, lt2x.kl belongs to the ownership stages
+(holders.kl, loans.kl), and regions.kl to collect.
+
+### 2.4 Bridge
+
+`pipeline.bridge` takes the checker's finished state and builds the `hir.Program` that all later
+stages read. Before it is called, a diagnostic of error severity from the checker or its
+follow-ups ends `klc build` with the diagnostics rendered (pipeline.kl `compile_link`; `check_file`
+and `analyze_text` stop there too), so no ownership stage runs on a refused program. The `Program`
+carries `admitted`, the records of what the checker let pass with a plain view where the ownership
+stages would otherwise refuse (section 9, invariant 8), and `last_call_id` (invariant 35).
+
+The bridge fails closed on a state the checker should never leave, as a hard internal error
+(`bridge_bugs`: `error: internal error in klk: bridge REASON (please report this)`, exit 70, as
+the lowering's own): `sh5-admitted` (a call or function value with a plain-view or `()` type
+argument and no admission record, invariant 8), `unchecked-function` and `unchecked-global` (an
+item the checker gave no result), `error-type` (an error type in a signature or a local with no
+error reported) and `test-missing`. `klk check` stops at once; `klc build` and `klc test` after the
+walks of views; the editor's analysis reports it as an error diagnostic and runs no later pass.
+(Until SH6s-3 the checker could leave a function "pending", and every later stage had a matching
+pending path, refusing with exit 3; that machinery is gone, and these guards are what is left of
+it.)
+
+## 3. The data that flows between stages
+
+- `ast.Ast` (ast.kl): the syntax tree; arenas; symbols for names. Written by parser.kl and rewritten
+  in place by merge.kl; freed once the checker is done (invariant 28).
+- `diag.Source`, `Span`, `Diags` (diag.kl): all source texts share one offset space; every stage
+  appends `Diag`s; `render_all` formats them with file, line, column and a caret. `Diag.fixes` carries
+  quick fixes for the language server (never rendered).
+- `types.Tys` (types.kl): the interned type table. Everything that mentions a type holds an id.
+- `names.Names` (names.kl): items, signatures, traits, impls, the module table, the ide index
+  `rec`.
+- `hir.Hir` / `hir.Program` (hir.kl): the typed tree in arenas (expression, statement, pattern,
+  arm ids), functions (`Func`), verdicts of the whole-program checks, the admitted calls, and
+  interned drop plans. hirio.kl reads and writes a textual form of it (the stage runner and the
+  dumps use it).
+- `graph.Bd` (graph.kl): per-function control-flow graph with events (moves, uses, borrows) that
+  drops.kl, moves.kl and loans.kl each read.
+- `mono.MonoOut` (mono.kl): the program with all instances made, and `prog.reached`, a flag per
+  function: lower.kl lowers the reached functions in id order.
+
+Arena discipline matters everywhere: ids are stable, nothing is keyed by an address, and tables
+are keyed by id or symbol (a few records are keyed by span, `admitted.boxed_views`: invariants 10
+and 36). That is what lets the same input produce the same bytes (invariant 12).
+
+## 4. The ownership and borrow stages
+
+Kl has owners (values that drop), views (second-class references), and a borrow check that is
+decided per function from a control-flow graph. The stages, in order, after the bridge:
+
+1. `r9walk.kl` and `f8walk.kl`, two whole-program walks run by pipeline.kl after the bridge.
+   r9walk (when `Program.admitted.closures` is not empty): in an admitted
+   closure's body, each R9 parameter (a view of an item that is itself a view) may only be read in
+   place. f8walk (when `Program.f8` is set): finds every function's F8 views flow-insensitively
+   (fills `Program.f8_locals` and `f8_fns`) and refuses one used outside the allowed positions. A
+   walk's error skips the borrow check (the ownership run still runs) and refuses the program.
+2. `ownstage.run_checked` (ownstage.kl), in this fixed order: `hoist.hoist_lends`,
+   `drops.number_exits`, `instreg.fill_call_regions`; `holders.own_run` on every function with a
+   body (which owners hold what; any error stops the borrow check); `held_classes`; then, for each
+   function in id order, the graph builder `graph.Bd.build`, `drops.analyse` (moves and the parts
+   surely not held, over the graph in reverse post-order) and the borrow check (`check_run`:
+   moves.kl `moves_run`, loans.kl `Loans`, moves.kl `escape_warnings` and `overwrites`). Then the
+   xpart set (functions that store across a parameter's parts) is closed under direct calls and
+   their callers are checked again (pass 2), then LT1+'s flow passes (`flow_passes`, flow.kl). The
+   flowing set grows as functions are visited (moves.kl `s_insert`/`s_has`), so function order in
+   the loop is part of the result.
+3. When no error was found, `drops.apply` writes each function's plans into the typed tree (its
+   private `decide` merges each owner's plans by exit) (hook C).
+4. In mono (`lt2u_checks`), instcheck.kl rechecks the admitted instances, those whose type
+   arguments give them a plain view and whose template is not the library's, as concrete code
+   (`shapes`, then `own_borrow`, seeded with the whole program's xpart and flowing sets). After
+   `parts_too_large`, `contexts.handler_checks` applies the handler rules (what a handler drops,
+   which language calls it makes) to the instances.
+
+holders.kl is the ownership analysis of one function's values (what an owner holds, which
+parameters a result may view). loans.kl is the loan state over the graph and the checks that
+refuse (a loan outliving its owner, a write while loaned, a view escaping).
+
+## 5. Monomorphization and lowering
+
+mono.kl makes one instance per `(function, type arguments)`, once, in a deterministic order, from
+every non-generic function and global initialiser (`instantiate`); `reached` then marks what is
+lowered (the closure over calls, function values and vtable slots from the non-generic free
+functions, the tests under `klc test`, `impl_fns` and the globals). It substitutes types in a copy
+of the template's typed tree, copies the drop plans, builds vtables for `dyn`, and names each
+instance with `type_name` from structured parts; `unique_symbols` renames any that still collide.
+instcheck.kl rechecks the admitted instances (those with a plain-view type argument) against the
+ownership rules as concrete code.
+
+lower.kl writes LLVM IR as text, function by function (a spill file keeps memory down, spill.kl).
+Conventions: all `alloca`s in the entry block, scalars as SSA values, aggregates by address and
+`llvm.memcpy`, Kl functions `internal` and named `kl.NAME`, an aggregate argument a pointer to the
+caller's copy, an aggregate result through a hidden first pointer, integer arithmetic wrapping.
+`--checked` adds a runtime check before every access through a pointer or view (`kl.rt.check`)
+and a checked allocator (runtime/klrt.c). debuginfo.kl numbers metadata nodes for `-g`. cabi.kl
+decides which types may cross to C (the checker's half); lower.kl classifies them (`c_sig`,
+cabi.rs's classifier ported) and `c_decl_parts` turns that into IR parameter lists for `extern
+fn` declarations and calls and `export fn` wrappers; cheader.kl (called by pipeline.kl at hook B)
+writes the C header for `--lib`.
+
+build.kl runs clang (hosted targets, or the `klausscpu-clang` wrapper), or clang plus ld.lld with
+the runtime's start-up code and picolibc (bare metal), and the archive step for `--lib`. testrun.kl
+runs a `klc test` executable with limits and prints the report.
+
+## 6. The language server's process model
+
+`klc-tools lsp` is two cooperating processes, because Kl has no unwinding: a panic or crash in the
+checker would otherwise end a session that should survive it.
+
+- The supervisor (super.kl) owns the client's side: it reads stdin framed as LSP
+  (`Content-Length`), relays the worker's replies, keeps a compacted log of the session's
+  state-changing messages (`initialize`, `didOpen`, `didChange`, `didClose`, configuration), and
+  starts the worker. Writes both ways don't block; SIGPIPE is ignored.
+- The worker (`klc-tools lsp --worker`, lsp.kl and lsp_server.kl) is the real server: open documents,
+  analyses, the diagnostics published after each batch of messages. It reports what it is doing to
+  the supervisor on a control descriptor (fd 3): `B` ready for a batch, `M` a message starts, `A "URI"`
+  an analysis starts, `S {...}` the state (dirty, analysed and failed documents), `P` a publish
+  starts, `X` exit. The full protocol is the header of super.kl.
+- When the worker dies, the supervisor reads the last state to know what it was doing: in a request
+  it answers with the server's error, in an analysis it poisons that document (its analysis is the
+  failed one) and gives the request again, in a publish it gives the batch's end again without
+  repeating notifications. Then it starts a worker with `--again`, gives it the log (`replay`, silent)
+  and a `restore` (the dirty flags and made analyses of the last `S`). Too many deaths in a minute
+  end the server.
+- An analysis is `pipeline.analyze_text` (front end, checker, ownership stages and mono, as `klc
+  check` runs them, with the ide recorder on; the program's modules are read from the open
+  documents first, modules.kl `READ_HOOK`, set by lsp_base.kl `analyze`); ide.kl is the index the checker fills while it runs (definitions, types, scopes, hover
+  lines). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
+  lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in lsp_base,
+  lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the fault injection
+  `KLK_LSP_FAULT` used by the tests).
+- `klc-tools lsp --replay FILE` runs a session log through the server in one process.
+
+## 7. Bootstrap, the embedded library, and how klk builds itself
+
+- libtext.kl is generated by klk/tools/libpin.py from lib/*.kl and runtime/klrt.c. It carries each
+  text, its digest and size, and one `VERSION` digest. Never edit it. `libpin.py --check` fails
+  if it is stale; fixedpoint.sh runs that first.
+- bootstrap/ holds the seed: klc-seed.bc.xz (LLVM bitcode of a compiler for both targets plus the
+  runtime klrt.c.xz), the SEED record (commits, LLVM versions, digests) and build.sh. build.sh
+  builds from the seed with no other compiler: `c0` = clang on the seed; `c1` = c0 builds klk/main.kl;
+  `c2` = c1 builds klk/main.kl; the fixed point is IR from c1 equal to IR from c2 at both targets, byte
+  for byte. It then builds klc-tools with c2 and installs both. reseed.sh makes a new seed;
+  `build.sh --verify-seed` rebuilds each seed from its source commit.
+- klk/tools/fixedpoint.sh is the day-to-day form of the same check: klc builds klk (stage 1), klk
+  builds klk (stage 2), and stage 2's IR must equal the reference's (`--klc`, default
+  target/release/klc) at both targets (`--quick` stops
+  there; without it stage 3 must equal stage 2 and the executables must be equal). `--dumps` also
+  compares the program at hooks B, C and D. A peak-memory ratchet (peak-ceiling.txt) fails the
+  gate if the self build needs more than the recorded ceiling.
+- build-tools.sh builds a matching `klc` and `klc-tools` pair with a `BUILD-INFO` (the sources'
+  digest), because `klc` runs `klc-tools` from its own directory.
+
+Consequence: klk's own source is also its own largest test program. A change that alters how klk
+compiles klk shows at once as an IR difference. Output must never depend on an address, the time,
+or anything else that is not a function of the source and the command line (Kl's hash tables
+iterate in insertion order, so their order is such a function: invariant 12).
+
+## 8. The test hooks
+
+1. Stored expected results, tests/expect (written with klk/tools/expect.py, explained in
+   tests/expect/README): for the repository's corpus (tests/run, tests/fail, tests/hw, tests/lsp,
+   examples, the guide's programs, the klk edge programs), records of the status, the whole of the
+   diagnostics, the IR's FNV-1a digest, run output, `fmt`, `doc` and `test --doc` output, the
+   command line's usage and errors. `expect.py --compiler K` checks any compiler (default
+   target/release/klc) and prints each difference; `--update` stores what it gives (review
+   `git diff tests/expect tests/ir.sums` first); `--only`/`--match` narrow. A difference in any
+   record is a behaviour change. The golden dumps of the checker's unit-test programs are
+   tests/expect/unit-*.txt (programs in tests/unit/programs.txt), written and checked by
+   klk/tools/unitgold.py (`unitgold.py check --compiler K`, `--update`), not by expect.py.
+2. `--self-check` (selfcheck.kl): any compiler command given the flag runs in `klc-tools` with the
+   compiler's debug checks on (the typed tree's consistency at hook points, graph and loan
+   invariants, a mono recheck). A failed check prints `self-check: WHAT` and exits 70. The passes
+   reach the checks through hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`, `mono.SC_MONO`,
+   and `holders.SC_OWNING` while the mono recheck runs) that are None in `klc`: off, each is one
+   load and branch. A few one-line checks are inline under `diag.SELF_CHECK` (invariant 14).
+   `KLK_SELFCHECK_TRACE` reports which checks ran, so a check that never meets its case shows.
+3. `klc test klk/main.kl` and `klc test klk/tools.kl` run the unit tests written in the klk modules
+   themselves (`test fn`s in hirio, hir, types, wide, paths, pipeline, diag, instcheck, ovf, device,
+   dump, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, klfmt, json,
+   docfs, dochtml, doctest, unicode).
+4. The fixed point and `--dumps` (section 7).
+5. klk/tools/sh6.py (the language server's, fmt's, doc's and cli's harness) and klk/tools/stages.py
+   (a pass at a time) are comparison harnesses that need a reference compiler; they are part of the
+   history and not needed for ordinary work. Exceptions: `sh6.py sites` and `sh6.py fmt`, below.
+6. `klc fmt --check klk/*.kl` must report nothing: the formatter must leave every klk source
+   unchanged (expect.py's `fmt-repo` records record this for every .kl file in the repository).
+
+A rule for comment-only and line-moving edits to klk/*.kl: klk/tools/sh6-sites.txt lists
+klk/F.kl:LINE for each ide and fix site; regenerate it with `sh6.py sites` and check that the diff
+is only those line numbers. expect.py's fmt-repo records of .kl files only say `same`, so they
+change only if the formatter would change the file (run `klc fmt --check klk/*.kl`). Changing a
+generated file's header (libtext.kl, docb.kl, dochtml_data.kl, unicode.kl) means changing its
+generator (libpin.py, docb_head.kl and gen_docb.py, unicode_tables.rs); debugesc.kl's header is
+hand-written (esc_ranges.rs prints only the ranges).
+
+## 9. Cross-stage invariants
+
+Each entry says what must stay true, where it is established, where it is relied on, and what a
+violation looks like. The references name klk modules; the plans' wording is in KL_LANGUAGE_PLAN.md
+(sections quoted).
+
+1. **Every local keeps its own stack slot for the whole function.**
+   Established: lower.kl (all `alloca`s are in the entry block, one per local, none reused, no
+   `llvm.lifetime` markers). Relied on: the borrow check (graph.kl, loans.kl) accepts a view of a block's
+   local that owns nothing after the block ends, since the storage is still there; a local that
+   drops at the block's end is refused there. A later optimisation that shares or marks slots
+   makes valid programs read dead storage. Guard: tests/run/vareview_core_b34d.kl checks that a later
+   block's local does not reuse the slot. (KL_LANGUAGE_PLAN VA34.)
+
+2. **A view-typed value with no tracked source carries the "untracked" loan, unless it is static.**
+   Established: graph.kl `Bd.expr`: in an active function (`Bd.active_fn`, LT2x's T1-T4), a
+   view-like value whose kind gave no source (`expr_kind`) gets `untracked()`'s loan, unless
+   `static_view` says it is static (literals, function references, associated constants, layout
+   constants, register reads) (LD587). Relied on: loans.kl and the escape checks, which read loans
+   from the graph's events. A new expression form that yields a view needs a case in graph.kl
+   `expr_kind`. Without one it is treated as untracked in an active function (conservative) and has
+   no loan at all elsewhere (an unchecked view).
+
+3. **A generic item's type argument is storable unless the checker admitted it; a box holds no view
+   unless the checker admitted it.**
+   Established: names.kl `type_arg_ok` (types.kl `storable_arg`: no `()`, `!` or view-like type),
+   called on written type arguments (names.kl, traits.kl) and at calls and literals (check.kl).
+   (The built-in `Option`, `Result` and tuples are not generic items: they may hold `()` or a view,
+   and are then views themselves.) The checker's exceptions: a read-only plain view written as a
+   type argument of a program's own generic struct or enum; the plain views a call, function value
+   or generic literal may take (`admit_param`, `admit_own`, `admit_value`, recorded in
+   `Program.admitted`: invariant 8); `()` for a result that only an `FnOnce` bound names, and view
+   closures for `Fn`-bounded parameters (J's and V-a's obligations, checked after hook A by
+   callonly.kl `check_obligations`). The box rule is checked at every instance by mono.kl
+   `dyn_nodes`/`no_view_boxed`, on each `box` and owning `dyn` coercion: a view-like content (a
+   static `str`, an LT-S element and the checker's `admitted.boxed_views` aside) is refused, as a
+   user error in an instance of a program's template given a plain view, else as `klc bug: a box
+   holds a view`. Alignment is not part of the rule: a non-generic `#[repr(align(N))]` struct may be
+   a type argument (names.kl's note at the generic-`#[repr]` refusal), and the heap takes
+   over-aligned types (tests/run/heap_aligned.kl). Relied on: the borrow check, which follows a view only through parameters, locals and temporaries, so a
+   view stored in a box or behind a generic item's `T` would outlive its loan unchecked; instcheck.kl
+   rechecks the admitted instances for that reason.
+
+4. **No type parameter and no abstract instance reaches lower.kl; every function a lowered function
+   refers to is lowered.** Established: mono.kl `instantiate` (instances from every non-generic
+   function and every global's initialiser) and `reached` (the functions to lower: the closure over
+   calls, function values and vtable slots from the non-generic free functions, the tests under
+   `klc test`, `impl_fns` and the globals). Relied on: lower.kl, which lowers exactly `p.reached`
+   and does not substitute. A type parameter that reaches it exits 70 ("a type parameter, an
+   erased type or an error reached lowering"), and a call to an unlowered function is an undefined
+   symbol that clang refuses. A new place that holds a function reference (a table, a vtable, a
+   handler) must be followed by `reached`.
+
+5. **Instances are made once, in a deterministic order, with unique symbol names.**
+   Established: mono.kl: instances are memoised in `insts`, keyed by the template and its interned
+   type-argument list; names come from `instance_symbol`/`inst_name` via types.kl `type_name`
+   (`Form.Symbol`/`Form.Linkage`: built from structured parts, never parsed back, no spaces);
+   `unique_symbols` then renames any group of reached functions that still collides. Relied on:
+   lower.kl's symbol table, debuginfo (metadata numbers follow the order), the fixed point (IR byte
+   equality) and tests/expect IR digests.
+
+6. **An instance's view sources are its template's, unless it has an `Own` admission.**
+   Established: hir.kl `sources_of`/`call_sources`. An `Own`-admitted instance's regions are
+   computed per instance by instreg.kl `inst_regions` into `Program.inst_regions`
+   (`fill_call_regions` before the graphs; mono.kl `check_instances` for the instances it checks);
+   otherwise a signature routed by its lifetimes gives its regions' sources; otherwise, for a
+   trait `impl` method, the trait declaration's, unless only the `impl` makes the result a view.
+   Relied on, and these must agree: graph.kl at calls (`call_sources`, `raw_sources_of`),
+   holders.kl (`own_run`), ownstage.kl (`held_classes`), and loans.kl `returned` (the one-input
+   rule on a function's own return). instcheck.kl reaches them through holders.kl and graph.kl.
+
+7. **Exit numbers, hoisted lends and call regions exist before any graph is built, and drop
+   plans are applied to the tree before mono copies it.** Established: `ownstage.run_checked`'s
+   order (`hoist_lends`, `number_exits`, `fill_call_regions`, then the graphs) and `drops.apply`
+   (hook C). Relied on: graph.kl and drops.kl (exits by number), mono.kl (copies plans into
+   instances). Reordering these calls still compiles: graphs built before `hoist_lends` or
+   `fill_call_regions` give wrong borrow-check results (the builder reads the hoisted lends and
+   `inst_regions`), and a plan applied after mono is missing from every instance (lowered as "no
+   drop": a leak). Plans are applied only when the ownership stages found no error.
+
+8. **The checker records the plain-view admissions it makes (`Program.admitted`); later stages
+   only read them.** Established: check.kl at each admission, `pipeline.bridge` (the `exempt`
+   calls, the closure records, `last_call_id`), and instcheck.kl `shapes` (fresh call ids above
+   `last_call_id` for the admitted set's calls, invariant 35). Relied on: holders.kl, graph.kl,
+   r9walk.kl, lt2x.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
+   `admitting` fails closed: a call or function value with a plain-view or `()` type argument and
+   no record is an internal error (`bridge sh5-admitted`, exit 70; section 2.4). A new admission rule in the checker
+   needs its record, or the bridge refuses programs that used to build.
+
+9. **Drop plans are interned: plans are equal exactly when their ids are.** Established: hir.kl
+   `Hir.plan` (the `plans` arena and `plan_index`, keyed by `PlanNode`). Relied on: drops.kl
+   `decide` (from `apply`), which groups each owner's points by exit and treats two plan ids as two
+   plans; mono copies the ids unchanged. A plan built outside `Hir.plan` makes equal plans
+   unequal: `decide` falls back to a whole drop with write-backs (different drop code and
+   different IR).
+
+10. **Ids are stable indexes; nothing is keyed by an address.** Established: the ast.kl, hir.kl
+    and types.kl arenas only append; an id is never reused or renumbered. The AST's storage is
+    released (per body by `ast.Exprs.release`, then whole after the checker, invariant 28), and its
+    ids are meaningless after that. Relied on: every table in drops, mono, graph, loans, the ide
+    index, and cover.kl's hash-consed pattern nodes (`tried` keys built from node ids). A few
+    tables are keyed by a span instead (`admitted.boxed_views`, invariant 36). A pass that
+    compacts or renumbers an arena breaks every table that holds an id from before.
+
+11. **All files share one position space.** Established: diag.kl `Source.add` (each file's
+    `base`, with one byte of gap after the file before it); modules.kl's `lex_file` lexes each file
+    at its base, and `ModInfo.base` records it. Relied on: every `Span` in every stage, diag
+    rendering (`Source.file_at`/`locate`), lsp locations. A node built for generated code must carry
+    the span of a real source place: any offset renders, so a made-up span points at an unrelated
+    file and line.
+
+12. **Output is a function of the source and the command line, never of addresses, timing or the
+    environment.** Established by every stage. Tables are keyed by ids and symbols (invariant 10),
+    and Kl's `collections` tables iterate in insertion order (lib/collections.kl), so their order is
+    a function of the operations (`remove` is a swap-remove: the last entry moves). Relied on: the
+    fixed point (stage 2's IR equals the reference's byte for byte, then stage 3 equals stage 2),
+    tests/expect digests, and reproducible diagnostics: `diag.render_all` prints them stably
+    sorted by source offset, with ties in the order the passes reported them. A value derived from
+    an address, the clock or the environment that feeds output is a bug even when every test
+    passes today. (Under `-g`, debuginfo records the compilation directory.)
+
+13. **The compiler never loads a tool module, and klc-tools' command set equals `is_tool`.**
+    Established: main.kl `use` list (no klfmt, doc*, lsp*, selfcheck) and `is_tool`. Relied on:
+    the memory ceiling (peak-ceiling.txt) and the board's capacity; a command added to tools.kl
+    without `is_tool` is unreachable from `klc`, and one added to `is_tool` without tools.kl exits
+    with the tools' usage.
+
+14. **Debug checks are hooks that are None in `klc`.** Established: selfcheck.kl `install`
+    (klc-tools only, from tools.kl) sets `hir.SC_AT`, `mono.SC_MONO`, `graph.SC_GRAPH`,
+    `loans.SC_LOANS` and `diag.SELF_CHECK`; `mono_recheck` sets `holders.SC_OWNING` while it runs.
+    Relied on: the passes call a hook if it is set (`graph.SC_GRAPH` is also called from loans.kl).
+    A few one-line checks sit in place under `if diag.SELF_CHECK` (false in `klc`): lower, loans,
+    graph, mono, instcheck, ownstage, f8walk, check. A check of any size belongs behind a hook:
+    inlined, it lands in `klc`'s IR and memory.
+
+15. **The ide recorder only records.** Established: each reporting site is written `if g.rec.on {
+    ide.use_(&g.rec, ...) }` (or another ide.kl reporter); graph.kl's hover notes are recorded under
+    `graph.REC` into `graph.NOTES`. A report may compute, but may change only the index. Relied on:
+    every checker path, which gives the same result with recording on or off (checked by `sh6.py
+    onoff`). Each site passes a key literal `KIND/FILE.rs:FUNCTION#K` (FILE.rs the Rust compiler's
+    file under src/, FUNCTION#K the Kth such site in its function), which `dump-ide` prints.
+    klk/tools/sh6-sites.txt maps those keys to klk lines. `sh6.py sites` builds it from the Rust
+    src/*.rs and rescans klk/*.kl, so it refreshes klk's line column after edits. A new key with no
+    Rust site is reported as `KLK KEY NOT IN THE MAP` (exit 1): reuse an existing key, or change
+    sh6.py's map source (needed anyway once src/*.rs is removed).
+
+16. **`libtext.kl` is exactly the library: modules.kl's `LIBRARY_NAMES`, prelude.kl, slice.kl and
+    runtime/klrt.c.** Established: klk/tools/libpin.py (generated; `--check` fails if it is stale
+    or if a lib/*.kl is not embedded). Relied on: modules.kl (reads the library only from it),
+    `klc-tools`'s `KLC_TOOLS_VERSION` check, bootstrap/build.sh and fixedpoint.sh (both refuse a
+    stale libtext.kl), tests/ir.sums (library code is in every program's IR). Edit lib/ (a new file
+    also needs its name in `LIBRARY_NAMES`) and regenerate; then expect klk's own IR and
+    tests/ir.sums to change. The seed needs no change.
+
+17. **C parameter lists are built once and consumed in order.** Established: lower.kl `c_sig`
+    (cabi.rs's classification, ported into lower.kl) and `c_decl_parts`: an `sret` pointer first
+    when the result is indirect, then one entry per scalar or indirect parameter and one per direct
+    part. Relied on: `c_declare`, `c_call` and `export_wrapper`, which take their IR parameter
+    lists from it in order. cheader.kl writes the C prototypes separately, from cabi.kl's type
+    rules; they agree with the IR only through the C ABI, so a change to the classification must be
+    checked against both.
+
+18. **Deep recursion has stack for it, or does not recurse.** Established: stacklimit.kl. `run`
+    puts klk on a thread of its own with up to a 256 MB stack (klc's size). Only if no thread can be
+    had does klk stay on the main thread and `raise` its soft limit to min(hard, 128 MB),
+    `restore`d (pipeline.kl) before clang and the programs under test run. `height_for` sizes the
+    parser's height limit (`parser.set_height`, from main.kl and tools.kl) to the stack klk got, so a
+    too-deep expression is refused at parse time, and every later recursive stage (checker, graph
+    builder, lower's match recursion) is bounded by it; tested by klk/tools/stage-edge/deep*.kl and
+    chain*.kl. Walks that are not bounded that way (mono's instance copy, for one) use an explicit
+    stack instead, because a chain of 16,384 nodes is legal. A new recursive stage must do one or
+    the other, or a long chain overflows the stack before a diagnostic.
+
+19. **The formatter leaves klk's sources unchanged.** Established: klfmt.kl (idempotent, comments
+    kept byte for byte). Relied on: `klc fmt --check klk/*.kl`, expect.py's fmt-repo records. Any edit to
+    a .kl file, including a comment, must be formatted before it is committed.
+
+20. **Character tables match the toolchain whose text they reproduce.** Established: debugesc.kl
+    (generated by klk/tools/esc_ranges.rs) and unicode.kl (generated, header included, by
+    klk/tools/unicode_tables.rs), both from the char tables of the rustc that built the reference
+    compiler. Relied on: debugesc by dump.kl's `{:?}`-style escaping (match-witness diagnostics,
+    the dumps); unicode by the language server (lsp_*.kl, super.kl: trimming, white space,
+    lower-casing). klfmt.kl does not use it. Regenerate both when the toolchain changes, and check
+    unicode.kl with klk/tools/unicode_check.sh.
+
+21. **Type equality is id equality.**
+    Established: types.kl `Tys.node`, the hash-consing table. `Tys.mk` and the helpers (`ptr`,
+    `slice`, `cons`, `list`, ...) all go through it, and nothing else pushes to `nodes`. Relied on:
+    every stage that compares types, memoises on one, or keys a table by one (checker, mono instance
+    keys, lowering's layout caches). A type built another way makes two equal types unequal and
+    mono makes two instances of one function.
+
+22. **The order of the trait steps in `collect` is fixed.**
+    Established: collect.kl `collect` (for example the language-item traits before the bound
+    instances, `dispatch` after the `impl` heads). Relied on: traits.kl's steps, each of which reads
+    tables the one before it filled. Moving a step compiles and fails on the first program that
+    uses the table it needs.
+
+23. **A dyn vtable's slot order is `dynobj.slots`.**
+    Established: dynobj.kl. Relied on: check.kl (a call through a `dyn` records its slot index),
+    mono.kl (fills each vtable's slots by index), lower.kl (lays the table out and indexes it) and
+    contexts.kl. All must take the order from `slots`, which must depend on the `dyn` type alone.
+
+24. **The contextual words keep fixed symbol ids.**
+    Established: symtab.kl `Syms.new` interns `WORDS` first, in order, so each word has the id of
+    its `W_*` constant; every `Syms` must come from `Syms.new`. Relied on: parser.kl (and check.kl,
+    mono.kl, klfmt.kl), which compare an identifier's symbol id with `W_*` (`pub`, `impl`, `self`,
+    `Some`, `iter`, ...). The reserved keywords (`fn`, `let`, `if`, ...) are not symbols: lexer.kl
+    `keyword` makes them `Tok` variants. A word inserted in the middle of `WORDS` without
+    renumbering makes every later `W_*` name another word; `words_have_their_ids` checks only three
+    ids and the count.
+
+25. **Blanked library regions keep their byte offsets and line ends.**
+    Established: jlib.kl `blank`. Relied on: every span and diagnostic after the loader, since the
+    library's text is one source among the program's files (modules.kl replaces a file's text in
+    place after later files already have their bases).
+
+26. **hoist.kl rewrites in place: a node it moves goes to a new id, and its old id holds what
+    replaced it.** Established: hoist.kl `rewrite`. The moved value's kind is copied to a fresh id;
+    the old id becomes the `lent$` local, and the leaf becomes the new block. Relied on: hoist's own
+    id-keyed sets made before a rewrite (`inner`, `skip`, `reads`, `let_values`), which then answer
+    for the replacement, as klc's address-keyed sets do. Exit numbers, call regions and graphs are
+    made after `hoist_lends` and see only the rewritten tree; `Program.admitted` is keyed by call
+    id, which the moved node's kind keeps. A pass that moved a node without leaving its replacement
+    at the old id would detach every id taken earlier. (mono.kl does not move nodes: it copies a
+    template's tree to new ids for an instance and rewrites nodes of the copy in place.)
+
+27. **A non-literal array length is worked out by a checker, never by names.**
+    Established: during collect, names.kl `array_len` calls `g.len_hook`, which the caller of
+    `collect.collect` sets to `check.len_hook` (pipeline.kl, main.kl, doc.kl, genboard.kl). That
+    hook runs a checker of its own and leaves its typed tree and constants in `check.PRE` for the
+    next `new_ck`. `check.check` clears `g.len_hook` as it starts, and from then on the checker
+    fills `len_given` itself (`give_lens`). Relied on: names.kl `array_len` (reads `len_given`, then
+    the hook, else gives no length) and the checker proper, which takes `PRE`. A process that collects a
+    second program must call `check.clear_pre` first (`klc doc`, `build_text`, `ide_begin`).
+
+28. **The AST is freed once the checker is done; later stages hold no AST ids.**
+    Established: pipeline.kl `front_rec` (phase "ast", once `check.check` has checked every body);
+    a body's expressions go even earlier, as the checker finishes each function (ast.kl
+    `Exprs.release`). Relied on: every pass from `checked_parts` on (an index into the freed arena
+    panics). A pass that needs syntax must take what it needs first.
+
+29. **The walks of views run before the ownership stages.**
+    Established: pipeline.kl runs `r9walk.r9_walk` (when `p.admitted.closures` is not empty) and
+    `f8walk.walk` (when `p.f8`) after the bridge and before `ownstage.run_checked`. Relied on: holders.kl (`holder_info` reads `f8_locals` and `Program.f8_fn`,
+    which reads `f8_fns`), ownstage.kl (`Program.f8_enter` around each function's analysis), and
+    through them the graph builder. r9_walk fills nothing: its errors make `run_checked` skip the
+    borrow check. Without f8walk the graphs are wrong rather than missing.
+
+30. **The whole-program checks' verdicts travel in `Program.verdicts` and `Program.view_verdicts`.**
+    Established: pipeline.kl `checked_parts` (callonly, viewparams, obligations) computes them, and
+    `compile_link`, `check_file` and `analyze_text` copy them into the `Program` after the bridge.
+    Relied on: mono.kl (`is_call_only`, `is_result_only`, the view verdicts, `mixed_in`) reads them
+    for instances.
+
+31. **The worker's control lines and the supervisor's parser change together.**
+    Established: lsp.kl's worker loop (`B`, `M`, `P`, `p`, `X`, and `S` from
+    `lsp_server.Server.state_line`), lsp_server.kl `Server.tell` (`A`, `R`, `a`) and `Server.mark`
+    (`Klk-Mark` frames on fd 1), and lsp_log.kl `probe_start`/`probe_end` (`Q N`, `q`). Relied on:
+    super.kl, which parses them to decide what a death interrupted. Probe numbers (`Q N`) are per
+    request (lsp.kl resets them).
+
+32. **An analysis for the language server captures what bodies would hide.**
+    Established: `lsp_server.Server.new` sets `pipeline.LSP_FRONT_HOOK` to `lsp_symbols.outline`,
+    which `front_rec` calls after merge and before collect. `outline` calls `lsp_base.capture`,
+    which keeps in `FRONT` the module, the modules and names, a copy of the tree without its
+    expression arena, and the loop labels found by walking the main document's bodies then;
+    `outline` puts the outline in `lsp_base.SYMBOLS`. `lsp_base.analyze` takes both. Relied on:
+    every request that reads `a.m`, `a.mm`, `a.tree`, `a.sy` or `a.labels` (lsp_lifetimes.kl,
+    lsp_rename.kl); none may read a body's expressions from `a.tree`. Without `Server.new`, `FRONT`
+    stays None and those fields are empty. A type id is valid only with the type table of the
+    analysis that made it (probe analyses have their own).
+
+33. **markdown.kl stays a leaf.**
+    Established: its `use` list (os, text, paths, spill, ascii, diag). Relied on: names.kl,
+    check.kl and moves.kl load it for the `trim`, `trim_start` and `trim_end` helpers in their
+    quick-fix and message texts, so anything it pulls in joins the compiler.
+
+34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
+    compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
+    `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
+    `pipeline.LSP_FRONT_HOOK`, `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
+    whoever runs several compilations resets or
+    restores them: `ide_begin`/`ide_end` (`jlib.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
+    `check.clear_pre`), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
+    `jlib.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
+    `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request.
+    Relied on: the language server,
+    `klc doc`, `test --doc`. A new global left set leaks into the next analysis.
+
+35. **Every call node has a call id, from one program-wide counter.** Established: check.kl
+    `call_id` (`Names.call_ids`, from 1; 0 is none), at each call the checker builds; the bridge
+    stores the last as `Program.last_call_id`; instcheck.kl `shapes` gives the admitted set's calls
+    fresh ids above it and moves `last_call_id` up. Instances made by mono keep their template's
+    call ids, so an id names a call of the template, shared by its copies. Relied on: the
+    `admitted` records keyed by call id (`calls`, `own`, `exempt`, `w_calls`) and the bridge's
+    `admitting`. A pass that makes a call node that needs a record must give it a fresh id above
+    `last_call_id`, and move `last_call_id`.
+
+36. **Span-keyed records need unique, preserved spans.** `admitted.boxed_views` is keyed by a span
+    `(lo, hi)`. Established: check.kl, which records the span of the operand of each boxed view it
+    admits (a `box dyn` coercion's). Relied on: mono.kl `dyn_nodes`, graph.kl `active_fn` and lt2x.kl `active_basic`.
+    Hoist and mono's copies must keep each such expression's span, and two such expressions must not
+    share one, or an admission is lost or given to another expression.
+
+## 10. Where to start
+
+### Adding a language feature
+
+1. Write the example first: a program in tests/run (output in its `// out:` comments), and one in
+   tests/fail if the feature has a refusal (the expected message in `// error:` style comments, as the
+   neighbouring files do).
+2. Syntax: ast.kl (a node kind), lexer.kl if there is a token, parser.kl, then dump.kl so
+   `dump-ast` prints it, and klfmt.kl so `fmt` keeps it (add it to tests/fmt).
+3. Names: merge.kl if it has a name that must be resolved, collect.kl / names.kl if it declares
+   something, types.kl if it is a new type form.
+4. Check: check.kl (find the nearest existing form with `grep -n 'ExprKind.Foo'`), hir.kl for its typed
+   form, cover.kl if it is a pattern. Decide its ownership behaviour: what it moves, what it borrows,
+   whether it makes views (graph.kl cases and invariant 2, holders.kl, hir.kl `sources_of`).
+5. Mono and lower: mono.kl if it contains types or calls (invariants 4 and 5); lower.kl for the IR;
+   debuginfo.kl for `-g`.
+6. Tools: doc generation (doc.kl, dochtml.kl) and the language server (ide.kl hooks, lsp_hover,
+   lsp_complete, lsp_tokens) if the feature is visible there.
+7. Library: if it needs new library text, edit lib/, then run `klk/tools/libpin.py`.
+8. Gates: `expect.py` (compare with `--update` only for the records you meant to change),
+   `fixedpoint.sh --quick --dumps`, `klc fmt --check klk/*.kl`, `klc test klk/main.kl`.
+
+### Fixing a checker bug
+
+1. Reduce to a program of a few lines. Put it in tests/fail (a wrong refusal or a missing one) or
+   tests/run (a wrong result).
+2. Find the stage that decides: run `klc check` for the diagnostic; `klc build FILE.kl --dump-at B`
+   (or C, D) prints the program at that hook, to see whether the checker's output is wrong; `klc --self-check build`
+   (through klc-tools) prints `self-check: WHAT` if an invariant is broken. The message text is
+   grepped in check.kl; the code just above it is the rule.
+3. Fix it there, not in a later stage that compensates.
+4. Check the cross-stage invariants of section 9 that mention the module you touched.
+5. Add the program to the corpus, then `expect.py --update` for exactly the new records, and
+   run `expect.py` again with the compiler built from the change.
+
+### Finding things
+
+- A diagnostic's text: `grep -n 'part of the message' klk/*.kl` (check.kl for most; names for items;
+  cover.kl for matches; loans.kl and moves.kl for borrow errors; drops.kl for moves).
+- Where an expression kind is handled: `grep -n 'ExprKind.Name'` over check.kl, graph.kl, mono.kl,
+  lower.kl, dump.kl, hirio.kl, holders.kl; every one is a stage that needs a case.
+- Which stage a message came from: `klc check --diag-keys` names each diagnostic's stage.

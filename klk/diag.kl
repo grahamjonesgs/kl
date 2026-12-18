@@ -1,14 +1,21 @@
-//! Source files, spans and diagnostics: klc's src/diag.rs.
+//! Source files, spans and diagnostics (ported from src/diag.rs).
 //!
-//! Every phase reports problems as `Diag`s carrying a byte `Span` into the
-//! files of one compilation, which share one position space. Rendering turns
-//! the span into `file:line:col`, the source line and a caret under the problem.
+//! Stage: support, used by every stage. Every phase reports problems as `Diag`s
+//! carrying a byte `Span` into the files of one compilation, which share one
+//! position space (`Source`, `File`). Rendering turns a span into `file:line:col`,
+//! the source line and a caret under the problem.
 //!
-//! `Diag.fixes` (SH6e): the language server's quick fixes, never rendered;
-//! each fix names its site, klc's (`KIND/FILE:FUNCTION#K`, the key of
-//! klk/tools/sh6-sites.txt), as klc's `#[track_caller]` gives it its line.
+//! Main items: `Span`, `Source`, `Loc`, `Diag` (error/warning builders, `note`),
+//! `Diags` (the list; `error`, `push`), `Note`, `Fix` and `Edit` (the language
+//! server's quick fixes, never rendered; each fix names its site `KIND/FILE:FUNCTION#K`,
+//! the key of klk/tools/sh6-sites.txt), and the string helpers the other modules
+//! share (`starts_with`, `contains`, `find_from`, `replace`, `repeat`, `push_byte`,
+//! `suggest`, `char_count`).
 //!
-//! `SELF_CHECK` and `sc_fail` (SH6i): `klc --self-check`, klc's debug-only checks (selfcheck.kl).
+//! `SELF_CHECK` and `sc_fail`: the debug-only internal checks of `klc --self-check`;
+//! the flag is off unless klc-tools sets it and installs selfcheck.kl's hooks.
+//!
+//! Relies on: os (file reads) only. Used by nearly every other module.
 use os;
 
 /// A half-open byte range `lo..hi` in the position space of all files.

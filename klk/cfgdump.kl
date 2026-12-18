@@ -1,9 +1,15 @@
-//! The graphs graph.kl builds, printed as klc's `--sh5` section prints
-//! borrow.rs's (src/dump_hir/sh5.rs `cfg`, `ev`), for SH5's own form: one
-//! body per graph, from `b 0 succ [..]` to `any_flow`. Expressions and
-//! match arms print as their numbers in a pre-order walk of the body
-//! (`x7`, `a2`); types raw (hirio's `wty`); diagnostics as `diag` lines
-//! without klc's `site` (the harness drops those).
+//! Text dump of the graphs graph.kl builds, in the form klc prints them for
+//! `klc dump-hir --sh5` (src/dump_hir/sh5.rs `cfg`, `ev`). Stage: tools (a
+//! debug and oracle form of the ownership stage, `klk stage own`).
+//!
+//! `cfg_text(bd, out)` writes one body per graph, from `b 0 succ [..]` to
+//! `any_flow`; `diag_lines` writes a function's diagnostics as `diag` lines
+//! (without klc's `site`, which the oracle harness drops). Expressions and
+//! match arms print as their numbers in a pre-order walk of the body (`x7`,
+//! `a2`); types are printed raw (hirio.kl's `wty`).
+//!
+//! Callers: ownstage.kl (`cfg_runs_x`, from main.kl `stage own`). Relies on:
+//! graph.kl (`Bd` and its records), hirio.kl, dump.kl, hir.kl.
 
 use collections;
 use diag.{Span, Diag};

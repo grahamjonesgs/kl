@@ -1,7 +1,10 @@
-//! Named lifetimes and loop labels in the language server (klc's lsp_lifetimes.rs, milestone
-//! LT3a, plan §38.32; SH6f2): what each `'name` of the document is, hover on a lifetime, go to the
-//! definition and find the references of a lifetime or a label, semantic tokens, and a function's
-//! signature with its elided lifetimes named (the hover's). (Its quick fixes are SH6g's.)
+//! Named lifetimes and loop labels in the language server (from klc's lsp_lifetimes.rs;
+//! milestone LT3a, plan §38.32): what each `'name` of the document is, hover on a lifetime, go to
+//! the definition and find the references of a lifetime or a label, semantic tokens, and a
+//! function's signature with its elided lifetimes named (the hover's). Stage: tools (lsp).
+//! Entry points: `of` (the document's quoted names, a `Lifetimes`), `hover`, `definition`,
+//! `references`, `label_of`, `label_uses`, `semantic_tokens` (lsp_tokens.kl), `signature`,
+//! `positions`. Called by lsp_hover.kl, lsp_nav.kl, lsp_tokens.kl, lsp_rename.kl and lsp_qfix.kl.
 //!
 //! A quoted name (`'a`; `'a'` is a character, another token) is a loop label after `break` or
 //! `continue` and before `: loop`, `: while`, `: for` or `: {`; anywhere else it is a lifetime. A
@@ -12,7 +15,16 @@
 //!
 //! The quoted names are found by lexing the document again (with a table of names of its own:
 //! the analysis' isn't written); the declarations from the merged module (`a.m`, `a.tree`,
-//! `a.sy`); the labels' loops from `a.labels` (lsp_base.kl finds them while the bodies are there).
+//! `a.sy`); the labels' loops from `a.labels` (lsp_base.kl finds them while the bodies are
+//! there).
+//!
+//! Relies on: lsp_base.kl (`Analysis`, labels), lsp_common.kl, lexer.kl, ast.kl, hir.kl and
+//! regions.kl (`FnRegions`: the elided lifetimes), ide.kl.
+//!
+//! Invariants:
+//!  - `a.labels` is made while the bodies are present (lsp_base.kl `capture`, run from
+//!    pipeline.kl's `LSP_FRONT_HOOK` before the checker), as this module reads no body: a label's
+//!    loop is found there, not from the tree (established in lsp_base.kl, relied on here).
 use diag;
 use diag.{Span, Diags};
 use ast;

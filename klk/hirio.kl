@@ -1,30 +1,36 @@
-//! klc's raw dump (`klc dump-hir --raw --at B|C|D`, SH3a0) read into SH2's
-//! arenas, and klk's program printed in that format (self-hosting SH3a1,
-//! SH3's design §3 and its Revision 1, R4).
+//! Raw dump reader and writer: klc's `dump-hir --raw` format, and klk's own.
 //!
-//! `read` parses a dump into a `Dump`: the header (target, flags, the
-//! source files), the `Program` (hir.kl's arenas, types.kl's `Tys`), and
-//! what the program doesn't hold: the source texts' lengths and digests (a
-//! stage reads the files themselves), `f8_on`, `inst_regions`' count and
-//! the projection count (`proj-count`), and the dump's tail after the
-//! program (the builder's inputs, the diagnostics, `phases`), kept as text.
-//! `write` prints a `Dump` as klc does, from the program: the lines klc
-//! derives from it (`counts`, the layouts, `f8_fn`, `lt2x_now`, a
-//! function's `sources`/`all_static`/`any_obj`, the projection lines) are
-//! computed by klk's own code, so that the round trip
-//! (`klk dump-hir --raw --from-dump X`, byte-equal to X) checks them too.
+//! Stage: tools / testing. It reads a dump of the program at hook B, C or D into
+//! the arenas of hir.kl and types.kl, and prints klk's program in the same
+//! format, so each klk stage can be tested against another producer's output and
+//! the printer against the reader (`klk dump-hir --raw --from-dump X` must be
+//! byte-equal to X). Formats are dump_hir.rs's raw mode (`raw_program`, `Pr`,
+//! `Canon`: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and the table printers.
 //!
-//! `--scramble SEED` (R4): the reader reads the dump twice. The first read
-//! counts the arenas' entries (and each list's length) and records each
-//! type's and plan's text; the second puts the expressions, statements,
-//! blocks, arms, patterns, strings, waits, drop plans and lists at slots
-//! a seeded permutation of reading order gives, and interns the recorded
-//! types and plans first, in a seeded order. Struct, enum, function,
-//! local, parameter and trait ids stay pinned. The printed text must not
-//! change: no stage may depend on arena or interner order.
+//! Entry points: `read` parses a dump into a `Dump`: the header (target, flags,
+//! source files), the `Program`, and what the program doesn't hold: the source
+//! texts' lengths and digests (`load_texts`), `f8_on`, `inst_regions`' count,
+//! the projection count (`proj-count`) and the dump's tail after the program
+//! (builder inputs, diagnostics, `phases`), kept as text. `write` / `write_to`
+//! print a `Dump`: the lines derivable from the program (`counts`, layouts,
+//! `f8_fn`, `lt2x_now`, a function's `sources`/`all_static`/`any_obj`, the
+//! projection lines) are computed by klk's own code, so the round trip checks
+//! them too. `digest` and `sh5_records` support the tests; the `w*` functions
+//! print one table each (`wty`, `winst`, `wplan`, `wtraits`, ...).
 //!
-//! Formats are dump_hir.rs's (raw mode): see its `raw_program`, `Pr`,
-//! `Canon` (raw: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and the table printers.
+//! `--scramble SEED`: the reader reads the dump twice. The first read counts the
+//! arenas' entries and records each type's and plan's text; the second puts
+//! expressions, statements, blocks, arms, patterns, strings, waits, drop plans
+//! and lists at slots a seeded permutation gives, and interns the recorded
+//! types and plans first in a seeded order. Struct, enum, function, local,
+//! parameter and trait ids stay pinned. The printed text must not change.
+//!
+//! Relies on: hir.kl, types.kl, names, dump, dumphir, paths, jlib, modules,
+//! spill, device, wide. Used by: main.kl (`klk dump-hir --raw`, `klk stage`),
+//! pipeline.kl, ownstage.kl, cfgdump.kl, dumpide.kl.
+//!
+//! Invariants:
+//! - No stage may depend on arena or interner order (the `--scramble` test).
 
 use collections;
 use hash;

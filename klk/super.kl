@@ -1,9 +1,20 @@
-//! `klc lsp`'s supervisor (SH6's design sections 0.2 and 3.2, built in SH6f1): klc's server
-//! catches a panic in its checker or in a request (`catch_unwind`) and goes on; klk has no
-//! unwinding, so its server runs in a worker process (`klc-tools lsp --worker`, lsp.kl) and this
-//! process stands between the client and it: it relays, keeps the session's state-changing
-//! messages, and when the worker dies starts another, gives it the session again and answers as
-//! klc would have.
+//! The language server's supervisor (`klc-tools lsp`; ported from klc's src/lsp.rs main loop).
+//! Stage: tools (lsp). Entry point: `run`, called by tools.kl `tools_main`.
+//!
+//! klc's server catches a panic in its checker or in a request (`catch_unwind`) and goes on;
+//! klk has no unwinding, so its server runs in a worker process (`klc-tools lsp --worker`,
+//! lsp.kl) and this process stands between the client and it: it relays, keeps the session's
+//! state-changing messages, and when the worker dies starts another, gives it the session
+//! again and answers as klc would have.
+//!
+//! Relies on: lsp_server.kl and lsp_log.kl, which write the worker's side of the protocol below
+//! (`ctl`, fd 3) and the fault specs; child.kl (processes, `poll`), json.kl, unicode.kl.
+//!
+//! Invariants:
+//!  - The fd 3 lines and `Klk-Mark` frames below are written by lsp.kl's worker loop,
+//!    lsp_server.kl `Server.tell`/`mark` (and `state_line`) and lsp_log.kl
+//!    `probe_start`/`probe_end`, and parsed here; the two must change together. A worker that writes a message without its
+//!    mark, or an `S` line that disagrees with its documents, makes a restore wrong.
 //!
 //! **The client's side.** stdin is read on fd 0 directly and framed as klc's reader frames it
 //! (`Content-Length` headers, a blank line, the body: klc's `read_message`, with its tolerance:
@@ -27,13 +38,13 @@
 //! makes again starts (`a` its end); `S {"d":[...],"c":[...],"f":[...]}` after each message,
 //! each publish and a restore, the open documents that are dirty, those whose analysis is made,
 //! and those whose analysis is the failed one; `Q N` and `q` a probe (an analysis that isn't a
-//! document's, SH6g: the request's Nth) starts and ends; `P` and `p` a publish starts and ends;
-//! `X` the worker exits (at `exit`, or the end of its input). And in its output (fd 1), not relayed,
-//! `Klk-Mark: 1` frames whose body is `M` (a message's handling starts) or `P` (a publish
+//! document's, the request's Nth) starts and ends; `P` and `p` a publish starts and ends;
+//! `X` the worker exits (at `exit`, or the end of its input). And in its output (fd 1), not
+//! relayed, `Klk-Mark: 1` frames whose body is `M` (a message's handling starts) or `P` (a publish
 //! starts): what follows a mark in the output is the message's answer or the publish's
 //! notifications, in the order written, which the control lines can't say.
 //!
-//! **The log** (design 0.2): the state-changing messages handled (`initialize`, `shutdown`,
+//! **The log**: the state-changing messages handled (`initialize`, `shutdown`,
 //! `didOpen`, `didChange`, `didClose`, `didChangeConfiguration`, and other notifications), in
 //! order, compacted without parsing an edit: a `didOpen` drops the document's earlier entries, a
 //! `didClose` drops them all, a `didChange` with a whole text drops the document's earlier

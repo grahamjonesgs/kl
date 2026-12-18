@@ -1,8 +1,16 @@
-//! The language server on trait code (klc's lsp_traits.rs, SH6f2's part: hover and navigation):
+//! The language server on trait code (from klc's lsp_traits.rs; the hover and navigation parts):
 //! what answers a trait method's call and an operation (`==`, `<`, `print`, ...) for hover, go to
 //! definition, go to implementation and references; `x.into()`'s `From`; an associated item's
-//! use; `Self` where the checker records nothing; the family of a trait method. (The parts
-//! completion shares are lsp_common.kl's; completion's own are SH6f3's.)
+//! use; `Self` where the checker records nothing; the family of a trait method. Stage: tools
+//! (lsp). The parts completion shares are lsp_common.kl's; completion's own are
+//! lsp_complete_traits.kl's.
+//!
+//! Entry points: `conversion_at`, `assoc_here`, `assoc_target`, `method_role`, `op_at`,
+//! `op_targets`, `op_hover`, `family`, `implementations`, `op_uses`, `self_hover`. Called by
+//! lsp_hover.kl, lsp_nav.kl and lsp_rename.kl.
+//!
+//! Relies on: lsp_base.kl (`Analysis`), lsp_common.kl, the index (ide.kl `Def`, `Use`, `OpRec`,
+//! `Answer`) and types.kl.
 use diag;
 use diag.{Span};
 use ide;

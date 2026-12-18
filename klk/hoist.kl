@@ -1,16 +1,29 @@
-//! hoist.rs (SH3b): owners lent out of an `if`, `match` or block
-//! (milestone A, plan §27.19).
+//! Hoisting: owners lent out of an `if`, `match` or block.
 //!
-//! An `if`, `match` or block whose value is a view, and whose branches make
-//! an owner and lend it, would drop that owner at the end of its branch,
-//! before the view is used. Each such owner is kept in a hidden local made
-//! empty before the construct: `{ let lent$ = []; if c { lent$ =
-//! format(a); lent$[..] } else { "-" } }`; for a `let`'s value, a local of
-//! the `let`'s block (`let$tmp`).
+//! Stage: ownership, hook B to C: `hoist_lends` runs first in drops.kl's and
+//! ownstage.kl's hook-B-to-C sequence, before regions are filled in (instreg.kl)
+//! and the graphs are built. Ported from src/hoist.rs.
 //!
-//! klc rewrites the tree in place (by address); here a node that moves
-//! goes to a new id and its old id holds what replaced it, so the sets
-//! keyed by id answer as klc's keyed by address do.
+//! An `if`, `match` or block whose value is a view, and whose branches make an
+//! owner and lend it, would drop that owner at the end of its branch, before the
+//! view is used. Each such owner is kept in a hidden local made empty before the
+//! construct: `{ let lent$ = []; if c { lent$ = format(a); lent$[..] } else
+//! { "-" } }`; for a `let`'s value, a local of the `let`'s block (`let$tmp`).
+//!
+//! Entry point: `hoist_lends(p)` rewrites every function body of the `Program`.
+//! Each value's owner is classified as `Outer` (a place that outlives the
+//! construct: read in place), `Dropped` (a local the construct declares, or part
+//! of a temporary), `Fresh` (a value made there) or `Nothing` (owns nothing).
+//!
+//! klc rewrites the tree in place (by address); here a node that moves goes to
+//! a new id and its old id holds what replaced it, so the sets keyed by id answer
+//! as klc's keyed by address do.
+//!
+//! Relies on: hir.kl, types.kl. Used by: drops.kl, graph.kl, ownstage.kl.
+//!
+//! Invariants:
+//! - Must run before drop plans and graphs: they see the rewritten tree.
+//!   Established in drops.kl/ownstage.kl, relied on by graph.kl and loans.kl.
 
 use collections;
 use types.{Type, View};

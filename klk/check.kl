@@ -1,7 +1,35 @@
-//! check.rs's `check`, to hook A (SH2b1: FnChecker's core). Each function
-//! body is checked by `Ck`, which owns names' `Names` (the tree, the
-//! symbols, the types), the diagnostics and the HIR arenas; the current
-//! function's state is `Fs` (klc's FnChecker fields).
+//! The checker: each function body checked into HIR (hook A).
+//!
+//! Stage: check (after names, before the ownership stages). `check(c, diags,
+//! src)` takes names' `Collected` and returns a `Ck`, which owns the `Names`
+//! table, the diagnostics and the HIR arenas (`Ck.hir`, hir.kl); it checks the
+//! items (globals first, then each function and the item-level passes).
+//! The current function's state is `Fs`; `Frame`, `LoopCtx`, `LocalInfo`,
+//! `Partial`, `Dest`, `Access`, `Origin` and friends model places, borrows and
+//! control flow while one body is walked. Type inference, method and trait
+//! resolution, closures and iterators, `dyn` calls, registers and handler
+//! bodies, patterns (exhaustiveness via cover.kl) and the item-level passes
+//! (private-in-public, missing methods ...) are all here, as methods of `Ck`.
+//!
+//! Output: typed HIR per function (`hir.Func` bodies), with each call's
+//! resolution, obligations checked after hook A (callonly.kl `check_obligations`;
+//! `Obligation` lists in `Names`), generic edges (expand.kl's `call_edges`/`trait_edges`) and the
+//! editor's records (`ide`). `check` is "hook A"; pipeline.kl then runs expand,
+//! hoist/drops/graph/loans/... (hook B to C), mono (C to D) and lower.
+//!
+//! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, cover.kl,
+//! expand.kl, dynobj.kl, wide, ovf, cabi, regcheck, uses, device, attrs, jlib,
+//! process, ide, dump.
+//! Used by: pipeline.kl (`front_rec`), main.kl, doc.kl, genboard.kl, lsp_*,
+//! dumphir.kl, and later stages that call its helpers (mono, instcheck, graph,
+//! loans, ownstage, viewparams, callonly, contexts).
+//! Ported from src/check.rs and src/check/*.rs.
+//!
+//! Invariants:
+//! - Every expression, statement, block, arm and pattern is an index into the
+//!   `Hir` arenas and every type a `Ty` id; later stages key their tables by
+//!   these ids (hir.kl). Established here, relied on by all later stages.
+//! - Lengths are worked out by the checker itself (`give_lens`), not by names.
 
 use collections;
 use diag.{Diag, Diags, Span};
@@ -490,7 +518,9 @@ impl Ck {
             self.f = new_fs(self.g.funcs[id].ret);
             self.f.closure_base = key.clone();
             let n_closures = self.closure_funcs.len;
-            // (Its `where` on its trait's `Self.Item`: in force here only.)
+            // (Its `where` on its trait's `Self.Item`: in force here only;
+            // `x.into()`'s index first, as declared, KF14.)
+            self.g.index_bound_args();
             let saved = self.g.push_local_bounds(id);
             // (Milestone J's library regions: what they make is theirs,
             // `Enums.j_ctx`, as check.rs's loop sets it; the enums' `j_lazy`
@@ -814,8 +844,6 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass impl_rules"));
     ck.impl_rules();
     ck.exit();
-    // (Before `functions` gives the bodies back: SHM1.)
-    ck.g.tree.note_crits();
     ck.functions();
     ck.handlers();
     ck.assoc_values();
@@ -25846,41 +25874,21 @@ impl Ck {
     /// assumption says `U: From<st>` (`TryFrom<st>`): Rust's blanket rule.
     fn into_by_rule(var self, st: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
-        // (Indexed as the parameters and assumptions grow, klc's
-        // `bound_args`, whose counts it keeps: a scan per call was
-        // quadratic in the number of generic functions; KF13.)
-        let np = self.g.tys.params.len;
-        for q in self.g.bound_args_params..np {
-            let ni = self.g.tys.params[q].insts.len;
-            for k in 0..ni {
-                let i = self.g.tys.params[q].insts[k];
-                let al = self.g.tys.elems(self.g.tys.inst_args(i));
-                if al.len > 0 {
-                    self.g.bound_args.insert(hir.IdPair { a: self.g.tys.inst_trait(i), b: al[0] });
-                }
-            }
-        }
-        let na = self.g.tys.traits.assumptions.len;
-        let from_a = if self.g.bound_args_assumed < na { self.g.bound_args_assumed } else { na };
-        for j in from_a..na {
-            let a = self.g.tys.traits.assumptions[j];
-            let al = self.g.tys.elems(self.g.tys.inst_args(a.inst));
-            if al.len > 0 {
-                self.g.bound_args.insert(hir.IdPair { a: self.g.tys.inst_trait(a.inst), b: al[0] });
-            }
-        }
-        self.g.bound_args_params = np;
-        self.g.bound_args_assumed = na;
+        // (Indexed as the parameters and global assumptions grow, klc's
+        // `bound_args`, whose counts it keeps, the function's own read
+        // where they are: a scan per call was quadratic in the number of
+        // generic functions; KF13, KF14.)
+        self.g.index_bound_args();
         let l = self.g.tys.traits.lang;
         if let (Some(from), Some(into)) = (l.from, l.into) {
             let key = hir.IdPair { a: from, b: st };
-            if self.g.bound_args.contains(&key) {
+            if self.g.bound_args.contains(&key) || self.g.local_bound_arg(from, st) {
                 out.push(into);
             }
         }
         if let (Some(from), Some(into)) = (l.try_from, l.try_into) {
             let key = hir.IdPair { a: from, b: st };
-            if self.g.bound_args.contains(&key) {
+            if self.g.bound_args.contains(&key) || self.g.local_bound_arg(from, st) {
                 out.push(into);
             }
         }

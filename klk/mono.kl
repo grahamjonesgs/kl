@@ -1,27 +1,37 @@
-//! mono.rs and mono_traits.rs (SH3c, the SH3 design §1 and Revision 1):
-//! the instances of generic code, from hook C to hook D. `run` is check.rs
-//! after hook C: `mono::instantiate` (its kept parts: the walk in `todo`
-//! order, each instance a copy of its template's tree with its types
-//! substituted and the nodes that depend on them chosen again, the trait
-//! calls resolved, the program's `impl`s the lowering's helpers call, the
-//! associated constants, the recursion budget and its refusals), then
-//! `parts_too_large` (KF1), `reached`, the "can't work out a type" check,
+//! Monomorphization: the instances of generic code (hook C to hook D).
+//!
+//! Stage: mono (after the ownership stages, before instcheck and lower). `run`
+//! (and `run_seeded`, `run_handled`) takes the program at hook C and returns a
+//! `MonoOut`: the instances, each a copy of its template's tree with its types
+//! substituted and the nodes that depend on them chosen again, trait calls
+//! resolved, the program's `impl`s that the lowering's helpers call, associated
+//! constants, the recursion budget and its refusals. Then come
+//! `parts_too_large`, `reached`, the "can't work out a type" check,
 //! `unique_symbols` and `all_zero_warnings`. Before them, `may_grow` is
-//! recomputed with the automatic drops' edges (traits.rs
-//! `auto_drop_edges`, generic.rs `may_grow_of`, from the dump's static
-//! edges), as check.rs does after hook C.
+//! recomputed with the automatic drops' edges (from the static edges, expand.kl;
+//! `static_may_grow`). Ported from src/mono.rs, mono_traits.rs and mono_dyn.rs.
 //!
-//! Trait objects (mono_dyn.rs: `dyn_nodes`, the vtables and their slots;
-//! `dyn_forward`, a closure call through a `dyn`, `name_dyn_enums`) are
-//! SH4b2's, at the end of this file. LT2u's admitted instances, their
-//! regions and their checks, `backstop`, `unaccounted`, `recursive_views`
-//! and `mixed_in` on the instances are SH5h-1's (`lt2u_checks`). (The
-//! handlers' checks after mono are contexts.kl's, SH4b5.)
+//! Trait objects (`dyn_nodes`, vtables and their slots via dynobj.kl,
+//! `dyn_forward` for a closure call through a `dyn`, `name_dyn_enums`) are
+//! handled at the end of this file. mono also gives each instance its regions
+//! (instreg.kl `inst_regions`), runs the instance checks (instcheck.kl) on the
+//! admitted instances, and the handlers' rules after mono (contexts.kl
+//! `handler_checks`, from `run_handled`).
 //!
-//! klc takes a body out of its function while it walks it; klk's bodies
-//! are in the arenas, so a walk replaces a node by writing its id. An
-//! instance's tree is copied with an explicit stack (an expression's depth
-//! is klc's chain limit, 16,384).
+//! klc takes a body out of its function while it walks it; klk's bodies are in
+//! the arenas, so a walk replaces a node by writing its id. An instance's tree
+//! is copied with an explicit stack (an expression's depth is klc's chain limit,
+//! 16,384).
+//!
+//! Relies on: hir.kl, types.kl, check.kl, dynobj, instreg, instcheck, contexts,
+//! viewparams, recviews, lower, text, wide. Used by: pipeline.kl (`run_handled`
+//! from `check_file`/`compile_link`), main.kl, selfcheck.kl.
+//!
+//! Invariants:
+//! - The program's drops are planned and applied before mono (ownstage.kl),
+//!   because instances copy the templates' plans. Relied on here.
+//! - Trees are deep: the instance copy and the body walks use an explicit stack;
+//!   the remaining recursion is over types and constant initialisers.
 
 use collections;
 use diag.{Span, Diag, Diags};
