@@ -4,10 +4,15 @@
 # no cargo build of src/. klc's answers are the stored ones.
 #
 #   klk/tools/gates.sh [--klc K] [--only G,G...] [--skip G,G...] [--quick] [--log DIR]
+#                      [--no-probes] [--allow-skips]
 #
 # The gates, in this order (each its log in DIR, default a new ~/.cache/kl-gates.XXXXXX):
 #   build-info  K's BUILD-INFO `sources` are this tree's (bootstrap/sources_digest.py): a stale
 #               klc fails here, before anything is judged
+#   corpus      SH5's probe corpus is the one tests/expect/frozen-probes.source describes
+#               (frozen.py --ensure-corpus: checked, or unpacked from its archive): a missing or
+#               different corpus FAILS (§81.7), unless --no-probes, which leaves the probes out of
+#               frozen, selfcheck and props and says so in the summary
 #   expect      klk/tools/expect.py --compiler K: the corpus's stored results (§70, §81)
 #   unitgold    klk/tools/unitgold.py --compiler K: the checker unit tests' golden dumps (§75)
 #   unittests   K test klk/main.kl and K test klk/tools.kl: klk's own `test fn`s (§81; the Fable
@@ -21,7 +26,11 @@
 #   props       sh6.py sessions, then sh6.py props --klc /nonexistent --new K --kind klk (§75.4)
 #   fixedpoint  klk/tools/fixedpoint.sh --klc K --dumps (stage 1 built by K; --quick with --quick)
 #   suite       KLC=K cargo test --release --manifest-path tests/Cargo.toml: tests/suite.rs and
-#               tests/kf10.rs, as a package of their own that builds no compiler (§81)
+#               tests/kf10.rs, as a package of their own that builds no compiler (§81). The
+#               categories it skips (klausscpu builds, bare-metal runs, debug information: the
+#               toolchain checkouts beside this one, or KLAUSSCPU_LLVM_BIN, KLC_KLAUSSCPU_RUNTIME,
+#               KLC_KLAUSSCC, are missing) are counted, and any FAILS the gate unless --allow-skips
+#               (§81.7: after h2 the suite is the only judge of them)
 # --quick: expect, lspgold and frozen every 10th job, props every 4th, fixedpoint --quick.
 # Environment: GATES_CARGO (default `cargo`): the cargo command, e.g. a slot wrapper
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
@@ -36,6 +45,8 @@ ONLY=
 SKIP=
 QUICK=0
 LOG=
+NO_PROBES=0
+ALLOW_SKIPS=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --klc) K=$(realpath "$2"); shift ;;
@@ -43,7 +54,9 @@ while [ $# -gt 0 ]; do
         --skip) SKIP=",$2,"; shift ;;
         --quick) QUICK=1 ;;
         --log) mkdir -p "$2" && LOG=$(realpath "$2") || exit 2; shift ;;
-        *) echo "usage: gates.sh [--klc K] [--only G,G...] [--skip G,G...] [--quick] [--log DIR]" >&2; exit 2 ;;
+        --no-probes) NO_PROBES=1 ;;
+        --allow-skips) ALLOW_SKIPS=1 ;;
+        *) echo "usage: gates.sh [--klc K] [--only G,G...] [--skip G,G...] [--quick] [--log DIR] [--no-probes] [--allow-skips]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -54,9 +67,8 @@ if [ ! -x "$K" ] || [ ! -x "$(dirname "$K")/klc-tools" ]; then
 fi
 CARGO=${GATES_CARGO:-cargo}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$REPO/target}
-CORPUS=$HOME/.cache/kl-sh5-corpus
 PROBES=0
-[ -f "$CORPUS/probes.lst" ] && PROBES=10
+NOTES=()
 EVERY=1
 [ $QUICK = 1 ] && EVERY=10
 # (Nothing here may reach a Rust klc: every tool is given K, and $KLC is K for those that read it.)
@@ -65,6 +77,7 @@ WORK=$LOG/work
 mkdir -p "$WORK"
 RESULTS=()
 FAIL=0
+FROZEN_ARGS=()
 
 want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
@@ -126,8 +139,29 @@ unittests() {
     return $rc
 }
 
+corpus() {
+    python3 klk/tools/frozen.py --ensure-corpus
+}
+
 suite() {
-    $CARGO test --release --manifest-path tests/Cargo.toml --no-fail-fast
+    local raw=$WORK/suite.out rc n
+    $CARGO test --release --manifest-path tests/Cargo.toml --no-fail-fast > "$raw" 2>&1
+    rc=$?
+    cat "$raw"
+    n=$(grep -c '^note: .* skipped (' "$raw")
+    echo
+    echo "suite: $n categories skipped$([ "$n" != 0 ] && echo ':'; true)"
+    grep '^note: .* skipped (' "$raw" | sed 's/^note: /  /'
+    grep '^skip  ' "$raw" | sed 's/^skip  /  (not a category: /; s/$/)/'
+    if [ "$n" != 0 ]; then
+        if [ $ALLOW_SKIPS = 1 ]; then
+            echo "$n categories skipped (--allow-skips)" > "$WORK/suite.skips"
+        else
+            echo "suite: FAIL: $n categories skipped (the toolchain checkouts beside this one, or their variables, are missing; --allow-skips accepts it)"
+            return 1
+        fi
+    fi
+    return $rc
 }
 
 echo "gates: klc $K, logs $LOG$([ $QUICK = 1 ] && echo ', quick')"
@@ -137,17 +171,28 @@ if want build-info && [ $FAIL != 0 ]; then
     echo "gates: FAIL (a stale klc judges nothing)"
     exit 1
 fi
+if [ $NO_PROBES = 1 ]; then
+    FROZEN_ARGS=(--no-probes)
+    NOTES+=("WARNING: --no-probes: SH5's probes were NOT checked (frozen's 36,914 records, selfcheck's and props' samples)")
+elif want frozen || want selfcheck || want props || want corpus; then
+    gate corpus corpus
+    if grep -q 'is the stored one' "$LOG/corpus.log" 2>/dev/null; then
+        PROBES=10
+    fi
+fi
 gate expect python3 klk/tools/expect.py --compiler "$K" --every $EVERY --tmp "$WORK/expect"
 gate unitgold python3 klk/tools/unitgold.py --compiler "$K" --tmp "$WORK/unitgold"
 gate unittests unittests
 gate lspgold python3 klk/tools/lspgold.py --compiler "$K" --every $EVERY --tmp "$WORK/lspgold"
-gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen"
+gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen" "${FROZEN_ARGS[@]}"
 gate selfcheck selfcheck
 gate props props
 gate fixedpoint fixedpoint
 gate suite suite
+[ -f "$WORK/suite.skips" ] && NOTES+=("WARNING: the suite: $(cat "$WORK/suite.skips")")
 echo
 printf '%s\n' "${RESULTS[@]}"
+[ ${#NOTES[@]} -gt 0 ] && printf '%s\n' "${NOTES[@]}"
 if [ $FAIL = 0 ]; then
     echo "gates: PASS"
     rm -rf "$WORK"

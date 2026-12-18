@@ -6,7 +6,7 @@ decision 4).
 
   klk/tools/unitgold.py import --capture DIR         the programs, from a `cargo test` run
                                                       with KLC_TEST_CAPTURE=DIR (SH6a0)
-  klk/tools/unitgold.py [check] [--compiler K] [--update] [--match TEXT]
+  klk/tools/unitgold.py [check] [--compiler K] [--update KEY... | --update-all [--force]] [--match TEXT]
                                                       judge K against tests/expect/unit-*.txt
 
 The programs are in one file, tests/unit/programs.txt, each as `== FILE<TAB>TEST<TAB>OPTIONS<TAB>
@@ -30,7 +30,9 @@ field lines) holds
 
 K is klc, or klk's `klc` (with `klc-tools` beside it: KLK_LIB is this tree's lib/, and the
 word `klk` in what it writes on stderr is read as `klc`). Exit 0 when every record matches, 1
-on a difference (each shown), 2 when the harness fails. `--update` stores what K gives.
+on a difference (each shown), 2 when the harness fails. `--update KEY...` (`unit FILE` or FILE)
+stores what K gives for those programs, `--update-all` for every changed one (refused past
+--max-changes unless --force), each difference printed first (SELF_HOSTING_PLAN §81.7).
 """
 import argparse
 import concurrent.futures as cf
@@ -47,11 +49,8 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def default_klc():
-    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
-    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
-    k = os.path.join(REPO, 'target/release/klc')
-    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+import gold  # noqa: E402
 PROGRAMS = os.path.join(REPO, 'tests/unit/programs.txt')
 EXPECT = os.path.join(REPO, 'tests/expect')
 
@@ -206,7 +205,8 @@ def text_lines(b, a):
 def record(a, rel, opts):
     path = os.path.join(a.work, rel)
     cwd, base = os.path.dirname(path), os.path.basename(path)
-    env = dict(os.environ)
+    # (Not the caller's KLC_*, KLK_* and KL_* variables: §81.7.)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('KLC_', 'KLK_', 'KL_'))}
     if a.kind == 'klk':
         env['KLK_LIB'] = os.path.join(REPO, 'lib')
     pin = ['--pinned', '--libdir', os.path.join(REPO, 'lib')] if a.kind == 'klk' else []
@@ -275,45 +275,50 @@ def form_check(a):
         a.kind = 'klk' if os.path.exists(os.path.join(os.path.dirname(a.compiler), 'klc-tools')) else 'klc'
     own_tmp = a.tmp is None
     a.work = os.path.realpath(a.tmp or tempfile.mkdtemp(prefix='kl-unitgold-'))
-    js = [j for j in jobs(a) if not a.match or any(m in j[0] for m in a.match)]
+    js = [j for j in jobs(a) if (not a.match or any(m in j[0] for m in a.match)) and gold.wanted(a, 'unit ' + j[0], j[0])]
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         got = dict(zip([j[0] for j in js], ex.map(lambda j: record(a, j[0], j[2]), js)))
-    shards = {}
-    for rel in got:
-        shards.setdefault(shard_of(rel), []).append(rel)
-    bad = 0
-    for p, rels in sorted(shards.items()):
-        stored = read_shard(p)
-        if a.update:
-            recs = {} if not a.match else dict(stored)
-            for rel in rels:
-                recs['unit ' + rel] = got[rel]
-            write_shard(p, recs)
+    full = not a.match and not a.update_keys
+    stored = {}
+    for p in sorted(set(os.path.join(EXPECT, f) for f in os.listdir(EXPECT) if f.startswith('unit-') and f.endswith('.txt')) | {shard_of(r) for r in got}):
+        stored[p] = read_shard(p)
+    changes = {}  # key -> (shard, lines or None: stale)
+    for rel in sorted(got):
+        p = shard_of(rel)
+        want = stored[p].get('unit ' + rel)
+        if want == got[rel]:
             continue
-        for rel in sorted(rels):
-            want = stored.get('unit ' + rel)
-            if want == got[rel]:
-                continue
-            bad += 1
-            print(f'DIFF unit {rel}' + (' (no stored record)' if want is None else ''))
-            diff = list(difflib.unified_diff(want or [], got[rel], 'stored', a.compiler, lineterm='', n=1))
-            for ln in diff[:a.diff_lines] if a.diff_lines else diff:
-                print('  ' + ln)
+        changes['unit ' + rel] = (p, got[rel])
+        print(f'DIFF unit {rel}' + (' (no stored record)' if want is None else ''))
+        diff = gold.intraline(list(difflib.unified_diff(want or [], got[rel], 'stored', a.compiler, lineterm='', n=1)))
+        for ln in diff[:a.diff_lines] if a.diff_lines else diff:
+            print('  ' + ln)
+    names = set('unit ' + rel for rel in got)
+    for p, recs in stored.items():
+        for k in recs:
+            if k not in names and (full or k in a.update_keys):
+                changes[k] = (p, None)
+                print(f'STALE {os.path.relpath(p, REPO)}: `{k}` has no program')
+    accepted, refused = gold.decide(a, 'unitgold.py', list(changes), {k: [k[len('unit '):]] for k in changes})
+    touched = set()
+    for k in accepted:
+        p, lines = changes[k]
+        if lines is None:
+            del stored[p][k]
+        else:
+            stored[p][k] = lines
+        touched.add(p)
+    for p in sorted(touched):
+        if stored[p]:
+            write_shard(p, stored[p])
+        else:
+            os.remove(p)
     if own_tmp:
         shutil.rmtree(a.work, ignore_errors=True)
-    if a.update:
-        print(f'unitgold: stored {len(got)} records ({a.kind} {a.compiler})')
-        return 0
-    if not a.match:
-        # (A stored record with no program: a stale shard.)
-        names = set('unit ' + rel for rel in got)
-        for p in sorted(set(os.path.join(EXPECT, f) for f in os.listdir(EXPECT) if f.startswith('unit-') and f.endswith('.txt'))):
-            for k in read_shard(p):
-                if k not in names:
-                    bad += 1
-                    print(f'STALE {os.path.relpath(p, REPO)}: `{k}` has no program')
+    bad = len(changes) - len(accepted)
     clean = sum(1 for r in got.values() if r[0] == 'status 0')
-    print(f'unitgold: {len(got)} programs ({clean} checked clean, {len(got) - clean} refused), {bad} differ ({a.kind} {a.compiler})')
+    print(f'unitgold: {len(got)} programs ({clean} checked clean, {len(got) - clean} refused), {len(changes)} differ, '
+          f'{len(accepted)} stored{" (an update REFUSED)" if refused else ""} ({a.kind} {a.compiler})')
     return 1 if bad else 0
 
 
@@ -326,13 +331,17 @@ def main():
         s.add_argument('--compiler', default=os.environ.get('KLC', default_klc()))
         s.add_argument('--kind', choices=['auto', 'klc', 'klk'], default='auto')
         s.add_argument('--match', action='append', default=[])
-        s.add_argument('--update', action='store_true')
         s.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
         s.add_argument('--diff-lines', type=int, default=40)
         s.add_argument('--tmp', default=None, help='the scratch directory the programs are written to (default a new one, removed after)')
+        gold.add_args(s)
     a = ap.parse_args()
     if a.cmd == 'import':
         return form_import(a)
+    err = gold.check_args(a, 'unitgold.py')
+    if err or a.against:
+        print(err or 'unitgold.py: no --against (its records are text already)', file=sys.stderr)
+        return 2
     return form_check(a)
 
 

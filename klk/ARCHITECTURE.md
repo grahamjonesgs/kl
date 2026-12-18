@@ -321,7 +321,7 @@ iterate in insertion order, so their order is such a function: invariant 12).
    `git diff tests/expect tests/ir.sums` first); `--only`/`--match` narrow. A difference in any
    record is a behaviour change. The golden dumps of the checker's unit-test programs are
    tests/expect/unit-*.txt (programs in tests/unit/programs.txt), written and checked by
-   klk/tools/unitgold.py (`unitgold.py check --compiler K`, `--update`), not by expect.py.
+   klk/tools/unitgold.py (`unitgold.py check --compiler K`, `--update KEY...`), not by expect.py.
 2. `--self-check` (selfcheck.kl): any compiler command given the flag runs in `klc-tools` with the
    compiler's debug checks on (the typed tree's consistency at hook points, graph and loan
    invariants, a mono recheck). A failed check prints `self-check: WHAT` and exits 70. The passes
@@ -679,7 +679,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
 6. Tools: doc generation (doc.kl, dochtml.kl) and the language server (ide.kl hooks, lsp_hover,
    lsp_complete, lsp_tokens) if the feature is visible there.
 7. Library: if it needs new library text, edit lib/, then run `klk/tools/libpin.py`.
-8. Gates: `expect.py` (compare with `--update` only for the records you meant to change),
+8. Gates: `expect.py` (read each difference, `--against K0` for the digested ones, then
+   `--update KEY...` only for the records you meant to change; SELF_HOSTING_PLAN §81.7),
    `fixedpoint.sh --quick --dumps`, `klc fmt --check klk/*.kl`, `klc test klk/main.kl`.
 
 ### Fixing a checker bug
@@ -692,7 +693,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
    grepped in check.kl; the code just above it is the rule.
 3. Fix it there, not in a later stage that compensates.
 4. Check the cross-stage invariants of section 9 that mention the module you touched.
-5. Add the program to the corpus, then `expect.py --update` for exactly the new records, and
+5. Add the program to the corpus, then `expect.py --update KEY...` for exactly the new records
+   (or `--update-all --match FILE`), and
    run `expect.py` again with the compiler built from the change.
 
 ### Finding things

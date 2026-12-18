@@ -11989,7 +11989,7 @@ tests, caught by a stand-in clang (sh6.py's `test_ir`).
 | item | decision | reason |
 |---|---|---|
 | the language server (lsp, lsp-live, fault, batch, stress; replayed and live sessions) | **stored** | lspgold.py, 81.1 |
-| -O2 runs | **covered** | `-O` goes to clang only: the IR is the same at -O0 and -O2 (checked), and it is stored; the suite runs tests/run at both against the programs' own lines |
+| -O2 runs | **covered** (the IR) / **stored** (the driver, 81.7) | `-O` goes to clang only: the IR is the same at -O0 and -O2 (checked), and it is stored; the suite runs tests/run at both against the programs' own lines. That the flag reaches clang no IR record can see (the review's mutant OPT passed every gate): expect.py's `driver` family stores the commands `build` runs (81.7) |
 | checked and `-g` builds | **stored** | expect.py's new build records (all of buildg's IR); the suite runs the checked and `-g` programs |
 | bare-metal emulator runs | **covered** | the IR at klausscpu-none is in tests/ir.sums; the suite runs them on klausscc against their own lines; the four klctest bare-metal transcripts are stored (test-baremetal.txt) |
 | klausscpu-linux executables (tests/board.sh) | **covered** | the IR is stored; the per-batch board run checks the programs' own lines |
@@ -12177,9 +12177,11 @@ known stale assertion, which is klk's own test, not a klc dependency.
    verdict, ownmut.py judge) or keep only their generators; keep sh6.py sessions, props and the
    drivers lspgold.py imports, stages.py selfcheck and corpus.
 4. The compiler a merge is gated on is the Kl klc (gates.sh), so a stored answer changes only by
-   an update that its reviewer reads: lspgold.py and frozen.py print the new messages and diagnostics
-   of each difference for that. From then on stored answers are updated with klk (`--update`, §70.3's rule), each difference
-   judged: a change of the frozen answers needs a recorded reason.
+   an update that its reviewer reads: every tool prints each change, an update stores only the
+   records named (`--update KEY...`) or a narrowed run's (`--update-all`, refused past 50 changes
+   unless `--force`), and `--against K0` shows a digested record's change as text (81.7). From
+   then on stored answers are updated with klk (§70.3's rule), each difference judged: a change of
+   the frozen answers needs a recorded reason.
 5. The design's moves (klk/ → src/, klk/tools → tools/selfhost/) when wanted: the tools find the
    checkout three directories up, which tools/selfhost/ keeps.
 6. Docs: README's "Self-hosting ... not started", the guide's chapters 0 and 22, the merge gates

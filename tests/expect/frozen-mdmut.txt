@@ -1166,3 +1166,11 @@ lib/uart.kl#doc8	s 0	o 43e29f9d26e5	e -
 lib/uart.kl#doc8#mut	s 0	o 43e29f9d26e5	e -
 lib/uart.kl#doc9	s 0	o ab7a334db23f	e -
 lib/uart.kl#doc9#mut	s 0	o 5d257d29aaa0	e -
+tests/mdmut/guide-05-structs-arrays-slices-strings.md	s 0	o dfd5c8cd3cbf	e -
+tests/mdmut/guide-05-structs-arrays-slices-strings.md#mut0	s 0	o c90ea240a84c	e -
+tests/mdmut/guide-05-structs-arrays-slices-strings.md#mut1	s 0	o 288077312ee8	e -
+tests/mdmut/guide-05-structs-arrays-slices-strings.md#mut2	s 0	o e0275db54f06	e -
+tests/mdmut/guide-19-interrupts-and-time.md	s 0	o 4ea4502ef257	e -
+tests/mdmut/guide-19-interrupts-and-time.md#mut0	s 0	o 62ebee65b893	e -
+tests/mdmut/guide-19-interrupts-and-time.md#mut1	s 0	o d21571607012	e -
+tests/mdmut/guide-19-interrupts-and-time.md#mut2	s 0	o 53cdc5cf14c9	e -

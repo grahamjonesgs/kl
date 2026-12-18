@@ -94,11 +94,7 @@ import sh5  # noqa: E402
 REPO = stages.REPO
 
 
-def default_klc():
-    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
-    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
-    k = os.path.join(REPO, 'target/release/klc')
-    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 HOME = os.path.expanduser('~')
 TMP = os.path.join(HOME, '.cache/kl-sh5m-tmp')
 SEED = 5058

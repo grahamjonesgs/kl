@@ -1,0 +1,316 @@
+# Expected results (driver): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== driver build klausscpu-linux
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux --checked
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_LEAK_CHECK -DKL_CHECKED -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux --checked -O3
+status 0
+cmd| klausscpu-clang -O3 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_LEAK_CHECK -DKL_CHECKED -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux --leak-check
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_LEAK_CHECK -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux --lib
+status 0
+cmd| klausscpu-clang -O2 -Wno-override-module -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| klausscpu-clang -O2 -c {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_MMIO_LINUX
+cmd| llvm-ar rcs libx.a {ktmp}/prog.o {ktmp}/klrt.o
+
+== driver build klausscpu-linux --lib -O2 -g
+status 0
+cmd| klausscpu-clang -O2 -Wno-override-module -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| klausscpu-clang -O2 -c {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_MMIO_LINUX -g
+cmd| llvm-ar rcs libx.a {ktmp}/prog.o {ktmp}/klrt.o
+
+== driver build klausscpu-linux -O0
+status 0
+cmd| klausscpu-clang -O0 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux -O1
+status 0
+cmd| klausscpu-clang -O1 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux -O2
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux -O3
+status 0
+cmd| klausscpu-clang -O3 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux -g
+status 0
+cmd| klausscpu-clang -O0 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux -g -O2
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux -l m
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections -lm
+
+== driver build klausscpu-linux float.kl
+status 0
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections -lm
+
+== driver build klausscpu-linux float.kl -O3
+status 0
+cmd| klausscpu-clang -O3 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_LINUX -static -ffunction-sections -lm
+
+== driver build klausscpu-linux x.c
+status 0
+cmd| klausscpu-clang -O2 -c x.c -o {ktmp}/c0-x.o
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c {ktmp}/c0-x.o -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-linux x.c -O2 -g
+status 0
+cmd| klausscpu-clang -O2 -c x.c -o {ktmp}/c0-x.o -g
+cmd| klausscpu-clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c {ktmp}/c0-x.o -o out -DKL_MMIO_LINUX -static -ffunction-sections
+
+== driver build klausscpu-none
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none --checked
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none --checked -O3
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o -DKL_LEAK_CHECK -DKL_CHECKED
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O3 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none --leak-check
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_LEAK_CHECK
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o -DKL_LEAK_CHECK
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o -DKL_LEAK_CHECK
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o -DKL_LEAK_CHECK
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o -DKL_LEAK_CHECK
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none --lib
+status 1
+err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
+err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
+
+== driver build klausscpu-none --lib -O2 -g
+status 1
+err| klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+err|   a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
+err|   when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files
+
+== driver build klausscpu-none -O0
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O0 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none -O1
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O1 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none -O2
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none -O3
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O3 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none -g
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O0 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none -g -O2
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none -l m
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o -L {kit}/rt/picolibc-install/lib -lm {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none float.kl
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none float.kl -O3
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O3 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/klrt.o {ktmp}/prog.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none x.c
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/atomic.c -o {ktmp}/atomic.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c {job}/w/x.c -o {ktmp}/c0-x.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/atomic.o {ktmp}/klrt.o {ktmp}/prog.o {ktmp}/c0-x.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build klausscpu-none x.c -O2 -g
+status 0
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {ktmp}/klrt.c -o {ktmp}/klrt.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/crt0.c -o {ktmp}/crt0.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/uart_stubs.c -o {ktmp}/uart_stubs.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/syscalls.c -o {ktmp}/syscalls.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/stdio_handles.c -o {ktmp}/stdio_handles.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c -I {kit}/rt -DKL_BAREMETAL {kit}/rt/src/atomic.c -o {ktmp}/atomic.o
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -isystem {kit}/rt/picolibc-install/include -D__IEEE_LITTLE_ENDIAN -D_LDBL_EQ_DBL -O2 -c {job}/w/x.c -o {ktmp}/c0-x.o -g
+cmd| clang -target klausscpu-unknown-elf -nostdlib -ffunction-sections -fdata-sections -fPIC -Wno-override-module -O2 -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| ld.lld -T {kit}/rt/klausscpu.ld --gc-sections -o {job}/w/out {ktmp}/crt0.o {ktmp}/uart_stubs.o {ktmp}/syscalls.o {ktmp}/stdio_handles.o {ktmp}/atomic.o {ktmp}/klrt.o {ktmp}/prog.o {ktmp}/c0-x.o {kit}/rt/picolibc-install/lib/libc.a {kit}/rt/lib/libclang_rt.builtins.a
+
+== driver build x86_64-linux
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux --checked
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_LEAK_CHECK -DKL_CHECKED -DKL_MMIO_MOCK
+
+== driver build x86_64-linux --checked -O3
+status 0
+cmd| clang -O3 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_LEAK_CHECK -DKL_CHECKED -DKL_MMIO_MOCK
+
+== driver build x86_64-linux --leak-check
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_LEAK_CHECK -DKL_MMIO_MOCK
+
+== driver build x86_64-linux --lib
+status 0
+cmd| clang -O2 -Wno-override-module -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| clang -O2 -c {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_MMIO_MOCK
+cmd| llvm-ar rcs libx.a {ktmp}/prog.o {ktmp}/klrt.o
+
+== driver build x86_64-linux --lib -O2 -g
+status 0
+cmd| clang -O2 -Wno-override-module -c {ktmp}/prog.ll -o {ktmp}/prog.o
+cmd| clang -O2 -c {ktmp}/klrt.c -o {ktmp}/klrt.o -DKL_MMIO_MOCK -g
+cmd| llvm-ar rcs libx.a {ktmp}/prog.o {ktmp}/klrt.o
+
+== driver build x86_64-linux -O0
+status 0
+cmd| clang -O0 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux -O1
+status 0
+cmd| clang -O1 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux -O2
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux -O3
+status 0
+cmd| clang -O3 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux -g
+status 0
+cmd| clang -O0 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux -g -O2
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux -l m
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK -lm
+
+== driver build x86_64-linux float.kl
+status 0
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK -lm
+
+== driver build x86_64-linux float.kl -O3
+status 0
+cmd| clang -O3 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c -o out -DKL_MMIO_MOCK -lm
+
+== driver build x86_64-linux x.c
+status 0
+cmd| clang -O2 -c x.c -o {ktmp}/c0-x.o
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c {ktmp}/c0-x.o -o out -DKL_MMIO_MOCK
+
+== driver build x86_64-linux x.c -O2 -g
+status 0
+cmd| clang -O2 -c x.c -o {ktmp}/c0-x.o -g
+cmd| clang -O2 -Wno-unknown-warning-option -Wno-gcc-install-dir-libstdcxx {ktmp}/prog.ll {ktmp}/klrt.c {ktmp}/c0-x.o -o out -DKL_MMIO_MOCK

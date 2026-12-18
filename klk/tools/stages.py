@@ -158,11 +158,7 @@ import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, r
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def default_klc():
-    """The compiler by default: the Rust klc while there is one, else bootstrap/build.sh's
-    build/klc (after h2, SELF_HOSTING_PLAN §81)."""
-    k = os.path.join(REPO, 'target/release/klc')
-    return k if os.path.exists(k) else os.path.join(REPO, 'build/klc')
+from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
 DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests/klctest', 'tests/checked', 'tests/doc', 'tests/doc/sample', 'tests/lsp', 'tests/shim',
         # (SH3's own: what the rest doesn't have, SH3a1's built review.)

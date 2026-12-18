@@ -3,13 +3,16 @@ tests/expect: the corpus's expected results (SELF_HOSTING_PLAN.md §70, SH6s-1)
 What a user sees of a Kl compiler on this repository's programs, stored so that a
 compiler can be checked with nothing but itself (klk without klc):
 
-    klk/tools/expect.py --compiler K          check K (klc, or klk's `klc`)
-    klk/tools/expect.py --compiler K --update store what K gives (a deliberate change)
-    klk/tools/expect.py --match tests/fail/x  one test's records only
+    klk/tools/expect.py --compiler K                  check K (klc, or klk's `klc`)
+    klk/tools/expect.py --compiler K --update KEY...  store what K gives for these records
+    klk/tools/expect.py --compiler K --update-all     ... for every record of the run that changed
+    klk/tools/expect.py --match tests/fail/x          one test's records only
+    klk/tools/expect.py --against K0                  each difference, rerun with K0 (a previous
+                                                      build's klc) and K, as a real text diff
 
 `expect.py --help` lists the families and options. tests/ir.sums (the IR digests of
 tests/run, tests/hw and examples, suite.rs's ir_unchanged) is part of the set:
-expect.py checks it and `--update` rewrites it as `KL_BLESS_IR=1 cargo test` would.
+expect.py checks it and an update rewrites it as `KL_BLESS_IR=1 cargo test` would.
 
 Files: FAMILY-GROUP.txt, records sorted by key, each
 
@@ -27,6 +30,8 @@ The keys are the family, the file and what varies (target, options):
     doc ..., doc --markdown FILE         `doc` trees, fragments, usage
     test --doc ...                       `test --doc` transcripts
     cli ARGS                             the command line, usage and errors
+    driver build TARGET OPTIONS          the commands the compiler runs (clang, ld.lld,
+                                         llvm-ar: logging stand-ins; `cmd| TOOL ARGS`)
 
 Field lines:
 
@@ -51,9 +56,15 @@ run's working directory {tmp}, a job's own {job}, a program's scratch directory
 {scratch}; times (`0.12 s`) are `T s`.
 
 Who updates: a change that alters what users see (a diagnostic's words, a new test
-file, a new library function's doc page) runs `expect.py --update` with the compiler
-that has the change, reviews `git diff tests/expect tests/ir.sums`, and commits the
-records with the change. A new test file always needs it (its records are new).
+file, a new library function's doc page) runs the tool with the compiler that has the
+change, reads every difference it prints (with `--against K0`, K0 the build before the
+change, for the digested ones: the IR, the server's messages, the formatted text), then
+stores them by name (`--update KEY...`) or all of a narrowed run (`--update-all` with
+--only/--match; refused past --max-changes, 50, unless --force), and commits the records
+with the change. An update prints the same report a check does, each stored record marked
+`(stored)`. A new test file always needs it (its records are new). SELF_HOSTING_PLAN.md
+§81.7 says why (an update must not bless what nobody read). The same options in
+lspgold.py, frozen.py and unitgold.py (no --against: its records are text).
 
 Other tools' shards in this directory (each its own reader; SELF_HOSTING_PLAN.md §75, §81):
 
@@ -62,10 +73,14 @@ Other tools' shards in this directory (each its own reader; SELF_HOSTING_PLAN.md
     lsp-*.txt      klk/tools/lspgold.py: the language server's answers to
                    tests/lsp/sessions (whole: `<| MESSAGE` lines) and to generated
                    sessions (digests: `msgs N D`, `blk I D...` per 16 messages)
+    lsp-specs.txt  the fault and batch sessions' spec lists (each spec a record of
+                   lsp-fault.txt or lsp-batch.txt)
     frozen-*.txt   klk/tools/frozen.py: one line a job, `KEY<TAB>s N<TAB>e D...`:
-                   SH5's probes (outside the repository), SH5m's mutants, fmt's,
-                   Markdown's and gen-board's seeded mutants (tests/genboard holds
-                   gen-board's frozen inputs)
+                   SH5's probes (outside the repository: frozen-probes.source names
+                   its archive, ~/Documents/src/kl-corpus, and digests; a missing or
+                   different corpus fails), SH5m's mutants, fmt's, Markdown's and
+                   gen-board's seeded mutants (tests/genboard, tests/fmtmut and
+                   tests/mdmut hold their frozen inputs)
 
 klk/tools/gates.sh runs them all, and the gates that need no stored answer, with
 build/klc alone.
