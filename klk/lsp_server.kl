@@ -29,6 +29,10 @@
 //!    target, its `reads`, its `program` and `context` (compared at use) and `open` (refreshed at
 //!    use); nothing else an analysis reads may change while it is kept (established here, relied
 //!    on by every request and `publish`; checked by lspgold.py --nocache and sh6.py props).
+//!    The one exception, as before R2 and under KLK_LSP_NOCACHE=1: a module's identity through
+//!    a symlink (modules.kl `identity`, lsp_base.kl `canonical`'s memo) is not in `reads`, so a
+//!    link retargeted to a file with the same text keeps the stale identity (SELF_HOSTING_PLAN
+//!    §89.6, OPEN_ITEMS; and KLK_LIB's `check_lib` reads, which no gate edits).
 //!  - `Server.new` must run before the first analysis: it installs `LSP_FRONT_HOOK`, without
 //!    which no analysis has an outline or a captured module (established here, relied on in
 //!    lsp_base.kl `analyze`; see its header).

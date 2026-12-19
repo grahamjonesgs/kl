@@ -297,7 +297,7 @@ checker would otherwise end a session that should survive it.
   still published after each change, so a kept analysis gives the same bytes. `KLK_LSP_NOCACHE=1`
   drops every analysis at every change, as before R2: lspgold.py `--nocache` (gate lspnocache)
   runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request and publish twice,
-  from the kept analyses and with every analysis dropped (sh6.py props, part `cache`). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
+  from the kept analyses and with every analysis dropped (sh6.py props, part `cache`). The one input not recorded is a module's identity through a symlink (modules.kl `identity`, lsp_base.kl `canonical`'s memo): a link retargeted to a file with the same text keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (OPEN_ITEMS, R2 review follow-ups). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
   lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in lsp_base,
   lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the fault injection
   `KLK_LSP_FAULT` used by the tests).

@@ -2011,12 +2011,28 @@ def form_props(a):
         elif st not in (0, 1) or b'<panic>' in err:
             rep.differ(f'cache crash {name}', f'status {st}')
     if 'cache' in parts:
-        items = [('replay', os.path.relpath(f, HOME), f) for f in session_files(a) if '/gen/' not in f]
-        items += [('replay', os.path.relpath(f, HOME), f) for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % (10 * a.every) == 0]
-        items = [x for x in items if x[2] in set(readable(a, rep, [y[2] for y in items]))]
+        # Every multi-document job each run (two or more didOpens: the committed sessions that
+        # have them, the supervisor's fixtures, the multidoc sessions), and a rotating tenth of
+        # the single-document ones (the other committed and the generated sessions), chosen by the
+        # tree's sources digest (sampled): with one document the server's cache and its absence
+        # coincide, so those test only a request that mutates a kept analysis. --cache-all: every job.
+        files = [f for f in session_files(a)]
+        opens = re.compile(rb'textDocument/didOpen","params":\{"textDocument":\{"uri":"([^"]*)"')
+        # (distinct URIs: a generated session opens one document again and again)
+        multi = lambda f: len(set(opens.findall(open(f, 'rb').read()))) >= 2  # noqa: E731
+        every_all = getattr(a, 'cache_all', False)
+        mfiles = [f for f in files if multi(f)]
+        mset = set(mfiles)
+        sfiles = [f for f in files if f not in mset]
+        single = sfiles if every_all else sampled(sfiles, a.every)
+        items = [('replay', os.path.relpath(f, HOME), f) for f in sorted(mfiles + single)]
+        ok = set(readable(a, rep, [y[2] for y in items]))
+        items = [x for x in items if x[2] in ok]
         items += [('live', 'fixture ' + n, g) for n, g in sorted(lsp_fixtures(tmp).items())]
         progs = sorted({(os.path.relpath(p, REPO), p) for p, _ in stages.corpus(REPO) if os.path.getsize(p) < SESSION_MAX})
         items += [('live', 'multidoc ' + n, g) for i, (n, g) in enumerate(md_sessions(progs)) if i % a.every == 0]
+        print(f'sh6.py props: cache part: {len(mfiles)} multi-document sessions, {len(single)} of {len(sfiles)} single-document'
+              f' (sample {sample_offset()} of {SAMPLE_OF}{", every job" if every_all else ""}), {len(items)} jobs', file=sys.stderr)
         pool(a, items, cache_one)
     # Rename keeps the program: each rename's edits applied, the IR the
     # same with the new name read as the old (three kinds of name).
@@ -2757,6 +2773,7 @@ def add_args(s, name):
         s.add_argument('files', nargs='*', metavar='FILE', help='only these (a partial run: applyfix-known.txt not judged for stale entries)')
     if name == 'props':
         s.add_argument('--parts', default='fmt,doc,lsp,rename,cache', help='the properties judged')
+        s.add_argument('--cache-all', action='store_true', help='part cache: every single-document session too, not a rotating tenth (R2, \u00a789.6)')
 
 
 def sources_digest():
@@ -2767,6 +2784,23 @@ def sources_digest():
     sys.path.insert(0, os.path.join(REPO, 'bootstrap'))
     import sources_digest
     return sources_digest.digest(REPO)
+
+
+SAMPLE_OF = 10
+
+
+def sample_offset():
+    """Which tenth of the single-document jobs the cache gates run (R2's review, MINOR 5): a
+    deterministic function of the tree's sources digest, so a given tree always runs the same
+    sample and an edit to the sources moves it (`SELF_HOSTING_PLAN` §89.6)."""
+    return int(sources_digest(), 16) % SAMPLE_OF
+
+
+def sampled(items, every=1, offset=None):
+    """The rotating sample of ITEMS (a list in a stable order): every (SAMPLE_OF * EVERY)th, from
+    the tree's offset."""
+    off = sample_offset() if offset is None else offset
+    return [x for i, x in enumerate(items) if i % (SAMPLE_OF * every) == off % (SAMPLE_OF * every)]
 
 
 def known_build(a):

@@ -13659,6 +13659,8 @@ an edit can change", revised for the review's M1, m2 and m3). Commits: the serve
 
 Documented in klk/ARCHITECTURE.md §6, lsp_server.kl's header (a new invariant: a kept analysis,
 once `analysed` has checked it, is what a fresh one would be) and lsp_base.kl.
+The invariant has one exception (the R2 review's MINOR 1, §89.6): a module's identity through a
+symlink.
 
 The effect: a keystroke in main.kl redoes main.kl only; opening a module of an open program redoes
 nothing but the module. A keystroke in a module still redoes every module analysis of its program
@@ -13750,15 +13752,19 @@ lspA1 build's list / R2's:
 | fault fixture two | 12/12/8 | | | 9/9/5 | | 1/1/1 | 2/2/2 | |
 | fault gen modules_borrow | 39/39/39 | 12/12/12 | 6/6/6 | 13/13/13 | 5/5/5 | 5/5/5 | 2/2/2 | |
 
-Every kind is still exercised in every session. `--explain` exits 3 all the same: its rule
-"a spec K0's list has and K's hasn't" (§87.6) lists as LOST every `analysis:N` past R2's count
-(analysis:50 of fixture crash, say), which R2 makes unreachable by construction. Of the fixtures'
+Every kind is still exercised in every session. `--explain` exited 3 all the same: its rule
+"a spec K0's list has and K's hasn't" (§87.6) lists as LOST each spec of K0's list that K's lacks,
+by number: the `analysis:N` past R2's count (analysis:50 of fixture crash, say), which R2 makes
+unreachable by construction, and the renumbered quartile specs (modules_borrow's `analysis:8`,
+`analysis:17`, ...) too. §89.6 fixes the tool: `--respec` and a judgement by kind. Of the fixtures'
 own specs (sh6.py FIXTURE_FAULTS, the SH6f1 review's repros), `two`'s `analysis:4,analysis:5`,
 `analysis:4,analysis:6` and `analysis:2,analysis:3,analysis:4` (two deaths in one publish, the
 first failed analysis cached) can no longer fire in the lockstep fault form: there each publish
 analyses only the one document just opened. The batch form, which opens the three in one group,
 still has them (batch fixture two is unchanged). `mature`'s `analysis:3,analysis:30` went the same
-way. `specs_of` drops a fixture spec past the count, as it always did.
+way. In batch fixture mature `analysis:20,request:textDocument/formatting:3` was dropped too (a
+similar one, `analysis:9,request:...formatting:3`, remains). `specs_of` drops a fixture spec past the
+count, as it always did; since §89.6 it says so on stderr.
 
 **The new records:** 140 multidoc records, `status 0` each, no `listing-bad` line, no stderr.
 `--twice` equal; `--nocache` equal.
@@ -13827,3 +13833,70 @@ kl-cargo-slot.sh; refactor_check took the corpus lock itself.
 | refactor_check_test.py | 30 tests, OK (with `lspnocache` in `GATES`) |
 
 This section is a docs-only commit after the run, so the log is of 7ca88c2d, not of the head.
+
+### 89.6 Review fix-ups
+
+The R2 review (~/.cache/kl-lspA2-review/review.md) approved R2 (no blocker, no major) with five
+minor findings and four nits. Fixed here, tools and documents only; the server's logic is
+unchanged (lsp_server.kl gained four lines of header comment, so the build's sources digest
+moved: the gates below ran on a `build-tools.sh` build of this tree, ~/.cache/kl-lspA2-tmp/build3).
+
+- **MINOR 1, symlink identity.** lsp_server.kl's header invariant, klk/ARCHITECTURE.md §6 and §89.1
+  now state the exception: a module's identity (modules.kl `identity`, `process.canonicalize`; and
+  lsp_base.kl `canonical`'s memo) is not in `reads`, so a symlink retargeted to a file with the same
+  text keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (not a regression;
+  KLK_LIB's `check_lib` reads are the other exception, which no gate edits). OPEN_ITEMS records
+  the exact fix (store the canonical path in `ReadRec`, compare it, make the memo not outlive a
+  batch).
+- **MINOR 3, `--respec`; LOST.** `lspgold.py --respec 'SESSION=REASON'` (repeatable; SESSION as the
+  record keys have it, `fault fixture two`) is the builder's scratch respec.py in the tree: alone,
+  it recomputes the named sessions' spec lists with this build, stores them in lsp-specs.txt, prints
+  what went and what came, and writes the keys for `--update` (the old and new specs, one per line,
+  in the run's tmp directory). With `--explain` (and `--against K0`), nothing is stored and the named
+  sessions are judged by kind of death point: each kind the reference list (K0's, else the stored
+  one) exercised must still be exercised by this build's, the renumbering reported as "renumbered or
+  gone N, new M" instead of LOST; the other sessions are judged as before. Checked on the ten
+  sessions of §89.3: alone, the recomputation reproduces the stored lists exactly (no change to
+  lsp-specs.txt); with `--explain --against` the lspA1 build (`--only fault,batch --match` none, since
+  nothing needs running) every kind has its count (analysis 9/10/11 down to 9/10/10 and so on, the
+  table of §89.3), `--explain: PASS`, exit 0. §89.3's description of LOST was loose: the rule lists
+  each spec of K0's list that K's lacks, which was the `analysis:N` past R2's count and also the
+  renumbered quartile specs (modules_borrow's `analysis:8`, `analysis:17`); corrected above.
+- **MINOR 4, dropped fixture specs.** `specs_of` and `batch_specs` now name each dropped hand-written
+  FIXTURE_FAULTS entry on stderr (`keep_fixture_specs`). On the ten sessions it names `two`'s three
+  lockstep repros, `mature`'s `analysis:3,analysis:30` (fault and batch form) and, in batch fixture
+  mature, `analysis:20,request:textDocument/formatting:3`; §89.3 says so. "A fault form of the
+  two-programs fixture" (a death in `analysed`'s recheck, or after a `check_disk` drop) is in
+  OPEN_ITEMS as a follow-up for R3 and C3.
+- **MINOR 5, sampled gates.** Both gates run every multi-document job each run and a rotating tenth
+  of the single-document ones. The rotation is `sh6.sample_offset()`, the tree's sources digest
+  (BUILD-INFO's `sources`) modulo 10: a given tree always runs the same sample, any edit of klk/,
+  lib/ or runtime/klrt.c moves it; `--every N` thins the sample further. `sh6.py props --parts cache`
+  takes the committed and generated sessions with two or more distinct documents opened, the
+  supervisor's fixtures and the multidoc sessions each time, and the tenth of the other sessions
+  (this tree's: 89 multi-document, 675 of 6,747 single-document, 911 jobs, against 1,033; most
+  generated sessions were already a tenth, so the saving is the committed single-document ones);
+  `--cache-all` runs every one (use before a phase closes). `lspgold.py --nocache` takes every record
+  whose session opens two or more documents (411) and 447 of the 4,465 single-document ones (sample
+  1 of 10), 858 jobs against 4,876; `--nocache-all` runs every record. Both print the counts.
+- **MINOR 2, hover-only bench.** tests/lsp/bench/bench.py has `five-hover`: the five open, a hover in
+  main.kl alone in its batch, timed to its answer (at least 15 a run). A smoke run (`--runs 1`,
+  forced at load 5, not a measurement) gave a median 8 ms with peak 486 MB, as the review's 6.6 to
+  7.8 ms; the full benchmark was not run (the load never fell below 2). No target is set until an
+  idle run measures it. OPEN_ITEMS lists a cheaper `check_disk`.
+- **NITs 1 to 4** are in OPEN_ITEMS (the two-programs re-run, `read_open`'s double read, the cache
+  check's side effects and failed analyses' reads, the wording of `Found`'s comment and the 2 MB).
+- **Tests.** klk/tools/lspgold_test.py (6 tests: the rotation covers every item once over the ten
+  offsets and is deterministic; `--respec` refuses a missing reason or form; a dropped fixture spec
+  is named); refactor_check_test.py (30 tests, OK).
+
+| gate (build of this tree, load 5 to 12, the corpus lock) | result |
+|---|---|
+| lspgold | 5,175 jobs, 0 differ, 0 stale, 0 unstable, 267 s |
+| lspgold --nocache | 858 jobs (sampled), 0 differ, 66 s (252 s for 4,876) |
+| sh6.py props --parts cache | 911 jobs, 0 differ, 0 harness failures, 855 s (at load 10 to 15) |
+| lspgold --explain --against lspA1 --respec x10 | PASS |
+
+Not rerun: the full gates.sh (no klk/*.kl logic changed; a comment only, so klc-tools differs from
+the first build by its line numbers). A first props run took 15 minutes before starting because the
+list was built with a quadratic `set()` in a comprehension; fixed before the run above.

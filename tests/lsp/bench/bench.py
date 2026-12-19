@@ -32,6 +32,10 @@ The scenarios:
                      once (the post-h2 design's p5c)
   five-burst-vscode  the same five keystrokes as VS Code sends them while typing, 0.1 s apart:
                      each completion cancelled by the next keystroke, the last one answered
+  five-hover         the five open: a hover in main.kl alone in its batch (no edit), timed to its
+                     answer: the per-batch cost of R2's check_disk (the review's MINOR 2: a
+                     request-only batch, which the keystroke scenarios don't see; at least 15 hovers
+                     a run, the medians in ms: 0.7 ms on lspA1, 6.6 to 7.8 ms on R2)
   five-open          a new server: opening the five, until all five are published
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
@@ -76,7 +80,7 @@ KLK = os.path.join(DOCS, 'klk')
 FIVE = ['main.kl', 'check.kl', 'types.kl', 'parser.kl', 'lower.kl']
 TWO = ['main.kl', 'tools.kl', 'lsp_server.kl', 'super.kl']
 SCENARIOS = ['small', 'five-one-main', 'five-one-check', 'five-editor-check', 'five-burst', 'five-burst-vscode',
-             'five-open', 'tools-one', 'two-programs', 'restore']
+             'five-hover', 'five-open', 'tools-one', 'two-programs', 'restore']
 # How long one wait for the server may take before the run is abandoned (s).
 WAIT = 1800
 QUIET = 1.0
@@ -375,6 +379,23 @@ def restore(s, docs, runs):
     return out
 
 
+def hovers(s, docs, runs):
+    """At least 15 times: a hover in main.kl, sent alone and timed to its answer, with nothing else
+    in the batch (no edit): what a batch that only asks costs."""
+    path, text = docs['main.kl']
+    pos = lsp_pos(text, text.index('fn main') + 3)
+    out = []
+    for _ in range(max(runs, 15)):
+        t0 = time.time()
+        s.request('textDocument/hover', {'textDocument': {'uri': uri(path)}, 'position': pos})
+        t = s.settle(1, t0=t0)
+        if t is None:
+            raise SystemExit('bench: five-hover: the server ended or hung')
+        out.append(t)
+    s.sample_peak()
+    return out
+
+
 def run_scenario(name, tools, xdg, runs):
     """(times, worker peak MB, notes)."""
     sample = os.path.join(DOCS, 'tests/lsp/sample.kl')
@@ -405,6 +426,8 @@ def run_scenario(name, tools, xdg, runs):
             times = burst(s, docs['check.kl'], runs, False)
         elif name == 'five-burst-vscode':
             times = burst(s, docs['check.kl'], runs, True)
+        elif name == 'five-hover':
+            times = hovers(s, docs, runs)
         elif name == 'restore':
             times = restore(s, docs, runs)
         else:
