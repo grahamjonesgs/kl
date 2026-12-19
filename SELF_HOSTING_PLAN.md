@@ -13484,6 +13484,696 @@ after 2b942f2e, full `gates.sh`: **PASS**, every gate:
 | fixedpoint | holds |
 | suite | 16,464 passed, 0 failed; 0 categories skipped |
 
+## 87. Phase A1: benchmark, refactor gate, cancel (2026-12-19)
+
+Branch `lspA1` from h2 5c3a712, the first steps of phase A of the post-h2 plan
+(~/.cache/kl-posth2-tmp/posth2-design.md, revision 1; review design-review.md): R0, P0 and R1.
+§86 is L1a's. Commits: R0 f595189f, P0 6945cfd1, R1 becf1bfc with its new records e71ffd3f, and
+the R1 behaviour change to 4 batch sessions aa0e5811 (87.3), kept apart. The review fix-ups: 87.6.
+
+### 87.1 R0: the benchmark
+
+tests/lsp/bench/bench.py (from the prototype in ~/.cache/kl-posth2-tmp/bench) measures how long
+`klc-tools lsp` takes to settle on klk's own sources, in units of U: one analysis of klk/main.kl,
+the median of 3 times from opening it alone to its first publish, measured in the same run.
+"Settle" is the time from the last message sent to the server's last message before 1 s of quiet,
+once every request has its answer and the edited document is published at its new version. Each
+scenario runs 5 times: median and maximum, in seconds and in U, and the worker's VmHWM. The
+scenarios are the design's 1.3 (small, five-one-main, five-one-check, five-editor-check,
+five-burst, five-burst-vscode, five-open, two-programs with its reference tools-one, restore), but
+not `trace`: it replays a recorded VS Code session with its own delays, and the session log has no
+times, so it waits for a recording from Graham with times added to KLC_LSP_LOG. It refuses to run
+above nproc/2 load (exit 2; `--force-load`). `--check targets.txt --phase P` judges the medians
+with a 25% margin; the phases are `today` (after R1, a regression bound), `R3` and `R7` (the
+design's targets). `--docs TREE` takes another checkout's documents; `--only=` measures U alone
+(refactor_check.py's `--speed`). A whole run takes about 27 minutes now.
+
+The burst scenarios type a word in a comment at the top of a function in check.kl. My first
+version typed a bare name, a parse error that stops each analysis early: five keystrokes then cost
+less than one. Comment typing keeps each analysis whole, as the design's p5c did.
+
+Measured on the 24-core PC, under the corpus lock, at load 0.8 to 1.1 (base: the h2 build; the
+second base column is a separate run of the bursts):
+
+| scenario | h2 | h2 again | R1 | design (U = 3.3 s) |
+|---|---|---|---|---|
+| U (main.kl alone) | 2.58 s | 2.54 s | 2.54 s | 3.2 to 3.4 s |
+| small | 0.013 s | | 0.014 s | 0.014 s |
+| five-one-main | 5.24 U | | 5.26 U | 5.4 U |
+| five-one-check | 5.74 U | | 5.26 U | 5.3 U |
+| five-editor-check | 5.78 U | | 5.28 U | 5.5 U |
+| five-burst (p5c) | **17.39 U** (44.9 s) | 16.75 U | **10.57 U** (26.9 s) | 17 U (55.8 s) |
+| five-burst-vscode | **18.35 U** (47.3 s) | 16.54 U | **10.46 U** (26.6 s) | (not measured) |
+| five-open | 6.23 U | | 6.29 U | 6.4 U |
+| tools-one | 1.16 U | | 1.18 U | 3.8 to 3.9 s |
+| two-programs | 4.75 U (4.10 x tools-one) | | 4.81 U (4.07 x) | 16.0 s |
+| restore | 5.09 U | | 5.18 U | 17.2 s |
+| worker peak, five | 540 to 543 MB | | 543 to 564 MB | 536 MB |
+
+The ratios to U reproduce the design's. **Repeatability:** a first h2 run, started at load 7.5,
+agrees with the second within 10% on most scenarios, but five-one-check, five-editor-check
+(5.24 against 5.74 and 5.78 U) and tools-one differ by 10 to 13%. The two burst runs differ by 4%
+and 11% (five-burst-vscode's 5 runs in the first spread from 43.3 to 47.5 s). The R1 run's runs
+are within 1% of each other. A second h2 and R1 pair: 87.5.
+
+**R1's effect:** the bursts fall from about 17 to 18 U to 10.5 U (-40%): their completions are
+cancelled in the batch and analyse nothing. What is left is two publishes of the five documents:
+the first keystroke arrives alone and starts a publish, and the rest wait for it as one batch.
+Nothing else moves (each within the runs' spread). R2 and R3 make each publish cheaper.
+
+### 87.2 P0: the refactor gate
+
+- **klk/tools/refactor_check.py** runs gates.sh (`--quick`, `--only`, `--skip`, `--log`), or
+  reads a finished run's logs (`--from-log DIR`; gates.sh now writes DIR/summary.txt), and
+  classifies every record the stored-answer gates (expect, unitgold, lspgold, frozen) report as
+  differing, new or stale. Only fmt-repo's (`fmt PATH`) and frozen fmtmut's records of a file
+  that differs from the base (`--base REV`, default the merge base with main) may change. Every
+  other gate must pass, and a stored-answer gate that failed with nothing to classify fails.
+  - `--comments-only`: each changed .kl file's tokens equal the base's (`klc dump-ast --tokens`,
+    spans dropped; comments and doc comments are not tokens; klc-tools' after P4 moves the dump).
+    An added or deleted .kl file fails.
+  - `--speed --base-klc K0`: K against the base's build. `klc check klk/main.kl`, the median of 5
+    runs interleaved, within 5%, its peak shown. U and the worker's peak from the bench, each
+    build on its own tree's documents, within 10%. The self-build, the median of 3, within 10%.
+- **lspgold.py --explain [--allow CLASS,...]**, the design's 1.4 procedure:
+  - It counts the differing records by class: new, changed or stale; the family; a fault or
+    batch record's death points (its spec's kinds: request, write, analysis, probe, answered,
+    published, restore, crash; `base`); and the documents the session opens.
+  - `--allow` names the classes a step may change (`FAMILY` or `FAMILY:KIND`; a spec is in a
+    kind's class when one of its death points is that kind). A changed record outside them exits 3.
+  - For each fault or batch session with a changed record, its base record must be unchanged and
+    its spec list is recomputed: the count of each kind is printed stored and recomputed, and a
+    kind no longer exercised exits 3. A batch session's recomputed list lacks the probe-owner
+    specs, whose owners came from the Rust klc's log, so its probe, write and answered counts
+    drop for that reason alone.
+- **Verified:**
+  - `--comments-only` passes a comment edit in klk/lexer.kl ("4983 tokens, the same") and catches
+    a seeded one-character code change (`+ 10` to `+ 20`: "the tokens differ ... Int(10) / Int(20)").
+  - The classifier on a constructed log allows an edited file's fmt-repo and fmtmut records and
+    fails every other kind (expect, lspgold, frozen; new and stale).
+  - `--from-log` on this branch's full gates run with `--base HEAD` (no file differs): 87.4.
+  - `--explain` on a perturbed stored record (fixture batch, `analysis:4,analysis:5`): class
+    `changed batch analysis, 2 docs`; outside `--allow batch:request`, exit 3; coverage stored
+    22, recomputed 22, no kind lost.
+  - Its real use is R1's batch change (87.3).
+  - `--speed` was run once, base against the final build: 87.4.
+
+### 87.3 R1: cancel
+
+- **The worker** (lsp.kl) reads a batch whole, to its `batch` control or the input's end, before
+  handling any of it.
+- **A cancelled request** is one that a `$/cancelRequest` later in the same batch names, the ids
+  compared as JSON values (`Json.same`: 5 and 5.0 match, 3 and "3" don't). It is answered
+  RequestCancelled (-32800, "the request was cancelled") and analyses nothing.
+  - It is checked after the request fault, so `request:`/`write:` fault counts stay the
+    supervisor's, which counts every request. A death there is answered -32803 by the
+    supervisor, as before.
+  - It still gets its `M` mark and `S` line, so super.kl is unchanged (comments only).
+  - `initialize` and `shutdown` are never cancelled: they change the state the supervisor's log
+    replays.
+  - A cancel before its request, or in a later batch, does nothing.
+- **`--replay`** applies the same rule per logged batch: the messages between `p` events.
+- **Documented in** ARCHITECTURE §6 and the headers of lsp.kl and super.kl.
+
+**Sessions** (all new records, e71ffd3f):
+- tests/lsp/sessions/cancel_in_batch.log: in one batch, hover 2 and documentSymbol 5 are
+  cancelled (by 2 and 5.0); completion 3 and definition "4" are not (by "3" and 4); a cancel
+  before its request; shutdown with a cancel.
+- cancel_answered.log: cancels of an answered request, of an unknown id, and of a formatting
+  request in its own batch.
+- The supervisor fixture `cancel` (sh6.py), kept in its groups by the batch form. Its own specs
+  include a request death and a write death in a cancelled hover, and a death in a cancelled
+  completion. With the specs computed by lspgold, that makes 20 specs each in fault (lockstep,
+  where nothing is cancelled) and batch.
+
+**Stored answers that changed (aa0e5811): not 0 as the design expected.**
+- The design's claim "gen sends its one cancel in a batch of its own" holds for the lockstep forms
+  (gen, live, fault), not for `batch`. That form regroups each generated session into groups of up
+  to 6 messages, and in 4 of its 7 generated sessions the cancel shares a group with the request
+  it names, a `textDocument/codeAction` in each:
+  - tests/fail/collect_routes_fail.kl (id 115);
+  - tests/fail/lt2_f_orphan5.kl (id 114);
+  - tests/run/closures_option_infer.kl (id 125);
+  - tests/run/lts_fu_for_held_local.kl (id 114).
+- In each, R1 answers that codeAction -32800. `--against` the h2 build shows exactly that one
+  message changed in each base transcript, and nothing else.
+- `--explain`: 4 changed base records; spec coverage kept (request 6, analysis 9, published 2 in
+  both; the fewer probe, write and answered specs are the probe-owner limit above).
+- 104 records were stored by key: each session's base and its klc-form specs. The 28 klk-only
+  specs (answered:, published:) are same-as-base and follow it.
+- The family's 153 jobs for these sessions then ran `--twice`: 0 differ, 0 unstable.
+- This is R1 doing what it should, but it is a change of stored answers the brief didn't expect,
+  so it is a commit of its own: dropping it means rethinking R1 or the batch form.
+
+### 87.4 Gates
+
+The pair build/klc and klc-tools built by `klk/tools/build-tools.sh` (with the h2 build) at
+aa0e5811, tree clean, sources 2fe8d806...; `klk/tools/gates.sh` in full under the corpus lock,
+with GATES_CARGO through kl-cargo-slot.sh. Logs in ~/.cache/kl-lspA1-tmp/logs/gates.
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl and klk/tools.kl: all passed (tools.kl 35) |
+| lspgold | 5,028 jobs (h2's 4,982, plus 46 new), 0 differ, 0 stale |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,032 jobs, 0 differ |
+| applyfix | 3,607 jobs, 0 differ; the 6 known met |
+| fixedpoint (`--dumps`) | holds; dump D identical |
+| suite | 16,464 passed, 0 failed, 0 categories skipped |
+| `refactor_check.py --from-log` of this run, `--base HEAD` (no source differs) | PASS: every gate passes, nothing to classify |
+| lspgold before storing (the R1 build) | 4,988 jobs: 6 new (2 sessions, 2 live, the fixture's fault and batch bases) and the 132 batch records of 87.3; nothing else |
+
+### 87.5 The second pair, repeatability and speed
+
+A second pair under the lock: h2 started at load 5.0 (my wait was for a load under 6), the final
+build at load 1.8:
+
+| scenario | h2 (2nd) | R1 (2nd, build/ at aa0e5811) | R1, 1st and 2nd |
+|---|---|---|---|
+| U | 2.60 s | 2.60 s | 2.54, 2.60 s |
+| five-one-main | 6.19 U | 5.83 U | 5.26, 5.83 U (11%: one run 14.6, four 15.0 to 15.4 s) |
+| five-one-check | 6.12 U | 5.26 U | 5.26, 5.26 U |
+| five-editor-check | 5.37 U | 5.19 U | 5.28, 5.19 U |
+| five-burst | 17.97 U | 10.41 U | 10.57, 10.41 U |
+| five-burst-vscode | 16.99 U | 10.21 U | 10.46, 10.21 U |
+| five-open | 6.22 U | 6.18 U | 6.29, 6.18 U |
+| tools-one | 1.30 U | 1.15 U | 1.18, 1.15 U |
+| two-programs | 5.27 U | 4.72 U | 4.81, 4.72 U |
+| restore | 5.74 U | 5.06 U | 5.18, 5.06 U |
+
+- **Repeatability.** On an idle machine (the two R1 runs, at load 1.1 and 1.8) every scenario
+  repeats within 2.5%, but five-one-main within 11%. The h2 run started at load 5 is 5 to 18% higher
+  than the idle one. So the design's nproc/2 refusal (12 here) is too permissive for a 10% claim;
+  I kept it as designed, and a write-up should quote runs started below load 2 or so.
+- **R1's effect holds in every pair:** five-burst 16.8 to 18.0 U at h2 against 10.4 to 10.6 U, and
+  five-burst-vscode 16.5 to 18.4 U against 10.2 to 10.5 U. Nothing else moves beyond the noise.
+- **`refactor_check.py --no-gates --speed --base 5c3a712 --base-klc` (the h2 build)** against
+  build/ (R1): PASS.
+  - `klc check klk/main.kl`: 1.798 against 1.804 s (+0.3%); peak 114 MB both.
+  - U: 2.536 against 2.577 s (+1.6%); the worker's peak 179 MB both.
+  - The self-build: 44.9 against 44.8 s (-0.2%); peak 703 MB both.
+
+### 87.6 Review fix-ups
+
+The review (~/.cache/kl-lspA1-review/review.md) approved R0 and R1 and the 132 changed batch
+records, and found two MAJOR holes in P0's refactor_check.py. All its findings are fixed here,
+on lspA1 (commits fc9f7d99, 583c611a, 964928e6, a52fc123; this write-up after them).
+
+**MAJOR 1: refactor_check trusted a stale or partial summary.txt.**
+- **gates.sh** removes DIR/summary.txt at its start and writes it as it exits, however it exits
+  (an EXIT trap; HUP, INT and TERM exit through it):
+  - `gates-summary 2`, `klc K`;
+  - the tree, taken at the start by the new klk/tools/treeid.py: `head`, `dirty`, `worktree` (a
+    digest of `git diff HEAD --binary` and the untracked files) and `sources`
+    (bootstrap/sources_digest.py's digest);
+  - `flags`: --quick, --only, --skip, --no-probes, --allow-skips, or `none`;
+  - a PASS or FAIL line for each gate run, `SKIP  NAME (why)` for each not run (--only/--skip,
+    --no-probes, not reached after a failed build-info or an early exit);
+  - the warnings, and `exit N`, gates.sh's exit status. A summary without `exit` is of a killed run.
+- **refactor_check.py** refuses:
+  - no summary, or one from before this change (no `gates-summary 2`);
+  - a run that never ended (no `exit`), or exited 2 or more;
+  - an `exit` that isn't the status gates.sh returned to it, or that disagrees with the gates
+    (0 with a FAIL, 1 with none);
+  - when it ran gates.sh: a summary older than the run (and it removes any old one first, so a
+    gates.sh that never starts leaves none);
+  - another tree: head, worktree digest, dirty flag or sources other than the tree under test's.
+    So a `--from-log` of a run made before an edit, or on another branch, fails;
+  - a partial run: any flag, a gate missing or SKIP, a warning. `--allow-partial` accepts it, and
+    the verdict says `PASS of a PARTIAL gates run ... NOT the refactor gate's verdict`.
+- **The corpus lock** (the review's incident): refactor_check takes `flock -o
+  ~/.cache/kl-oracle-full.lock` around gates.sh, unless one of its ancestors holds that lock
+  already (read from /proc/locks: a caller that wrapped it in the same flock would otherwise
+  wait for itself forever). `--no-lock` runs without it and says so. gates.sh's header and
+  klk/tools/README.md say gates.sh takes no lock and its caller must.
+
+**MAJOR 2: an allowed DIFF hid another failure in the same gate.** Each stored-answer tool's
+final count line is now parsed and reconciled with the records listed:
+- expect: `differ`, `fail their own lines`, `stale`, `unstable`, `harness failures`;
+- lspgold: `differ`, `stale`, `unstable`, `harness failures`;
+- frozen: `differ`, `stale`, `unstable`, `property failures`, `harness failures`;
+- unitgold: `differ` (its DIFF and STALE lines).
+A gate fails unless its unstable, property, harness and own-line counts are 0 and its `differ`
+and `stale` equal the distinct records listed (a key as the tool counts it: expect's and
+lspgold's key, which may have two lines, the IR digest's or `against` the base; frozen's family
+and key). Also failed: no count line (the tool didn't finish), a FAIL with a status other than 1,
+a PASS whose log lists records, and frozen's ``DIFF ...: `check` gives`` lines (check and the
+build disagree), which were parsed as fmtmut differences before.
+
+**MINOR 2: fmt-repo DIFFs.** A fmt-repo record is `same` while the file is `klc fmt`-clean, so a
+DIFF means it no longer is: never allowed. Allowed: NEW whose record is `same`, of an added file;
+STALE of a deleted file; for a guide's fence (`fmt PATH:LINE`), NEW `same` and STALE in an edited
+Markdown file (its fences move). frozen fmtmut: DIFF of an edited file, NEW of an added one, STALE
+of a deleted one.
+
+**MINOR 3: `--explain`'s coverage check.**
+- **`--accept-base 'SESSION=REASON'`** (with `--against K0`) accepts a named, explained change of a
+  fault or batch session's base record. Every changed record of the session must then show the
+  base's change and nothing else: the lines its full output gained from K0 to K equal the base's,
+  and the lines it lost are the same messages (an answer by its id: the old answer may differ
+  under a fault). Positions are dropped. Those records are `explained` and outside --allow's
+  judgement. Anything else (a death that moved to another message, a recovery that changed, a
+  fault that no longer fires) exits 3, as does an --accept-base whose session's base didn't change.
+- **With `--against K0`** the spec lists are recomputed with K0 and with K by the same method, and
+  a spec K0's list has and K's hasn't exits 3 (stored / K0 / K counts printed). This removes the
+  probe-owner confusion: both recomputed lists lack those specs.
+- **Without `--against`** the old check stays, and the output and docstring now state its limits:
+  request, write, answered and published specs come from the session's messages alone; analysis
+  and probe specs drop only if the totals collapse; a spec that fires in another message is not
+  seen.
+- **Tested on R1's real change** (a scratch tree with h2's lsp-batch.txt, the four sessions,
+  `--against` the h2 build): `--explain: PASS`. All 132 records are `explained`: 4 bases and 128
+  fault records, each "dropped the answer to N; added the -32800". The death points stored / K0 / K
+  were request 6/6/6, write 6/4/4, analysis 9/9/9, probe 9/5/5, answered 7/5/5, published 2/2/2,
+  so none was lost.
+  - A first version compared the lost lines exactly. It flagged one record,
+    `collect_routes_fail | analysis:6,analysis:7`, whose old answer to the codeAction was `[]`:
+    the fault had poisoned the document. Hence answers are compared by id.
+  - Negative: the same session without --accept-base exits 3 ("its BASE record changed"). An
+    --accept-base of the `cancel` fixture, whose records were new there, also exits 3.
+
+**MINOR 1: live cancel coverage.** The batch family now also runs tests/lsp/sessions/
+cancel_answered.log and cancel_in_batch.log in their logged batches (the groups between `p`
+events, as `--replay` groups them), so the live worker's cancel path is stored. These are 20
+new records, with spec lists computed by the update:
+- cancel_answered: 8, its base and 7 specs. published:2 was dropped: the session has one
+  document, so that fault can't fire, and the update's harness check said so.
+- cancel_in_batch: 12, its base and 11 specs.
+- `--twice`: 0 differ, 0 unstable.
+- The live transcripts (batch form, full output) equal the sessions family's `--replay`
+  transcripts message for message (7 and 9 messages). So the live=replay check of R1 is now stored
+  as two records that must agree. In cancel_in_batch, hover 2 and documentSymbol 5 are answered
+  -32800 live.
+- The batch docstring no longer says every record is the Rust klc's.
+
+**MINOR 4, NIT 6, NIT 7, NIT 8: R0.**
+- **Load.** bench.py refuses to start above `--max-load` (default 2; `--force-load` still runs).
+  It records the load before each scenario (in its line and the JSON).
+- **U drift.** It measures U again at the end and prints the drift, flagged above 5%. The ratios
+  use the first U.
+- **U's definition.** U is open-to-first-publish, said in its docstring and targets.txt (the
+  design's was a keystroke on main.kl alone).
+- **settle's docstring** now names the clock start: the keystroke's first message, a burst's last
+  keystroke, a restore's kill.
+- **restore** is timed from the kill, not 0.3 s after it.
+- **Peak targets.** targets.txt has `SCENARIO peak N MB` and `SCENARIO peak N x main` lines, judged
+  with a 5% margin (main = the worker's peak with main.kl alone, measured with U):
+  - [today]: five-one-main 545, five-one-check 550, five-burst-vscode 560 MB;
+  - [R3]: five-one-main and five-one-check at most 450 MB;
+  - [R7]: 1.3 x main for those two, and 2.2 x main for five-burst-vscode (a completion probe).
+  The stored R1 run passes [today].
+- **Not rerun.** The machine was never idle during this work (1-minute load 4.6 to 21; another
+  session's corpus runs held the lock). A functional run (`--only small,restore --runs 2
+  --force-load`, at load 21) exercised the new paths: refusal at load 21.2 (exit 2), per-scenario
+  load, the end-of-run U and its drift flag (+29%), the peak check. Its timings mean nothing. The
+  §87.1 and §87.5 tables stand.
+
+**NIT 4, NIT 5.**
+- §87.3 now says 7 generated batch sessions, and that the cancelled request is a codeAction in
+  each.
+- `--comments-only` lists changed files that aren't Kl under REVIEW (a reviewer must read them),
+  and flags a lib/ file whose doc comments changed as USER-VISIBLE: they are hover and
+  completion documentation, so equal tokens don't make the change invisible.
+- NIT 1 to 3 (ids above 2^53, a null id, the replay of a truncated log) are pre-existing or
+  belong to existing classes, and are left as the review allows.
+
+**Tests: klk/tools/refactor_check_test.py** (25 tests, about 2 s; no corpus, no compiler run):
+- **The review's repros.**
+  - A stale summary in the log directory with a gates.sh that exits 2 at once (a klc without
+    klc-tools; the real gates.sh): FAIL, and the summary is gates.sh's own, `exit 2`.
+  - The old `PASS build-info` summary: FAIL.
+  - The mask log, frozen FAIL with an allowed fmtmut DIFF and a PROPERTY line: FAIL, both through
+    judge_gate and classify.
+- **The summary rules.** A whole run of this tree passes. These fail:
+  - each partial form: --only, --quick, --no-probes with its warning, a gate missing, a gate SKIP;
+  - another head, worktree digest or sources;
+  - no `exit`;
+  - `exit 1` with no FAIL;
+  - no summary;
+  - a status other than the summary's.
+  `--allow-partial` passes and says PARTIAL.
+- **The count rules.**
+  - An allowed DIFF alone passes. These fail: a count that doesn't account for the records;
+    unstable, harness or own-line failures; no count line; an exit other than 1; a PASS that
+    lists records.
+  - A `check gives` line is never allowed.
+  - expect's IR-digest line counts as the same record.
+- **The fmt rules:** fmt-repo and fmtmut, each case above.
+- **The lock:** under `flock -o L`, lock_held_by_caller(L) finds the holder; without it, none.
+- **doc_comments.**
+
+**Gates** (the tree at a52fc123, clean, sources 2fe8d806..., build/ unchanged since §87.4: no .kl
+file changed), run by `refactor_check.py --base HEAD --log ~/.cache/kl-lspA1-tmp/logs/gates-fixup`
+under kl-heavy.sh with GATES_CARGO through kl-cargo-slot.sh. refactor_check took the corpus lock
+itself and waited for another session's run to release it:
+
+| gate | result |
+|---|---|
+| refactor_check_test.py | 25 tests, OK |
+| gates.sh, full (via refactor_check, which took the lock) | **PASS**, every gate; summary `flags none`, `exit 0`, head a52fc123, clean |
+| expect | 25,511 jobs, 0 differ, 0 stale, 0 unstable, 0 harness failures |
+| unitgold | 777 programs, 0 differ |
+| unittests | passed |
+| lspgold | 5,048 jobs (5,028 plus the 20 new), 0 differ, 0 stale |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props, applyfix, fixedpoint | pass |
+| suite | 16,464 passed, 0 failed, 0 categories skipped |
+| refactor_check's own verdict on the run | PASS: the summary is this tree's, every count line reconciled |
+| `refactor_check.py --base HEAD --from-log` of the run | **PASS** |
+| a perturbed copy (frozen FAIL, an fmtmut DIFF and a PROPERTY line, its count line to match) | **FAIL**: `frozen: 1 property failures; 1 records a refactor may not change` |
+| the same `--from-log` after this write-up's commit (another head) | **FAIL**: `another tree` (below) |
+
+### 87.7 The re-check's minor items
+
+The re-check (~/.cache/kl-lspA1-review/review.md, "Re-check") merged lspA1 with one MINOR open on
+each of two tools and four NITs. All are fixed in klk/tools, tool-only (no .kl or build change, so
+no full gates run; refactor_check_test.py has 30 tests, OK).
+
+- **`--accept-base` and order (MINOR 5):** lspgold's `same_change` also requires the sequences to
+  agree once the base's substituted answer (K0's by its id, K's if it is one of the base's added
+  lines) is one token: the only edit allowed is the base's substitution, at the position of the
+  answer with that id. A fault record that emits the same messages in another order is not
+  explained (tested with a reordered record).
+- **The lock (MINOR 6):** `lock_held_by_caller` also counts an open fd, in this process or an
+  ancestor, on the lock file's inode (/proc/PID/fd), so `( flock 9; refactor_check ... ) 9>LOCK`
+  is seen as held. Waiting for another run's lock prints a message every 60 s (`run_locked`:
+  `flock -w 60 -E 200`). Tested: the fd idiom, and the periodic message.
+- **NITs:** a klc in the summary other than `--klc` is a WARNING in the report; any
+  `PROPERTY`, `HARNESS` or `UNSTABLE` line in a stored-answer gate's log fails it, whatever the
+  count line says; `--accept-base` needs a non-empty REASON (refused up front, exit 2); the README
+  says any new commit invalidates a log.
+
+**Checked:** the re-check's recheck_p0.py: the forged-count case now fails (it also fails the
+frozen/harness lines the counts hid) and the other-klc case passes with the warning;
+`lspgold.py --explain --against` the h2 build on R1's four batch sessions (a scratch tree with h2's lsp-batch.txt, the corpus lock taken; the
+lock was held for 40 min by another run): `--explain: PASS`, 132 records differ, each session's 32
+fault records "show the base's change and nothing else" (exit 1 is lspgold's usual status for
+records that differ).
+
+## 89. Phase A2: R2, exact invalidation (2026-12-19)
+
+Branch `lspA2` from lspA1 3061c40 (§87; §88 is KF17/KF18's, on another branch): step R2 of the
+post-h2 design (~/.cache/kl-posth2-tmp/posth2-design.md, revision 1, "R2. Redo only the analyses
+an edit can change", revised for the review's M1, m2 and m3). Commits: the server and its tools
+8d123fe5, the stored answers de23f678 (kept apart), the reads' digests d38dfdf5, this write-up.
+
+### 89.1 The design as built
+
+**What an analysis depends on** (the design's table), and where each is covered:
+
+| input | covered by |
+|---|---|
+| (1) its document's text | `changed(uri)` drops the document's own analysis |
+| (2) every path the loader looked up | lsp_base.kl `read_open` (modules.kl's `READ_HOOK`; every module read goes through it) records `reads`: the path as asked, whether an open document had it, and what was found (missing, unreadable with its reason, or a text). `read_open` now reads the disk itself when no open document is the file, so that the find is recorded; a missing or unreadable file still returns None, and the loader reads it as before |
+| (3) the target | a change drops every analysis, as before (`set_target`) |
+| (4) `(context, program)` | stored in `Analysis` (`context` is new); `analysed` calls `program_of` again at the first use of a kept module analysis after any change and compares both |
+| (5) `Analysis.open` | refreshed from the current documents at that same first use |
+
+**The rules** (lsp_server.kl):
+- **`changed(uri)`**, at every didOpen, didChange and didClose (replacing `invalidate` there): the
+  server's change count `gen` goes up; every document is marked dirty (published again, as
+  before); dropped are the document's own analysis, every failed analysis (a death is retried at
+  the next change of any document, as before: the review's m3), and each other analysis that has a
+  read of the same file (`same_file`, never strings or URIs: n1) that would now find something else
+  (`reads_hold`: the lookup `read_open` would make now, the open documents sorted by URI, the first
+  that is the file, else the disk). A read found again in another place but the same (an opened
+  module whose text is the disk's, a closed one whose text was) is kept, and its place updated.
+  So opening a module of an open program doesn't redo the program.
+- **`check_disk`**, at the start of every batch, before any of its messages (the worker after
+  reading the batch, `--replay` at the start and after each `p`; m2): every read not found in an
+  open document is read again (each path once a batch) and compared. A change drops the analyses
+  that read it and every failed one, bumps `gen`, and marks every document dirty, so the batch
+  republishes. There is no mtime (`fs.Meta` has none).
+- **`analysed`**: an analysis whose `checked` isn't `gen` is checked before use: a module's
+  `program_of` is computed again (from cached analyses) and compared with the stored pair (a
+  program opened after its module, closed, edited to drop its `use`, or an earlier-sorted second
+  program: M1(a)); then `open` is refreshed (M1(b)) and `checked = gen`. `has_main` of each
+  document is parsed once a text (`Doc.main`, lazily) instead of at every `program_of`.
+- **Reads keep digests, not texts** (d38dfdf5): a found text is kept as its length and two 64-bit
+  digests (FNV-1a and a multiply-xorshift one). The first build kept the texts, about 6 MB of klk
+  per analysis, and the bench showed it (89.4).
+- **`KLK_LSP_NOCACHE=1`**: `changed` and a `check_disk` change call `invalidate` (every analysis
+  dropped), the server before R2. With it the server reads the disk at a batch's start too (and
+  drops everything if a read file changed): so a disk edit between batches is judged the same both
+  ways. This is the only behaviour the reference adds to the old server, and no stored session
+  edits the disk.
+- **`KLK_LSP_CACHECHECK=1`** (the design's verifier 3): every request (lsp.kl `checked_request`;
+  not initialize or shutdown) and every publish (`checked_publish`) is made from the kept analyses,
+  its messages captured, then again with every analysis set aside (`set_aside`: what an
+  invalidate-everything server would compute now, its analyses, probes and faults not told or
+  counted), then the kept analyses are put back and the first answer sent. A difference is printed
+  on stderr, `KLK_LSP_CACHECHECK: METHOD differs: message N`, with both messages.
+
+Documented in klk/ARCHITECTURE.md §6, lsp_server.kl's header (a new invariant: a kept analysis,
+once `analysed` has checked it, is what a fresh one would be) and lsp_base.kl.
+The invariant has one exception (the R2 review's MINOR 1, §89.6): a module's identity through a
+symlink.
+
+The effect: a keystroke in main.kl redoes main.kl only; opening a module of an open program redoes
+nothing but the module. A keystroke in a module still redoes every module analysis of its program
+(each loads the whole program as its context, so each read the edited file): R3 removes those.
+
+### 89.2 The tools
+
+- **lspgold.py `--nocache`** runs the server with KLK_LSP_NOCACHE=1 against the stored records
+  (which the cached server made), leaving out the fault and batch records whose spec has an
+  `analysis:`, `restore:` or `crash:` part (`NOCACHE_KINDS`: the cache makes fewer analyses, so
+  their deaths fall elsewhere). It stores nothing and reports nothing stale. Every other record
+  must be equal: the design's "both ways" (verifier 1). It is a new gate, **`lspnocache`**, in
+  gates.sh after lspgold (refactor_check.py's `GATES` has it), so R3 and C3, which change the cache
+  again, are checked both ways at every merge.
+- **The `multidoc` family** (sh6.py `md_sessions`, stored by lspgold.py, tests/expect/
+  lsp-multidoc.txt; verifier 2): live sessions given a group at a time (`live_groups`), digest
+  records.
+  - **corpus** (136): every corpus program under tests/ with modules beside it (68 programs: a
+    `use` of a file next to it; at most three modules), in two sessions each:
+    `modules-first` (the modules opened one by one, then the program; a module edited with an
+    error; the program edited; the program closed and reopened; the modules closed one by one)
+    and `program-first` (the program, then the modules; the program edited to drop its first `use`
+    and to take it back; the last module edited; the modules closed in reverse, then the program).
+    Each step is followed by a hover in every open document, and at three steps a rename and
+    references of the first module's first function: their answers reach the files of the program
+    `program_of` chose, so a wrong choice shows (a mutant that never re-checks the program is caught
+    only by these: 89.3).
+  - **fixture** (4), stand-ins of klk's shape in the job's own directory ($JOB/md, written by the
+    session's first group): `two-programs` (main.kl and tools.kl sharing lexer.kl and types.kl;
+    types.kl opened first, then tools.kl, then main.kl, which sorts first and becomes its program;
+    shared modules edited; main.kl closed, then tools.kl), `module-of-one` (check.kl, main.kl's
+    alone; main.kl edited to drop and take back its `use`; main.kl closed), `unsaved-new-file`
+    (`use ` completion before and after an unsaved next.kl is opened beside main.kl, main.kl using
+    it, next.kl closed: lspgold's listing check sees `next` offered), `disk-edit` (between batches,
+    a module no editor has open given an error and back, an open module changed on the disk, a
+    missing module made and removed, one batch with requests alone, one with an edit too).
+  - A harness message `{"kl/disk": PATH, "text": T}` (None removes) in a group of its own is the
+    driver's, made between two batches, never sent.
+- **sh6.py props, part `cache`** (verifier 3, in the props gate): KLK_LSP_CACHECHECK=1 on the
+  committed sessions and every tenth generated one (replay), the supervisor's fixtures and the
+  multidoc sessions (live, a group a batch); any `KLK_LSP_CACHECHECK` line fails. 1,033 jobs,
+  676 s alone on a busy machine: the props gate grows by about that.
+- lspgold.py and the tools README document the family, the option and the gate.
+
+### 89.3 Verification: both ways, the new records, the specs
+
+**Both ways** (the final build, d38dfdf5's):
+
+| run | result |
+|---|---|
+| `lspgold.py` (all families, the cache on) | 5,175 jobs, 0 differ, 0 stale |
+| `lspgold.py --nocache` | 4,876 jobs, 0 differ; 299 fault and batch records left out (NOCACHE_KINDS) |
+| `lspgold.py --only fault,batch,multidoc --twice` | 1,044 jobs, 0 differ, 0 unstable |
+| `sh6.py props --parts cache` (the text-keeping build; the digest change touches no answer) | 1,033 jobs, 0 differ |
+
+**The cache check sees missed dependencies** (two mutants of lsp_server.kl, klc-tools built in a
+scratch copy): with `Analysis.open` never refreshed, `unsaved-new-file`'s second `use `
+completion differs (`next` missing from the kept answer); with `program_of` never compared,
+`two-programs`' references in types.kl differ (the kept analysis has no program). The second was
+invisible to the first version of the sessions (hovers alone): its kept and fresh answers and
+publishes were all equal, because types.kl has no diagnostics of its own. Hence the rename and
+references requests above.
+
+**Stored answers that changed** (de23f678). Before storing, `lspgold.py --explain --against` the
+lspA1 build (`--allow fault:analysis,fault:restore,fault:crash,batch:analysis,batch:restore,
+batch:crash,multidoc`): 209 records differ; every changed one is in the allowed classes (69
+changed, in fault and batch, all of kind analysis, analysis+crash, analysis+request or
+analysis+probe), 140 new (multidoc), **no base record changed**, and 21 records are harness
+failures, `analysis:N` faults that no longer fire: the cached server makes fewer analyses than N.
+Ten sessions are concerned, each with two or more documents (the one-document sessions make the
+same analyses either way): fault fixture two, poison2, nluri, batch, mature, crash, fault gen
+tests/fail/modules_borrow/main.kl, batch fixture batch, mature, crash.
+
+The design's 1.4 step 3: their spec lists were recomputed with the R2 build (lspgold's own
+`specs_of`/`batch_specs`, the method that made the stored ones), and those sessions' records stored
+by key (`--update`, 280 keys: 14 changed, 54 new, 67 gone). Death points by kind, stored / the
+lspA1 build's list / R2's:
+
+| session | specs | request | write | analysis | probe | answered | published | crash |
+|---|---|---|---|---|---|---|---|---|
+| batch fixture batch | 22/22/22 | 6/6/6 | 3/3/3 | 9/9/9 | | 5/5/5 | 2/2/2 | |
+| batch fixture crash | 26/26/26 | 6/6/6 | 3/3/3 | 10/10/10 | | 4/4/4 | 2/2/2 | 8/8/8 |
+| batch fixture mature | 27/27/26 | 9/9/8 | 4/4/4 | 10/10/9 | | 5/5/5 | 2/2/2 | |
+| fault fixture batch | 23/23/22 | 6/6/6 | 3/3/3 | 10/10/9 | | 5/5/5 | 2/2/2 | |
+| fault fixture crash | 26/26/26 | 6/6/6 | 3/3/3 | 10/10/10 | | 4/4/4 | 2/2/2 | 8/8/8 |
+| fault fixture mature | 28/28/27 | 9/9/9 | 4/4/4 | 11/11/10 | | 5/5/5 | 2/2/2 | |
+| fault fixture nluri | 13/13/10 | 3/3/3 | 1/1/1 | 5/5/2 | | 3/3/3 | 2/2/2 | |
+| fault fixture poison2 | 10/10/7 | 2/2/2 | | 6/6/3 | | 2/2/2 | 2/2/2 | |
+| fault fixture two | 12/12/8 | | | 9/9/5 | | 1/1/1 | 2/2/2 | |
+| fault gen modules_borrow | 39/39/39 | 12/12/12 | 6/6/6 | 13/13/13 | 5/5/5 | 5/5/5 | 2/2/2 | |
+
+Every kind is still exercised in every session. `--explain` exited 3 all the same: its rule
+"a spec K0's list has and K's hasn't" (§87.6) lists as LOST each spec of K0's list that K's lacks,
+by number: the `analysis:N` past R2's count (analysis:50 of fixture crash, say), which R2 makes
+unreachable by construction, and the renumbered quartile specs (modules_borrow's `analysis:8`,
+`analysis:17`, ...) too. §89.6 fixes the tool: `--respec` and a judgement by kind. Of the fixtures'
+own specs (sh6.py FIXTURE_FAULTS, the SH6f1 review's repros), `two`'s `analysis:4,analysis:5`,
+`analysis:4,analysis:6` and `analysis:2,analysis:3,analysis:4` (two deaths in one publish, the
+first failed analysis cached) can no longer fire in the lockstep fault form: there each publish
+analyses only the one document just opened. The batch form, which opens the three in one group,
+still has them (batch fixture two is unchanged). `mature`'s `analysis:3,analysis:30` went the same
+way. In batch fixture mature `analysis:20,request:textDocument/formatting:3` was dropped too (a
+similar one, `analysis:9,request:...formatting:3`, remains). `specs_of` drops a fixture spec past the
+count, as it always did; since §89.6 it says so on stderr.
+
+**The new records:** 140 multidoc records, `status 0` each, no `listing-bad` line, no stderr.
+`--twice` equal; `--nocache` equal.
+
+### 89.4 The benchmark
+
+tests/lsp/bench/bench.py, under the corpus lock and kl-heavy.sh, each run started on an idle
+machine (the before run at load 0.7, the last after run at 0.7, both under 2 throughout). Before:
+the lspA1 build (aa0e5811, the same sources as 3061c40) on its own tree. After: d38dfdf5's build.
+The middle column is the first after run, with the reads keeping texts (8d123fe5, load 1.4 to
+2.0). U drifted within the runs (before 2.73 to 2.57 s, flagged; after 2.57 to 2.62 s), so the
+seconds are given too, and are the fairer comparison between runs.
+
+| scenario | before (lspA1) | R2, texts kept | R2 (d38dfdf5) | change, seconds |
+|---|---|---|---|---|
+| U (main.kl alone) | 2.73 s | 2.82 s | 2.57 s | |
+| small | 0.013 s | 0.013 s | 0.014 s | 0 |
+| **five-one-main** | 5.05 U (13.77 s) | 1.11 U (3.12 s) | **1.10 U (2.83 s)** | **-79%** |
+| five-one-check | 5.14 U (14.02 s) | 5.33 U (15.03 s) | 5.28 U (13.54 s) | -3% |
+| five-editor-check | 5.00 U (13.64 s) | 5.41 U (15.24 s) | 5.26 U (13.50 s) | -1% |
+| five-burst | 10.09 U (27.52 s) | 10.71 U (30.16 s) | 10.60 U (27.20 s) | -1% |
+| five-burst-vscode | 9.76 U (26.64 s) | 10.56 U (29.75 s) | 10.35 U (26.56 s) | 0 |
+| **five-open** | 5.86 U (15.99 s) | 4.78 U (13.46 s) | **5.28 U (13.54 s)** | **-15%** |
+| tools-one | 1.10 U (3.00 s) | 1.10 U (3.09 s) | 1.19 U (3.06 s) | +2% |
+| **two-programs** | 4.53 U (12.36 s), 4.12 x tools-one | 3.50 U (9.86 s), 3.20 x | **4.30 U (11.04 s), 3.61 x** | **-11%** |
+| restore | 4.92 U (13.42 s) | 5.39 U (15.17 s) | 5.32 U (13.64 s; one run 15.1) | +2% |
+| worker peak: five-one-main / five-one-check / five-burst-vscode | 543 / 550 / 559 MB | 550 / 577 / 598 MB | **508 / 545 / 558 MB** | |
+| worker peak: five-open / two-programs / restore | 516 / 489 / 511 MB | 526 / 518 / 528 MB | 486 / 484 / 494 MB | |
+
+- **A keystroke in the program** (five-one-main) falls from 5 U to 1.1 U: main.kl's analysis
+  alone is redone (the design's R1-R3 target, at most 1.3 U, is met by R2 alone). Opening the five
+  costs 15% less (an opened module no longer redoes the program); two programs sharing klk, 11%.
+- **A keystroke in a module** (five-one-check, five-editor-check, the bursts) is unchanged, as the
+  design says: every module analysis of the program read check.kl as part of its context, so all
+  five are redone. R3 removes those.
+- **restore** is unchanged within its spread: the restore makes the dead worker's analyses again,
+  the same five (C3 makes it lazy).
+- **Memory.** Keeping the read texts cost 7 to 39 MB of peak with the five open (577 and 598 MB
+  against 550 and 559; the today targets' five-burst-vscode bound, 560 MB, was over). The digests
+  put it back at or under the lspA1 build's: 508 MB for five-one-main, 35 MB less (a keystroke
+  there now remakes one analysis, not five).
+- `--check targets.txt --phase today`: every scenario and peak within its bound (five-burst
+  10.60 U against 10.6, restore 5.32 U against 5.2 with the 25% margin).
+
+### 89.5 Gates
+
+On 7ca88c2d (the write-up above; the tree clean, sources b64e9fe4..., the build d38dfdf5's, whose
+`bootstrap/build.sh` held the fixed point at both targets): `refactor_check.py --base 3061c407
+--log ~/.cache/kl-lspA2-tmp/logs/gates` under kl-heavy.sh, GATES_CARGO through
+kl-cargo-slot.sh; refactor_check took the corpus lock itself.
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate; summary `flags none`, `exit 0`, head 7ca88c2d, clean |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs, 0 differ |
+| unittests | passed |
+| lspgold | 5,175 jobs (5,048 of §87.6, plus 140 multidoc, less 13 fault and batch specs), 0 differ, 0 stale |
+| lspnocache (new) | 4,876 jobs, 0 differ (299 analysis-counting fault and batch records left out) |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 21,065 jobs (20,032 plus the 1,033 of part `cache`), 0 differ; 950 s (528 s at §87.6) |
+| applyfix, fixedpoint | pass |
+| suite | 16,464 passed, 0 failed |
+| refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
+| refactor_check_test.py | 30 tests, OK (with `lspnocache` in `GATES`) |
+
+This section is a docs-only commit after the run, so the log is of 7ca88c2d, not of the head.
+
+### 89.6 Review fix-ups
+
+The R2 review (~/.cache/kl-lspA2-review/review.md) approved R2 (no blocker, no major) with five
+minor findings and four nits. Fixed here, tools and documents only; the server's logic is
+unchanged (lsp_server.kl gained four lines of header comment, so the build's sources digest
+moved: the gates below ran on a `build-tools.sh` build of this tree, ~/.cache/kl-lspA2-tmp/build3).
+
+- **MINOR 1, symlink identity.** lsp_server.kl's header invariant, klk/ARCHITECTURE.md §6 and §89.1
+  now state the exception: a module's identity (modules.kl `identity`, `process.canonicalize`; and
+  lsp_base.kl `canonical`'s memo) is not in `reads`, so a symlink retargeted to a file with the same
+  text keeps the stale identity, as before R2 and under `KLK_LSP_NOCACHE=1` (not a regression;
+  KLK_LIB's `check_lib` reads are the other exception, which no gate edits). OPEN_ITEMS records
+  the exact fix (store the canonical path in `ReadRec`, compare it, make the memo not outlive a
+  batch).
+- **MINOR 3, `--respec`; LOST.** `lspgold.py --respec 'SESSION=REASON'` (repeatable; SESSION as the
+  record keys have it, `fault fixture two`) is the builder's scratch respec.py in the tree: alone,
+  it recomputes the named sessions' spec lists with this build, stores them in lsp-specs.txt, prints
+  what went and what came, and writes the keys for `--update` (the old and new specs, one per line,
+  in the run's tmp directory). With `--explain` (and `--against K0`), nothing is stored and the named
+  sessions are judged by kind of death point: each kind the reference list (K0's, else the stored
+  one) exercised must still be exercised by this build's, the renumbering reported as "renumbered or
+  gone N, new M" instead of LOST; the other sessions are judged as before. Checked on the ten
+  sessions of §89.3: alone, the recomputation reproduces the stored lists exactly (no change to
+  lsp-specs.txt); with `--explain --against` the lspA1 build (`--only fault,batch --match` none, since
+  nothing needs running) every kind has its count (analysis 9/10/11 down to 9/10/10 and so on, the
+  table of §89.3), `--explain: PASS`, exit 0. §89.3's description of LOST was loose: the rule lists
+  each spec of K0's list that K's lacks, which was the `analysis:N` past R2's count and also the
+  renumbered quartile specs (modules_borrow's `analysis:8`, `analysis:17`); corrected above.
+- **MINOR 4, dropped fixture specs.** `specs_of` and `batch_specs` now name each dropped hand-written
+  FIXTURE_FAULTS entry on stderr (`keep_fixture_specs`). On the ten sessions it names `two`'s three
+  lockstep repros, `mature`'s `analysis:3,analysis:30` (fault and batch form) and, in batch fixture
+  mature, `analysis:20,request:textDocument/formatting:3`; §89.3 says so. "A fault form of the
+  two-programs fixture" (a death in `analysed`'s recheck, or after a `check_disk` drop) is in
+  OPEN_ITEMS as a follow-up for R3 and C3.
+- **MINOR 5, sampled gates.** Both gates run every multi-document job each run and a rotating tenth
+  of the single-document ones. The rotation is `sh6.sample_offset()`, the tree's sources digest
+  (BUILD-INFO's `sources`) modulo 10: a given tree always runs the same sample, any edit of klk/,
+  lib/ or runtime/klrt.c moves it; `--every N` thins the sample further. `sh6.py props --parts cache`
+  takes the committed and generated sessions with two or more distinct documents opened, the
+  supervisor's fixtures and the multidoc sessions each time, and the tenth of the other sessions
+  (this tree's: 89 multi-document, 675 of 6,747 single-document, 911 jobs, against 1,033; most
+  generated sessions were already a tenth, so the saving is the committed single-document ones);
+  `--cache-all` runs every one (use before a phase closes). `lspgold.py --nocache` takes every record
+  whose session opens two or more documents (411) and 447 of the 4,465 single-document ones (sample
+  1 of 10), 858 jobs against 4,876; `--nocache-all` runs every record. Both print the counts.
+- **MINOR 2, hover-only bench.** tests/lsp/bench/bench.py has `five-hover`: the five open, a hover in
+  main.kl alone in its batch, timed to its answer (at least 15 a run). A smoke run (`--runs 1`,
+  forced at load 5, not a measurement) gave a median 8 ms with peak 486 MB, as the review's 6.6 to
+  7.8 ms; the full benchmark was not run (the load never fell below 2). No target is set until an
+  idle run measures it. OPEN_ITEMS lists a cheaper `check_disk`.
+- **NITs 1 to 4** are in OPEN_ITEMS (the two-programs re-run, `read_open`'s double read, the cache
+  check's side effects and failed analyses' reads, the wording of `Found`'s comment and the 2 MB).
+- **Tests.** klk/tools/lspgold_test.py (6 tests: the rotation covers every item once over the ten
+  offsets and is deterministic; `--respec` refuses a missing reason or form; a dropped fixture spec
+  is named); refactor_check_test.py (30 tests, OK).
+
+| gate (build of this tree, load 5 to 12, the corpus lock) | result |
+|---|---|
+| lspgold | 5,175 jobs, 0 differ, 0 stale, 0 unstable, 267 s |
+| lspgold --nocache | 858 jobs (sampled), 0 differ, 66 s (252 s for 4,876) |
+| sh6.py props --parts cache | 911 jobs, 0 differ, 0 harness failures, 855 s (at load 10 to 15) |
+| lspgold --explain --against lspA1 --respec x10 | PASS |
+
+Not rerun: the full gates.sh (no klk/*.kl logic changed; a comment only, so klc-tools differs from
+the first build by its line numbers). A first props run took 15 minutes before starting because the
+list was built with a quadratic `set()` in a comprehension; fixed before the run above.
+
 ## 90. L1b: lint attributes and the registry (2026-12-19)
 
 The second step of the lint tool (~/.cache/kl-posth2-tmp/lint-design.md, revision 1: section 0's

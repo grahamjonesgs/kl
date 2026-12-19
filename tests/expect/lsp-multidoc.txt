@@ -1,0 +1,702 @@
+# Expected results (lsp-multidoc): klk/tools/lspgold.py writes this file (--update) and checks it;
+# its docstring and SELF_HOSTING_PLAN.md §81 say what each record holds.
+
+== multidoc corpus tests/debug/dyn/main.kl modules-first
+status 0
+msgs 33 e54d3a928fa922ca
+blk 0 5b86e40fbfd2 4c08d46f1585 ed7242a021a4
+
+== multidoc corpus tests/debug/dyn/main.kl program-first
+status 0
+msgs 28 31df87c9868e6663
+blk 0 d1dc50690540 41e2a0489698
+
+== multidoc corpus tests/debug/generics/main.kl modules-first
+status 0
+msgs 33 4cf7a80d78bd64d7
+blk 0 9bf6d205d730 ed07764a3b60 ed7242a021a4
+
+== multidoc corpus tests/debug/generics/main.kl program-first
+status 0
+msgs 28 b6b49d42a8e2b74f
+blk 0 071f42021429 62f36cd8bb15
+
+== multidoc corpus tests/debug/methods/main.kl modules-first
+status 0
+msgs 33 9ece89449974ba9a
+blk 0 bc90a06c96d7 884ed95432d7 ed7242a021a4
+
+== multidoc corpus tests/debug/methods/main.kl program-first
+status 0
+msgs 28 32c6e6c2e05c4c08
+blk 0 27461ddaa14f 0a426d5d3363
+
+== multidoc corpus tests/debug/modules/main.kl modules-first
+status 0
+msgs 33 4ec2f5834e5d0b00
+blk 0 718296f69cd1 c86c58ee3abd ed7242a021a4
+
+== multidoc corpus tests/debug/modules/main.kl program-first
+status 0
+msgs 28 03cf9984303fa711
+blk 0 51f895c4297e 95806e0f025d
+
+== multidoc corpus tests/debug/traits/main.kl modules-first
+status 0
+msgs 33 55cacd4043c64a96
+blk 0 ea72149463fa 53bd25fc22cb ed7242a021a4
+
+== multidoc corpus tests/debug/traits/main.kl program-first
+status 0
+msgs 28 1b9fb51b55f3a851
+blk 0 035bd56d7d10 3fce9ed307ba
+
+== multidoc corpus tests/doc/sample/main.kl modules-first
+status 0
+msgs 33 7fe695194aac6ad1
+blk 0 638e2e9ef24c 8661a82e50a6 ed7242a021a4
+
+== multidoc corpus tests/doc/sample/main.kl program-first
+status 0
+msgs 28 0cd1a7a918553b48
+blk 0 45009c3d1ae4 60382af847c6
+
+== multidoc corpus tests/fail/atomic_own_ordering/main.kl modules-first
+status 0
+msgs 33 7cede891669afd4e
+blk 0 168a3bd86a04 c385031a7653 ed7242a021a4
+
+== multidoc corpus tests/fail/atomic_own_ordering/main.kl program-first
+status 0
+msgs 28 1fb9938dd022c9eb
+blk 0 d480dfdaa2ec 518f750029d1
+
+== multidoc corpus tests/fail/ffi_builtin_in_module/main.kl modules-first
+status 0
+msgs 33 7daf65db0245e42a
+blk 0 73dbe4708f3e 3e8fa1ab6c42 ed7242a021a4
+
+== multidoc corpus tests/fail/ffi_builtin_in_module/main.kl program-first
+status 0
+msgs 28 138bf897cc399bdf
+blk 0 bee052810f2b db4f6492cd93
+
+== multidoc corpus tests/fail/ffi_dup_names/main.kl modules-first
+status 0
+msgs 33 650438726b5e9015
+blk 0 7ca6c4152325 0c46b4c5d8e7 ed7242a021a4
+
+== multidoc corpus tests/fail/ffi_dup_names/main.kl program-first
+status 0
+msgs 28 5f08f4d42e31d5b8
+blk 0 f4e38044305b 5a60dcb85cfd
+
+== multidoc corpus tests/fail/ffi_globals_errors/main.kl modules-first
+status 0
+msgs 33 ed15af2368e91271
+blk 0 ab41fecd686f f5189fe77dd4 ed7242a021a4
+
+== multidoc corpus tests/fail/ffi_globals_errors/main.kl program-first
+status 0
+msgs 28 a997d7f65a229ae1
+blk 0 21261496b55c 3c15af9ed609
+
+== multidoc corpus tests/fail/generics_private/main.kl modules-first
+status 0
+msgs 33 ff5146118594d487
+blk 0 eb396b8eba99 f0531f15f94a ed7242a021a4
+
+== multidoc corpus tests/fail/generics_private/main.kl program-first
+status 0
+msgs 28 937fa31a88bfe091
+blk 0 c34e3dfab9fa 114c0a110d20
+
+== multidoc corpus tests/fail/gtraits_handlers/main.kl modules-first
+status 0
+msgs 33 1fcb260c8247bb8b
+blk 0 787d3c464988 7295ff16eeb5 ed7242a021a4
+
+== multidoc corpus tests/fail/gtraits_handlers/main.kl program-first
+status 0
+msgs 28 f8f61dfdb819ffba
+blk 0 8b45d2af8205 d20397726cc0
+
+== multidoc corpus tests/fail/gtraits_iter_handlers/main.kl modules-first
+status 0
+msgs 33 957b9da32a88d1f5
+blk 0 498ecaef1d8b 763172080ee8 ed7242a021a4
+
+== multidoc corpus tests/fail/gtraits_iter_handlers/main.kl program-first
+status 0
+msgs 28 63f79a5b9f4f99fe
+blk 0 e0c1e17ffe2d 3db69b9b08d2
+
+== multidoc corpus tests/fail/gtraits_iter_hidden/main.kl modules-first
+status 0
+msgs 33 527a8bc619cd95bb
+blk 0 6a640831bdb1 b51e4c81f8d1 ed7242a021a4
+
+== multidoc corpus tests/fail/gtraits_iter_hidden/main.kl program-first
+status 0
+msgs 28 c8bed823c5fb6a26
+blk 0 108289814286 fd00d71c7ae9
+
+== multidoc corpus tests/fail/gtraits_own_ops/main.kl modules-first
+status 0
+msgs 33 2dac12147e0c5db4
+blk 0 3847b523db40 19036da0b5a8 ed7242a021a4
+
+== multidoc corpus tests/fail/gtraits_own_ops/main.kl program-first
+status 0
+msgs 28 ae94aa8fa3cbb0c4
+blk 0 57b07015c6e9 0b66a144525a
+
+== multidoc corpus tests/fail/methods_private/main.kl modules-first
+status 0
+msgs 33 3f3ed680adcaf78b
+blk 0 cd8de3eddc0c fd506339f4a3 ed7242a021a4
+
+== multidoc corpus tests/fail/methods_private/main.kl program-first
+status 0
+msgs 28 d7f05c5c270ba63b
+blk 0 02810500e6bd d7dc2aeab48e
+
+== multidoc corpus tests/fail/modules_ambiguous/main.kl modules-first
+status 0
+msgs 33 40c6bc3e3b37ed3f
+blk 0 d44ad0e7b773 d71315ec1735 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_ambiguous/main.kl program-first
+status 0
+msgs 28 8963d1153e058e48
+blk 0 169fcb21e7df a43c4381c2fc
+
+== multidoc corpus tests/fail/modules_ambiguous_old/main.kl modules-first
+status 0
+msgs 51 292c5bf150f05132
+blk 0 5126deb975fd b83626eb6e88 aec88818b6aa c3c569ca5920
+
+== multidoc corpus tests/fail/modules_ambiguous_old/main.kl program-first
+status 0
+msgs 45 8aec3d0684848d0a
+blk 0 548451246ec2 d7360f6f0eda 91e00946f801
+
+== multidoc corpus tests/fail/modules_borrow/main.kl modules-first
+status 0
+msgs 33 bfdc134380f3dbc0
+blk 0 9ab0f3c6a647 3904d8377607 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_borrow/main.kl program-first
+status 0
+msgs 28 b4fb5c9799e1e68b
+blk 0 ca808c50b091 b35c0570792a
+
+== multidoc corpus tests/fail/modules_builtin_names/main.kl modules-first
+status 0
+msgs 33 e04e99a91f8045da
+blk 0 7e0e5e362fef cc8fa3c1fc5e ed7242a021a4
+
+== multidoc corpus tests/fail/modules_builtin_names/main.kl program-first
+status 0
+msgs 28 242f88d2c9681412
+blk 0 f37a8ce55e05 91f8272dad94
+
+== multidoc corpus tests/fail/modules_clash/main.kl modules-first
+status 0
+msgs 72 2176774def066ebf
+blk 0 947742a0e28a d9bb60ab780a b89c1446a511 ca7da2aada4d 726c7173cc78
+
+== multidoc corpus tests/fail/modules_clash/main.kl program-first
+status 0
+msgs 66 2b3b5dc048b74f92
+blk 0 2961a75834f0 dd45181fec24 16e5e7d8dd3a 69d516550d22 0ec665b4029c
+
+== multidoc corpus tests/fail/modules_cycle/main.kl modules-first
+status 0
+msgs 51 3fc0b6033eab3abf
+blk 0 c8117f825cfb c7363bec8c8c 3990ca68c3a1 4ef279a65137
+
+== multidoc corpus tests/fail/modules_cycle/main.kl program-first
+status 0
+msgs 45 f7d10c53620684c5
+blk 0 d19878969a6c 53c869f495ca ac1d67d9f654
+
+== multidoc corpus tests/fail/modules_import_clash/main.kl modules-first
+status 0
+msgs 72 8c128eba4255a3d9
+blk 0 9b96426dec03 3af0667b88fc 61e1d77af6cd 54e415149977 83b2e20c0ccc
+
+== multidoc corpus tests/fail/modules_import_clash/main.kl program-first
+status 0
+msgs 66 d0963ee8a770df04
+blk 0 959a1a57a7d1 453bd9416977 eb5e84403348 3d58a44bf70e da73a6a6b22d
+
+== multidoc corpus tests/fail/modules_private/main.kl modules-first
+status 0
+msgs 33 a8b03683d4735fed
+blk 0 9ba61d5ced99 278b161e5ab1 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_private/main.kl program-first
+status 0
+msgs 28 5dc7c00b9f389cc0
+blk 0 bf5a160c9732 3e2a447c101e
+
+== multidoc corpus tests/fail/modules_private_type/main.kl modules-first
+status 0
+msgs 33 e19d11d3c2edc801
+blk 0 3a231120a826 5d27bd092495 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_private_type/main.kl program-first
+status 0
+msgs 28 24583a1dd392dc89
+blk 0 bad64f6b4fd6 cdd7fac2a7cd
+
+== multidoc corpus tests/fail/modules_root_only/main.kl modules-first
+status 0
+msgs 33 625f2e9ab480329d
+blk 0 c5bce46613b4 4473107c1a59 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_root_only/main.kl program-first
+status 0
+msgs 28 57535d89a136403a
+blk 0 8c010c7ecdbf 44f5d7d42f89
+
+== multidoc corpus tests/fail/modules_same_file/main.kl modules-first
+status 0
+msgs 51 b9c6e0d3652c8942
+blk 0 b1d14c1fc11a 684500c3b324 2b011cf75fab 6aba187a8d06
+
+== multidoc corpus tests/fail/modules_same_file/main.kl program-first
+status 0
+msgs 45 85e28d23fa4f0042
+blk 0 1c277a5086a0 6a0ec5914b0c ba022490ea0a
+
+== multidoc corpus tests/fail/modules_shared/main.kl modules-first
+status 0
+msgs 33 712389cfc2ab714b
+blk 0 58375ec6ce91 ac07777d0f62 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_shared/main.kl program-first
+status 0
+msgs 28 e8da82e88a9a7c4e
+blk 0 0b0cf3905541 03ef1542bbbe
+
+== multidoc corpus tests/fail/modules_unknown/main.kl modules-first
+status 0
+msgs 33 8941428be2e71109
+blk 0 fdc7e614774b 29882197e117 ed7242a021a4
+
+== multidoc corpus tests/fail/modules_unknown/main.kl program-first
+status 0
+msgs 28 6ee942dd1785530a
+blk 0 6a2525942358 91cc5f4e60c0
+
+== multidoc corpus tests/fail/modules_unknown_types/main.kl modules-first
+status 0
+msgs 51 34ed0625a240908b
+blk 0 315eb8e71751 c67707c74aa7 9f426b70facf f8202943ea64
+
+== multidoc corpus tests/fail/modules_unknown_types/main.kl program-first
+status 0
+msgs 45 acdc87fb2be686fc
+blk 0 ce482cbb0875 6bb850b6ea0d e961d2feb510
+
+== multidoc corpus tests/fail/option_module_names/main.kl modules-first
+status 0
+msgs 51 f0df24a903db0f67
+blk 0 6c2e51f112f0 bf4fc1075d56 1418cb52280e 08197bbbb11f
+
+== multidoc corpus tests/fail/option_module_names/main.kl program-first
+status 0
+msgs 45 1d99ff8464343e06
+blk 0 f4cc04404235 7b95d887ac4d 2dcd55446711
+
+== multidoc corpus tests/fail/sh2c2b_pip/main.kl modules-first
+status 0
+msgs 33 93386dc99e989f1a
+blk 0 14b2b9cb9c16 5689f247c944 ed7242a021a4
+
+== multidoc corpus tests/fail/sh2c2b_pip/main.kl program-first
+status 0
+msgs 28 3dba828b966ac5a8
+blk 0 00ed8f3b7f1b ee502eef6c1a
+
+== multidoc corpus tests/fail/traits_orphan/main.kl modules-first
+status 0
+msgs 51 71bea4f61817f43c
+blk 0 b22bc1de62c5 7e03086f6696 e4e5e092a08e cf770f63a5ca
+
+== multidoc corpus tests/fail/traits_orphan/main.kl program-first
+status 0
+msgs 45 e79b907b5d9b1138
+blk 0 2c18fc883540 68f02764adc7 5ef17509f616
+
+== multidoc corpus tests/fail/traits_private/main.kl modules-first
+status 0
+msgs 33 7563358fef223634
+blk 0 af31cf72f0c5 c786e9836ffe ed7242a021a4
+
+== multidoc corpus tests/fail/traits_private/main.kl program-first
+status 0
+msgs 28 6d25f08fdec80a4e
+blk 0 6fbe0d37a4c5 9e54c25d3494
+
+== multidoc corpus tests/fail/traits_unseen/main.kl modules-first
+status 0
+msgs 51 44d1a30b100465dd
+blk 0 0211cec1023d 6f67229cb2df 642f4e8ed920 2e0d97be21ff
+
+== multidoc corpus tests/fail/traits_unseen/main.kl program-first
+status 0
+msgs 45 a4d86f7f1b88e8bd
+blk 0 b4f40fdc16d5 286b8436e1d3 acee65be3eab
+
+== multidoc corpus tests/fail/varcall_module/main.kl modules-first
+status 0
+msgs 33 54a626585ec9f212
+blk 0 d7f4d00d9710 299af51b8449 ed7242a021a4
+
+== multidoc corpus tests/fail/varcall_module/main.kl program-first
+status 0
+msgs 28 f3edc45de2396b12
+blk 0 5aad80dd4551 cbbd2d9202bb
+
+== multidoc corpus tests/klctest/modules/main.kl modules-first
+status 0
+msgs 33 6cb6cf1c477add42
+blk 0 5a09dd476e6b 2bac8dc1ac66 ed7242a021a4
+
+== multidoc corpus tests/klctest/modules/main.kl program-first
+status 0
+msgs 28 d2b13a9ee93627ed
+blk 0 c7620e6bca03 0d61b6e57954
+
+== multidoc corpus tests/lsp/generics_instance/main.kl modules-first
+status 0
+msgs 33 0e6568d8e96900a1
+blk 0 fae634038c81 ba46c9d3b25f ed7242a021a4
+
+== multidoc corpus tests/lsp/generics_instance/main.kl program-first
+status 0
+msgs 28 1afed28bc053298c
+blk 0 0601aaf4925d 6ce78342359f
+
+== multidoc corpus tests/lsp/methods/main.kl modules-first
+status 0
+msgs 33 5f57065bf1c5c7d2
+blk 0 bf6ad74fc6bc f11caebcf8a2 ed7242a021a4
+
+== multidoc corpus tests/lsp/methods/main.kl program-first
+status 0
+msgs 28 99b01b7a2d2f8a8f
+blk 0 27dd262f6b3a f801f3d173c8
+
+== multidoc corpus tests/lsp/mods/main.kl modules-first
+status 0
+msgs 33 7f533e7b2bfb9ba0
+blk 0 eea44dd5e8e7 d7a4dc14d4ff ed7242a021a4
+
+== multidoc corpus tests/lsp/mods/main.kl program-first
+status 0
+msgs 28 87712ca10cdaef25
+blk 0 189d2b354fa8 98f58d2f41a6
+
+== multidoc corpus tests/lsp/rename/main.kl modules-first
+status 0
+msgs 33 23e955a6bd0b3ae9
+blk 0 3876a240eaa8 abf93b75ed26 ed7242a021a4
+
+== multidoc corpus tests/lsp/rename/main.kl program-first
+status 0
+msgs 28 3b39a2accc092587
+blk 0 2adef5854a59 91f35a8e5dfe
+
+== multidoc corpus tests/lsp/traits_review_c/main.kl modules-first
+status 0
+msgs 33 41f6814e46cfe217
+blk 0 726939e4c5fc 717e957bea4d ed7242a021a4
+
+== multidoc corpus tests/lsp/traits_review_c/main.kl program-first
+status 0
+msgs 28 7f0f4c0154f4b728
+blk 0 233e12a8fbe3 41592d6b6d72
+
+== multidoc corpus tests/lsp/traits_review_c_cmp/main.kl modules-first
+status 0
+msgs 33 2f58f267fb44c6e9
+blk 0 5a4aa45f6c1a 86ff723b0d4a ed7242a021a4
+
+== multidoc corpus tests/lsp/traits_review_c_cmp/main.kl program-first
+status 0
+msgs 28 08d5774a7bd858fa
+blk 0 c3eb4da6e055 8e1c0de42d01
+
+== multidoc corpus tests/run/atomic_own_module/main.kl modules-first
+status 0
+msgs 33 1841b24d28aeb57e
+blk 0 c14cb1cb28d7 fea59818a0bd ed7242a021a4
+
+== multidoc corpus tests/run/atomic_own_module/main.kl program-first
+status 0
+msgs 28 aff68563c3e0e602
+blk 0 35730dbd0a0b f31d71fce122
+
+== multidoc corpus tests/run/closures_modules/main.kl modules-first
+status 0
+msgs 51 cd15740795425515
+blk 0 02c032127888 75ffe15c9bdc a356d80f229c ddafd120a9be
+
+== multidoc corpus tests/run/closures_modules/main.kl program-first
+status 0
+msgs 45 3dc0bc68edbc8d34
+blk 0 0b15e25cf332 8d0ccbb7eb91 05ca9405225c
+
+== multidoc corpus tests/run/closures_names/main.kl modules-first
+status 0
+msgs 33 551f168260bffebb
+blk 0 62cb916b4a59 54c20423865c ed7242a021a4
+
+== multidoc corpus tests/run/closures_names/main.kl program-first
+status 0
+msgs 28 9503d3b22d984f9d
+blk 0 5de703e535b3 cb331a317feb
+
+== multidoc corpus tests/run/dyn_modules/main.kl modules-first
+status 0
+msgs 72 15bd29639f632f66
+blk 0 b9554dc6e3aa 867aadec3d4d 615b73439f9c 6af56d894be9 6cd532f07de2
+
+== multidoc corpus tests/run/dyn_modules/main.kl program-first
+status 0
+msgs 66 e879471e1cdb72de
+blk 0 7ef8353343f1 1a20b5ad5ca2 bac88656f5d7 47265dc11770 0c2db204390b
+
+== multidoc corpus tests/run/ffi_globals/main.kl modules-first
+status 0
+msgs 33 1cfb41a70695c859
+blk 0 fc2045bb160c 6c1f6f650e8d ed7242a021a4
+
+== multidoc corpus tests/run/ffi_globals/main.kl program-first
+status 0
+msgs 28 6b1469b15c66a229
+blk 0 c501b15fe44f 8a352fcc6b09
+
+== multidoc corpus tests/run/ffi_same_c/main.kl modules-first
+status 0
+msgs 33 bb22921548097f80
+blk 0 0201c89bece9 80fa1f98cf9f ed7242a021a4
+
+== multidoc corpus tests/run/ffi_same_c/main.kl program-first
+status 0
+msgs 28 e4ae315524277d9b
+blk 0 fbeb5d9090d2 ebb3df2e230e
+
+== multidoc corpus tests/run/generics_modules/main.kl modules-first
+status 0
+msgs 51 8f71f030841a6619
+blk 0 d35e9993829b 85249a83d0b0 157a98586074 5ca60737bbde
+
+== multidoc corpus tests/run/generics_modules/main.kl program-first
+status 0
+msgs 45 a481b81d756235ed
+blk 0 101b76a41c77 e400f5fd1851 02625baab69c
+
+== multidoc corpus tests/run/gtraits_every/main.kl modules-first
+status 0
+msgs 33 1d851898c5cf466c
+blk 0 3ce7c196c7ca b4326a38bd62 ed7242a021a4
+
+== multidoc corpus tests/run/gtraits_every/main.kl program-first
+status 0
+msgs 28 84e625a3bd824625
+blk 0 5d1dc38f2175 77d24df2047a
+
+== multidoc corpus tests/run/gtraits_iter_shadow/main.kl modules-first
+status 0
+msgs 51 46f347429f49b578
+blk 0 21c1b2e4f5bf fecb6d8d13e7 7b16110e4447 fd3a22f2caf1
+
+== multidoc corpus tests/run/gtraits_iter_shadow/main.kl program-first
+status 0
+msgs 45 48a77c86443b13c4
+blk 0 e15df745979e d0d90af85bc5 b80acbe7b07d
+
+== multidoc corpus tests/run/gtraits_iter_symbols/main.kl modules-first
+status 0
+msgs 33 f5c7f58b8ad3cf07
+blk 0 735f33b0df90 019ba442d299 ed7242a021a4
+
+== multidoc corpus tests/run/gtraits_iter_symbols/main.kl program-first
+status 0
+msgs 28 c975387c378a3aa5
+blk 0 b6f82c2a1b23 a2942a79cc68
+
+== multidoc corpus tests/run/gtraits_iter_symbols_own/main.kl modules-first
+status 0
+msgs 33 c49cacb16269b934
+blk 0 2ace64c8f7f4 164992ad2e87 ed7242a021a4
+
+== multidoc corpus tests/run/gtraits_iter_symbols_own/main.kl program-first
+status 0
+msgs 28 ce654a01bf72b3f8
+blk 0 63cb0c8de0a1 2d5b54e74d56
+
+== multidoc corpus tests/run/gtraits_iter_types/main.kl modules-first
+status 0
+msgs 33 015eccbb2da34988
+blk 0 3f176ed7162a 3531c9ac9805 ed7242a021a4
+
+== multidoc corpus tests/run/gtraits_iter_types/main.kl program-first
+status 0
+msgs 28 dc0425d7c0d875cd
+blk 0 96c84ca044c8 7cb568616997
+
+== multidoc corpus tests/run/gtraits_modules/main.kl modules-first
+status 0
+msgs 72 354e811873845efa
+blk 0 220952968dda e0357ad4832f ccf057ad17bb 34d0fb6e5981 50b678477ed9
+
+== multidoc corpus tests/run/gtraits_modules/main.kl program-first
+status 0
+msgs 66 d27af59c3154b4f5
+blk 0 889d9a759e7c 556d6610ad41 c3701bd6aaf1 807ebaea1f53 392edd151647
+
+== multidoc corpus tests/run/gtraits_num_types/main.kl modules-first
+status 0
+msgs 33 2ea62f3da19e4665
+blk 0 f9b89fac6eaf 329ec1a57998 ed7242a021a4
+
+== multidoc corpus tests/run/gtraits_num_types/main.kl program-first
+status 0
+msgs 28 b8ad8bbef54797e1
+blk 0 f637c12b0756 0e89dde41984
+
+== multidoc corpus tests/run/gtraits_shadow/main.kl modules-first
+status 0
+msgs 51 a6d07eaf4b0c425d
+blk 0 02b0b12afabb f0586d7897dc ea7a54573cab 46369de4abd4
+
+== multidoc corpus tests/run/gtraits_shadow/main.kl program-first
+status 0
+msgs 45 683f6a53d1594041
+blk 0 8cf63892692f e22e72577f98 154d2b13843b
+
+== multidoc corpus tests/run/methods_modules/main.kl modules-first
+status 0
+msgs 33 1414479cca478a82
+blk 0 80fcc6d55b8c cb7cf7ff6ad4 ed7242a021a4
+
+== multidoc corpus tests/run/methods_modules/main.kl program-first
+status 0
+msgs 28 8c1bcf95283fa856
+blk 0 b939e8231971 463e2414d4f3
+
+== multidoc corpus tests/run/modules/main.kl modules-first
+status 0
+msgs 72 28437386e24bab7d
+blk 0 af364e3c39a9 5e69412ac1e2 b2549062fb73 468d00e78474 3549bd1b603e
+
+== multidoc corpus tests/run/modules/main.kl program-first
+status 0
+msgs 66 1d223f827afb8b78
+blk 0 68c3799dce99 2e2ef0a05b5b daa2f3d0d791 3fa2bb79124a 673ed2bd34b8
+
+== multidoc corpus tests/run/modules_checked/main.kl modules-first
+status 0
+msgs 33 dbc43a645a090201
+blk 0 1ed2d92a3657 90ea0f569dc3 ed7242a021a4
+
+== multidoc corpus tests/run/modules_checked/main.kl program-first
+status 0
+msgs 28 cdc08c7e9462d97d
+blk 0 1fb01c4d4e39 51f029f9b322
+
+== multidoc corpus tests/run/modules_every/main.kl modules-first
+status 0
+msgs 33 82ed6d438720922e
+blk 0 529ad12a47e6 04369a2ecc46 ed7242a021a4
+
+== multidoc corpus tests/run/modules_every/main.kl program-first
+status 0
+msgs 28 ada06a582d5100d1
+blk 0 018678b4ba66 7d7d4016ef1c
+
+== multidoc corpus tests/run/option_modules/main.kl modules-first
+status 0
+msgs 33 62454a6e171fe2c3
+blk 0 a51512093b14 bdc810afe07e ed7242a021a4
+
+== multidoc corpus tests/run/option_modules/main.kl program-first
+status 0
+msgs 28 3143e54b97e1011b
+blk 0 5440589a26b4 2284ac29927b
+
+== multidoc corpus tests/run/traits_modules/main.kl modules-first
+status 0
+msgs 51 fb4089bf871fa248
+blk 0 bb16d2f9a90a 2cb4d92bb39d b25025a85959 f4a3a1c3a867
+
+== multidoc corpus tests/run/traits_modules/main.kl program-first
+status 0
+msgs 45 8816675fe01e81f7
+blk 0 6693de5915b9 0701c7960960 d909dcdedf43
+
+== multidoc corpus tests/run/traits_names/main.kl modules-first
+status 0
+msgs 51 efb282e27f603800
+blk 0 8162f632266d 72e20a9c9760 0d0c1ccf648e 74c4e2b7df68
+
+== multidoc corpus tests/run/traits_names/main.kl program-first
+status 0
+msgs 45 0964b5c9a0906252
+blk 0 2973d72055e9 ef82f09dd604 0e7277f48214
+
+== multidoc corpus tests/run/traits_shadow/main.kl modules-first
+status 0
+msgs 51 a3cc347735da3e48
+blk 0 d64633f84a66 408048b50cff b0cfbb0bafb8 1d945c866e17
+
+== multidoc corpus tests/run/traits_shadow/main.kl program-first
+status 0
+msgs 45 9b411464d546925b
+blk 0 e723915bd295 74cefcf1da46 46d16df26d84
+
+== multidoc corpus tests/run/unsafe_fn/main.kl modules-first
+status 0
+msgs 33 aed67a9b3fd0b8d0
+blk 0 a93558bf3981 be5e6cce06f4 ed7242a021a4
+
+== multidoc corpus tests/run/unsafe_fn/main.kl program-first
+status 0
+msgs 28 a35026bae6e72b58
+blk 0 5dcff8b14bcf eebac4a7f1d7
+
+== multidoc corpus tests/run/viewadapters_modules/main.kl modules-first
+status 0
+msgs 51 fb1bf6aae58c88c7
+blk 0 6d0025ca9f8f 28e95c160e12 a3c4b8bc6131 49b5d228564e
+
+== multidoc corpus tests/run/viewadapters_modules/main.kl program-first
+status 0
+msgs 45 06fcb5b582de8bc2
+blk 0 5388cb848189 46e99973c8b7 7aae49e5b722
+
+== multidoc fixture disk-edit
+status 0
+msgs 26 716aaa708b19b0ba
+blk 0 23c6ae30f123 0fe758fde680
+
+== multidoc fixture module-of-one
+status 0
+msgs 38 dc9c9726f1fefe71
+blk 0 d4cc837558ff b1c1e836af12 d40c3d697068
+
+== multidoc fixture two-programs
+status 0
+msgs 76 606aeaac8c3056ff
+blk 0 d7f436e3936d 1a1ebf7d317d 41a927f36629 8ff6d549f49f 581085910294
+
+== multidoc fixture unsaved-new-file
+status 0
+msgs 21 f75ea68dcfe9ab52
+blk 0 2c377ac55bc9 948d68c301a3

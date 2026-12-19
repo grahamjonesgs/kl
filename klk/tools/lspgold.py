@@ -8,6 +8,17 @@ lines; records sorted by key).
   klk/tools/lspgold.py [--compiler K] [--only F,...] [--match TEXT]...
                        [--every N] [--update KEY... | --update-all [--force]] [--against K0]
                        [--twice] [--jobs N] [--list] [--tmp DIR]
+                       [--explain [--allow CLASS,...] [--accept-base SESSION=REASON]...]
+                       [--nocache [--nocache-all]] [--respec SESSION=REASON]...
+
+`--respec 'SESSION=REASON'` (SELF_HOSTING_PLAN §89.6; SESSION as the key's, `fault fixture two`):
+a step that legitimately changes the number of analyses a session makes (R2, and C3's lazy
+restore) changes its spec list, whose `analysis:N` specs are numbered. Alone, --respec recomputes
+the named sessions' lists with this build, stores them in lsp-specs.txt, and writes the keys to
+give --update (the old and the new specs). With --explain (and --against K0), nothing is stored:
+those sessions are judged by kind of death point (each kind the reference list exercised must
+still be), the renumbering reported rather than listed as LOST. `--nocache` runs every
+multi-document record and a rotating tenth of the single-document ones (--nocache-all: all).
 
 The families (each its shard, tests/expect/lsp-FAMILY.txt):
 
@@ -28,14 +39,27 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             (`| SPEC`; KLC_LSP_FAULT for klc, KLK_LSP_FAULT for klk): digests. A spec of klk's
             own (`answered:`, `published:`, `restore:`) is `same-as base`: klk's transcript with
             its fault, its panic report taken out, must be the base's (klc ignores it: skipped)
-  batch     sh6.py batch's sessions (eight generated sessions, by path, and the fixtures) in
-            multi-message groups (sh6.py `regroup`), with no fault (`| base`) and under each of
-            the session's specs: klc's `--replay` of the groups (the reference: klc's live
-            batching is its reader thread's race), klk's live server given each group at once.
-            A spec of klk's own is `same-as base`; a klc fault with klk-only parts stores klc's
-            panic count, and klk must report one more for each klk-only part that fires
+  batch     sh6.py batch's sessions (the generated sessions whose path hashes to one in
+            BATCH_EVERY, seven today, and the fixtures) in multi-message groups (sh6.py
+            `regroup`), and the committed cancel sessions (tests/lsp/sessions/cancel_*.log) in
+            their logged batches (the groups between `p` events), with no fault (`| base`) and
+            under each of the session's specs: klk's live server given each group at once. The
+            records were klc's `--replay` of the groups (the reference: klc's live batching is
+            its reader thread's race), except those stored with klk since: R1's (§87.3: four
+            generated sessions whose `$/cancelRequest` shares its request's group, and the
+            fixture `cancel`) and the cancel sessions' (§87.6). A spec of klk's own is
+            `same-as base`; a klc fault with klk-only parts stores klc's panic count, and klk
+            must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
             300,000 and all bytes: the status and the bytes read
+  multidoc  sh6.py's multidoc sessions (R2, SELF_HOSTING_PLAN §89): several open documents that
+            share modules, through the live server, each group one batch: every corpus program
+            under tests/ with modules beside it, its modules and it opened and closed in two orders
+            with edits between (`corpus REL modules-first`, `program-first`), and stand-ins of
+            klk's shape in the job's own directory (`fixture NAME`: two programs sharing a module,
+            the one that sorts first opened later; a module of one program; an unsaved new file
+            and `use` completion; the disk changed between batches): digests. Stored with the
+            server's cache; `--nocache` must give the same
 
 The fault and batch sessions' spec lists are tests/expect/lsp-specs.txt (one entry a session).
 
@@ -59,6 +83,43 @@ KEY...` stores what the compiler gives for those records, `--update-all` for the
 (new records only: a changed one, or past --max-changes, is refused unless --force), each change
 printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
 `--twice`: every job twice, reporting the records that differ between the runs.
+
+`--nocache` (R2's reference, §89; gates.sh's lspnocache): the server with KLK_LSP_NOCACHE=1, which
+drops every analysis at every change as the server did before R2, judged against the stored
+records (made with the cache): every one must match but the fault and batch records whose spec
+counts analyses (`analysis:`, `restore:`, `crash:`: the cache makes fewer analyses, so their deaths
+fall elsewhere), which are left out. Nothing is stored, and no record is stale.
+
+`--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
+server's behaviour): after the run, the records that differ, counted by class: new, changed,
+explained (below) or stale; the family; a fault or batch record's death points (its spec's kinds
+joined by `+`: request, write, analysis, probe, answered, published, restore, crash; `base` for
+the session's base record); the number of documents the session opens. `--allow CLASS,...`
+(`FAMILY` or `FAMILY:KIND`; a spec is in a kind's class when one of its death points is that
+kind) names the classes the step may change: a changed or stale record outside them exits 3 (new
+records are listed, not judged). Then, for each fault or batch session with a changed record
+(§87.6):
+- **Its base record** must be unchanged, unless `--accept-base 'SESSION=REASON'` names the
+  session (with `--against K0`, the step's base build): an explained change of the server's
+  answers, as R1's four batch sessions (§87.3). Then every changed record of the session must
+  show the base's change and nothing else: the lines its full output gained from K0 to K the
+  same as the base record's, and the lines it lost the same messages (an answer by its id: the
+  old answer may differ under the fault). Positions are dropped. Such records are `explained`, and
+  outside --allow's judgement. One that shows anything else (a death that moved to another
+  message, a recovery that changed, a fault that no longer fires) exits 3, and so does an
+  --accept-base whose session's base didn't change.
+- **Its death points' coverage**: its spec list is recomputed and the count of specs of each
+  kind printed. With `--against K0`, recomputed with K0 and with K, by the same method (stored /
+  K0 / K): a spec K0's list has and K's hasn't exits 3. Without it, stored against K's, and a
+  kind exercised before but no more exits 3, which is a weak check, as printed: the request,
+  write, answered and published specs come from the session's messages alone and can't drop
+  while the session is the same; analysis and probe specs drop only if the session's analyses or
+  probes collapse; a spec that still fires, but in another message, isn't seen (the base-change
+  check above sees it, with --against). A batch session's recomputed list has none of the
+  probe-owner specs, `probe:N,write:...` and `probe:N,answered:...`, whose owners came from the
+  Rust klc's log, so fewer of those than stored is expected there.
+Then the procedure: `--update KEY...` of the changed records only, the family run `--twice`, the
+reviewer reading the `--against K0` diffs.
 
 K is the compiler judged (default $KLC, else build/klc; klc-tools beside it): KLK_LIB is this
 tree's lib/, and the faults are KLK_LSP_FAULT's. Imports sh6.py and sh6_compl.py (the generators
@@ -94,7 +155,7 @@ REPO = sh6.REPO
 
 from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
-FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress']
+FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress', 'multidoc']
 BLOCK = 16
 PER_LINE = 8
 # The fault form's generated sessions: one in FAULT_EVERY by path digest (about ten; a threshold, not
@@ -400,30 +461,33 @@ def live_gen(progs):
 # ---- the families' jobs ---------------------------------------------------------------------
 
 class Job:
-    def __init__(self, family, key, fn, slow=0):
+    def __init__(self, family, key, fn, slow=0, src=None):
         self.family, self.key, self.fn, self.slow = family, key, fn, slow
         self.shard = 'lsp-' + family
+        # (--explain: the session, as log bytes or groups of messages.)
+        self.src = src
 
 
 def jobs_sessions(ctx):
     out = []
     for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
         p = os.path.join(sh6.SESSIONS_DIR, f)
-        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p: replay_job(c, jd, p, full=True)))
+        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p: replay_job(c, jd, p, full=True), src=lambda p=p: open(p, 'rb').read()))
     return out
 
 
 def jobs_gen(ctx):
-    return [Job('gen', 'gen ' + rel, lambda c, jd, p=p, rel=rel: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel)))) for rel, p in gen_programs()]
+    return [Job('gen', 'gen ' + rel, lambda c, jd, p=p, rel=rel: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel))),
+                src=lambda p=p, rel=rel: gen_session(p, rel)) for rel, p in gen_programs()]
 
 
 def jobs_compl(ctx):
-    return [Job('compl', 'compl ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 1)
+    return [Job('compl', 'compl ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 1, src=lambda data=data: data)
             for name, data in compl_sessions(ctx.tmp)]
 
 
 def jobs_columns(ctx):
-    return [Job('columns', 'columns ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 2)
+    return [Job('columns', 'columns ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 2, src=lambda data=data: data)
             for name, data in sh6.columns_sessions(stable_every={'fail': 196, 'run': 42})]
 
 
@@ -444,10 +508,11 @@ def live_job(ctx, jd, logf, extra):
 def jobs_live(ctx):
     out = []
     for rel, p in live_gen(gen_programs()):
-        out.append(Job('live', 'live gen ' + rel, lambda c, jd, p=p, rel=rel: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), {}), 1))
+        out.append(Job('live', 'live gen ' + rel, lambda c, jd, p=p, rel=rel: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), {}), 1,
+                       src=lambda p=p, rel=rel: gen_session(p, rel)))
     for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
         p = os.path.join(sh6.SESSIONS_DIR, f)
-        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, {})))
+        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, {}), src=lambda p=p: open(p, 'rb').read()))
     return out
 
 
@@ -484,6 +549,20 @@ def count_of(ctx, logf, tmp, what):
     return lo
 
 
+def keep_fixture_specs(name, extra, count):
+    """The hand-written FIXTURE_FAULTS specs that can still fire in a session making COUNT
+    analyses; each one dropped (an `analysis:N` past the count) is named on stderr, since it was a
+    reproduction of a review's finding (R2's review, MINOR 4)."""
+    keep = []
+    for x in extra or []:
+        if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x)):
+            keep.append(x)
+        else:
+            print(f'lspgold.py: WARNING: {name}: the hand-written fixture spec `{x}` is DROPPED: the session makes only '
+                  f'{count} analyses (a fault form that no longer reaches it; SELF_HOSTING_PLAN §89.3)', file=sys.stderr)
+    return keep
+
+
 def specs_of(ctx, name, groups, extra):
     """sh6.py fault's specs for a session (its `fault_sessions` with lockstep): the fixed
     FAULTS for a generated one, the late, probe and klk specs from the compiler's replay."""
@@ -493,7 +572,7 @@ def specs_of(ctx, name, groups, extra):
         open(lf, 'wb').write(sh6.groups_log(groups, True))
         count = count_of(ctx, lf, d, 'analysis')
         probes = count_of(ctx, lf, d, 'probe')
-        extra = [x for x in (extra or []) if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
+        extra = keep_fixture_specs(name, extra, count)
         reqs = sh6.req_counts(groups)
         specs = (sh6.FAULTS if name.startswith('gen ') else []) + sh6.late_specs(count, reqs) + sh6.probe_specs(count, probes) + extra + sh6.klk_specs(reqs)
         return list(dict.fromkeys(specs))
@@ -550,24 +629,48 @@ def jobs_fault(ctx):
     out = []
     for name, groups, extra in fault_sessions(ctx):
         have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
-        out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1))
+        out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1, src=lambda g=groups: g))
         for spec in have:
-            out.append(Job('fault', f'fault {name} | {spec}', lambda c, jd, name=name, groups=groups, spec=spec: fault_job(c, jd, name, groups, spec), 1))
+            out.append(Job('fault', f'fault {name} | {spec}', lambda c, jd, name=name, groups=groups, spec=spec: fault_job(c, jd, name, groups, spec), 1,
+                           src=lambda g=groups: g))
     return out
 
 
 # -- batch --
 
+# The committed sessions run in the batch form too, in their logged batches (§87.6, the A1
+# review's MINOR 1: the live form is lockstep, so only a batch stores the live worker's cancels).
+BATCH_LOGS = ['cancel_answered.log', 'cancel_in_batch.log']
+
+
+def logged_groups(data):
+    """A session log's client messages grouped as it logged its batches (each group ends at a `p`
+    event, as `--replay` groups them)."""
+    groups, cur = [], []
+    for t, b in sh6.read_log(data):
+        if t == '>':
+            cur.append(json.loads(b))
+        elif t == 'p' and cur:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    return groups
+
+
 def batch_sessions(ctx):
     """[(name, groups, fixture specs or None)]: sh6.py batch's sessions, regrouped (the
-    fixture `batch` as it is)."""
+    fixtures `batch` and `cancel` as they are), and BATCH_LOGS in their logged batches."""
     out = []
+    for f in BATCH_LOGS:
+        with open(os.path.join(sh6.SESSIONS_DIR, f), 'rb') as fh:
+            out.append(('session ' + f, logged_groups(fh.read()), None))
     progs = [x for x in gen_programs() if stable(x[0], ' batch') % BATCH_EVERY == 0]
     for rel, p in progs:
         groups = [[json.loads(b)] for t, b in sh6.read_log(gen_session(p, rel)) if t == '>']
         out.append(('gen ' + rel, sh6.regroup(groups), None))
     for name, groups in sorted(ctx.fixtures().items()):
-        out.append(('fixture ' + name, groups if name == 'batch' else sh6.regroup(groups), sh6.FIXTURE_FAULTS.get(name, [])))
+        out.append(('fixture ' + name, groups if name in ('batch', 'cancel') else sh6.regroup(groups), sh6.FIXTURE_FAULTS.get(name, [])))
     return out
 
 
@@ -581,7 +684,7 @@ def batch_specs(ctx, name, groups, extra):
         open(lf, 'wb').write(sh6.groups_log(groups, False))
         count = count_of(ctx, lf, d, 'analysis')
         probes = count_of(ctx, lf, d, 'probe')
-        extra = [x for x in (extra or []) if all(int(n) <= count for n in re.findall(r'analysis:(\d+)', x))]
+        extra = keep_fixture_specs(name, extra, count)
         reqs = sh6.req_counts(groups)
         return list(dict.fromkeys(sh6.late_specs(count, reqs) + sh6.probe_specs(count, probes, None) + extra + sh6.klk_specs(reqs)))
     finally:
@@ -589,8 +692,9 @@ def batch_specs(ctx, name, groups, extra):
 
 
 def batch_job(ctx, jd, groups, spec):
-    """The live server, each group written at once (sh6.py `live_groups`); the records were the
-    Rust klc's replay of the groups (a publish after each)."""
+    """The live server, each group written at once (sh6.py `live_groups`); most records were the
+    Rust klc's replay of the groups (a publish after each), the family's docstring says which
+    were stored with klk."""
     xdg = os.path.join(jd, 'xdg')
     sh6.fresh(xdg)
     e = {'XDG_CACHE_HOME': xdg}
@@ -627,8 +731,39 @@ def jobs_batch(ctx):
     for name, groups, extra in batch_sessions(ctx):
         have = spec_list(ctx, 'batch', name, lambda name=name, groups=groups, extra=extra: batch_specs(ctx, name, groups, extra))
         for spec in [''] + have:
-            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1))
+            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1,
+                           src=lambda g=groups: g))
     return out
+
+
+# -- multidoc --
+
+def multidoc_sessions():
+    """[(name, groups)]: sh6.py's multidoc sessions, the corpus's (its programs under tests/ with
+    modules beside them) and the stand-ins'."""
+    return sh6.md_sessions(gen_programs())
+
+
+def multidoc_job(ctx, jd, groups):
+    """A multidoc session (R2, SELF_HOSTING_PLAN §89) through the live server, each group one
+    batch (sh6.py `live_groups`; its disk changes made between them), in the job's own directory
+    (`$JOB/md`): a digest record."""
+    root = os.path.join(jd, 'md')
+    os.makedirs(root, exist_ok=True)
+    g = sh6.md_resolve(groups, root)
+    xdg = os.path.join(jd, 'xdg')
+    sh6.fresh(xdg)
+    st, tr, err = sh6.live_groups(ctx.k, g, jd, sh6.env_of({'XDG_CACHE_HOME': xdg}))
+    msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
+    rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '', client=client_of(g, jd))
+    if not gold.full():
+        rec = rec[:-1]  # (no tree)
+    return Result(rec, msgs)
+
+
+def jobs_multidoc(ctx):
+    return [Job('multidoc', 'multidoc ' + name, lambda c, jd, groups=groups: multidoc_job(c, jd, groups), 1, src=lambda g=groups: g)
+            for name, groups in multidoc_sessions()]
 
 
 # -- stress --
@@ -692,7 +827,7 @@ def jobs_stress(ctx):
     return [Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
 
 
-JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress}
+JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}
 
 
 # ---- the stored records (expect.py's form) ----------------------------------------------------
@@ -754,6 +889,319 @@ def first_block(old, new_lines, msgs):
     return ''
 
 
+# ---- --explain (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4) ----------------------------------
+
+# A fault spec's kinds of death point.
+DEATHS = ['request', 'write', 'analysis', 'probe', 'answered', 'published', 'restore', 'crash']
+
+
+def spec_kinds(spec):
+    return sorted({x.split(':', 1)[0] for x in spec.split(',') if x})
+
+
+def n_docs(job):
+    """The number of documents a job's session opens (distinct didOpen URIs), None if unknown."""
+    if job is None or job.src is None:
+        return None
+    x = job.src()
+    msgs = []
+    if isinstance(x, (bytes, bytearray)):
+        for t, b in sh6.read_log(bytes(x)):
+            if t == '>':
+                try:
+                    msgs.append(json.loads(b))
+                except ValueError:
+                    pass
+    else:
+        msgs = [m for g in x for m in g if isinstance(m, dict)]
+    return len({json.dumps(m.get('params', {}).get('textDocument', {}).get('uri')) for m in msgs
+                if isinstance(m, dict) and m.get('method') == 'textDocument/didOpen'})
+
+
+def class_of(key, shard, job):
+    """(family, kind, documents) of a record: the kind is a fault or batch record's spec's death
+    points joined by `+` (`base` for its base record), else `-`."""
+    fam = shard[4:]
+    kind = '-'
+    if fam in ('fault', 'batch') and ' | ' in key:
+        spec = key.rsplit(' | ', 1)[1]
+        kind = 'base' if spec == 'base' else '+'.join(spec_kinds(spec))
+    return fam, kind, n_docs(job)
+
+
+def allowed_class(fam, kind, allow):
+    """Is a changed record of this class in --allow's list (`FAMILY` or `FAMILY:KIND`; a fault or
+    batch record's spec is allowed when one of its death points is a listed kind)?"""
+    for x in allow:
+        f, _, k = x.partition(':')
+        if f != fam:
+            continue
+        if not k or k == kind or (kind not in ('-', 'base') and k in kind.split('+')):
+            return True
+    return False
+
+
+def change_of(lines):
+    """What a record's full output (K0's lines, K's) changed, positions dropped (a fault's
+    transcript holds the base's messages, perhaps elsewhere): (the lines K added, exactly; the
+    lines K dropped, an answer by its id alone). An answer is named by its id because the old
+    answer to a request the step now answers otherwise may itself differ under a fault (R1: a
+    cancelled codeAction's quick fixes, or none in a fault that poisoned the document, both
+    become the same -32800)."""
+    import collections
+    k0, k = lines
+    c0, c1 = collections.Counter(k0), collections.Counter(k)
+    dropped = collections.Counter()
+    for x, n in (c0 - c1).items():
+        dropped[answer_ident(x)] += n
+    return (c1 - c0), dropped
+
+
+def answer_ident(x):
+    """A line of a transcript, an answer (`<| {"id": N, ...}`) named by its id alone."""
+    if x.startswith('<| '):
+        try:
+            m = json.loads(x[3:])
+        except ValueError:
+            return x
+        if isinstance(m, dict) and 'id' in m and 'method' not in m:
+            return f'<| the answer to {json.dumps(m["id"])}'
+    return x
+
+
+def same_change(lines, want):
+    """Does a fault record's change (LINES = K0's, K's) equal the base's WANT (change_of), in order?
+    The counters must equal, and the only edit allowed is the base's substitution, at the position
+    of the answer with that id: with each substituted answer (K0's by its id, K's if it is one of
+    the base's added lines) replaced by one token, the two sequences must be equal (a reordering,
+    an answer before or after a publish, is not the base's change)."""
+    if change_of(lines) != want:
+        return False
+    added, ids = want[0], want[1]
+    k0, k = lines
+
+    def norm(seq, only_added):
+        out = []
+        for x in seq:
+            i = answer_ident(x)
+            out.append(i if i in ids and (not only_added or x in added) else x)
+        return out
+    return norm(k0, False) == norm(k, True)
+
+
+def accepted_bases(a):
+    """--accept-base SESSION=REASON...: {session: reason}."""
+    out = {}
+    for x in a.accept_base or []:
+        sess, _, why = x.partition('=')
+        if not sess.strip() or not why.strip():
+            print(f'lspgold.py: --accept-base {x!r}: needs SESSION=REASON, with a non-empty reason (the audit trail)', file=sys.stderr)
+            sys.exit(2)
+        out[sess.strip()] = why.strip()
+    return out
+
+
+def respecs(a):
+    """--respec SESSION=REASON...: {session: reason}."""
+    out = {}
+    for x in a.respec or []:
+        sess, _, why = x.partition('=')
+        if not sess.strip() or not why.strip() or ' ' not in sess.strip():
+            print(f'lspgold.py: --respec {x!r}: needs `fault NAME=REASON` or `batch NAME=REASON`, with a non-empty reason (the audit trail)', file=sys.stderr)
+            sys.exit(2)
+        out[sess.strip()] = why.strip()
+    return out
+
+
+def session_src(sess, all_jobs):
+    """The messages (groups, or log bytes) of the fault or batch session SESS, from its jobs; None."""
+    for j in all_jobs:
+        if j.family in ('fault', 'batch') and j.key.startswith(sess + ' | '):
+            return j.src()
+    return None
+
+
+def recompute_specs(ctx, sess, groups):
+    form, name = sess.split(' ', 1)
+    extra = sh6.FIXTURE_FAULTS.get(name[len('fixture '):], []) if name.startswith('fixture ') else None
+    return specs_of(ctx, name, groups, extra) if form == 'fault' else batch_specs(ctx, name, groups, extra)
+
+
+def do_respec(ctx, a, all_jobs):
+    """--respec alone (the builder's scratch respec.py of §89.3, kept in the tree): each named
+    session's spec list recomputed with this build, stored in lsp-specs.txt; prints, per session,
+    what went and what came, and then the keys to give --update (the union of the old and the new
+    lists), each `SESSION | SPEC`."""
+    sessions = respecs(a)
+    specs = read_shard('lsp-specs')
+    keys = []
+    for sess, why in sessions.items():
+        groups = session_src(sess, all_jobs)
+        if groups is None or sess not in specs:
+            print(f'lspgold.py: --respec {sess}: no such fault or batch session with stored specs', file=sys.stderr)
+            return 2
+        new = recompute_specs(ctx, sess, groups)
+        old = specs[sess]
+        print(f'{sess}: {len(old)} -> {len(new)} specs ({why}); gone {len(set(old) - set(new))}, new {len(set(new) - set(old))}')
+        for x in sorted(set(old) - set(new)):
+            print(f'  gone  {x}')
+        for x in sorted(set(new) - set(old)):
+            print(f'  new   {x}')
+        specs[sess] = new
+        keys += [f'{sess} | {x}' for x in sorted(set(old) | set(new))] + [f'{sess} | base']
+    write_shard('lsp-specs', specs)
+    path = os.path.join(a.tmp, 'respec-keys.txt')
+    open(path, 'w').write('\n'.join(dict.fromkeys(keys)) + '\n')
+    print(f'lspgold.py: --respec: {len(sessions)} session(s) stored in lsp-specs.txt; the {len(set(keys))} keys for --update, one per line, are in {path}\n'
+          f'  (then: mapfile -t K < {path}; lspgold.py --update "${{K[@]}}")')
+    return 0
+
+
+def explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw):
+    """Classifies the run's changed records; checks the fault and batch sessions' base records
+    and their death points' coverage (the spec lists recomputed). True when every changed record
+    is in --allow's classes (with --allow) or explained by an accepted base change, no base
+    changed unless accepted, and no coverage is lost. RAW: --against's full outputs."""
+    allow = [x for x in (a.allow or '').split(',') if x]
+    accept = accepted_bases(a)
+    existing = {k for recs in stored.values() for k in recs}
+    ok = True
+    # The fault and batch sessions with a changed record: the base unchanged (or its change
+    # accepted, and then every changed record of the session shows that change and nothing else).
+    sessions = {}
+    for k in changes:
+        sh = changes[k][0]
+        if sh in ('lsp-fault', 'lsp-batch') and k in existing and ' | ' in k:
+            sessions.setdefault(k.rsplit(' | ', 1)[0], []).append(k)
+    respec = respecs(a)
+    for sess in respec:
+        if session_src(sess, all_jobs) is None:
+            print(f'--explain: --respec {sess}: no such fault or batch session', file=sys.stderr)
+            return False
+        sessions.setdefault(sess, [])
+    explained = set()
+    verdicts = []
+    for sess in sorted(sessions):
+        if not sessions[sess]:
+            continue
+        bk = f'{sess} | base'
+        if bk not in changes:
+            continue
+        if sess not in accept:
+            ok = False
+            verdicts.append(f'  {sess}: its BASE record changed (the base transcripts must not; --accept-base names an explained one)')
+            continue
+        if bk not in raw:
+            ok = False
+            verdicts.append(f'  {sess}: its BASE record changed (accepted: {accept[sess]}), but --against gave no full output to check it by')
+            continue
+        want = change_of(raw[bk])
+        same, other = [bk], []
+        for k in sessions[sess]:
+            if k == bk:
+                continue
+            (same if k in raw and same_change(raw[k], want) else other).append(k)
+        explained.update(same)
+        shown = ('dropped ' + ', '.join(x[:100] for x in sorted(want[1])) + '; added ' + ', '.join(x[:100] for x in sorted(want[0])))[:400]
+        verdicts.append(f'  {sess}: its BASE record changed, ACCEPTED ({accept[sess]}): the change {shown}')
+        verdicts.append(f'      {len(same) - 1} of its {len(sessions[sess]) - 1} changed fault records show the base\'s change and nothing else')
+        if other:
+            ok = False
+            verdicts.append(f'      {len(other)} show something else (a death that moved to another message, a recovery that changed, '
+                            f'a fault that no longer fires): NOT explained by the base\'s change:')
+            verdicts += [f'        {k}' for k in other[:20]]
+    for sess in accept:
+        if sess not in sessions or f'{sess} | base' not in changes:
+            ok = False
+            verdicts.append(f'  {sess}: --accept-base names it, but its base record did not change')
+    rows = {}
+    out_of_class = []
+    for k in list(changes) + list(stale):
+        shard = changes[k][0] if k in changes else stale[k]
+        new = k not in existing
+        fam, kind, nd = class_of(k, shard, job_of.get(k))
+        c = ('new' if new else 'stale' if k in stale else 'explained' if k in explained else 'changed', fam, kind, nd)
+        rows.setdefault(c, []).append(k)
+        if not new and k not in explained and allow and not allowed_class(fam, kind, allow):
+            out_of_class.append(k)
+    print(f'\n--explain: {sum(len(v) for v in rows.values())} records differ, by class (what, family, death points, documents):')
+    for c in sorted(rows, key=lambda c: (c[0], c[1], c[2], c[3] if c[3] is not None else -1)):
+        what, fam, kind, nd = c
+        print(f'  {what:<9} {fam:<9} {kind:<28} {"?" if nd is None else nd:>3} docs  {len(rows[c]):>5}  e.g. {rows[c][0]}')
+    if allow:
+        if out_of_class:
+            ok = False
+            print(f'--explain: {len(out_of_class)} changed records are OUTSIDE --allow {a.allow}:')
+            for k in out_of_class[:30]:
+                print(f'    {k}')
+        else:
+            print(f'--explain: every changed record is in --allow {a.allow} or explained (new records are listed, not judged)')
+    elif [k for k in changes if k in existing and k not in explained]:
+        print('--explain: (no --allow: the changed records are listed, not judged)')
+    if sessions:
+        print(f'--explain: {len([x for x in sessions if sessions[x]])} fault or batch sessions with changed records'
+              + (f', {len(respec)} respecced' if respec else '') + ':')
+    for v in verdicts:
+        print(v)
+    # The death points' coverage: each session's spec list recomputed.
+    k0ctx = None
+    if a.against:
+        with _CL:
+            if a.against not in _CTXS:
+                _CTXS[a.against] = Ctx(gold.other(a, a.against))
+            k0ctx = _CTXS[a.against]
+    if sessions:
+        print('--explain: their death points by kind: stored' + (', recomputed with K0 and with K' if k0ctx else ', recomputed with K'))
+    for sess in sorted(sessions):
+        form, name = sess.split(' ', 1)
+        before = ctx.specs.get(sess, [])
+        groups = job_of[sessions[sess][0]].src() if sessions[sess] else session_src(sess, all_jobs)
+
+        def recompute(c):
+            return recompute_specs(c, sess, groups)
+        after = recompute(ctx)
+        base_list = recompute(k0ctx) if k0ctx else None
+        cb = {d: sum(1 for x in before if d in spec_kinds(x)) for d in DEATHS}
+        ca = {d: sum(1 for x in after if d in spec_kinds(x)) for d in DEATHS}
+        c0 = {d: sum(1 for x in base_list if d in spec_kinds(x)) for d in DEATHS} if base_list is not None else None
+        if sess in respec:
+            # A respecced session (§89.6): the build legitimately changed its analyses' number, so
+            # a spec by number can be gone or renumbered; what must hold is each kind of death
+            # point the reference (K0's list, else the stored one) exercised, still exercised.
+            ref = base_list if base_list is not None else before
+            cr = c0 if c0 is not None else cb
+            lost = [d for d in DEATHS if cr[d] and not ca[d]]
+            gone = [x for x in ref if x not in after]
+            new = [x for x in after if x not in ref]
+            shown = ' '.join(f'{d} {cr[d]}->{ca[d]}' for d in DEATHS if cr[d] or ca[d])
+            if lost:
+                ok = False
+            print(f'  {sess}: RESPEC ({respec[sess]}): {len(ref)} specs {"with K0" if base_list is not None else "stored"} -> {len(after)} with K; '
+                  f'{shown}; renumbered or gone {len(gone)}, new {len(new)} (judged by kind, not by spec)'
+                  + (f'; LOST KINDS: {", ".join(lost)}' if lost else ''))
+            continue
+        if c0 is not None:
+            # (K0 and K by the same method: a spec K0's list has and K's hasn't is a death point lost.)
+            lost = [x for x in base_list if x not in after]
+            shown = ' '.join(f'{d} {cb[d]}/{c0[d]}/{ca[d]}' for d in DEATHS if cb[d] or ca[d] or c0[d])
+        else:
+            lost = [d for d in DEATHS if cb[d] and not ca[d]]
+            shown = ' '.join(f'{d} {cb[d]}->{ca[d]}' for d in DEATHS if cb[d] or ca[d])
+        if lost:
+            ok = False
+        print(f'  {sess}: {len(sessions[sess])} changed; specs {len(before)} stored'
+              + (f', {len(base_list)} with K0' if base_list is not None else '') + f', {len(after)} with K; {shown}'
+              + (f'; LOST: {", ".join(lost[:10])}' if lost else ''))
+    if sessions and not k0ctx:
+        print('--explain: (without --against K0, this coverage check is weak: the request, write, answered and published\n'
+              '  specs are computed from the session\'s messages alone, so they can\'t drop while the session is the same;\n'
+              '  analysis and probe specs drop only if the session\'s analyses or probes collapse; and a spec that still\n'
+              '  fires but in another message is not seen here. The guard for that is the run\'s own `not fired` check and,\n'
+              '  with --against K0, each changed fault record compared with its base\'s change (--accept-base))')
+    print(f'--explain: {"PASS" if ok else "FAIL (exit 3)"}')
+    return ok
+
+
 # ---- main ---------------------------------------------------------------------------------------
 
 def main():
@@ -768,6 +1216,23 @@ def main():
     ap.add_argument('--tmp', default=None)
     ap.add_argument('--keep-tmp', action='store_true')
     ap.add_argument('--diff-lines', type=int, default=40)
+    ap.add_argument('--explain', action='store_true',
+                    help='classify the changed records (family, death points, documents) and check the fault and batch sessions\' coverage (§87)')
+    ap.add_argument('--allow', default=None, metavar='CLASS,...',
+                    help='with --explain: the classes that may change (FAMILY or FAMILY:KIND, e.g. fault:analysis,batch:restore); exit 3 if another changed')
+    ap.add_argument('--nocache', action='store_true',
+                    help='R2\'s reference run (§89): the server with KLK_LSP_NOCACHE=1 (every change drops every analysis) against the '
+                         'stored records, which the server with its cache made; the fault and batch records whose spec counts analyses '
+                         '(NOCACHE_KINDS) are left out. Nothing is stored, and no record is stale')
+    ap.add_argument('--nocache-all', action='store_true',
+                    help='with --nocache: every single-document record too, not a rotating tenth of them (§89.6)')
+    ap.add_argument('--respec', action='append', default=[], metavar='SESSION=REASON',
+                    help='recompute a fault or batch session\'s spec list with this build (e.g. `fault fixture two`) because the build '
+                         'legitimately changed the analyses the session makes (§89.6): stored in lsp-specs.txt, the keys for --update '
+                         'printed; with --explain, nothing stored, and the session is judged by kind of death point')
+    ap.add_argument('--accept-base', action='append', default=[], metavar='SESSION=REASON',
+                    help='with --explain and --against K0: a fault or batch session (e.g. `batch gen tests/fail/x.kl`) whose base record '
+                         'may change, for REASON: its changed records must each show the base\'s change and nothing else')
     gold.add_args(ap)
     a = ap.parse_args()
     a.compiler = os.path.abspath(a.compiler)
@@ -778,7 +1243,26 @@ def main():
     if err:
         print(err, file=sys.stderr)
         return 2
+    if a.accept_base and not (a.explain and a.against):
+        print('lspgold.py: --accept-base needs --explain and --against K0 (its records are checked against the base\'s change)', file=sys.stderr)
+        return 2
+    accepted_bases(a)  # (a missing reason is refused here, before any work)
+    respecs(a)  # (a missing reason is refused here)
+    if a.respec and (a.nocache or a.updating or (a.against and not a.explain)):
+        print('lspgold.py: --respec goes alone, or with --explain [--against K0]: no --nocache or --update', file=sys.stderr)
+        return 2
+    if a.nocache_all and not a.nocache:
+        print('lspgold.py: --nocache-all goes with --nocache', file=sys.stderr)
+        return 2
+    if a.nocache and (a.updating or a.explain or a.against):
+        print('lspgold.py: --nocache judges the stored records alone: no --update, --explain or --against', file=sys.stderr)
+        return 2
     os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
+    if a.nocache:
+        os.environ['KLK_LSP_NOCACHE'] = '1'
+    else:
+        os.environ.pop('KLK_LSP_NOCACHE', None)
+    os.environ.pop('KLK_LSP_CACHECHECK', None)
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
         if f not in JOBS:
@@ -799,13 +1283,21 @@ def main():
             print(f'lspgold.py: two jobs with the key `{j.key}`', file=sys.stderr)
             return 2
         keys[j.key] = j
+    if a.respec and not a.explain:
+        return do_respec(ctx, a, all_jobs)
     jobs = [j for j in all_jobs if (not a.match or any(m in j.key for m in a.match)) and gold.wanted(a, j.key)]
+    if a.nocache:
+        left_out = [j for j in jobs if counts_analyses(j)]
+        jobs = [j for j in jobs if not counts_analyses(j)]
+        print(f'lspgold.py: --nocache: KLK_LSP_NOCACHE=1; {len(left_out)} fault and batch records whose spec counts analyses left out', file=sys.stderr)
+        if not a.nocache_all:
+            jobs = nocache_sample(jobs)
     jobs = [j for i, j in enumerate(jobs) if i % a.every == 0]
     if a.list:
         for j in jobs:
             print(f'{j.shard}\t{j.key}')
         return 0
-    full = not a.match and a.every == 1 and not a.update_keys
+    full = not a.match and a.every == 1 and not a.update_keys and not a.nocache
     print(f'lspgold.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler}, {a.jobs} at a time', file=sys.stderr)
     done = [0]
     lock = threading.Lock()
@@ -886,8 +1378,10 @@ def main():
         for k in recs:
             if k not in keys and (full or k in a.update_keys):
                 stale[k] = s_
+    raw = {}
     if a.against and job_of:
-        texts = gold.against(a, 'lspgold.py', [(k, job_of[k]) for k in changes if k in job_of], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler)
+        texts = gold.against(a, 'lspgold.py', [(k, job_of[k]) for k in changes if k in job_of], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler,
+                             raw=raw)
         for k, t in texts.items():
             msgs[k] += '\n' + t
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
@@ -934,11 +1428,49 @@ def main():
           f'{len(harness)} harness failures; {len(accepted)} stored{" (an update REFUSED)" if refused else ""}; {elapsed:.0f} s; the shards {size / 1e6:.2f} MB', flush=True)
     for why, n in sorted(skipped.items()):
         print(f'lspgold.py: {n} jobs skipped: {why}')
+    explained = explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw) if a.explain else True
     if own_tmp and not a.keep_tmp:
         shutil.rmtree(a.tmp, ignore_errors=True)
     if harness:
         return 2
+    if not explained:
+        return 3
     return 1 if n_bad else 0
+
+
+# The kinds of fault whose death point is an analysis' number (`analysis:N`, `restore:N`) or
+# every analysis of a text (`crash:MARK`): with R2's cache (§89) the server makes fewer analyses,
+# so these records are the cached server's, and the --nocache run leaves them out.
+NOCACHE_KINDS = ('analysis', 'restore', 'crash')
+
+
+def counts_analyses(j):
+    """Is job J a fault or batch record whose spec has a part of NOCACHE_KINDS?"""
+    if j.family not in ('fault', 'batch'):
+        return False
+    spec = j.key.rsplit(' | ', 1)[-1]
+    return any(x.split(':', 1)[0] in NOCACHE_KINDS for x in spec.split(','))
+
+
+def nocache_sample(jobs):
+    """R2's review, MINOR 5: with one document the server's cache and its absence coincide, so the
+    --nocache run keeps every multi-document record (and any whose documents are unknown) and a
+    rotating tenth of the single-document ones, picked by the tree's sources digest
+    (sh6.sampled): a given tree always runs the same sample. --nocache-all: every record."""
+    docs = {}
+
+    def multi(j):
+        k = j.key.rsplit(' | ', 1)[0] if j.family in ('fault', 'batch') else j.key
+        if k not in docs:
+            docs[k] = n_docs(j)
+        return docs[k] is None or docs[k] >= 2
+    many = {id(j) for j in jobs if multi(j)}
+    single = sorted((j for j in jobs if id(j) not in many), key=lambda j: j.key)
+    pick = {id(j) for j in sh6.sampled(single)}
+    out = [j for j in jobs if id(j) in many or id(j) in pick]
+    print(f'lspgold.py: --nocache: {len(many)} multi-document records, {len(pick)} of {len(single)} single-document ones '
+          f'(sample {sh6.sample_offset()} of {sh6.SAMPLE_OF}; --nocache-all runs every one)', file=sys.stderr)
+    return out
 
 
 _CTXS = {}
@@ -962,3 +1494,4 @@ def run_full(a, compiler, j, tag):
 
 if __name__ == '__main__':
     sys.exit(main())
+    accepted_bases(a)  # (a missing reason is refused here, before any work)

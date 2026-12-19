@@ -1,0 +1,61 @@
+# The language server's benchmark targets (tests/lsp/bench/bench.py --check FILE --phase P;
+# SELF_HOSTING_PLAN §87, the post-h2 design's 1.3). Each line: SCENARIO LIMIT, where LIMIT is
+# `N U` (in units of U, one analysis of klk/main.kl, measured in the same run), `N s` (seconds)
+# or `N x SCENARIO` (times that scenario's median). A median passes at most 1.25 times its limit.
+# Or SCENARIO peak LIMIT, the worker's peak (VmHWM): `N MB`, or `N x main` (times the peak of
+# main.kl alone, measured with U); it passes at most 1.05 times its limit.
+#
+# U here is open-to-first-publish: main.kl opened alone in a new server, to its first publish
+# (2.5 to 2.6 s on the 24-core PC). The design's U (3.2 to 3.4 s) was a keystroke on main.kl
+# alone; the ratios to U reproduce the design's all the same (§87.1).
+
+# Today: the medians after R1 (SELF_HOSTING_PLAN §87.1; at h2, before R1, five-burst was 17.4 U
+# and five-burst-vscode 18.4 U), a regression bound until a step lowers them.
+[today]
+small 0.02 s
+five-one-main 5.3 U
+five-one-check 5.3 U
+five-editor-check 5.3 U
+five-burst 10.6 U
+five-burst-vscode 10.5 U
+five-open 6.3 U
+tools-one 1.2 U
+two-programs 4.1 x tools-one
+restore 5.2 U
+# The peaks after R1 (§87.1; main.kl alone 179 MB): five keystroke-only, and with the bursts'
+# completion probes.
+five-one-main peak 545 MB
+five-one-check peak 550 MB
+five-burst-vscode peak 560 MB
+
+# After R1 to R3 (cancel, exact invalidation, lazy publish).
+[R3]
+small 0.05 s
+five-one-main 1.3 U
+five-one-check 1.3 U
+five-editor-check 2.3 U
+five-burst 2.3 U
+five-burst-vscode 3.3 U
+five-open 2 U
+two-programs 1.5 x tools-one
+restore 5.2 U
+# The design's worker peak, the five open, probes excluded.
+five-one-main peak 450 MB
+five-one-check peak 450 MB
+
+# After R4 and R7 (module answers from the program, a cheaper analysis), and C3 (lazy restore).
+[R7]
+small 0.05 s
+five-one-main 1.0 U
+five-one-check 1.0 U
+five-editor-check 1.3 U
+five-burst 1.3 U
+five-burst-vscode 2 U
+five-open 1.3 U
+two-programs 1.1 x tools-one
+restore 1.3 U
+# The design's worker peaks: the five open, probes excluded (about 280 MB today); and during a
+# completion probe (the cached program analysis and a program-rooted probe side by side).
+five-one-main peak 1.3 x main
+five-one-check peak 1.3 x main
+five-burst-vscode peak 2.2 x main

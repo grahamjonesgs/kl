@@ -4770,6 +4770,44 @@ Open:
   thread with klc's `STACK`, as `fuzz_broken_text` does (W33), or shrink
   `expr_inner`'s frame (arms out of line, as LT1p-c13's `f8_addr_of`).
 
+- **R2 review follow-ups (phase A2, 2026-12-19; SELF_HOSTING_PLAN §89.6; review ~/.cache/kl-lspA2-review/review.md):**
+  - **Symlink retargeting (MINOR 1):** a module's identity is `process.canonicalize(path)`
+    (modules.kl `identity`) and lsp_base.kl `canonical` (behind `same_file`) remembers realpaths for
+    the life of the process. Neither is in an analysis' `reads`: a symlink retargeted to a file with
+    the same text keeps the stale identity (`use al`, `al.kl` a link to `m.kl`, then to a copy: the
+    kept analysis still treats `al` as `m`). The same as before R2 and as `KLK_LSP_NOCACHE=1`: not a
+    regression, and stated as an exception in lsp_server.kl's header invariant. Closing it: store
+    `canonicalize(path)` in `ReadRec`, compare it in `check_disk` and `reads_hold`, and make the
+    memo not outlive a batch. Reproduction: `python3 -B ~/.cache/kl-lspA2-review/scen.py symlink_file_retarget`.
+  - **A fault form of the two-programs fixture (MINOR 4):** no fault or batch spec targets R2's new
+    paths: a death in the analysis `analysed`'s recheck makes (`program_of` choosing a program again
+    while a kept module is used), or a death after a `check_disk` drop. A fault form of the
+    multi-document two-programs session, with quartile `analysis:N` specs, would cover them, and R3
+    and C3 too. (`two`'s three hand-written lockstep specs, `analysis:4,analysis:5`,
+    `analysis:4,analysis:6` and `analysis:2,analysis:3,analysis:4`, no longer fire in the lockstep
+    form and are named by `specs_of`'s warning; batch fixture two still has them.)
+  - **NIT 1, the bench's two-programs number:** the digest build measured 11.04 s (4.30 U) against
+    9.86 s (3.50 U) for the texts-kept build at the same analysis count (3 on R2, 4 on lspA1; main.kl
+    is kept because it uses neither lsp_server.kl nor super.kl). Probably noise: re-run
+    `bench.py --only two-programs` on an idle machine, and say in §89.4 why the gain exists.
+  - **NIT 2, `read_open` reads a missing or unreadable file twice:** it returns None and the loader
+    reads it again, so a file created between the two reads is recorded Missing but used as Text
+    (healed at the next batch unless it is deleted again first). Closed by letting the hook return a
+    `paths.Read`, so the loader never re-reads.
+  - **NIT 3, the cache check and failed analyses:** under `KLK_LSP_CACHECHECK=1` the fresh pass makes
+    analyses the server would not (with a KLK_LIB library file edited on disk it reaches
+    `check_lib`'s `os.exit(2)` a request early and the worker dies: `checked_request`'s comment should
+    say so; props edits no lib/); and a failed analysis records no `reads`, so a disk fix of the file
+    that made it fail is retried only at the next document change (as before R2). Keeping a failed
+    attempt's reads would make it exact.
+  - **NIT 4, wording:** `Found`'s "about 2^-128" should say the two hashes are non-cryptographic
+    and that single-region edits of equal length cannot collide; §89.1's "klk's modules are about
+    6 MB" against the design's 2 MB (the code says 6.7 MB, correct).
+  - **A cheaper `check_disk` (MINOR 2):** about 6 ms a batch with klk open (a hover batch: 0.7 ms on
+    lspA1, 6.6 to 7.8 ms on R2), growing with the workspace. Size from `fs.Meta` alone is not enough
+    (no mtime or inode in the library); or skip it when the previous one is under, say, 100 ms old.
+    The bench's `hover-only` scenario (§89.6) tracks it for R3 to R7.
+
 ## 5. Checks still to run
 
 - **JTAG debugging: tried on 2026-11-23**, with the CPU session's debug

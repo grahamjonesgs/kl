@@ -23,9 +23,13 @@ memory cap), the `kl-oracle-full.lock` flock (one whole-corpus run at a time) an
     timeout 3h ~/.cache/kl-heavy.sh flock -o ~/.cache/kl-oracle-full.lock \
         env GATES_CARGO="$HOME/.cache/kl-cargo-slot.sh cargo" klk/tools/gates.sh
 
-`--only G,G`, `--skip G,G` and `--quick` (every 10th job of the stored-answer gates) narrow it:
-a narrowed run is not a merge gate. `--log DIR` keeps each gate's output; `--no-probes` leaves the
-probe corpus out and says so.
+gates.sh takes no lock itself: its caller must (above). `--only G,G`, `--skip G,G` and `--quick`
+(every 10th job of the stored-answer gates) narrow it: a narrowed run is not a merge gate. `--log
+DIR` keeps each gate's output; `--no-probes` leaves the probe corpus out and says so. DIR/summary.txt
+records the run (removed at its start, written as it exits): the tree judged (treeid.py: head,
+dirty, worktree digest, sources), the flags, each gate PASS, FAIL or SKIP, the warnings and gates.sh's
+exit status; refactor_check.py refuses a summary that isn't a whole run of the tree under test
+(SELF_HOSTING_PLAN §87.6).
 
 | gate | tool | what it judges |
 |---|---|---|
@@ -36,10 +40,11 @@ probe corpus out and says so.
 | lintrun | expect.py --only lintrun | each run program with `klc lint --fix -W all` applied still gives its stored `run` record (tests/expect/lintrun-*.txt) |
 | unitgold | unitgold.py | the Rust checker unit tests' programs at hook D (tests/expect/unit-*.txt) |
 | unittests | `klc test klk/main.kl`, `klk/tools.kl` | klk's own `test fn`s |
-| lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults (tests/expect/lsp-*.txt) |
+| lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults, several open documents sharing modules (`multidoc`) (tests/expect/lsp-*.txt) |
+| lspnocache | lspgold.py --nocache | the same records with the server's analysis cache off (KLK_LSP_NOCACHE=1, SELF_HOSTING_PLAN §89), but the fault and batch records whose spec counts analyses: the cache changes no answer |
 | frozen | frozen.py | the Rust klc's answers on the probes and on generated mutants (tests/expect/frozen-*.txt) |
 | selfcheck | stages.py selfcheck | every corpus program under `--self-check` |
-| props | sh6.py sessions, sh6.py props | rename keeps the IR, fmt is idempotent and keeps the tokens, no crash on broken text |
+| props | sh6.py sessions, sh6.py props | rename keeps the IR, fmt is idempotent and keeps the tokens, no crash on broken text, the language server's kept analyses answer every request and publish as fresh ones do (`cache`, KLK_LSP_CACHECHECK=1, §89) |
 | applyfix | sh6.py applyfix | every quick fix applied leaves no new error (applyfix-known.txt) |
 | fixedpoint | fixedpoint.sh --dumps | klk built by klc builds klk to the same IR, then itself (stage 3); the dumps equal; peak-ceiling.txt |
 | suite | `cargo test --manifest-path tests/Cargo.toml` | tests/suite.rs against `$KLC` |
@@ -55,6 +60,13 @@ record that changed; nothing is written unless asked:
   can't bless a regression unread.
 - `--against K0` runs another klc (the merge base's build, say) on each changed record and shows
   both answers as text, so a digest's change can be judged.
+- `lspgold.py --explain [--allow CLASS,...] [--accept-base SESSION=REASON]...` classifies the
+  language server's changed records (family, a fault spec's death points, documents), checks that
+  each fault or batch session's base record is unchanged, or (`--accept-base`, with `--against
+  K0`) that its change is a named, explained one and every changed fault record of the session
+  shows that change and nothing else, and that no death point stops being exercised (its spec
+  list recomputed with K0 and K under --against; without it the check is weak, as it says), and
+  exits 3 for a change outside the step's classes (SELF_HOSTING_PLAN §87, §87.6).
 
 A change to a stored answer is a behaviour change: say why in the commit. tests/expect/README
 says how to read the records.
@@ -64,6 +76,9 @@ says how to read the records.
 | tool | use |
 |---|---|
 | gates.sh | the merge gate, above |
+| refactor_check.py | the refactor gate: gates.sh run under the corpus lock (taken unless a caller holds it), its summary checked (this tree, a whole run, its exit status; any new commit, even a docs-only one, invalidates a log: run the gates on the commit to be merged), its differences classified (only fmt records of edited files may change, as a formatted file's would; each tool's count line reconciled, so nothing else hides behind them), `--comments-only` (the tokens of every changed .kl file the same; other files listed for review; lib/ doc comments flagged user-visible), `--speed` (klc check, U, the self-build against the base's build) (§87) |
+| refactor_check_test.py | refactor_check.py's tests: the A1 review's repros (a stale or partial summary, an allowed difference hiding a property failure) and the summary, count and fmt rules (§87.6) |
+| treeid.py | the tree a gates run judges (head, dirty, worktree digest, sources): gates.sh records it, refactor_check.py compares it |
 | build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO |
 | fixedpoint.sh | the fixed point: klc builds klk, klk builds klk (`--quick`, `--dumps`, `--checked`, `--all`) |
 | expect.py, unitgold.py, lspgold.py, frozen.py, gold.py | stored answers, above |

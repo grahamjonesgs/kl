@@ -14,7 +14,8 @@ fails, 1 on a failure or a harness failure.
 
   sh6.py props      properties of the tools: rename keeps the IR (three kinds of name), fmt
                     idempotent and keeps the tokens, no crash at every position or on broken
-                    text, doc on every program (`--parts`)
+                    text, doc on every program, the language server's kept analyses answer
+                    as fresh ones do (`cache`, KLK_LSP_CACHECHECK=1: §89) (`--parts`)
   sh6.py onoff      recording on against off (invariant 15): `dump-ide` against `dump-ide --off`
                     and `check --record` against `check`, the diagnostics byte-identical
   sh6.py applyfix   every quick fix the server offers on the repo's files
@@ -76,7 +77,7 @@ SESSION_MAX = 40000
 
 def env_of(extra=None, tmp=None):
     e = dict(os.environ)
-    for k in ('KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE'):
+    for k in ('KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE', 'KLK_LSP_CACHECHECK'):
         e.pop(k, None)
     if tmp:
         e['XDG_CACHE_HOME'] = os.path.join(tmp, 'xdg')
@@ -944,6 +945,25 @@ def lsp_fixtures(tmp):
           fx_note('textDocument/didClose', fx_td(A)), R('textDocument/documentSymbol', fx_td(A)), R('textDocument/documentSymbol', fx_td(B))],
          [R('shutdown', None)], [fx_note('exit', None)]]
     out['batch'] = g
+    # R1 (SELF_HOSTING_PLAN §87): requests cancelled later in their batch (given as these groups,
+    # as `batch` is: lspgold.py's batch form doesn't regroup it), a cancel of a request answered
+    # in an earlier batch, ids compared as JSON values (the string "N" doesn't name the request N).
+    st[0] = 0
+    K = u('k.kl')
+    k_text = 'fn twice(x: i64) -> i64 {\n    x * 2\n}\n\nfn main() {\n    let a = twice(3);\n    print(a);\n    let b = nope_k;\n}\n'
+    cn = lambda i: fx_note('$/cancelRequest', {'id': i})  # noqa: E731
+    hov = R('textDocument/hover', {**fx_td(K), 'position': {'line': 5, 'character': 9}})
+    com = R('textDocument/completion', {**fx_td(K), 'position': {'line': 6, 'character': 10}})
+    sym = R('textDocument/documentSymbol', fx_td(K))
+    g = [[R('initialize', {'capabilities': {}})], [fx_note('initialized', {}), fx_open(K, k_text)],
+         [fx_change(K, 2, {'range': fx_rng(7, 12, 7, 18), 'text': 'twice'}), hov, com, sym, cn(hov['id']), cn(com['id'])],
+         [cn(sym['id'])]]
+    hov2 = R('textDocument/hover', {**fx_td(K), 'position': {'line': 5, 'character': 13}})
+    dfn = {'jsonrpc': '2.0', 'id': 'd1', 'method': 'textDocument/definition', 'params': {**fx_td(K), 'position': {'line': 5, 'character': 13}}}
+    g += [[fx_change(K, 3, {'range': fx_rng(7, 17, 7, 17), 'text': '(a)'}), dfn, hov2, cn('d1'), cn(str(hov2['id']))],
+          [R('textDocument/hover', {**fx_td(K), 'position': {'line': 6, 'character': 10}}), cn(99)],
+          [R('shutdown', None)], [fx_note('exit', None)]]
+    out['cancel'] = g
     # A document the checker really crashes on (CRASH_MARK), edited many times (each edit
     # analyses it again: klc fails each analysis and goes on), with a program and its module
     # (the module CRASH_MOD's), requests on all of them, the mark taken out and put back, a
@@ -982,10 +1002,277 @@ FIXTURE_FAULTS = {
     'mature': ['analysis:10,analysis:11', 'request:shutdown', 'request:initialize', 'analysis:3,analysis:30', 'analysis:20,request:textDocument/formatting:3'],
     'nluri': ['request:textDocument/documentSymbol', 'request:textDocument/documentSymbol:2'],
     'batch': ['analysis:4,analysis:5', 'analysis:3,request:textDocument/documentSymbol:2'],
+    # (A death in a cancelled request: the supervisor answers it -32803; in its answer's write.)
+    'cancel': ['request:textDocument/hover', 'write:textDocument/hover', 'request:textDocument/completion', 'analysis:2,request:textDocument/hover:2'],
     'crash': ['crash:' + CRASH_MARK, 'crash:' + CRASH_MOD, f'crash:{CRASH_MARK},crash:{CRASH_MOD}', f'crash:{CRASH_MARK},analysis:3',
               f'crash:{CRASH_MARK},analysis:9', f'crash:{CRASH_MARK},request:textDocument/documentSymbol:2',
               f'crash:{CRASH_MARK},write:textDocument/documentSymbol:4', f'crash:{CRASH_MOD},request:textDocument/hover'],
 }
+
+
+# ---- multidoc: several open documents that share modules (R2, SELF_HOSTING_PLAN §89) ---------
+
+# A multidoc session's own directory, made the job's when it runs (`md_resolve`).
+MD_ROOT = '@MDROOT@'
+# A client message that is the harness's, not the server's (`live_groups`): a file of the
+# session's directory written (`text`) or removed (`text` None) between two batches.
+MD_DISK = 'kl/disk'
+
+# The stand-ins of klk's shape: two programs sharing most of their modules (as klk/main.kl and
+# klk/tools.kl do), main.kl sorting first; check.kl is main.kl's alone, fmtx.kl tools.kl's.
+MD_FILES = {
+    'lexer.kl': 'pub struct Tok {\n    kind: i64,\n    len: i64,\n}\n\npub fn lex(s: str) -> [dyn]Tok {\n    var out: [dyn]Tok = [];\n'
+                '    for i in 0..s.len {\n        out.push(Tok { kind: s[i] as i64, len: 1 });\n    }\n    out\n}\n',
+    'types.kl': 'use lexer;\n\npub fn count(s: str) -> i64 {\n    let toks = lexer.lex(s);\n    toks.len\n}\n',
+    'check.kl': 'use types;\n\npub fn check(s: str) -> bool {\n    types.count(s) > 0\n}\n',
+    'fmtx.kl': 'use lexer;\n\npub fn width(s: str) -> i64 {\n    let toks = lexer.lex(s);\n    var w = 0;\n    for t in toks.iter() {\n'
+               '        w += t.len;\n    }\n    w\n}\n',
+    'main.kl': 'use lexer;\nuse types;\nuse check;\n\nfn main() {\n    let n = types.count("abc");\n    print(n);\n    if check.check("x") {\n'
+               '        print(lexer.lex("yz").len);\n    }\n    let e = main_nope;\n}\n',
+    'tools.kl': 'use types;\nuse fmtx;\n\nfn main() {\n    print(types.count("tools"));\n    print(fmtx.width("ab"));\n    let e = tools_nope;\n}\n',
+}
+
+
+class MdSession:
+    """A multidoc session being made: its groups (each one batch), the texts of its open
+    documents."""
+
+    def __init__(self, uri_of_name):
+        self.groups = []
+        self.n = 0
+        self.uri = uri_of_name
+        self.texts = {}
+        self.version = {}
+
+    def req(self, method, params):
+        self.n += 1
+        return {'jsonrpc': '2.0', 'id': self.n, 'method': method, 'params': params}
+
+    def init(self):
+        self.groups += [[self.req('initialize', {'capabilities': {}})], [fx_note('initialized', {})]]
+
+    def open(self, name, text):
+        self.texts[name] = text
+        self.version[name] = 1
+        return fx_open(self.uri(name), text)
+
+    def change(self, name, text):
+        self.texts[name] = text
+        self.version[name] += 1
+        return fx_change(self.uri(name), self.version[name], {'text': text})
+
+    def close(self, name):
+        self.texts.pop(name, None)
+        return fx_note('textDocument/didClose', fx_td(self.uri(name)))
+
+    def at(self, method, name, off, extra=None):
+        p = {**fx_td(self.uri(name)), 'position': pos(self.texts[name], off)}
+        p.update(extra or {})
+        return self.req(method, p)
+
+    def hover(self, name):
+        """A hover on the document's first function's name (else its start)."""
+        t = self.texts[name]
+        m = re.search(r'\bfn\s+([A-Za-z_]\w*)', t)
+        return self.at('textDocument/hover', name, m.start(1) if m else 0)
+
+    def use_at(self, name):
+        """A hover on the first module a `use` names (its program's view of the module)."""
+        t = self.texts[name]
+        m = re.search(r'^use\s+([A-Za-z_]\w*)', t, re.M)
+        return self.at('textDocument/hover', name, m.start(1) if m else 0)
+
+    def hovers(self):
+        return [self.hover(n) for n in sorted(self.texts)]
+
+    def program_view(self, name):
+        """A rename of the document's first function and its references: their answers reach
+        the module's program's files (`program_of`'s choice made visible)."""
+        t = self.texts[name]
+        m = re.search(r'\bfn\s+([A-Za-z_]\w*)', t)
+        off = m.start(1) if m else 0
+        return [self.at('textDocument/rename', name, off, {'newName': 'md_renamed'}),
+                self.at('textDocument/references', name, off, {'context': {'includeDeclaration': True}})]
+
+    def symbols(self, name):
+        return self.req('textDocument/documentSymbol', fx_td(self.uri(name)))
+
+    def disk(self, name, text):
+        return {MD_DISK: MD_ROOT + '/' + name, 'text': text}
+
+    def end(self):
+        self.groups += [[self.req('shutdown', None)], [fx_note('exit', None)]]
+        return self.groups
+
+
+MD_ERROR = '\npub fn md_extra() -> i64 {\n    md_nope\n}\n'
+
+
+def md_programs(progs):
+    """Of `progs` ([(relative path, path)]), the programs under tests/ with modules beside them
+    (a `use` of a file next to the program): [(relative path, path, [module names, at most
+    three])]."""
+    out = []
+    for rel, p in progs:
+        if not rel.startswith('tests/'):
+            continue
+        try:
+            t = open(p, 'rb').read().decode('utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not has_main(t):
+            continue
+        d = os.path.dirname(p)
+        mods = sorted({u for u in re.findall(r'^\s*(?:pub\s+)?use\s+([A-Za-z_]\w*)', t, re.M) if os.path.isfile(os.path.join(d, u + '.kl'))})
+        if mods:
+            out.append((rel, p, mods[:3]))
+    return out
+
+
+def md_sessions(progs):
+    """[(name, groups)]: the multidoc sessions of `progs`' programs with modules, and the
+    stand-ins'."""
+    out = []
+    for rel, p, mods in md_programs(progs):
+        out += md_corpus_sessions(rel, p, mods)
+    return out + md_fixture_sessions()
+
+
+def md_corpus_sessions(rel, p, mods):
+    """A corpus program and its modules beside it (`mods`, at most three), opened and closed in
+    two orders, with edits of a module and of the program between: [(name, groups)]. Each
+    session opens the files by their own paths (read-only: the disk isn't changed)."""
+    d = os.path.dirname(p)
+    texts = {}
+    for name in [os.path.basename(p)] + [m + '.kl' for m in mods]:
+        try:
+            texts[name] = open(os.path.join(d, name), 'rb').read().decode('utf-8')
+        except (OSError, UnicodeDecodeError):
+            return []
+    prog = os.path.basename(p)
+    names = [m + '.kl' for m in mods]
+
+    def uri(n):
+        return uri_of(os.path.join(d, n))
+    out = []
+    # A: the modules first, then the program; a module edited (an error added), the program
+    # edited; the program closed (its modules are then programs of none), reopened, and the
+    # modules closed one by one.
+    s = MdSession(uri)
+    s.init()
+    for n in names:
+        s.groups += [[s.open(n, texts[n])], [s.hover(n), s.symbols(n)]]
+    s.groups += [[s.open(prog, texts[prog])], s.hovers() + s.program_view(names[0])]
+    s.groups += [[s.change(names[0], texts[names[0]] + MD_ERROR)], [s.hover(prog), s.hover(names[0]), s.use_at(prog)]]
+    s.groups += [[s.change(prog, texts[prog] + '\n// md\n')], s.hovers()]
+    s.groups += [[s.close(prog)], s.hovers() + [s.symbols(names[0])] + s.program_view(names[0])]
+    s.groups += [[s.open(prog, texts[prog])], s.hovers()]
+    for n in names:
+        s.groups += [[s.close(n)], s.hovers()]
+    out.append(('corpus ' + rel + ' modules-first', s.end()))
+    # B: the program first, then its modules; the program edited to drop its first `use` (its
+    # module is then a program of none) and to take it back; the modules closed in reverse, then
+    # the program.
+    s = MdSession(uri)
+    s.init()
+    s.groups += [[s.open(prog, texts[prog])], [s.hover(prog), s.use_at(prog)]]
+    for n in names:
+        s.groups += [[s.open(n, texts[n])], s.hovers()]
+    cut = re.sub(r'^use\s+' + re.escape(mods[0]) + r'\s*;', '// (cut)', texts[prog], count=1, flags=re.M)
+    s.groups += [[s.change(prog, cut)], s.hovers() + s.program_view(names[0])]
+    s.groups += [[s.change(prog, texts[prog])], s.hovers()]
+    s.groups += [[s.change(names[-1], texts[names[-1]] + MD_ERROR), s.hover(prog)], s.hovers()]
+    for n in reversed(names):
+        s.groups += [[s.close(n)], s.hovers()]
+    s.groups += [[s.close(prog)]]
+    out.append(('corpus ' + rel + ' program-first', s.end()))
+    return out
+
+
+def md_fixture_sessions():
+    """The stand-ins' sessions (MD_FILES in MD_ROOT, written by each session's first group):
+    [(name, groups)]."""
+    def uri(n):
+        return 'file://' + MD_ROOT + '/' + n
+    T = MD_FILES
+    out = []
+
+    def start():
+        s = MdSession(uri)
+        s.groups.append([s.disk(n, T[n]) for n in sorted(T)])
+        s.init()
+        return s
+    # Two programs sharing a module: the module first, then tools.kl (its program), then main.kl,
+    # which sorts first and becomes the module's program; a shared module edited; main.kl closed
+    # (tools.kl is the program again), then tools.kl (none).
+    s = start()
+    s.groups += [[s.open('types.kl', T['types.kl'])], [s.hover('types.kl')] + s.program_view('types.kl')]
+    s.groups += [[s.open('tools.kl', T['tools.kl'])], s.hovers() + s.program_view('types.kl')]
+    s.groups += [[s.open('main.kl', T['main.kl'])], s.hovers() + s.program_view('types.kl')]
+    s.groups += [[s.open('lexer.kl', T['lexer.kl'])], s.hovers()]
+    s.groups += [[s.change('lexer.kl', T['lexer.kl'] + MD_ERROR)], s.hovers() + [s.use_at('main.kl'), s.use_at('tools.kl')]]
+    s.groups += [[s.change('lexer.kl', T['lexer.kl'])], s.hovers()]
+    s.groups += [[s.close('main.kl')], s.hovers() + s.program_view('types.kl')]
+    s.groups += [[s.change('types.kl', T['types.kl'] + '// x\n')], s.hovers()]
+    s.groups += [[s.close('tools.kl')], s.hovers() + s.program_view('types.kl')]
+    s.groups += [[s.open('main.kl', T['main.kl']), s.open('tools.kl', T['tools.kl'])], s.hovers()]
+    out.append(('fixture two-programs', s.end()))
+    # A module of one program (check.kl, main.kl's): main.kl opened after it and tools.kl too;
+    # main.kl edited to drop the `use` and take it back; main.kl closed (tools.kl doesn't use it).
+    s = start()
+    s.groups += [[s.open('check.kl', T['check.kl'])], [s.hover('check.kl'), s.symbols('check.kl')]]
+    s.groups += [[s.open('main.kl', T['main.kl']), s.open('tools.kl', T['tools.kl'])], s.hovers()]
+    s.groups += [[s.change('main.kl', T['main.kl'].replace('use check;\n', ''))], s.hovers() + s.program_view('check.kl')]
+    s.groups += [[s.change('main.kl', T['main.kl'])], s.hovers() + s.program_view('check.kl')]
+    s.groups += [[s.close('main.kl')], s.hovers() + [s.symbols('check.kl')] + s.program_view('check.kl')]
+    s.groups += [[s.close('tools.kl'), s.hover('check.kl')]]
+    out.append(('fixture module-of-one', s.end()))
+    # An unsaved new file beside a program: `use ` completion in main.kl before and after it is
+    # opened; main.kl then uses it (found in the editor, not on the disk), and it is closed.
+    s = start()
+    s.groups += [[s.open('main.kl', T['main.kl'])], [s.hover('main.kl')]]
+    with_use = 'use \n' + T['main.kl']
+    s.groups += [[s.change('main.kl', with_use)], [s.at('textDocument/completion', 'main.kl', 4)]]
+    nx = 'pub fn nx() -> i64 {\n    1\n}\n'
+    s.groups += [[s.open('next.kl', nx)], [s.at('textDocument/completion', 'main.kl', 4)]]
+    s.groups += [[s.change('main.kl', 'use next;\n' + T['main.kl'].replace('print(n);', 'print(n + next.nx());'))], s.hovers()]
+    s.groups += [[s.change('next.kl', nx.replace('1', 'nx_nope'))], s.hovers()]
+    s.groups += [[s.close('next.kl')], s.hovers()]
+    s.groups += [[s.at('textDocument/completion', 'main.kl', 4)]]
+    out.append(('fixture unsaved-new-file', s.end()))
+    # The disk changed between batches: a module no editor has open (lexer.kl, read by both
+    # analyses) given an error, then a batch of requests alone (seen at its start); a module the
+    # editor has open changed on the disk (its open text shadows it: nothing); a missing module
+    # made, then removed, the second time with an edit of another document in the same batch.
+    s = start()
+    s.groups += [[s.open('main.kl', T['main.kl'].replace('use check;', 'use check;\nuse extra;')), s.open('types.kl', T['types.kl'])], s.hovers()]
+    s.groups += [[s.disk('lexer.kl', T['lexer.kl'] + MD_ERROR)], s.hovers()]
+    s.groups += [[s.disk('lexer.kl', T['lexer.kl'])], [s.hover('types.kl')]]
+    s.groups += [[s.disk('types.kl', T['types.kl'] + MD_ERROR)], s.hovers()]
+    s.groups += [[s.disk('extra.kl', 'pub fn e() -> i64 {\n    2\n}\n')], s.hovers()]
+    s.groups += [[s.disk('extra.kl', None)], [s.change('types.kl', T['types.kl'] + '// y\n')] + s.hovers()]
+    s.groups += [[s.disk('types.kl', T['types.kl'])], [s.close('types.kl')], s.hovers()]
+    out.append(('fixture disk-edit', s.end()))
+    return out
+
+
+def md_resolve(groups, root):
+    """A multidoc session's groups with MD_ROOT made `root`."""
+    return json.loads(json.dumps(groups).replace(MD_ROOT, root))
+
+
+def md_disk(m):
+    """A harness message (MD_DISK): the file written or removed."""
+    p = m[MD_DISK] if os.path.isabs(m[MD_DISK]) else None
+    if p is None:
+        raise ValueError(f'a multidoc disk message with a relative path: {m[MD_DISK]!r}')
+    if m.get('text') is None:
+        if os.path.exists(p):
+            os.unlink(p)
+    else:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as f:
+            f.write(m['text'])
 
 
 def groups_log(groups, lockstep):
@@ -1119,6 +1406,11 @@ def live_groups(k, groups, tmp, env):
     s.ids = {json.dumps(m['id']): m['method'] for g in groups for m in g if m.get('id') is not None and m.get('method') in MASK}
     out = []
     for g in groups:
+        # (A multidoc session's disk changes, between two batches: the harness's, not sent.)
+        if g and all(MD_DISK in m for m in g):
+            for m in g:
+                md_disk(m)
+            continue
         bodies = [json.dumps(m, ensure_ascii=False, separators=(',', ':')).encode() for m in g]
         if not write_all(s.p.stdin.fileno(), b''.join(frame(b) for b in bodies), s.deadline):
             out.append(b'<unsent>')
@@ -1694,6 +1986,54 @@ def form_props(a):
                 rep.count('sessions with an internal error')
     if 'lsp' in parts:
         pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
+    # R2's property (SELF_HOSTING_PLAN §89): every request and every publish answered from the
+    # analyses the server kept, then again with every analysis dropped (KLK_LSP_CACHECHECK=1, an
+    # invalidate-everything server's answer now): the same. On the committed sessions, every
+    # tenth generated one (by --every), the supervisor's fixtures and the multidoc sessions, each
+    # batch of the last two given at once.
+    def cache_one(item):
+        kind, name, src = item
+        rep.n += 1
+        if kind == 'replay':
+            r = replay(k, instantiate(src, tmp), tmp, env=env_of({'KLK_LSP_CACHECHECK': '1'}, tmp))
+            st, err = r[0], r[3]
+        else:
+            jd = tempfile.mkdtemp(prefix='cache-', dir=tmp)
+            try:
+                root = os.path.join(jd, 'md')
+                os.makedirs(root)
+                st, _, err = live_groups(k, md_resolve(src, root), jd, env_of({'KLK_LSP_CACHECHECK': '1', 'XDG_CACHE_HOME': os.path.join(jd, 'xdg')}))
+            finally:
+                shutil.rmtree(jd, ignore_errors=True)
+        if b'KLK_LSP_CACHECHECK' in err:
+            i = err.index(b'KLK_LSP_CACHECHECK')
+            rep.differ(f'cache {name}', err[i:i + 600].decode('utf-8', 'replace'))
+        elif st not in (0, 1) or b'<panic>' in err:
+            rep.differ(f'cache crash {name}', f'status {st}')
+    if 'cache' in parts:
+        # Every multi-document job each run (two or more didOpens: the committed sessions that
+        # have them, the supervisor's fixtures, the multidoc sessions), and a rotating tenth of
+        # the single-document ones (the other committed and the generated sessions), chosen by the
+        # tree's sources digest (sampled): with one document the server's cache and its absence
+        # coincide, so those test only a request that mutates a kept analysis. --cache-all: every job.
+        files = [f for f in session_files(a)]
+        opens = re.compile(rb'textDocument/didOpen","params":\{"textDocument":\{"uri":"([^"]*)"')
+        # (distinct URIs: a generated session opens one document again and again)
+        multi = lambda f: len(set(opens.findall(open(f, 'rb').read()))) >= 2  # noqa: E731
+        every_all = getattr(a, 'cache_all', False)
+        mfiles = [f for f in files if multi(f)]
+        mset = set(mfiles)
+        sfiles = [f for f in files if f not in mset]
+        single = sfiles if every_all else sampled(sfiles, a.every)
+        items = [('replay', os.path.relpath(f, HOME), f) for f in sorted(mfiles + single)]
+        ok = set(readable(a, rep, [y[2] for y in items]))
+        items = [x for x in items if x[2] in ok]
+        items += [('live', 'fixture ' + n, g) for n, g in sorted(lsp_fixtures(tmp).items())]
+        progs = sorted({(os.path.relpath(p, REPO), p) for p, _ in stages.corpus(REPO) if os.path.getsize(p) < SESSION_MAX})
+        items += [('live', 'multidoc ' + n, g) for i, (n, g) in enumerate(md_sessions(progs)) if i % a.every == 0]
+        print(f'sh6.py props: cache part: {len(mfiles)} multi-document sessions, {len(single)} of {len(sfiles)} single-document'
+              f' (sample {sample_offset()} of {SAMPLE_OF}{", every job" if every_all else ""}), {len(items)} jobs', file=sys.stderr)
+        pool(a, items, cache_one)
     # Rename keeps the program: each rename's edits applied, the IR the
     # same with the new name read as the old (three kinds of name).
     if 'rename' in parts:
@@ -2432,7 +2772,8 @@ def add_args(s, name):
     if name == 'applyfix':
         s.add_argument('files', nargs='*', metavar='FILE', help='only these (a partial run: applyfix-known.txt not judged for stale entries)')
     if name == 'props':
-        s.add_argument('--parts', default='fmt,doc,lsp,rename', help='the properties judged')
+        s.add_argument('--parts', default='fmt,doc,lsp,rename,cache', help='the properties judged')
+        s.add_argument('--cache-all', action='store_true', help='part cache: every single-document session too, not a rotating tenth (R2, \u00a789.6)')
 
 
 def sources_digest():
@@ -2443,6 +2784,23 @@ def sources_digest():
     sys.path.insert(0, os.path.join(REPO, 'bootstrap'))
     import sources_digest
     return sources_digest.digest(REPO)
+
+
+SAMPLE_OF = 10
+
+
+def sample_offset():
+    """Which tenth of the single-document jobs the cache gates run (R2's review, MINOR 5): a
+    deterministic function of the tree's sources digest, so a given tree always runs the same
+    sample and an edit to the sources moves it (`SELF_HOSTING_PLAN` §89.6)."""
+    return int(sources_digest(), 16) % SAMPLE_OF
+
+
+def sampled(items, every=1, offset=None):
+    """The rotating sample of ITEMS (a list in a stable order): every (SAMPLE_OF * EVERY)th, from
+    the tree's offset."""
+    off = sample_offset() if offset is None else offset
+    return [x for i, x in enumerate(items) if i % (SAMPLE_OF * every) == off % (SAMPLE_OF * every)]
 
 
 def known_build(a):
