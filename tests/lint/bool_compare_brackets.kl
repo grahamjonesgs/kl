@@ -1,0 +1,49 @@
+// klc lint's `bool_compare`, the brackets of its fix (the L4 review's NIT): the value's own are
+// dropped when what they hold binds at least as tightly as `==`, or where any expression may
+// stand; a comparison in brackets of its own keeps them around more than a name, a call, a field
+// or an index (`!(a & b == true)` is `!(a & b)`, not `!a & b`); `!y == false` is `y`. lintfix
+// runs the program before and after `--fix`.
+// lint-run
+fn t() -> bool {
+    print("t ");
+    true
+}
+
+fn neg(x: bool) -> bool {
+    !(x || false) == false // lint: bool_compare
+}
+
+fn main() {
+    let a = true;
+    let b = false;
+    let c = true;
+    print(!(a & b == true), " ", !(b | a == false), "\n"); // lint: bool_compare
+    print(!(b & a == true), " ", !(a | b == false), "\n"); // lint: bool_compare
+    let v = (a || b) == true; // lint: bool_compare
+    print(v, "\n");
+    if (a && b) == false { // lint: bool_compare
+        print("nf\n");
+    }
+    let w = !(a || c) == false; // lint: bool_compare
+    print(w, " ", neg(b), "\n");
+    print(c && ((a || b) == true), "\n"); // lint: bool_compare
+    print(((a || b) == true) && c, "\n"); // lint: bool_compare
+    print(c && (b || a) == true, "\n"); // lint: bool_compare
+    print(!((a ^ b) == false), "\n"); // lint: bool_compare
+    print((t() && b) != true, "\n"); // lint: bool_compare
+    print(c && (1 < 2) == true, " ", (-1 < 0) == true, "\n"); // lint: bool_compare
+    var z = false;
+    z = (a || b) == true; // lint: bool_compare
+    z |= (b && a) != false; // lint: bool_compare
+    print(z, "\n");
+    let xs = [(a || b) == true, (b) == false]; // lint: bool_compare
+    print(xs[0], xs[1], "\n");
+    while (b && c) == true { // lint: bool_compare
+        print("never\n");
+    }
+    print({ (a || b) == false }, "\n"); // lint: bool_compare
+    // The brackets stay: the `(` before is a comment's.
+    let p = c && // a comment that ends (
+        (b && c) == true; // lint: bool_compare
+    print(p, "\n");
+}

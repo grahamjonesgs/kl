@@ -1,0 +1,20 @@
+// klc lint's `match_bool` with an empty arm (the L4 review's NIT): `false => {}` needs no `else`.
+// lintfix runs the program before and after `--fix`.
+// lint-run
+fn show(c: bool) {
+    match c { true => print("t\n"), false => {} } // lint: match_bool
+    match c { false => {}, true => print("t2\n") } // lint: match_bool
+    match c { true => print("t3\n"), _ => {} } // lint: match_bool
+    match c { // lint: match_bool
+        true => {
+            print("t4\n");
+        }
+        false => {}
+    }
+    match c { true => {}, false => print("f\n") } // lint: match_bool
+}
+
+fn main() {
+    show(true);
+    show(false);
+}

@@ -1,0 +1,75 @@
+// klc lint's `redundant_format` into an outer `format` (the L4 review's BLOCKER 1). The outer
+// `format` keeps a view of each argument until all of them are evaluated, where the inner one
+// copied its arguments into a `String` at once: `format(format(s), " ", grow(&s))` flattened
+// would read `s` after `grow` changed it, a use after free. So the fix needs every outer argument
+// after the inner `format` calm, or every inner argument a value copied when evaluated (an
+// integer, an `f64`, a `bool`) or a literal; otherwise the lint warns without a fix. `print`
+// prints argument by argument, so its form is fixed. lintfix runs the program before and after
+// `--fix` (plain and `--checked`).
+// lint-run
+var G: String = [];
+var N: i64 = 1;
+
+struct B {
+    s: String,
+}
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+fn inc_n() -> i64 {
+    N += 1;
+    N
+}
+
+fn grow(v: *String) -> i64 {
+    append(v, "+more");
+    v.len
+}
+
+fn reset(b: *B) -> i64 {
+    b.s = format("reset");
+    1
+}
+
+fn twice(v: *String) -> String {
+    let n = grow(v);
+    format(format(*v), " ", n) // lint: redundant_format
+}
+
+fn main() {
+    G = format("old");
+    // Not fixed: `set_g` frees `G`'s bytes.
+    let a = format(format(G), " ", set_g()); // lint: redundant_format
+    print(a, "\n");
+    var s = format("abc");
+    // Not fixed: `grow` grows `s`, which may move its bytes.
+    let b = format(format(s), " ", grow(&s)); // lint: redundant_format
+    print(b, "\n");
+    var r = B { s: format("bee") };
+    // Not fixed: `reset` assigns the field.
+    let c = format(format(r.s), " ", reset(&r)); // lint: redundant_format
+    print(c, "\n");
+    var t = format("xyz");
+    let u = format(format(t, "!"), grow(&t)); // lint: redundant_format
+    print(u, "\n");
+    {
+        var v = &r;
+        let d = format(format(v.s), " ", reset(v)); // lint: redundant_format
+        print(d, "\n");
+    }
+    // Fixed: `N` is an integer, copied when evaluated; a literal can't change.
+    let n = format(format(N), " ", inc_n()); // lint: redundant_format
+    print(n, "\n");
+    let e = format(format("lit"), " ", inc_n()); // lint: redundant_format
+    print(e, "\n");
+    // Fixed: nothing after the inner `format` is a call (two rounds: the last one first).
+    let w = format(format(G, N,), "|", format("x")); // lint: redundant_format
+    print(w, "\n");
+    print(twice(&s), "\n");
+    print(format(G), " ", set_g(), "\n"); // lint: redundant_format
+    print(format(s), " ", grow(&s), "\n"); // lint: redundant_format
+    G = [];
+}

@@ -49,9 +49,9 @@
 //! `KLK_LINT_TIMES` (hidden): each root's analysis and rules time on stderr. `KLK_LINT_SPOIL=NAME`
 //! (hidden, a test's): `--fix` spoils each file's first fix of lint NAME, so that tests/lint can
 //! show the fixes that fail refused and the others kept. `KLK_LINT_PROBE=1` (hidden, a test's):
-//! `--fix` also applies the fixes the editor offers only as probes (`single_match`'s,
-//! `question_mark`'s `match` form: L4, §91), kept only if the program still checks, so that
-//! tests/lint can check their text and run the fixed program.
+//! `--fix` also applies the fixes the editor offers only as probes, of these two lints only:
+//! `single_match`'s and `question_mark`'s `match` form (L4, §91), kept only if the program still
+//! checks, so that tests/lint can check their text and run the fixed program.
 //!
 //! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`, `LINT_FRONT_HOOK`), lint_rules.kl,
 //! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths). Used by
@@ -160,7 +160,7 @@ pub fn explain(k: i64) -> str {
         9 => "`x = x;` or `self.f = self.f;` does nothing, so the right-hand side was probably meant to\ndiffer. The fix deletes the statement, only when the place owns nothing (no `Drop`), reads no\nelement (an index can panic) and the statement is alone on its line.\n\n    self.lo = self.lo;          // before\n    self.lo = other.lo;         // after: what was meant\n",
         10 => "The `if` block and the `else` block are the same code (the same tokens, comments and\nlayout aside), so the condition decides nothing: probably a copy-paste slip. Two empty blocks\nare not flagged, nor an `else if`'s branches. No fix.\n\n    if wide { pad(4) } else { pad(4) }      // one branch was meant to differ\n",
         11 => "`x == true` is `x`, `x == false` is `!x`, `x != false` is `x` and `x != true` is `!x`: a\n`bool` is a condition already. The fix writes the value (or `!` before it, with brackets\nwhen it is more than a name, a call, a field or an index).\n\n    if done == false { ... }    // before\n    if !done { ... }            // after (--fix)\n",
-        12 => "A `format(...)` as an argument of another `format`, or of `print` when its own arguments call\nnothing and can't panic (literals, locals, fields, `.len`, ranges, arithmetic other than `/`\nand `%`) and are printed by klc itself (numbers, `bool`s, strings, ranges): the inner `String`\nis built on the heap only to be formatted again. The fix passes its arguments to the outer\ncall. Not `os.eprint` (one write per argument: the message would stop being one write), not\n`panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`\nprints argument by argument, `format` evaluates all first, so the output would reorder).\n\n    print(format(\"{\", lo, \"..\", hi, \"}\"), \"\\n\");      // before\n    print(\"{\", lo, \"..\", hi, \"}\", \"\\n\");              // after (--fix)\n",
+        12 => "A `format(...)` as an argument of another `format`, or of `print` when its own arguments call\nnothing and can't panic (literals, locals, fields, `.len`, ranges, arithmetic other than `/`\nand `%`) and are printed by klc itself (numbers, `bool`s, strings, ranges): the inner `String`\nis built on the heap only to be formatted again. The fix passes its arguments to the outer\ncall. Not `os.eprint` (one write per argument: the message would stop being one write), not\n`panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`\nprints argument by argument, `format` evaluates all first, so the output would reorder).\nInto an outer `format` the fix needs the outer arguments after the inner one to call nothing,\nor the inner arguments to be numbers, `bool`s or literals: the outer `format` reads its\narguments only once all are evaluated, so a later `grow(&s)` could change (or free) the `s`\nthe inner one had already copied.\n\n    print(format(\"{\", lo, \"..\", hi, \"}\"), \"\\n\");      // before\n    print(\"{\", lo, \"..\", hi, \"}\", \"\\n\");              // after (--fix)\n",
         13 => "`return x;` (or `return;`) as the last statement of a function's body: the body's value is\nreturned anyway. Only the body's top level is flagged, not a `return` inside an `if`, and not\na closure's. The fix removes `return` and the `;`.\n\n    fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before\n    fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)\n",
         14 => "`let x = e; x` at the end of a block is just `e`. Not when the `let` writes a type (it may be\nwhat makes `e` check: `let e: [dyn]i64 = []; e`), nor a pattern or a let-else. The fix is\nexact: a block's tail ends its own temporaries before the block's locals are dropped, as the\n`let` does.\n\n    let n = self.items.len + 1;     // before\n    n\n    self.items.len + 1              // after (--fix)\n",
         15 => "`match b { true => A, false => B }` (or `_` for the second arm) is `if b { A } else { B }`.\nThe fix is applied only when the condition makes no temporary that owns something: a `match`\nkeeps its scrutinee's temporaries until the end of the statement, while an `if` drops its\ncondition's at once, so a `Drop` would run earlier. Otherwise bind the condition first.\n\n    match n > 0 { true => a(), false => b() }     // before\n    if n > 0 { a() } else { b() }                 // after (--fix)\n",
@@ -973,15 +973,16 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collect
     var out: [dyn]FileFix = [];
     let spoil = os.getenv("KLK_LINT_SPOIL");
     // (`KLK_LINT_PROBE=1`, hidden, for tests/lint: `--fix` also applies the fixes the editor
-    // offers only as probes, `single_match`'s and `question_mark`'s `match` form, so that their
-    // text is checked; `--fix` keeps a file's edits only if the program still checks.)
+    // offers only as probes, `single_match`'s and `question_mark`'s `match` form (those two
+    // lints' only: a later lint's editor-only fix doesn't join), so that their text is checked;
+    // `--fix` keeps a file's edits only if the program still checks.)
     let probe = os.getenv("KLK_LINT_PROBE").is_some();
     for k in 0..src.files.len {
         var edits: [dyn]FileEdit = [];
         var spoiled = false;
         for j in 0..r.found.len {
             let f = &r.found[j];
-            if !(f.auto || probe) || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
+            if !(f.auto || probe && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK)) || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
                 continue;
             }
             var inside = true;

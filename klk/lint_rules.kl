@@ -28,13 +28,15 @@
 //! L4's eleven (SELF_HOSTING_PLAN §91), the remaining rules on the tree and the source:
 //!  - `same_operands` (3.3): both sides of a comparison, `&&`, `||`, `&`, `|`, `^`, `-` or `/`
 //!    the same place read with no effect, of an integer, `bool`, string or array of those type
-//!    (not `f64`, a type parameter, a struct or enum, a call); no fix.
+//!    (not `f64`, a type parameter, a struct or enum, a call, a `shared` global); no fix.
 //!  - `self_assign` (3.4): `x = x;`; fix (machine-applicable when the place owns nothing and
 //!    reads no element): delete the statement.
 //!  - `if_same_then_else` (3.6): an `if` and its last `else` block, the same tokens; no fix.
 //!  - `bool_compare` (3.14): `x == true` and the like, written so; fix: `x` or `!x`.
 //!  - `redundant_format` (3.15): `format` inside `format`, or a calm one inside `print`, its
-//!    arguments formatted by klc itself; fix: its arguments into the outer call.
+//!    arguments formatted by klc itself; fix: its arguments into the outer call (into a
+//!    `format` only when the outer arguments after it are calm or the inner ones are copied
+//!    values; a `format` in a `format` in a `print`: both levels at once when that is calm).
 //!  - `needless_return` (3.16): `return x;` ending a function's body; fix: `x`.
 //!  - `let_and_return` (3.17): `let x = e; x` ending a block (no type, no pattern); fix: `e`.
 //!  - `match_bool` (3.19): a written `match` on a `bool`; fix: an `if`, when the condition makes
@@ -120,12 +122,15 @@ struct Cx {
     from: [dyn]i64,
     to: [dyn]i64,
     inits: collections.HashMap<i64, i64>,
+    /// `redundant_format`: the `format`s that are arguments of a `print` and would become its
+    /// hits once their inner `format`s are flattened (`into_print`).
+    nested: collections.HashMap<i64, i64>,
 }
 
 /// pipeline.kl's `LINT_HOOK`: every rule on the program at hook B.
 pub fn hook(p: *const Program, ix: *const ide.Index, src: *const Source) {
     let t0 = os.now_ms();
-    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, in_defer: 0, from: [], to: [], inits: collections.HashMap.new() };
+    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, in_defer: 0, from: [], to: [], inits: collections.HashMap.new(), nested: collections.HashMap.new() };
     for k in 0..src.files.len {
         c.lib.push(k < p.texts_lib.len && p.texts_lib[k]);
     }
@@ -381,7 +386,7 @@ fn walk_expr(c: *Cx, p: *const Program, src: *const Source, e: i64) {
                 same_operands(c, p, src, e, op, a, b);
             }
         }
-        ExprKind.Print(args, to) => redundant_format(c, p, src, args, to),
+        ExprKind.Print(args, to) => redundant_format(c, p, src, e, args, to),
         ExprKind.ForRange(i, lo, hi, incl, body) => needless_range_loop(c, p, src, e, i, lo, hi, incl, body),
         ExprKind.While(cond, _) => while_true(c, p, src, e, cond),
         ExprKind.If(cond, t, els) => {
@@ -1745,7 +1750,8 @@ fn written_op(src: *const Source, p: *const Program, a: i64, b: i64, sym: str) -
 /// Are `a` and `b` the same place, read with no effect: the same local or global, the same field
 /// of the same place, the same element (by a place or a literal) of the same place, the same
 /// view's target, or the same place's `.len`? A raw pointer's target is never one (a device may
-/// answer differently each time).
+/// answer differently each time), nor a `shared` global (each read and write is one volatile
+/// access, and an interrupt handler may change it between two: L4 review MINOR 2).
 fn same_place(p: *const Program, a: i64, b: i64) -> bool {
     match p.hir.exprs[a].kind {
         ExprKind.Local(x) => match p.hir.exprs[b].kind {
@@ -1753,7 +1759,7 @@ fn same_place(p: *const Program, a: i64, b: i64) -> bool {
             _ => false,
         },
         ExprKind.Global(x) => match p.hir.exprs[b].kind {
-            ExprKind.Global(y) => x == y,
+            ExprKind.Global(y) => x == y && !(x >= 0 && x < p.globals.len && p.globals[x].shared),
             _ => false,
         },
         ExprKind.Field(x, f) => match p.hir.exprs[b].kind {
@@ -2150,7 +2156,11 @@ fn bool_lit(p: *const Program, src: *const Source, e: i64) -> Option<bool> {
 
 /// `x == true` is `x`, `x == false` is `!x`, `x != false` is `x`, `x != true` is `!x` (either
 /// side). The fix writes the value, or `!` before it (`!(...)` unless it is a name, a call, a
-/// field or an index).
+/// field or an index); `!y == false` is `y`. Brackets: the value's own are dropped when what they
+/// hold binds at least as tightly as `==` (a comparison, a bit operator, arithmetic, a unary
+/// operator) or the comparison stands where any expression may (`whole_ctx`); a comparison
+/// written in brackets of its own, `!(a & b == true)`, keeps them around anything but a name,
+/// a call, a field or an index (`!(a & b)`, not `!a & b`).
 fn bool_compare(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp, a: i64, b: i64) {
     let eq = match op {
         BinOp.Eq => true,
@@ -2180,7 +2190,47 @@ fn bool_compare(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp
     let positive = eq == v;
     let xt = text_of(src, xs);
     let lt = text_of(src, p.hir.exprs[lit].span);
-    let repl = if positive { format(xt) } else if postfix_ok(xt) { format("!", xt) } else { format("!(", xt, ")") };
+    // `!y == false` is `y`.
+    var core = x;
+    var ct = xt;
+    var pos = positive;
+    if !positive && xt.len > 1 && xt[0] == '!' {
+        match p.hir.exprs[x].kind {
+            ExprKind.Unary(UnOp.Not, y) => {
+                let yt = text_of(src, p.hir.exprs[y].span);
+                if yt.len > 0 && trim(xt[1..]) == yt {
+                    core = y;
+                    ct = yt;
+                    pos = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let wctx = whole_ctx(src, es);
+    var repl: String = [];
+    if pos {
+        repl = format(ct);
+        if let Some(inner) = unbracket(ct) {
+            if tight(p, core) || postfix_ok(inner) || wctx {
+                repl = format(inner);
+            }
+        }
+    } else if postfix_ok(ct) {
+        repl = format("!", ct);
+        if let Some(inner) = unbracket(ct) {
+            if postfix_ok(inner) {
+                repl = format("!", inner);
+            }
+        }
+    } else {
+        repl = format("!(", ct, ")");
+    }
+    // (A `!` binds tighter than anything but a call, a field, an index and `?`.)
+    let negation = !pos && repl.len > 1 && postfix_ok(repl[1..]);
+    if !wctx && unbracket(text_of(src, es)).is_some() && !postfix_ok(repl[..]) && !(negation && !postfix_next(src, es)) {
+        repl = format("(", repl, ")");
+    }
     let what = if positive { "the value itself" } else { "its negation" };
     var d = Diag.new_warning(es, format("comparing a `bool` with `", lt, "` is just ", what));
     var auto = false;
@@ -2193,6 +2243,161 @@ fn bool_compare(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp
     push(c, src, BOOL_COMPARE, d, auto);
 }
 
+/// `t` without white space at either end.
+fn trim(t: str) -> str {
+    var lo = 0;
+    var hi = t.len;
+    while lo < hi && is_space(t[lo]) {
+        lo += 1;
+    }
+    while hi > lo && is_space(t[hi - 1]) {
+        hi -= 1;
+    }
+    t[lo..hi]
+}
+
+/// When `t` is one bracket group `( .. )`, what it holds.
+fn unbracket(t: str) -> Option<str> {
+    if t.len < 2 || t[0] != '(' || t[t.len - 1] != ')' {
+        return None;
+    }
+    var depth = 0;
+    var i = 0;
+    while i < t.len {
+        let ch = t[i];
+        if ch == '"' {
+            i += 1;
+            while i < t.len && t[i] != '"' {
+                if t[i] == '\\' {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '\'' {
+            // A character literal: `'x'` or `'\..'`.
+            var j = i + 1;
+            if j < t.len && t[j] == '\\' {
+                j += 1;
+            }
+            j += 1;
+            while j < t.len && t[j] != '\'' {
+                j += 1;
+            }
+            i = j + 1;
+            continue;
+        }
+        if ch == '(' || ch == '[' || ch == '{' {
+            depth += 1;
+        } else if ch == ')' || ch == ']' || ch == '}' {
+            depth -= 1;
+            if depth == 0 && i != t.len - 1 {
+                return None;
+            }
+        }
+        i += 1;
+    }
+    if depth == 0 { Some(trim(t[1..t.len - 1])) } else { None }
+}
+
+/// Does `e` bind at least as tightly as a comparison (a comparison itself, a bit or arithmetic
+/// operator, a unary one), so that it may stand without brackets where `x == true` stood?
+/// (Comparisons don't chain, so `x == true` is never an operand of one.)
+fn tight(p: *const Program, e: i64) -> bool {
+    match p.hir.exprs[e].kind {
+        ExprKind.Binary(op, _, _) => match op {
+            BinOp.LogAnd | BinOp.LogOr => false,
+            _ => true,
+        },
+        ExprKind.Order(_, _, _) | ExprKind.Equal(_, _, _) | ExprKind.Unary(_, _) => true,
+        _ => false,
+    }
+}
+
+/// Does the expression at `s` stand where any expression may: after `(`, `,`, `[`, `{`, `;`,
+/// an assignment's `=`, a `=>`, `if`, `while`, `match` or `return`, and before `)`, `,`, `]`,
+/// `}`, `;` (or the `{` of that `if`, `while` or `match`)? (Line comments after it are skipped;
+/// the line before it, when it starts a line, must have none.)
+fn whole_ctx(src: *const Source, s: Span) -> bool {
+    let t = file_text(src, s.lo);
+    let base = file_base(src, s.lo);
+    var i = s.lo as i64 - base;
+    var crossed = false;
+    while i > 0 && is_space(t[i - 1]) {
+        crossed = crossed || t[i - 1] == '\n';
+        i -= 1;
+    }
+    if i == 0 {
+        return false;
+    }
+    if crossed {
+        // (The line before: its last character must not be a comment's.)
+        var ls = i;
+        while ls > 0 && t[ls - 1] != '\n' {
+            ls -= 1;
+        }
+        if has_comment(t[ls..i]) {
+            return false;
+        }
+    }
+    let pc = t[i - 1];
+    var block_ok = false;
+    var before = false;
+    if pc == '(' || pc == ',' || pc == '[' || pc == '{' || pc == ';' {
+        before = true;
+    } else if pc == '=' {
+        before = !(i >= 2 && (t[i - 2] == '=' || t[i - 2] == '!' || t[i - 2] == '<' || t[i - 2] == '>' || t[i - 2] == '.'));
+    } else if pc == '>' {
+        before = i >= 2 && t[i - 2] == '=';
+    } else if is_word(pc) {
+        var w = i;
+        while w > 0 && is_word(t[w - 1]) {
+            w -= 1;
+        }
+        if w > 0 && (is_word(t[w - 1]) || t[w - 1] == '.' || t[w - 1] == '\'') {
+            return false;
+        }
+        let word = t[w..i];
+        if word == "if" || word == "while" || word == "match" {
+            before = true;
+            block_ok = true;
+        } else if word == "return" {
+            before = true;
+        }
+    }
+    if !before {
+        return false;
+    }
+    var j = s.hi as i64 - base;
+    while j < t.len && (is_space(t[j]) || t[j] == '/' && j + 1 < t.len && t[j + 1] == '/') {
+        if t[j] == '/' {
+            // (A line comment after it.)
+            while j < t.len && t[j] != '\n' {
+                j += 1;
+            }
+        } else {
+            j += 1;
+        }
+    }
+    if j >= t.len {
+        return false;
+    }
+    let nc = t[j];
+    nc == ')' || nc == ',' || nc == ']' || nc == '}' || nc == ';' || nc == '{' && block_ok
+}
+
+/// Is the expression at `s` followed by a call's `(`, a field's `.`, an index's `[` or a `?`?
+fn postfix_next(src: *const Source, s: Span) -> bool {
+    let t = file_text(src, s.hi);
+    var j = s.hi as i64 - file_base(src, s.hi);
+    while j < t.len && is_space(t[j]) {
+        j += 1;
+    }
+    j < t.len && (t[j] == '(' || t[j] == '.' || t[j] == '[' || t[j] == '?')
+}
+
 // ---- redundant_format (3.15) ------------------------------------------------------------------------------------
 
 /// `format(..., format(a, b), ...)`, and `print(..., format(a, b), ...)` when the inner arguments
@@ -2200,12 +2405,30 @@ fn bool_compare(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp
 /// unwraps the inner `format`'s arguments into the outer call. Not `os.eprint` (one write per
 /// argument), not `panic` (it takes one argument), not a `print` whose inner `format` calls
 /// anything: `print` prints argument by argument, `format` evaluates them all first.
-fn redundant_format(c: *Cx, p: *const Program, src: *const Source, args: ast.List, to: hir.PrintTo) {
+///
+/// An outer `format` keeps a view of each argument until all are evaluated, where the inner one
+/// copied them into its `String` at once: `format(format(s), " ", grow(&s))` made
+/// `format(s, " ", grow(&s))` would read `s` after `grow` changed it (the L4 review's BLOCKER 1).
+/// So the fix into an outer `format` needs every outer argument after the inner one calm, or
+/// every inner argument a value copied when evaluated (an integer, an `f64`, a `bool`); else the
+/// lint warns without a fix. A `format` in a `format` in a `print` that the flattening would make
+/// a `print` hit (`into_print`) is fixed in one step, both levels at once (the review's MINOR 3:
+/// one level alone makes a new hit, and `--fix` undid it).
+fn redundant_format(c: *Cx, p: *const Program, src: *const Source, e: i64, args: ast.List, to: hir.PrintTo) {
     let outer_format = match to {
         hir.PrintTo.Format => true,
         hir.PrintTo.Out => false,
         _ => return,
     };
+    if !outer_format {
+        for i in 0..args.len {
+            let a = p.hir.ids[args.start + i];
+            if into_print(p, a) {
+                c.nested.insert(a, 1);
+            }
+        }
+    }
+    let whole = outer_format && c.nested.contains_key(&e);
     for i in 0..args.len {
         let a = p.hir.ids[args.start + i];
         let inner = match p.hir.exprs[a].kind {
@@ -2220,13 +2443,19 @@ fn redundant_format(c: *Cx, p: *const Program, src: *const Source, args: ast.Lis
         // arguments.)
         var builtin = true;
         var calm_all = true;
+        var copied = true;
         for j in 0..inner.len {
             let x = p.hir.ids[inner.start + j];
             builtin = builtin && klc_formats(p, p.hir.exprs[x].ty);
             calm_all = calm_all && calm(p, x);
+            copied = copied && copied_value(p, p.hir.exprs[x].ty);
         }
         if !outer_format && !(calm_all && builtin) {
             continue;
+        }
+        var later_calm = true;
+        for j in i + 1..args.len {
+            later_calm = later_calm && calm(p, p.hir.ids[args.start + j]);
         }
         let s = p.hir.exprs[a].span;
         let at = text_of(src, s);
@@ -2235,28 +2464,20 @@ fn redundant_format(c: *Cx, p: *const Program, src: *const Source, args: ast.Lis
         }
         let msg = if outer_format { "`format` inside `format`: its arguments can go straight into the outer one" } else { "`format` inside `print`: `print` formats its arguments itself" };
         var d = Diag.new_warning(s, format(msg));
-        // The fix: `format(ARGS)` becomes `ARGS` (one line; a trailing comma dropped).
         var auto = false;
-        var o = 6;
-        while o < at.len && is_space(at[o]) {
-            o += 1;
-        }
-        if builtin && o < at.len && at[o] == '(' && at[at.len - 1] == ')' && !diag.contains(at, "\n") {
-            var lo = o + 1;
-            var hi = at.len - 1;
-            while lo < hi && is_space(at[lo]) {
-                lo += 1;
-            }
-            while hi > lo && is_space(at[hi - 1]) {
-                hi -= 1;
-            }
-            if hi > lo && at[hi - 1] == ',' {
-                hi -= 1;
-                while hi > lo && is_space(at[hi - 1]) {
-                    hi -= 1;
+        if whole {
+            // Both levels: the outer `format(.. format(ARGS) ..)` becomes `.. ARGS ..` in the `print`.
+            let es = p.hir.exprs[e].span;
+            if let Some(flat) = flat_args(src, p, e) {
+                if own_span(c, src, es) {
+                    let title = "pass the arguments of both `format`s to `print`";
+                    d = d.help(format(title, ": no `String` is built")).fix(format(title), diag.edit1(es, flat), "lint/redundant_format#1");
+                    auto = true;
                 }
             }
-            if hi > lo {
+        } else if builtin && (!outer_format || later_calm || copied) {
+            // The fix: `format(ARGS)` becomes `ARGS` (one line; a trailing comma dropped).
+            if let Some((lo, hi)) = format_inside(at) {
                 let inside = format(at[lo..hi]);
                 let title = if outer_format { "pass the arguments to the outer `format`" } else { "pass the arguments to `print`" };
                 d = d.help(format(title, ": no `String` is built")).fix(format(title), diag.edit1(s, inside), "lint/redundant_format#1");
@@ -2264,9 +2485,125 @@ fn redundant_format(c: *Cx, p: *const Program, src: *const Source, args: ast.Lis
             }
         }
         if !auto {
-            d = d.help(format("pass `format`'s arguments to the outer call: no `String` is built"));
+            if builtin && outer_format && !whole && !later_calm && !copied {
+                d = d.help(format("the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on"));
+            } else {
+                d = d.help(format("pass `format`'s arguments to the outer call: no `String` is built"));
+            }
         }
         push(c, src, REDUNDANT_FORMAT, d, auto);
+    }
+}
+
+/// The arguments' text inside `format(...)` (`at` the call's text, on one line): its offsets,
+/// white space and a trailing comma left out. None when empty or not so written.
+fn format_inside(at: str) -> Option<(i64, i64)> {
+    if !starts_word(at, "format") || diag.contains(at, "\n") {
+        return None;
+    }
+    var o = 6;
+    while o < at.len && is_space(at[o]) {
+        o += 1;
+    }
+    if !(o < at.len && at[o] == '(' && at[at.len - 1] == ')') {
+        return None;
+    }
+    var lo = o + 1;
+    var hi = at.len - 1;
+    while lo < hi && is_space(at[lo]) {
+        lo += 1;
+    }
+    while hi > lo && is_space(at[hi - 1]) {
+        hi -= 1;
+    }
+    if hi > lo && at[hi - 1] == ',' {
+        hi -= 1;
+        while hi > lo && is_space(at[hi - 1]) {
+            hi -= 1;
+        }
+    }
+    if hi > lo { Some((lo, hi)) } else { None }
+}
+
+/// Is `f` a `format` argument of a `print` that flattening its inner `format`s would make a
+/// `print` hit: it has an inner `format`, and each argument (an inner `format`'s own, in its
+/// place) is calm and formatted by klc?
+fn into_print(p: *const Program, f: i64) -> bool {
+    let xs = match p.hir.exprs[f].kind {
+        ExprKind.Print(xs, hir.PrintTo.Format) => xs,
+        _ => return false,
+    };
+    var found = false;
+    for i in 0..xs.len {
+        let x = p.hir.ids[xs.start + i];
+        match p.hir.exprs[x].kind {
+            ExprKind.Print(ys, hir.PrintTo.Format) => {
+                if ys.len == 0 {
+                    return false;
+                }
+                for j in 0..ys.len {
+                    let y = p.hir.ids[ys.start + j];
+                    if !calm(p, y) || !klc_formats(p, p.hir.exprs[y].ty) {
+                        return false;
+                    }
+                }
+                found = true;
+            }
+            _ => {
+                if !calm(p, x) || !klc_formats(p, p.hir.exprs[x].ty) {
+                    return false;
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The `format` `f`'s arguments' text with each inner `format(ARGS)` written `ARGS` (`into_print`
+/// holds for `f`). None when a call isn't written on one line as `format(...)`.
+fn flat_args(src: *const Source, p: *const Program, f: i64) -> Option<String> {
+    let xs = match p.hir.exprs[f].kind {
+        ExprKind.Print(xs, hir.PrintTo.Format) => xs,
+        _ => return None,
+    };
+    let s1 = p.hir.exprs[f].span;
+    let at = text_of(src, s1);
+    let (lo, hi) = format_inside(at)?;
+    var out: String = [];
+    var pos = lo;
+    for i in 0..xs.len {
+        let x = p.hir.ids[xs.start + i];
+        match p.hir.exprs[x].kind {
+            ExprKind.Print(_, hir.PrintTo.Format) => {}
+            _ => continue,
+        }
+        let sx = p.hir.exprs[x].span;
+        if sx.lo < s1.lo || sx.hi > s1.hi {
+            return None;
+        }
+        let rlo = sx.lo as i64 - s1.lo as i64;
+        let rhi = sx.hi as i64 - s1.lo as i64;
+        if rlo < pos || rhi > hi {
+            return None;
+        }
+        let ax = text_of(src, sx);
+        let (l2, h2) = format_inside(ax)?;
+        append(&out, at[pos..rlo], ax[l2..h2]);
+        pos = rhi;
+    }
+    append(&out, at[pos..hi]);
+    Some(out)
+}
+
+/// Is a value of type `t` copied when it is evaluated (an integer, an `f64`, a `bool`), so that
+/// nothing evaluated later can change what is formatted?
+fn copied_value(p: *const Program, t: i64) -> bool {
+    if t < 0 {
+        return false;
+    }
+    match p.tys.ty(t) {
+        Type.Int(_) | Type.F64 | Type.Bool => true,
+        _ => false,
     }
 }
 
@@ -2701,7 +3038,9 @@ fn match_bool(c: *Cx, p: *const Program, src: *const Source, e: i64, s: i64, arm
         if !diag.contains(st, "{") && !diag.contains(st, "\n") && s0 >= 0 && s1 >= 0 && !comment_outside_arms(p, src, e, arms, cm) {
             if let Some(tb) = as_block(p, src, then_b, s0, false) {
                 if let Some(eb) = as_block(p, src, else_b, s1, false) {
-                    if let Some(ed) = match_edits(src, es, format("if ", st, " ", tb, " else ", eb), cm) {
+                    // (`false => {}` needs no `else`.)
+                    let it = if empty_block(eb[..]) { format("if ", st, " ", tb) } else { format("if ", st, " ", tb, " else ", eb) };
+                    if let Some(ed) = match_edits(src, es, it, cm) {
                         d = d.fix(format("write an `if`"), ed, "lint/match_bool#1");
                         auto = true;
                     }
@@ -2710,6 +3049,12 @@ fn match_bool(c: *Cx, p: *const Program, src: *const Source, e: i64, s: i64, arm
         }
     }
     push(c, src, MATCH_BOOL, d, auto);
+}
+
+/// Is `b` a block `{ }` holding only white space?
+fn empty_block(b: str) -> bool {
+    let t = trim(b);
+    t.len >= 2 && t[0] == '{' && t[t.len - 1] == '}' && trim(t[1..t.len - 1]).len == 0
 }
 
 // ---- single_match (3.21) ------------------------------------------------------------------------------------------
