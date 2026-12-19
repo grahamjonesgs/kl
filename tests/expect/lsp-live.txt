@@ -302,6 +302,15 @@ blk 8 9494196b064e c1329b55d93a 3b0eb34770b5 aca3a351d009 575160ec5669 c957352b3
 blk 16 51293e6de768 da4293ca1e25
 tree 4 f7d1cea41fd56ff6
 
+== live gen tests/fail/kf18_enum_payload_view_instance_dangling.kl
+status 0
+ran-to-end 1
+msgs 271 05f2a9fb3a77a0db
+blk 0 05e8c7889562 1e08e846de1a 169a8465725e 6641447c7c72 56fa2150b46f 6b954dab8b53 64e2d8570780 274bf1a3bc1c
+blk 8 56d2e8463939 c4c983f9437b 3b0eb34770b5 4f482cc71cde 577fb0df4e1b 48f0f8375bfc d62d90256bb5 fd16742e0153
+blk 16 30a5575f2ac6
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/fail/lifetimes_static_arg.kl
 status 0
 ran-to-end 1

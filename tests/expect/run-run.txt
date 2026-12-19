@@ -1096,6 +1096,9 @@ exit 0
 == run tests/run/kf17_into_own_trait_after_where.kl
 exit 0
 
+== run tests/run/kf18_enum_payload_views.kl
+exit 0
+
 == run tests/run/kf7_held_class_source.kl
 exit 0
 

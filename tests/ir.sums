@@ -885,6 +885,9 @@ b77e2e848452324e x86_64-linux tests/run/kf17_closure_chain_at_the_limit_in_a_fil
 a740b11bc913b624 x86_64-linux tests/run/kf17_into_own_trait_after_where.kl
 9e79b50714d1e6e2 klausscpu-linux tests/run/kf17_into_own_trait_after_where.kl
 4c33fbc19969442e klausscpu-none tests/run/kf17_into_own_trait_after_where.kl
+e762c4342be90308 x86_64-linux tests/run/kf18_enum_payload_views.kl
+7b94bd1b50c30232 klausscpu-linux tests/run/kf18_enum_payload_views.kl
+1bf94be5b958053a klausscpu-none tests/run/kf18_enum_payload_views.kl
 834fef03bb8cd7fc x86_64-linux tests/run/kf7_held_class_source.kl
 92685ad2a6af3ada klausscpu-linux tests/run/kf7_held_class_source.kl
 fd697988214b9be6 klausscpu-none tests/run/kf7_held_class_source.kl

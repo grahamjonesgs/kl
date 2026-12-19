@@ -3974,7 +3974,17 @@ impl Tys {
                     }
                     false
                 }
-                None => false,
+                // A non-generic enum's variants, as a struct's fields: LD62
+                // keeps view instances out of owners, through an enum too
+                // (`[dyn]*const F`, `F`'s variant `X(W<*const i64>)`; KF18).
+                None => {
+                    for f in self.all_vfields(id) {
+                        if self.hvi_go(f, seen) {
+                            return true;
+                        }
+                    }
+                    false
+                }
             },
             _ => false,
         }

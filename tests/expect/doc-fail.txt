@@ -1709,6 +1709,30 @@ tree| frag.html file 644 n1 192bf9c82996ba29
 tree| prog dir 755
 tree| prog/kf17_into_through_where_copy_rev.kl file 644 n1 3d90da3617d3e850
 
+== doc tests/fail/kf18_enum_payload_struct_view_instance.kl --fragment
+status 0
+tree| frag.html file 644 n1 37cbcfabd5d2497e
+tree| prog dir 755
+tree| prog/kf18_enum_payload_struct_view_instance.kl file 644 n1 316774fa78657fb6
+
+== doc tests/fail/kf18_enum_payload_view_instance_dangling.kl --fragment
+status 0
+tree| frag.html file 644 n1 998836a1c0506408
+tree| prog dir 755
+tree| prog/kf18_enum_payload_view_instance_dangling.kl file 644 n1 85a076ed36201605
+
+== doc tests/fail/kf18_enum_payload_view_instance_first.kl --fragment
+status 0
+tree| frag.html file 644 n1 eb9ba8ac78b085db
+tree| prog dir 755
+tree| prog/kf18_enum_payload_view_instance_first.kl file 644 n1 8cab0b5cfc90da94
+
+== doc tests/fail/kf18_enum_payload_view_instance_later.kl --fragment
+status 0
+tree| frag.html file 644 n1 2bc91299939ce278
+tree| prog dir 755
+tree| prog/kf18_enum_payload_view_instance_later.kl file 644 n1 b2c994331a5886ef
+
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0
 tree| frag.html file 644 n1 52926f26740b698c

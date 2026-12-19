@@ -550,6 +550,10 @@ tests/fail/kf17_into_generic_impl_after_where.kl	s 0	o 80bf61923e8d	e -
 tests/fail/kf17_into_generic_impl_before_where.kl	s 1	o -	e 8666455e5639
 tests/fail/kf17_into_through_where_copy.kl	s 1	o -	e 23d6b9631dd1
 tests/fail/kf17_into_through_where_copy_rev.kl	s 1	o -	e c0fd14c219df
+tests/fail/kf18_enum_payload_struct_view_instance.kl	s 0	o 8474ef1188e7	e -
+tests/fail/kf18_enum_payload_view_instance_dangling.kl	s 0	o 8a0411a66a07	e -
+tests/fail/kf18_enum_payload_view_instance_first.kl	s 1	o -	e a8466547b122
+tests/fail/kf18_enum_payload_view_instance_later.kl	s 0	o c943fee77948	e -
 tests/fail/kf7_held_class_source.kl	s 1	o -	e e9ed7aff15d9
 tests/fail/kf8b_collect_blanked_library.kl	s 0	o acef8b1131fc	e -
 tests/fail/kf9_containment_order.kl	s 1	o -	e 73f9bbfa5410
@@ -2660,6 +2664,7 @@ tests/run/kf15_view_struct_between_owner.kl	s 1	o -	e 83c84b009876
 tests/run/kf15_view_struct_owns_views_of_itself.kl	s 1	o -	e c1fb82fe03a4
 tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl	s 1	o -	e db90ca36ae8a
 tests/run/kf17_into_own_trait_after_where.kl	s 1	o -	e 34d60f92d4b2
+tests/run/kf18_enum_payload_views.kl	s 1	o -	e 187c3eadbe78
 tests/run/kf7_held_class_source.kl	s 0	o 76086508ea96	e -
 tests/run/labeled_blocks.kl	s 1	o -	e 66896deaa87c
 tests/run/labels.kl	s 1	o -	e fe17dde34e7e

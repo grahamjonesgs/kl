@@ -1,0 +1,30 @@
+// KF18 (SELF_HOSTING_PLAN §88, N3; the KF15 re-check's r3b): the dangling
+// use was refused before KF18 too, at the drop of `v` (the loans of the views
+// pushed were followed). Now the owners themselves are refused, the enum's
+// payload and the two locals, as with a struct holding `W<*const i64>`.
+struct W<T> { x: T }
+enum F<'a> { X(W<*const i64>), Y }
+enum E<'a> { A([dyn]*const F), B }
+fn mkv(n: i64) -> [dyn]i64 { var v: [dyn]i64 = []; v.push(n); v }
+fn main() {
+    let m = mkv(1);
+    let f0 = F.X(W { x: &m[0] });
+    var fs: [dyn]*const F = [];
+    fs.push(&f0);
+    var e = E.A(fs);
+    {
+        let v = mkv(5);
+        let f1 = F.X(W { x: &v[0] });
+        var gs: [dyn]*const F = [];
+        gs.push(&f1);
+        e = E.A(gs);
+    }
+    let u = mkv(77);
+    match e { E.A(xs) => match *xs[0] { F.X(w) => print(*w.x, " ", u[0], "\n"), _ => {} }, _ => {} }
+}
+
+// error: kf18_enum_payload_view_instance_dangling.kl:7:21: error: a [dyn] array's elements can't be a view (*const F)
+// error: kf18_enum_payload_view_instance_dangling.kl:12:18: error: a [dyn] array's elements can't be a view (*const F)
+// error: kf18_enum_payload_view_instance_dangling.kl:18:22: error: a [dyn] array's elements can't be a view (*const F)
+// error: 3 errors found
+// no-error: is dropped here

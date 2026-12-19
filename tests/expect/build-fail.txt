@@ -7553,6 +7553,50 @@ err|   = note: a generic function may do with a `Self.B` only what its bounds al
 err|   = help: add `where Self.B: Into<Self.A>`
 err| 1 error found
 
+== build tests/fail/kf18_enum_payload_struct_view_instance.kl
+status 1
+err| tests/fail/kf18_enum_payload_struct_view_instance.kl:8:25: error: a [dyn] array's elements can't be a view (*const F)
+err| 8 | struct R<'a> { fs: [dyn]*const F, gs: Option<[dyn]*const G> }
+err|   |                         ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf18_enum_payload_struct_view_instance.kl:8:51: error: a [dyn] array's elements can't be a view (*const G)
+err| 8 | struct R<'a> { fs: [dyn]*const F, gs: Option<[dyn]*const G> }
+err|   |                                                   ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 2 errors found
+
+== build tests/fail/kf18_enum_payload_view_instance_dangling.kl
+status 1
+err| tests/fail/kf18_enum_payload_view_instance_dangling.kl:7:21: error: a [dyn] array's elements can't be a view (*const F)
+err| 7 | enum E<'a> { A([dyn]*const F), B }
+err|   |                     ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf18_enum_payload_view_instance_dangling.kl:12:18: error: a [dyn] array's elements can't be a view (*const F)
+err| 12 |     var fs: [dyn]*const F = [];
+err|    |                  ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf18_enum_payload_view_instance_dangling.kl:18:22: error: a [dyn] array's elements can't be a view (*const F)
+err| 18 |         var gs: [dyn]*const F = [];
+err|    |                      ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 3 errors found
+
+== build tests/fail/kf18_enum_payload_view_instance_first.kl
+status 1
+err| tests/fail/kf18_enum_payload_view_instance_first.kl:5:25: error: a [dyn] array's elements can't be a view (*const F)
+err| 5 | struct R<'a> { fs: [dyn]*const F }
+err|   |                         ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf18_enum_payload_view_instance_later.kl
+status 1
+err| tests/fail/kf18_enum_payload_view_instance_later.kl:9:21: error: a [dyn] array's elements can't be a view (*const F)
+err| 9 | enum E<'a> { A([dyn]*const F), B }
+err|   |                     ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use

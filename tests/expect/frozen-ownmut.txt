@@ -1257,6 +1257,8 @@ move_loop.drop.kf15_view_struct_owns_views_of_itself.1 klausscpu-linux	s 1	e 526
 move_loop.drop.kf15_view_struct_owns_views_of_itself.1 x86_64-linux	s 1	e 5266954ee805	i -
 move_loop.drop.kf15_view_struct_owns_views_of_itself.3 x86_64-linux	s 0	e 7d9f38165a4c	i 6fcfb5fc3a0a72d3
 move_loop.drop.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.2 x86_64-linux	s 0	e 2edb7bcd1ba8	i 3da82034301ede58
+move_loop.drop.kf18_enum_payload_views.1 x86_64-linux	s 1	e 6223e767ee3a	i -
+move_loop.drop.kf18_enum_payload_views.3 x86_64-linux	s 1	e 7c17c22cc3e2	i -
 move_loop.drop.labeled_blocks.1 x86_64-linux	s 0	e 57d9c9e35f3e	i 55a69245004b2ef0
 move_loop.drop.labels.1 x86_64-linux	s 0	e 7076bdf6f8f6	i 6677f5a03ab96399
 move_loop.drop.layout.1 x86_64-linux	s 0	e 35f6c693df19	i 25c6a3dd74a106e7
@@ -1756,6 +1758,8 @@ move_loop.let.inclusive_ranges.3 x86_64-linux	s 0	e -	i 55daa98984096495
 move_loop.let.kf15_view_struct_owns_views_of_itself.2 x86_64-linux	s 0	e -	i b51bdeb5f82eb73d
 move_loop.let.kf15_view_struct_owns_views_of_itself.4 x86_64-linux	s 0	e -	i f8cfb07544f2ccd9
 move_loop.let.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.1 x86_64-linux	s 0	e -	i e17d023bb98a4eb7
+move_loop.let.kf18_enum_payload_views.2 x86_64-linux	s 1	e b27f94b04511	i -
+move_loop.let.kf18_enum_payload_views.4 x86_64-linux	s 1	e 33261da9d4b9	i -
 move_loop.let.labeled_blocks.2 klausscpu-linux	s 0	e -	i 8dc1d5156c76f72c
 move_loop.let.labeled_blocks.2 x86_64-linux	s 0	e -	i 98f627746d1e0e16
 move_loop.let.labels.2 x86_64-linux	s 0	e -	i 2ea66cfa8d0467fd
@@ -2096,6 +2100,10 @@ ref_mut.let_var.heap_aligned.3 x86_64-linux	s 0	e -	i 4040e20ed4c55bb9
 ref_mut.let_var.kf15_view_struct_between_owner.1 x86_64-linux	s 0	e -	i 0a6e5b5a36df848f
 ref_mut.let_var.kf15_view_struct_owns_views_of_itself.1 x86_64-linux	s 0	e -	i ab3ea4602eaaea5e
 ref_mut.let_var.kf15_view_struct_owns_views_of_itself.3 x86_64-linux	s 0	e -	i 2be38c71aff86d20
+ref_mut.let_var.kf18_enum_payload_views.1 x86_64-linux	s 0	e -	i a28d1eecf31e0c64
+ref_mut.let_var.kf18_enum_payload_views.2 x86_64-linux	s 0	e -	i bbea8f6e9f42bb59
+ref_mut.let_var.kf18_enum_payload_views.3 x86_64-linux	s 0	e -	i 732619e2d63b073e
+ref_mut.let_var.kf18_enum_payload_views.4 x86_64-linux	s 0	e -	i 6801a1444993ee0b
 ref_mut.let_var.kf7_held_class_source.1 x86_64-linux	s 0	e -	i f8ce4e1bdd68e265
 ref_mut.let_var.layout.1 x86_64-linux	s 0	e -	i 262bc94bb098499f
 ref_mut.let_var.let_patterns.1 x86_64-linux	s 0	e -	i 07d406b7206dd2a1
@@ -3191,6 +3199,8 @@ reorder.dup.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxx
 reorder.dup.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.2 x86_64-linux	s 0	e -	i cff563dfcbd77fe8
 reorder.dup.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.4 x86_64-linux	s 0	e -	i b64f6441961b7b28
 reorder.dup.kf17_into_own_trait_after_where.1 x86_64-linux	s 0	e -	i 40584ac85b0a6738
+reorder.dup.kf18_enum_payload_views.1 x86_64-linux	s 0	e -	i 66670f825b7810ef
+reorder.dup.kf18_enum_payload_views.3 x86_64-linux	s 0	e -	i 55a6f95e70914bbe
 reorder.dup.kf7_held_class_source.2 x86_64-linux	s 0	e -	i f8b52934085b2940
 reorder.dup.kf7_held_class_source.4 x86_64-linux	s 0	e -	i 15a4f436d53c6f86
 reorder.dup.labeled_blocks.2 x86_64-linux	s 0	e -	i 9520d0aeb99c0942
@@ -5351,6 +5361,8 @@ reorder.swap.kf15_view_struct_owns_views_of_itself.3 klausscpu-linux	s 0	e -	i 5
 reorder.swap.kf15_view_struct_owns_views_of_itself.3 x86_64-linux	s 0	e -	i e681e55338730484
 reorder.swap.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.3 klausscpu-linux	s 0	e -	i 2f0a6d3ad55af96a
 reorder.swap.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.3 x86_64-linux	s 0	e -	i 180b6ff8538fbf60
+reorder.swap.kf18_enum_payload_views.2 x86_64-linux	s 0	e -	i dc69de1e6ad9e572
+reorder.swap.kf18_enum_payload_views.4 x86_64-linux	s 0	e -	i ca89615228332335
 reorder.swap.kf7_held_class_source.1 x86_64-linux	s 0	e -	i a8205b223e702ce8
 reorder.swap.kf7_held_class_source.3 x86_64-linux	s 0	e -	i 75a7df5d57bc2a94
 reorder.swap.labeled_blocks.1 x86_64-linux	s 0	e -	i 88abf6e7652e685f

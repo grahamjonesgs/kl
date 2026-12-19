@@ -11122,6 +11122,39 @@ ir 52be4d58b7fc2821
 status 0
 ir 9c4a7a862d9432ee
 
+== build tests/run/kf18_enum_payload_views.kl klausscpu-linux
+status 0
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-linux --checked
+status 0
+ir 6e3174f81cea99be
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-linux -g
+status 0
+ir 7c79f88f2ad7fce8
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-none
+status 0
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-none -g
+status 0
+ir fd43fdd2967bf3b2
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux
+status 0
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux --checked
+status 0
+ir 7f83005d203e914c
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux -g
+status 0
+ir fa31cd6ae5f90366
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux -g --checked
+status 0
+ir 4b5753dfd93a3f9e
+
 == build tests/run/kf7_held_class_source.kl klausscpu-linux
 status 0
 

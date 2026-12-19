@@ -3274,6 +3274,18 @@ same
 == fmt tests/fail/kf17_into_through_where_copy_rev.kl
 same
 
+== fmt tests/fail/kf18_enum_payload_struct_view_instance.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_dangling.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_first.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_later.kl
+same
+
 == fmt tests/fail/kf7_held_class_source.kl
 same
 
@@ -9324,6 +9336,9 @@ same
 same
 
 == fmt tests/run/kf17_into_own_trait_after_where.kl
+same
+
+== fmt tests/run/kf18_enum_payload_views.kl
 same
 
 == fmt tests/run/kf7_held_class_source.kl

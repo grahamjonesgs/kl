@@ -2518,6 +2518,32 @@ blk 0 1c1a39ff60b7 47084718d8ea 391360d3c78b 8b9b0ad0324b bfd3a3603e03 7bee9cf75
 blk 8 0406957e1f0f 76feecae2484 bbf55266a647 e89e00c45fda
 tree 4 f7d1cea41fd56ff6
 
+== gen tests/fail/kf18_enum_payload_struct_view_instance.kl
+status 0
+msgs 151 526a108bdd8ac65e
+blk 0 78b9fd80ff01 ae22a22d3224 2da045a05bff 659b204935f3 bae9d13c7a20 a5f1b9f2b4fc 7275cd6de926 59791ac3a44c
+blk 8 e022ad4f5715 2e417947bb18
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf18_enum_payload_view_instance_dangling.kl
+status 0
+msgs 131 c3af5f13f2a7c70b
+blk 0 5772ee04df60 dc548bcd120f c8265a4c30fa e63ddef229c0 00ab99b4b5a1 d35fdd58bba5 2464f0168c30 1cfb05619d74
+blk 8 1d066acccb24
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf18_enum_payload_view_instance_first.kl
+status 0
+msgs 121 1da1381edb5d4330
+blk 0 026171171f1d 9dc744ced575 ae03c2b3785e 248a46191b41 4442e24a5925 a36b8b1c1983 92549b8932aa 7114d937edb2
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf18_enum_payload_view_instance_later.kl
+status 0
+msgs 124 e08fad6a8497145f
+blk 0 e9aaa809a33b d1dd14f81e9c 02ccee12b28e adbe0a91ab35 b416f41085cd 009e198e6800 fb139c297165 3e3b8869f74e
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/kf7_held_class_source.kl
 status 0
 msgs 151 14b78c4adc88101f
@@ -14811,6 +14837,13 @@ status 0
 msgs 147 9a1482491739f95d
 blk 0 d0611799cee2 5531d3561cf9 58081cfd1158 ec718242ef7b 53f3c1ae7cd2 ca1cbbeebd76 5637641e4bf3 97704d587531
 blk 8 7b9d18e30e29 e352e08ab875
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/kf18_enum_payload_views.kl
+status 0
+msgs 145 44966897f741d64a
+blk 0 b5c284ea0b39 55c904f17433 e3cd9643f5fd 8324de455c8e e13816960453 70c81a876ff0 7727d8f20281 21fc20c58e35
+blk 8 299da3974071 3219dd130290
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/kf7_held_class_source.kl
