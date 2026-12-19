@@ -13131,3 +13131,81 @@ but the suite's cargo (`GATES_CARGO="env PATH=... ~/.cache/kl-cargo-slot.sh carg
 | `sh6.py onoff --every 300` | 23 jobs, 0 differ |
 | editors/vscode-test (gjs) | 97 + 13 + 60 passed |
 | `grep -rE 'src/[A-Za-z_/]+\.rs\|target/release/klc\|cargo build'` outside the plans, OPEN_ITEMS' and DECISIONS' records and tests/fmtmut's frozen copies | only bootstrap/build.sh's `--verify-seed` (the tag's Rust klc, by design), the README's line on it, and klausscc's own src/ (runtime/klrt.c, klk/libtext.kl's copy of it, editors/vscode/src/debug.js) |
+
+### 85.8 Review fix-ups
+
+The review of h2 (~/.cache/kl-h2-review/review.md: approve, one MAJOR, four MINORs, five NITs)
+and what answers each:
+
+- **M1, the dropped checker assertions.** unitgold.py stores a new field, `sh5|`, for all 777
+  programs (refused ones too: `build --dump-at D --sh5` writes its section before a refusal): the
+  obligations at hook A, `verdicts call_only`, `verdicts result_only`, `view_verdicts`,
+  `lt_leaves` and `t_outlives`, not the `pass` ranges and the diagnostics count (which `err|`
+  has whole). For a program that builds, the same run gives the dump, the section coming first on
+  stdout; a refused one costs one more run (the whole gate: 2 s). Stored by name (`--update` of
+  the 777 keys) after checking that every change was the added `sh5|` lines only (no record lost
+  a line; the dump digests and `hir|` records are the same); a second run, at `--jobs 3`, gave 0
+  differences. 117 programs have call-only rows, 114 result-only, 59 `lt_leaves`, 4
+  `t_outlives`, 1 view verdicts. The 208 tests were re-sorted one by one (85.3): 6 are held
+  again, their assertions checked against the stored tables with the F and P ids named from the
+  dump (closures `call_only_fixpoint`, `result_only_fixpoint`, `library_closure_parameters`: the
+  9 adapters not call-only, the 12 consumers and lib/slice.kl's functions call-only; viewparams
+  `library_verdicts_e`; lt1b2 `leaves_of_two_lifetime_declarations`,
+  `nothing_split_without_two_lifetimes`), and `library_verdicts`' checks hold on
+  `library_verdicts_e`'s table. The review's "about 8" also counted viewparams `walk_forms` and
+  `structs_and_impls`: they forced view verdicts, which `build` computes only for a program with a
+  `from_iter`, so their programs have `view_verdicts none`; a hidden switch forcing them in
+  unitgold's run would bring them back (a compiler change, not made here). No dropped test
+  asserted `t_outlives`. The posth2 design's P3 (~/.cache/kl-posth2-tmp/posth2-design.md,
+  amended) now keeps the `--sh5` section writer, and P4 moves it to klc-tools with the dumps.
+- **m1, `--rust-klc` took any klc.** `bootstrap/build.sh --verify-seed` refuses, as the Rust klc
+  (given or built by cargo), a klc with klc-tools or BUILD-INFO beside it, or one without rustc's
+  standard library in it (its panic locations' `/rustc/HASH/library/` paths, which stripping
+  keeps, or `rust_begin_unwind`). In a throwaway clone given a local tag `seed-1` (deleted after;
+  no tag in the repository): `--rust-klc build/klc` is refused ("…has klc-tools or BUILD-INFO…"),
+  a copy of it alone is refused ("…no Rust standard library in it…"), and the default run (cargo
+  at the tag) passes the check and holds, both targets byte for byte.
+- **m2, the old Rust klc after the merge.** 85.1 lists the steps after the merge in a checkout
+  from before h2 (bootstrap/build.sh, install-vscode.sh again, delete target/release/klc and
+  target/debug/klc); the README ("Editor support", with a pointer from the build section), the
+  guide's chapter 22 (in place of the plan's words) and the extension's README say it to users.
+  install-vscode.sh never took cargo's klc since h2 (its fallback went with the docs merge); it now
+  also notes those binaries when they are there. The extension (0.16.2) warns, by a message and in
+  the output channel, when kl-install.json names `<kl>/target/release/klc` or `target/debug/klc`,
+  and runs `<kl>/build/klc` in its place when it is built (3 pure tests, 1 end to end).
+- **m3.** README and OPEN_ITEMS: `seed-1` names f921a91, the commit seed 1 was built from; the
+  Rust klc's last state is h2's parent, 2a5f6ba.
+- **m4.** 85.1 and reseed.sh (its comment and its last line) say to push the tag,
+  `git push origin seed-N`.
+- **n1.** The `KL_BLESS_IR` hints (suite.rs's message and comment, expect.py) name
+  `--manifest-path tests/Cargo.toml`.
+- **n2.** suite.rs's FAIL_TIMEOUT comment: `debug_assertions` is the suite's profile now, not
+  klc's.
+- **n3.** unitmisc `own_where_chains_are_linear` measures klc's CPU time (bash's `time`, user +
+  sys), which load hardly changes, under the Rust test's 2 s; build/klc takes about 0.06 s for the
+  600-method trait and 0.3 s for 2,400 methods (linear).
+- **n4.** 85.3 lists fmt `range_hunks_take_the_range_lines`' and doc `library_names`' lost cases.
+- **n5.** klk/tools/README.md gives the plain `klk/tools/gates.sh` first, then the wrapped form,
+  saying the wrappers are this machine's helpers, optional elsewhere.
+
+The README and guide edits keep the line numbers of their program blocks (the records' keys):
+the new README paragraph is after its last block.
+
+**Gates**, from ~/Documents/src/kl-h2-fresh pulled to e7a196d4 (the commits after it change only
+this plan), `~/.cargo/bin` off PATH but for the suite's cargo:
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools; 4 min 43 s |
+| `klk/tools/gates.sh`, full | **PASS**, all 12 gates, 81 min 31 s (load from other sessions) |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ (with `sh5|`) |
+| lspgold | 4,982 jobs, 0 differ |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,032 jobs, 0 differ |
+| applyfix | 3,607 jobs, 0 differ |
+| fixedpoint (`--dumps`) | holds |
+| suite | 16,464 passed, 0 failed, 0 categories skipped |
+| editors/vscode-test (gjs), in the same clone | 100 + 13 + 61 passed |
+| `--verify-seed` (throwaway clone, local tag) | holds; `--rust-klc` of a Kl klc refused (m1) |
