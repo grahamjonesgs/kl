@@ -75,6 +75,7 @@ struct Cx {
     kids: [dyn]i64,
     blk: [dyn]bool,
     cur: i64,
+    quiet: bool,
     from: [dyn]i64,
     to: [dyn]i64,
     inits: collections.HashMap<i64, i64>,
@@ -83,16 +84,22 @@ struct Cx {
 /// pipeline.kl's `LINT_HOOK`: every rule on the program at hook B.
 pub fn hook(p: *const Program, ix: *const ide.Index, src: *const Source) {
     let t0 = os.now_ms();
-    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, from: [], to: [], inits: collections.HashMap.new() };
+    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, from: [], to: [], inits: collections.HashMap.new() };
     for k in 0..src.files.len {
         c.lib.push(k < p.texts_lib.len && p.texts_lib[k]);
     }
     for f in 0..p.funcs.len {
-        if !own_fn(&c, p, src, f) {
-            continue;
+        if own_fn(&c, p, src, f) {
+            c.cur = f;
+            walk_block(&c, p, src, p.funcs[f].body);
+        } else if made(p, f) {
+            // (A function the compiler made, `main$`'s or `test$NAME`'s wrapper: walked for its
+            // calls only, which reach the user's `main` or test.)
+            c.cur = f;
+            c.quiet = true;
+            walk_block(&c, p, src, p.funcs[f].body);
+            c.quiet = false;
         }
-        c.cur = f;
-        walk_block(&c, p, src, p.funcs[f].body);
     }
     c.cur = -1;
     for g in p.globals.iter() {
@@ -157,8 +164,14 @@ fn own_fn(c: *const Cx, p: *const Program, src: *const Source, f: i64) -> bool {
     own_span(c, src, g.span)
 }
 
+/// Is `f` a function the compiler made with a body (a `$` in its name)?
+fn made(p: *const Program, f: i64) -> bool {
+    let g = &p.funcs[f];
+    !g.bodiless() && g.inst.is_none() && g.body >= 0 && diag.contains(g.name[..], "$")
+}
+
 fn push(c: *Cx, src: *const Source, lint: i64, d: Diag, auto: bool) {
-    if !own_span(c, src, d.span) {
+    if c.quiet || !own_span(c, src, d.span) {
         return;
     }
     c.out.push(Found { lint: lint, d: d, auto: auto });
@@ -242,7 +255,7 @@ fn walk_block(c: *Cx, p: *const Program, src: *const Source, b: i64) {
 fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bool) {
     match p.hir.stmts[s] {
         Stmt.Let(l, x) => {
-            if c.cur >= 0 && l >= 0 && l < p.funcs[c.cur].locals.len {
+            if !c.quiet && c.cur >= 0 && l >= 0 && l < p.funcs[c.cur].locals.len {
                 c.inits.insert(p.funcs[c.cur].locals[l].span.lo as i64, x);
             }
             walk_expr(c, p, src, x);
