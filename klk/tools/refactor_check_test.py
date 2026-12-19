@@ -27,6 +27,8 @@ TOOL = os.path.join(HERE, 'refactor_check.py')
 # The count lines of a clean run (gates.sh's tools print them last).
 CLEAN = {
     'expect': 'expect.py: 25511 jobs checked; 0 differ, 0 fail their own lines, 0 stale, 0 unstable, 0 harness failures; 0 stored; 1 s; the shards 6.2 MB',
+    'lint': 'expect.py: 1709 jobs checked; 0 differ, 0 fail their own lines, 0 stale, 0 unstable, 0 harness failures; 0 stored; 1 s; the shards 0.9 MB',
+    'lintrun': 'expect.py: 2211 jobs checked; 0 differ, 0 fail their own lines, 0 stale, 0 unstable, 0 harness failures; 0 stored; 1 s; the shards 0.5 MB',
     'unitgold': 'unitgold: 777 programs (453 checked clean, 324 refused), 0 differ, 0 stored (/x/klc)',
     'lspgold': 'lspgold.py: 5028 jobs checked; 0 differ, 0 stale, 0 unstable, 0 harness failures; 0 stored; 1 s; the shards 2.62 MB',
     'frozen': 'frozen.py: 52363 jobs checked; 0 differ, 0 stale, 0 unstable, 0 property failures, 0 harness failures; 0 stored; 1 s; the shards 2.68 MB',
@@ -248,6 +250,25 @@ class Major2Counts(unittest.TestCase):
         ok, lines = self.judge('expect', text)
         self.assertFalse(ok, lines)  # (not allowed: but counted right)
         self.assertNotIn('count line', lines[0])
+
+    def test_lint_gates_are_classified(self):
+        """int5 (SELF_HOSTING_PLAN §94): lint1b's lint and lintrun gates are stored-answer gates.
+        Before the merge fix refactor_check's GATES didn't name them, so a FAILed lint gate was
+        neither classified nor counted, and the refactor gate passed."""
+        tree = treeid.tree_id(rc.REPO)
+        lint_log = ('DIFF lint tests/lint/while_true.kl (lint-lint)\n-a\n+b\n'
+                    'expect.py: 9 jobs checked; 1 differ, 0 fail their own lines, 0 stale, 0 unstable, 0 harness failures; 0 stored\n')
+        for gate in ('lint', 'lintrun'):
+            with self.subTest(gate=gate):
+                d = Dir(self, summary(tree, {gate: f'FAIL  {gate} (exit 1, 1 s; x/{gate}.log)'}, exit_='1'), {gate: lint_log})
+                ok, lines = rc.classify(d.d, self.EDITED)
+                self.assertFalse(ok, lines)
+                self.assertIn(f'FAIL  {gate}: 1 records a refactor may not change', '\n'.join(lines))
+        # A summary without them (gates.sh before the fix) is a partial run.
+        d = Dir(self, summary(tree, {'lint': '', 'lintrun': ''}))
+        ok, partial, lines, _ = rc.check_summary(os.path.join(d.d, 'summary.txt'), tree)
+        self.assertFalse(ok, lines)
+        self.assertIn('gates missing: lint, lintrun', '\n'.join(lines))
 
 
 class Minor2Fmt(unittest.TestCase):

@@ -85,7 +85,7 @@ want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }
 
-GATES=(build-info corpus expect unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
+GATES=(build-info corpus expect lint lintrun unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
 RESULTS=()
 NOTES=()
 FLAGS=()
