@@ -13216,7 +13216,7 @@ this plan), `~/.cargo/bin` off PATH but for the suite's cargo:
 Branch `lspA1` from h2 5c3a712, the first steps of phase A of the post-h2 plan
 (~/.cache/kl-posth2-tmp/posth2-design.md, revision 1; review design-review.md): R0, P0 and R1.
 §86 is L1a's. Commits: R0 f595189f, P0 6945cfd1, R1 becf1bfc with its new records e71ffd3f, and
-the R1 behaviour change to 4 batch sessions aa0e5811 (87.3), kept apart.
+the R1 behaviour change to 4 batch sessions aa0e5811 (87.3), kept apart. The review fix-ups: 87.6.
 
 ### 87.1 R0: the benchmark
 
@@ -13404,3 +13404,174 @@ build at load 1.8:
   - `klc check klk/main.kl`: 1.798 against 1.804 s (+0.3%); peak 114 MB both.
   - U: 2.536 against 2.577 s (+1.6%); the worker's peak 179 MB both.
   - The self-build: 44.9 against 44.8 s (-0.2%); peak 703 MB both.
+
+### 87.6 Review fix-ups
+
+The review (~/.cache/kl-lspA1-review/review.md) approved R0 and R1 and the 132 changed batch
+records, and found two MAJOR holes in P0's refactor_check.py. All its findings are fixed here,
+on lspA1 (commits fc9f7d99, 583c611a, 964928e6, a52fc123; this write-up after them).
+
+**MAJOR 1: refactor_check trusted a stale or partial summary.txt.**
+- **gates.sh** removes DIR/summary.txt at its start and writes it as it exits, however it exits
+  (an EXIT trap; HUP, INT and TERM exit through it):
+  - `gates-summary 2`, `klc K`;
+  - the tree, taken at the start by the new klk/tools/treeid.py: `head`, `dirty`, `worktree` (a
+    digest of `git diff HEAD --binary` and the untracked files) and `sources`
+    (bootstrap/sources_digest.py's digest);
+  - `flags`: --quick, --only, --skip, --no-probes, --allow-skips, or `none`;
+  - a PASS or FAIL line for each gate run, `SKIP  NAME (why)` for each not run (--only/--skip,
+    --no-probes, not reached after a failed build-info or an early exit);
+  - the warnings, and `exit N`, gates.sh's exit status. A summary without `exit` is of a killed run.
+- **refactor_check.py** refuses:
+  - no summary, or one from before this change (no `gates-summary 2`);
+  - a run that never ended (no `exit`), or exited 2 or more;
+  - an `exit` that isn't the status gates.sh returned to it, or that disagrees with the gates
+    (0 with a FAIL, 1 with none);
+  - when it ran gates.sh: a summary older than the run (and it removes any old one first, so a
+    gates.sh that never starts leaves none);
+  - another tree: head, worktree digest, dirty flag or sources other than the tree under test's.
+    So a `--from-log` of a run made before an edit, or on another branch, fails;
+  - a partial run: any flag, a gate missing or SKIP, a warning. `--allow-partial` accepts it, and
+    the verdict says `PASS of a PARTIAL gates run ... NOT the refactor gate's verdict`.
+- **The corpus lock** (the review's incident): refactor_check takes `flock -o
+  ~/.cache/kl-oracle-full.lock` around gates.sh, unless one of its ancestors holds that lock
+  already (read from /proc/locks: a caller that wrapped it in the same flock would otherwise
+  wait for itself forever). `--no-lock` runs without it and says so. gates.sh's header and
+  klk/tools/README.md say gates.sh takes no lock and its caller must.
+
+**MAJOR 2: an allowed DIFF hid another failure in the same gate.** Each stored-answer tool's
+final count line is now parsed and reconciled with the records listed:
+- expect: `differ`, `fail their own lines`, `stale`, `unstable`, `harness failures`;
+- lspgold: `differ`, `stale`, `unstable`, `harness failures`;
+- frozen: `differ`, `stale`, `unstable`, `property failures`, `harness failures`;
+- unitgold: `differ` (its DIFF and STALE lines).
+A gate fails unless its unstable, property, harness and own-line counts are 0 and its `differ`
+and `stale` equal the distinct records listed (a key as the tool counts it: expect's and
+lspgold's key, which may have two lines, the IR digest's or `against` the base; frozen's family
+and key). Also failed: no count line (the tool didn't finish), a FAIL with a status other than 1,
+a PASS whose log lists records, and frozen's ``DIFF ...: `check` gives`` lines (check and the
+build disagree), which were parsed as fmtmut differences before.
+
+**MINOR 2: fmt-repo DIFFs.** A fmt-repo record is `same` while the file is `klc fmt`-clean, so a
+DIFF means it no longer is: never allowed. Allowed: NEW whose record is `same`, of an added file;
+STALE of a deleted file; for a guide's fence (`fmt PATH:LINE`), NEW `same` and STALE in an edited
+Markdown file (its fences move). frozen fmtmut: DIFF of an edited file, NEW of an added one, STALE
+of a deleted one.
+
+**MINOR 3: `--explain`'s coverage check.**
+- **`--accept-base 'SESSION=REASON'`** (with `--against K0`) accepts a named, explained change of a
+  fault or batch session's base record. Every changed record of the session must then show the
+  base's change and nothing else: the lines its full output gained from K0 to K equal the base's,
+  and the lines it lost are the same messages (an answer by its id: the old answer may differ
+  under a fault). Positions are dropped. Those records are `explained` and outside --allow's
+  judgement. Anything else (a death that moved to another message, a recovery that changed, a
+  fault that no longer fires) exits 3, as does an --accept-base whose session's base didn't change.
+- **With `--against K0`** the spec lists are recomputed with K0 and with K by the same method, and
+  a spec K0's list has and K's hasn't exits 3 (stored / K0 / K counts printed). This removes the
+  probe-owner confusion: both recomputed lists lack those specs.
+- **Without `--against`** the old check stays, and the output and docstring now state its limits:
+  request, write, answered and published specs come from the session's messages alone; analysis
+  and probe specs drop only if the totals collapse; a spec that fires in another message is not
+  seen.
+- **Tested on R1's real change** (a scratch tree with h2's lsp-batch.txt, the four sessions,
+  `--against` the h2 build): `--explain: PASS`. All 132 records are `explained`: 4 bases and 128
+  fault records, each "dropped the answer to N; added the -32800". The death points stored / K0 / K
+  were request 6/6/6, write 6/4/4, analysis 9/9/9, probe 9/5/5, answered 7/5/5, published 2/2/2,
+  so none was lost.
+  - A first version compared the lost lines exactly. It flagged one record,
+    `collect_routes_fail | analysis:6,analysis:7`, whose old answer to the codeAction was `[]`:
+    the fault had poisoned the document. Hence answers are compared by id.
+  - Negative: the same session without --accept-base exits 3 ("its BASE record changed"). An
+    --accept-base of the `cancel` fixture, whose records were new there, also exits 3.
+
+**MINOR 1: live cancel coverage.** The batch family now also runs tests/lsp/sessions/
+cancel_answered.log and cancel_in_batch.log in their logged batches (the groups between `p`
+events, as `--replay` groups them), so the live worker's cancel path is stored. These are 20
+new records, with spec lists computed by the update:
+- cancel_answered: 8, its base and 7 specs. published:2 was dropped: the session has one
+  document, so that fault can't fire, and the update's harness check said so.
+- cancel_in_batch: 12, its base and 11 specs.
+- `--twice`: 0 differ, 0 unstable.
+- The live transcripts (batch form, full output) equal the sessions family's `--replay`
+  transcripts message for message (7 and 9 messages). So the live=replay check of R1 is now stored
+  as two records that must agree. In cancel_in_batch, hover 2 and documentSymbol 5 are answered
+  -32800 live.
+- The batch docstring no longer says every record is the Rust klc's.
+
+**MINOR 4, NIT 6, NIT 7, NIT 8: R0.**
+- **Load.** bench.py refuses to start above `--max-load` (default 2; `--force-load` still runs).
+  It records the load before each scenario (in its line and the JSON).
+- **U drift.** It measures U again at the end and prints the drift, flagged above 5%. The ratios
+  use the first U.
+- **U's definition.** U is open-to-first-publish, said in its docstring and targets.txt (the
+  design's was a keystroke on main.kl alone).
+- **settle's docstring** now names the clock start: the keystroke's first message, a burst's last
+  keystroke, a restore's kill.
+- **restore** is timed from the kill, not 0.3 s after it.
+- **Peak targets.** targets.txt has `SCENARIO peak N MB` and `SCENARIO peak N x main` lines, judged
+  with a 5% margin (main = the worker's peak with main.kl alone, measured with U):
+  - [today]: five-one-main 545, five-one-check 550, five-burst-vscode 560 MB;
+  - [R3]: five-one-main and five-one-check at most 450 MB;
+  - [R7]: 1.3 x main for those two, and 2.2 x main for five-burst-vscode (a completion probe).
+  The stored R1 run passes [today].
+- **Not rerun.** The machine was never idle during this work (1-minute load 4.6 to 21; another
+  session's corpus runs held the lock). A functional run (`--only small,restore --runs 2
+  --force-load`, at load 21) exercised the new paths: refusal at load 21.2 (exit 2), per-scenario
+  load, the end-of-run U and its drift flag (+29%), the peak check. Its timings mean nothing. The
+  §87.1 and §87.5 tables stand.
+
+**NIT 4, NIT 5.**
+- §87.3 now says 7 generated batch sessions, and that the cancelled request is a codeAction in
+  each.
+- `--comments-only` lists changed files that aren't Kl under REVIEW (a reviewer must read them),
+  and flags a lib/ file whose doc comments changed as USER-VISIBLE: they are hover and
+  completion documentation, so equal tokens don't make the change invisible.
+- NIT 1 to 3 (ids above 2^53, a null id, the replay of a truncated log) are pre-existing or
+  belong to existing classes, and are left as the review allows.
+
+**Tests: klk/tools/refactor_check_test.py** (25 tests, about 2 s; no corpus, no compiler run):
+- **The review's repros.**
+  - A stale summary in the log directory with a gates.sh that exits 2 at once (a klc without
+    klc-tools; the real gates.sh): FAIL, and the summary is gates.sh's own, `exit 2`.
+  - The old `PASS build-info` summary: FAIL.
+  - The mask log, frozen FAIL with an allowed fmtmut DIFF and a PROPERTY line: FAIL, both through
+    judge_gate and classify.
+- **The summary rules.** A whole run of this tree passes. These fail:
+  - each partial form: --only, --quick, --no-probes with its warning, a gate missing, a gate SKIP;
+  - another head, worktree digest or sources;
+  - no `exit`;
+  - `exit 1` with no FAIL;
+  - no summary;
+  - a status other than the summary's.
+  `--allow-partial` passes and says PARTIAL.
+- **The count rules.**
+  - An allowed DIFF alone passes. These fail: a count that doesn't account for the records;
+    unstable, harness or own-line failures; no count line; an exit other than 1; a PASS that
+    lists records.
+  - A `check gives` line is never allowed.
+  - expect's IR-digest line counts as the same record.
+- **The fmt rules:** fmt-repo and fmtmut, each case above.
+- **The lock:** under `flock -o L`, lock_held_by_caller(L) finds the holder; without it, none.
+- **doc_comments.**
+
+**Gates** (the tree at a52fc123, clean, sources 2fe8d806..., build/ unchanged since §87.4: no .kl
+file changed), run by `refactor_check.py --base HEAD --log ~/.cache/kl-lspA1-tmp/logs/gates-fixup`
+under kl-heavy.sh with GATES_CARGO through kl-cargo-slot.sh. refactor_check took the corpus lock
+itself and waited for another session's run to release it:
+
+| gate | result |
+|---|---|
+| refactor_check_test.py | 25 tests, OK |
+| gates.sh, full (via refactor_check, which took the lock) | **PASS**, every gate; summary `flags none`, `exit 0`, head a52fc123, clean |
+| expect | 25,511 jobs, 0 differ, 0 stale, 0 unstable, 0 harness failures |
+| unitgold | 777 programs, 0 differ |
+| unittests | passed |
+| lspgold | 5,048 jobs (5,028 plus the 20 new), 0 differ, 0 stale |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props, applyfix, fixedpoint | pass |
+| suite | 16,464 passed, 0 failed, 0 categories skipped |
+| refactor_check's own verdict on the run | PASS: the summary is this tree's, every count line reconciled |
+| `refactor_check.py --base HEAD --from-log` of the run | **PASS** |
+| a perturbed copy (frozen FAIL, an fmtmut DIFF and a PROPERTY line, its count line to match) | **FAIL**: `frozen: 1 property failures; 1 records a refactor may not change` |
+| the same `--from-log` after this write-up's commit (another head) | **FAIL**: `another tree` (below) |
