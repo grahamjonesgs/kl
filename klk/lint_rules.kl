@@ -36,7 +36,8 @@
 //!  - `redundant_format` (3.15): `format` inside `format`, or a calm one inside `print`, its
 //!    arguments formatted by klc itself; fix: its arguments into the outer call (into a
 //!    `format` only when the outer arguments after it are calm or the inner ones are copied
-//!    values; a `format` in a `format` in a `print`: both levels at once when that is calm).
+//!    values or literals; a `format` in a `format` in a `print`: both levels at once when that
+//!    is calm).
 //!  - `needless_return` (3.16): `return x;` ending a function's body; fix: `x`.
 //!  - `let_and_return` (3.17): `let x = e; x` ending a block (no type, no pattern); fix: `e`.
 //!  - `match_bool` (3.19): a written `match` on a `bool`; fix: an `if`, when the condition makes
@@ -2410,10 +2411,10 @@ fn postfix_next(src: *const Source, s: Span) -> bool {
 /// copied them into its `String` at once: `format(format(s), " ", grow(&s))` made
 /// `format(s, " ", grow(&s))` would read `s` after `grow` changed it (the L4 review's BLOCKER 1).
 /// So the fix into an outer `format` needs every outer argument after the inner one calm, or
-/// every inner argument a value copied when evaluated (an integer, an `f64`, a `bool`); else the
-/// lint warns without a fix. A `format` in a `format` in a `print` that the flattening would make
-/// a `print` hit (`into_print`) is fixed in one step, both levels at once (the review's MINOR 3:
-/// one level alone makes a new hit, and `--fix` undid it).
+/// every inner argument a value copied when evaluated (an integer, an `f64`, a `bool`) or a
+/// string literal; else the lint warns without a fix. A `format` in a `format` in a `print` that
+/// the flattening would make a `print` hit (`into_print`) is fixed in one step, both levels at
+/// once (the review's MINOR 3: one level alone makes a new hit, and `--fix` undid it).
 fn redundant_format(c: *Cx, p: *const Program, src: *const Source, e: i64, args: ast.List, to: hir.PrintTo) {
     let outer_format = match to {
         hir.PrintTo.Format => true,
@@ -2448,7 +2449,7 @@ fn redundant_format(c: *Cx, p: *const Program, src: *const Source, e: i64, args:
             let x = p.hir.ids[inner.start + j];
             builtin = builtin && klc_formats(p, p.hir.exprs[x].ty);
             calm_all = calm_all && calm(p, x);
-            copied = copied && copied_value(p, p.hir.exprs[x].ty);
+            copied = copied && copied_value(p, x);
         }
         if !outer_format && !(calm_all && builtin) {
             continue;
@@ -2595,9 +2596,14 @@ fn flat_args(src: *const Source, p: *const Program, f: i64) -> Option<String> {
     Some(out)
 }
 
-/// Is a value of type `t` copied when it is evaluated (an integer, an `f64`, a `bool`), so that
-/// nothing evaluated later can change what is formatted?
-fn copied_value(p: *const Program, t: i64) -> bool {
+/// Is `x` a value copied when it is evaluated (an integer, an `f64`, a `bool`) or a string
+/// literal, so that nothing evaluated later can change what is formatted?
+fn copied_value(p: *const Program, x: i64) -> bool {
+    match p.hir.exprs[x].kind {
+        ExprKind.Str(_) => return true,
+        _ => {}
+    }
+    let t = p.hir.exprs[x].ty;
     if t < 0 {
         return false;
     }
