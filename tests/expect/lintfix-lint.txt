@@ -629,7 +629,7 @@ diff| +    let t = format("<", lo, side(), ",", hi, ">"); // lint: redundant_for
 
 == lintfix tests/lint/redundant_format_later.kl
 status 0
-klc lint: tests/lint/redundant_format_later.kl: fixed 6 (redundant_format 6)
+klc lint: tests/lint/redundant_format_later.kl: fixed 7 (redundant_format 7)
 run status 0
 run| old 7
 run| abc 8
@@ -650,6 +650,9 @@ diff| +    format(*v, " ", n) // lint: redundant_format
 diff| @@ -64 +64 @@
 diff| -    let n = format(format(N), " ", inc_n()); // lint: redundant_format
 diff| +    let n = format(N, " ", inc_n()); // lint: redundant_format
+diff| @@ -66 +66 @@
+diff| -    let e = format(format("lit"), " ", inc_n()); // lint: redundant_format
+diff| +    let e = format("lit", " ", inc_n()); // lint: redundant_format
 diff| @@ -69 +69 @@
 diff| -    let w = format(format(G, N,), "|", format("x")); // lint: redundant_format
 diff| +    let w = format(G, N, "|", "x"); // lint: redundant_format
@@ -661,7 +664,7 @@ diff| +    print(s, " ", grow(&s), "\n"); // lint: redundant_format
 
 == lintfix tests/lint/redundant_format_nested.kl
 status 0
-klc lint: tests/lint/redundant_format_nested.kl: fixed 8 (redundant_format 8)
+klc lint: tests/lint/redundant_format_nested.kl: fixed 9 (redundant_format 9)
 run status 0
 run| ab1
 run| ab1
@@ -685,9 +688,11 @@ diff| -    print(format(format("z")), "\n"); // lint: redundant_format
 diff| +    print("a", "b", 1, 2, "\n"); // lint: redundant_format
 diff| +    print("x", "-", "y", n, "\n"); // lint: redundant_format
 diff| +    print("z", "\n"); // lint: redundant_format
-diff| @@ -20 +20 @@
+diff| @@ -20,2 +20,2 @@
 diff| -    print(format("c", format("d", side())), "\n"); // lint: redundant_format
+diff| -    print(format(format("e"), side()), "\n"); // lint: redundant_format
 diff| +    print(format("c", "d", side()), "\n"); // lint: redundant_format
+diff| +    print(format("e", side()), "\n"); // lint: redundant_format
 diff| @@ -23 +23 @@
 diff| -    print(format("f", format("g", format("h", n))), "\n"); // lint: redundant_format
 diff| +    print("f", "g", "h", n, "\n"); // lint: redundant_format

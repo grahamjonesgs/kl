@@ -892,7 +892,7 @@ err|   = note: lint `redundant_format` (perf)
 err| tests/lint/redundant_format_later.kl:66:20: warning: `format` inside `format`: its arguments can go straight into the outer one
 err| 66 |     let e = format(format("lit"), " ", inc_n()); // lint: redundant_format
 err|    |                    ^^^^^^^^^^^^^
-err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = help: pass the arguments to the outer `format`: no `String` is built
 err|   = note: lint `redundant_format` (perf)
 err| tests/lint/redundant_format_later.kl:69:20: warning: `format` inside `format`: its arguments can go straight into the outer one
 err| 69 |     let w = format(format(G, N,), "|", format("x")); // lint: redundant_format
@@ -955,7 +955,7 @@ err|   = note: lint `redundant_format` (perf)
 err| tests/lint/redundant_format_nested.kl:21:18: warning: `format` inside `format`: its arguments can go straight into the outer one
 err| 21 |     print(format(format("e"), side()), "\n"); // lint: redundant_format
 err|    |                  ^^^^^^^^^^^
-err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = help: pass the arguments to the outer `format`: no `String` is built
 err|   = note: lint `redundant_format` (perf)
 err| tests/lint/redundant_format_nested.kl:23:23: warning: `format` inside `format`: its arguments can go straight into the outer one
 err| 23 |     print(format("f", format("g", format("h", n))), "\n"); // lint: redundant_format
