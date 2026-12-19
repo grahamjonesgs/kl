@@ -13889,7 +13889,7 @@ gate:
 | lint (lint, lintfix) | 1,564 jobs, 0 differ, every tests/lint mark met |
 | lintrun | 1,399 jobs, 0 differ: every fixed program runs as stored |
 | unitgold | 777 programs (453 clean, 324 refused), 0 differ |
-| unittests | pass |
+| unittests | 37 passed, 0 failed |
 | lspgold | 4,986 jobs, 0 differ, 0 stale |
 | frozen | 52,422 jobs (the 14 new fmtmut), 0 differ, 0 stale, 0 property failures |
 | selfcheck | 10,108 jobs, 10,090 clean, 18 skipped |
