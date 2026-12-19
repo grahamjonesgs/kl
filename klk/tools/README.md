@@ -23,6 +23,8 @@ probe corpus out and says so.
 | build-info | gates.sh | build/klc and klc-tools are from this tree's sources (BUILD-INFO) |
 | corpus | frozen.py --ensure-corpus | the probe corpus is the archived one (tests/frozen) |
 | expect | expect.py | the repository's corpus: status, diagnostics, IR digests, run output, fmt, doc, the command line (tests/expect/*.txt, tests/ir.sums) |
+| lint | expect.py --only lint,lintfix | `klc lint` on tests/lint (its `// lint:` marks) and the corpus; tests/lint's `--fix` on copies (checks, formatted, a fixed point) (tests/expect/lint-*.txt, lintfix-*.txt) |
+| lintrun | expect.py --only lintrun | each run program with `klc lint --fix -W all` applied still gives its stored `run` record (tests/expect/lintrun-*.txt) |
 | unitgold | unitgold.py | the Rust checker unit tests' programs at hook D (tests/expect/unit-*.txt) |
 | unittests | `klc test klk/main.kl`, `klk/tools.kl` | klk's own `test fn`s |
 | lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults (tests/expect/lsp-*.txt) |

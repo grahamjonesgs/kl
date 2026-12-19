@@ -32,6 +32,13 @@ The keys are the family, the file and what varies (target, options):
     cli ARGS                             the command line, usage and errors
     driver build TARGET OPTIONS          the commands the compiler runs (clang, ld.lld,
                                          llvm-ar: logging stand-ins; `cmd| TOOL ARGS`)
+    lint FILE                            `klc lint FILE` (tests/lint: the file's own
+                                         `// lint-args:`; the corpus at its run target)
+    lint-cli ARGS                        `klc lint`'s usage, --list, --explain
+    lintfix FILE                         tests/lint: `klc lint --fix` on a copy; the
+                                         `klc lint: FILE: fixed ...` line and a diff
+    lintrun FILE                         run's FILE copied, `--fix -W all`, run: the
+                                         fixes, then `run as stored` (or `unchanged`)
 
 Field lines:
 

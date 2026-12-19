@@ -2558,12 +2558,14 @@ pub struct Analyzed {
 /// belongs to (klc's `Files.context`). The modules are read from the open
 /// documents first (modules.kl `READ_HOOK`, which lsp_base.kl `analyze` sets).
 pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, context: [dyn]String) -> Analyzed {
-    analyze_text_m(path, text, target, None, lib, context)
+    analyze_text_m(path, text, target, None, lib, context, true)
 }
 
-/// `analyze_text` with the MMIO model given (`klc lint --mmio`, as `check_file` takes it); None:
-/// the target's.
-pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, lib: Option<str>, context: [dyn]String) -> Analyzed {
+/// `analyze_text` with the MMIO model given (`klc lint --mmio`, as `check_file` takes it; None:
+/// the target's), and `hover`: whether to record what only the editor shows after hook B (the
+/// graph's notes, held and dropped values); `klc lint` needs only the diagnostics there.
+/// Recording changes no verdict (ARCHITECTURE invariant 15), so the diagnostics are the same.
+pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, lib: Option<str>, context: [dyn]String, hover: bool) -> Analyzed {
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
@@ -2624,7 +2626,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         }
         graph.GQUIET = true;
         var nreg = 0;
-        graph.REC = rec.on;
+        graph.REC = rec.on && hover;
         var q = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
         graph_notes(&rec);
         for d in cd.own.iter() {
@@ -2640,14 +2642,14 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
             ds.push(d.clone());
         }
         ownstage.hidden_names(&ds.list);
-        if rec.on && cd.ran {
+        if rec.on && hover && cd.ran {
             var hl: [dyn]ownstage.HeldText = [];
             ownstage.held_texts(&q, &cd, &hl);
             for h in hl.iter() {
                 ide.held(&rec, h.span, h.text.clone(), "ide.held_results/check.rs:check#1");
             }
         }
-        if rec.on && cd.ran && !ds.has_errors() {
+        if rec.on && hover && cd.ran && !ds.has_errors() {
             var hv: [dyn]drops.HoverText = [];
             for f in 0..q.funcs.len {
                 if !q.funcs[f].bodiless() {

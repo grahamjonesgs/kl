@@ -30,7 +30,7 @@ Contents
 | program | main file | commands | built as |
 |---|---|---|---|
 | `klc` | klk/main.kl | `build`, `run`, `test`, `check`, hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `stage`), the usage | `klc build klk/main.kl` |
-| `klc-tools` | klk/tools.kl | `fmt`, `doc`, `test --doc`, `gen-board`, `lsp`, and any command given `--self-check` | `klc build klk/tools.kl` |
+| `klc-tools` | klk/tools.kl | `fmt`, `doc`, `test --doc`, `gen-board`, `lsp`, `lint`, and any command given `--self-check` | `klc build klk/tools.kl` |
 
 The split exists to keep the compiler small. `klc` is what runs on the board (the memory ceiling of
 the self build is a ratchet in klk/tools/peak-ceiling.txt), so it never loads the tools' modules.
@@ -48,12 +48,12 @@ What lives where:
 - `klc` (klk/main.kl and what it `use`s, transitively: 64 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun, pipeline and the hidden dumps.
-- `klc-tools` (klk/tools.kl, 95 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 98 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: klfmt (the
   formatter), doc, docb, dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
   --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
   supervisor), unicode (the language server's character tables), json, selfcheck (the debug
-  checks).
+  checks), lint, lint_rules and lint_fix (`klc lint`, SELF_HOSTING_PLAN §86; invariant 37).
 - markdown.kl is in both: the compiler uses its `trim` helpers for the text around a place (quick
   fixes and messages in names.kl, check.kl and moves.kl), and `doc` renders with it (invariant
   33).
@@ -479,7 +479,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     passes today. (Under `-g`, debuginfo records the compilation directory.)
 
 13. **The compiler never loads a tool module, and klc-tools' command set equals `is_tool`.**
-    Established: main.kl `use` list (no klfmt, doc*, lsp*, selfcheck) and `is_tool`. Relied on:
+    Established: main.kl `use` list (no klfmt, doc*, lsp*, lint*, selfcheck) and `is_tool`. Relied on:
     the memory ceiling (peak-ceiling.txt) and the board's capacity; a command added to tools.kl
     without `is_tool` is unreachable from `klc`, and one added to `is_tool` without tools.kl exits
     with the tools' usage.
@@ -645,12 +645,14 @@ violation looks like. The references name klk modules; the plans' wording is in 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
     compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
     `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
-    `pipeline.LSP_FRONT_HOOK`, `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
+    `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`, `lint_rules.FOUND`/`TIME_MS`,
+    `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
     whoever runs several compilations resets or
     restores them: `ide_begin`/`ide_end` (`jlib.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
     `check.clear_pre`), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
     `jlib.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
-    `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request.
+    `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request, lint.kl
+    `analyze` setting `LINT_HOOK` and clearing `FOUND` around each analysis, and taking `FOUND`.
     Relied on: the language server,
     `klc doc`, `test --doc`. A new global left set leaks into the next analysis.
 
@@ -668,6 +670,17 @@ violation looks like. The references name klk modules; the plans' wording is in 
     admits (a `box dyn` coercion's). Relied on: mono.kl `dyn_nodes`, graph.kl `active_fn` and lt2x.kl `active_basic`.
     Hoist and mono's copies must keep each such expression's span, and two such expressions must not
     share one, or an admission is lost or given to another expression.
+
+37. **Lints only read.** Established: pipeline.kl `analyze_text_m` calls `LINT_HOOK` (None in
+    `klc`, as invariant 14's hooks are; lint.kl sets it in klc-tools around each analysis) at hook B, after the
+    walks of views and before `ownstage.run_checked` consumes the program, with the program, the
+    index and the sources as `*const` views; lint_rules.kl writes only its own `FOUND`. Relied
+    on: `klc lint`'s diagnostics being `klc check`'s plus the lints (a rule that changed the
+    program would change what the ownership stages and mono see), and `build`, `run`, `test` and
+    `check` being unchanged by L1a. A rule reads the program's own files only (`texts_lib` marks
+    the library's), skips functions the compiler made (a `$` in the name: `test$NAME`), and reads
+    the source text where the typed tree hides the syntax (an `if let` is a `match`, `while let`
+    a `loop`, a `?` a `match`).
 
 ## 10. Where to start
 

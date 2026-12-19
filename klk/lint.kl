@@ -480,7 +480,7 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
         Some(m) => Some(m[..]),
         None => None,
     };
-    let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), []);
+    let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), [], false);
     pipeline.LINT_HOOK = None;
     let found = take(&lint_rules.FOUND);
     Ok(Run { a: a, found: found, ms: os.now_ms() - t0 })

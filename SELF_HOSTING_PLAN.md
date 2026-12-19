@@ -13003,3 +13003,97 @@ but the suite's cargo (`GATES_CARGO="env PATH=... ~/.cache/kl-cargo-slot.sh carg
 | `sh6.py onoff --every 300` | 23 jobs, 0 differ |
 | editors/vscode-test (gjs) | 97 + 13 + 60 passed |
 | `grep -rE 'src/[A-Za-z_/]+\.rs\|target/release/klc\|cargo build'` outside the plans, OPEN_ITEMS' and DECISIONS' records and tests/fmtmut's frozen copies | only bootstrap/build.sh's `--verify-seed` (the tag's Rust klc, by design), the README's line on it, and klausscc's own src/ (runtime/klrt.c, klk/libtext.kl's copy of it, editors/vscode/src/debug.js) |
+
+## 86. L1a: klc lint, first slice (2026-12-19)
+
+The first step of the lint tool (~/.cache/kl-posth2-tmp/lint-design.md, revision 1, reviewed in
+lint-design-review.md): `klc lint` in klc-tools, eight rules, and the stored answers that judge
+it. Branch `lint1a`, from `h2` (5d91fea, then 64aa979 merged).
+
+### 86.1 The framework
+
+- **The hook.** pipeline.kl `LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const
+  Source)>`, called by `analyze_text_m` at hook B (after the walks of views, before
+  `ownstage.run_checked` consumes the program) when the front end refused nothing. None in `klc`,
+  so `build`, `check`, `run` and `test` don't change (ARCHITECTURE invariant 37: lints only read).
+  `analyze_text_m` is `analyze_text` with `--mmio` and a `hover` switch: `klc lint` records
+  nothing the editor alone shows after hook B (graph notes, held and dropped values), which took
+  it from 2.0x to 1.24x `klc check` (86.5); the language server passes `true`, as before.
+- **The command** (lint.kl): `klc lint [-A|-W|-D NAME|GROUP]... [-D warnings] [--fix] [--config
+  FILE] [--target T] [--mmio linux|mock] FILE.kl...`, `--list`, `--explain NAME`; `lint` is in
+  main.kl `is_tool` and tools.kl's dispatch. Each FILE is a root, analysed as the editor
+  analyses a document; a compile error prints the errors and no lint. Output is klc's format on
+  stderr, the compiler's own diagnostics and the lints sorted by offset, each lint ending
+  `= note: lint `NAME` (GROUP)`; a lint at deny is an `error:` and counts in `N errors found`.
+  Exit 0, 1 (a compile error, a lint at deny, an unreadable file), 2 (usage, a bad .kllint).
+  A lint reported for one root is not reported again for another (canonical file, offset, lint).
+  Default target klausscpu-linux, as `klc check`.
+- **Levels** (2.3): the default, then the nearest `.kllint` (the root's directory, then its
+  parents; not merged; `--config FILE` instead), then `-A/-W/-D` left to right, then `-D
+  warnings` on what is still at warn. Groups `correctness`, `unused`, `clarity`, `perf`,
+  `style` and `all`.
+- **.kllint** (2.4): `allow|warn|deny NAMES`, `skip FILES` (relative to the file: no lint shown
+  there, no fix made there), `attributes no|yes` (read and kept for L1b), `#` comments. An
+  unknown directive, lint or group is `klc lint`'s error (exit 2, with a did-you-mean).
+- **--fix** (lint.kl `fix_root`, lint_fix.kl): the machine-applicable fixes of the lints shown
+  (never at allow, never in a skipped file), non-overlapping, all of a root's files at once;
+  kept only if the program then checks and each fixed (file, lint) count dropped by at least the
+  number fixed, else each file alone; up to 4 rounds, to a fixed point. It prints `klc lint:
+  FILE: fixed N (NAME K, ...)` per file changed, then the report of what is left.
+- **The registry** is lint.kl's alone (name, group, default level, fix, one line, explanation),
+  append-only. `KLK_LINT_TIMES=1` prints each root's analysis and rules time.
+- Not in L1a: attributes (L1b), `--lib` (with the library's helper exemptions of 3.9), the
+  editor's lint diagnostics (L2).
+
+### 86.2 The rules (lint_rules.kl)
+
+All eight as revision 1 defines them, on the typed tree, reading the source where the tree hides
+the syntax; only the program's own files (`texts_lib`), only templates (no instances), never a
+function the compiler made (`test$NAME`, which carries its test's span: found by the corpus, a
+`Result` test reported as dead).
+
+| lint | group | fix | notes |
+|---|---|---|---|
+| `unused_result` | correctness | `let _ = ` (where the call starts its statement) | a call statement giving a `Result`; not `defer`, not `Option`, not a block's value |
+| `unreachable_code` | correctness | none | the first statement or tail after one of type `!`, with a note at it; desugared nodes (span 0) skipped |
+| `absurd_compare` | correctness | none | unsigned `>= 0`, `< 0`, `0 <= u`, `0 > u`, and `.len`; a literal `0` as written; not a type parameter |
+| `unused_variable` | unused | `_name` (`x: _x` in a struct pattern's shorthand), never `_` | no use but the declaration (the index; a write is a use); `_` names, parameters exempt; "remove it" only when the value calls nothing and owns nothing |
+| `dead_code` | unused | none | transitive from main, `pub`, tests, export/extern, trait methods and `impl`s, handlers; edges from the tree's calls and function values and the index's uses; closures go with their function |
+| `redundant_cast` | clarity | remove ` as T` | not when the operand takes its type from the cast (a literal, `[]`, `None`, a generic call; an arithmetic operation when both sides do); `'.' as u8` is reported |
+| `while_true` | style | `loop` | the literal `true`, labels kept |
+| `collapsible_else_if` | style | the block replaced by its `if`, one level less indented | an `else` block (or an `if let`'s) holding only an `if` or `if let`; no fix when other text or a comment line is in the block; a comment ending the `else {` line moves to the end of the `if`'s first line |
+
+### 86.3 Hit counts
+
+RESULTS-HITS
+
+### 86.4 Verification
+
+- **tests/lint**: one file per rule, positives marked `// lint: NAME` and a near miss marked `//
+  ok: why` for every exclusion; tests/lint/levels: .kllint (a group at deny, a group at allow, a
+  later line winning, `skip`), the command line over it (`// lint-args:`), `-A all -W dead_code
+  -D warnings` left to right, the nearest .kllint not merged, an unknown name and directive in
+  .kllint and on the command line.
+- **expect.py**, three families run only with `--only` (the default set is unchanged):
+  - `lint`: `klc lint` on tests/lint (the marks checked against the reported lines: a mark not
+    reported, or a lint reported unmarked, fails) and on tests/run, tests/hw, examples,
+    tests/libtests and the guide's programs (each at its run target), the status and the whole
+    of stderr; the usage errors, `--list` and every `--explain` (shards lint-*);
+  - `lintfix`: tests/lint's `--fix` on a copy: the fixes and the diff; the copy must check, pass
+    `fmt --check`, and a second `--fix` must change nothing (lintfix-lint);
+  - `lintrun` (5.2): every program of the run family copied, `--fix -W all` at x86_64-linux,
+    built and run as `run` runs it: the run must be the stored `run` record; the record holds the
+    fixes (`unchanged` when none). One normalisation: a binding renamed `_x` is named so in
+    `klc checked`'s drop messages (tests/run/autodrop_zero.kl: "dropping `_n`"), so after an
+    `unused_variable` fix those names are compared as the old ones, and the record says so.
+- **gates.sh**: gates `lint` (`--only lint,lintfix`) and `lintrun`, after `expect`.
+
+RESULTS-VERIFY
+
+### 86.5 Speed
+
+RESULTS-SPEED
+
+### 86.6 Gates
+
+RESULTS-GATES
