@@ -13337,8 +13337,8 @@ first with the KF17-only klc and with KF17 + KF18 (expect, frozen, lspgold, unit
 `--against` the base build at 5c3a712; logs in ~/.cache/kl-kf17-tmp):
 
 - **The new tests' records** (all new; nothing else of theirs): expect 86 (build at each target
-  and `--checked`/`-g`, run, fmt, doc fragments and pages) and the 9 new tests/ir.sums lines;
-  frozen fmtmut 13 and ownmut 43 (fmt's mutant of each new file, SH5m's mutants of the new
+  and `--checked`/`-g`, run, fmt, doc fragments and pages) and the 12 new tests/ir.sums lines;
+  frozen fmtmut 14 and ownmut 43 (fmt's mutant of each new file, SH5m's mutants of the new
   tests/run programs); lspgold 18 (gen, and the compl/live sessions the generators now sample
   from the new files).
 - **The moved lt2w_fr1_g07_deep_ro_filters.kl** (N4): its tests/fail records removed (build-fail,
