@@ -13065,7 +13065,35 @@ function the compiler made (`test$NAME`, which carries its test's span: found by
 
 ### 86.3 Hit counts
 
-RESULTS-HITS
+Per rule, by default levels; every hit below was read: none is a false positive. tests/run counts
+include tests/run/gtraits_drop_cycle_main.kl's 111 `unused_variable` (its record is a digest).
+klk is `klc lint klk/main.kl klk/tools.kl` (not a stored record); the prototype's counts (design
+section 1) in brackets, for klk.
+
+| lint | tests/run | guide | tests/hw | examples | tests/libtests | klk |
+|---|---|---|---|---|---|---|
+| `unused_result` | 2 | 0 | 0 | 0 | 0 | 0 (0) |
+| `unreachable_code` | 9 | 0 | 0 | 0 | 0 | 1 (1) |
+| `absurd_compare` | 0 | 1 | 0 | 0 | 0 | 0 (0) |
+| `unused_variable` | 236 | 11 | 3 | 1 | 1 | 17 (17) |
+| `dead_code` | 129 | 0 | 0 | 0 | 1 | 19 (1) |
+| `redundant_cast` | 8 | 0 | 0 | 0 | 0 | 7 (5) |
+| `while_true` | 6 | 0 | 0 | 0 | 0 | 18 (18) |
+| `collapsible_else_if` | 1 | 0 | 0 | 0 | 0 | 6 (6) |
+
+- `dead_code` in klk: 19, not the prototype's 1. Each was checked by hand: the name is never
+  called. Most are methods whose name another type's method uses (`owner_value`, `bools`, `x`,
+  `is_none`, which a name-based count sees as used), plus free functions such as loans.kl
+  `is_ptr_like`, viewparams.kl `of_func` and dumpide.kl `bools_text`. tests/run's are the
+  deliberate fan-outs (tuplehole_*, gtraits_adapter_far, lifetimes_two_kl_only_*) and left-over
+  helpers.
+- `redundant_cast` in klk: 7, not 5: super.kl:933 has two, and check.kl:2397 and 5832 are `.len
+  as i64`.
+- The corpus found one false positive while this was built, now fixed and covered by
+  tests/lint/dead_code.kl and dead_code_main_result.kl: a `test fn` (or `main`) returning a
+  `Result` runs through a wrapper the compiler makes (`test$NAME`, `main$`), which carries the
+  user function's span. tests/libtests' 34 `Result` tests and the guide's 2 were reported dead,
+  and `main`'s callees were lost.
 
 ### 86.4 Verification
 
@@ -13088,11 +13116,35 @@ RESULTS-HITS
     `unused_variable` fix those names are compared as the old ones, and the record says so.
 - **gates.sh**: gates `lint` (`--only lint,lintfix`) and `lintrun`, after `expect`.
 
-RESULTS-VERIFY
+Results (build/klc at a1b287c5, bootstrap/build.sh's):
+- tests/lint: 17 files, every mark reported and nothing unmarked; lintfix: 17 records (the
+  per-rule files' fixes check, are formatted, and a second `--fix` changes nothing; the comment
+  case of `collapsible_else_if` is reported unfixed).
+- lint: 2,884 records across the three families (lint 1,469 with the 18 lint-cli ones, lintfix
+  17, lintrun 1,398).
+- lintrun: 1,398 programs; `--fix -W all` changed 66, all of which run as stored (one through
+  the rename normalisation). Fixes applied: `unused_variable` 247, `redundant_cast` 8,
+  `while_true` 6, `unused_result` 2, `collapsible_else_if` 1. 1,332 are `unchanged`.
+- Stored with `--update-all` (new records only): the 14 new shards, tests/lint's 17 `fmt`
+  records (fmt-repo, all `same`) and 17 fmtmut records (frozen). No stored record changed.
 
 ### 86.5 Speed
 
-RESULTS-SPEED
+`klc lint klk/main.kl` against `klc check klk/main.kl` (build/klc, -O2 klc-tools; median of 5;
+the machine shared with other sessions' runs, so two measurements):
+
+| | `check` | `lint` | ratio | the design's bound (5.4) |
+|---|---|---|---|---|
+| alone, before the last commit's tiny dead_code change | 2.32 s | 2.87 s | 1.24x | 1.6x (3.6 s) |
+| interleaved, under load 12 of 24 | 2.75 s | 2.63 s | 0.96x | |
+| peak (RSS, klc-tools) | 114 MB | 156-158 MB | | `check --record`, about 160 MB |
+
+- The rules take 30-42 ms of it (`KLK_LINT_TIMES=1`: analysis about 2.2-3.5 s), 1-1.5%, under the
+  design's 10%.
+- The first build ran the editor's whole analysis and took 4.64 s (2.0x, over the bound): after
+  hook B it recorded the graph's notes and every function's held and dropped values for hovers.
+  `analyze_text_m`'s `hover` switch leaves them out for `klc lint` (86.1); the diagnostics are the
+  same (the lint records didn't change).
 
 ### 86.6 Gates
 

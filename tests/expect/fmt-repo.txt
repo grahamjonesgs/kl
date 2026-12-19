@@ -1403,6 +1403,15 @@ same
 == fmt klk/libtext.kl
 same
 
+== fmt klk/lint.kl
+same
+
+== fmt klk/lint_fix.kl
+same
+
+== fmt klk/lint_rules.kl
+same
+
 == fmt klk/loans.kl
 same
 
