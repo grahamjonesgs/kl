@@ -8076,10 +8076,32 @@ same
 == fmt tests/lint/collapsible_else_if.kl
 same
 
+== fmt tests/lint/collapsible_else_if_crlf.kl
+status 0
+out| // klc lint's `collapsible_else_if` (lint-design.md 3.20) in a file with CR LF line endings: the
+out| // comment after `else {` moves to the `if` line and the CR stays before the LF (the L1a review's
+out| // MINOR 4: no lone CR, which `klc fmt` refuses).
+out| fn main() {
+out|     let c = true;
+out|     if !c {
+out|         print("no\n");
+out|     } else { // lint: collapsible_else_if
+out|         if c {
+out|             print("yes\n");
+out|         }
+out|     }
+out| }
+
+== fmt tests/lint/collapsible_else_if_literal.kl
+same
+
 == fmt tests/lint/dead_code.kl
 same
 
 == fmt tests/lint/dead_code_main_result.kl
+same
+
+== fmt tests/lint/fix_fallback.kl
 same
 
 == fmt tests/lint/levels/bad_directive/main.kl
@@ -8103,10 +8125,16 @@ same
 == fmt tests/lint/levels/nested/near.kl
 same
 
+== fmt tests/lint/levels/skip_missing/main.kl
+same
+
 == fmt tests/lint/levels/skipped.kl
 same
 
 == fmt tests/lint/redundant_cast.kl
+same
+
+== fmt tests/lint/redundant_cast_parens.kl
 same
 
 == fmt tests/lint/unreachable_code.kl
@@ -8115,10 +8143,22 @@ same
 == fmt tests/lint/unused_result.kl
 same
 
+== fmt tests/lint/unused_result_owned.kl
+same
+
 == fmt tests/lint/unused_variable.kl
 same
 
+== fmt tests/lint/unused_variable_effect.kl
+same
+
+== fmt tests/lint/unused_variable_taken.kl
+same
+
 == fmt tests/lint/while_true.kl
+same
+
+== fmt tests/lint/while_true_comment.kl
 same
 
 == fmt tests/lsp/closures/fixes.kl

@@ -15,14 +15,18 @@
 //! The registry (`name`, `group`, `default_level`, `auto_fix`, `summary`, `explain`) is the one
 //! table of L1a (L1b adds klk/lintnames.kl to `klc` for attributes). Levels are allow, warn and
 //! deny; groups correctness, unused, clarity, perf and style, and `all`. Precedence, weakest
-//! first: the default, the nearest `.kllint` (the root's directory, then its parents; or
-//! `--config FILE`), the command line left to right, then `-D warnings` on what is still warn.
+//! first: the default, the nearest `.kllint` (the root's directory, then its parents up to `/`;
+//! or `--config FILE`), the command line left to right, then `-D warnings` on what is still warn.
+//! `-D warnings` denies the lints at warn: the compiler's own warnings (klc's all-zero `Drop`, ...)
+//! stay warnings until L7 names them.
 //!
 //! `.kllint`: one directive a line, `#` starts a comment: `allow|warn|deny NAME|GROUP...`,
 //! `skip FILE...` (relative to the `.kllint`: no lint reported there, and `--fix` never edits
-//! it), `attributes no` (L1b's: lint attributes refused under it; accepted and recorded here). An
-//! unknown directive, lint or group is an error of `klc lint` (exit 2); `klc build` never reads
-//! the file.
+//! it; a file that doesn't exist is warned about), `attributes no` (L1b's: lint attributes
+//! refused under it; accepted and recorded here). Only the nearest `.kllint` counts: a child's
+//! replaces its parent's, the two are not merged (a directory's file holding only `skip` lines
+//! drops the parent's levels). An unknown directive, lint or group is an error of `klc lint`
+//! (exit 2); `klc build` never reads the file.
 //!
 //! Output: klc's diagnostic format on stderr, sorted by offset, each lint's last line
 //! `= note: lint `NAME` (GROUP)`; a lint at deny is an `error:` and counts in `N errors found`.
@@ -32,11 +36,15 @@
 //! `--fix` applies the machine-applicable fixes (never those of a lint at allow, never in a
 //! skipped file), all of a root's files at once, then checks and lints again: the edits are kept
 //! only if the program still checks and each fixed diagnostic is gone (else each file is tried
-//! alone). Up to 4 rounds, to a fixed point (a fix can make another: `while true` into `loop` can
-//! make a dead tail unreachable). It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file
-//! it changed, then the report of what is left.
+//! alone, then its fixes lint by lint, then one by one for a lint with few). Up to 4 rounds, to a
+//! fixed point (a fix can make another: `while true` into `loop` can make a dead tail
+//! unreachable). It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file it changed, and
+//! `klc lint: FILE: N fixes not applied (NAME K, ...)` for the fixes it tried and refused, then
+//! the report of what is left.
 //!
-//! `KLK_LINT_TIMES` (hidden): each root's analysis and rules time on stderr.
+//! `KLK_LINT_TIMES` (hidden): each root's analysis and rules time on stderr. `KLK_LINT_SPOIL=NAME`
+//! (hidden, a test's): `--fix` spoils each file's first fix of lint NAME, so that tests/lint can
+//! show the fixes that fail refused and the others kept.
 //!
 //! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`), lint_rules.kl, lint_fix.kl, diag.kl,
 //! paths.kl, process (canonical paths). Used by tools.kl.
@@ -56,6 +64,9 @@ use lint_fix;
 pub let ALLOW: i64 = 0;
 pub let WARN: i64 = 1;
 pub let DENY: i64 = 2;
+
+/// `--help`'s text after the usage (the usage errors print the usage alone).
+let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; then\n-D warnings, which denies the lints still at warn (not the compiler's own warnings).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n";
 
 let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
 
@@ -114,7 +125,7 @@ pub fn explain(k: i64) -> str {
         0 => "A call's `Result` is evaluated as a statement and nobody looks at it. Kl has no\nexceptions: an `Err` dropped here is an error nobody will ever see. `let _ = e;` says it is\non purpose. A `defer`red call is not flagged (`defer` can't use the result), nor an `Option`.\n\n    f.close();                  // before\n    let _ = f.close();          // after (--fix), or handle the `Err`\n",
         1 => "A statement or block tail after one that never finishes (its type is `!`): a `return`,\n`break`, `continue` or `panic`, a call of a `-> !` function, a `loop` with no `break`. The\ncode can never run, so it is probably a mistake. No fix: what was meant is for you to say.\n\n    loop {\n        match next() { None => return false, Some(x) => use(x) }\n    }\n    false                       // unreachable: the loop only ends by `return`\n",
         2 => "A comparison whose answer the types decide: an unsigned value `>= 0` (always true) or\n`< 0` (never), `0 <= u`, `0 > u`, and the same for a `.len`. Unsigned arithmetic wraps, so\n`while i >= 0 { i -= 1; }` on a `u64` never ends. A value of a type parameter is not flagged\n(an instance may be signed).\n\n    let safe: u32 = ...;\n    if safe >= 0 { ... }        // always true\n",
-        3 => "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. The help says \"remove it\" only when the value calls nothing\nand owns nothing.\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n",
+        3 => "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. No fix is offered when `_name` is already written in the\nfunction (the rename would take over its uses). The help says \"remove it\" only when computing\nthe value has no effect (no call, register access, indexing or division) and it owns nothing.\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n",
         4 => "A private function or method (not `pub`, `main`, a `test`, `export` or `extern`, a trait's\nmethod or an `impl`'s) that nothing reaches from those, transitively: one called only by\nanother unused function is reported too, each at its own definition. Calls from `test fn`s\ncount. No fix.\n\n    fn helper() -> i64 { 3 }    // never called: function `helper` is never used\n",
         5 => "`x as T` where the checker typed `x` as `T` already. An operand that takes its type from\nthe cast's expectation is not flagged (a number literal, `[]`, `None`, a generic call): without\nthe cast it would get another type. A character literal is a `u8` already, so `'.' as u8` is\njust `'.'`. The fix removes ` as T`.\n\n    if name[i] == '.' as u8 {   // before\n    if name[i] == '.' {         // after\n",
         6 => "`while true { ... }` is `loop { ... }`. With `loop` the checker knows the loop ends only by\n`break` or `return`: it can give a value (`break v`), and code after an endless one is seen as\nunreachable instead of needing a dummy tail. The fix writes `loop`.\n\n    while true { ... }          // before\n    loop { ... }                // after\n",
@@ -180,7 +191,7 @@ pub fn run(args: []const str) -> i64 {
         let a = args[i];
         i += 1;
         if a == "-h" || a == "--help" {
-            print(USAGE);
+            print(USAGE, HELP);
             return 0;
         } else if a == "--list" {
             list();
@@ -425,7 +436,11 @@ fn read_config(full: str) -> Result<Config, String> {
             }
         } else if d == "skip" {
             for wi in 1..ws.len {
-                cfg.skip.push(canonical(paths.join(dir[..], ws[wi][..])[..]));
+                let at = paths.join(dir[..], ws[wi][..]);
+                if !process.is_file(at[..]) {
+                    warn_once(format("klc lint: ", path, ":", line, ": warning: `skip ", ws[wi], "`: no such file"));
+                }
+                cfg.skip.push(canonical(at[..]));
             }
         } else if d == "attributes" {
             if ws.len != 2 || (ws[1] != "no" && ws[1] != "yes") {
@@ -437,6 +452,19 @@ fn read_config(full: str) -> Result<Config, String> {
         }
     }
     Ok(cfg)
+}
+
+/// The warnings `warn_once` printed (a `.kllint` is read once per root).
+var WARNED: [dyn]String = [];
+
+fn warn_once(m: String) {
+    for i in 0..WARNED.len {
+        if WARNED[i] == m {
+            return;
+        }
+    }
+    os.eprint(m, "\n");
+    WARNED.push(m);
 }
 
 /// The words of `s`, split at white space.
@@ -596,6 +624,10 @@ struct FileFix {
     new: String,
     /// Each chosen fix's lint.
     lints: [dyn]i64,
+    /// The file's edits and the chosen fixes (`Run.found` indexes; `lints` in this order), for
+    /// trying a part of them.
+    edits: [dyn]FileEdit,
+    keep: [dyn]i64,
 }
 
 /// How many diagnostics of lint `l` run `r` has in the file at `path`.
@@ -616,20 +648,92 @@ fn fixed_ok(before: *const Run, after: *const Run, ff: []const FileFix) -> bool 
         return false;
     }
     for xi in 0..ff.len {
-        let x = &ff[xi];
-        for l in 0..lint_rules.COUNT {
-            var n = 0;
-            for y in x.lints.iter() {
-                if *y == l {
-                    n += 1;
-                }
-            }
-            if n > 0 && count_in(after, x.path[..], l) > count_in(before, x.path[..], l) - n {
-                return false;
-            }
+        if !dropped(before, after, ff[xi].path[..], ff[xi].lints[..]) {
+            return false;
         }
     }
     true
+}
+
+/// Has the file at `path` fewer diagnostics of each lint in `lints` (one entry a fix) by at
+/// least the number of its fixes?
+fn dropped(before: *const Run, after: *const Run, path: str, lints: []const i64) -> bool {
+    for l in 0..lint_rules.COUNT {
+        var n = 0;
+        for y in lints {
+            if y == l {
+                n += 1;
+            }
+        }
+        if n > 0 && count_in(after, path, l) > count_in(before, path, l) - n {
+            return false;
+        }
+    }
+    true
+}
+
+/// The fixes `sel` (a subset of `x.keep`) alone in `x`'s file, over its old text, with the files
+/// before it as they are: kept (true) if the program checks and their diagnostics are gone, else
+/// the file's old text is written back.
+fn try_fixes(path: str, o: *const Opts, before: *const Run, x: *const FileFix, sel: []const i64) -> Result<bool, String> {
+    if !write(x.path[..], lint_fix.apply(x.old[..], x.edits[..], sel)[..]) {
+        return Ok(false);
+    }
+    let after = analyze(path, o)?;
+    var lints: [dyn]i64 = [];
+    for j in sel {
+        lints.push(before.found[j].lint);
+    }
+    if !after.a.failed && !after.a.diags.has_errors() && dropped(before, &after, x.path[..], lints[..]) {
+        return Ok(true);
+    }
+    let _ = write(x.path[..], x.old[..]);
+    Ok(false)
+}
+
+/// At most this many fixes of one lint are tried one by one, when the lint's fixes of a file
+/// together fail.
+let FIX_BY_FIX: i64 = 8;
+
+/// `x`'s file alone, its fixes all together, else lint by lint, else (for a lint with at most
+/// `FIX_BY_FIX` fixes) fix by fix, each step keeping what passed: the fixes kept (the L1a
+/// review's MINOR 5: one bad fix no longer throws away the file's good ones). `all_failed`: the
+/// fixes together are known to fail (a program of one file).
+fn fix_file(path: str, o: *const Opts, before: *const Run, x: *const FileFix, all_failed: bool) -> Result<[dyn]i64, String> {
+    if !all_failed && try_fixes(path, o, before, x, x.keep[..])? {
+        return Ok(x.keep.clone());
+    }
+    var acc: [dyn]i64 = [];
+    for l in 0..lint_rules.COUNT {
+        var of_l: [dyn]i64 = [];
+        for j in x.keep.iter() {
+            if before.found[*j].lint == l {
+                of_l.push(*j);
+            }
+        }
+        if of_l.len == 0 {
+            continue;
+        }
+        var trial = acc.clone();
+        for j in of_l.iter() {
+            trial.push(*j);
+        }
+        if try_fixes(path, o, before, x, trial[..])? {
+            acc = trial;
+            continue;
+        }
+        if of_l.len > 1 && of_l.len <= FIX_BY_FIX {
+            for j in of_l.iter() {
+                var one = acc.clone();
+                one.push(*j);
+                if try_fixes(path, o, before, x, one[..])? {
+                    acc = one;
+                }
+            }
+        }
+    }
+    let _ = write(x.path[..], lint_fix.apply(x.old[..], x.edits[..], acc[..])[..]);
+    Ok(acc)
 }
 
 fn write(path: str, text: str) -> bool {
@@ -647,6 +751,9 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, cano
     var r = analyze(path, o)?;
     var done_path: [dyn]String = [];
     var done_lint: [dyn]i64 = [];
+    // The fixes refused in the last round that tried their file.
+    var no_path: [dyn]String = [];
+    var no_lint: [dyn]i64 = [];
     for _ in 0..4 {
         if r.a.failed || r.a.diags.has_errors() {
             break;
@@ -655,11 +762,12 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, cano
         if ff.len == 0 {
             break;
         }
-        // All the files at once; if that fails, each alone.
-        var kept: [dyn]bool = [];
+        // All the files at once; if that fails, each alone (and in a file, lint by lint, then
+        // fix by fix: fix_file).
+        var kept: [dyn][dyn]i64 = [];
         for x in ff.iter() {
             let _ = write(x.path[..], x.new[..]);
-            kept.push(true);
+            kept.push(x.keep.clone());
         }
         var after = analyze(path, o)?;
         if !fixed_ok(&r, &after, ff[..]) {
@@ -667,24 +775,38 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, cano
                 let _ = write(x.path[..], x.old[..]);
             }
             for i in 0..ff.len {
-                let _ = write(ff[i].path[..], ff[i].new[..]);
-                let one = analyze(path, o)?;
-                if fixed_ok(&r, &one, ff[i..i + 1]) {
-                    kept[i] = true;
-                } else {
-                    kept[i] = false;
-                    let _ = write(ff[i].path[..], ff[i].old[..]);
-                }
+                kept[i] = fix_file(path, o, &r, &ff[i], ff.len == 1)?;
             }
             after = analyze(path, o)?;
         }
         var any = false;
         for i in 0..ff.len {
-            if kept[i] {
-                any = true;
-                for l in ff[i].lints.iter() {
-                    done_path.push(ff[i].path.clone());
-                    done_lint.push(*l);
+            let x = &ff[i];
+            // (This round's refusals replace the file's earlier ones.)
+            var np: [dyn]String = [];
+            var nl: [dyn]i64 = [];
+            for q in 0..no_path.len {
+                if no_path[q] != x.path {
+                    np.push(no_path[q].clone());
+                    nl.push(no_lint[q]);
+                }
+            }
+            no_path = np;
+            no_lint = nl;
+            for j in x.keep.iter() {
+                var ok = false;
+                for y in kept[i].iter() {
+                    if *y == *j {
+                        ok = true;
+                    }
+                }
+                if ok {
+                    any = true;
+                    done_path.push(x.path.clone());
+                    done_lint.push(r.found[*j].lint);
+                } else {
+                    no_path.push(x.path.clone());
+                    no_lint.push(r.found[*j].lint);
                 }
             }
         }
@@ -693,37 +815,53 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, cano
             break;
         }
     }
-    // What was fixed, file by file in the order first fixed.
+    // What was fixed, and what wasn't, file by file in the order first fixed (or refused).
     var files: [dyn]String = [];
     for p in done_path.iter() {
-        var have = false;
-        for q in files.iter() {
-            if *q == *p {
-                have = true;
-            }
-        }
-        if !have {
-            files.push(p.clone());
-        }
+        add_once(&files, p[..]);
+    }
+    for p in no_path.iter() {
+        add_once(&files, p[..]);
     }
     for p in files.iter() {
-        var total = 0;
-        var parts: String = [];
-        for l in 0..lint_rules.COUNT {
-            var n = 0;
-            for i in 0..done_path.len {
-                if done_path[i] == *p && done_lint[i] == l {
-                    n += 1;
-                }
-            }
-            if n > 0 {
-                append(&parts, if parts.len > 0 { ", " } else { "" }, name(l), " ", n);
-                total += n;
-            }
+        let (total, parts) = tally(done_path[..], done_lint[..], p[..]);
+        if total > 0 {
+            os.eprint("klc lint: ", *p, ": fixed ", total, " (", parts, ")\n");
         }
-        os.eprint("klc lint: ", *p, ": fixed ", total, " (", parts, ")\n");
+        let (missed, mparts) = tally(no_path[..], no_lint[..], p[..]);
+        if missed > 0 {
+            os.eprint("klc lint: ", *p, ": ", missed, if missed == 1 { " fix" } else { " fixes" }, " not applied (", mparts, ")\n");
+        }
     }
     Ok(r)
+}
+
+fn add_once(files: *[dyn]String, p: str) {
+    for q in files.iter() {
+        if *q == p {
+            return;
+        }
+    }
+    files.push(format(p));
+}
+
+/// How many entries of `ps`/`ls` are the file `p`'s, and `NAME K, ...` by lint.
+fn tally(ps: []const String, ls: []const i64, p: str) -> (i64, String) {
+    var total = 0;
+    var parts: String = [];
+    for l in 0..lint_rules.COUNT {
+        var n = 0;
+        for i in 0..ps.len {
+            if ps[i] == p && ls[i] == l {
+                n += 1;
+            }
+        }
+        if n > 0 {
+            append(&parts, if parts.len > 0 { ", " } else { "" }, name(l), " ", n);
+            total += n;
+        }
+    }
+    (total, parts)
 }
 
 /// The fixes to make in this round, by file: every shown, machine-applicable lint's fix in a
@@ -731,8 +869,10 @@ fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, cano
 fn round_fixes(r: *const Run, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> [dyn]FileFix {
     let src = &r.a.src;
     var out: [dyn]FileFix = [];
+    let spoil = os.getenv("KLK_LINT_SPOIL");
     for k in 0..src.files.len {
         var edits: [dyn]FileEdit = [];
+        var spoiled = false;
         for j in 0..r.found.len {
             let f = &r.found[j];
             if !f.auto || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
@@ -747,8 +887,20 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: []const i64, canon: *colle
             if !inside {
                 continue;
             }
+            // (`KLK_LINT_SPOIL=NAME`, hidden, for tests/lint/fix_fallback.kl: the file's first fix of
+            // lint NAME gets a stray `@`, so that it fails and the others must still go in.)
+            var bad = false;
+            if let Some(w) = spoil {
+                bad = !spoiled && w == name(f.lint);
+            }
             for e in f.d.fixes[0].edits.iter() {
-                edits.push(FileEdit { lo: e.span.lo as i64 - src.files[k].base, hi: e.span.hi as i64 - src.files[k].base, text: e.text.clone(), fix: j });
+                var tx = e.text.clone();
+                if bad {
+                    append(&tx, "@");
+                    bad = false;
+                    spoiled = true;
+                }
+                edits.push(FileEdit { lo: e.span.lo as i64 - src.files[k].base, hi: e.span.hi as i64 - src.files[k].base, text: tx, fix: j });
             }
         }
         if edits.len == 0 {
@@ -761,7 +913,7 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: []const i64, canon: *colle
         for j in keep.iter() {
             lints.push(r.found[*j].lint);
         }
-        out.push(FileFix { path: src.files[k].path.clone(), old: old, new: new, lints: lints });
+        out.push(FileFix { path: src.files[k].path.clone(), old: old, new: new, lints: lints, edits: edits, keep: keep });
     }
     out
 }

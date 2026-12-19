@@ -1,0 +1,13 @@
+// klc lint's `redundant_cast` (lint-design.md 3.13): where the cast is a whole value, its
+// operand's parentheses go with the ` as T` (the L1a review's NIT 10).
+fn pass(x: u8) -> u8 {
+    x
+}
+
+fn main() {
+    let s: u8 = 3;
+    let y = (s - 1 + 2) as u8; // lint: redundant_cast
+    let z = pass((s + 1) as u8); // lint: redundant_cast
+    let w = (s + 1) as u8 * 2; // lint: redundant_cast
+    print(y, z, w, "\n");
+}

@@ -1,0 +1,24 @@
+// klc lint's `unused_variable` (lint-design.md 3.7): the help says "remove it" only when
+// computing the value has no effect (the L1a review's MINOR 6): not for a register read (a
+// `consuming` one pops the FIFO), an index or a division (they can panic), a call.
+// lint-args: --target x86_64-linux
+device Fifo at 0xF009_0000 {
+    reg data   : R u8 @ 0x00 consuming;
+}
+
+fn three() -> i64 {
+    3
+}
+
+fn main() {
+    let xs = [1, 2, 3];
+    let i = 2;
+    let d = 0;
+    let plain = i + 1; // lint: unused_variable
+    let popped = Fifo.data; // lint: unused_variable
+    let probe = xs[i]; // lint: unused_variable
+    let part = 7 / d; // lint: unused_variable
+    let half = i / 2; // lint: unused_variable
+    let called = three(); // lint: unused_variable
+    print(xs[0], d, "\n");
+}

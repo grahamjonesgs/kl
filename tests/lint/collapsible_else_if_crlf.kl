@@ -1,0 +1,13 @@
+// klc lint's `collapsible_else_if` (lint-design.md 3.20) in a file with CR LF line endings: the
+// comment after `else {` moves to the `if` line and the CR stays before the LF (the L1a review's
+// MINOR 4: no lone CR, which `klc fmt` refuses).
+fn main() {
+    let c = true;
+    if !c {
+        print("no\n");
+    } else { // lint: collapsible_else_if
+        if c {
+            print("yes\n");
+        }
+    }
+}

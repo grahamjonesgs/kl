@@ -107,8 +107,9 @@ out| A `let`, `var`, `for` or pattern binding that is never read. A name startin
 out| exempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix
 out| renames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds
 out| nothing, so an owner it would have moved stays where it is and is dropped later, which
-out| changes the program's drop order. The help says "remove it" only when the value calls nothing
-out| and owns nothing.
+out| changes the program's drop order. No fix is offered when `_name` is already written in the
+out| function (the rename would take over its uses). The help says "remove it" only when computing
+out| the value has no effect (no call, register access, indexing or division) and it owns nothing.
 out|
 out|     let from = self.diags.list.len;     // before: never read
 out|     let _from = self.diags.list.len;    // after (--fix)
@@ -140,6 +141,12 @@ out| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnin
 out|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
 out|        klc lint --list            the lints: name, group, default level, one line each
 out|        klc lint --explain NAME    what a lint flags and why, with an example
+out|
+out| Levels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,
+out| else the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; then
+out| -D warnings, which denies the lints still at warn (not the compiler's own warnings).
+out| .kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes
+out| no|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.
 
 == lint-cli --list
 status 0

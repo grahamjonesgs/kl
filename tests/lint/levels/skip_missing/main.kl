@@ -1,0 +1,4 @@
+// The .kllint beside skips this file (no lint shown) and warns about a file that doesn't exist.
+fn main() {
+    let a = 1;
+}

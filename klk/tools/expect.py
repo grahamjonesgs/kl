@@ -49,8 +49,12 @@ klc lint's (§86), only with --only (gates.sh's `lint` and `lintrun` gates):
             reported, its `// lint-args:` given) and on tests/run, tests/hw, examples,
             tests/libtests and the guide's programs: the status and the whole of stderr;
             the command's usage errors, --list and each --explain
-  lintfix   tests/lint: `klc lint --fix` on a copy, the fixes and the edited text (a
-            diff); the copy must check and be formatted, and a second --fix change nothing
+  lintfix   tests/lint: `klc lint --fix` on a copy, the fixes (and those not applied) and the
+            edited text (a diff); the copy must check and be formatted (a CR LF file: with
+            its line endings made LF, and no lone CR), and a second --fix change nothing; a
+            file with a `// lint-run` line is also run (x86_64-linux, plain and --checked)
+            before and after the fix, which must give the same; `// lint-env: NAME=VALUE`
+            sets --fix's environment
   lintrun   every program of the run family copied, `klc lint --fix -W all` on the copy,
             then run as `run` runs it: its record must be the stored `run` record (this
             record holds only the fixes applied)
@@ -70,6 +74,7 @@ records, `--update-all` for the run's changes (new records only:
 a changed one, or past --max-changes, is refused unless --force); both print every change first (gold.py; SELF_HOSTING_PLAN §81.7).
 """
 import argparse
+import collections
 import concurrent.futures as cf
 import ctypes
 import difflib
@@ -1503,6 +1508,9 @@ LINT_ARGS = '// lint-args:'
 LINT_HEAD = re.compile(r'^(.*?):(\d+):\d+: (?:warning|error): ')
 LINT_NOTE = re.compile(r'^  = note: lint `([a-z_]+)` \(')
 LINT_FIXED = re.compile(r'^klc lint: (.*): fixed (\d+) \((.*)\)$')
+LINT_NOT_APPLIED = re.compile(r'^klc lint: (.*): (\d+) fix(?:es)? not applied \((.*)\)$')
+LINT_ENV = '// lint-env:'
+LINT_RUN = '// lint-run'
 
 
 def lint_target(e):
@@ -1521,6 +1529,26 @@ def lint_args(p):
         if ln.startswith(LINT_ARGS):
             out += words(ln[len(LINT_ARGS):])
     return out
+
+
+def lint_env(ctx, p):
+    """ctx.env with a tests/lint file's own `// lint-env: NAME=VALUE...` (e.g. lint.kl's hidden
+    KLK_LINT_SPOIL), or None for ctx.env."""
+    extra = []
+    for ln in open(p, encoding='utf-8').read().split('\n'):
+        if ln.startswith(LINT_ENV):
+            extra += [w.split('=', 1) for w in words(ln[len(LINT_ENV):]) if '=' in w]
+    if not extra:
+        return None
+    env = dict(ctx.env)
+    env.update(extra)
+    return env
+
+
+def lint_runs(p):
+    """Does the tests/lint file ask (`// lint-run`) for its program to be run before and after
+    --fix?"""
+    return any(ln.startswith(LINT_RUN) for ln in open(p, encoding='utf-8').read().split('\n'))
 
 
 def lint_reported(err, name):
@@ -1614,13 +1642,33 @@ LINT_NAMES = ['unused_result', 'unreachable_code', 'absurd_compare', 'unused_var
               'while_true', 'collapsible_else_if']
 
 
-def lint_fix_lines(ctx, err, extra=()):
-    """klc lint --fix's `fixed` lines (masked)."""
+def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):
+    """klc lint --fix's `fixed` lines (masked); with pat=LINT_NOT_APPLIED its `not applied'."""
     out = []
     for ln in mask_times(subs_of(ctx, err, extra)).decode('utf-8', 'replace').split('\n'):
-        if LINT_FIXED.match(ln):
+        if pat.match(ln):
             out.append(ln)
     return out
+
+
+def lint_run_both(ctx, jd, name, before_dir, after_dir):
+    """`// lint-run` (the L1a review's fix-ups): the program run at x86_64-linux, plain and
+    --checked, as written (BEFORE_DIR) and fixed (AFTER_DIR): the record lines (the fixed
+    program's status and output) and the problems (a run that differs)."""
+    lines, probs = [], []
+    for flags in ([], ['--checked']):
+        got = []
+        for d in (before_dir, after_dir):
+            st, out, err = kl(ctx, ['run', '--target', 'x86_64-linux'] + flags + [name], d)
+            got.append((st, mask_times(subs_of(ctx, out, [(d, '{copy}')])), mask_times(subs_of(ctx, err, [(d, '{copy}')]))))
+        tag = 'run' + ('-checked' if flags else '')
+        if not flags:
+            lines += [f'{tag} status {got[1][0]}'] + text(tag, got[1][1]) + text(tag + '-err', got[1][2])
+        if got[0] != got[1]:
+            probs.append(f'the fixed program\'s `klc run {" ".join(flags + [name])}` differs from the original\'s\n'
+                         + udiff((got[0][1] + got[0][2]).decode('utf-8', 'replace'), (got[1][1] + got[1][2]).decode('utf-8', 'replace')))
+        lines.append(f'{tag}: ' + ('the same before and after --fix' if got[0] == got[1] else 'DIFFERS after --fix'))
+    return lines, probs
 
 
 def lintfix_jobs(ctx):
@@ -1635,25 +1683,46 @@ def lintfix_jobs(ctx):
             src = os.path.join(jd, 'src')
             copy_tree(os.path.join(REPO, 'tests/lint'), os.path.join(src, 'tests/lint'))
             args = lint_args(p)
-            r = kl(ctx, ['lint', '--fix'] + args + [name], src)
+            env = lint_env(ctx, p)
+            kw = {'env': env} if env else {}
+            r = kl(ctx, ['lint', '--fix'] + args + [name], src, **kw)
             fixed = lint_fix_lines(ctx, r[2], [(src, '{copy}')])
-            res = Result([status(r[0])] + fixed)
+            res = Result([status(r[0])] + fixed + lint_fix_lines(ctx, r[2], [(src, '{copy}')], LINT_NOT_APPLIED))
+            if lint_runs(p):
+                orig = os.path.join(jd, 'orig')
+                copy_tree(os.path.join(REPO, 'tests/lint'), os.path.join(orig, 'tests/lint'))
+                ls, ps = lint_run_both(ctx, jd, name, orig, src)
+                res.lines += ls
+                res.problems += ps
             if not fixed:
                 return res
-            before = open(p, encoding='utf-8').read().split('\n')
-            after = open(os.path.join(src, name), encoding='utf-8').read().split('\n')
-            res.lines += ['diff| ' + d if d else 'diff|' for d in difflib.unified_diff(before, after, 'before', 'after', lineterm='', n=0)][2:]
+            before = open(p, encoding='utf-8', newline='').read().split('\n')
+            after = open(os.path.join(src, name), encoding='utf-8', newline='').read().split('\n')
+            res.lines += [('diff| ' + d if d else 'diff|').replace('\r', '\\r') for d in difflib.unified_diff(before, after, 'before', 'after', lineterm='', n=0)][2:]
             # (Only the root's file may change: tests/lint's programs are one file each.)
             for q in lint_files():
                 if q != p and open(q, 'rb').read() != open(os.path.join(src, rel(q)), 'rb').read():
                     res.problems.append(f'--fix changed {rel(q)} too')
-            c = kl(ctx, ['check', name], src)
+            tgt = args[args.index('--target'):args.index('--target') + 2] if '--target' in args else []
+            c = kl(ctx, ['check'] + tgt + [name], src)
             if c[0] != 0:
                 res.problems.append('the fixed program does not check:\n' + c[2].decode('utf-8', 'replace')[:2000])
-            f = kl(ctx, ['fmt', '--check', name], src)
+            # (CR LF: fmt writes LF, so a CR LF file is judged with its line endings made LF, and
+            # it must have no lone CR, which fmt refuses as a syntax error: the L1a review's MINOR 4.)
+            raw = open(os.path.join(src, name), 'rb').read()
+            fname = name
+            if b'\r\n' in open(p, 'rb').read():
+                if re.search(rb'\r(?!\n)', raw):
+                    res.problems.append('the fixed CR LF program has a lone CR')
+                fname = name[:-3] + '-lf.kl'
+                open(os.path.join(src, fname), 'wb').write(raw.replace(b'\r\n', b'\n'))
+                res.lines.append('CR LF: checked for a lone CR; fmt --check with LF line endings')
+            f = kl(ctx, ['fmt', '--check', fname], src)
             if f[0] != 0:
                 res.problems.append('the fixed program is not formatted (fmt --check):\n' + (f[1] + f[2]).decode('utf-8', 'replace')[:2000])
-            again = kl(ctx, ['lint', '--fix'] + args + [name], src)
+            if fname != name:
+                os.remove(os.path.join(src, fname))
+            again = kl(ctx, ['lint', '--fix'] + args + [name], src, **kw)
             if lint_fix_lines(ctx, again[2]):
                 res.problems.append('a second --fix changed it again (no fixed point): ' + ' '.join(lint_fix_lines(ctx, again[2])))
             return res
@@ -1663,6 +1732,26 @@ def lintfix_jobs(ctx):
 
 _RUN_STORED = {}
 LINTRUN_RENAMED = re.compile(r'\(dropping `_(\w+)`\)')
+_WORD_U = re.compile(r'(?<!\w)_(\w+)')
+
+
+def renamed_names(before_dir, after_dir):
+    """The names an `unused_variable` fix renamed: each `_x` written more often in the fixed
+    copy's .kl files than in the original's (the L1a review's NIT 11: only these are compared
+    as the old names)."""
+    out = set()
+    for r, _, fs in os.walk(after_dir):
+        for f in fs:
+            if not f.endswith('.kl'):
+                continue
+            a = os.path.join(r, f)
+            b = os.path.join(before_dir, os.path.relpath(a, after_dir))
+            if not os.path.isfile(b):
+                continue
+            old = collections.Counter(_WORD_U.findall(open(b, encoding='utf-8', errors='replace').read()))
+            new = collections.Counter(_WORD_U.findall(open(a, encoding='utf-8', errors='replace').read()))
+            out |= {w for w in new if new[w] > old[w]}
+    return out
 
 
 def stored_run(shard, key):
@@ -1709,16 +1798,18 @@ def lintrun_jobs(ctx):
             fixed = lint_fix_lines(ctx, r[2], [(src, '{copy}')])
             if r[0] not in (0, 1):
                 return Result([status(r[0])] + text('err', mask_times(subs_of(ctx, r[2], [(src, '{copy}')]))))
+            missed = lint_fix_lines(ctx, r[2], [(src, '{copy}')], LINT_NOT_APPLIED)
             if not fixed:
-                return Result(['unchanged'])
-            res = Result(fixed)
+                return Result(['unchanged'] + missed)
+            res = Result(fixed + missed)
             jr = os.path.join(jd, 'run')
             os.makedirs(jr)
             got = run_program(ctx, jr, os.path.join(src, name), src, name)
             want = stored_run('run-' + group, run_key)
             # (A binding renamed `_x` is named so in klc checked's drop messages: the one
             # difference a rename may make, compared as the old name and said in the record.)
-            norm = (lambda ls: [LINTRUN_RENAMED.sub(r'(dropping `\1`)', ln) for ln in ls]) if any('unused_variable' in f for f in fixed) else list
+            ren = renamed_names(pdir, os.path.dirname(os.path.join(src, name))) if any('unused_variable' in f for f in fixed) else set()
+            norm = (lambda ls: [LINTRUN_RENAMED.sub(lambda m: f'(dropping `{m.group(1)}`)' if m.group(1) in ren else m.group(0), ln) for ln in ls]) if ren else list
             lines = norm(got.lines)
             renamed = lines != got.lines
             if want is not None:

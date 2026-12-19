@@ -43,6 +43,28 @@ err| 37 |     } else { // lint: collapsible_else_if
 err|    |       ^^^^^^
 err|   = note: lint `collapsible_else_if` (style)
 
+== lint tests/lint/collapsible_else_if_crlf.kl
+status 0
+err| tests/lint/collapsible_else_if_crlf.kl:8:7: warning: `else { if .. }` can be `else if ..`
+err| 8 |     } else { // lint: collapsible_else_if
+err|   |       ^^^^^^
+err|   = note: lint `collapsible_else_if` (style)
+
+== lint tests/lint/collapsible_else_if_literal.kl
+status 0
+err| tests/lint/collapsible_else_if_literal.kl:10:7: warning: `else { if .. }` can be `else if ..`
+err| 10 |     } else { // lint: collapsible_else_if
+err|    |       ^^^^^^
+err|   = note: lint `collapsible_else_if` (style)
+err| tests/lint/collapsible_else_if_literal.kl:18:7: warning: `else { if .. }` can be `else if ..`
+err| 18 |     } else { // lint: collapsible_else_if
+err|    |       ^^^^^^
+err|   = note: lint `collapsible_else_if` (style)
+err| tests/lint/collapsible_else_if_literal.kl:27:7: warning: `else { if .. }` can be `else if ..`
+err| 27 |     } else { // lint: collapsible_else_if
+err|    |       ^^^^^^
+err|   = note: lint `collapsible_else_if` (style)
+
 == lint tests/lint/dead_code.kl
 status 0
 err| tests/lint/dead_code.kl:15:8: warning: method `unused` is never used
@@ -73,6 +95,29 @@ err| 12 | fn unused_helper() -> i64 { // lint: dead_code
 err|    |    ^^^^^^^^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+
+== lint tests/lint/fix_fallback.kl
+status 0
+err| tests/lint/fix_fallback.kl:7:9: warning: `a` is never read
+err| 7 |     let a = 1; // lint: unused_variable
+err|   |         ^
+err|   = help: remove it, or name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/fix_fallback.kl:8:9: warning: `b` is never read
+err| 8 |     let b = 2; // lint: unused_variable
+err|   |         ^
+err|   = help: remove it, or name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/fix_fallback.kl:9:9: warning: `c` is never read
+err| 9 |     let c = 3; // lint: unused_variable
+err|   |         ^
+err|   = help: remove it, or name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/fix_fallback.kl:10:5: warning: `while true` is `loop`
+err| 10 |     while true { // lint: while_true
+err|    |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
 
 == lint tests/lint/levels/bad_directive/main.kl
 status 2
@@ -143,6 +188,10 @@ err| 7 |     } else { // lint: collapsible_else_if
 err|   |       ^^^^^^
 err|   = note: lint `collapsible_else_if` (style)
 
+== lint tests/lint/levels/skip_missing/main.kl
+status 0
+err| klc lint: tests/lint/levels/skip_missing/.kllint:2: warning: `skip no_such_file.kl`: no such file
+
 == lint tests/lint/levels/skipped.kl
 status 0
 
@@ -172,6 +221,24 @@ err| tests/lint/redundant_cast.kl:20:13: warning: this cast does nothing: the va
 err| 20 |     let k = (a + 2) as i64 as u8; // lint: redundant_cast
 err|    |             ^^^^^^^^^^^^^^
 err|   = help: remove ` as i64`
+err|   = note: lint `redundant_cast` (clarity)
+
+== lint tests/lint/redundant_cast_parens.kl
+status 0
+err| tests/lint/redundant_cast_parens.kl:9:13: warning: this cast does nothing: the value's type is `u8` already
+err| 9 |     let y = (s - 1 + 2) as u8; // lint: redundant_cast
+err|   |             ^^^^^^^^^^^^^^^^^
+err|   = help: remove ` as u8`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/lint/redundant_cast_parens.kl:10:18: warning: this cast does nothing: the value's type is `u8` already
+err| 10 |     let z = pass((s + 1) as u8); // lint: redundant_cast
+err|    |                  ^^^^^^^^^^^^^
+err|   = help: remove ` as u8`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/lint/redundant_cast_parens.kl:11:13: warning: this cast does nothing: the value's type is `u8` already
+err| 11 |     let w = (s + 1) as u8 * 2; // lint: redundant_cast
+err|    |             ^^^^^^^^^^^^^
+err|   = help: remove ` as u8`
 err|   = note: lint `redundant_cast` (clarity)
 
 == lint tests/lint/unreachable_code.kl
@@ -217,6 +284,39 @@ err| 40 |     f.close(); // lint: unused_result
 err|    |     ^^^^^^^^^
 err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
 err|   = note: lint `unused_result` (correctness)
+
+== lint tests/lint/unused_result_owned.kl
+status 0
+err| tests/lint/unused_result_owned.kl:48:5: warning: the `Result` of this call is never looked at
+err| 48 |     text(1); // lint: unused_result
+err|    |     ^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_owned.kl:51:5: warning: the `Result` of this call is never looked at
+err| 51 |     list(1); // lint: unused_result
+err|    |     ^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_owned.kl:53:5: warning: the `Result` of this call is never looked at
+err| 53 |     boxed(1); // lint: unused_result
+err|    |     ^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_owned.kl:55:5: warning: the `Result` of this call is never looked at
+err| 55 |     noisy(1); // lint: unused_result
+err|    |     ^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_owned.kl:60:9: warning: `unused` is never read
+err| 60 |     let unused = 4; // lint: unused_variable
+err|    |         ^^^^^^
+err|   = help: remove it, or name it `_unused` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_result_owned.kl:61:5: warning: `while true` is `loop`
+err| 61 |     while true { // lint: while_true
+err|    |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
 
 == lint tests/lint/unused_variable.kl
 status 0
@@ -266,6 +366,67 @@ err|    |             ^^^^^
 err|   = help: remove it, or name it `_inner` to keep it
 err|   = note: lint `unused_variable` (unused)
 
+== lint tests/lint/unused_variable_effect.kl
+status 0
+err| tests/lint/unused_variable_effect.kl:17:9: warning: `plain` is never read
+err| 17 |     let plain = i + 1; // lint: unused_variable
+err|    |         ^^^^^
+err|   = help: remove it, or name it `_plain` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_effect.kl:18:9: warning: `popped` is never read
+err| 18 |     let popped = Fifo.data; // lint: unused_variable
+err|    |         ^^^^^^
+err|   = help: name it `_popped` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_effect.kl:19:9: warning: `probe` is never read
+err| 19 |     let probe = xs[i]; // lint: unused_variable
+err|    |         ^^^^^
+err|   = help: name it `_probe` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_effect.kl:20:9: warning: `part` is never read
+err| 20 |     let part = 7 / d; // lint: unused_variable
+err|    |         ^^^^
+err|   = help: name it `_part` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_effect.kl:21:9: warning: `half` is never read
+err| 21 |     let half = i / 2; // lint: unused_variable
+err|    |         ^^^^
+err|   = help: remove it, or name it `_half` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_effect.kl:22:9: warning: `called` is never read
+err| 22 |     let called = three(); // lint: unused_variable
+err|    |         ^^^^^^
+err|   = help: name it `_called` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/lint/unused_variable_taken.kl
+status 0
+err| tests/lint/unused_variable_taken.kl:9:9: warning: `x` is never read
+err| 9 |     let x = 2; // lint: unused_variable
+err|   |         ^
+err|   = help: remove it, or rename it to a name starting with `_` (`_x` is taken here)
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_taken.kl:12:9: warning: `n` is never read
+err| 12 |     for n in 0..3 { // lint: unused_variable
+err|    |         ^
+err|   = help: rename it to a name starting with `_` to keep it (`_n` is taken here)
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_taken.kl:16:9: warning: `y` is never read
+err| 16 |     let y = 4; // lint: unused_variable
+err|    |         ^
+err|   = help: remove it, or rename it to a name starting with `_` (`_y` is taken here)
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_taken.kl:19:9: warning: `g` is never read
+err| 19 |     let g = 3; // lint: unused_variable
+err|    |         ^
+err|   = help: remove it, or rename it to a name starting with `_` (`_g` is taken here)
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_taken.kl:20:9: warning: `z` is never read
+err| 20 |     let z = 9; // lint: unused_variable
+err|    |         ^
+err|   = help: remove it, or name it `_z` to keep it
+err|   = note: lint `unused_variable` (unused)
+
 == lint tests/lint/while_true.kl
 status 0
 err| tests/lint/while_true.kl:4:5: warning: `while true` is `loop`
@@ -276,5 +437,18 @@ err|   = note: lint `while_true` (style)
 err| tests/lint/while_true.kl:10:13: warning: `while true` is `loop`
 err| 10 |     'outer: while true { // lint: while_true
 err|    |             ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+
+== lint tests/lint/while_true_comment.kl
+status 0
+err| tests/lint/while_true_comment.kl:5:5: warning: `while true` is `loop`
+err| 5 |     while /* forever */ true { // lint: while_true
+err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/lint/while_true_comment.kl:11:5: warning: `while true` is `loop`
+err| 11 |     while true { // lint: while_true
+err|    |     ^^^^^^^^^^
 err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
 err|   = note: lint `while_true` (style)

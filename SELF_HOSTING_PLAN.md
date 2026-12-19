@@ -13236,7 +13236,8 @@ it. Branch `lint1a`, from `h2` (5d91fea, then 64aa979 merged).
   Default target klausscpu-linux, as `klc check`.
 - **Levels** (2.3): the default, then the nearest `.kllint` (the root's directory, then its
   parents; not merged; `--config FILE` instead), then `-A/-W/-D` left to right, then `-D
-  warnings` on what is still at warn. Groups `correctness`, `unused`, `clarity`, `perf`,
+  warnings` on what is still at warn: the lints at warn, not yet the compiler's own warnings
+  (klc's all-zero `Drop`, ...), which L7 names (86.7). Groups `correctness`, `unused`, `clarity`, `perf`,
   `style` and `all`.
 - **.kllint** (2.4): `allow|warn|deny NAMES`, `skip FILES` (relative to the file: no lint shown
   there, no fix made there), `attributes no|yes` (read and kept for L1b), `#` comments. An
@@ -13378,3 +13379,83 @@ machine shared with other sessions' runs):
 The same full gates passed before the merge (at 5bc7f6ee; its expect gate first failed only on
 the three new `fmt klk/lint*.kl` records, stored by name, then passed). No stored record changed:
 every record L1a stores is new.
+
+### 86.7 Review fix-ups
+
+The L1a review (~/.cache/kl-lint1a-review/review.md, at 42e76f9: approve after the two MAJORs)
+and its probes (p/orig, p/w2, p/w3). Each finding, what changed, and its test (new tests/lint
+files; their records are new):
+
+- **MAJOR 1, `unused_variable --fix` captured an existing `_name`** (`let _n = 10; for n in 0..3
+  { print(_n) }` printed 0 1 2 after the fix). lint_rules.kl `taken`: when `_name` is written as a
+  word anywhere in the outermost function holding the binding (closures included; the file
+  outside a function), or names a global or function of the program's own files, the lint is
+  reported with no fix, and the help says `_name` is taken. tests/lint/unused_variable_taken.kl
+  (the review's two probes, a closure's capture, a global): a new `// lint-run` line makes
+  lintfix run the program before and after `--fix`, plain and `--checked`, and store the run
+  (it must be the same); with the old build the record says `run: DIFFERS` (2 0 1 2 for 1 10 10
+  10).
+- **MAJOR 2, `unused_result` on `let _ = CALL;` when the `Result` owns something.** check.kl's
+  lowering (an owner's `let _ =` is an expression statement) is unchanged; the rule reads the
+  source (`dropped_on_purpose`): back from the call over white space, `(` and comments to an `=`,
+  and the statement (after the last `;`, `{` or `}` outside brackets, comments skipped) starts
+  `let _` then ` `, `:` or `=`. tests/lint/unused_result_owned.kl: `Result`s holding a `String`,
+  a `[dyn]i64`, a `box i64` and a `Drop` type, each bare (reported, fixed) and as `let _ =`
+  (`let _: T =`, `let _ = /* c */ ...`: not reported); its lintfix record shows the 4 `let _ =`
+  fixes go in with the file's `unused_variable` and `while_true` fixes.
+- **MINOR 3, `collapsible_else_if` and a `'"'`.** `broken_literal` reads as the lexer does:
+  character literals (`'"'`, `'\''`), labels (`'outer`), nestable `/* */` and `//` comments are
+  skipped, so a line break in a string is always seen and the fix refused.
+  tests/lint/collapsible_else_if_literal.kl (`// lint-run`): the review's probe, a `/* " */`
+  before a broken string (both reported, unfixed), and a fixable one with `'"'` and `'\''`; the
+  run is the same (the old build's record: `run: DIFFERS`).
+- **MINOR 4, CR LF and the moved comment.** `collapsed` drops the comment's CR and writes the
+  `if` line's CR after the comment: `} else if c { // why\r\n`. tests/lint/
+  collapsible_else_if_crlf.kl, a CR LF file. `klc fmt` writes LF, so `fmt --check` of any CR LF
+  file fails (the review's crlf.kl too, before any fix): lintfix checks a CR LF file for a lone
+  CR and runs `fmt --check` on a copy with LF line endings (the old build: "the fixed CR LF
+  program has a lone CR", and fmt's syntax error).
+- **MINOR 5, `--fix` all or nothing per file.** lint.kl `fix_file`: when a file's fixes fail
+  together, its fixes are tried lint by lint, then (a lint with at most 8) fix by fix, each step
+  keeping what passed; `klc lint: FILE: N fixes not applied (NAME K, ...)` follows the `fixed`
+  line (the last round's refusals per file). lintfix and lintrun store those lines. Hidden
+  `KLK_LINT_SPOIL=NAME` (a test's) spoils a file's first fix of NAME; tests/lint/fix_fallback.kl
+  (`// lint-env: KLK_LINT_SPOIL=unused_variable`, new in expect.py): "fixed 3 (unused_variable
+  2, while_true 1)", "1 fix not applied (unused_variable 1)".
+- **MINOR 6, "remove it" for initialisers with effects.** `has_call` became `has_effect`: also a
+  register access, indexing, slicing, an atomic, a wait, `free`, IRQ control, `/` or `%` by
+  anything but a non-zero literal. tests/lint/unused_variable_effect.kl (x86_64-linux: a
+  `consuming` register read, an index, `7 / d`, a call: no "remove it"; `i + 1`, `i / 2`: "remove
+  it").
+- **NIT 7**: `-D warnings` covers the lints at warn, not yet klc's own warnings: said in lint.kl's
+  header, `klc lint --help` and 86.1.
+- **NIT 8**: `--help` and lint.kl's header say a child `.kllint` replaces its parent's (not
+  merged) and that the search climbs to `/`; a `skip` of a missing file warns once (`klc lint:
+  .kllint:LINE: warning: `skip F`: no such file`; tests/lint/levels/skip_missing).
+- **NIT 9**: `while /* c */ true` is reported with no fix (tests/lint/while_true_comment.kl).
+- **NIT 10**: `redundant_cast`'s fix drops the operand's parentheses when the cast is a whole value
+  (after `=`, `=>`, `(` or `,`, before `;`, `,` or `)`; the group one line, no literal or comment
+  in it): `let y = (s - 4 + 2) as u8;` gives `let y = s - 4 + 2;`; `(s + 1) as u8 * 2` keeps
+  them (tests/lint/redundant_cast_parens.kl).
+- **NIT 11**: lintrun maps back only the names the fix renamed (an `_x` written more often in the
+  fixed copy than in the original), not every `(dropping `_x`)`.
+
+**Records changed** (each named with `--update KEY`), all from these fixes:
+- `lint-cli --help` (the levels and `.kllint` paragraph, NITs 7 and 8);
+- `lint-cli --explain unused_variable` (MAJOR 1's no-fix case, MINOR 6's wording);
+- `lintfix tests/lint/redundant_cast.kl`: `let d = (a + 1);` is now `let d = a + 1;` (NIT 10).
+
+New records (`--update-all`, new only): lint-lint 9, lintfix-lint 9, fmt-repo 9 (all `same` but
+the CR LF file, which fmt rewrites with LF) and frozen-fmtmut 9 for the 9 new tests/lint files.
+No corpus record changed: across tests/run, tests/hw, examples, tests/libtests and the guide no
+`lint` or `lintrun` record moved (no `_name` capture, no owning `let _ =`, no parenthesised
+whole-value cast and no "remove it" with an effect occur there).
+
+**The review's probes** (probe.sh's steps over p/orig, p/w2 and p/w3 as a two-file program, the
+klc-tools of this commit): every plain and `--checked` run is the same before and after `--fix`,
+but p/w2/reg.kl's, where `let probe = xs[i];` becomes `let _probe = xs[i];` and the
+out-of-bounds panic's column moves from 10:17 to 10:18 (as in the review's own run; the rename is
+on the panicking line). Now fixed that weren't: letstr (the bare `rd(2);`), letunder, blockfix
+(all three), w3's m.kl (its rename and `rd(1);`). No longer fixed: shadow1, shadow2 (MAJOR 1),
+elseq (MINOR 3), whileparen's commented `while` (NIT 9). crlfelse: no lone CR, and fmt-clean with
+LF endings; castshift: the parentheses go.

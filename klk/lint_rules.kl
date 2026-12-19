@@ -8,18 +8,20 @@
 //! the levels, `.kllint`'s `skip` and the command line afterwards.
 //!
 //! The eight rules of L1a, as the design's section 3 defines them:
-//!  - `unused_result` (3.1): a statement that is a call giving a `Result`, not under `defer`;
+//!  - `unused_result` (3.1): a statement that is a call giving a `Result`, not under `defer`,
+//!    not written `let _ = CALL` (read from the source: the tree has an owner's as `CALL;`);
 //!    fix (machine-applicable): `let _ = ` before it.
 //!  - `unreachable_code` (3.2): a statement or tail after one of type `!`; no fix.
 //!  - `absurd_compare` (3.5): an unsigned value, or a `.len`, compared with a literal `0` so that
 //!    the types decide; no fix.
 //!  - `unused_variable` (3.7): a binding with no use but its declaration (the index); fix
-//!    (machine-applicable): rename to `_name` (`x: _x` in a struct pattern's shorthand), never `_`.
+//!    (machine-applicable): rename to `_name` (`x: _x` in a struct pattern's shorthand), never `_`;
+//!    none when `_name` is already written in the function (or names a global or function).
 //!  - `dead_code` (3.9): a private function or method no root reaches, transitively; no fix.
 //!  - `redundant_cast` (3.13): `x as T` where `x` is a `T` already, unless the operand takes its
 //!    type from the cast's expectation (a literal, `[]`, `None`, a generic call); fix: remove
-//!    ` as T`.
-//!  - `while_true` (3.18): `while true`; fix: `loop`.
+//!    ` as T` (and the operand's parentheses where the cast is a whole value).
+//!  - `while_true` (3.18): `while true`; fix: `loop` (none with a comment between the words).
 //!  - `collapsible_else_if` (3.20): an `else` block holding only an `if` (or `if let`); fix: the
 //!    block replaced by the `if`, one level less indented.
 //!
@@ -207,8 +209,11 @@ fn owns_nothing(p: *const Program, t: i64) -> bool {
     }
 }
 
-/// Does the expression call anything (a function, a method, `print`, an allocation)?
-fn has_call(p: *const Program, e: i64) -> bool {
+/// May computing the expression have an effect: a call (a function, a method, `print`, an
+/// allocation), a register access (a `consuming` read pops a FIFO), or an operation that can
+/// panic (indexing, slicing, `/` and `%` by anything but a non-zero literal)? Then "remove it"
+/// would change the program (the L1a review's MINOR 6).
+fn has_effect(p: *const Program, e: i64) -> bool {
     var order: [dyn]i64 = [];
     p.hir.pre_expr(e, &order);
     for x in order.iter() {
@@ -218,6 +223,23 @@ fn has_call(p: *const Program, e: i64) -> bool {
         match p.hir.exprs[*x].kind {
             ExprKind.Call(_, _, _, _) | ExprKind.DynCall(_, _, _, _) | ExprKind.CallIndirect(_, _) => return true,
             ExprKind.Print(_, _) | ExprKind.Alloc(_) | ExprKind.BoxNew(_) | ExprKind.Panic(_) => return true,
+            ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) | ExprKind.RegWait(_) => return true,
+            ExprKind.Index(_, _) | ExprKind.Slice(_, _, _, _) | ExprKind.Atomic(_, _, _, _) | ExprKind.Free(_) => return true,
+            ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) => return true,
+            ExprKind.Binary(op, _, b) => {
+                match op {
+                    BinOp.Div | BinOp.Rem => {
+                        let nonzero = match p.hir.exprs[b].kind {
+                            ExprKind.Int(v) => v != 0,
+                            _ => false,
+                        };
+                        if !nonzero {
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
@@ -398,7 +420,7 @@ fn unused_result(c: *Cx, p: *const Program, src: *const Source, x: i64) {
         return;
     }
     let s = p.hir.exprs[x].span;
-    if !own_span(c, src, s) {
+    if !own_span(c, src, s) || dropped_on_purpose(src, s) {
         return;
     }
     var d = Diag.new_warning(s, format("the `Result` of this call is never looked at")).help(format("an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose"));
@@ -414,6 +436,97 @@ fn unused_result(c: *Cx, p: *const Program, src: *const Source, x: i64) {
         d = d.fix(format("drop it with `let _ =`"), diag.edit1(Span { lo: s.lo, hi: s.lo }, format("let _ = ")), "lint/unused_result#1");
     }
     push(c, src, UNUSED_RESULT, d, auto);
+}
+
+/// Is the call at `s` written as `let _ = CALL` (or `let _: T = CALL`)? check.kl lowers `let _ =`
+/// of an owner to an expression statement (the value is dropped at once), so the tree can't tell
+/// it from `CALL;`: the source says (the L1a review's MAJOR 2). The text from the statement's
+/// start (after the last `;`, `{` or `}` before the call, comments skipped) must be `let _`,
+/// then optionally `: TYPE`, then `=`.
+fn dropped_on_purpose(src: *const Source, s: Span) -> bool {
+    let k = src.file_at(s.lo);
+    let f = &src.files[k];
+    let t = f.text[..];
+    let at = s.lo as i64 - f.base;
+    var i = at - 1;
+    // Back over white space, `(` and comments to the `=`.
+    loop {
+        while i >= 0 && (is_space(t[i]) || t[i] == '(') {
+            i -= 1;
+        }
+        if i >= 1 && t[i] == '/' && t[i - 1] == '*' {
+            // (A block comment ending here: back to its `/*`, nesting counted.)
+            var depth = 1;
+            i -= 2;
+            while i >= 1 && depth > 0 {
+                if t[i] == '/' && t[i - 1] == '*' {
+                    depth += 1;
+                    i -= 2;
+                } else if t[i] == '*' && t[i - 1] == '/' {
+                    depth -= 1;
+                    i -= 2;
+                } else {
+                    i -= 1;
+                }
+            }
+            continue;
+        }
+        break;
+    }
+    if i < 1 || t[i] != '=' || t[i - 1] == '=' || t[i - 1] == '!' || t[i - 1] == '<' || t[i - 1] == '>' {
+        return false;
+    }
+    // The statement's start: after the last `;`, `{` or `}` (or the file's start), but not a `;`
+    // in brackets (`let _: [u8; 4] =`).
+    var j = i - 1;
+    var depth = 0;
+    while j >= 0 && (depth > 0 || t[j] != ';' && t[j] != '{' && t[j] != '}') {
+        if t[j] == ']' {
+            depth += 1;
+        } else if t[j] == '[' && depth > 0 {
+            depth -= 1;
+        }
+        j -= 1;
+    }
+    // (Then forward over white space and comments: `x(); // why` ends the line before.)
+    var a = j + 1;
+    loop {
+        while a < i && is_space(t[a]) {
+            a += 1;
+        }
+        if a + 1 < i && t[a] == '/' && t[a + 1] == '/' {
+            while a < i && t[a] != '\n' {
+                a += 1;
+            }
+            continue;
+        }
+        if a + 1 < i && t[a] == '/' && t[a + 1] == '*' {
+            var depth = 1;
+            a += 2;
+            while a < i && depth > 0 {
+                if a + 1 < i && t[a] == '/' && t[a + 1] == '*' {
+                    depth += 1;
+                    a += 2;
+                } else if a + 1 < i && t[a] == '*' && t[a + 1] == '/' {
+                    depth -= 1;
+                    a += 2;
+                } else {
+                    a += 1;
+                }
+            }
+            continue;
+        }
+        break;
+    }
+    // `let`, white space, `_`, then white space, `:` or `=`.
+    if a + 4 >= i || t[a] != 'l' || t[a + 1] != 'e' || t[a + 2] != 't' || !is_space(t[a + 3]) {
+        return false;
+    }
+    var b = a + 3;
+    while b < i && is_space(t[b]) {
+        b += 1;
+    }
+    b < i && t[b] == '_' && (b + 1 == i || is_space(t[b + 1]) || t[b + 1] == ':' || t[b + 1] == '=')
 }
 
 // ---- absurd_compare (3.5) ------------------------------------------------------------------------------
@@ -525,9 +638,68 @@ fn redundant_cast(c: *Cx, p: *const Program, src: *const Source, e: i64, x: i64)
     }
     let ty = t[ty_lo..ty_hi];
     let at = Span { lo: xs.lo, hi: (ty_hi + f.base) as u32 };
-    let gone = Span { lo: (cut + f.base) as u32, hi: (ty_hi + f.base) as u32 };
-    let d = Diag.new_warning(at, format("this cast does nothing: the value's type is `", ty, "` already")).help(format("remove ` as ", ty, "`")).fix(format("remove ` as ", ty, "`"), diag.edit1(gone, format("")), "lint/redundant_cast#1");
+    var edit = diag.edit1(Span { lo: (cut + f.base) as u32, hi: (ty_hi + f.base) as u32 }, format(""));
+    // `(OPERAND) as T` where the cast is a whole value (after `=`, `=>`, `(` or `,`, before `;`,
+    // `,` or `)`): the parentheses go too (the L1a review's NIT 10).
+    // (The operand's span holds its parentheses; were they outside it, `cut` keeps them.)
+    let xl = xs.lo as i64 - f.base;
+    let xh = xs.hi as i64 - f.base;
+    if cut == xh && one_group(t[xl..xh]) && whole_value(t, xl, ty_hi) {
+        var a = xl + 1;
+        var z = xh - 1;
+        while a < z && is_space(t[a]) {
+            a += 1;
+        }
+        while z > a && is_space(t[z - 1]) {
+            z -= 1;
+        }
+        edit = diag.edit1(Span { lo: xs.lo, hi: (ty_hi + f.base) as u32 }, format(t[a..z]));
+    }
+    let d = Diag.new_warning(at, format("this cast does nothing: the value's type is `", ty, "` already")).help(format("remove ` as ", ty, "`")).fix(format("remove ` as ", ty, "`"), edit, "lint/redundant_cast#1");
     push(c, src, REDUNDANT_CAST, d, true);
+}
+
+/// Is `g` one parenthesised group, `(...)`, its first `(` closed by its last `)` (no string or
+/// character literal in it, nothing on more than one line)?
+fn one_group(g: str) -> bool {
+    if g.len < 3 || g[0] != '(' || g[g.len - 1] != ')' {
+        return false;
+    }
+    var depth = 0;
+    for i in 0..g.len {
+        let ch = g[i];
+        if ch == '"' || ch == '\'' || ch == '\n' || ch == '/' && i + 1 < g.len && (g[i + 1] == '/' || g[i + 1] == '*') {
+            return false;
+        }
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 && i + 1 < g.len {
+                return false;
+            }
+        }
+    }
+    depth == 0
+}
+
+/// Is the text `t[lo..hi]` a whole value where it stands, so that its outer parentheses can go:
+/// after `=` (not `==`, `!=`, `<=`, `>=`), `=>`, `(` or `,`, and before `;`, `,` or `)`?
+fn whole_value(t: str, lo: i64, hi: i64) -> bool {
+    var i = lo - 1;
+    while i >= 0 && is_space(t[i]) {
+        i -= 1;
+    }
+    if i < 1 {
+        return false;
+    }
+    let b = t[i];
+    let before = b == '(' || b == ',' || b == '=' && t[i - 1] != '=' && t[i - 1] != '!' && t[i - 1] != '<' && t[i - 1] != '>' || b == '>' && t[i - 1] == '=';
+    var j = hi;
+    while j < t.len && is_space(t[j]) {
+        j += 1;
+    }
+    before && j < t.len && (t[j] == ';' || t[j] == ',' || t[j] == ')')
 }
 
 /// Does `e` (or a part whose type comes from it) take its type from the expected type, so that
@@ -624,8 +796,19 @@ fn while_true(c: *Cx, p: *const Program, src: *const Source, e: i64, cond: i64) 
         return;
     }
     let at = Span { lo: (i + f.base) as u32, hi: cs.hi };
-    let d = Diag.new_warning(at, format("`while true` is `loop`")).help(format("write `loop`: then the checker knows the loop ends only by `break` or `return`")).fix(format("write `loop`"), diag.edit1(at, format("loop")), "lint/while_true#1");
-    push(c, src, WHILE_TRUE, d, true);
+    var d = Diag.new_warning(at, format("`while true` is `loop`")).help(format("write `loop`: then the checker knows the loop ends only by `break` or `return`"));
+    // (No fix when anything but white space, a comment, lies between `while` and `true`: the fix
+    // would delete it; the L1a review's NIT 9.)
+    var plain = true;
+    for j in i + 5..cs.lo as i64 - f.base {
+        if !is_space(t[j]) {
+            plain = false;
+        }
+    }
+    if plain {
+        d = d.fix(format("write `loop`"), diag.edit1(at, format("loop")), "lint/while_true#1");
+    }
+    push(c, src, WHILE_TRUE, d, plain);
 }
 
 // ---- collapsible_else_if (3.20) -----------------------------------------------------------------------------
@@ -739,7 +922,19 @@ fn collapsed(t: str, xl: i64, xh: i64, il: i64, ih: i64) -> Option<String> {
         if i >= ih {
             return None;
         }
-        append(&out, t[il..i], " ", comment);
+        // (CR LF line endings: the `if` line's CR goes after the comment, and the comment's own
+        // is dropped, so no lone CR is written; the L1a review's MINOR 4.)
+        var e = i;
+        var cr = "";
+        if e > il && t[e - 1] == '\r' {
+            e -= 1;
+            cr = "\r";
+        }
+        var cm = comment;
+        if cm.len > 0 && cm[cm.len - 1] == '\r' {
+            cm = cm[..cm.len - 1];
+        }
+        append(&out, t[il..e], " ", cm, cr);
     }
     var line_start = false;
     while i < ih {
@@ -767,8 +962,10 @@ fn collapsed(t: str, xl: i64, xh: i64, il: i64, ih: i64) -> Option<String> {
     Some(out)
 }
 
-/// Does a line break fall inside a string literal of `s` (`"..."` with `\` escapes; `//`
-/// comments skipped)?
+/// Does a line break fall inside a string literal of `s` (`"..."` with `\` escapes)? Read as
+/// the lexer reads it: `//` comments, nestable `/* */` comments, character literals (`'"'`,
+/// `'\''`) and labels (`'outer`) skipped, so none of them can flip a `"`'s parity (the L1a
+/// review's MINOR 3).
 fn broken_literal(s: str) -> bool {
     var i = 0;
     while i < s.len {
@@ -777,6 +974,43 @@ fn broken_literal(s: str) -> bool {
             while i < s.len && s[i] != '\n' {
                 i += 1;
             }
+            continue;
+        }
+        if ch == '/' && i + 1 < s.len && s[i + 1] == '*' {
+            var depth = 1;
+            i += 2;
+            while i < s.len && depth > 0 {
+                if s[i] == '/' && i + 1 < s.len && s[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if s[i] == '*' && i + 1 < s.len && s[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if ch == '\'' {
+            // A label (`'a` not followed by `'`), else a character literal (`'x'`, `'\n'`).
+            var j = i + 1;
+            if j < s.len && is_word(s[j]) && !(s[j] >= '0' && s[j] <= '9') {
+                while j < s.len && is_word(s[j]) {
+                    j += 1;
+                }
+                i = if j < s.len && s[j] == '\'' { j + 1 } else { j };
+                continue;
+            }
+            if j < s.len && s[j] == '\\' {
+                j += 2;
+            } else {
+                j += 1;
+            }
+            while j < s.len && s[j] != '\'' && s[j] != '\n' {
+                j += 1;
+            }
+            i = if j < s.len && s[j] == '\'' { j + 1 } else { j };
             continue;
         }
         if ch == '"' {
@@ -1029,12 +1263,22 @@ fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const
         if !own_span(c, src, l.decl) || text_of(src, l.decl) != name {
             continue;
         }
-        // "Remove it" only for a `let` or `var` whose value calls nothing and owns nothing.
+        // "Remove it" only for a `let` or `var` whose value has no effect and owns nothing.
         var removable = false;
         if l.kind == "let" || l.kind == "var" {
             if let Some(x) = c.inits.get(&key) {
-                removable = !has_call(p, *x) && owns_nothing(p, l.ty);
+                removable = !has_effect(p, *x) && owns_nothing(p, l.ty);
             }
+        }
+        let under = format("_", name);
+        // `_name` already written in the function (or a global or function of that name): the
+        // rename could capture its uses (`let _n = 10; for n in ..` read `_n`, then the loop's),
+        // so no fix (the L1a review's MAJOR 1).
+        if taken(c, p, src, l.decl, under[..]) {
+            let help = if removable { format("remove it, or rename it to a name starting with `_` (`", under, "` is taken here)") } else { format("rename it to a name starting with `_` to keep it (`", under, "` is taken here)") };
+            let d = Diag.new_warning(l.decl, format("`", name, "` is never read")).help(help);
+            push(c, src, UNUSED_VARIABLE, d, false);
+            continue;
         }
         let help = if removable { format("remove it, or name it `_", name, "` to keep it") } else { format("name it `_", name, "` to keep it") };
         let k = src.file_at(l.decl.lo);
@@ -1045,6 +1289,61 @@ fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const
         let d = Diag.new_warning(l.decl, format("`", name, "` is never read")).help(help).fix(format("name it `_", name, "`"), edit, "lint/unused_variable#1");
         push(c, src, UNUSED_VARIABLE, d, true);
     }
+}
+
+/// Is the name `under` (`_name`) written as a word in the outermost function holding `decl`
+/// (its closures included; the whole file outside a function), or the name of a global or
+/// function of the program's own files? Then renaming the binding to it isn't safe.
+fn taken(c: *const Cx, p: *const Program, src: *const Source, decl: Span, under: str) -> bool {
+    for g in p.globals.iter() {
+        if own_span(c, src, g.span) && (g.name == under || ends_with(g.name[..], under)) {
+            return true;
+        }
+    }
+    let k = src.file_at(decl.lo);
+    var lo: i64 = src.files[k].base;
+    var hi: i64 = lo + src.files[k].text.len;
+    var best = -1;
+    for f in 0..p.funcs.len {
+        let g = &p.funcs[f];
+        if !own_span(c, src, g.span) {
+            continue;
+        }
+        if g.name == under || ends_with(g.name[..], under) {
+            return true;
+        }
+        if g.bodiless() || g.inst.is_some() || g.end.hi <= g.span.lo || src.file_at(g.span.lo) != k {
+            continue;
+        }
+        if g.span.lo <= decl.lo && decl.lo < g.end.hi && (best < 0 || g.span.lo < p.funcs[best].span.lo) {
+            best = f;
+        }
+    }
+    if best >= 0 {
+        lo = p.funcs[best].span.lo as i64;
+        hi = p.funcs[best].end.hi as i64;
+    }
+    has_word(text_of(src, Span { lo: lo as u32, hi: hi as u32 }), under)
+}
+
+/// Does the qualified name `q` end in `.w` or `::w`?
+fn ends_with(q: str, w: str) -> bool {
+    q.len > w.len + 1 && q[q.len - w.len..] == w && (q[q.len - w.len - 1] == '.' || q[q.len - w.len - 1] == ':')
+}
+
+/// Does `w` occur in `t` as a whole word?
+fn has_word(t: str, w: str) -> bool {
+    if w.len == 0 || t.len < w.len {
+        return false;
+    }
+    var i = 0;
+    while i + w.len <= t.len {
+        if t[i] == w[0] && t[i..i + w.len] == w && (i == 0 || !is_word(t[i - 1])) && (i + w.len == t.len || !is_word(t[i + w.len])) {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Is the name at `t[lo..hi]` a struct pattern's shorthand field (`P { x, y }`), which a rename

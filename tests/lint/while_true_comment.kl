@@ -1,0 +1,15 @@
+// klc lint's `while_true` (lint-design.md 3.18) with a comment between `while` and `true`: the
+// fix would delete it, so none is offered (the L1a review's NIT 9).
+fn main() {
+    var i = 0;
+    while /* forever */ true { // lint: while_true
+        i += 1;
+        if i > 2 {
+            break;
+        }
+    }
+    while true { // lint: while_true
+        break;
+    }
+    print(i, "\n");
+}

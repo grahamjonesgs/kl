@@ -645,7 +645,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
     compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
     `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
-    `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`, `lint_rules.FOUND`/`TIME_MS`,
+    `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`, `lint_rules.FOUND`/`TIME_MS`, `lint.WARNED`
+    (on purpose: a `.kllint` warning is printed once per `klc lint`),
     `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
     whoever runs several compilations resets or
     restores them: `ide_begin`/`ide_end` (`jlib.ALL`, `graph.GQUIET`, `REC`, `NOTES`,
