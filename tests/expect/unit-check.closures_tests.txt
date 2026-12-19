@@ -147,6 +147,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 50
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F1 P100 S32 350 363 unit false stmt -
+sh5| view-obligation P100 S32 350 363 gens [P100] targs [S32] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F0 P99 29-30 "the result `H<F>` holds `F`") (F1 P100 ok) (F2 P101 ok) (F3 P102 164-165 "`h` is a `H<F>`, which holds `F` in another type") (F4 P103 ok) (F5 P104 ok) (F6 P105 ok)]
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit check.closures_tests/capture_table.1.kl
 status 0
@@ -209,6 +216,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit check.closures_tests/closure_type_parameters.1.kl
 status 0
@@ -285,6 +297,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit check.closures_tests/fn_traits_table.1.kl
 status 0
@@ -331,6 +348,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit check.closures_tests/library_closure_parameters.1.kl
 status 0
@@ -359,6 +381,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 121
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F121 P200 S85 50200 50309 unit false stmt -
+sh5| view-obligation P200 S85 50200 50309 gens [P199 P200] targs [P196, S85] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P151 9168-9169 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P152 9371-9372 "the result `iter.Filter<Self, P>` holds `P`") (F37 P154 9581-9582 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P155 9809-9810 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P156 10048-10049 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P158 10285-10286 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P159 10500-10501 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P161 10739-10740 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P164 11015-11016 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P165 ok) (F45 P167 ok) (F46 P168 ok) (F47 P169 ok) (F48 P170 ok) (F49 P171 ok) (F50 P173 ok) (F51 P174 ok) (F52 P176 ok) (F53 P178 ok) (F54 P179 ok) (F55 P180 ok) (F120 P198 ok) (F121 P200 ok) (F122 P202 ok) (F123 P204 ok) (F124 P206 ok) (F125 P208 ok) (F128 P212 ok)]
+sh5| verdicts result_only [(F35 P150 9165-9166 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P153 9578-9579 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P157 10282-10283 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P160 10726-10727 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P163 11012-11013 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P166 11518-11519 "a parameter's type holds `B`") (F50 P172 ok) (F52 P175 14101-14117 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P177 14719-14735 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F120 P197 50200-50309 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit check.closures_tests/move_captures.1.kl
 status 0
@@ -390,6 +419,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit check.closures_tests/result_only_fixpoint.1.kl
 status 0
@@ -493,3 +527,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 45
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F0 P98 () 328 339 unit true stmt -
+sh5| obligation F1 P100 () 341 353 unit true stmt -
+sh5| obligation F2 P102 () 355 371 unit true stmt -
+sh5| verdicts call_only [(F0 P99 ok) (F1 P101 ok) (F2 P103 ok) (F3 P105 ok)]
+sh5| verdicts result_only [(F0 P98 ok) (F1 P100 ok) (F2 P102 ok) (F3 P104 236-237 "the result `[dyn]R` holds `R` in another type")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

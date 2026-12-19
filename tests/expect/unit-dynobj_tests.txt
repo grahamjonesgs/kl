@@ -34,6 +34,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/lazy_slots.1.kl
 status 0
@@ -114,6 +119,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 41
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/names_in_the_ir.1.kl
 status 0
@@ -161,6 +171,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/object_safety_rules.1.kl
 status 1
@@ -171,6 +186,11 @@ err| object_safety_rules.1.kl:1:15: note: declared here
 err| 1 | trait T { let N: i64; }
 err|   |               ^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/object_safety_rules.2.kl
 status 1
@@ -178,6 +198,11 @@ err| object_safety_rules.2.kl:1:9: error: `Clone` can't be a `dyn` type: `clone`
 err| 1 | fn f(x: *const dyn Clone) {}
 err|   |         ^^^^^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/object_safety_rules.3.kl
 status 1
@@ -186,6 +211,11 @@ err| 1 | fn f(x: *const dyn Iterator) {}
 err|   |         ^^^^^^^^^^^^^^^^^^^
 err|   = note: a trait object's methods must have the same signature for every type behind it, so it says what each associated type is
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/object_safety_rules.4.kl
 status 1
@@ -194,6 +224,11 @@ err| 2 | fn f(x: *const dyn C) {}
 err|   |                    ^
 err|   = help: write it: `dyn C<TYPE>`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/object_safety_rules.5.kl
 status 0
@@ -213,6 +248,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit dynobj_tests/slots_and_dispatch.1.kl
 status 0
@@ -279,3 +319,8 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

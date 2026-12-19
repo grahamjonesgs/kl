@@ -9,6 +9,11 @@ err| 7 |     let h: fn(*S) = g;
 err|   |                     ^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.2.kl
 status 1
@@ -17,6 +22,11 @@ err| 4 | var G: fn(*S) = g;
 err|   |                 ^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.3.kl
 status 1
@@ -26,6 +36,11 @@ err|   |                                        ^^^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err|   = help: call it from a plain function (not a closure, a trait's method or an `export fn`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.4.kl
 status 0
@@ -61,6 +76,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.5.kl
 status 1
@@ -69,6 +89,11 @@ err| 5 | impl HasF for K { let F: fn(*S) = S.perm2; }
 err|   |                                   ^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.6.kl
 status 1
@@ -78,6 +103,11 @@ err|   |                                        ^^^^^^^^^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err|   = help: call it from a plain function (not a closure, a trait's method or an `export fn`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.7.kl
 status 1
@@ -87,6 +117,11 @@ err|   |                ^^^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err|   = help: call it from a plain function (not a closure, a trait's method or an `export fn`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.8.kl
 status 1
@@ -96,6 +131,11 @@ err|   |     ^^^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err|   = help: call it from a plain function (not a closure, a trait's method or an `export fn`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/gates.9.kl
 status 1
@@ -105,6 +145,11 @@ err|   |                                      ^^^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err|   = help: call it from a plain function (not a closure, a trait's method or an `export fn`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_closure_reaches_held_chain.1.kl
 status 0
@@ -164,6 +209,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_forgets_lent_tuple.1.kl
 status 0
@@ -213,6 +263,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_keeps_origins_and_sets.1.kl
 status 0
@@ -259,6 +314,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_keeps_origins_and_sets.2.kl
 status 1
@@ -273,6 +333,11 @@ err| 14 |     print(t.0.r2[0], "\n");
 err|    |           ^^^^^^^^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_keeps_taint.1.kl
 status 1
@@ -286,6 +351,11 @@ err| 16 |     print(g(t), "\n");
 err|    |           ^^^^
 err|   = help: give the element a view apart from what `t` holds, or make the view where it is used; to swap two elements, assign both before `t` is used (`let x = t.0; t.0 = t.1; t.1 = x;`) or the whole tuple (`t = (t.1, t.0);`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_keeps_unrelated_tuple.1.kl
 status 0
@@ -342,6 +412,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_survives_join.1.kl
 status 0
@@ -393,6 +468,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/merge_survives_join.2.kl
 status 0
@@ -444,6 +524,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/provided_body_instance_is_trait_method.1.kl
 status 0
@@ -481,6 +566,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_accepts.1.kl
 status 0
@@ -522,6 +612,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_accepts.2.kl
 status 0
@@ -553,6 +648,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_param_copy.1.kl
 status 0
@@ -595,6 +695,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_param_copy.2.kl
 status 0
@@ -637,6 +742,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.1.kl
 status 1
@@ -647,6 +757,11 @@ err|   = note: `self.sv.r1` may take only static text or a copy of what it holds
 err|   = note: `self.sv` is a view `self` holds: store through `sv`'s own parameter, in a method of `S`
 err|   = help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.10.kl
 status 1
@@ -657,6 +772,11 @@ err|   = note: `self.peeked` may take only static text or a copy of what it hold
 err|   = note: `self.peeked` may take another part's view only while the `WLexer` holds no writable view, and `out` is one
 err|   = help: build a new `WLexer` where it is kept (`x = WLexer { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.11.kl
 status 1
@@ -667,6 +787,11 @@ err|   = note: `self.r1` may take only static text or a copy of what it holds it
 err|   = note: a store from one of a `S`'s parts into another isn't in Kl yet in a trait's method: its callers can't see it
 err|   = help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.2.kl
 status 0
@@ -703,6 +828,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.3.kl
 status 1
@@ -713,6 +843,11 @@ err|   = note: `p.r1` may take only static text or a copy of what it holds itsel
 err|   = note: a store from one of a `S`'s parts into another isn't in Kl yet in a closure: its callers can't see it
 err|   = help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.4.kl
 status 1
@@ -723,6 +858,11 @@ err|   = note: `self.peeked` may take only static text or a copy of what it hold
 err|   = note: `Lexer<T>`'s `T` may hold a writable view, as far as this generic `impl` knows
 err|   = help: build a new `Lexer<T>` where it is kept (`x = Lexer<T> { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.5.kl
 status 0
@@ -758,6 +898,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.6.kl
 status 1
@@ -768,6 +913,13 @@ err|   = note: `*all` may take only static text or a copy of what it holds itsel
 err|   = note: through a view of a `[dyn]Lexer`, only its elements' own views may be stored back: a whole store across them isn't in Kl yet
 err|   = help: build a new `[dyn]Lexer` where it is kept (`x = [dyn]Lexer { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| obligation F148 P243 S109 50463 50572 unit false stmt -
+sh5| view-obligation P243 S109 50463 50572 gens [P242 P243] targs [P239, S109] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F37 P174 9431-9432 "the result `iter.Map<Self, F, B>` holds `F`") (F38 P175 9634-9635 "the result `iter.Filter<Self, P>` holds `P`") (F39 P177 9844-9845 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F40 P178 10072-10073 "the result `iter.TakeWhile<Self, P>` holds `P`") (F41 P179 10311-10312 "the result `iter.SkipWhile<Self, P>` holds `P`") (F42 P181 10548-10549 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F43 P182 10763-10764 "the result `iter.Inspect<Self, F>` holds `F`") (F44 P184 11002-11003 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F45 P187 11278-11279 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F46 P188 ok) (F47 P190 ok) (F48 P191 ok) (F49 P192 ok) (F50 P193 ok) (F51 P194 ok) (F52 P196 ok) (F53 P197 ok) (F54 P199 ok) (F55 P201 ok) (F56 P202 ok) (F57 P203 ok) (F59 P205 ok) (F69 P209 ok) (F70 P211 ok) (F147 P241 ok) (F148 P243 ok) (F149 P245 ok) (F150 P247 ok) (F151 P249 ok) (F152 P251 ok) (F155 P255 ok)]
+sh5| verdicts result_only [(F37 P173 9428-9429 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F39 P176 9841-9842 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F42 P180 10545-10546 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F44 P183 10989-10990 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F45 P186 11275-11276 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F47 P189 11781-11782 "a parameter's type holds `B`") (F52 P195 ok) (F54 P198 14364-14380 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F55 P200 14982-14998 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F70 P210 21416-21417 "a parameter's type holds `B`") (F147 P240 50463-50572 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.7.kl
 status 1
@@ -777,6 +929,11 @@ err|   |                                        ^^^^^^^^^^^
 err|   = note: `self.p` would view what isn't `self`'s, but whoever lent `self` only knows the loans `self` carries
 err|   = help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.8.kl
 status 1
@@ -787,6 +944,11 @@ err|   = note: `s.r1` may take only static text or a copy of what it holds itsel
 err|   = note: a store from one of a `S`'s parts into another isn't in Kl yet in a trait's provided method: its callers can't see it
 err|   = help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/r1_refusals.9.kl
 status 1
@@ -797,6 +959,11 @@ err|   = note: `*self` may take only static text or a copy of what it holds itse
 err|   = note: a whole store of a non-literal value through `self` isn't in Kl yet: assign its fields (`self.r1 = ..; self.r2 = ..`)
 err|   = help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/summary_closure.1.kl
 status 0
@@ -882,6 +1049,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 47
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1x_tests/vbf23_unchanged.1.kl
 status 0
@@ -924,3 +1096,8 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

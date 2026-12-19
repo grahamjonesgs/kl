@@ -23,6 +23,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/e5_takes_the_receiver.1.kl
 status 0
@@ -47,6 +52,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/elision_of_unwritten_signatures.1.kl
 status 0
@@ -100,6 +110,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/lifetimes_stay_out_of_types.1.kl
 status 0
@@ -134,6 +149,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.1.kl
 status 1
@@ -142,6 +162,11 @@ err| 2 | impl L { fn f<'a>(self) {} }
 err|   |               ^^
 err|   = note: a method's lifetimes may not shadow its `impl`'s (Rust's E0496)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.2.kl
 status 1
@@ -150,6 +175,11 @@ err| 1 | fn f<'a, 'b>(x: str<'a>, y: str<'b>) -> str { x }
 err|   |                                         ^^^
 err|   = help: write one of `f`'s lifetimes on the result, `-> str<'a>`, and on the parameters it views
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.3.kl
 status 1
@@ -158,6 +188,11 @@ err| 1 | fn f<'a, 'a>(x: str<'a>) {}
 err|   |          ^^
 err|   = help: give each lifetime its own name
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.4.kl
 status 1
@@ -166,6 +201,11 @@ err| 1 | fn main() { let x: str<'a> = "x"; }
 err|   |                        ^^
 err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.5.kl
 status 1
@@ -174,6 +214,11 @@ err| 1 | fn f(x: str<'b>) -> i64 { x.len }
 err|   |             ^^
 err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.6.kl
 status 1
@@ -181,6 +226,11 @@ err| the_names_level_errors.6.kl:1:9: error: lifetimes come before type paramete
 err| 1 | fn f<T, 'a>(x: str<'a>, t: T) {}
 err|   |         ^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.7.kl
 status 1
@@ -189,6 +239,11 @@ err| 3 | impl T for R<'static> { fn f(self) -> i64 { 0 } }
 err|   |              ^^^^^^^
 err|   = note: a trait's `impl` applies to every lifetime its type is used with (the checker never chooses an `impl` by lifetimes)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lifetimes_tests/the_names_level_errors.8.kl
 status 0
@@ -215,6 +270,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives [(F0 [(P98 "a")])]
 
 == unit lifetimes_tests/written_lifetimes_route_by_the_outlives_closure.1.kl
 status 0
@@ -271,3 +331,8 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

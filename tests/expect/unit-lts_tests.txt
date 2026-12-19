@@ -43,6 +43,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.1.kl
 status 1
@@ -57,6 +62,13 @@ err| 8 |     print(all[0].f, "\n");
 err|   |           ^^^^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| obligation F121 P200 S82 50288 50397 unit false stmt -
+sh5| view-obligation P200 S82 50288 50397 gens [P199 P200] targs [P196, S82] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P151 9256-9257 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P152 9459-9460 "the result `iter.Filter<Self, P>` holds `P`") (F37 P154 9669-9670 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P155 9897-9898 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P156 10136-10137 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P158 10373-10374 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P159 10588-10589 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P161 10827-10828 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P164 11103-11104 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P165 ok) (F45 P167 ok) (F46 P168 ok) (F47 P169 ok) (F48 P170 ok) (F49 P171 ok) (F50 P173 ok) (F51 P174 ok) (F52 P176 ok) (F53 P178 ok) (F54 P179 ok) (F55 P180 ok) (F120 P198 ok) (F121 P200 ok) (F122 P202 ok) (F123 P204 ok) (F124 P206 ok) (F125 P208 ok) (F128 P212 ok)]
+sh5| verdicts result_only [(F35 P150 9253-9254 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P153 9666-9667 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P157 10370-10371 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P160 10814-10815 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P163 11100-11101 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P166 11606-11607 "a parameter's type holds `B`") (F50 P172 ok) (F52 P175 14189-14205 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P177 14807-14823 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F120 P197 50288-50397 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.2.kl
 status 1
@@ -64,6 +76,11 @@ err| leaf_stores.2.kl:5:23: error: mismatched types: expected [dyn]i64, found [1
 err| 5 |     let z: [dyn]i64 = [9];
 err|   |                       ^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.3.kl
 status 0
@@ -88,6 +105,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.4.kl
 status 0
@@ -115,6 +137,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 119
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F122 P200 S82 50255 50364 unit false stmt -
+sh5| view-obligation P200 S82 50255 50364 gens [P199 P200] targs [P196, S82] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P151 9223-9224 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P152 9426-9427 "the result `iter.Filter<Self, P>` holds `P`") (F38 P154 9636-9637 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P155 9864-9865 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P156 10103-10104 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P158 10340-10341 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P159 10555-10556 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P161 10794-10795 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P164 11070-11071 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P165 ok) (F46 P167 ok) (F47 P168 ok) (F48 P169 ok) (F49 P170 ok) (F50 P171 ok) (F51 P173 ok) (F52 P174 ok) (F53 P176 ok) (F54 P178 ok) (F55 P179 ok) (F56 P180 ok) (F121 P198 ok) (F122 P200 ok) (F123 P202 ok) (F124 P204 ok) (F125 P206 ok) (F126 P208 ok) (F129 P212 ok)]
+sh5| verdicts result_only [(F36 P150 9220-9221 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P153 9633-9634 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P157 10337-10338 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P160 10781-10782 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P163 11067-11068 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P166 11573-11574 "a parameter's type holds `B`") (F51 P172 ok) (F53 P175 14156-14172 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P177 14774-14790 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P197 50255-50364 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.5.kl
 status 1
@@ -127,6 +156,11 @@ err|   |                      ^^
 err|   = note: the views an owner holds are one holder: whatever is given it, or a view of one of its elements, may write through one view while it reads through another
 err|   = help: store a view of another place, or keep the two views in different variables
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.6.kl
 status 1
@@ -141,6 +175,11 @@ err| 5 |     ps.push(&x);
 err|   |     ^^^^^^^^^^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/leaf_stores.7.kl
 status 1
@@ -150,6 +189,13 @@ err|   |                                   ^
 err|   = note: the views `*v` holds are what whoever lent `v` knows of; a view stored through `v` would outlive what it views without them knowing (a setter's value must live as long as what it is stored in: name its lifetime as the owner's, `x: S<'a>`)
 err|   = help: store into the owner where it is a local variable; through a view, store only static values (a view from elsewhere: name its lifetime as the owner's, `x: S<'a>`)
 err| 1 error found
+sh5| obligation F122 P200 S82 50263 50372 unit false stmt -
+sh5| view-obligation P200 S82 50263 50372 gens [P199 P200] targs [P196, S82] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P151 9231-9232 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P152 9434-9435 "the result `iter.Filter<Self, P>` holds `P`") (F38 P154 9644-9645 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P155 9872-9873 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P156 10111-10112 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P158 10348-10349 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P159 10563-10564 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P161 10802-10803 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P164 11078-11079 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P165 ok) (F46 P167 ok) (F47 P168 ok) (F48 P169 ok) (F49 P170 ok) (F50 P171 ok) (F51 P173 ok) (F52 P174 ok) (F53 P176 ok) (F54 P178 ok) (F55 P179 ok) (F56 P180 ok) (F121 P198 ok) (F122 P200 ok) (F123 P202 ok) (F124 P204 ok) (F125 P206 ok) (F126 P208 ok) (F129 P212 ok)]
+sh5| verdicts result_only [(F36 P150 9228-9229 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P153 9641-9642 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P157 10345-10346 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P160 10789-10790 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P163 11075-11076 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P166 11581-11582 "a parameter's type holds `B`") (F51 P172 ok) (F53 P175 14164-14180 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P177 14782-14798 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P197 50263-50372 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/rule_1_and_2.1.kl
 status 1
@@ -159,6 +205,11 @@ err|   |     ^
 err|   = note: an owner holding views is a view itself: it lives only in parameters, local variables, temporaries and marked structs' fields, so the compiler can check that none outlives what it views
 err|   = help: keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/rule_1_and_2.2.kl
 status 1
@@ -168,6 +219,11 @@ err|   |             ^^^^^^
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err|   = help: store an `Option` of an index or of an owner instead (`Option<i64>`, `Option<String>`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/rule_1_and_2.3.kl
 status 1
@@ -177,6 +233,11 @@ err|   |                   ^
 err|   = note: `alloc` gives zeroed memory, and a view (a `str`, a `*T`, a slice) or a value holding one has no zero value that views anything
 err|   = help: make a `S` value first, then box it (`box x`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/rule_1_and_2.4.kl
 status 1
@@ -187,6 +248,11 @@ err|   = note: an owner holding views is a view itself: it lives only in paramet
 err|   = help: keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views
 err|   = help: to hold views, mark the struct: `struct H<'a> { .. }`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/rule_1_and_2.5.kl
 status 1
@@ -196,6 +262,11 @@ err|   |                 ^^^^^^
 err|   = note: a view struct lives only in locals, parameters and temporaries, where the compiler checks that its views don't outlive what they view
 err|   = help: keep indexes into the text, or a String, in what the raw pointer points to
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/swaps.1.kl
 status 1
@@ -205,6 +276,13 @@ err|   |                           ^^^^^^^^^
 err|   = note: whoever lent the view knows only the views it lent; a swap through it would give them views they don't know of (Kl doesn't follow an owner's views swapped through a view yet)
 err|   = help: swap where the owner is a local, or assign through the view only static values
 err| 1 error found
+sh5| obligation F122 P200 S83 50213 50322 unit false stmt -
+sh5| view-obligation P200 S83 50213 50322 gens [P199 P200] targs [P196, S83] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P151 9181-9182 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P152 9384-9385 "the result `iter.Filter<Self, P>` holds `P`") (F38 P154 9594-9595 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P155 9822-9823 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P156 10061-10062 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P158 10298-10299 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P159 10513-10514 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P161 10752-10753 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P164 11028-11029 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P165 ok) (F46 P167 ok) (F47 P168 ok) (F48 P169 ok) (F49 P170 ok) (F50 P171 ok) (F51 P173 ok) (F52 P174 ok) (F53 P176 ok) (F54 P178 ok) (F55 P179 ok) (F56 P180 ok) (F121 P198 ok) (F122 P200 ok) (F123 P202 ok) (F124 P204 ok) (F125 P206 ok) (F126 P208 ok) (F129 P212 ok)]
+sh5| verdicts result_only [(F36 P150 9178-9179 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P153 9591-9592 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P157 10295-10296 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P160 10739-10740 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P163 11025-11026 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P166 11531-11532 "a parameter's type holds `B`") (F51 P172 ok) (F53 P175 14114-14130 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P177 14732-14748 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P197 50213-50322 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/swaps.2.kl
 status 0
@@ -240,6 +318,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/swaps.3.kl
 status 1
@@ -254,6 +337,11 @@ err| 9 |     print(b.len, "\n");
 err|   |           ^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lts_tests/swaps.4.kl
 status 1
@@ -268,3 +356,8 @@ err| 9 |     print(b[0].f, "\n");
 err|   |           ^^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
