@@ -14099,4 +14099,25 @@ server's environment), so a `KLK_LSP_CACHECHECK` line in a record's stderr makes
 
 ### 92.7 Gates
 
-(Filled in after the run.)
+On dff5d8c2 (the write-up above; the tree clean, sources f8b25205, b825633d's build by
+`bootstrap/build.sh`, the fixed point held at both targets): `refactor_check.py --base 2f5a3e5b
+--log ~/.cache/kl-lspA3-tmp/logs/gates` under kl-heavy.sh, GATES_CARGO through kl-cargo-slot.sh, the
+corpus lock held by its caller outside the timeout (refactor_check saw it held).
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate; summary `flags none`, `exit 0`, head dff5d8c2, clean |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 27 and 35 passed |
+| lspgold | 5,175 jobs, 0 differ, 0 stale |
+| lspnocache | 858 jobs (sampled), 0 differ |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,943 jobs (the cache part 911), 0 differ |
+| applyfix | 3,607 jobs, 0 differ |
+| fixedpoint | holds; dumps C and D identical |
+| suite | 16,464 passed, 0 failed |
+| refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
+
+This section is a docs-only commit after the run, so the log is of dff5d8c2, not of the head.
