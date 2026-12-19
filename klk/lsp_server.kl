@@ -366,7 +366,7 @@ impl Server {
     /// file changed.
     pub fn check_disk(var self) {
         var seen: [dyn]String = [];
-        var found: [dyn]paths.Read = [];
+        var found: [dyn]lsp_base.Found = [];
         var stale: [dyn]bool = [];
         var any = false;
         for i in 0..self.docs.len {
@@ -386,10 +386,11 @@ impl Server {
                         }
                         if j < 0 {
                             seen.push(r.path.clone());
-                            found.push(paths.read_module(r.path[..]));
+                            let now = paths.read_module(r.path[..]);
+                            found.push(lsp_base.found_of(&now));
                             j = seen.len - 1;
                         }
-                        if !lsp_base.same_read(&found[j], &r.got) {
+                        if !lsp_base.same_found(&found[j], &r.got) {
                             gone = true;
                             break;
                         }
@@ -784,7 +785,8 @@ fn reads_hold(a: *Analysis, open: []const OpenRef, path: str) -> bool {
             continue;
         }
         let (o, got) = lsp_base.lookup(open, a.reads[i].path[..]);
-        if !lsp_base.same_read(&got, &a.reads[i].got) {
+        let now = lsp_base.found_of(&got);
+        if !lsp_base.same_found(&now, &a.reads[i].got) {
             return false;
         }
         a.reads[i].open = o;

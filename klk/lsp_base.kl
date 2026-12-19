@@ -797,7 +797,38 @@ pub struct ReadRec {
     path: String,
     /// Found in an open document (else the disk was read, or it is missing there).
     open: bool,
-    got: paths.Read,
+    got: Found,
+}
+
+/// What a lookup found, kept small (`found_of`): the kind (0 missing, 1 unreadable, 2 a text),
+/// the reason it is unreadable, and a text's length and two 64-bit digests (FNV-1a and a
+/// multiply-xorshift one), not the text: klk's modules are about 6 MB, held by every analysis
+/// otherwise. Two texts that differ agree on all three with a chance of about 2^-128.
+pub struct Found {
+    kind: i64,
+    why: String,
+    len: i64,
+    h: u64,
+    g: u64,
+}
+
+/// `r` kept as a `Found`.
+pub fn found_of(r: *const paths.Read) -> Found {
+    match *r {
+        paths.Read.Missing => Found { kind: 0, why: [], len: 0, h: 0, g: 0 },
+        paths.Read.Failed(w) => Found { kind: 1, why: format(w), len: 0, h: 0, g: 0 },
+        paths.Read.Text(t) => {
+            var h: u64 = 0xcbf2_9ce4_8422_2325;
+            var g: u64 = 0x243f_6a88_85a3_08d3;
+            for b in t {
+                h = h ^ b as u64;
+                h = h * 0x0000_0100_0000_01b3;
+                g = (g + b as u64 + 1) * 0x9e37_79b9_7f4a_7c15;
+                g = g ^ (g >> 29);
+            }
+            Found { kind: 2, why: [], len: t.len, h: h, g: g }
+        }
+    }
 }
 
 /// The reads of the analysis being made (`read_open`), taken by `analyze`.
@@ -824,21 +855,8 @@ fn text_of(r: *const paths.Read) -> Option<String> {
 }
 
 /// Do two of the loader's finds agree (the same text, the same error, both missing)?
-pub fn same_read(a: *const paths.Read, b: *const paths.Read) -> bool {
-    match *a {
-        paths.Read.Missing => match *b {
-            paths.Read.Missing => true,
-            _ => false,
-        },
-        paths.Read.Failed(x) => match *b {
-            paths.Read.Failed(y) => x[..] == y[..],
-            _ => false,
-        },
-        paths.Read.Text(x) => match *b {
-            paths.Read.Text(y) => x[..] == y[..],
-            _ => false,
-        },
-    }
+pub fn same_found(a: *const Found, b: *const Found) -> bool {
+    a.kind == b.kind && a.why == b.why && a.len == b.len && a.h == b.h && a.g == b.g
 }
 
 /// modules.kl's `READ_HOOK` while an analysis runs: the open document that is file `p`, else
@@ -870,7 +888,8 @@ fn read_open(p: str) -> Option<String> {
         }
     }
     if !seen {
-        READS.push(ReadRec { path: format(p), open: o, got: got });
+        let f = found_of(&got);
+        READS.push(ReadRec { path: format(p), open: o, got: f });
     }
     out
 }
