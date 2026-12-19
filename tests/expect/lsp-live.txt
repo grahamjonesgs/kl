@@ -2525,6 +2525,20 @@ blk 8 957b2c0429a0 797d707d32d3 e10829d9c71e 641818ecf4b5 e65ed61c42e8 57ec84292
 blk 16 746ec1c22b50 3a19e31a60f5 204d673f7540 11c9d2c0f795 10583880ff44
 tree 0 e3b0c44298fc1c14
 
+== live sessions cancel_answered.log
+status 0
+ran-to-end 1
+msgs 19 1d46c3c1db2204f6
+blk 0 82c4337a15fe c9a964ba7cb7
+tree 0 e3b0c44298fc1c14
+
+== live sessions cancel_in_batch.log
+status 0
+ran-to-end 1
+msgs 26 fd4b199262eb3822
+blk 0 5db2cdda7cfc 8dde1341befd
+tree 0 e3b0c44298fc1c14
+
 == live sessions completion_allow_all_zero_drop.2.log
 status 1
 ran-to-end 1

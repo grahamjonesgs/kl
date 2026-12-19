@@ -122,6 +122,118 @@ msgs 16 15888255f3702638
 blk 0 15888255f370
 err| <panic>
 
+== batch fixture cancel | analysis:1,analysis:2
+status 0
+msgs 11 ffe9b993338ea2c3
+blk 0 ffe9b993338e
+err| <panic>
+err| <panic>
+
+== batch fixture cancel | analysis:1,analysis:3
+status 0
+msgs 11 295fc15d568869c0
+blk 0 295fc15d5688
+err| <panic>
+err| <panic>
+
+== batch fixture cancel | analysis:1,request:textDocument/completion:1
+status 0
+msgs 11 c3b6ba0955b08214
+blk 0 c3b6ba0955b0
+err| <panic>
+err| <panic>
+
+== batch fixture cancel | analysis:1,request:textDocument/hover:3
+status 0
+msgs 11 8172a21a040d2e70
+blk 0 8172a21a040d
+err| <panic>
+err| <panic>
+
+== batch fixture cancel | analysis:2
+status 0
+msgs 11 98e5cab66c45d451
+blk 0 98e5cab66c45
+err| <panic>
+
+== batch fixture cancel | analysis:2,request:textDocument/hover:2
+status 0
+msgs 11 ae2c7d5e7dd8509a
+blk 0 ae2c7d5e7dd8
+err| <panic>
+err| <panic>
+
+== batch fixture cancel | analysis:3
+status 0
+msgs 11 3fb3a22285d3dc86
+blk 0 3fb3a22285d3
+err| <panic>
+
+== batch fixture cancel | answered:shutdown
+same-as base
+
+== batch fixture cancel | answered:textDocument/completion:1
+same-as base
+
+== batch fixture cancel | answered:textDocument/hover:2
+same-as base
+
+== batch fixture cancel | answered:textDocument/hover:3
+same-as base
+
+== batch fixture cancel | base
+status 0
+msgs 11 e73e0100c3f5b79e
+blk 0 e73e0100c3f5
+
+== batch fixture cancel | published:1
+same-as base
+
+== batch fixture cancel | published:2
+same-as base
+
+== batch fixture cancel | request:textDocument/completion
+status 0
+msgs 11 1763566a70184c0b
+blk 0 1763566a7018
+err| <panic>
+
+== batch fixture cancel | request:textDocument/hover
+status 0
+msgs 11 d579de46c4a913e2
+blk 0 d579de46c4a9
+err| <panic>
+
+== batch fixture cancel | request:textDocument/hover:2
+status 0
+msgs 11 e8b954ea0f64bf28
+blk 0 e8b954ea0f64
+err| <panic>
+
+== batch fixture cancel | request:textDocument/hover:3
+status 0
+msgs 11 5fb8f38617971c20
+blk 0 5fb8f3861797
+err| <panic>
+
+== batch fixture cancel | write:textDocument/hover
+status 0
+msgs 11 d579de46c4a913e2
+blk 0 d579de46c4a9
+err| <panic>
+
+== batch fixture cancel | write:textDocument/hover:2
+status 0
+msgs 11 e8b954ea0f64bf28
+blk 0 e8b954ea0f64
+err| <panic>
+
+== batch fixture cancel | write:textDocument/hover:3
+status 0
+msgs 11 5fb8f38617971c20
+blk 0 5fb8f3861797
+err| <panic>
+
 == batch fixture crash | analysis:1,analysis:18
 status 0
 msgs 29 19f880c664891d93
