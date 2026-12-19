@@ -12840,6 +12840,16 @@ The Rust klc stays reachable at the commit seed 1 was made from (bootstrap/SEED,
 rust-klc`); its last state (KF14–KF16 came after seed 1) is h2's parent on main, 2a5f6ba. The tag is made with the merge, not on the branch (§76.7):
 
     git tag -a seed-1 f921a91 -m "seed 1: the commit bootstrap/klc-seed.bc.xz (seed 1) was made from; its src/ is the Rust klc, retired at h2 (SELF_HOSTING_PLAN §85)"
+    git push origin seed-1
+
+(`git push` sends no tags: without the second command the tag exists on one machine only, and a
+clone's `--verify-seed` prints the "no tag" note, using the commit.)
+
+**After the merge, in every checkout from before h2** (~/Documents/src/kl among them): run
+`bootstrap/build.sh`, then `editors/install-vscode.sh` again (its kl-install.json may name
+`target/release/klc`, the Rust klc: the extension, 0.16.2, warns and runs build/klc in its place),
+and delete `target/release/klc` and `target/debug/klc` (target/ is ignored by git, so the merge
+leaves them). The README ("Editor support") and the guide's chapter 22 say the same for users.
 
 `bootstrap/build.sh` checks each `seed-N` tag that exists against SEED's commit (a tag naming
 another commit fails; a missing one is a note). bootstrap/SEED and reseed.sh say the same:
@@ -12855,7 +12865,8 @@ previous is the Rust klc of the tag, so the check needs it built:
 
 (Without `--rust-klc`, `--verify-seed` makes the worktree of the tag and runs cargo itself.) The
 Rust klc's `--emit-ll` of klk at the tag must be seed 1's bitcode, module for module through
-llvm-dis; then each later seed is checked from the seed before it.
+llvm-dis; then each later seed is checked from the seed before it. `--rust-klc K` refuses a Kl klc
+(klc-tools or BUILD-INFO beside K, or no rustc library in it: §85.8).
 
 ### 85.2 What went, and what judges it now
 
