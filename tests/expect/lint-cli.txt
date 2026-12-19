@@ -1,6 +1,9 @@
 # Expected results (lint-cli): klk/tools/expect.py writes this file (--update) and checks
 # it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
 
+== lint klk attributes
+klk lint attributes: 0
+
 == lint-cli 
 status 2
 err| klc lint: no files given
@@ -143,10 +146,14 @@ out|        klc lint --list            the lints: name, group, default level, on
 out|        klc lint --explain NAME    what a lint flags and why, with an example
 out|
 out| Levels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,
-out| else the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; then
-out| -D warnings, which denies the lints still at warn (not the compiler's own warnings).
+out| else the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the
+out| attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or
+out| method (the innermost wins); then -D warnings, which denies the lints still at warn (not
+out| the compiler's own warnings).
 out| .kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes
 out| no|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.
+out| --names lists every lint name klc accepts in an attribute (its own warnings' too): name,
+out| group, default level.
 
 == lint-cli --list
 status 0
@@ -166,6 +173,18 @@ err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnin
 err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
+
+== lint-cli --names
+status 0
+out| all_zero_drop correctness warn
+out| unused_result correctness warn
+out| unreachable_code correctness warn
+out| absurd_compare correctness warn
+out| unused_variable unused warn
+out| dead_code unused warn
+out| redundant_cast clarity warn
+out| while_true style warn
+out| collapsible_else_if style warn
 
 == lint-cli --target z80 x.kl
 status 2

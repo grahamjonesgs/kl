@@ -2429,6 +2429,8 @@ ref_mut.self_var.lifetimes_two_w03_method.1 x86_64-linux	s 1	e 1e63434d225f	i -
 ref_mut.self_var.lifetimes_two_w04_impl_bare_header.1 x86_64-linux	s 1	e 459faa0acdfc	i -
 ref_mut.self_var.lifetimes_two_w08_ctor_assoc.1 klausscpu-linux	s 1	e 94aa9c0d0c67	i -
 ref_mut.self_var.lifetimes_two_w08_ctor_assoc.1 x86_64-linux	s 1	e 94aa9c0d0c67	i -
+ref_mut.self_var.lint_attributes.1 x86_64-linux	s 1	e ada9cb499b90	i -
+ref_mut.self_var.lint_attributes.2 x86_64-linux	s 1	e e24c107abcdc	i -
 ref_mut.self_var.loanhole_two_phase_ok.2 x86_64-linux	s 1	e 07d38783e87e	i -
 ref_mut.self_var.lt2_g04_own_iter_method.1 x86_64-linux	s 0	e -	i 890bd725b16a1675
 ref_mut.self_var.lt2u_f8a19_generic_impl_f8_method_alive.1 x86_64-linux	s 1	e 23e02ab4370f	i -
@@ -3363,6 +3365,9 @@ reorder.dup.linked_list.1 klausscpu-linux	s 1	e 2a8f34e079ba	i -
 reorder.dup.linked_list.1 x86_64-linux	s 1	e 2a8f34e079ba	i -
 reorder.dup.linked_list.3 klausscpu-linux	s 0	e -	i 7249011a78d4387e
 reorder.dup.linked_list.3 x86_64-linux	s 0	e -	i 6945188204b69938
+reorder.dup.lint_attributes.1 x86_64-linux	s 0	e -	i 57912560af7d224c
+reorder.dup.lint_attributes.3 x86_64-linux	s 0	e -	i 705a6df58aadd86c
+reorder.dup.lint_attributes.4 x86_64-linux	s 0	e -	i 54c6cbdf5e83c7ae
 reorder.dup.loanhole_cursor_ok.1 x86_64-linux	s 0	e -	i 304054102206082b
 reorder.dup.loanhole_cursor_ok.2 klausscpu-linux	s 0	e -	i 51a42d8130eea92d
 reorder.dup.loanhole_cursor_ok.2 x86_64-linux	s 0	e -	i 3fac95e1cd26c853
@@ -5472,6 +5477,7 @@ reorder.swap.link_section.2 x86_64-linux	s 0	e -	i be8a9d224ad0b510
 reorder.swap.link_section.4 x86_64-linux	s 0	e -	i 936d8ba531f22121
 reorder.swap.linked_list.2 x86_64-linux	s 0	e -	i cab9a88a5872de25
 reorder.swap.linked_list.4 x86_64-linux	s 0	e -	i b0fa8e862ff47c18
+reorder.swap.lint_attributes.2 x86_64-linux	s 0	e -	i 2396a04af840874c
 reorder.swap.loanhole_cursor_ok.3 x86_64-linux	s 0	e -	i ecf9dc5f997220d0
 reorder.swap.loanhole_two_phase_ok.1 x86_64-linux	s 0	e -	i 33617df1c0d67ba1
 reorder.swap.loanhole_two_phase_ok.3 x86_64-linux	s 1	e f0bf2ed2b435	i -

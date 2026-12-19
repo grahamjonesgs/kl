@@ -1412,6 +1412,12 @@ same
 == fmt klk/lint_rules.kl
 same
 
+== fmt klk/lint_scope.kl
+same
+
+== fmt klk/lintnames.kl
+same
+
 == fmt klk/loans.kl
 same
 
@@ -3682,6 +3688,19 @@ same
 
 == fmt tests/fail/link_section.kl
 same
+
+== fmt tests/fail/lint_attributes.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:19:5: error: an attribute in an `impl` or a trait must come before a function
+err| 19 |     #[allow(unused)]
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:32:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 32 | #[allow(all)]
+err|    | ^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 2 errors found
 
 == fmt tests/fail/linux_lib_methods.kl
 same
@@ -8091,6 +8110,24 @@ same
 == fmt tests/lint/fix_fallback.kl
 same
 
+== fmt tests/lint/levels/attrs.kl
+same
+
+== fmt tests/lint/levels/attrs_cli.kl
+same
+
+== fmt tests/lint/levels/attrs_deny_warnings.kl
+same
+
+== fmt tests/lint/levels/attrs_kllint/main.kl
+same
+
+== fmt tests/lint/levels/attrs_refused/main.kl
+same
+
+== fmt tests/lint/levels/attrs_unknown.kl
+same
+
 == fmt tests/lint/levels/bad_directive/main.kl
 same
 
@@ -8130,6 +8167,9 @@ same
 == fmt tests/lint/unused_result.kl
 same
 
+== fmt tests/lint/unused_result_line_comment.kl
+same
+
 == fmt tests/lint/unused_result_owned.kl
 same
 
@@ -8137,6 +8177,9 @@ same
 same
 
 == fmt tests/lint/unused_variable_effect.kl
+same
+
+== fmt tests/lint/unused_variable_raw_deref.kl
 same
 
 == fmt tests/lint/unused_variable_taken.kl
@@ -9642,6 +9685,9 @@ same
 same
 
 == fmt tests/run/linked_list.kl
+same
+
+== fmt tests/run/lint_attributes.kl
 same
 
 == fmt tests/run/loanhole_cursor_ok.kl

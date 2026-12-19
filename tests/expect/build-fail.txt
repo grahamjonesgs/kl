@@ -9575,6 +9575,59 @@ err|   = note: only `link_section` is written `#[unsafe(...)]`
 err|   = help: write it without `unsafe(...)`: `#[align...]`
 err| 20 errors found
 
+== build tests/fail/lint_attributes.kl
+status 1
+err| tests/fail/lint_attributes.kl:4:9: error: unknown lint `dead_cod`
+err| 4 | #[allow(dead_cod)]
+err|   |         ^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `dead_code`?
+err| tests/fail/lint_attributes.kl:9:8: error: unknown lint `stlye`
+err| 9 | #[warn(stlye)]
+err|   |        ^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `style`?
+err| tests/fail/lint_attributes.kl:11:12: error: unknown lint `unused_variabl`
+err| 11 |     #[deny(unused_variabl)]
+err|    |            ^^^^^^^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `unused_variable`?
+err| tests/fail/lint_attributes.kl:13:7: error: unknown attribute `inline` on a method
+err| 13 |     #[inline]
+err|    |       ^^^^^^
+err|   = note: a method takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+err| tests/fail/lint_attributes.kl:15:5: error: `#[warn]` needs the lint to warn: `#[warn(unused_variable)]`
+err| 15 |     #[warn]
+err|    |     ^^^^^^^
+err| tests/fail/lint_attributes.kl:17:12: error: `#[deny(...)]` takes the name of a lint: `#[deny(unused_variable)]`
+err| 17 |     #[deny(3)]
+err|    |            ^
+err| tests/fail/lint_attributes.kl:19:5: error: an attribute in an `impl` or a trait must come before a function
+err| 19 |     #[allow(unused)]
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes.kl:23:3: error: unknown attribute `repr` on a trait
+err| 23 | #[repr(C)]
+err|    |   ^^^^
+err|   = note: a trait takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+err| tests/fail/lint_attributes.kl:25:12: error: unknown lint `warnings`
+err| 25 |     #[deny(warnings)]
+err|    |            ^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: `warnings` is the command line's: `klc lint -D warnings` denies every lint still at warn
+err| tests/fail/lint_attributes.kl:29:1: error: `#[allow]` needs the lint to allow: `#[allow(all_zero_drop)]`
+err| 29 | #[allow = "x"]
+err|    | ^^^^^^^^^^^^^^
+err| tests/fail/lint_attributes.kl:32:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 32 | #[allow(all)]
+err|    | ^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes.kl:35:3: error: unknown attribute `inlin` on a function
+err| 35 | #[inlin]
+err|    |   ^^^^^
+err|   = note: a function takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+err| 12 errors found
+
 == build tests/fail/linux_lib_methods.kl
 status 1
 err| tests/fail/linux_lib_methods.kl:10:13: error: `random.from_hardware` is for bare metal only: it uses `Trng.ctrl` (0xF00C0000), which Linux doesn't allow a program

@@ -1345,6 +1345,9 @@ exit 0
 exit 0
 err| leak check: 0 allocations outstanding (10 allocated, 10 freed)
 
+== run tests/run/lint_attributes.kl
+exit 0
+
 == run tests/run/loanhole_cursor_ok.kl
 exit 0
 

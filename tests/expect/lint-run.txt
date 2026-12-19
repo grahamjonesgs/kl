@@ -2249,6 +2249,9 @@ status 0
 == lint tests/run/linked_list.kl
 status 0
 
+== lint tests/run/lint_attributes.kl
+status 0
+
 == lint tests/run/loanhole_cursor_ok.kl
 status 0
 

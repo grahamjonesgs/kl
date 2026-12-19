@@ -1236,6 +1236,9 @@ unchanged
 == lintrun tests/run/linked_list.kl
 unchanged
 
+== lintrun tests/run/lint_attributes.kl
+unchanged
+
 == lintrun tests/run/loanhole_cursor_ok.kl
 unchanged
 

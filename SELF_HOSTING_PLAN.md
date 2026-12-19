@@ -13483,3 +13483,128 @@ after 2b942f2e, full `gates.sh`: **PASS**, every gate:
 | applyfix | 3,633 files, 493 fixes, 0 differ; the known 6 met |
 | fixedpoint | holds |
 | suite | 16,464 passed, 0 failed; 0 categories skipped |
+
+## 90. L1b: lint attributes and the registry (2026-12-19)
+
+The second step of the lint tool (~/.cache/kl-posth2-tmp/lint-design.md, revision 1: section 0's
+L1b, 2.2, 2.3, 2.6's scopes, 5.1): `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]` on items,
+methods, `impl`s and traits, checked by `klc` against a registry of names, and read by `klc lint`.
+Branch `lint1b`, from `lint1a` (0176b9b).
+
+### 90.1 What `klc` accepts
+
+- **The registry**, klk/lintnames.kl (new, in `klc`; a leaf, no `use`): `name`, `group`,
+  `default_level` by index, `find`, `is_group`, `covers`, `words`, `level_of_attr`. Nine names:
+  `all_zero_drop` (klc's own warning; correctness) first, then L1a's eight, with their groups and
+  default warn. Append-only (ARCHITECTURE invariant 38): tests/lint/registry.txt holds the table
+  as `klc lint --names` prints it, and expect.py's `lint-cli --names` job fails if a stored line
+  is gone or moved, or if a new name isn't added to the file.
+- **The parser** (parser.kl): attributes before an `impl` (with or without `pub`), a `trait`
+  (`pub` too), and a method of an inherent `impl`, a trait or a trait's `impl` (`method_attrs`).
+  A method's attributes are taken by looking past their brackets to `fn` (`pub`, `unsafe`,
+  `extern`/`export` allowed): a lint attribute before anything else in the block (a constant, an
+  associated type, `}`) is refused with "an attribute in an `impl` or a trait must come before a
+  function", any other attribute is left to the block's own "expected `fn` ... found `#`", as
+  before. Likewise a misplaced lint attribute at the top level gets "an attribute must come
+  before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`"
+  (its note names the lint attributes' places), while a misplaced `#[repr]` or `#[derive]`
+  keeps the old message and note, word for word: the first full gates run, with the new
+  messages for every attribute, changed 4 `fmt`, 1 `doc`, 1 `build` and 50 lspgold records
+  outside the design's list (fail probes, fmt mutants, LSP fault and live sessions), so the
+  messages were narrowed to the new attributes. Each attributed item,
+  method, `impl` and trait is recorded with its span, from its first token after the attributes
+  to its last, in the new `Module.attributed` (ast.kl `Attributed`, `ON_ITEM`/`ON_METHOD`/
+  `ON_IMPL`/`ON_TRAIT`; merge.kl concatenates them). A method's attributes are its `FnDecl.attrs`
+  (always empty before). An enum takes `derive`
+  and the three lint attributes (its refusal of others keeps the old message).
+- **The checks** (attrs.kl): `allow_zero` became `lint_attrs`: each `allow`/`warn`/`deny` needs
+  a list of names, each a registry name, a group or `all`, else "unknown lint `X`" with a
+  did-you-mean over the registry and the groups (`warnings` gets a help: it is the command
+  line's). It returns whether the list leaves `all_zero_drop` at allow, left to right, groups
+  included (so `#[allow(correctness)]` on a type silences mono.kl's all-zero warning, as the
+  design's L7 will for all 13 names). Functions (`fn_attrs`) and top-level variables
+  (`global_attrs`) accept the lint attributes (a user function's unknown attribute now lists them,
+  with a did-you-mean, instead of "Kl's functions take no attributes"); methods
+  (`method_attrs`), `impl`s and traits (`block_attrs`, from names.kl over `Module.attributed`)
+  take only them. No IR changes: the attributes are read only for `all_zero_drop`, as before.
+
+### 90.2 What `klc lint` does with them
+
+- **The scopes** (lint_scope.kl, new, tools-only): `front` is pipeline.kl's new
+  `LINT_FRONT_HOOK` (None in `klc`; called beside `LSP_FRONT_HOOK` after merge), reading
+  `Module.attributed` (the program's own modules, not the embedded library) into a table of
+  scopes: span and the names in order, each with its level and attribute. lint.kl installs it
+  with `LINT_HOOK` and takes `SCOPES` with `FOUND`.
+- **Levels** (lint.kl `level_of`, lint_scope.kl `level`): default, nearest `.kllint`, the
+  command line, then the attributes of the scopes holding the diagnostic's offset, widest
+  first (the innermost wins: method over `impl`; within one item, its attributes and names left
+  to right), then `-D warnings` on what is still warn. A `--fix` round uses the levels of its own
+  analysis.
+- **`attributes no`** in the root's `.kllint`: each lint attribute of the program is an error
+  ("a lint attribute under a `.kllint` that says `attributes no`", once per attribute), so the
+  run exits 1. For klk/.kllint (L5).
+- **`--names`** prints the registry; `--help` says where the attributes stand among the levels.
+  `--list` still shows only klc-tools' rules (all_zero_drop is klc's, named in L7). The rules'
+  group and default level now come from lintnames.kl (lint.kl's own table keeps the rule names,
+  fixes and texts; a `test fn` checks each rule is in the registry).
+
+### 90.3 L1a's NITs R1 and R5
+
+- **R1** (lint_rules.kl `dropped_on_purpose`, `line_comment`): the walk back from a call to its
+  `let _ =` skips a `//` comment ending the previous line (string and character literals read
+  as the lexer does, so a `//` inside `"..."` is no comment): `let _ = // why\n rd(1);` is not
+  reported. Before, it was reported as an `unused_result`.
+- **R5** (lint_rules.kl `has_effect`): a dereference of a raw pointer (`*p` with `p` a `*raw T`
+  or a raw slice) is an effect (it may fault, or read a device), so `unused_variable` offers no
+  "remove it" for `let v = *p;`. A view's dereference stays effect-free.
+- Tests (new files, so new records; L1a's own files keep theirs): tests/lint/
+  unused_result_line_comment.kl (one and two comment lines between `let _ =` and the call: not
+  reported; a bare call, and one after `"// ..."` on its line: reported; L1a's build reports all
+  four) and tests/lint/unused_variable_raw_deref.kl (`*v` of a view: "remove it"; `*p` of a
+  `*raw i64`: only "name it `_through_raw`"; L1a's build says "remove it" for both).
+
+### 90.4 Verification
+
+- **tests/lint/registry.txt** and expect.py's `lint-cli --names` (90.1).
+- **tests/lint/levels**: `attrs.kl` (each level at each nesting: an item, an `impl`, a method in
+  it, a trait and its method, a struct, an enum, a global; the innermost wins; one item's
+  attributes left to right; a group and a name), `attrs_cli.kl` (`// lint-args: -D dead_code -A
+  unused_variable`: the attributes over the command line), `attrs_deny_warnings.kl` (`-A style
+  -D warnings`: what an attribute leaves at warn is denied, what it allows is not),
+  `attrs_kllint/` (a `.kllint` under the attributes), `attrs_refused/` (`attributes no`),
+  `attrs_unknown.kl` (an unknown name: an error, so no lint runs).
+- **tests/fail/lint_attributes.kl**: every new message (unknown lint with its did-you-mean and
+  the `warnings` help, no list, a non-name, `=`, an unknown attribute on a method, an `impl` and
+  a trait, a lint attribute before a constant in an `impl` and before `use`).
+- **tests/run/lint_attributes.kl**: attributes in every place compile and run as without them;
+  `#[allow(correctness)]` silences `all_zero_drop` (a group); `klc checked` drops as before.
+- **tests/fmtunit.rs** `lint_attributes`: `klc fmt` keeps the attributes on methods, `impl`s and
+  traits in place.
+- **lint.kl** `test fn registry_and_scopes`: each rule is in the registry with its group;
+  `level` over nested scopes.
+- **`lint klk attributes`** (expect.py, lint-cli): no line of klk/*.kl starts with a lint
+  attribute (the seed can't read them; klk's levels go in klk/.kllint, L5).
+
+### 90.5 Records
+
+The design (section 0) lets L1b change only the attribute messages' records. What changed, each
+stored by name (`--update KEY`); everything else L1b stores is new (`--update-all`):
+
+| record | why |
+|---|---|
+| build-other `build tests/lsp/sites/attrs.kl x86_64-linux`, `... fields.kl ...` | the unknown-lint note now names the registry (`klc lint --names`), the groups and `all`; attrs.kl's `#[inlin]` on a function lists the lint attributes instead of "Kl's functions take no attributes" |
+| lspgold `gen` and `columns` of tests/lsp/sites/attrs.kl and fields.kl | the same two notes, as the language server publishes them (the same text as `klc build`) |
+| frozen-probes `probes p-2e62c766d5e29bbc` | a probe's `#[cfg(test)]` on a function: the same function-attribute note |
+| lint-cli `lint-cli --help` | the attributes among the levels, and `--names` |
+| tests/ir.sums, tests/run/lint_attributes.kl at its three targets | new digests (the file is new; expect.py names a missing digest a DIFF) |
+
+The design's list also allowed build-fail tests/fail/layout_errors.kl:42 and its `doc
+--fragment` record: they did not change, because a misplaced `#[repr]` keeps its message (90.1).
+No IR digest of an existing program changed.
+
+New records: tests/lint/levels' 6 cases and the 2 R1/R5 files (lint, lintfix, fmt-repo,
+fmtmut), `lint-cli --names`, `lint klk attributes`, tests/fail/lint_attributes.kl (build-fail,
+doc-fail, lsp-gen, fmt), tests/run/lint_attributes.kl (build-run, run-run, doc, lint-run,
+lintrun-run, lsp-gen, fmt, fmtmut and 6 ownmut mutants), klk/lintnames.kl and klk/lint_scope.kl
+(fmt-repo).
+

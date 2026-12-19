@@ -119,6 +119,135 @@ err|    |     ^^^^^^^^^^
 err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
 err|   = note: lint `while_true` (style)
 
+== lint tests/lint/levels/attrs.kl
+status 1
+err| tests/lint/levels/attrs.kl:10:4: error: function `loud` is never used
+err| 10 | fn loud() {} // lint: dead_code
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/lint/levels/attrs.kl:16:5: warning: `while true` is `loop`
+err| 16 |     while true { // lint: while_true
+err|    |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/lint/levels/attrs.kl:26:8: warning: method `never2` is never used
+err| 26 |     fn never2(self) -> i64 { self.x } // lint: dead_code
+err|    |        ^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/lint/levels/attrs.kl:29:13: error: `b` is never read
+err| 29 |         let b = 2; // lint: unused_variable
+err|    |             ^
+err|   = help: remove it, or name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/levels/attrs.kl:49:9: error: `while true` is `loop`
+err| 49 |         while true { // lint: while_true
+err|    |         ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/lint/levels/attrs.kl:60:13: warning: `d` is never read
+err| 60 |         let d = 4; // lint: unused_variable
+err|    |             ^
+err|   = help: remove it, or name it `_d` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/levels/attrs.kl:75:13: warning: `e` is never read
+err| 75 |         let e = 5; // lint: unused_variable
+err|    |             ^
+err|   = help: remove it, or name it `_e` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/levels/attrs.kl:76:12: error: this comparison is always `true`: `u32` is never negative
+err| 76 |         if self.y >= 0 { // lint: absurd_compare
+err|    |            ^^^^^^^^^^^
+err|   = note: lint `absurd_compare` (correctness)
+err| 4 errors found
+
+== lint tests/lint/levels/attrs_cli.kl
+status 1
+err| tests/lint/levels/attrs_cli.kl:4:4: error: function `helper` is never used
+err| 4 | fn helper() {} // lint: dead_code
+err|   |    ^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/lint/levels/attrs_cli.kl:11:9: warning: `a` is never read
+err| 11 |     let a = 1; // lint: unused_variable
+err|    |         ^
+err|   = help: remove it, or name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| 1 error found
+
+== lint tests/lint/levels/attrs_deny_warnings.kl
+status 1
+err| tests/lint/levels/attrs_deny_warnings.kl:7:5: error: `while true` is `loop`
+err| 7 |     while true { // lint: while_true
+err|   |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/lint/levels/attrs_deny_warnings.kl:21:9: error: `b` is never read
+err| 21 |     let b = 2; // lint: unused_variable
+err|    |         ^
+err|   = help: remove it, or name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| 2 errors found
+
+== lint tests/lint/levels/attrs_kllint/main.kl
+status 1
+err| tests/lint/levels/attrs_kllint/main.kl:5:4: warning: function `helper2` is never used
+err| 5 | fn helper2() {} // lint: dead_code
+err|   |    ^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/lint/levels/attrs_kllint/main.kl:15:5: error: `while true` is `loop`
+err| 15 |     while true { // lint: while_true
+err|    |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| 1 error found
+
+== lint tests/lint/levels/attrs_refused/main.kl
+status 1
+err| tests/lint/levels/attrs_refused/main.kl:3:1: error: a lint attribute under a `.kllint` that says `attributes no`
+err| 3 | #[allow(dead_code)]
+err|   | ^^^^^^^^^^^^^^^^^^^
+err|   = note: tests/lint/levels/attrs_refused/.kllint sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)
+err| tests/lint/levels/attrs_refused/main.kl:8:1: error: a lint attribute under a `.kllint` that says `attributes no`
+err| 8 | #[allow(unused)] #[warn(style)]
+err|   | ^^^^^^^^^^^^^^^^
+err|   = note: tests/lint/levels/attrs_refused/.kllint sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)
+err| tests/lint/levels/attrs_refused/main.kl:8:18: error: a lint attribute under a `.kllint` that says `attributes no`
+err| 8 | #[allow(unused)] #[warn(style)]
+err|   |                  ^^^^^^^^^^^^^^
+err|   = note: tests/lint/levels/attrs_refused/.kllint sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)
+err| tests/lint/levels/attrs_refused/main.kl:10:5: error: a lint attribute under a `.kllint` that says `attributes no`
+err| 10 |     #[deny(unused_variable)]
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: tests/lint/levels/attrs_refused/.kllint sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)
+err| tests/lint/levels/attrs_refused/main.kl:12:13: error: `a` is never read
+err| 12 |         let a = 1; // lint: unused_variable
+err|    |             ^
+err|   = help: remove it, or name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| 5 errors found
+
+== lint tests/lint/levels/attrs_unknown.kl
+status 1
+err| tests/lint/levels/attrs_unknown.kl:3:9: error: unknown lint `dead_cod`
+err| 3 | #[allow(dead_cod)]
+err|   |         ^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `dead_code`?
+err| tests/lint/levels/attrs_unknown.kl:8:8: error: unknown lint `stlye`
+err| 8 | #[warn(stlye)]
+err|   |        ^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `style`?
+err| tests/lint/levels/attrs_unknown.kl:10:12: error: unknown lint `warnings`
+err| 10 |     #[deny(warnings)]
+err|    |            ^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: `warnings` is the command line's: `klc lint -D warnings` denies every lint still at warn
+err| 3 errors found
+
 == lint tests/lint/levels/bad_directive/main.kl
 status 2
 err| klc lint: tests/lint/levels/bad_directive/.kllint:2: unknown directive `ignore` (allow, warn, deny, skip or attributes)
@@ -285,6 +414,19 @@ err|    |     ^^^^^^^^^
 err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
 err|   = note: lint `unused_result` (correctness)
 
+== lint tests/lint/unused_result_line_comment.kl
+status 0
+err| tests/lint/unused_result_line_comment.kl:29:5: warning: the `Result` of this call is never looked at
+err| 29 |     noisy(3); // lint: unused_result
+err|    |     ^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_line_comment.kl:30:33: warning: the `Result` of this call is never looked at
+err| 30 |     let s = "// not a comment"; noisy(4); // lint: unused_result
+err|    |                                 ^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+
 == lint tests/lint/unused_result_owned.kl
 status 0
 err| tests/lint/unused_result_owned.kl:48:5: warning: the `Result` of this call is never looked at
@@ -397,6 +539,19 @@ err| tests/lint/unused_variable_effect.kl:22:9: warning: `called` is never read
 err| 22 |     let called = three(); // lint: unused_variable
 err|    |         ^^^^^^
 err|   = help: name it `_called` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/lint/unused_variable_raw_deref.kl
+status 0
+err| tests/lint/unused_variable_raw_deref.kl:9:9: warning: `through_view` is never read
+err| 9 |     let through_view = *v; // lint: unused_variable
+err|   |         ^^^^^^^^^^^^
+err|   = help: remove it, or name it `_through_view` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/lint/unused_variable_raw_deref.kl:10:9: warning: `through_raw` is never read
+err| 10 |     let through_raw = unsafe { *p }; // lint: unused_variable
+err|    |         ^^^^^^^^^^^
+err|   = help: name it `_through_raw` to keep it
 err|   = note: lint `unused_variable` (unused)
 
 == lint tests/lint/unused_variable_taken.kl

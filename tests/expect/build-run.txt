@@ -13828,6 +13828,39 @@ ir deda56e9c4696ea8
 status 0
 ir 2ab088e5163c0ab2
 
+== build tests/run/lint_attributes.kl klausscpu-linux
+status 0
+
+== build tests/run/lint_attributes.kl klausscpu-linux --checked
+status 0
+ir ab03ed483c2ad512
+
+== build tests/run/lint_attributes.kl klausscpu-linux -g
+status 0
+ir f164e75c68a552da
+
+== build tests/run/lint_attributes.kl klausscpu-none
+status 0
+
+== build tests/run/lint_attributes.kl klausscpu-none -g
+status 0
+ir 6941040004f598e2
+
+== build tests/run/lint_attributes.kl x86_64-linux
+status 0
+
+== build tests/run/lint_attributes.kl x86_64-linux --checked
+status 0
+ir fbd753a775c6dfb0
+
+== build tests/run/lint_attributes.kl x86_64-linux -g
+status 0
+ir dc9c259cf43801c0
+
+== build tests/run/lint_attributes.kl x86_64-linux -g --checked
+status 0
+ir 953d97ad6d6efeb1
+
 == build tests/run/loanhole_cursor_ok.kl klausscpu-linux
 status 0
 

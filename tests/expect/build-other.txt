@@ -3576,7 +3576,7 @@ status 1
 err| tests/lsp/sites/attrs.kl:3:9: error: unknown lint `all_zero_drp`
 err| 3 | #[allow(all_zero_drp)]
 err|   |         ^^^^^^^^^^^^
-err|   = note: klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be "not live")
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
 err|   = help: did you mean `all_zero_drop`?
 err| tests/lsp/sites/attrs.kl:5:10: error: `Clne` can't be derived
 err| 5 | #[derive(Clne)]
@@ -3586,7 +3586,7 @@ err|   = help: did you mean `Clone`?
 err| tests/lsp/sites/attrs.kl:7:3: error: unknown attribute `inlin` on a function
 err| 7 | #[inlin]
 err|   |   ^^^^^
-err|   = note: Kl's functions take no attributes
+err|   = note: a function takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
 err| tests/lsp/sites/attrs.kl:9:3: error: unknown attribute `used` on a top-level variable
 err| 9 | #[used]
 err|   |   ^^^^
@@ -3598,7 +3598,7 @@ status 1
 err| tests/lsp/sites/fields.kl:3:9: error: unknown lint `all_zero_drp`
 err| 3 | #[allow(all_zero_drp)]
 err|   |         ^^^^^^^^^^^^
-err|   = note: klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be "not live")
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
 err|   = help: did you mean `all_zero_drop`?
 err| tests/lsp/sites/fields.kl:5:1: error: an attribute must come before a struct, a top-level variable or a function
 err| 5 | #[derve(Clone)]

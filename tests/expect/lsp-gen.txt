@@ -3325,6 +3325,13 @@ msgs 127 84d493c325ddc15f
 blk 0 e98ad37642aa 9e04178b4e77 996c43c06cc2 42b6ec86af61 962880935a70 c38e09f61b86 fe6b2f5c2cde fb9c9eee535b
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/lint_attributes.kl
+status 0
+msgs 134 20670f299284f56e
+blk 0 d9a949382474 04b26e69cc6c 0f7ae8da548b a8619f125df0 1374a07d7e07 dc4c909cb62a 1f74710e6747 367067c33641
+blk 8 cae587e1bab5
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/linux_lib_methods.kl
 status 1
 msgs 130 a4ca94cfcd8517c3
@@ -12450,15 +12457,15 @@ tree 4 f7d1cea41fd56ff6
 
 == gen tests/lsp/sites/attrs.kl
 status 0
-msgs 126 04230ed3a2b5e05f
-blk 0 e7d969bb2ef2 ed35d22c98c5 eb0182b90fa2 67ea6c5232a5 0ba0ac7717ac 55778f318fb9 227510cfa582 caf74d2eaaa6
+msgs 126 d3828e29332a3826
+blk 0 c40cf6466a89 ed35d22c98c5 eb0182b90fa2 67ea6c5232a5 4c82ea251bb4 d200d43c4670 e6d0df8fd8c4 beb45a6fdd53
 tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/sites/fields.kl
 status 0
-msgs 147 8ce627a59de9db7a
-blk 0 3bdaf5ba2e1b 76a124b7bae3 baec728c02bd 9d1a54e3868a 35d91e81c811 f92f64f4ed75 84519c0689ec 095f0a616ec3
-blk 8 6d1ae813a850 a93e88832c55
+msgs 147 57bb971c9b4e7196
+blk 0 fe5208caafa1 76a124b7bae3 baec728c02bd 9d1a54e3868a 35d91e81c811 6c4be25c3556 c398e44dd8ef e6a826cc422e
+blk 8 addc87b2b7b5 fbb878db5b60
 tree 0 e3b0c44298fc1c14
 
 == gen tests/lsp/sites/fixes.kl
@@ -15345,6 +15352,13 @@ status 0
 msgs 131 0e80b2ac1b2f6438
 blk 0 55b9d93e3c5d 0d2435bfcc14 76cd3d3f65ea d47e7be524ba a832d1348f60 86de4acbffbd 173e423555c5 9624ead11cb0
 blk 8 f0f67cc192bc
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/lint_attributes.kl
+status 0
+msgs 141 ade267d56c6ce9a8
+blk 0 37c2ceb1f76f 6c686e32c454 7e9fb79463dc 49e71ec31676 1717d4a71cb9 6b5ce7a64a7a a3bac0c400fa c0ee36c057a5
+blk 8 9af928e43055
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/loanhole_cursor_ok.kl

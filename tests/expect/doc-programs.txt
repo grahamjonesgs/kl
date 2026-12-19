@@ -12945,6 +12945,34 @@ tree| out/linked_list.html file 644 n1 d5eff3a1dc227b3d
 tree| out/linked_list.kl.html file 644 n1 04c279b36dd482c5
 tree| prog/linked_list.kl file 644 n1 b0bcf6e3f26b56fe
 
+== doc tests/run/lint_attributes.kl
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 0782aafb5849acec
+tree| out/index.html file 644 n1 34e77b6131d78f7f
+tree| out/lint_attributes.html file 644 n1 89b927cbc813398e
+tree| out/lint_attributes.kl.html file 644 n1 987c1f24e7ac0db3
+tree| prog/lint_attributes.kl file 644 n1 52094f891ebebde6
+
+== doc tests/run/lint_attributes.kl --fragment
+status 0
+tree| frag.html file 644 n1 2ceadde322cc4355
+tree| prog dir 755
+tree| prog/lint_attributes.kl file 644 n1 52094f891ebebde6
+
+== doc tests/run/lint_attributes.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 7 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 df72a526f74ce50a
+tree| out/index.html file 644 n1 9731710f8696b46b
+tree| out/lint_attributes.html file 644 n1 1045d730bf54d6bd
+tree| out/lint_attributes.kl.html file 644 n1 84b1a8ab25d212e3
+tree| prog/lint_attributes.kl file 644 n1 52094f891ebebde6
+
 == doc tests/run/loanhole_cursor_ok.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
