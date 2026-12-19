@@ -113,9 +113,10 @@ def decide(a, tool, changed, names=None, existing=None):
     return list(changed), False
 
 
-def against(a, tool, items, run_full, k0, k):
+def against(a, tool, items, run_full, k0, k, raw=None):
     """`--against K0`: ITEMS [(label, job)], run_full(compiler, job, tag) -> [lines] (in full
-    mode). Each job is run with K0 and with K (in parallel); returns {label: diff text}."""
+    mode). Each job is run with K0 and with K (in parallel); returns {label: diff text}. RAW, a
+    dict, is given {label: (K0's lines, K's lines)} (lspgold.py --explain compares them)."""
     def one(item):
         label, job = item
         out = []
@@ -127,6 +128,8 @@ def against(a, tool, items, run_full, k0, k):
                 out.append([f'HARNESS {type(e).__name__}: {e}'])
             finally:
                 set_full(False)
+        if raw is not None:
+            raw[label] = (out[0], out[1])
         d = intraline(list(difflib.unified_diff(out[0], out[1], f'K0 {k0}', f'K {k}', lineterm='', n=3)))
         if not d:
             return label, '  (--against: K0 and K give the same full output: the stored record is not K0\'s)'

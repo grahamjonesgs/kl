@@ -2120,3 +2120,90 @@ msgs 134 09dbb84cb3eaafd8
 blk 0 877d1a17b45f b297e00d229c 5f2352cb6edd 192f33875be0 217c53e9912b 1a54edb46f60 ba808a6ab4ea bc2548abe3cf
 blk 8 c5eed3cd8bbb
 err| <panic>
+
+== batch session cancel_answered.log | answered:shutdown
+same-as base
+
+== batch session cancel_answered.log | answered:textDocument/completion:1
+same-as base
+
+== batch session cancel_answered.log | answered:textDocument/hover:1
+same-as base
+
+== batch session cancel_answered.log | answered:textDocument/hover:2
+same-as base
+
+== batch session cancel_answered.log | base
+status 0
+msgs 7 401defd1ffc75da1
+blk 0 401defd1ffc7
+
+== batch session cancel_answered.log | published:1
+same-as base
+
+== batch session cancel_answered.log | request:textDocument/hover:2
+status 0
+msgs 7 0f255cb895153f04
+blk 0 0f255cb89515
+err| <panic>
+
+== batch session cancel_answered.log | write:textDocument/hover:2
+status 0
+msgs 7 0f255cb895153f04
+blk 0 0f255cb89515
+err| <panic>
+
+== batch session cancel_in_batch.log | analysis:1,request:textDocument/completion:1
+status 0
+msgs 9 f15da20b3dfc0fbe
+blk 0 f15da20b3dfc
+err| <panic>
+err| <panic>
+
+== batch session cancel_in_batch.log | analysis:1,request:textDocument/hover:2
+status 0
+msgs 9 84ec68517827ffe4
+blk 0 84ec68517827
+err| <panic>
+err| <panic>
+
+== batch session cancel_in_batch.log | analysis:2
+status 0
+msgs 9 ae6fc8664903d503
+blk 0 ae6fc8664903
+err| <panic>
+
+== batch session cancel_in_batch.log | answered:shutdown
+same-as base
+
+== batch session cancel_in_batch.log | answered:textDocument/completion:1
+same-as base
+
+== batch session cancel_in_batch.log | answered:textDocument/hover:1
+same-as base
+
+== batch session cancel_in_batch.log | answered:textDocument/hover:2
+same-as base
+
+== batch session cancel_in_batch.log | base
+status 0
+msgs 9 4223e0d4bc2e3996
+blk 0 4223e0d4bc2e
+
+== batch session cancel_in_batch.log | published:1
+same-as base
+
+== batch session cancel_in_batch.log | published:2
+same-as base
+
+== batch session cancel_in_batch.log | request:textDocument/hover:2
+status 0
+msgs 9 dfc62350f7a7ba1e
+blk 0 dfc62350f7a7
+err| <panic>
+
+== batch session cancel_in_batch.log | write:textDocument/hover:2
+status 0
+msgs 9 dfc62350f7a7ba1e
+blk 0 dfc62350f7a7
+err| <panic>

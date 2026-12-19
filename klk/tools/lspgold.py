@@ -7,7 +7,8 @@ lines; records sorted by key).
 
   klk/tools/lspgold.py [--compiler K] [--only F,...] [--match TEXT]...
                        [--every N] [--update KEY... | --update-all [--force]] [--against K0]
-                       [--twice] [--jobs N] [--list] [--tmp DIR] [--explain [--allow CLASS,...]]
+                       [--twice] [--jobs N] [--list] [--tmp DIR]
+                       [--explain [--allow CLASS,...] [--accept-base SESSION=REASON]...]
 
 The families (each its shard, tests/expect/lsp-FAMILY.txt):
 
@@ -28,12 +29,17 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             (`| SPEC`; KLC_LSP_FAULT for klc, KLK_LSP_FAULT for klk): digests. A spec of klk's
             own (`answered:`, `published:`, `restore:`) is `same-as base`: klk's transcript with
             its fault, its panic report taken out, must be the base's (klc ignores it: skipped)
-  batch     sh6.py batch's sessions (eight generated sessions, by path, and the fixtures) in
-            multi-message groups (sh6.py `regroup`), with no fault (`| base`) and under each of
-            the session's specs: klc's `--replay` of the groups (the reference: klc's live
-            batching is its reader thread's race), klk's live server given each group at once.
-            A spec of klk's own is `same-as base`; a klc fault with klk-only parts stores klc's
-            panic count, and klk must report one more for each klk-only part that fires
+  batch     sh6.py batch's sessions (the generated sessions whose path hashes to one in
+            BATCH_EVERY, seven today, and the fixtures) in multi-message groups (sh6.py
+            `regroup`), and the committed cancel sessions (tests/lsp/sessions/cancel_*.log) in
+            their logged batches (the groups between `p` events), with no fault (`| base`) and
+            under each of the session's specs: klk's live server given each group at once. The
+            records were klc's `--replay` of the groups (the reference: klc's live batching is
+            its reader thread's race), except those stored with klk since: R1's (§87.3: four
+            generated sessions whose `$/cancelRequest` shares its request's group, and the
+            fixture `cancel`) and the cancel sessions' (§87.6). A spec of klk's own is
+            `same-as base`; a klc fault with klk-only parts stores klc's panic count, and klk
+            must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
             300,000 and all bytes: the status and the bytes read
 
@@ -61,19 +67,34 @@ printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one c
 `--twice`: every job twice, reporting the records that differ between the runs.
 
 `--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
-server's behaviour): after the run, the records that differ, counted by class: new, changed or
-stale; the family; a fault or batch record's death points (its spec's kinds joined by `+`:
-request, write, analysis, probe, answered, published, restore, crash; `base` for the session's
-base record); the number of documents the session opens. `--allow CLASS,...` (`FAMILY` or
-`FAMILY:KIND`; a spec is in a kind's class when one of its death points is that kind) names the
-classes the step may change: a changed or stale record outside them exits 3 (new records are
-listed, not judged). For each fault or batch session with a changed record, its base record must
-be unchanged, and its spec list is recomputed with the compiler: the count of specs of each kind,
-stored and recomputed, is printed, and a kind exercised before but no more exits 3 (a batch
-session's recomputed list has none of the probe-owner specs, `probe:N,write:...` and
-`probe:N,answered:...`, whose owners came from the Rust klc's log, so fewer of those is
-expected there). Then the
-procedure: `--update KEY...` of the changed records only, the family run `--twice`, the
+server's behaviour): after the run, the records that differ, counted by class: new, changed,
+explained (below) or stale; the family; a fault or batch record's death points (its spec's kinds
+joined by `+`: request, write, analysis, probe, answered, published, restore, crash; `base` for
+the session's base record); the number of documents the session opens. `--allow CLASS,...`
+(`FAMILY` or `FAMILY:KIND`; a spec is in a kind's class when one of its death points is that
+kind) names the classes the step may change: a changed or stale record outside them exits 3 (new
+records are listed, not judged). Then, for each fault or batch session with a changed record
+(§87.6):
+- **Its base record** must be unchanged, unless `--accept-base 'SESSION=REASON'` names the
+  session (with `--against K0`, the step's base build): an explained change of the server's
+  answers, as R1's four batch sessions (§87.3). Then every changed record of the session must
+  show the base's change and nothing else: the lines its full output gained from K0 to K the
+  same as the base record's, and the lines it lost the same messages (an answer by its id: the
+  old answer may differ under the fault). Positions are dropped. Such records are `explained`, and
+  outside --allow's judgement. One that shows anything else (a death that moved to another
+  message, a recovery that changed, a fault that no longer fires) exits 3, and so does an
+  --accept-base whose session's base didn't change.
+- **Its death points' coverage**: its spec list is recomputed and the count of specs of each
+  kind printed. With `--against K0`, recomputed with K0 and with K, by the same method (stored /
+  K0 / K): a spec K0's list has and K's hasn't exits 3. Without it, stored against K's, and a
+  kind exercised before but no more exits 3, which is a weak check, as printed: the request,
+  write, answered and published specs come from the session's messages alone and can't drop
+  while the session is the same; analysis and probe specs drop only if the session's analyses or
+  probes collapse; a spec that still fires, but in another message, isn't seen (the base-change
+  check above sees it, with --against). A batch session's recomputed list has none of the
+  probe-owner specs, `probe:N,write:...` and `probe:N,answered:...`, whose owners came from the
+  Rust klc's log, so fewer of those than stored is expected there.
+Then the procedure: `--update KEY...` of the changed records only, the family run `--twice`, the
 reviewer reading the `--against K0` diffs.
 
 K is the compiler judged (default $KLC, else build/klc; klc-tools beside it): KLK_LIB is this
@@ -579,10 +600,33 @@ def jobs_fault(ctx):
 
 # -- batch --
 
+# The committed sessions run in the batch form too, in their logged batches (§87.6, the A1
+# review's MINOR 1: the live form is lockstep, so only a batch stores the live worker's cancels).
+BATCH_LOGS = ['cancel_answered.log', 'cancel_in_batch.log']
+
+
+def logged_groups(data):
+    """A session log's client messages grouped as it logged its batches (each group ends at a `p`
+    event, as `--replay` groups them)."""
+    groups, cur = [], []
+    for t, b in sh6.read_log(data):
+        if t == '>':
+            cur.append(json.loads(b))
+        elif t == 'p' and cur:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    return groups
+
+
 def batch_sessions(ctx):
     """[(name, groups, fixture specs or None)]: sh6.py batch's sessions, regrouped (the
-    fixtures `batch` and `cancel` as they are)."""
+    fixtures `batch` and `cancel` as they are), and BATCH_LOGS in their logged batches."""
     out = []
+    for f in BATCH_LOGS:
+        with open(os.path.join(sh6.SESSIONS_DIR, f), 'rb') as fh:
+            out.append(('session ' + f, logged_groups(fh.read()), None))
     progs = [x for x in gen_programs() if stable(x[0], ' batch') % BATCH_EVERY == 0]
     for rel, p in progs:
         groups = [[json.loads(b)] for t, b in sh6.read_log(gen_session(p, rel)) if t == '>']
@@ -610,8 +654,9 @@ def batch_specs(ctx, name, groups, extra):
 
 
 def batch_job(ctx, jd, groups, spec):
-    """The live server, each group written at once (sh6.py `live_groups`); the records were the
-    Rust klc's replay of the groups (a publish after each)."""
+    """The live server, each group written at once (sh6.py `live_groups`); most records were the
+    Rust klc's replay of the groups (a publish after each), the family's docstring says which
+    were stored with klk."""
     xdg = os.path.join(jd, 'xdg')
     sh6.fresh(xdg)
     e = {'XDG_CACHE_HOME': xdg}
@@ -828,27 +873,104 @@ def allowed_class(fam, kind, allow):
     return False
 
 
-def explain(ctx, a, changes, stale, stored, job_of, all_jobs):
+def change_of(lines):
+    """What a record's full output (K0's lines, K's) changed, positions dropped (a fault's
+    transcript holds the base's messages, perhaps elsewhere): (the lines K added, exactly; the
+    lines K dropped, an answer by its id alone). An answer is named by its id because the old
+    answer to a request the step now answers otherwise may itself differ under a fault (R1: a
+    cancelled codeAction's quick fixes, or none in a fault that poisoned the document, both
+    become the same -32800)."""
+    import collections
+    k0, k = lines
+    c0, c1 = collections.Counter(k0), collections.Counter(k)
+
+    def ident(x):
+        if x.startswith('<| '):
+            try:
+                m = json.loads(x[3:])
+            except ValueError:
+                return x
+            if isinstance(m, dict) and 'id' in m and 'method' not in m:
+                return f'<| the answer to {json.dumps(m["id"])}'
+        return x
+    dropped = collections.Counter()
+    for x, n in (c0 - c1).items():
+        dropped[ident(x)] += n
+    return (c1 - c0), dropped
+
+
+def accepted_bases(a):
+    """--accept-base SESSION=REASON...: {session: reason}."""
+    out = {}
+    for x in a.accept_base or []:
+        sess, _, why = x.partition('=')
+        out[sess.strip()] = why.strip()
+    return out
+
+
+def explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw):
     """Classifies the run's changed records; checks the fault and batch sessions' base records
-    and their death points' coverage (the spec lists recomputed with the compiler). True when
-    every changed record is in --allow's classes (with --allow) and no coverage is lost."""
+    and their death points' coverage (the spec lists recomputed). True when every changed record
+    is in --allow's classes (with --allow) or explained by an accepted base change, no base
+    changed unless accepted, and no coverage is lost. RAW: --against's full outputs."""
     allow = [x for x in (a.allow or '').split(',') if x]
+    accept = accepted_bases(a)
     existing = {k for recs in stored.values() for k in recs}
+    ok = True
+    # The fault and batch sessions with a changed record: the base unchanged (or its change
+    # accepted, and then every changed record of the session shows that change and nothing else).
+    sessions = {}
+    for k in changes:
+        sh = changes[k][0]
+        if sh in ('lsp-fault', 'lsp-batch') and k in existing and ' | ' in k:
+            sessions.setdefault(k.rsplit(' | ', 1)[0], []).append(k)
+    explained = set()
+    verdicts = []
+    for sess in sorted(sessions):
+        bk = f'{sess} | base'
+        if bk not in changes:
+            continue
+        if sess not in accept:
+            ok = False
+            verdicts.append(f'  {sess}: its BASE record changed (the base transcripts must not; --accept-base names an explained one)')
+            continue
+        if bk not in raw:
+            ok = False
+            verdicts.append(f'  {sess}: its BASE record changed (accepted: {accept[sess]}), but --against gave no full output to check it by')
+            continue
+        want = change_of(raw[bk])
+        same, other = [bk], []
+        for k in sessions[sess]:
+            if k == bk:
+                continue
+            (same if k in raw and change_of(raw[k]) == want else other).append(k)
+        explained.update(same)
+        shown = ('dropped ' + ', '.join(x[:100] for x in sorted(want[1])) + '; added ' + ', '.join(x[:100] for x in sorted(want[0])))[:400]
+        verdicts.append(f'  {sess}: its BASE record changed, ACCEPTED ({accept[sess]}): the change {shown}')
+        verdicts.append(f'      {len(same) - 1} of its {len(sessions[sess]) - 1} changed fault records show the base\'s change and nothing else')
+        if other:
+            ok = False
+            verdicts.append(f'      {len(other)} show something else (a death that moved to another message, a recovery that changed, '
+                            f'a fault that no longer fires): NOT explained by the base\'s change:')
+            verdicts += [f'        {k}' for k in other[:20]]
+    for sess in accept:
+        if sess not in sessions or f'{sess} | base' not in changes:
+            ok = False
+            verdicts.append(f'  {sess}: --accept-base names it, but its base record did not change')
     rows = {}
     out_of_class = []
     for k in list(changes) + list(stale):
         shard = changes[k][0] if k in changes else stale[k]
         new = k not in existing
         fam, kind, nd = class_of(k, shard, job_of.get(k))
-        c = ('new' if new else 'stale' if k in stale else 'changed', fam, kind, nd)
+        c = ('new' if new else 'stale' if k in stale else 'explained' if k in explained else 'changed', fam, kind, nd)
         rows.setdefault(c, []).append(k)
-        if not new and allow and not allowed_class(fam, kind, allow):
+        if not new and k not in explained and allow and not allowed_class(fam, kind, allow):
             out_of_class.append(k)
-    ok = True
     print(f'\n--explain: {sum(len(v) for v in rows.values())} records differ, by class (what, family, death points, documents):')
     for c in sorted(rows, key=lambda c: (c[0], c[1], c[2], c[3] if c[3] is not None else -1)):
         what, fam, kind, nd = c
-        print(f'  {what:<8} {fam:<9} {kind:<28} {"?" if nd is None else nd:>3} docs  {len(rows[c]):>5}  e.g. {rows[c][0]}')
+        print(f'  {what:<9} {fam:<9} {kind:<28} {"?" if nd is None else nd:>3} docs  {len(rows[c]):>5}  e.g. {rows[c][0]}')
     if allow:
         if out_of_class:
             ok = False
@@ -856,34 +978,56 @@ def explain(ctx, a, changes, stale, stored, job_of, all_jobs):
             for k in out_of_class[:30]:
                 print(f'    {k}')
         else:
-            print(f'--explain: every changed record is in --allow {a.allow} (new records are listed, not judged)')
-    # The fault and batch sessions with a changed record: the base unchanged, the coverage kept.
-    sessions = {}
-    for k in changes:
-        sh = changes[k][0]
-        if sh in ('lsp-fault', 'lsp-batch') and k in existing and ' | ' in k:
-            sessions.setdefault(k.rsplit(' | ', 1)[0], []).append(k)
+            print(f'--explain: every changed record is in --allow {a.allow} or explained (new records are listed, not judged)')
+    elif [k for k in changes if k in existing and k not in explained]:
+        print('--explain: (no --allow: the changed records are listed, not judged)')
     if sessions:
-        print(f'--explain: {len(sessions)} fault or batch sessions with changed records; their death points, stored and recomputed:')
+        print(f'--explain: {len(sessions)} fault or batch sessions with changed records:')
+    for v in verdicts:
+        print(v)
+    # The death points' coverage: each session's spec list recomputed.
+    k0ctx = None
+    if a.against:
+        with _CL:
+            if a.against not in _CTXS:
+                _CTXS[a.against] = Ctx(gold.other(a, a.against))
+            k0ctx = _CTXS[a.against]
+    if sessions:
+        print('--explain: their death points by kind: stored' + (', recomputed with K0 and with K' if k0ctx else ', recomputed with K'))
     for sess in sorted(sessions):
         form, name = sess.split(' ', 1)
-        if f'{sess} | base' in changes:
-            ok = False
-            print(f'  {sess}: its BASE record changed (the base transcripts must not)')
         before = ctx.specs.get(sess, [])
         groups = job_of[sessions[sess][0]].src()
         extra = None
         if name.startswith('fixture '):
             extra = sh6.FIXTURE_FAULTS.get(name[len('fixture '):], [])
-        after = specs_of(ctx, name, groups, extra) if form == 'fault' else batch_specs(ctx, name, groups, extra)
+
+        def recompute(c):
+            return specs_of(c, name, groups, extra) if form == 'fault' else batch_specs(c, name, groups, extra)
+        after = recompute(ctx)
+        base_list = recompute(k0ctx) if k0ctx else None
         cb = {d: sum(1 for x in before if d in spec_kinds(x)) for d in DEATHS}
         ca = {d: sum(1 for x in after if d in spec_kinds(x)) for d in DEATHS}
-        lost = [d for d in DEATHS if cb[d] and not ca[d]]
+        c0 = {d: sum(1 for x in base_list if d in spec_kinds(x)) for d in DEATHS} if base_list is not None else None
+        if c0 is not None:
+            # (K0 and K by the same method: a spec K0's list has and K's hasn't is a death point lost.)
+            lost = [x for x in base_list if x not in after]
+            shown = ' '.join(f'{d} {cb[d]}/{c0[d]}/{ca[d]}' for d in DEATHS if cb[d] or ca[d] or c0[d])
+        else:
+            lost = [d for d in DEATHS if cb[d] and not ca[d]]
+            shown = ' '.join(f'{d} {cb[d]}->{ca[d]}' for d in DEATHS if cb[d] or ca[d])
         if lost:
             ok = False
-        shown = ' '.join(f'{d} {cb[d]}->{ca[d]}' for d in DEATHS if cb[d] or ca[d])
-        print(f'  {sess}: {len(sessions[sess])} changed; specs {len(before)} stored, {len(after)} recomputed; {shown}'
-              + (f'; LOST: {", ".join(lost)}' if lost else ''))
+        print(f'  {sess}: {len(sessions[sess])} changed; specs {len(before)} stored'
+              + (f', {len(base_list)} with K0' if base_list is not None else '') + f', {len(after)} with K; {shown}'
+              + (f'; LOST: {", ".join(lost[:10])}' if lost else ''))
+    if sessions and not k0ctx:
+        print('--explain: (without --against K0, this coverage check is weak: the request, write, answered and published\n'
+              '  specs are computed from the session\'s messages alone, so they can\'t drop while the session is the same;\n'
+              '  analysis and probe specs drop only if the session\'s analyses or probes collapse; and a spec that still\n'
+              '  fires but in another message is not seen here. The guard for that is the run\'s own `not fired` check and,\n'
+              '  with --against K0, each changed fault record compared with its base\'s change (--accept-base))')
+    print(f'--explain: {"PASS" if ok else "FAIL (exit 3)"}')
     return ok
 
 
@@ -905,6 +1049,9 @@ def main():
                     help='classify the changed records (family, death points, documents) and check the fault and batch sessions\' coverage (§87)')
     ap.add_argument('--allow', default=None, metavar='CLASS,...',
                     help='with --explain: the classes that may change (FAMILY or FAMILY:KIND, e.g. fault:analysis,batch:restore); exit 3 if another changed')
+    ap.add_argument('--accept-base', action='append', default=[], metavar='SESSION=REASON',
+                    help='with --explain and --against K0: a fault or batch session (e.g. `batch gen tests/fail/x.kl`) whose base record '
+                         'may change, for REASON: its changed records must each show the base\'s change and nothing else')
     gold.add_args(ap)
     a = ap.parse_args()
     a.compiler = os.path.abspath(a.compiler)
@@ -914,6 +1061,9 @@ def main():
     err = gold.check_args(a, 'lspgold.py')
     if err:
         print(err, file=sys.stderr)
+        return 2
+    if a.accept_base and not (a.explain and a.against):
+        print('lspgold.py: --accept-base needs --explain and --against K0 (its records are checked against the base\'s change)', file=sys.stderr)
         return 2
     os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
     fams = [f for f in a.only.split(',') if f]
@@ -1023,8 +1173,10 @@ def main():
         for k in recs:
             if k not in keys and (full or k in a.update_keys):
                 stale[k] = s_
+    raw = {}
     if a.against and job_of:
-        texts = gold.against(a, 'lspgold.py', [(k, job_of[k]) for k in changes if k in job_of], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler)
+        texts = gold.against(a, 'lspgold.py', [(k, job_of[k]) for k in changes if k in job_of], lambda c, j, tag: run_full(a, c, j, tag), a.against, a.compiler,
+                             raw=raw)
         for k, t in texts.items():
             msgs[k] += '\n' + t
     unstable_keys = {u.split('\n', 1)[0][len('UNSTABLE '):] for u in unstable}
@@ -1071,7 +1223,7 @@ def main():
           f'{len(harness)} harness failures; {len(accepted)} stored{" (an update REFUSED)" if refused else ""}; {elapsed:.0f} s; the shards {size / 1e6:.2f} MB', flush=True)
     for why, n in sorted(skipped.items()):
         print(f'lspgold.py: {n} jobs skipped: {why}')
-    explained = explain(ctx, a, changes, stale, stored, job_of, all_jobs) if a.explain else True
+    explained = explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw) if a.explain else True
     if own_tmp and not a.keep_tmp:
         shutil.rmtree(a.tmp, ignore_errors=True)
     if harness:

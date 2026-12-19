@@ -376,6 +376,28 @@ write:textDocument/completion:8
 write:textDocument/hover:17
 write:textDocument/hover:9
 
+== batch session cancel_answered.log
+request:textDocument/hover:2
+write:textDocument/hover:2
+answered:textDocument/hover:1
+answered:textDocument/hover:2
+answered:textDocument/completion:1
+answered:shutdown
+published:1
+
+== batch session cancel_in_batch.log
+analysis:2
+request:textDocument/hover:2
+write:textDocument/hover:2
+analysis:1,request:textDocument/hover:2
+analysis:1,request:textDocument/completion:1
+answered:textDocument/hover:1
+answered:textDocument/hover:2
+answered:textDocument/completion:1
+answered:shutdown
+published:1
+published:2
+
 == fault fixture batch
 analysis:1,analysis:10
 analysis:10
