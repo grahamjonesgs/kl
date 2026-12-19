@@ -1812,6 +1812,15 @@ status 0
 == lint tests/run/kf15_view_struct_owns_views_of_itself.kl
 status 0
 
+== lint tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 0
+
+== lint tests/run/kf17_into_own_trait_after_where.kl
+status 0
+
+== lint tests/run/kf18_enum_payload_views.kl
+status 0
+
 == lint tests/run/kf7_held_class_source.kl
 status 0
 
@@ -2800,6 +2809,9 @@ status 0
 status 0
 
 == lint tests/run/lt2w_fr1_g04_generic_box_T.kl
+status 0
+
+== lint tests/run/lt2w_fr1_g07_deep_ro_filters.kl
 status 0
 
 == lint tests/run/lt2w_fr1_itermut_T_values.kl
