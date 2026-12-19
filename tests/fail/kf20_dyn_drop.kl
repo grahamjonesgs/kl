@@ -1,0 +1,40 @@
+// The KF20 review (SELF_HOSTING_PLAN §93.7): dropping a `box dyn` runs the
+// `Drop` of the value behind it, whatever the trait. `W`'s assigns `G`, so
+// `format(G, " ", { drop(d); 1 })` formatted freed memory: the drop is a
+// call, across which the view of `G` may not be held.
+
+var G: String = [];
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+struct W {
+    k: i64,
+}
+
+impl Drop for W {
+    fn drop(var self) {
+        set_g();
+    }
+}
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+impl Shape for W {
+    fn area(self) -> i64 {
+        self.k
+    }
+}
+
+fn main() {
+    G = format("old");
+    let d: box dyn Shape = box W { k: 1 };
+    let a = format(G, " ", { drop(d); 1 });
+    print(a, "\n");
+}
+
+// error: kf20_dyn_drop.kl:36:30: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Drop` behind the `box dyn Shape` that `drop` may run

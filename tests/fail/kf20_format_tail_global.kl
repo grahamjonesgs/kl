@@ -1,0 +1,22 @@
+// The KF20 review's BLOCKER 1 (SELF_HOSTING_PLAN §93.7): a block or `if`
+// whose value is a top-level `String` is held by `format` as the variable
+// itself is (`format(G, " ", set_g())`), so a later argument may not call a
+// function, which may assign it. They formatted freed memory.
+
+var G: String = [];
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+fn main() {
+    let c = true;
+    G = format("old");
+    let a = format({ G }, " ", set_g());
+    let b = format(if c { G } else { G }, " ", set_g());
+    print(a, b, "\n");
+}
+
+// error: kf20_format_tail_global.kl:16:32: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`
+// error: kf20_format_tail_global.kl:17:48: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`

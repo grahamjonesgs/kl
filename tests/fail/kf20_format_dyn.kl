@@ -1,0 +1,60 @@
+// The KF20 review's BLOCKER 2 (SELF_HOSTING_PLAN §93.7): printing a trait
+// object calls the `fmt` behind it, through its vtable: its `Display` at
+// the top (a `box dyn Display`, a `*const dyn Display`, a trait with
+// `Display` as a supertrait), its `Debug` inside a value. So `format`
+// holds every value across it, as for a struct with a user `fmt`. `W`'s
+// assigns `G`: `format(d, " ", G)` formatted freed memory.
+
+var G: String = [];
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+struct W {
+    k: i64,
+}
+
+impl Display for W {
+    fn fmt(self, f: *Formatter) {
+        set_g();
+        f.write("W");
+    }
+}
+
+impl Debug for W {
+    fn fmt(self, f: *Formatter) {
+        set_g();
+        f.write("Wd");
+    }
+}
+
+trait Named: Display {
+    fn nm(self) -> i64;
+}
+
+impl Named for W {
+    fn nm(self) -> i64 {
+        2
+    }
+}
+
+fn main() {
+    G = format("old");
+    let d: box dyn Display = box W { k: 1 };
+    let a = format(d, " ", G);
+    let w = W { k: 2 };
+    let p: *const dyn Display = &w;
+    let b = format(p, " ", G);
+    let n: box dyn Named = box W { k: 3 };
+    let c = format(n, " ", G);
+    let o: Option<box dyn Debug> = Some(box W { k: 4 });
+    let e = format(o, " ", G);
+    print(a, b, c, e, "\n");
+}
+
+// error: kf20_format_dyn.kl:46:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display` behind the `box dyn Display` that `format` may run
+// error: kf20_format_dyn.kl:49:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display` behind the `*const dyn Display` that `format` may run
+// error: kf20_format_dyn.kl:51:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display` behind the `box dyn Named` that `format` may run
+// error: kf20_format_dyn.kl:53:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Debug` behind the `box dyn Debug` that `format` may run
