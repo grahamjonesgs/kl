@@ -13647,3 +13647,77 @@ gate:
 | applyfix | 3,643 files, 498 fixes, 0 differ; the known 6 met |
 | fixedpoint | holds |
 | suite | 16,477 passed, 0 failed; 0 categories skipped |
+
+### 90.7 Review fix-ups
+
+The review (~/.cache/kl-lint1b-review/review.md) approved L1b after two small fixes (MINOR 1
+and 2), with no BLOCKER or MAJOR. Every finding is dealt with:
+
+- **MINOR 1, R1's regression** (lint_rules.kl): `line_comment` read a `//` inside a block
+  comment as a line comment, so `let _ = /* see http://x */ call();` and `let _ = /* a // b */
+  call();` were `unused_result` false positives (L1a was silent). The line is now read by
+  `line_part` (strings, character literals and nested block comments, as the lexer does), and
+  `dropped_on_purpose` takes a `*/` as the end of a block comment only when its `/*` (found
+  back, nesting counted, by `block_start`) is in code. Otherwise, as in `let _ = // ends with */`
+  with the call on the next line, the `//` comment is skipped as before. The order of the two
+  checks alone wasn't the fix: the `*/` test first would break that second case. A block comment
+  over two lines, with a URL on its last, and a `/*` inside a string are handled too. New
+  tests/lint/unused_result_block_comment.kl holds the review's r1b.kl and those cases (13 calls,
+  2 reported, as marked). The old lint1b build reports 4 of the silent ones.
+- **MINOR 2, a lint attribute before `}`** (parser.kl): after `method_attrs` has taken and
+  refused one before an `impl`'s, a trait's or a trait `impl`'s `}`, the three block loops test
+  for `}` and the end of the file again, so there is no second "expected `fn` ... found `}`".
+  New tests/fail/lint_attributes_close.kl has the three cases, with `// no-error: found `}``.
+  No stored record held such a program, so none changed.
+- **MINOR 3**: 90.1 is corrected, and the handover with it. Non-lint attributes keep their old
+  messages only at the top level. Before an `impl`, a trait or a method `fn` they now get
+  names.kl's "unknown attribute" message.
+- **MINOR 4, `all_zero_drop`'s levels**: unchanged in `klc`, which reads it only from a
+  struct's or an enum's attributes, to silence it. `klc lint --help` and lintnames.kl's note now
+  say so, and OPEN_ITEMS §4 puts it on L7's list.
+- **NIT 5**: the registry guard's strength (registry.txt can be edited in the same change),
+  the format a change of group, level or "retired" will need, and the props gate's
+  index-stride rename sample are recorded in OPEN_ITEMS §4.
+- **NIT 6**: expect.py's `lint klk attributes` finds a lint attribute anywhere in a line's code
+  (`kl_code_lines` blanks strings, character literals and comments, block comments across
+  lines), so `#[derive(Clone)] #[allow(dead_code)]` is caught. klk still has none.
+- **NIT 7**:
+  - `#[allow()]`, `#[warn()]` and `#[deny()]` are now refused (attrs.kl `lint_attrs`: "`#[allow()]`
+    names no lint: `#[allow(all_zero_drop)]`"), so `attributes no` never meets an attribute it
+    can't see. No program in the repository or the corpus had one. New
+    tests/fail/lint_attributes_empty.kl covers it.
+  - attrs.kl's struct note, and `derives`' enum note (unreachable), list `#[allow(LINT)]`,
+    `#[warn(LINT)]` and `#[deny(LINT)]` instead of `#[allow(all_zero_drop)]`.
+  - lint.kl `group`'s doc comment names its own `test fn registry_and_scopes`, not tools.kl.
+  - The language server's `#[allow(` completion is L2's (OPEN_ITEMS §4).
+
+**Changed records**, each read and then stored by name (`--update KEY`). Everything else stored
+is new (`--update-all`): the three new files' build-fail, doc-fail, fmt-repo, lint, lintfix,
+lsp-gen and fmtmut records.
+
+| record | why |
+|---|---|
+| build-fail `build tests/fail/layout_errors.kl` | its `#[reprr(C)]` on a struct: the struct note now lists the three lint attributes (NIT 7) |
+| lsp-gen `gen tests/fail/layout_errors.kl` | the same note, as the language server publishes it |
+| lint-cli `lint-cli --help` | `all_zero_drop`'s limits until L7 (MINOR 4) |
+
+**Gates.** build/ from `bootstrap/build.sh` with the fix-ups: c0, c1 and c2 built, and the fixed
+point holds at both targets (IR_b == IR_c: 92,823,251 bytes at x86_64-linux and 92,823,960 at
+klausscpu-linux). klc-tools built. Then the full `gates.sh` (flock'd, through kl-heavy.sh):
+**PASS**, every gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current; the archived probe corpus |
+| expect | 25,574 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,525 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,399 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 37 passed |
+| lspgold | 4,986 jobs, 0 differ, 0 stale |
+| frozen | 52,408 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,108 jobs, 10,090 clean, 18 skipped |
+| props | 19,933 jobs, 0 differ (the rename sample's stride moved again with the new files: NIT 5's note) |
+| applyfix | 3,646 files, 498 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,479 passed, 0 failed; 0 categories skipped |
