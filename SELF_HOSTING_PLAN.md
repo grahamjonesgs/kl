@@ -13798,8 +13798,32 @@ seconds are given too, and are the fairer comparison between runs.
   the same five (C3 makes it lazy).
 - **Memory.** Keeping the read texts cost 7 to 39 MB of peak with the five open (577 and 598 MB
   against 550 and 559; the today targets' five-burst-vscode bound, 560 MB, was over). The digests
-  put it back under the lspA1 build's: 508 MB for five-one-main, 35 MB less, because an edit no
-  longer frees and remakes the four module analyses alongside the program's.
+  put it back at or under the lspA1 build's: 508 MB for five-one-main, 35 MB less (a keystroke
+  there now remakes one analysis, not five).
 - `--check targets.txt --phase today`: every scenario and peak within its bound (five-burst
   10.60 U against 10.6, restore 5.32 U against 5.2 with the 25% margin).
 
+### 89.5 Gates
+
+On 7ca88c2d (the write-up above; the tree clean, sources b64e9fe4..., the build d38dfdf5's, whose
+`bootstrap/build.sh` held the fixed point at both targets): `refactor_check.py --base 3061c407
+--log ~/.cache/kl-lspA2-tmp/logs/gates` under kl-heavy.sh, GATES_CARGO through
+kl-cargo-slot.sh; refactor_check took the corpus lock itself.
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate; summary `flags none`, `exit 0`, head 7ca88c2d, clean |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs, 0 differ |
+| unittests | passed |
+| lspgold | 5,175 jobs (5,048 of §87.6, plus 140 multidoc, less 13 fault and batch specs), 0 differ, 0 stale |
+| lspnocache (new) | 4,876 jobs, 0 differ (299 analysis-counting fault and batch records left out) |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 21,065 jobs (20,032 plus the 1,033 of part `cache`), 0 differ; 950 s (528 s at §87.6) |
+| applyfix, fixedpoint | pass |
+| suite | 16,464 passed, 0 failed |
+| refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
+| refactor_check_test.py | 30 tests, OK (with `lspnocache` in `GATES`) |
+
+This section is a docs-only commit after the run, so the log is of 7ca88c2d, not of the head.
