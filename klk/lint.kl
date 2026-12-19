@@ -73,7 +73,7 @@ pub let WARN: i64 = lintnames.WARN;
 pub let DENY: i64 = lintnames.DENY;
 
 /// `--help`'s text after the usage (the usage errors print the usage alone).
-let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the\nattributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or\nmethod (the innermost wins); then -D warnings, which denies the lints still at warn (not\nthe compiler's own warnings).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level.\n";
+let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the\nattributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or\nmethod (the innermost wins); then -D warnings, which denies the lints still at warn (not\nthe compiler's own warnings).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level. Until L7, klc reads its own all_zero_drop only from a struct's or an\nenum's attributes: #[allow] (the name, its group or `all`) silences it and a later #[warn] or\n#[deny] undoes that, but it stays a warning; on any other item it is accepted and changes\nnothing.\n";
 
 let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
 
@@ -94,7 +94,7 @@ pub fn name(k: i64) -> str {
 }
 
 /// The lint's group and default level: klc's registry's (lintnames.kl, L1b), which names every
-/// rule here (a `test fn` of tools.kl checks it).
+/// rule here (`registry_and_scopes`, a `test fn` below, checks it).
 pub fn group(k: i64) -> str {
     lintnames.group(lintnames.find(name(k)))
 }

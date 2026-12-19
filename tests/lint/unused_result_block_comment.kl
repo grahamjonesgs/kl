@@ -1,0 +1,46 @@
+// klc lint's `unused_result` and `let _ =` with a block comment before the call (the L1b
+// review's MINOR 1, SELF_HOSTING_PLAN §90.7): a `//` inside `/* ... */`, a URL's for one, is
+// text, so the call is still dropped on purpose; and a line comment that ends with `*/` is still
+// a line comment. The review's probe r1b.kl is the first part of `main`.
+struct Noisy {
+    n: i64,
+    live: bool,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+fn noisy(n: i64) -> Result<Noisy, i64> {
+    if n > 0 {
+        Ok(Noisy { n: n, live: true })
+    } else {
+        Err(n)
+    }
+}
+
+fn main() {
+    let _ = /* see http://example.com */ noisy(1); // ok: a URL in a block comment
+    let _ = /* a // b */ noisy(2); // ok: `//` in a block comment
+    let _ = /* plain */ noisy(3); // ok: a block comment
+    let _ = // plain
+        noisy(4); // ok: a line comment
+    let c = '"'; let _ = // after a quote char
+        noisy(5); // ok: after a character literal
+    let s = "x\"// y"; let _ = // after an escaped quote
+        noisy(6); // ok: after an escaped quote
+    noisy(7); // lint: unused_result
+    let _ = // ends with */
+        noisy(8); // ok: a line comment ending with `*/`
+    let _ = // see /* this */
+        noisy(9); // ok: a block comment inside a line comment
+    let _ = /* see
+        http://example.com */ noisy(10); // ok: a block comment over two lines, a URL on its last
+    let _ = /* outer /* inner // x */ http://y */ noisy(11); // ok: nested block comments
+    let u = "/*"; let _ = // the string opens no comment, so this ends none */
+        noisy(12); // ok: the string's `/*` is no comment
+    /* a // b */ noisy(13); // lint: unused_result
+    print(c, s, u, "\n");
+}

@@ -216,7 +216,7 @@ pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Dia
         }
         not_unsafe(syms, &a, diags);
         if n != "repr" {
-            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(all_zero_drop)]"][..], diags, "did_you_mean/attrs.rs:struct_repr#1");
+            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:struct_repr#1");
             continue;
         }
         if let Some(prev) = seen_repr {
@@ -494,7 +494,7 @@ pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags:
         if n != "derive" {
             if on == "an enum" && !is_lint(n) {
                 not_unsafe(syms, &a, diags);
-                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(all_zero_drop)]"][..], diags, "did_you_mean/attrs.rs:derives#1");
+                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:derives#1");
             }
             continue;
         }
@@ -557,6 +557,12 @@ pub fn lint_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diag
         };
         if a.value.is_some() {
             diags.error(a.span, format("`#[", n, "(...)]` takes no `=`"));
+        }
+        if args.len == 0 {
+            // (An empty list names nothing: refused, so `attributes no` never meets one, the L1b
+            // review's NIT 7.)
+            diags.push(Diag.error(a.span, format("`#[", n, "()]` names no lint: `#[", n, "(", example, ")]`")));
+            continue;
         }
         for j in 0..args.len {
             match tree.attr_args[tree.ids[args.start + j]] {

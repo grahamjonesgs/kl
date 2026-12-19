@@ -229,6 +229,13 @@ diff| @@ -40 +40 @@
 diff| -    f.close(); // lint: unused_result
 diff| +    let _ = f.close(); // lint: unused_result
 
+== lintfix tests/lint/unused_result_block_comment.kl
+status 0
+klc lint: tests/lint/unused_result_block_comment.kl: fixed 1 (unused_result 1)
+diff| @@ -34 +34 @@
+diff| -    noisy(7); // lint: unused_result
+diff| +    let _ = noisy(7); // lint: unused_result
+
 == lintfix tests/lint/unused_result_line_comment.kl
 status 0
 klc lint: tests/lint/unused_result_line_comment.kl: fixed 2 (unused_result 2)

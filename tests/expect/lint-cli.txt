@@ -153,7 +153,10 @@ out| the compiler's own warnings).
 out| .kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes
 out| no|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.
 out| --names lists every lint name klc accepts in an attribute (its own warnings' too): name,
-out| group, default level.
+out| group, default level. Until L7, klc reads its own all_zero_drop only from a struct's or an
+out| enum's attributes: #[allow] (the name, its group or `all`) silences it and a later #[warn] or
+out| #[deny] undoes that, but it stays a warning; on any other item it is accepted and changes
+out| nothing.
 
 == lint-cli --list
 status 0

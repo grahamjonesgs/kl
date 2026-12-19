@@ -1,0 +1,26 @@
+// L1b (the review's MINOR 2, SELF_HOSTING_PLAN §90.7): a lint attribute before the `}` of an
+// `impl`, a trait or a trait's `impl` is refused once, with no second "expected `fn` ... found
+// `}`": the block ends there.
+struct S { x: i64 }
+
+impl S {
+    fn g(self) -> i64 { self.x }
+    #[allow(dead_code)]
+}
+
+trait T {
+    fn f(self) -> i64;
+    #[warn(unused)]
+}
+
+impl T for S {
+    fn f(self) -> i64 { self.x }
+    #[deny(all)]
+}
+
+fn main() {}
+
+// error: lint_attributes_close.kl:8:5: error: an attribute in an `impl` or a trait must come before a function
+// error: lint_attributes_close.kl:13:5: error: an attribute in an `impl` or a trait must come before a function
+// error: lint_attributes_close.kl:18:5: error: an attribute in an `impl` or a trait must come before a function
+// no-error: found `}`

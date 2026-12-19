@@ -1656,17 +1656,68 @@ def lint_jobs(ctx):
     return jobs
 
 
-LINT_ATTR = re.compile(r'^\s*#\[\s*(allow|warn|deny)\s*\(')
+LINT_ATTR = re.compile(r'#\[\s*(allow|warn|deny)\s*\(')
+
+
+def kl_code_lines(text):
+    """Each line of the Kl source `text` with its strings, character literals and comments blanked
+    out (block comments nest and may span lines, as may strings): what is left is code."""
+    out, cur = [], []
+    i, n, depth, in_str = 0, len(text), 0, False
+    while i < n:
+        c = text[i]
+        if c == '\n':
+            out.append(''.join(cur))
+            cur = []
+            i += 1
+        elif depth > 0:
+            if text.startswith('*/', i):
+                depth -= 1
+                i += 2
+            elif text.startswith('/*', i):
+                depth += 1
+                i += 2
+            else:
+                i += 1
+        elif in_str:
+            if c == '\\' and i + 1 < n and text[i + 1] != '\n':
+                i += 2
+            else:
+                in_str = c != '"'
+                i += 1
+        elif c == '"':
+            in_str = True
+            cur.append(' ')
+            i += 1
+        elif text.startswith('//', i):
+            while i < n and text[i] != '\n':
+                i += 1
+        elif text.startswith('/*', i):
+            depth = 1
+            i += 2
+        elif c == "'" and text.startswith('\\', i + 1):
+            j = text.find("'", i + 3)
+            i = n if j < 0 else j + 1
+            cur.append(' ')
+        elif c == "'" and i + 2 < n and text[i + 2] == "'":
+            i += 3
+            cur.append(' ')
+        else:
+            cur.append(c)
+            i += 1
+    out.append(''.join(cur))
+    return out
 
 
 def klk_lint_attributes():
-    """Each `FILE:LINE` of klk/*.kl that starts with a lint attribute."""
+    """Each `FILE:LINE` of klk/*.kl with a lint attribute anywhere in its code (not in a comment
+    or a string; `#[derive(Clone)] #[allow(x)]` too, the L1b review's NIT 6)."""
     out = []
     d = os.path.join(REPO, 'klk')
     for f in sorted(os.listdir(d)):
         if f.endswith('.kl'):
-            for i, ln in enumerate(open(os.path.join(d, f), encoding='utf-8').read().split('\n'), 1):
-                if LINT_ATTR.match(ln):
+            for i, ln in enumerate(kl_code_lines(open(os.path.join(d, f), encoding='utf-8').read()), 1):
+                if LINT_ATTR.search(ln):
                     out.append(f'klk/{f}:{i}')
     return out
 

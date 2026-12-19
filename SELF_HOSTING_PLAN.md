@@ -13504,14 +13504,25 @@ Branch `lint1b`, from `lint1a` (0176b9b).
   A method's attributes are taken by looking past their brackets to `fn` (`pub`, `unsafe`,
   `extern`/`export` allowed): a lint attribute before anything else in the block (a constant, an
   associated type, `}`) is refused with "an attribute in an `impl` or a trait must come before a
-  function", any other attribute is left to the block's own "expected `fn` ... found `#`", as
-  before. Likewise a misplaced lint attribute at the top level gets "an attribute must come
-  before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`"
-  (its note names the lint attributes' places), while a misplaced `#[repr]` or `#[derive]`
-  keeps the old message and note, word for word: the first full gates run, with the new
-  messages for every attribute, changed 4 `fmt`, 1 `doc`, 1 `build` and 50 lspgold records
-  outside the design's list (fail probes, fmt mutants, LSP fault and live sessions), so the
-  messages were narrowed to the new attributes. Each attributed item,
+  function", any other attribute there is left to the block's own "expected `fn` ... found
+  `#`", as before. Likewise a misplaced lint attribute at the top level gets "an attribute must
+  come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a
+  `trait`" (its note names the lint attributes' places), while a misplaced `#[repr]` or
+  `#[derive]` there (before `use`, at the end of the file) keeps the old message and note, word
+  for word: the first full gates run, with the new messages for every attribute, changed 4
+  `fmt`, 1 `doc`, 1 `build` and 50 lspgold records outside the design's list (fail probes, fmt
+  mutants, LSP fault and live sessions), so the messages were narrowed to the new attributes.
+  **Only there, though** (corrected after the review's MINOR 3, 90.7): since the parser now
+  takes every attribute before an `impl`, a trait or a method `fn`, a non-lint one there
+  (`#[repr]`, `#[cfg]`, `#[derive]`, `#[intrinsic]`, `#[inline]`) is refused by names.kl
+  (attrs.kl `block_attrs`, `method_attrs`) with "unknown attribute `repr` on an `impl` block"
+  (or "on a trait", "on a method") and a note listing the lint attributes, instead of the
+  parser's "an attribute must come before a struct, a top-level variable or a function" or
+  "expected `fn` ... found `#`". The parser's cascading second error ("expected `fn`, `struct`,
+  ... found `trait`" or "found `pub`") goes with it, and an `#[allow]` before an `impl` whose
+  body has a syntax error is no longer refused as misplaced. None of these programs built before
+  or builds now, and no stored record holds one (the gates showed it); tests/fail/
+  lint_attributes.kl pins `#[inline]` on a method and `#[repr(C)]` on a trait. Each attributed item,
   method, `impl` and trait is recorded with its span, from its first token after the attributes
   to its last, in the new `Module.attributed` (ast.kl `Attributed`, `ON_ITEM`/`ON_METHOD`/
   `ON_IMPL`/`ON_TRAIT`; merge.kl concatenates them). A method's attributes are its `FnDecl.attrs`
@@ -13600,7 +13611,8 @@ stored by name (`--update KEY`); everything else L1b stores is new (`--update-al
 
 The design's list also allowed build-fail tests/fail/layout_errors.kl:42 and its `doc
 --fragment` record: they did not change, because a misplaced `#[repr]` keeps its message (90.1).
-No IR digest of an existing program changed.
+No IR digest of an existing program changed. (The refusals that moved from the parser to
+names.kl, 90.1's correction, are in no stored record: no record changed for them.)
 
 New records: tests/lint/levels' 6 cases and the 2 R1/R5 files (lint, lintfix, fmt-repo,
 fmtmut), `lint-cli --names`, `lint klk attributes`, tests/fail/lint_attributes.kl (build-fail,

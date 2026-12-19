@@ -7660,7 +7660,7 @@ err|   = note: a `#[repr(packed)]` struct holds plain data: integers, bools, C-l
 err| tests/fail/layout_errors.kl:20:3: error: unknown attribute `reprr` on a struct
 err| 20 | #[reprr(C)]
 err|    |   ^^^^^
-err|   = note: a struct takes #[repr(C)], #[repr(packed)], #[repr(align(N))], #[allow(all_zero_drop)]
+err|   = note: a struct takes #[repr(C)], #[repr(packed)], #[repr(align(N))], #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
 err|   = help: did you mean `repr`?
 err| tests/fail/layout_errors.kl:24:1: error: a struct takes one `#[repr(...)]`
 err| 24 | #[repr(packed)]
@@ -9627,6 +9627,35 @@ err| 35 | #[inlin]
 err|    |   ^^^^^
 err|   = note: a function takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
 err| 12 errors found
+
+== build tests/fail/lint_attributes_close.kl
+status 1
+err| tests/fail/lint_attributes_close.kl:8:5: error: an attribute in an `impl` or a trait must come before a function
+err| 8 |     #[allow(dead_code)]
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes_close.kl:13:5: error: an attribute in an `impl` or a trait must come before a function
+err| 13 |     #[warn(unused)]
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes_close.kl:18:5: error: an attribute in an `impl` or a trait must come before a function
+err| 18 |     #[deny(all)]
+err|    |     ^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 3 errors found
+
+== build tests/fail/lint_attributes_empty.kl
+status 1
+err| tests/fail/lint_attributes_empty.kl:3:1: error: `#[allow()]` names no lint: `#[allow(all_zero_drop)]`
+err| 3 | #[allow()]
+err|   | ^^^^^^^^^^
+err| tests/fail/lint_attributes_empty.kl:6:1: error: `#[warn()]` names no lint: `#[warn(unused_variable)]`
+err| 6 | #[warn()]
+err|   | ^^^^^^^^^
+err| tests/fail/lint_attributes_empty.kl:9:1: error: `#[deny()]` names no lint: `#[deny(unused_variable)]`
+err| 9 | #[deny()]
+err|   | ^^^^^^^^^
+err| 3 errors found
 
 == build tests/fail/linux_lib_methods.kl
 status 1

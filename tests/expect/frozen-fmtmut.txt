@@ -669,6 +669,8 @@ tests/fail/lifetimes_xpart_x02_generic_callee_m0.kl	s 1	o -	e 5583f01e5af0
 tests/fail/lifetimes_xpart_x03_export_caller.kl	s 1	o -	e adf60d2967a6
 tests/fail/link_section.kl	s 1	o -	e ba75e2558a72
 tests/fail/lint_attributes.kl	s 1	o -	e e99e327b8327
+tests/fail/lint_attributes_close.kl	s 1	o -	e 999b18952f3b
+tests/fail/lint_attributes_empty.kl	s 0	o d49eb55dc289	e -
 tests/fail/linux_lib_methods.kl	s 1	o -	e bac9b72f1d38
 tests/fail/literal_range.kl	s 1	o -	e 96df312be361
 tests/fail/loanhole_call_view.kl	s 1	o -	e c31051bcc7c7
@@ -2293,6 +2295,7 @@ tests/lint/redundant_cast.kl	s 1	o -	e 935cd8842db5
 tests/lint/redundant_cast_parens.kl	s 0	o 456b2bb94885	e -
 tests/lint/unreachable_code.kl	s 1	o -	e a8a81c519d89
 tests/lint/unused_result.kl	s 1	o -	e 70958cfdf40d
+tests/lint/unused_result_block_comment.kl	s 1	o -	e 478244b54553
 tests/lint/unused_result_line_comment.kl	s 1	o -	e 06ca281f2042
 tests/lint/unused_result_owned.kl	s 1	o -	e 1ac4fdc1402f
 tests/lint/unused_variable.kl	s 0	o 340a5a62e190	e -

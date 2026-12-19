@@ -25,7 +25,11 @@ pub let COUNT: i64 = 9;
 /// The `k`th name (0 <= k < COUNT).
 pub fn name(k: i64) -> str {
     match k {
-        // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl).
+        // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl). Until L7, klc
+        // reads it only from a struct's or an enum's attributes: `#[allow]` (this name, its group
+        // or `all`) silences it and a later `#[warn]` or `#[deny]` undoes that, but it is never
+        // an error; on a function, a method, an `impl` or a trait it is accepted and changes
+        // nothing (the L1b review's MINOR 4; OPEN_ITEMS, L7).
         0 => "all_zero_drop",
         // klc lint's first rules (L1a).
         1 => "unused_result",

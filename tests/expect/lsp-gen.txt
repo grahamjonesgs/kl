@@ -2524,9 +2524,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/layout_errors.kl
 status 0
-msgs 138 5855a5d17dd7c96d
-blk 0 155c6ad8a30d 859df44aee47 e198ea14c4ed 486d04dd92be 8716e066dd96 69f7d9bb5c3c 98f6ed01c078 97d10310f45b
-blk 8 754ab907cd91
+msgs 138 aaa79036e843ce22
+blk 0 775eb336bcbe 859df44aee47 e198ea14c4ed 486d04dd92be 8716e066dd96 72b4ce2cea89 a7ee0cd96fa4 55bee12699f6
+blk 8 bd37f346b74b
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/lexer_errors.kl
@@ -3330,6 +3330,19 @@ status 0
 msgs 134 20670f299284f56e
 blk 0 d9a949382474 04b26e69cc6c 0f7ae8da548b a8619f125df0 1374a07d7e07 dc4c909cb62a 1f74710e6747 367067c33641
 blk 8 cae587e1bab5
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/lint_attributes_close.kl
+status 0
+msgs 153 3f31063d6b503776
+blk 0 2a81a7756655 3a79bc23015f 8a6570d58bf0 d05fc64bdccc be7dfe81628d 22e08adf0493 dc181a809fd7 b932b245c0dd
+blk 8 8daf9c502ddb d3930e265a78
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/lint_attributes_empty.kl
+status 0
+msgs 123 694c2ded8f7bec3f
+blk 0 e8b80d1b421c 4acc0d2b11c3 613d9d914867 d685d811a3fe 33f6a6f0ee9e c03d550aba8f b1f02eb6dc18 13e3678c0ecb
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/linux_lib_methods.kl

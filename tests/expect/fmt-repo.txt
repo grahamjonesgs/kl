@@ -3702,6 +3702,26 @@ err|    | ^^^^^^^^^^^^^
 err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
 err| 2 errors found
 
+== fmt tests/fail/lint_attributes_close.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:8:5: error: an attribute in an `impl` or a trait must come before a function
+err| 8 |     #[allow(dead_code)]
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:13:5: error: an attribute in an `impl` or a trait must come before a function
+err| 13 |     #[warn(unused)]
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:18:5: error: an attribute in an `impl` or a trait must come before a function
+err| 18 |     #[deny(all)]
+err|    |     ^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 3 errors found
+
+== fmt tests/fail/lint_attributes_empty.kl
+same
+
 == fmt tests/fail/linux_lib_methods.kl
 same
 
@@ -8165,6 +8185,9 @@ same
 same
 
 == fmt tests/lint/unused_result.kl
+same
+
+== fmt tests/lint/unused_result_block_comment.kl
 same
 
 == fmt tests/lint/unused_result_line_comment.kl

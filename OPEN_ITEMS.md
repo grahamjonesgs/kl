@@ -4708,6 +4708,29 @@ Open:
 
 ## 4. Open: tooling
 
+- **`klc lint`, left for its later steps** (the lint design, ~/.cache/kl-posth2-tmp/lint-design.md;
+  SELF_HOSTING_PLAN §86 and §90; found by the L1b review, 2026-12-19):
+  - **L7's list:**
+    - **`all_zero_drop` follows the levels only part of the way.** `klc` accepts it wherever a
+      lint attribute goes, but reads it only from a struct's or an enum's attributes, and only
+      to silence it: `#[allow(all_zero_drop)]` on a function doesn't silence the warning inside
+      it, and `#[deny(all_zero_drop)]` (or `klc lint -D warnings`) leaves it a warning. L7, which
+      gives klc's warnings names and levels, makes it follow the attributes like any lint. Until
+      then `klc lint --help` and lintnames.kl say so (§90.7).
+    - **The registry's format and its guard.** expect.py's `lint-cli --names` check is only as
+      strong as tests/lint/registry.txt, which the same change can edit: removing a name from
+      lintnames.kl and from registry.txt together passes. Check registry.txt against the merge
+      base's copy (`git show main:tests/lint/registry.txt` must be a prefix of it), or pin its
+      line count elsewhere. The check also calls a change of a name's group or default level
+      "not append-only": L7 (which gives klc's warnings their groups and levels) and the design's
+      "retired" marker need a format that allows a change of group, level or status.
+  - **The props gate's rename sample** (sh6.py `props`) takes every 4th program by index, so
+    any new corpus file reshuffles about 38% of it (L1b's tests/run/lint_attributes.kl swapped
+    269 of 715 programs, and the count fell from 20,061 to 19,971 with no coverage lost). A
+    sample keyed on each program's digest would keep the counts comparable between runs.
+  - The language server's completion after `#[allow(` still offers only `all_zero_drop`
+    (lsp_complete_traits.kl; L2's).
+
 - **V-a's tools, the wider listing** (plan §32.28 VA38): `klc doc`'s
   "View parameters" for structs', enums', `impl`s' and traits' parameters
   and on the library's pages (`Iterator`, lib/iter.kl), and a hover on a

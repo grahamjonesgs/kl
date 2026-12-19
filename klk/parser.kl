@@ -1980,6 +1980,11 @@ impl Parser {
         while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
             // A method's attributes (L1b): the lint attributes, checked by attrs.kl `method_attrs`.
             let mattrs = self.method_attrs();
+            // (A misplaced lint attribute before `}` was taken and refused: the block ends there,
+            // with no second "expected `fn` ... found `}`", the L1b review's MINOR 2.)
+            if self.at(Tok.RBrace) || self.at(Tok.Eof) {
+                continue;
+            }
             let mlo = self.span().lo;
             var public = false;
             if self.at_word(symtab.W_PUB) {
@@ -2467,6 +2472,11 @@ impl Parser {
         while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
             // A method's attributes (L1b): the lint attributes, checked by attrs.kl `method_attrs`.
             let mattrs = self.method_attrs();
+            // (A misplaced lint attribute before `}` was taken and refused: the block ends there,
+            // with no second "expected `fn` ... found `}`", the L1b review's MINOR 2.)
+            if self.at(Tok.RBrace) || self.at(Tok.Eof) {
+                continue;
+            }
             let mlo = self.span().lo;
             var pub_item = false;
             if self.at_word(symtab.W_PUB) {
@@ -2687,6 +2697,11 @@ impl Parser {
         while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
             // A method's attributes (L1b): the lint attributes, checked by attrs.kl `method_attrs`.
             let mattrs = self.method_attrs();
+            // (A misplaced lint attribute before `}` was taken and refused: the block ends there,
+            // with no second "expected `fn` ... found `}`", the L1b review's MINOR 2.)
+            if self.at(Tok.RBrace) || self.at(Tok.Eof) {
+                continue;
+            }
             let mlo = self.span().lo;
             if self.at_word(symtab.W_PUB) {
                 match self.peek_at(1) {

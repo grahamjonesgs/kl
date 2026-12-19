@@ -414,6 +414,19 @@ err|    |     ^^^^^^^^^
 err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
 err|   = note: lint `unused_result` (correctness)
 
+== lint tests/lint/unused_result_block_comment.kl
+status 0
+err| tests/lint/unused_result_block_comment.kl:34:5: warning: the `Result` of this call is never looked at
+err| 34 |     noisy(7); // lint: unused_result
+err|    |     ^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/lint/unused_result_block_comment.kl:44:18: warning: the `Result` of this call is never looked at
+err| 44 |     /* a // b */ noisy(13); // lint: unused_result
+err|    |                  ^^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+
 == lint tests/lint/unused_result_line_comment.kl
 status 0
 err| tests/lint/unused_result_line_comment.kl:29:5: warning: the `Result` of this call is never looked at

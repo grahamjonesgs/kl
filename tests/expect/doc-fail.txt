@@ -2472,6 +2472,30 @@ err| 2 errors found
 tree| prog dir 755
 tree| prog/lint_attributes.kl file 644 n1 20ca79b57c406504
 
+== doc tests/fail/lint_attributes_close.kl --fragment
+status 1
+err| prog/lint_attributes_close.kl:8:5: error: an attribute in an `impl` or a trait must come before a function
+err| 8 |     #[allow(dead_code)]
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes_close.kl:13:5: error: an attribute in an `impl` or a trait must come before a function
+err| 13 |     #[warn(unused)]
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes_close.kl:18:5: error: an attribute in an `impl` or a trait must come before a function
+err| 18 |     #[deny(all)]
+err|    |     ^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 3 errors found
+tree| prog dir 755
+tree| prog/lint_attributes_close.kl file 644 n1 666305eb2f22404a
+
+== doc tests/fail/lint_attributes_empty.kl --fragment
+status 0
+tree| frag.html file 644 n1 2cd1864a0f2e6724
+tree| prog dir 755
+tree| prog/lint_attributes_empty.kl file 644 n1 47da3031a9934a49
+
 == doc tests/fail/linux_lib_methods.kl --fragment
 status 0
 tree| frag.html file 644 n1 8e01a10d81a9d2f5
