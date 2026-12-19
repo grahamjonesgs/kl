@@ -546,10 +546,11 @@ tests/fail/kf15_owner_elem_of_itself_view_instance.kl	s 1	o -	e 0714d70734ee
 tests/fail/kf15_owner_elem_two_fields.kl	s 0	o f67b28c195c2	e -
 tests/fail/kf17_closure_chain_over_the_limit.kl	s 0	o 70c59e0dc886	e -
 tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl	s 0	o 7a6a8732050b	e -
-tests/fail/kf17_into_generic_impl_after_where.kl	s 0	o 80bf61923e8d	e -
+tests/fail/kf17_into_generic_impl_after_where.kl	s 0	o 401c8b0278a3	e -
 tests/fail/kf17_into_generic_impl_before_where.kl	s 1	o -	e 8666455e5639
 tests/fail/kf17_into_through_where_copy.kl	s 1	o -	e 23d6b9631dd1
 tests/fail/kf17_into_through_where_copy_rev.kl	s 1	o -	e c0fd14c219df
+tests/fail/kf17_tryinto_generic_after_where.kl	s 1	o -	e 88eb6b2cffea
 tests/fail/kf18_enum_payload_struct_view_instance.kl	s 0	o 8474ef1188e7	e -
 tests/fail/kf18_enum_payload_view_instance_dangling.kl	s 0	o 8a0411a66a07	e -
 tests/fail/kf18_enum_payload_view_instance_first.kl	s 1	o -	e a8466547b122

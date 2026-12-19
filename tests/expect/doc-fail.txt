@@ -1689,7 +1689,7 @@ tree| prog/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxx
 status 0
 tree| frag.html file 644 n1 d5d5b7decee1f95a
 tree| prog dir 755
-tree| prog/kf17_into_generic_impl_after_where.kl file 644 n1 f90371b3cfd5b1b7
+tree| prog/kf17_into_generic_impl_after_where.kl file 644 n1 be6fd70f2eb15991
 
 == doc tests/fail/kf17_into_generic_impl_before_where.kl --fragment
 status 0
@@ -1708,6 +1708,12 @@ status 0
 tree| frag.html file 644 n1 192bf9c82996ba29
 tree| prog dir 755
 tree| prog/kf17_into_through_where_copy_rev.kl file 644 n1 3d90da3617d3e850
+
+== doc tests/fail/kf17_tryinto_generic_after_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 3ec21c1cb177169d
+tree| prog dir 755
+tree| prog/kf17_tryinto_generic_after_where.kl file 644 n1 84553b42aac000d2
 
 == doc tests/fail/kf18_enum_payload_struct_view_instance.kl --fragment
 status 0

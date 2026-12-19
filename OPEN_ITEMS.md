@@ -4388,6 +4388,26 @@ programs are accepted, so the batch needs a **delta board run (pending)**.
   enum holding a view instance is refused, as for a struct (§88.3).
 - Open: Rust's blanket `Into` for every `From` (N2's option (b)) is not Kl's; a later feature if
   wanted.
+- Open (review MINOR 1): `x.into()` on a type parameter is still allowed by a bound anywhere, not
+  only the function's own: another method's own type parameter `fn conv<U: From<Self.B>>(..)`
+  (or `where U: From<Self.B>`, or an inherent `impl<T> H<T>` with `fn conv<U: From<T>>`) lets a
+  sibling's `b.into()` through, in both orders, in klc and klk (probes z1, z1r, z2, z4 in
+  ~/.cache/kl-kf17-review/n2). Sound (the target's `From` is still checked) and accepted by
+  Rust; next to the sibling bound leak (§78.4) and N2's option (b), which would settle both.
+- Open (review MINOR 2): LD62 is enforced only for pointer, `box` and array-of-pointer elements
+  (structs and enums alike). By-value `[dyn]F`/`[dyn]S` with a `W<*const i64>` payload, generic
+  `[dyn]T` (`one<T>(t: T) -> [dyn]T` with `T = *const F`) and slices (`hvi_go` has no
+  `Type.Slice` arm; `held_closures_go` has one) are not reached. No unsafe route found: every
+  dangling attempt was refused by the owner check or the loans. Follow-up: a `Type.Slice` arm
+  in `hvi_go`.
+- Open (review NIT 1): `hvi_go`'s variant walk is not memoized per type; loans-by-type calls it
+  for every expression. 3,000-variant view enum, 3,000 expressions (`--emit-ll`): 3.8 s before,
+  8.0 s now; 6,000 x 6,000: 14.6 s, 32.3 s; 100 variants, 6,000 expressions: 0.80 s, 1.10 s.
+  The base is already quadratic through `held_closures_go`'s identical walk; klk's own build time
+  is unchanged. A per-type cache would fix both (~/.cache/kl-kf17-review/perf*.kl).
+- Open (review NIT 4): the `TryInto` message names the wrong argument: "needs `Self.B:
+  TryInto<Result<Self.A, i64>>`" where the argument should be `Self.A` (older; the `Into` form
+  is right). Covered by tests/fail/kf17_tryinto_generic_after_where.kl as it is today.
 
 ## 2. Open: the language
 

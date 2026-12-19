@@ -3274,6 +3274,9 @@ same
 == fmt tests/fail/kf17_into_through_where_copy_rev.kl
 same
 
+== fmt tests/fail/kf17_tryinto_generic_after_where.kl
+same
+
 == fmt tests/fail/kf18_enum_payload_struct_view_instance.kl
 same
 

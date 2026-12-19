@@ -2492,8 +2492,8 @@ tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/kf17_into_generic_impl_after_where.kl
 status 0
-msgs 138 f6c9f6d457ee37f0
-blk 0 45fc977beff2 b539c9036b0e d07b78438f57 7cd81f3ef6c0 bb100007717f 511cc1a5c9e1 4c01d5c55100 ca77037afa9b
+msgs 138 db16170ee4f3dcae
+blk 0 45fc977beff2 b539c9036b0e d07b78438f57 7cd81f3ef6c0 bb100007717f a948621239a6 5710313c7bd6 7ff0efe54258
 blk 8 d46178e0f67a
 tree 4 f7d1cea41fd56ff6
 
@@ -2516,6 +2516,12 @@ status 0
 msgs 177 4829cfc176057305
 blk 0 1c1a39ff60b7 47084718d8ea 391360d3c78b 8b9b0ad0324b bfd3a3603e03 7bee9cf75657 974bb1e8011e 060f9a0b89db
 blk 8 0406957e1f0f 76feecae2484 bbf55266a647 e89e00c45fda
+tree 4 f7d1cea41fd56ff6
+
+== gen tests/fail/kf17_tryinto_generic_after_where.kl
+status 0
+msgs 128 04ad4142ff2bd005
+blk 0 fac678717f4e 40a987051813 725fdf36d808 f4db9bbac3e0 e8b794066f48 1122bb59addc 64771db6cd95 37d0935ef1d6
 tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/kf18_enum_payload_struct_view_instance.kl

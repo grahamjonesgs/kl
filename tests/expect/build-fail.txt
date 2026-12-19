@@ -7553,6 +7553,18 @@ err|   = note: a generic function may do with a `Self.B` only what its bounds al
 err|   = help: add `where Self.B: Into<Self.A>`
 err| 1 error found
 
+== build tests/fail/kf17_tryinto_generic_after_where.kl
+status 1
+err| tests/fail/kf17_tryinto_generic_after_where.kl:12:58: error: the method `try_into` needs `Self.B: TryInto<Result<Self.A, i64>>`
+err| 12 |     fn other(self, b: Self.B) -> Result<Self.A, i64> { b.try_into() }
+err|    |                                                          ^^^^^^^^
+err| tests/fail/kf17_tryinto_generic_after_where.kl:8:7: note: `Self.B` is declared here, with no bounds
+err| 8 | trait K {
+err|   |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: TryInto<Result<Self.A, i64>>`
+err| 1 error found
+
 == build tests/fail/kf18_enum_payload_struct_view_instance.kl
 status 1
 err| tests/fail/kf18_enum_payload_struct_view_instance.kl:8:25: error: a [dyn] array's elements can't be a view (*const F)

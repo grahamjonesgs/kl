@@ -4,8 +4,8 @@
 // then held by the written `impl`). With the methods swapped
 // (kf17_into_generic_impl_before_where.kl) it was refused, as a plain
 // `fn f<T>(b: T) -> S<T> { b.into() }` is: Kl's `x.into()` on a type
-// parameter needs a bound that says `Into` (Rust's blanket `Into` for every
-// `From` is not Kl's). Now refused in both orders.
+// parameter needs a bound, of this function or another, that says
+// `From<Self.B>` (Rust's blanket `Into` is not Kl's). Now refused in both orders.
 struct S<T> { x: T }
 impl<T> From<T> for S<T> { fn from(x: T) -> S<T> { S { x: x } } }
 struct C { d: i64 }

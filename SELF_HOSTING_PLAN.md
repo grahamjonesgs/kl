@@ -13239,9 +13239,12 @@ With the two methods swapped (b4r, v2r), both were refused with "the method `int
 
 **The fix** is §82.2's line: `index_bound_args` skips parameters with `copy_of`, which are a
 body's own, as `proj_roots` already skips them. b4 now gets b4r's message, and v2 is refused
-like v2r. So the program accepted only because of method order is refused in both orders (Kl's
-rule for `x.into()` on a type parameter; Rust accepts both through its blanket `Into`, which
-design option (b) could add later). b8/b8r, where the sibling's `into` is its own trait's
+like v2r. So the program accepted only because of method order is refused in both orders. Kl's
+rule for `x.into()` on a type parameter is: some declared bound, of this function or of another
+(`index_bound_args` is global), says `X: From<st>`; another method's own type parameter
+`U: From<Self.B>` still lets a sibling's `b.into()` through (review MINOR 1; sound, and Rust
+accepts it). Rust accepts v2 itself through its blanket `Into`, which design option (b) could add
+later. b8/b8r, where the sibling's `into` is its own trait's
 method, stay accepted.
 
 ### 88.2 N4: the type-argument length limit counted the file's name (KF17)
