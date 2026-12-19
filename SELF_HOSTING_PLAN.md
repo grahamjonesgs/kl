@@ -13529,4 +13529,25 @@ jobs, 29 differ (all new); lspgold 5,006 jobs, 6 differ (all new); frozen 52,438
 
 ### 93.6 Gates
 
-FILLME
+`bootstrap/build.sh` at 01e3876 (the fix): c0, c1, c2; the fixed point holds (IR_b == IR_c at both
+targets, 92,716,105 and 92,716,814 bytes); klc-tools built. klk's own source compiles with the fix
+(after the four hoisted `show`s, §93.2).
+
+`klk/tools/gates.sh`, full, through kl-heavy.sh under the corpus lock (logs in
+~/.cache/kl-kf20-tmp/gates; build 01e3876, whose sources are 2afc5e9's):
+
+| gate | result |
+|---|---|
+| `klk/tools/gates.sh`, full | **PASS**, all 12 gates |
+| build-info, corpus | current; the probe corpus is the stored one |
+| expect | 25,626 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 28 passed, klk/tools.kl 36 passed |
+| lspgold | 5,006 jobs, 0 differ, 0 stale |
+| frozen | 52,438 jobs, 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,132 jobs, 10,114 clean, 18 skipped |
+| props | 19,958 jobs, 0 differ |
+| applyfix | 3,627 jobs, 0 differ (498 fixes; the known exceptions met) |
+| fixedpoint (`--dumps`, stage 3) | holds; peaks 121,180 / 120,960 KiB (ceiling 131,072) |
+| suite | 16,534 passed, 0 failed, 0 categories skipped |
+| the delta board run | **pending** (the supervisor's) |
