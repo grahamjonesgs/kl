@@ -8061,6 +8061,57 @@ same
 == fmt tests/libtests/process_tests.kl
 same
 
+== fmt tests/lint/absurd_compare.kl
+same
+
+== fmt tests/lint/collapsible_else_if.kl
+same
+
+== fmt tests/lint/dead_code.kl
+same
+
+== fmt tests/lint/dead_code_main_result.kl
+same
+
+== fmt tests/lint/levels/bad_directive/main.kl
+same
+
+== fmt tests/lint/levels/bad_name/main.kl
+same
+
+== fmt tests/lint/levels/cli.kl
+same
+
+== fmt tests/lint/levels/cli_order.kl
+same
+
+== fmt tests/lint/levels/cli_unknown.kl
+same
+
+== fmt tests/lint/levels/config.kl
+same
+
+== fmt tests/lint/levels/nested/near.kl
+same
+
+== fmt tests/lint/levels/skipped.kl
+same
+
+== fmt tests/lint/redundant_cast.kl
+same
+
+== fmt tests/lint/unreachable_code.kl
+same
+
+== fmt tests/lint/unused_result.kl
+same
+
+== fmt tests/lint/unused_variable.kl
+same
+
+== fmt tests/lint/while_true.kl
+same
+
 == fmt tests/lsp/closures/fixes.kl
 same
 

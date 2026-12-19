@@ -1,0 +1,92 @@
+# Expected results (lintrun-hw): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lintrun tests/hw/cache_range_wrap.kl
+unchanged
+
+== lintrun tests/hw/consuming_no_warning.kl
+unchanged
+
+== lintrun tests/hw/consuming_warning.kl
+unchanged
+
+== lintrun tests/hw/cpu_mock.kl
+unchanged
+
+== lintrun tests/hw/cpu_tlb.kl
+unchanged
+
+== lintrun tests/hw/dyn_switches.kl
+unchanged
+
+== lintrun tests/hw/fields.kl
+unchanged
+
+== lintrun tests/hw/linux_no_driver.kl
+unchanged
+
+== lintrun tests/hw/mock_devices.kl
+unchanged
+
+== lintrun tests/hw/mock_old_rx.kl
+unchanged
+
+== lintrun tests/hw/mock_uart_timing.kl
+unchanged
+
+== lintrun tests/hw/mock_uart_two.kl
+unchanged
+
+== lintrun tests/hw/mock_wait_forever.kl
+unchanged
+
+== lintrun tests/hw/order.kl
+unchanged
+
+== lintrun tests/hw/random_hardware.kl
+unchanged
+
+== lintrun tests/hw/readback.kl
+unchanged
+
+== lintrun tests/hw/shadowed.kl
+unchanged
+
+== lintrun tests/hw/switch_watch.kl
+unchanged
+
+== lintrun tests/hw/wait_change.kl
+unchanged
+
+== lintrun tests/hw/wait_change_board.kl
+unchanged
+
+== lintrun tests/hw/wait_change_critical_warning.kl
+unchanged
+
+== lintrun tests/hw/wait_change_eintr.kl
+unchanged
+
+== lintrun tests/hw/wait_change_eperm.kl
+unchanged
+
+== lintrun tests/hw/wait_change_every.kl
+unchanged
+
+== lintrun tests/hw/wait_change_mock_errors.kl
+unchanged
+
+== lintrun tests/hw/wait_change_poll.kl
+unchanged
+
+== lintrun tests/hw/wait_change_precedence.kl
+unchanged
+
+== lintrun tests/hw/wait_option.kl
+unchanged
+
+== lintrun tests/hw/wait_trigger.kl
+unchanged
+
+== lintrun tests/hw/whole_registers.kl
+unchanged

@@ -1,0 +1,826 @@
+# Expected results (lintrun-guide): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lintrun guide/guide-00-introduction-L27.kl
+unchanged
+
+== lintrun guide/guide-01-getting-started-L34.kl
+unchanged
+
+== lintrun guide/guide-01-getting-started-L58.kl
+unchanged
+
+== lintrun guide/guide-01-getting-started-L74.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L108.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L142.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L166.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L188.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L212.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L259.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L294.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L360.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L39.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L399.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L439.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L469.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L5.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L530.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L54.kl
+unchanged
+
+== lintrun guide/guide-02-values-and-types-L83.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L133.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L172.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L197.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L251.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L289.kl
+klc lint: guide-03-control-flow-L289.kl: fixed 1 (unused_variable 1)
+run as stored
+
+== lintrun guide/guide-03-control-flow-L329.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L369.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L39.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L419.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L444.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L5.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L505.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L537.kl
+unchanged
+
+== lintrun guide/guide-03-control-flow-L74.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L111.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L136.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L164.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L26.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L3.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L67.kl
+unchanged
+
+== lintrun guide/guide-04-functions-L90.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L132.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L161.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L229.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L284.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L33.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L342.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L374.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L485.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L5.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L524.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L552.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L593.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L617.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L658.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L67.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L710.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L735.kl
+unchanged
+
+== lintrun guide/guide-05-structs-arrays-slices-strings-L88.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1045.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1086.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1136.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1289.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L130.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1397.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1507.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1561.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L157.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1602.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1649.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1753.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1833.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L1972.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2025.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2048.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L206.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2075.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2137.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2190.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2301.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L236.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2410.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2475.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2588.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2623.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2666.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2705.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2728.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2785.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2838.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2872.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2933.kl
+klc lint: guide-06-ownership-and-borrowing-L2933.kl: fixed 1 (unused_variable 1)
+run as stored
+
+== lintrun guide/guide-06-ownership-and-borrowing-L2977.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L327.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L33.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L376.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L397.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L426.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L460.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L523.kl
+klc lint: guide-06-ownership-and-borrowing-L523.kl: fixed 3 (unused_variable 3)
+run as stored
+
+== lintrun guide/guide-06-ownership-and-borrowing-L552.kl
+klc lint: guide-06-ownership-and-borrowing-L552.kl: fixed 2 (unused_variable 2)
+run as stored
+
+== lintrun guide/guide-06-ownership-and-borrowing-L596.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L643.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L712.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L74.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L784.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L833.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L899.kl
+unchanged
+
+== lintrun guide/guide-06-ownership-and-borrowing-L928.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L127.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L167.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L222.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L268.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L310.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L343.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L370.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L414.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L46.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L461.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L520.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L8.kl
+unchanged
+
+== lintrun guide/guide-07-function-values-enums-match-L83.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L12.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L156.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L233.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L292.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L358/main.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L391.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L431.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L483.kl
+unchanged
+
+== lintrun guide/guide-08-methods-L63.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L107.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L154.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L199.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L20.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L218.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L260.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L306.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L362.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L389.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L442.kl
+unchanged
+
+== lintrun guide/guide-09-option-and-result-L66.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L177.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L18.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L240.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L304.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L338.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L358.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L437.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L485.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L514.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L580.kl
+unchanged
+
+== lintrun guide/guide-10-generics-L59.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L102.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L1021.kl
+klc lint: guide-11-traits-L1021.kl: fixed 1 (unused_variable 1)
+run as stored
+
+== lintrun guide/guide-11-traits-L1099.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L1163.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L1226.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L1282.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L18.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L223.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L299.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L380.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L460.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L528.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L596.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L725.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L800.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L859.kl
+unchanged
+
+== lintrun guide/guide-11-traits-L956.kl
+klc lint: guide-11-traits-L956.kl: fixed 1 (unused_variable 1)
+run as stored
+
+== lintrun guide/guide-12-operators-and-conversions-L1022.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1088.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L112.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1125.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1147.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1189.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1238.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1326.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1381.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1431.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L1493.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L156.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L230.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L267.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L27.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L341.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L415.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L454.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L503.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L583.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L624.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L673.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L744.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L810.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L855.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L881.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L911.kl
+unchanged
+
+== lintrun guide/guide-12-operators-and-conversions-L958.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L124/main.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L181/main.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L267.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L301.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L329.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L372.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L40/main.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L456/main.kl
+unchanged
+
+== lintrun guide/guide-13-modules-L560/main.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L145.kl
+klc lint: guide-14-programs-on-linux-L145.kl: fixed 1 (unused_variable 1)
+run as stored
+
+== lintrun guide/guide-14-programs-on-linux-L201.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L228.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L250.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L276.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L352/main.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L388.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L43.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L447/main.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L524.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L8.kl
+unchanged
+
+== lintrun guide/guide-14-programs-on-linux-L90.kl
+unchanged
+
+== lintrun guide/guide-15-testing-L19.kl
+unchanged
+
+== lintrun guide/guide-15-testing-L52.kl
+unchanged
+
+== lintrun guide/guide-15-testing-L86.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L119/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L15.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L163.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L229/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L297/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L374/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L468/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L529.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L573.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L621.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L663/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L742/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L84/main.kl
+unchanged
+
+== lintrun guide/guide-16-calling-c-L897/main.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L115.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L12.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L160.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L184.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L206.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L363.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L385.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L446.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L510.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L542.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L598.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L640.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L717.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L738.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L774.kl
+unchanged
+
+== lintrun guide/guide-17-talking-to-the-hardware-L804.kl
+unchanged
+
+== lintrun guide/guide-18-bare-metal-L112.kl
+unchanged
+
+== lintrun guide/guide-18-bare-metal-L8.kl
+unchanged
+
+== lintrun guide/guide-18-bare-metal-L85.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L171.kl
+klc lint: guide-19-interrupts-and-time-L171.kl: fixed 1 (unused_variable 1)
+run as stored
+
+== lintrun guide/guide-19-interrupts-and-time-L18.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L370.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L415.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L454.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L492.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L523.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L588.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L730.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L78.kl
+unchanged
+
+== lintrun guide/guide-19-interrupts-and-time-L792.kl
+unchanged
+
+== lintrun guide/guide-20-a-worked-project-L124.kl
+unchanged
+
+== lintrun guide/guide-20-a-worked-project-L31.kl
+unchanged
+
+== lintrun guide/guide-20-a-worked-project-L58.kl
+unchanged
+
+== lintrun guide/guide-21-reference-L10.kl
+unchanged
+
+== lintrun guide/guide-21-reference-L1293.kl
+unchanged
+
+== lintrun guide/guide-22-editing-and-debugging-L550.kl
+unchanged

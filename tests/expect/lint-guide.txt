@@ -1,0 +1,923 @@
+# Expected results (lint-guide): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lint guide/guide-00-introduction-L27.kl
+status 0
+
+== lint guide/guide-01-getting-started-L34.kl
+status 0
+
+== lint guide/guide-01-getting-started-L58.kl
+status 0
+
+== lint guide/guide-01-getting-started-L74.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L108.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L142.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L166.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L188.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L212.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L259.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L294.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L360.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L39.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L399.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L439.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L469.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L5.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L530.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L54.kl
+status 0
+
+== lint guide/guide-02-values-and-types-L83.kl
+status 0
+
+== lint guide/guide-03-control-flow-L133.kl
+status 0
+
+== lint guide/guide-03-control-flow-L172.kl
+status 0
+
+== lint guide/guide-03-control-flow-L197.kl
+status 0
+
+== lint guide/guide-03-control-flow-L251.kl
+status 0
+
+== lint guide/guide-03-control-flow-L289.kl
+status 0
+err| guide-03-control-flow-L289.kl:18:9: warning: `i` is never read
+err| 18 |     for i in 3..=1 { n += 1; }      // empty
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint guide/guide-03-control-flow-L329.kl
+status 0
+
+== lint guide/guide-03-control-flow-L369.kl
+status 0
+
+== lint guide/guide-03-control-flow-L39.kl
+status 0
+
+== lint guide/guide-03-control-flow-L419.kl
+status 0
+
+== lint guide/guide-03-control-flow-L444.kl
+status 0
+
+== lint guide/guide-03-control-flow-L5.kl
+status 0
+
+== lint guide/guide-03-control-flow-L505.kl
+status 0
+
+== lint guide/guide-03-control-flow-L537.kl
+status 0
+
+== lint guide/guide-03-control-flow-L74.kl
+status 0
+
+== lint guide/guide-04-functions-L111.kl
+status 0
+
+== lint guide/guide-04-functions-L136.kl
+status 0
+
+== lint guide/guide-04-functions-L164.kl
+status 0
+
+== lint guide/guide-04-functions-L26.kl
+status 0
+
+== lint guide/guide-04-functions-L3.kl
+status 0
+
+== lint guide/guide-04-functions-L67.kl
+status 0
+
+== lint guide/guide-04-functions-L90.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L132.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L161.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L229.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L284.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L33.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L342.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L374.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L485.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L5.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L524.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L552.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L593.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L617.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L658.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L67.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L710.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L735.kl
+status 0
+
+== lint guide/guide-05-structs-arrays-slices-strings-L88.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1045.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1086.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1136.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1289.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L130.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1397.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1507.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1561.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L157.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1602.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1649.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1753.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1833.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L1972.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2025.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2048.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L206.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2075.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2137.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2190.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2301.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L236.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2410.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2475.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2588.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2623.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2666.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2705.kl
+status 0
+err| guide-06-ownership-and-borrowing-L2705.kl:5:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 5 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is made here
+err| 3 |     let raw = buf as []raw u8;
+err|   |               ^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+
+== lint guide/guide-06-ownership-and-borrowing-L2728.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2785.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2838.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2872.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L2933.kl
+status 0
+err| guide-06-ownership-and-borrowing-L2933.kl:4:9: warning: `b` is never read
+err| 4 |     let b = unsafe { r as box i64 };     // b owns it too
+err|   |         ^
+err|   = help: remove it, or name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
+err| 6 | }
+err|   | ^
+err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is made here
+err| 3 |     let r = a as *raw i64;
+err|   |             ^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+
+== lint guide/guide-06-ownership-and-borrowing-L2977.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L327.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L33.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L376.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L397.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L426.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L460.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L523.kl
+status 0
+err| guide-06-ownership-and-borrowing-L523.kl:10:9: warning: `a` is never read
+err| 10 |     let a = Noisy { id: 1 };
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| guide-06-ownership-and-borrowing-L523.kl:11:9: warning: `b` is never read
+err| 11 |     let b = Noisy { id: 2 };
+err|    |         ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| guide-06-ownership-and-borrowing-L523.kl:13:9: warning: `c` is never read
+err| 13 |     let c = Noisy { id: 3 };
+err|    |         ^
+err|   = help: name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint guide/guide-06-ownership-and-borrowing-L552.kl
+status 0
+err| guide-06-ownership-and-borrowing-L552.kl:10:9: warning: `guard` is never read
+err| 10 |     let guard = Noisy { id: 1 };
+err|    |         ^^^^^
+err|   = help: name it `_guard` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| guide-06-ownership-and-borrowing-L552.kl:12:13: warning: `item` is never read
+err| 12 |         let item = Noisy { id: 2 };
+err|    |             ^^^^
+err|   = help: name it `_item` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint guide/guide-06-ownership-and-borrowing-L596.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L643.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L712.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L74.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L784.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L833.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L899.kl
+status 0
+
+== lint guide/guide-06-ownership-and-borrowing-L928.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L127.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L167.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L222.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L268.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L310.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L343.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L370.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L414.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L46.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L461.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L520.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L8.kl
+status 0
+
+== lint guide/guide-07-function-values-enums-match-L83.kl
+status 0
+
+== lint guide/guide-08-methods-L12.kl
+status 0
+
+== lint guide/guide-08-methods-L156.kl
+status 0
+
+== lint guide/guide-08-methods-L233.kl
+status 0
+
+== lint guide/guide-08-methods-L292.kl
+status 0
+
+== lint guide/guide-08-methods-L358/main.kl
+status 0
+
+== lint guide/guide-08-methods-L391.kl
+status 0
+
+== lint guide/guide-08-methods-L431.kl
+status 0
+
+== lint guide/guide-08-methods-L483.kl
+status 0
+
+== lint guide/guide-08-methods-L63.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L107.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L154.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L199.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L20.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L218.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L260.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L306.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L362.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L389.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L442.kl
+status 0
+
+== lint guide/guide-09-option-and-result-L66.kl
+status 0
+
+== lint guide/guide-10-generics-L177.kl
+status 0
+
+== lint guide/guide-10-generics-L18.kl
+status 0
+
+== lint guide/guide-10-generics-L240.kl
+status 0
+
+== lint guide/guide-10-generics-L304.kl
+status 0
+
+== lint guide/guide-10-generics-L338.kl
+status 0
+
+== lint guide/guide-10-generics-L358.kl
+status 0
+
+== lint guide/guide-10-generics-L437.kl
+status 0
+
+== lint guide/guide-10-generics-L485.kl
+status 0
+
+== lint guide/guide-10-generics-L514.kl
+status 0
+
+== lint guide/guide-10-generics-L580.kl
+status 0
+
+== lint guide/guide-10-generics-L59.kl
+status 0
+
+== lint guide/guide-11-traits-L102.kl
+status 0
+
+== lint guide/guide-11-traits-L1021.kl
+status 0
+err| guide-11-traits-L1021.kl:13:9: warning: `a` is never read
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let a = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 5 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint guide/guide-11-traits-L1099.kl
+status 0
+
+== lint guide/guide-11-traits-L1163.kl
+status 0
+
+== lint guide/guide-11-traits-L1226.kl
+status 0
+
+== lint guide/guide-11-traits-L1282.kl
+status 0
+
+== lint guide/guide-11-traits-L18.kl
+status 0
+
+== lint guide/guide-11-traits-L223.kl
+status 0
+
+== lint guide/guide-11-traits-L299.kl
+status 0
+
+== lint guide/guide-11-traits-L380.kl
+status 0
+
+== lint guide/guide-11-traits-L460.kl
+status 0
+
+== lint guide/guide-11-traits-L528.kl
+status 0
+
+== lint guide/guide-11-traits-L596.kl
+status 0
+
+== lint guide/guide-11-traits-L725.kl
+status 0
+
+== lint guide/guide-11-traits-L800.kl
+status 0
+
+== lint guide/guide-11-traits-L859.kl
+status 0
+
+== lint guide/guide-11-traits-L956.kl
+status 0
+err| guide-11-traits-L956.kl:13:9: warning: `first` is never read
+err| 13 |     let first = take(&conns[0]);
+err|    |         ^^^^^
+err|   = help: name it `_first` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint guide/guide-12-operators-and-conversions-L1022.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1088.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L112.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1125.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1147.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1189.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1238.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1326.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1381.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1431.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L1493.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L156.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L230.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L267.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L27.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L341.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L415.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L454.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L503.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L583.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L624.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L673.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L744.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L810.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L855.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L881.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L911.kl
+status 0
+
+== lint guide/guide-12-operators-and-conversions-L958.kl
+status 0
+
+== lint guide/guide-13-modules-L124/main.kl
+status 0
+
+== lint guide/guide-13-modules-L181/main.kl
+status 0
+
+== lint guide/guide-13-modules-L267.kl
+status 0
+
+== lint guide/guide-13-modules-L301.kl
+status 0
+
+== lint guide/guide-13-modules-L329.kl
+status 0
+
+== lint guide/guide-13-modules-L372.kl
+status 0
+
+== lint guide/guide-13-modules-L40/main.kl
+status 0
+
+== lint guide/guide-13-modules-L456/main.kl
+status 0
+
+== lint guide/guide-13-modules-L560/main.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L145.kl
+status 0
+err| guide-14-programs-on-linux-L145.kl:13:24: warning: `w` is never read
+err| 13 |         while let Some(w) = split.next_word(line) {
+err|    |                        ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint guide/guide-14-programs-on-linux-L201.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L228.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L250.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L276.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L352/main.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L388.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L43.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L447/main.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L524.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L8.kl
+status 0
+
+== lint guide/guide-14-programs-on-linux-L90.kl
+status 0
+
+== lint guide/guide-15-testing-L108.kl
+status 0
+
+== lint guide/guide-15-testing-L157.kl
+status 0
+
+== lint guide/guide-15-testing-L19.kl
+status 0
+
+== lint guide/guide-15-testing-L225.kl
+status 0
+
+== lint guide/guide-15-testing-L287/main.kl
+status 0
+
+== lint guide/guide-15-testing-L52.kl
+status 0
+
+== lint guide/guide-15-testing-L86.kl
+status 0
+
+== lint guide/guide-16-calling-c-L119/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L15.kl
+status 0
+
+== lint guide/guide-16-calling-c-L163.kl
+status 0
+
+== lint guide/guide-16-calling-c-L229/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L297/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L374/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L468/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L529.kl
+status 0
+
+== lint guide/guide-16-calling-c-L573.kl
+status 0
+
+== lint guide/guide-16-calling-c-L621.kl
+status 0
+
+== lint guide/guide-16-calling-c-L663/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L742/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L84/main.kl
+status 0
+
+== lint guide/guide-16-calling-c-L897/main.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L115.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L12.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L160.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L184.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L206.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L363.kl
+status 0
+err| guide-17-talking-to-the-hardware-L363.kl:6:33: warning: `Fifo.data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                                 ^^^^^^^^^
+err| guide-17-talking-to-the-hardware-L363.kl:6:16: note: the first read
+err| 6 |     let word = Fifo.data << 8 | Fifo.data;
+err|   |                ^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Fifo.data;`
+
+== lint guide/guide-17-talking-to-the-hardware-L385.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L446.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L510.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L542.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L598.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L640.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L717.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L738.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L774.kl
+status 0
+
+== lint guide/guide-17-talking-to-the-hardware-L804.kl
+status 0
+
+== lint guide/guide-18-bare-metal-L112.kl
+status 0
+
+== lint guide/guide-18-bare-metal-L146.kl
+status 0
+
+== lint guide/guide-18-bare-metal-L8.kl
+status 0
+
+== lint guide/guide-18-bare-metal-L85.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L171.kl
+status 0
+err| guide-19-interrupts-and-time-L171.kl:15:9: warning: `i` is never read
+err| 15 |     for i in 0..2000 {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint guide/guide-19-interrupts-and-time-L18.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L370.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L415.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L454.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L492.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L523.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L588.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L657.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L730.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L78.kl
+status 0
+
+== lint guide/guide-19-interrupts-and-time-L792.kl
+status 0
+
+== lint guide/guide-20-a-worked-project-L124.kl
+status 0
+
+== lint guide/guide-20-a-worked-project-L31.kl
+status 0
+
+== lint guide/guide-20-a-worked-project-L58.kl
+status 0
+
+== lint guide/guide-21-reference-L10.kl
+status 0
+err| guide-21-reference-L10.kl:68:56: warning: this comparison is always `true`: `u32` is never negative
+err| 68 |     print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
+err|    |                                                        ^^^^^^^^^
+err|   = note: lint `absurd_compare` (correctness)
+
+== lint guide/guide-21-reference-L1293.kl
+status 0
+
+== lint guide/guide-22-editing-and-debugging-L550.kl
+status 0

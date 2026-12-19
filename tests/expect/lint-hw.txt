@@ -1,0 +1,204 @@
+# Expected results (lint-hw): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lint tests/hw/atomic_bool_irq.kl
+status 0
+err| tests/hw/atomic_bool_irq.kl:28:9: warning: `i` is never read
+err| 28 |     for i in 0..n {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/hw/atomic_irq.kl
+status 0
+err| tests/hw/atomic_irq.kl:30:9: warning: `i` is never read
+err| 30 |     for i in 0..n {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/hw/autodrop_irq.kl
+status 0
+err| tests/hw/autodrop_irq.kl:21:9: warning: `t` is never read
+err| 21 |     let t = Tok { id: 1 };
+err|    |         ^
+err|   = help: name it `_t` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/hw/cache_range_wrap.kl
+status 0
+
+== lint tests/hw/closures_cycles.kl
+status 0
+
+== lint tests/hw/closures_irq.kl
+status 0
+
+== lint tests/hw/closures_irq_lib.kl
+status 0
+
+== lint tests/hw/consuming_no_warning.kl
+status 0
+
+== lint tests/hw/consuming_warning.kl
+status 0
+err| tests/hw/consuming_warning.kl:7:45: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                                             ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:7:17: note: the first read
+err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+err|   |                 ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |                                                    ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:10:8: note: the first read
+err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+err|    |        ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:16:48: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:16:33: note: the first read
+err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+err|    |                                 ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/consuming_warning.kl:17:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |                                ^^^^^^^^^^^^
+err| tests/hw/consuming_warning.kl:17:15: note: the first read
+err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
+err|    |               ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+
+== lint tests/hw/cpu_baremetal.kl
+status 0
+
+== lint tests/hw/cpu_mock.kl
+status 0
+
+== lint tests/hw/cpu_tlb.kl
+status 0
+
+== lint tests/hw/dyn_cycles.kl
+status 0
+
+== lint tests/hw/dyn_irq.kl
+status 0
+
+== lint tests/hw/dyn_switches.kl
+status 0
+
+== lint tests/hw/fields.kl
+status 0
+
+== lint tests/hw/fixed_cycles.kl
+status 0
+
+== lint tests/hw/generics_irq.kl
+status 0
+
+== lint tests/hw/gtraits_irq.kl
+status 0
+
+== lint tests/hw/irq_ack.kl
+status 0
+err| tests/hw/irq_ack.kl:21:5: warning: `critical` has no effect here
+err| 21 |     critical {
+err|    |     ^
+err|   = note: the interrupt handler `Ctl.beat` already runs with interrupts off (under Linux, with the timer signal blocked)
+
+== lint tests/hw/irq_ack_shadowed.kl
+status 0
+
+== lint tests/hw/irq_shadowed.kl
+status 0
+
+== lint tests/hw/irq_shared_array.kl
+status 0
+
+== lint tests/hw/irq_shared_copy.kl
+status 0
+
+== lint tests/hw/linux_no_driver.kl
+status 0
+
+== lint tests/hw/mock_devices.kl
+status 0
+
+== lint tests/hw/mock_old_rx.kl
+status 0
+
+== lint tests/hw/mock_uart_timing.kl
+status 0
+
+== lint tests/hw/mock_uart_two.kl
+status 0
+
+== lint tests/hw/mock_wait_forever.kl
+status 0
+
+== lint tests/hw/order.kl
+status 0
+
+== lint tests/hw/random_hardware.kl
+status 0
+
+== lint tests/hw/readback.kl
+status 0
+
+== lint tests/hw/shadowed.kl
+status 0
+
+== lint tests/hw/switch_watch.kl
+status 0
+
+== lint tests/hw/traits_irq.kl
+status 0
+
+== lint tests/hw/viewadapters_every.kl
+status 0
+
+== lint tests/hw/wait_change.kl
+status 0
+
+== lint tests/hw/wait_change_board.kl
+status 0
+
+== lint tests/hw/wait_change_critical_warning.kl
+status 0
+err| tests/hw/wait_change_critical_warning.kl:13:24: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+err| 13 |     let v = critical { wait change Board.leds from 0 };
+err|    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
+err|   = note: add `within T ms else { ... }`, or wait outside
+
+== lint tests/hw/wait_change_eintr.kl
+status 0
+
+== lint tests/hw/wait_change_eperm.kl
+status 0
+
+== lint tests/hw/wait_change_every.kl
+status 0
+
+== lint tests/hw/wait_change_mock_errors.kl
+status 0
+
+== lint tests/hw/wait_change_poll.kl
+status 0
+
+== lint tests/hw/wait_change_precedence.kl
+status 0
+
+== lint tests/hw/wait_change_timing.kl
+status 0
+
+== lint tests/hw/wait_option.kl
+status 0
+
+== lint tests/hw/wait_trigger.kl
+status 0
+
+== lint tests/hw/whole_registers.kl
+status 0
