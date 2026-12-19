@@ -1,0 +1,16 @@
+// lint-args: -W unused -A absurd_compare -D style
+// The command line after .kllint: `unused` back to warn, absurd_compare off, `style` at deny.
+fn main() {
+    let a = 1; // lint: unused_variable
+    var n = 0;
+    while true { // lint: while_true
+        n += 1;
+        if n > 2 {
+            break;
+        }
+    }
+    let u: u32 = 3;
+    if u >= 0 { // ok: absurd_compare at allow
+        print(n, "\n");
+    }
+}

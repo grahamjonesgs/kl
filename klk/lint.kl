@@ -1,0 +1,767 @@
+//! `klc lint`: the lint tool, first slice (SELF_HOSTING_PLAN §86, step L1a of the lint design,
+//! ~/.cache/kl-posth2-tmp/lint-design.md revision 1). Stage: tools (klc-tools only; main.kl
+//! `is_tool` hands `lint` over, and `klc` never loads this module, invariant 13).
+//!
+//!   klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
+//!            [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+//!   klc lint --list | --explain NAME
+//!
+//! Each FILE is a program root, checked as the editor checks a document (pipeline.kl
+//! `analyze_text`, the ide recorder on) with lint_rules.kl's `hook` installed as
+//! `pipeline.LINT_HOOK`: the rules read the program at hook B and never change it, so a
+//! program's diagnostics are `klc check`'s and the lints are added to them. A compile error
+//! shows the errors and no lint. A module reached from two roots is reported once.
+//!
+//! The registry (`name`, `group`, `default_level`, `auto_fix`, `summary`, `explain`) is the one
+//! table of L1a (L1b adds klk/lintnames.kl to `klc` for attributes). Levels are allow, warn and
+//! deny; groups correctness, unused, clarity, perf and style, and `all`. Precedence, weakest
+//! first: the default, the nearest `.kllint` (the root's directory, then its parents; or
+//! `--config FILE`), the command line left to right, then `-D warnings` on what is still warn.
+//!
+//! `.kllint`: one directive a line, `#` starts a comment: `allow|warn|deny NAME|GROUP...`,
+//! `skip FILE...` (relative to the `.kllint`: no lint reported there, and `--fix` never edits
+//! it), `attributes no` (L1b's: lint attributes refused under it; accepted and recorded here). An
+//! unknown directive, lint or group is an error of `klc lint` (exit 2); `klc build` never reads
+//! the file.
+//!
+//! Output: klc's diagnostic format on stderr, sorted by offset, each lint's last line
+//! `= note: lint `NAME` (GROUP)`; a lint at deny is an `error:` and counts in `N errors found`.
+//! Exit 0 when the program checks and no lint at deny fired, 1 for a compile error or a lint at
+//! deny, 2 for usage (70 for klk's internal error).
+//!
+//! `--fix` applies the machine-applicable fixes (never those of a lint at allow, never in a
+//! skipped file), all of a root's files at once, then checks and lints again: the edits are kept
+//! only if the program still checks and each fixed diagnostic is gone (else each file is tried
+//! alone). Up to 4 rounds, to a fixed point (a fix can make another: `while true` into `loop` can
+//! make a dead tail unreachable). It prints `klc lint: FILE: fixed N (NAME K, ...)` for each file
+//! it changed, then the report of what is left.
+//!
+//! `KLK_LINT_TIMES` (hidden): each root's analysis and rules time on stderr.
+//!
+//! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`), lint_rules.kl, lint_fix.kl, diag.kl,
+//! paths.kl, process (canonical paths). Used by tools.kl.
+
+use os;
+use collections;
+use process;
+use paths;
+use diag.{Diag, Source, Span};
+use diag;
+use pipeline;
+use lint_rules.{Found};
+use lint_rules;
+use lint_fix.{FileEdit};
+use lint_fix;
+
+pub let ALLOW: i64 = 0;
+pub let WARN: i64 = 1;
+pub let DENY: i64 = 2;
+
+let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
+
+// ---- the registry ------------------------------------------------------------------------------
+
+/// A lint's name (append-only: a shipped name is never removed or renamed).
+pub fn name(k: i64) -> str {
+    match k {
+        0 => "unused_result",
+        1 => "unreachable_code",
+        2 => "absurd_compare",
+        3 => "unused_variable",
+        4 => "dead_code",
+        5 => "redundant_cast",
+        6 => "while_true",
+        _ => "collapsible_else_if",
+    }
+}
+
+pub fn group(k: i64) -> str {
+    match k {
+        0 | 1 | 2 => "correctness",
+        3 | 4 => "unused",
+        5 => "clarity",
+        _ => "style",
+    }
+}
+
+pub fn default_level(k: i64) -> i64 {
+    if k < 0 {
+        return ALLOW;
+    }
+    WARN
+}
+
+/// Has the lint a machine-applicable fix (`--fix`)?
+pub fn auto_fix(k: i64) -> bool {
+    k == lint_rules.UNUSED_RESULT || k == lint_rules.UNUSED_VARIABLE || k == lint_rules.REDUNDANT_CAST || k == lint_rules.WHILE_TRUE || k == lint_rules.COLLAPSIBLE_ELSE_IF
+}
+
+pub fn summary(k: i64) -> str {
+    match k {
+        0 => "a `Result` from a call is thrown away unread",
+        1 => "a statement after a `return`, `break`, `continue`, `panic` or endless `loop`",
+        2 => "`u >= 0` on an unsigned value, `xs.len < 0`: the types decide the answer",
+        3 => "a `let`, `var`, `for` or pattern binding that is never read; fix: `_name`",
+        4 => "a private function nothing calls or names",
+        5 => "`x as T` where `x` is already a `T`",
+        6 => "`while true { ... }` is `loop { ... }`",
+        _ => "`else { if c { .. } }` is `else if c { .. }`",
+    }
+}
+
+pub fn explain(k: i64) -> str {
+    match k {
+        0 => "A call's `Result` is evaluated as a statement and nobody looks at it. Kl has no\nexceptions: an `Err` dropped here is an error nobody will ever see. `let _ = e;` says it is\non purpose. A `defer`red call is not flagged (`defer` can't use the result), nor an `Option`.\n\n    f.close();                  // before\n    let _ = f.close();          // after (--fix), or handle the `Err`\n",
+        1 => "A statement or block tail after one that never finishes (its type is `!`): a `return`,\n`break`, `continue` or `panic`, a call of a `-> !` function, a `loop` with no `break`. The\ncode can never run, so it is probably a mistake. No fix: what was meant is for you to say.\n\n    loop {\n        match next() { None => return false, Some(x) => use(x) }\n    }\n    false                       // unreachable: the loop only ends by `return`\n",
+        2 => "A comparison whose answer the types decide: an unsigned value `>= 0` (always true) or\n`< 0` (never), `0 <= u`, `0 > u`, and the same for a `.len`. Unsigned arithmetic wraps, so\n`while i >= 0 { i -= 1; }` on a `u64` never ends. A value of a type parameter is not flagged\n(an instance may be signed).\n\n    let safe: u32 = ...;\n    if safe >= 0 { ... }        // always true\n",
+        3 => "A `let`, `var`, `for` or pattern binding that is never read. A name starting with `_` is\nexempt: that is how to keep a binding whose `Drop` must run at the end of its block. The fix\nrenames it to `_name` (`x: _x` in a struct pattern's shorthand), never to `_`: `_` binds\nnothing, so an owner it would have moved stays where it is and is dropped later, which\nchanges the program's drop order. The help says \"remove it\" only when the value calls nothing\nand owns nothing.\n\n    let from = self.diags.list.len;     // before: never read\n    let _from = self.diags.list.len;    // after (--fix)\n    Some(v) => {}                       // before\n    Some(_v) => {}                      // after: still moved out and dropped here\n",
+        4 => "A private function or method (not `pub`, `main`, a `test`, `export` or `extern`, a trait's\nmethod or an `impl`'s) that nothing reaches from those, transitively: one called only by\nanother unused function is reported too, each at its own definition. Calls from `test fn`s\ncount. No fix.\n\n    fn helper() -> i64 { 3 }    // never called: function `helper` is never used\n",
+        5 => "`x as T` where the checker typed `x` as `T` already. An operand that takes its type from\nthe cast's expectation is not flagged (a number literal, `[]`, `None`, a generic call): without\nthe cast it would get another type. A character literal is a `u8` already, so `'.' as u8` is\njust `'.'`. The fix removes ` as T`.\n\n    if name[i] == '.' as u8 {   // before\n    if name[i] == '.' {         // after\n",
+        6 => "`while true { ... }` is `loop { ... }`. With `loop` the checker knows the loop ends only by\n`break` or `return`: it can give a value (`break v`), and code after an endless one is seen as\nunreachable instead of needing a dummy tail. The fix writes `loop`.\n\n    while true { ... }          // before\n    loop { ... }                // after\n",
+        _ => "An `else` block that holds only an `if` (with its own `else`s), or an `if let`, is\n`else if`. The fix replaces the block with the `if`, one level less indented; it is not\noffered when the block holds a comment.\n\n    } else {                    // before\n        if c { a(); }\n    }\n    } else if c {               // after\n        a();\n    }\n",
+    }
+}
+
+/// The lints a word names: a lint, a group, `all`; empty if none.
+fn lookup(w: str) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for k in 0..lint_rules.COUNT {
+        if w == "all" || w == name(k) || w == group(k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+fn known(w: str) -> bool {
+    w == "all" || w == "correctness" || w == "unused" || w == "clarity" || w == "perf" || w == "style" || lookup(w).len > 0
+}
+
+/// `unknown lint or group `w``, with a did-you-mean.
+fn unknown(w: str) -> String {
+    var cands: [dyn]String = [];
+    for k in 0..lint_rules.COUNT {
+        cands.push(format(name(k)));
+    }
+    for g in ["all", "correctness", "unused", "clarity", "perf", "style"] {
+        cands.push(format(g));
+    }
+    var m = format("unknown lint or group `", w, "`");
+    if let Some(s) = diag.suggest(w, cands[..]) {
+        append(&m, " (did you mean `", s, "`?)");
+    }
+    m
+}
+
+// ---- the command line --------------------------------------------------------------------------
+
+struct Opts {
+    /// `-A/-W/-D`, in order: the level and the lint.
+    lv: [dyn]i64,
+    id: [dyn]i64,
+    deny_warnings: bool,
+    fix: bool,
+    config: Option<String>,
+    target: String,
+    mmio: Option<String>,
+    files: [dyn]String,
+}
+
+fn usage_error(msg: str) -> i64 {
+    os.eprint("klc lint: ", msg, "\n", USAGE);
+    2
+}
+
+/// `klc lint ARGS` (the arguments after `lint`): the exit status.
+pub fn run(args: []const str) -> i64 {
+    var o = Opts { lv: [], id: [], deny_warnings: false, fix: false, config: None, target: format("klausscpu-linux"), mmio: None, files: [] };
+    var i = 0;
+    while i < args.len {
+        let a = args[i];
+        i += 1;
+        if a == "-h" || a == "--help" {
+            print(USAGE);
+            return 0;
+        } else if a == "--list" {
+            list();
+            return 0;
+        } else if a == "--explain" {
+            if i >= args.len {
+                return usage_error("--explain needs a lint's name");
+            }
+            let w = args[i];
+            for k in 0..lint_rules.COUNT {
+                if w == name(k) {
+                    print("lint `", name(k), "` (", group(k), ", ", level_name(default_level(k)), " by default", if auto_fix(k) { "; --fix applies its fix" } else { "" }, ")\n\n", explain(k));
+                    return 0;
+                }
+            }
+            return usage_error(unknown(w)[..]);
+        } else if a == "--fix" {
+            o.fix = true;
+        } else if a == "-A" || a == "-W" || a == "-D" || a == "--config" || a == "--target" || a == "--mmio" {
+            if i >= args.len {
+                return usage_error(format(a, " needs a value")[..]);
+            }
+            let v = args[i];
+            i += 1;
+            if a == "--config" {
+                o.config = Some(format(v));
+            } else if a == "--target" {
+                if v != "x86_64-linux" && v != "klausscpu-linux" && v != "klausscpu-none" {
+                    return usage_error(format("unknown target `", v, "` (x86_64-linux, klausscpu-linux or klausscpu-none)")[..]);
+                }
+                o.target = format(v);
+            } else if a == "--mmio" {
+                if v != "linux" && v != "mock" {
+                    return usage_error(format("unknown --mmio `", v, "` (linux or mock)")[..]);
+                }
+                o.mmio = Some(format(v));
+            } else {
+                let level = if a == "-A" { ALLOW } else if a == "-W" { WARN } else { DENY };
+                if v == "warnings" {
+                    if level != DENY {
+                        return usage_error("`warnings` goes only with -D");
+                    }
+                    o.deny_warnings = true;
+                } else if !known(v) {
+                    return usage_error(unknown(v)[..]);
+                } else {
+                    let ks = lookup(v);
+                    for k in ks.iter() {
+                        o.lv.push(level);
+                        o.id.push(*k);
+                    }
+                }
+            }
+        } else if a.len > 1 && a[0] == '-' {
+            return usage_error(format("unknown option `", a, "`")[..]);
+        } else {
+            o.files.push(format(a));
+        }
+    }
+    if o.files.len == 0 {
+        return usage_error("no files given");
+    }
+    var status = 0;
+    var seen: collections.StrSet = collections.StrSet.new();
+    var canon: collections.StrMap<String> = collections.StrMap.new();
+    for fi in 0..o.files.len {
+        let path = o.files[fi][..];
+        let cfg = match config_for(path, &o) {
+            Ok(c) => c,
+            Err(e) => {
+                os.eprint("klc lint: ", e, "\n");
+                return 2;
+            }
+        };
+        let lv = levels(&o, &cfg);
+        let r = if o.fix { fix_root(path, &o, &cfg, lv[..], &canon) } else { analyze(path, &o) };
+        let run = match r {
+            Ok(x) => x,
+            Err(e) => {
+                os.eprint("klc lint: ", e, "\n");
+                status = 1;
+                continue;
+            }
+        };
+        if run.a.failed {
+            os.eprint("error: internal error in klk: the analysis of ", path, " failed (please report this)\n");
+            return 70;
+        }
+        let out = report(&run, &cfg, lv[..], &seen, &canon);
+        os.eprint(out.text);
+        if out.errors > 0 {
+            status = 1;
+        }
+        if os.getenv("KLK_LINT_TIMES").is_some() {
+            os.eprint("lint: ", path, ": analysis ", run.ms, " ms, rules ", lint_rules.TIME_MS, " ms\n");
+        }
+    }
+    status
+}
+
+fn level_name(l: i64) -> str {
+    if l == ALLOW {
+        "allow"
+    } else if l == WARN {
+        "warn"
+    } else {
+        "deny"
+    }
+}
+
+fn list() {
+    var out: String = [];
+    for k in 0..lint_rules.COUNT {
+        let n = name(k);
+        let g = group(k);
+        append(&out, n);
+        diag.repeat(&out, " ", 22 - n.len);
+        append(&out, g);
+        diag.repeat(&out, " ", 13 - g.len);
+        append(&out, level_name(default_level(k)), if auto_fix(k) { "  fix  " } else { "       " }, summary(k), "\n");
+    }
+    print(out);
+}
+
+// ---- levels and .kllint ------------------------------------------------------------------------
+
+struct Config {
+    /// The `.kllint` read ("" for none).
+    path: String,
+    lv: [dyn]i64,
+    id: [dyn]i64,
+    /// The files it skips, canonical.
+    skip: [dyn]String,
+    attributes: bool,
+}
+
+/// Each lint's level for a root whose configuration is `cfg`.
+fn levels(o: *const Opts, cfg: *const Config) -> [dyn]i64 {
+    var lv: [dyn]i64 = [];
+    for k in 0..lint_rules.COUNT {
+        lv.push(default_level(k));
+    }
+    for i in 0..cfg.lv.len {
+        lv[cfg.id[i]] = cfg.lv[i];
+    }
+    for i in 0..o.lv.len {
+        lv[o.id[i]] = o.lv[i];
+    }
+    if o.deny_warnings {
+        for k in 0..lv.len {
+            if lv[k] == WARN {
+                lv[k] = DENY;
+            }
+        }
+    }
+    lv
+}
+
+fn canonical(p: str) -> String {
+    match process.canonicalize(p) {
+        Ok(c) => c,
+        Err(_) => format(p),
+    }
+}
+
+/// The configuration of the root `path`: `--config`'s, else the nearest `.kllint` in its
+/// directory or a parent, else none.
+fn config_for(path: str, o: *const Opts) -> Result<Config, String> {
+    if let Some(c) = o.config {
+        if !process.is_file(c[..]) {
+            return Err(format("no configuration file ", c));
+        }
+        return read_config(c[..]);
+    }
+    let full = canonical(path);
+    var dir = format(paths.parent(full[..]).unwrap_or("/"));
+    loop {
+        let cand = paths.join(dir[..], ".kllint");
+        if process.is_file(cand[..]) {
+            return read_config(cand[..]);
+        }
+        let up = match paths.parent(dir[..]) {
+            Some(u) => format(u),
+            None => break,
+        };
+        if up.len == 0 || up == dir {
+            break;
+        }
+        dir = up;
+    }
+    Ok(Config { path: [], lv: [], id: [], skip: [], attributes: true })
+}
+
+/// `p` (canonical) as it is written from the working directory, if it lies under it.
+fn shown_path(p: str) -> String {
+    let cwd = canonical(".");
+    if p.len > cwd.len + 1 && diag.starts_with(p, cwd[..]) && p[cwd.len] == '/' {
+        return format(p[cwd.len + 1..]);
+    }
+    format(p)
+}
+
+fn read_config(full: str) -> Result<Config, String> {
+    let shown = shown_path(full);
+    let path = shown[..];
+    let text = match paths.read_to_string(full) {
+        Ok(t) => t,
+        Err(e) => return Err(format("can't read ", path, ": ", e)),
+    };
+    var cfg = Config { path: format(path), lv: [], id: [], skip: [], attributes: true };
+    let dir = format(paths.parent(full).unwrap_or(""));
+    var line = 0;
+    var at = 0;
+    while at < text.len {
+        line += 1;
+        var end = at;
+        while end < text.len && text[end] != '\n' {
+            end += 1;
+        }
+        var stop = at;
+        while stop < end && text[stop] != '#' {
+            stop += 1;
+        }
+        let ws = words(text[at..stop]);
+        at = end + 1;
+        if ws.len == 0 {
+            continue;
+        }
+        let d = ws[0][..];
+        if d == "allow" || d == "warn" || d == "deny" {
+            let level = if d == "allow" { ALLOW } else if d == "warn" { WARN } else { DENY };
+            for wi in 1..ws.len {
+                let w = ws[wi][..];
+                if !known(w) {
+                    return Err(format(path, ":", line, ": ", unknown(w)));
+                }
+                let ks = lookup(w);
+                for k in ks.iter() {
+                    cfg.lv.push(level);
+                    cfg.id.push(*k);
+                }
+            }
+        } else if d == "skip" {
+            for wi in 1..ws.len {
+                cfg.skip.push(canonical(paths.join(dir[..], ws[wi][..])[..]));
+            }
+        } else if d == "attributes" {
+            if ws.len != 2 || (ws[1] != "no" && ws[1] != "yes") {
+                return Err(format(path, ":", line, ": `attributes` takes `no` (or `yes`)"));
+            }
+            cfg.attributes = ws[1] == "yes";
+        } else {
+            return Err(format(path, ":", line, ": unknown directive `", d, "` (allow, warn, deny, skip or attributes)"));
+        }
+    }
+    Ok(cfg)
+}
+
+/// The words of `s`, split at white space.
+fn words(s: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    var i = 0;
+    while i < s.len {
+        while i < s.len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r') {
+            i += 1;
+        }
+        let start = i;
+        while i < s.len && s[i] != ' ' && s[i] != '\t' && s[i] != '\r' {
+            i += 1;
+        }
+        if i > start {
+            out.push(format(s[start..i]));
+        }
+    }
+    out
+}
+
+// ---- one root ----------------------------------------------------------------------------------
+
+/// A root's analysis and what the rules found in it.
+struct Run {
+    a: pipeline.Analyzed,
+    found: [dyn]Found,
+    ms: u64,
+}
+
+fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
+    let text = match paths.read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => return Err(format("can't read ", path, ": ", e)),
+    };
+    let t0 = os.now_ms();
+    pipeline.LINT_HOOK = Some(lint_rules.hook);
+    lint_rules.FOUND = [];
+    lint_rules.TIME_MS = 0;
+    let mmio = match o.mmio {
+        Some(m) => Some(m[..]),
+        None => None,
+    };
+    let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), []);
+    pipeline.LINT_HOOK = None;
+    let found = take(&lint_rules.FOUND);
+    Ok(Run { a: a, found: found, ms: os.now_ms() - t0 })
+}
+
+/// The file `pos` is in: its path as the analysis read it.
+fn path_at(src: *const Source, pos: u32) -> str {
+    src.files[src.file_at(pos)].path[..]
+}
+
+fn canon_of(canon: *collections.StrMap<String>, p: str) -> String {
+    if let Some(c) = canon.get(p) {
+        return c.clone();
+    }
+    let c = canonical(p);
+    canon.insert(p, c.clone());
+    c
+}
+
+fn skipped(cfg: *const Config, full: str) -> bool {
+    for s in cfg.skip.iter() {
+        if *s == full {
+            return true;
+        }
+    }
+    false
+}
+
+/// Is the found diagnostic `f` of run `r` shown (its lint not at allow, its file not skipped)?
+fn shown(r: *const Run, f: *const Found, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> bool {
+    if lv[f.lint] == ALLOW {
+        return false;
+    }
+    if cfg.skip.len == 0 {
+        return true;
+    }
+    let full = canon_of(canon, path_at(&r.a.src, f.d.span.lo));
+    !skipped(cfg, full[..])
+}
+
+struct Out {
+    text: String,
+    errors: i64,
+}
+
+/// The root's diagnostics: the compiler's, and (if it checked) the lints shown, by offset; a
+/// lint already reported for another root is left out.
+fn report(r: *const Run, cfg: *const Config, lv: []const i64, seen: *collections.StrSet, canon: *collections.StrMap<String>) -> Out {
+    let src = &r.a.src;
+    if r.a.diags.has_errors() {
+        return Out { text: r.a.diags.render_all(src), errors: 1 };
+    }
+    // (Entries: a compiler diagnostic as its index, a lint as -1 - its index.)
+    var ent: [dyn]i64 = [];
+    var at: [dyn]u32 = [];
+    for i in 0..r.a.diags.list.len {
+        ent.push(i);
+        at.push(r.a.diags.list[i].span.lo);
+    }
+    for j in 0..r.found.len {
+        let f = &r.found[j];
+        if !shown(r, f, cfg, lv, canon) {
+            continue;
+        }
+        let k = src.file_at(f.d.span.lo);
+        let key = format(canon_of(canon, src.files[k].path[..]), ":", f.d.span.lo as i64 - src.files[k].base, ":", f.lint);
+        if !seen.insert(key[..]) {
+            continue;
+        }
+        ent.push(-1 - j);
+        at.push(f.d.span.lo);
+    }
+    var order: [dyn]i64 = [];
+    for i in 0..ent.len {
+        order.push(i);
+    }
+    order.sort_by_key(|i| at[*i]);
+    var out: String = [];
+    var errors = 0;
+    for i in order.iter() {
+        let e = ent[*i];
+        if e >= 0 {
+            r.a.diags.list[e].render(src, &out);
+            continue;
+        }
+        let f = &r.found[-1 - e];
+        if lv[f.lint] == DENY {
+            var d = f.d.clone();
+            d.warning = false;
+            d.render(src, &out);
+            errors += 1;
+        } else {
+            f.d.render(src, &out);
+        }
+        append(&out, "  = note: lint `", name(f.lint), "` (", group(f.lint), ")\n");
+    }
+    if errors > 0 {
+        append(&out, errors, " error");
+        if errors != 1 {
+            append(&out, "s");
+        }
+        append(&out, " found\n");
+    }
+    Out { text: out, errors: errors }
+}
+
+// ---- --fix ---------------------------------------------------------------------------------------
+
+/// The edits of one file in a round.
+struct FileFix {
+    path: String,
+    old: String,
+    new: String,
+    /// Each chosen fix's lint.
+    lints: [dyn]i64,
+}
+
+/// How many diagnostics of lint `l` run `r` has in the file at `path`.
+fn count_in(r: *const Run, path: str, l: i64) -> i64 {
+    var n = 0;
+    for f in r.found.iter() {
+        if f.lint == l && path_at(&r.a.src, f.d.span.lo) == path {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Did the edits of `ff` do what they should: the program checks, and each file has fewer
+/// diagnostics of each fixed lint by at least the number fixed?
+fn fixed_ok(before: *const Run, after: *const Run, ff: []const FileFix) -> bool {
+    if after.a.failed || after.a.diags.has_errors() {
+        return false;
+    }
+    for xi in 0..ff.len {
+        let x = &ff[xi];
+        for l in 0..lint_rules.COUNT {
+            var n = 0;
+            for y in x.lints.iter() {
+                if *y == l {
+                    n += 1;
+                }
+            }
+            if n > 0 && count_in(after, x.path[..], l) > count_in(before, x.path[..], l) - n {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn write(path: str, text: str) -> bool {
+    match os.write_file(path, text) {
+        Ok(_) => true,
+        Err(e) => {
+            os.eprint("klc lint: can't write ", path, ": ", paths.os_error(e), "\n");
+            false
+        }
+    }
+}
+
+/// `--fix` on the root `path`: the rounds, then the last analysis (for the report).
+fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> Result<Run, String> {
+    var r = analyze(path, o)?;
+    var done_path: [dyn]String = [];
+    var done_lint: [dyn]i64 = [];
+    for _ in 0..4 {
+        if r.a.failed || r.a.diags.has_errors() {
+            break;
+        }
+        let ff = round_fixes(&r, cfg, lv, canon);
+        if ff.len == 0 {
+            break;
+        }
+        // All the files at once; if that fails, each alone.
+        var kept: [dyn]bool = [];
+        for x in ff.iter() {
+            let _ = write(x.path[..], x.new[..]);
+            kept.push(true);
+        }
+        var after = analyze(path, o)?;
+        if !fixed_ok(&r, &after, ff[..]) {
+            for x in ff.iter() {
+                let _ = write(x.path[..], x.old[..]);
+            }
+            for i in 0..ff.len {
+                let _ = write(ff[i].path[..], ff[i].new[..]);
+                let one = analyze(path, o)?;
+                if fixed_ok(&r, &one, ff[i..i + 1]) {
+                    kept[i] = true;
+                } else {
+                    kept[i] = false;
+                    let _ = write(ff[i].path[..], ff[i].old[..]);
+                }
+            }
+            after = analyze(path, o)?;
+        }
+        var any = false;
+        for i in 0..ff.len {
+            if kept[i] {
+                any = true;
+                for l in ff[i].lints.iter() {
+                    done_path.push(ff[i].path.clone());
+                    done_lint.push(*l);
+                }
+            }
+        }
+        r = after;
+        if !any {
+            break;
+        }
+    }
+    // What was fixed, file by file in the order first fixed.
+    var files: [dyn]String = [];
+    for p in done_path.iter() {
+        var have = false;
+        for q in files.iter() {
+            if *q == *p {
+                have = true;
+            }
+        }
+        if !have {
+            files.push(p.clone());
+        }
+    }
+    for p in files.iter() {
+        var total = 0;
+        var parts: String = [];
+        for l in 0..lint_rules.COUNT {
+            var n = 0;
+            for i in 0..done_path.len {
+                if done_path[i] == *p && done_lint[i] == l {
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                append(&parts, if parts.len > 0 { ", " } else { "" }, name(l), " ", n);
+                total += n;
+            }
+        }
+        os.eprint("klc lint: ", *p, ": fixed ", total, " (", parts, ")\n");
+    }
+    Ok(r)
+}
+
+/// The fixes to make in this round, by file: every shown, machine-applicable lint's fix in a
+/// file of the program's own that isn't skipped, but those that overlap an earlier one.
+fn round_fixes(r: *const Run, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> [dyn]FileFix {
+    let src = &r.a.src;
+    var out: [dyn]FileFix = [];
+    for k in 0..src.files.len {
+        var edits: [dyn]FileEdit = [];
+        for j in 0..r.found.len {
+            let f = &r.found[j];
+            if !f.auto || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
+                continue;
+            }
+            var inside = true;
+            for e in f.d.fixes[0].edits.iter() {
+                if src.file_at(e.span.lo) != k || e.span.hi < e.span.lo {
+                    inside = false;
+                }
+            }
+            if !inside {
+                continue;
+            }
+            for e in f.d.fixes[0].edits.iter() {
+                edits.push(FileEdit { lo: e.span.lo as i64 - src.files[k].base, hi: e.span.hi as i64 - src.files[k].base, text: e.text.clone(), fix: j });
+            }
+        }
+        if edits.len == 0 {
+            continue;
+        }
+        let keep = lint_fix.choose(edits[..]);
+        let old = src.files[k].text.clone();
+        let new = lint_fix.apply(old[..], edits[..], keep[..]);
+        var lints: [dyn]i64 = [];
+        for j in keep.iter() {
+            lints.push(r.found[*j].lint);
+        }
+        out.push(FileFix { path: src.files[k].path.clone(), old: old, new: new, lints: lints });
+    }
+    out
+}

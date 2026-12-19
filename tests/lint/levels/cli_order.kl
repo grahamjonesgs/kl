@@ -1,0 +1,11 @@
+// lint-args: -A all -W dead_code -D warnings
+// Left to right: everything off, dead_code on, then `-D warnings` makes what is at warn deny.
+fn helper() { // lint: dead_code
+}
+
+fn main() {
+    let a = 1; // ok: at allow
+    while true { // ok: at allow
+        break;
+    }
+}

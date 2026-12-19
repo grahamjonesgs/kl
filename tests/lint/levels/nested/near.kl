@@ -1,0 +1,12 @@
+// The nearest .kllint (warn all), not the parent's (deny unused, allow style).
+fn main() {
+    let a = 1; // lint: unused_variable
+    let n = 2;
+    if n > 1 {
+        print("a\n");
+    } else { // lint: collapsible_else_if
+        if n > 0 {
+            print("b\n");
+        }
+    }
+}

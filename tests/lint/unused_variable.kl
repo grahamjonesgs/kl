@@ -1,0 +1,62 @@
+// klc lint's `unused_variable` (lint-design.md 3.7): a `let`, `var`, `for` or pattern binding
+// that is never read. Each `// lint: NAME` line must be reported, nothing else.
+struct P {
+    x: i64,
+    y: i64,
+}
+
+struct Noisy {
+    n: i64,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+fn pair() -> (i64, i64) {
+    (1, 2)
+}
+
+fn pick(n: i64) -> Option<i64> {
+    if n > 0 {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn main() {
+    let a = 1; // lint: unused_variable
+    let b = pair(); // lint: unused_variable
+    var c = 3; // lint: unused_variable
+    let _d = 4; // ok: a name starting with `_` is kept on purpose
+    let e = 5; // ok: read below
+    print(e, "\n");
+    var g = 0; // ok: written (the index records a write as a use)
+    g = 1;
+    for i in 0..2 { // lint: unused_variable
+        print("loop\n");
+    }
+    let p = P { x: 1, y: 2 };
+    let P { x, y } = p; // lint: unused_variable
+    print(x, "\n");
+    let o: Option<Noisy> = Some(Noisy { n: 7 });
+    match o {
+        Some(v) => print("some\n"), // lint: unused_variable
+        None => print("none\n"),
+    }
+    let (q, r) = pair(); // lint: unused_variable
+    print(r, "\n");
+    if let Some(w) = pick(3) { // lint: unused_variable
+        print("w\n");
+    }
+    let f = |z: i64| 1; // ok: a closure's parameter is a parameter (unused_param, L3)
+    print(f(2), "\n");
+    let h = |k: i64| {
+        let inner = k; // lint: unused_variable
+        2
+    };
+    print(h(1), "\n");
+}

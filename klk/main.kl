@@ -14,7 +14,7 @@
 //!  - `dump-hir --raw --from-dump X` reads klc's raw dump of a program (hirio.kl) and prints it
 //!    back, and `klk stage drops|mono|lower|own --from-dump X` runs one later pass (drops, mono,
 //!    lower, ownstage) on such a dump: the oracle harness's way to test a pass alone;
-//!  - `fmt`, `doc`, `lsp`, `gen-board`, `test --doc` and any command with `--self-check`
+//!  - `fmt`, `doc`, `lsp`, `gen-board`, `lint`, `test --doc` and any command with `--self-check`
 //!    (`is_tool`) are run by `run_tools`: it starts `klc-tools` (tools.kl, a second program built
 //!    from the same front end) beside this executable with the same arguments and standard streams,
 //!    so that the compiler never loads a tool's module. The child dies with klk
@@ -187,7 +187,7 @@ export fn klk_thread(size: u64) -> u64 {
 }
 
 /// Is it a command of klc's tools (`klc-tools`, tools.kl; SH6's design section 3.1): `fmt`,
-/// `doc`, `lsp`, `gen-board`, any command with `--self-check` (not as an option's value), or `test` with `--doc` as an option (before any `--`; the value
+/// `doc`, `lsp`, `gen-board`, `lint`, any command with `--self-check` (not as an option's value), or `test` with `--doc` as an option (before any `--`; the value
 /// after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's option
 /// loop takes it: `klc test t.kl --filter --doc` filters by the text `--doc`)?
 fn is_tool(args: []const str) -> bool {
@@ -195,7 +195,7 @@ fn is_tool(args: []const str) -> bool {
         return false;
     }
     let c = args[1];
-    if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" {
+    if c == "fmt" || c == "doc" || c == "lsp" || c == "gen-board" || c == "lint" {
         return true;
     }
     // (`--self-check` before any `--`, hidden: klc-tools runs the command with klc's debug checks, SH6i.)

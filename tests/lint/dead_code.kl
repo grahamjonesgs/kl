@@ -1,0 +1,93 @@
+// klc lint's `dead_code` (lint-design.md 3.9): a private function nothing reaches, transitively.
+struct S {
+    v: i64,
+}
+
+impl S {
+    pub fn get(self) -> i64 { // ok: `pub`
+        self.v + self.used()
+    }
+
+    fn used(self) -> i64 { // ok: `get` calls it
+        self.v
+    }
+
+    fn unused(self) -> i64 { // lint: dead_code
+        self.v
+    }
+}
+
+trait T {
+    fn t(self) -> i64;
+}
+
+impl T for S {
+    fn t(self) -> i64 { // ok: an `impl`'s method
+        for_impl()
+    }
+}
+
+fn for_impl() -> i64 { // ok: an `impl` calls it
+    1
+}
+
+fn dead() -> i64 { // lint: dead_code
+    dead2()
+}
+
+fn dead2() -> i64 { // lint: dead_code
+    2
+}
+
+fn dead_loop(n: i64) -> i64 { // lint: dead_code
+    if n == 0 {
+        0
+    } else {
+        dead_loop(n - 1)
+    }
+}
+
+pub fn public() { // ok: `pub`
+}
+
+export fn exported() -> i64 { // ok: `export`
+    1
+}
+
+test fn a_test() { // ok: a test
+    assert(tested() == 3);
+}
+
+fn tested() -> i64 { // ok: a test calls it
+    3
+}
+
+test fn a_result_test() -> Result<(), str> { // ok: a test (run through a wrapper)
+    if tested_too() == 4 {
+        Ok(())
+    } else {
+        Err("no")
+    }
+}
+
+fn tested_too() -> i64 { // ok: a test returning a `Result` calls it
+    4
+}
+
+fn by_value() -> i64 { // ok: named as a value
+    4
+}
+
+fn via_closure() -> i64 { // ok: a closure in `main` calls it
+    5
+}
+
+let G: i64 = 7;
+
+fn main() {
+    let s = S { v: 1 };
+    print(s.get(), s.t(), G, "\n");
+    let f: fn() -> i64 = by_value;
+    let g = || via_closure();
+    print(f(), g(), "\n");
+}

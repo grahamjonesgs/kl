@@ -1,0 +1,25 @@
+// klc lint's `while_true` (lint-design.md 3.18): `while true` is `loop`.
+fn main() {
+    var n = 0;
+    while true { // lint: while_true
+        n += 1;
+        if n > 3 {
+            break;
+        }
+    }
+    'outer: while true { // lint: while_true
+        n += 1;
+        break 'outer;
+    }
+    let t = true;
+    while t { // ok: not the literal
+        break;
+    }
+    while n < 10 { // ok: a condition
+        n += 1;
+    }
+    loop { // ok
+        break;
+    }
+    print(n, "\n");
+}

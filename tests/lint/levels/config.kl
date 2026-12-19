@@ -1,0 +1,22 @@
+// .kllint's levels: `unused` at deny (an error), `style` at allow but `while_true` at warn again.
+fn main() {
+    let a = 1; // lint: unused_variable
+    var n = 0;
+    while true { // lint: while_true
+        n += 1;
+        if n > 2 {
+            break;
+        }
+    }
+    if n > 1 {
+        print("a\n");
+    } else {
+        if n > 0 { // ok: collapsible_else_if is at allow (style)
+            print("b\n");
+        }
+    }
+    let u: u32 = 3;
+    if u >= 0 { // lint: absurd_compare
+        print(n, "\n");
+    }
+}

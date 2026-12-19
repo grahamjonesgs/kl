@@ -1,0 +1,112 @@
+//! `klc lint --fix`'s edits (SELF_HOSTING_PLAN §86, L1a). Stage: tools (klc-tools only).
+//!
+//! A fix is a `diag.Fix`, its edits in the position space of all files. lint.kl turns the edits
+//! of one file into `FileEdit`s (offsets within the file), `choose` keeps those that don't
+//! overlap an earlier one (in source order; edits at one point keep their order), and `apply`
+//! makes the new text. Whether the result is kept is lint.kl's question (the program must still
+//! check, and each fixed diagnostic must be gone).
+//!
+//! Relies on: nothing but the prelude. Used by lint.kl.
+
+/// One edit within a file: `text` replaces `lo..hi`; `fix` is the fix it belongs to (all of a
+/// fix's edits are kept or dropped together).
+pub struct FileEdit {
+    lo: i64,
+    hi: i64,
+    text: String,
+    fix: i64,
+}
+
+/// Which fixes of `edits` can go in together: those none of whose edits overlap an edit of a fix
+/// chosen before (fixes taken in the order of their first edit). The chosen fixes' numbers.
+pub fn choose(edits: []const FileEdit) -> [dyn]i64 {
+    var order: [dyn]i64 = [];
+    for i in 0..edits.len {
+        order.push(i);
+    }
+    order.sort_by_key(|i| edits[*i].lo);
+    var taken: [dyn]i64 = [];
+    var refused: [dyn]i64 = [];
+    var spans_lo: [dyn]i64 = [];
+    var spans_hi: [dyn]i64 = [];
+    for oi in order.iter() {
+        let e = &edits[*oi];
+        if has(taken[..], e.fix) || has(refused[..], e.fix) {
+            continue;
+        }
+        // All of this fix's edits must be clear of every chosen edit.
+        var clear = true;
+        for j in 0..edits.len {
+            if edits[j].fix != e.fix {
+                continue;
+            }
+            for s in 0..spans_lo.len {
+                if overlaps(edits[j].lo, edits[j].hi, spans_lo[s], spans_hi[s]) {
+                    clear = false;
+                }
+            }
+        }
+        if !clear {
+            refused.push(e.fix);
+            continue;
+        }
+        taken.push(e.fix);
+        for j in 0..edits.len {
+            if edits[j].fix == e.fix {
+                spans_lo.push(edits[j].lo);
+                spans_hi.push(edits[j].hi);
+            }
+        }
+    }
+    taken
+}
+
+/// Two ranges overlap, or are both insertions at one point (their order would be a guess).
+fn overlaps(a: i64, b: i64, c: i64, d: i64) -> bool {
+    if a == b && c == d {
+        return a == c;
+    }
+    a < d && c < b || a == b && c < a && a < d || c == d && a < c && c < b
+}
+
+fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// `text` with the edits of the fixes `keep` made (the edits don't overlap).
+pub fn apply(text: str, edits: []const FileEdit, keep: []const i64) -> String {
+    var order: [dyn]i64 = [];
+    for i in 0..edits.len {
+        if has(keep, edits[i].fix) {
+            order.push(i);
+        }
+    }
+    order.sort_by_key(|i| edits[*i].lo);
+    var out: String = [];
+    var at = 0;
+    for i in order.iter() {
+        let e = &edits[*i];
+        if e.lo < at || e.hi > text.len {
+            continue;
+        }
+        append(&out, text[at..e.lo], e.text);
+        at = e.hi;
+    }
+    append(&out, text[at..]);
+    out
+}
+
+test fn choose_and_apply() {
+    var es: [dyn]FileEdit = [];
+    es.push(FileEdit { lo: 4, hi: 4, text: format("_"), fix: 0 });
+    es.push(FileEdit { lo: 0, hi: 5, text: format("loop"), fix: 1 });
+    es.push(FileEdit { lo: 8, hi: 10, text: format(""), fix: 2 });
+    let k = choose(es[..]);
+    assert(k.len == 2 && k[0] == 1 && k[1] == 2);
+    assert(apply("while true xx;", es[..], k[..]) == "loop tr xx;");
+}

@@ -1,0 +1,22 @@
+// klc lint's `redundant_cast` (lint-design.md 3.13): `x as T` where `x` is a `T` already.
+fn id<T>(x: T) -> T {
+    x
+}
+
+fn main() {
+    let a: i64 = 3;
+    let b = a as i64; // lint: redundant_cast
+    let name = "a.b";
+    if name[1] == '.' as u8 { // lint: redundant_cast
+        print("dot\n");
+    }
+    let n = (name.len as i64) + 1; // lint: redundant_cast
+    let d = (a + 1) as i64; // lint: redundant_cast
+    let c = 5 as u32; // ok: the literal takes its type from the cast
+    let e = (1 + 2) as u8; // ok: so do these
+    let f = -1 as i64; // ok: and this
+    let g = a as u64; // ok: a real conversion
+    let h = id(a) as i64; // ok: a generic call may take its type from the cast
+    let k = (a + 2) as i64 as u8; // lint: redundant_cast
+    print(b, n, d, c, e, f, g, h, k, "\n");
+}

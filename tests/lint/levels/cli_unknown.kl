@@ -1,0 +1,4 @@
+// lint-args: -A unused_varable
+// An unknown lint on the command line is a usage error (exit 2), with a suggestion.
+fn main() {
+}

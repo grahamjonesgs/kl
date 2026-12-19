@@ -1,0 +1,56 @@
+// klc lint's `collapsible_else_if` (lint-design.md 3.20): `else { if .. }` is `else if ..`.
+fn pick(n: i64) -> Option<i64> {
+    if n > 0 {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn main() {
+    let n = 3;
+    if n > 5 {
+        print("big\n");
+    } else { // lint: collapsible_else_if
+        if n > 2 {
+            print("mid\n");
+        } else {
+            print("small\n");
+        }
+    }
+    if n > 5 {
+        print("big\n");
+    } else { // lint: collapsible_else_if
+        if let Some(x) = pick(n) {
+            print(x, "\n");
+        }
+    }
+    if let Some(x) = pick(n) {
+        print(x, "\n");
+    } else { // lint: collapsible_else_if
+        if n > 1 {
+            print("one\n");
+        }
+    }
+    if n > 5 {
+        print("big\n");
+    } else { // lint: collapsible_else_if
+        // A comment: reported, but the fix would lose it, so none is offered.
+        if n > 2 {
+            print("mid\n");
+        }
+    }
+    if n > 5 {
+        print("big\n");
+    } else { // ok: more than the `if`
+        print("first\n");
+        if n > 2 {
+            print("mid\n");
+        }
+    }
+    if n > 5 {
+        print("big\n");
+    } else if n > 2 { // ok: `else if` already
+        print("mid\n");
+    }
+}

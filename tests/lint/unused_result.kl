@@ -1,0 +1,50 @@
+// klc lint's `unused_result` (lint-design.md 3.1): a call's `Result` thrown away unread.
+struct F {
+    open: bool,
+}
+
+impl F {
+    fn close(self) -> Result<(), str> {
+        if self.open {
+            Ok(())
+        } else {
+            Err("closed")
+        }
+    }
+}
+
+fn may(n: i64) -> Result<i64, str> {
+    if n > 0 {
+        Ok(n)
+    } else {
+        Err("negative")
+    }
+}
+
+fn maybe(n: i64) -> Option<i64> {
+    if n > 0 {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn chain(n: i64) -> Result<i64, str> {
+    may(n)?; // ok: `?` looks at it
+    Ok(n)
+}
+
+fn main() {
+    may(1); // lint: unused_result
+    let f = F { open: true };
+    f.close(); // lint: unused_result
+    let _ = may(2); // ok: dropped on purpose
+    defer may(3); // ok: `defer` can't use the result
+    maybe(4); // ok: an `Option`
+    print(may(5).is_ok(), chain(6).is_ok(), "\n"); // ok: looked at
+    if true {
+        may(7) // ok: a block's value, not a statement
+    } else {
+        may(8)
+    };
+}
