@@ -9,7 +9,16 @@ with it went at h2.
 ## The merge gate
 
 `klk/tools/gates.sh` runs every gate below with one klc and prints a summary; exit 0 iff every gate
-passed. It takes about an hour on a busy machine. Run it under the machine's locks:
+passed. It takes about an hour on a busy machine. It needs only the repository, build/klc and
+cargo (for the suite, tests/Cargo.toml):
+
+    klk/tools/gates.sh
+
+`GATES_CARGO` names the cargo command the suite gate runs (default `cargo`). On a shared machine,
+wrap the run in its locks and limits. On the development machine these are helper scripts of its own,
+in ~/.cache and not in the repository (optional elsewhere): `kl-heavy.sh` (a systemd scope with a
+memory cap), the `kl-oracle-full.lock` flock (one whole-corpus run at a time) and
+`kl-cargo-slot.sh` (at most two cargo test runs):
 
     timeout 3h ~/.cache/kl-heavy.sh flock -o ~/.cache/kl-oracle-full.lock \
         env GATES_CARGO="$HOME/.cache/kl-cargo-slot.sh cargo" klk/tools/gates.sh

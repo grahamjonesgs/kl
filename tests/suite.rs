@@ -447,11 +447,13 @@ fn stem(p: &Path) -> String {
 /// interrupts left off, would otherwise hang the suite).
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long klc may take to refuse a tests/fail program: 30 s, 90 s for a
-/// debug klc (`cargo test` without `--release`). KF1's fix check: a debug
-/// klc took 26 s for fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11 (its
-/// time doubled per `.filter` of the chain) and over 30 s under load. KF2
-/// made that 0.2 s (`adapter_chains`); the 90 s stays as room under load.
+/// How long klc may take to refuse a tests/fail program: 30 s, 90 s when the
+/// suite itself is a debug build (`cargo test` without `--release`). Since h2
+/// klc is always build/klc, an optimized Kl build, so `debug_assertions` is
+/// the suite's profile, not klc's; the 90 s is kept as room under load.
+/// (Before h2 it was a debug Rust klc's: KF1's fix check saw one take 26 s for
+/// fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11, its time doubling per
+/// `.filter` of the chain; KF2 made that 0.2 s, `adapter_chains`.)
 const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 
 /// Run a command to completion, as `Command::output`, but kill it after
@@ -1640,7 +1642,7 @@ fn fnv1a(b: &[u8]) -> u64 {
 /// target, without --checked, must hash to what tests/ir.sums recorded:
 /// checked builds may not change ordinary ones. A program missing from
 /// the file is only noted. After an intended change of the generated
-/// code, `KL_BLESS_IR=1 cargo test` rewrites the file.
+/// code, `KL_BLESS_IR=1 cargo test --release --manifest-path tests/Cargo.toml -- ir.sums` rewrites the file.
 fn ir_unchanged() -> Result<(), String> {
     let root = crate::repo();
     let sums_path = root.join("tests/ir.sums");
@@ -1692,7 +1694,7 @@ fn ir_unchanged() -> Result<(), String> {
     if problems.is_empty() {
         Ok(())
     } else {
-        Err(format!("{}\n(if the change is intended: KL_BLESS_IR=1 cargo test -- ir.sums)", problems.join("\n")))
+        Err(format!("{}\n(if the change is intended: KL_BLESS_IR=1 cargo test --release --manifest-path tests/Cargo.toml -- ir.sums)", problems.join("\n")))
     }
 }
 
