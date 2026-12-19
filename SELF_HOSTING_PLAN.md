@@ -14579,3 +14579,83 @@ klausscpu-linux). klc-tools built. Then the full `gates.sh` (flock'd, through kl
 | applyfix | 3,646 files, 498 fixes, 0 differ; the known 6 met |
 | fixedpoint | holds |
 | suite | 16,479 passed, 0 failed; 0 categories skipped |
+
+## 94. int5: merging lint1b, lspA2, kf17 (2026-12-20)
+
+Branch `int5` from main (h2, 5c3a712), in ~/Documents/src/kl-int5: the three approved branches.
+
+### 94.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| fast-forward to `lint1b` (9f72b64, holding `lint1a`) | 9f72b64 | none |
+| merge `lspA2` (2f5a3e5, holding `lspA1`) | 4f44b0f | SELF_HOSTING_PLAN.md: each side appended its sections after §85; all kept, in number order (§86, §87, §89, §90). klk/tools/gates.sh: the `--quick` comment line names both sides' gates (lint, lintrun; lspnocache) |
+| merge `kf17` (27853e5) | ebb9155 | SELF_HOSTING_PLAN.md: §88 placed between §87 and §89 |
+
+No klk source conflicted. klk/lsp_base.kl (lint1b's `attributed: []` in `empty_module`, lspA2's R2)
+and klk/names.kl (lint1b, kf17) merged on different lines; OPEN_ITEMS.md, klk/ARCHITECTURE.md and
+klk/tools/README.md too. The stored records merged without a conflict, and no record was changed by
+two branches: each shard of tests/expect and tests/ir.sums, split into records (`== KEY` blocks,
+or a line's key), compared main against each branch.
+
+The kf17 merge commit also adds to OPEN_ITEMS §4 the reviews' merge notes: the L1a review's NITs
+R1 to R5, and L1b's one accepted-to-refused change (`#[allow()]` on a type).
+
+### 94.2 The interaction fixed (c0f8aa8)
+
+lint1b added the gates `lint` and `lintrun` to gates.sh. lspA2 added gates.sh's summary (its
+`GATES` list, §87.6) and refactor_check.py, which reads it, both from h2's list of gates. Merged,
+the summary named neither lint gate, and refactor_check neither required them nor classified
+them: a FAILed `lint` gate left the refactor gate's verdict PASS. Now gates.sh's `GATES` and
+refactor_check.py's `GATES` and `STORED` name both; their logs are expect.py's, so they are read
+with expect's record and count-line patterns. refactor_check_test.py: their clean count lines,
+and `test_lint_gates_are_classified` (a lint or lintrun DIFF fails the refactor gate; a summary
+without them is partial), which fails on the tools before the fix. 31 tests pass.
+
+### 94.3 The records (d454cbe)
+
+lint1b's lint gates lint every tests/run program, and kf17 added three
+(kf17_into_own_trait_after_where.kl, kf18_enum_payload_views.kl, the long-named
+kf17_closure_chain_at_the_limit_...kl) and moved lt2w_fr1_g07_deep_ro_filters.kl from tests/fail
+to tests/run. Their 8 records, each read and then stored by name (`expect.py --update KEY`), are
+new: `lint tests/run/F` is `status 0` (no lint fires), `lintrun tests/run/F` is `unchanged`
+(`--fix -W all` changes nothing). No stored record changed.
+
+The interaction checks, besides the gates:
+- **The new lints on klk:** `klc lint klk/main.kl klk/tools.kl` gives the same 68 warnings on int5
+  as on lint1b's tree (§86.3's counts); the diff is three line shifts (types.kl, mono.kl,
+  super.kl). kf17's and lspA2's klk code (mono, names, types; lsp, lsp_base, lsp_server, super)
+  adds none.
+- **lint1b's lints on the other branches' tests:** lspA2 added no .kl test; kf17's new tests/fail
+  files are not linted (refused programs), and its tests/run files are the 8 records above.
+  `klc lint klk attributes` (no lint attribute in klk) passes.
+- **lspA2's records with the merged klc:** lspgold's sessions, multidoc, batch, live and stress
+  (1,257 jobs) and gen, compl, columns, fault of the branches' new files (21) gave 0 differ
+  before the full run.
+
+### 94.4 Gates
+
+`bootstrap/build.sh`: the fixed point holds (x86_64-linux 92,840,767 bytes, klausscpu-linux
+92,841,476, identical). Full `klk/tools/gates.sh` on d454cbe (a clean tree), under the corpus lock
+and kl-heavy.sh: **PASS**, every gate; `refactor_check.py --from-log` of the run accepts its
+summary (this tree, a whole run) and classifies all 15 gates, lint and lintrun with them.
+
+| gate | result |
+|---|---|
+| build-info | current |
+| corpus | the stored one |
+| expect | 25,660 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,529 jobs, 0 differ (L1b's 1,525 plus kf17's 4) |
+| lintrun | 1,403 jobs, 0 differ (1,399 plus 4) |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 28 passed, klk/tools.kl 38 passed |
+| lspgold | 5,197 jobs, 0 differ, 0 stale |
+| lspnocache | 860 jobs (sampled), 0 differ |
+| frozen | 52,465 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,130 jobs, 10,112 clean, 18 skipped |
+| props | 20,969 jobs, 0 differ |
+| applyfix | 3,660 jobs, 503 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds |
+| suite | 16,533 passed, 0 failed; 0 categories skipped |
+
+Pending after the merge: kf17's delta board run (OPEN_ITEMS, KF17 and KF18).
