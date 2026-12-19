@@ -3710,7 +3710,8 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - wide lists are quadratic: a `match` of 100,000 arms 218 s, an or-pattern of 100,000 241 s, a
     struct of 100,000 fields 15 s, a tuple of 20,000 elements 2 GB (100,000 aborts allocating 4 GB);
   - mono's 1,024-character limit on a type argument counts the closures' names, which hold the
-    file's: the same `zip` chain compiles or not by the file's name.
+    file's: the same `zip` chain compiles or not by the file's name. **Done by KF17**
+    (SELF_HOSTING_PLAN §88.2, Graham's decision 4 (b)): each closure counts as `{closure}`.
 - **klk follows, for the SH builders:** klk's dump.kl `expr` takes ~4.6 KB a level, so on the
   oracle's 64 MB stack klk prints 12,000 levels, not 16,384 (on Kl's 8 MB, under 2,000); the
   checker's passes will need the same depth. On branch sh2, edge.KNOWN's m12000.kl entries become
@@ -3931,7 +3932,7 @@ decision of 2026-12-09, each with a regression test.
 - **Surveyed, not fixed** (§1h and §2, for "klc bug" texts, crashes and exponential time): nothing
   else small. Left, as KF2 listed them: mono's 1,024-character type-argument limit counts closures'
   names, which hold the file's (the same program compiles or not by its file's name: a fix changes
-  the limit's meaning, so for Graham); the quadratic field chains through views, `str` comparison
+  the limit's meaning, so for Graham; **done by KF17**, §88.2); the quadratic field chains through views, `str` comparison
   chains and wide lists; whole-line diagnostics. §2's tuple-of-aliasing-views hole needs Graham's
   ruling (it refuses programs main accepts).
 
@@ -4296,6 +4297,7 @@ verdict is the same, only the text of a note changed.
   - **A stale "doesn't convert" message** can still appear through an in-place bound's copies when a
     sibling follows `fn conv(..) where Self.A: From<Self.B>` (probes b4/b4r); verdicts unchanged.
     **KF15 (§82.2): not fixed**, the fix accepts fewer programs; a decision for Graham (below).
+    **Fixed by KF17** (§88.1; Graham's decision 2 (a)): both orders refused, with the right message.
   - **The sibling bound leak (§78.4) also goes through `Self` in trait default methods** (probes x3,
     x4, a9, b9 in the review dir): a method's `where Self: Tr` is used by siblings' bodies and
     demanded of their callers. A language-visible fix; decision for Graham after the switch.
@@ -4338,7 +4340,7 @@ Open from this step:
   ~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl, v2r_generic_impl.kl. Not fixed: the language is
   frozen. Options: make the fix (refuses the first order; nothing in the corpus relies on it, to
   be checked then), or leave it until the sibling-leak KF candidate (§78.4) reworks methods' own
-  `where`s.
+  `where`s. **Decided and done:** Graham chose the fix (post-h2 decision 2 (a)); KF17, §88.1.
 
 ## KF15 merged (2026-12-18)
 
@@ -4348,8 +4350,8 @@ Fixed in klc and klk (plan §82):
 - Review MAJOR (older than KF15): an owner of views of a struct declared later was accepted, a use after free under `run --checked` (probes y7, x4, m4 in ~/.cache/kl-kf15-review). Owner elements are now rechecked after every struct's fields are known; the verdict no longer depends on declaration order. 10 unsound probes refused; re-check: merge, no over-refusal.
 
 Open from KF15:
-- **Decision for Graham:** the stale "doesn't convert" message via in-place bound copies (§82.2). The one-line fix refuses a program both compilers accept today only by method order (~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl); recommended: handle with the sibling bound leak after the switch.
-- `holds_view_instance` doesn't look inside a non-generic enum's variants: an owner of `*const F` with `F`'s payload `W<*const i64>` is accepted in either order (re-check probe r3). The dangling probe r3b is still refused, so nothing unsound found; whether LD62 should cover enum payloads is for a later look.
+- **Decision for Graham:** the stale "doesn't convert" message via in-place bound copies (§82.2). The one-line fix refuses a program both compilers accept today only by method order (~/.cache/kl-kf15-tmp/probes/v2_generic_impl.kl); recommended: handle with the sibling bound leak after the switch. **Done by KF17** (§88.1, decision 2 (a)).
+- `holds_view_instance` doesn't look inside a non-generic enum's variants: an owner of `*const F` with `F`'s payload `W<*const i64>` is accepted in either order (re-check probe r3). The dangling probe r3b is still refused, so nothing unsound found; whether LD62 should cover enum payloads is for a later look. **Done by KF18** (§88.3, decision 3 (a)): it does; refused in either order.
 
 ## KF16 merged (2026-12-18)
 
@@ -4371,6 +4373,21 @@ Every answer of klc's that a gate compares is stored (tests/expect: lsp-*, froze
 Open:
 - ~/.cache/kl-sh5-corpus/probes.orig-2026-12-18 and probes.lst.orig-2026-12-18 (the pre-archive originals; identical digests) and ~/Documents/src/kl-corpus can be deleted.
 - Only expect's `fmt-repo` notices an added or removed klk module (predates h2prep).
+
+## KF17 and KF18 (2026-12-19; SELF_HOSTING_PLAN §88)
+
+Branch `kf17` from h2 (5c3a712); Graham's post-h2 decisions 2, 3 and 4. Each changes which
+programs are accepted, so the batch needs a **delta board run (pending)**.
+- **KF17, N2:** `index_bound_args` skips a body's own parameter copies: the stale "doesn't
+  convert" message is gone, and the sibling `b.into()` accepted only after a method with `where
+  Self.A: From<Self.B>` is refused in both orders (§88.1).
+- **KF17, N4:** mono's 1,024-character type-argument limit counts each closure as `{closure}`,
+  so it no longer depends on the file's name (§88.2). tests/fail/lt2w_fr1_g07_deep_ro_filters.kl
+  is accepted now and moved to tests/run.
+- **KF18, N3:** `holds_view_instance` walks a non-generic enum's variants: an owner of views of an
+  enum holding a view instance is refused, as for a struct (§88.3).
+- Open: Rust's blanket `Into` for every `From` (N2's option (b)) is not Kl's; a later feature if
+  wanted.
 
 ## 2. Open: the language
 

@@ -37958,6 +37958,8 @@ supervisor to run; nothing for the board in the design.
 - **LD62. Rule 1's owners hold no view closure or V-a instance.** Why:
   keeps VA26's loans-by-type and `held_closures`/`holds_view_instance`
   out of LT-S, so their defaults stay right.
+  (Through a non-generic enum's variants too since KF18, SELF_HOSTING_PLAN
+  §88.3: `holds_view_instance` had walked only structs' fields.)
 
 *Added in LT0e (the LT-S recheck's answers, §38.17):*
 
