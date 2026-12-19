@@ -1456,9 +1456,9 @@ tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/dyn_notes_move.kl
 status 0
-msgs 156 8521f30d1e5fce81
-blk 0 1c633796e756 f72ad96a642d c2f1c3f6653e 5cd2008a4331 68c2caef243f 5fc20ab4f30d c2b54362c969 6be4ccf1e27a
-blk 8 0e6d77f03752 911071b4f013
+msgs 156 b14be673471cafe0
+blk 0 6fc84af2d1da f72ad96a642d c2f1c3f6653e 5cd2008a4331 68c2caef243f 5fc20ab4f30d c2b54362c969 e3c5e5099c47
+blk 8 f277ffe439f3 3ba874b25efa
 tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/dyn_ops.kl
@@ -9364,9 +9364,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/sh5m_move_loop_drop_dyn_print.kl
 status 0
-msgs 135 e55f219177f9ac2d
-blk 0 838cf6057bef 530a0a553644 eebd17821e6f c875d7b34cc7 f1f78a5602cb 0323d3998691 32f186371133 ba98eda028a1
-blk 8 f6bb3f799cbe
+msgs 135 29d073eed2fce727
+blk 0 cb2ae8fa1c11 530a0a553644 eebd17821e6f c875d7b34cc7 f1f78a5602cb 0323d3998691 9e154de20e4d 08189768ffa5
+blk 8 9d6daa0179fb
 tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/sh5m_move_loop_drop_lts_fu_for_held_owners.kl

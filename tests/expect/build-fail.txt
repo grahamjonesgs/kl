@@ -2984,6 +2984,13 @@ err| 1 error found
 
 == build tests/fail/dyn_notes_move.kl
 status 1
+err| tests/fail/dyn_notes_move.kl:18:18: error: `w` is borrowed here after it was moved
+err| 18 |     print(format(w));
+err|    |                  ^
+err| tests/fail/dyn_notes_move.kl:17:16: note: `w` is moved here
+err| 17 |     append(&s, w);
+err|    |                ^
+err|   = note: `w` is a box dyn Display, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value before using it again
 err| tests/fail/dyn_notes_move.kl:18:18: error: `w` is used here after it was moved
 err| 18 |     print(format(w));
 err|    |                  ^
@@ -2991,7 +2998,7 @@ err| tests/fail/dyn_notes_move.kl:17:16: note: `w` is moved here
 err| 17 |     append(&s, w);
 err|    |                ^
 err|   = note: `w` is a box dyn Display, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value before using it again
-err| 1 error found
+err| 2 errors found
 
 == build tests/fail/dyn_ops.kl
 status 1
@@ -23801,6 +23808,13 @@ err| 5 errors found
 
 == build tests/fail/sh5m_move_loop_drop_dyn_print.kl
 status 1
+err| tests/fail/sh5m_move_loop_drop_dyn_print.kl:72:15: error: `v[..]` is borrowed here, but `v` may have been moved
+err| 72 |         print(v[i], " ");
+err|    |               ^^^^
+err| tests/fail/sh5m_move_loop_drop_dyn_print.kl:73:14: note: `v` is moved here, on an earlier pass through the loop
+err| 73 |         drop(v);
+err|    |              ^
+err|   = note: `v` is a [dyn]box dyn Display, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value before using it again
 err| tests/fail/sh5m_move_loop_drop_dyn_print.kl:72:15: error: `v[..]` is used here, but `v` may have been moved
 err| 72 |         print(v[i], " ");
 err|    |               ^^^^
@@ -23815,7 +23829,7 @@ err| tests/fail/sh5m_move_loop_drop_dyn_print.kl:73:14: note: `v` is moved here,
 err| 73 |         drop(v);
 err|    |              ^
 err|   = note: `v` is a [dyn]box dyn Display, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value before using it again
-err| 2 errors found
+err| 3 errors found
 
 == build tests/fail/sh5m_move_loop_drop_lts_fu_for_held_owners.kl
 status 1

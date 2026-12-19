@@ -13413,11 +13413,17 @@ its call (the view argument is used at the call), and the other builtins already
 `append(&t, s, grow(&s))` lends `s` until the append (`lend_read`), `s == grows(&s)` holds `s`
 across the right side (`plain_compare`), and a printing that may run a user `fmt` holds every
 value across it (WD15/M4, `user_op`). `format` with no user `impl` among its values was the one
-left out.
+left out of that rule, but not the only gap: the rule held a value that is a place or a view, and
+a value that *is* a place without being one (a block's, `if`'s, `match`'s or `unsafe`'s tail:
+`format({ s }, " ", grow(&s))`, `{ s } == growr(&s)`) was read and let go, in `format`, `user_op`
+and comparisons alike; and a trait object's `fmt`, and a `box dyn`'s `Drop`, weren't seen as the
+program's code at all (types.kl `runs_user`). The KF20 review found these (its BLOCKERs 1–3);
+§93.7 closes them.
 
 The other builtins, checked: `append` lends its String and view values and moves the other
 owners (`append(&t, xs, pushx(&xs))` is refused as a borrow after a move, and a top-level owner
-can't be moved); comparisons, `assert_eq` and index expressions hold their left side;
+can't be moved); comparisons, `assert_eq` and index expressions hold their left side when it is
+a place or a view (a block's tail only since §93.7);
 `f.write`, `print` and `os.eprint` print in turn. The panics evaluate first like `format`, but
 klc builds their argument lists itself from literals and locals (`expect`'s message is first),
 so no later argument can write; they get the fix anyway, as the form that shares `eval_all`.
@@ -13488,7 +13494,9 @@ read (`s.len`, `s[0..1]`), an integer changed by a later argument (local and glo
 `format` (the review's original rf1/rf2 forms), a grow *before* the argument, `print`'s forms
 with a later grow and a later global assignment, and `xs[0] = format(xs[0], "b")`.
 
-Probes (~/.cache/kl-kf20-tmp/p, against the base build): every unsafe form listed in §93.1
+Probes (~/.cache/kl-kf20-tmp/p, against the base build: kl-kf17's build/klc, BUILD-INFO
+4285403, the klk of 27853e5; ~/.cache/kl-kf20-tmp/klc1 is not the base but KF20's first,
+hold-everything build): every unsafe form listed in §93.1
 (locals, globals, fields through values and views, slices, `[dyn]i64`, `Option<String>`, a
 struct printed by value, a global `[dyn]`, a later move or assignment) panicked "use after free"
 under `--checked` before and is refused now. One more is refused that did not fail at run time:
@@ -13551,3 +13559,120 @@ targets, 92,716,105 and 92,716,814 bytes); klc-tools built. klk's own source com
 | fixedpoint (`--dumps`, stage 3) | holds; peaks 121,180 / 120,960 KiB (ceiling 131,072) |
 | suite | 16,534 passed, 0 failed, 0 categories skipped |
 | the delta board run | **pending** (the supervisor's) |
+
+### 93.7 Review fix-ups
+
+The review (~/.cache/kl-kf20-review/review.md) found three BLOCKERs, all memory-safety holes in
+safe code, all fixed in KF20 (cc611c3, by Opus):
+
+- **BLOCKER 1 (KF20's own code):** an argument that is not a place but whose value is one (a
+  block's, `if`'s, `match`'s or `unsafe`'s tail: `format({ s }, " ", grow(&s))`, `format(if c { G }
+  else { G }, " ", set_g())`, `format({ xs[1] }, " ", popx(&xs))`) was read (`expr` in `rd`) and
+  held by nothing; the same in `user_op` (`format(W { .. }, " ", { G })`).
+- **BLOCKER 3 (older):** a comparison's left side, the same way: `{ s } == growr(&s)`.
+- **BLOCKER 2 (older):** types.kl `runs_user_go` answered `None` for `Type.DynPtr`, so printing a
+  `box dyn Display` or `*const dyn Display` ran its `fmt` with nothing held (`format(d, " ", G)`
+  with `W`'s `fmt` assigning `G`).
+
+**The fix for 1 and 3 is one helper**, graph.kl `read_holding`, the "else" of `format_args` (for
+an argument that is held and owns memory), `user_op` and `plain_compare`. When the argument
+`aliases` (its value is a tail place), `tail_places` collects those places (through `Temp`,
+`MoveOut`, block tails, both `if` arms and every `match` arm; `unsafe { }` is a block in the
+typed tree), the argument is evaluated as before (`rd`), and where each branch reads its tail
+place (`place_value`'s read, and `r9_read`'s for an R9 parameter) `tail_hold` holds it, as
+`format_args` holds a place argument. The loans are used where the place argument's would be
+(the end of the `format`, after `user_op`'s call, after the comparison's right side). This is
+the review's option (a), the precise one: only the branch's own place is held, in its own
+branch, and nothing is moved, so `format({ s }, ..)` still leaves `s` usable afterwards. A tail
+place whose root is a local declared inside the argument (`{ let t = ..; t }`), a `match`
+binding, or a temporary (`{ make().s }`) is not held: its value is the argument's own, as
+before (`outer_root`; a place reached through a view is held).
+
+**The fix for 2**, types.kl `runs_user_go`: a `DynPtr` runs the program's code when its trait is,
+or has as a supertrait, one of the traits asked about (`trait_implies` over `dyn_insts`), as
+lower.kl prints it (`print_dyn`): at the top a `Display` (else `Debug`) slot, inside a value
+(`Option<box dyn Display>`, `[dyn]box dyn Debug`, a field) only the `Debug` slot. So `inside`
+is passed down (true under a struct, enum, array, `[dyn]` or slice; a pointer keeps it), and
+`Option<box dyn Display>` (which prints `<dyn Display>`) stays accepted, as the review asked.
+The other users of `runs_user`, checked: `drop`, scope-end drops (`drop_call_name`), `append`,
+`clone` and comparisons. One more hole was there: dropping a `box dyn` runs the `Drop` of the
+value behind it, whatever the trait, and `runs_user([DROP], box dyn T)` was `None`, so
+`format(G, " ", { drop(d); 1 })` with `W`'s `Drop` assigning `G` formatted freed memory (base
+and KF20 alike). A `box dyn` (`View.Own`) now answers "the `impl Drop` behind the `box dyn T`"
+for `Drop`. `clone` and the comparisons can't take a trait object.
+
+Messages: the loan checker's own, as for a place argument ("cannot lend a writable view of `s`
+… while a read-only view of `s` is in use", the note at the tail place); for user code behind a
+trait object "… across this call to the `impl Display` behind the `box dyn Display` that
+`format` may run".
+
+Tests: tests/fail kf20_format_tail_local.kl (`{ s }`, `if`, `match`, `unsafe`, `{ { s } }`,
+`{ b.s }`, `{ xs[1] }`, an assigning later argument, `if c { s } else { t }` with `grow(&t)`),
+kf20_format_tail_global.kl, kf20_user_op_tail.kl, kf20_compare_tail.kl (`==`, `<`, a global),
+kf20_format_dyn.kl (`box dyn Display`, `*const dyn Display`, a `Display` supertrait,
+`Option<box dyn Debug>`), kf20_dyn_drop.kl; tests/run/kf20_format_tails_kept.kl, what stays
+accepted (block-local and temporary tails, clones, an inner `format`, calm and plain-data later
+arguments, a view's `{ *p }`, comparisons whose right side only reads, `print({ s }, " ",
+grow(&s))`, `box dyn Shape`, `Option<box dyn Display>`, `[dyn]box dyn Display`).
+
+**The probe sweep** (`klc run --checked` with the base kf17 klc, KF20's 01e3876 and the fix; the
+review's 104 probes and 4 reproductions, the builder's 34, and 37 more near misses in
+~/.cache/kl-kf20-tmp/p3; ~/.cache/kl-kf20-tmp/sweep/sweep2.txt): 179 programs; **no program
+panics "use after free" with the fix** (68 did with the base, 28 of them still with KF20, all
+refused now). Every program that ran clean with KF20 is accepted, but for six, each the unsafe
+shape or the existing user-code rule:
+- s01 `{ s } == growr(&s)`, s04 `{ G } == { set_g(); format("x") }`: BLOCKER 3's form; they
+  ran clean only because the two lengths differ, so no byte was compared;
+- p3/m06 `format(if c { s } else { t }, " ", grow(&t))`: unsafe when `c` is false;
+- u03 `print(W { .. }, " ", { G })`, w03 `print(d, " ", G)` with a `box dyn Display`, p3/d06
+  `format(G, " ", d)`: a printing that may run user code holds every value across it (WD15/M4,
+  `user_op`), which already refused `print(W { .. }, " ", G)` and `format(G, " ", W { .. })` in
+  the base; `print` and these orders happen to be safe at run time, but the rule doesn't look at
+  the order (that would be its own change of `user_op`).
+
+**The corpus** (the builder's verdicts.py, `klc check` with KF20's 01e3876 and the fix's
+cc611c3 on stages.py's corpus and SH5's probes, 42,231 jobs; ~/.cache/kl-kf20-tmp/sweep/
+verdicts3.{log,txt}; then the 385 guide programs in ~/.cache/kl-kf20-tmp/guide, 0 differ): 9
+differ.
+- The six new tests/fail files (refused now, as meant).
+- **One program newly refused:** the probe 7a6378a342842fd6/lend.kl, `print(b, " ", Some(b),
+  "\n")` with `b: box dyn Shape` (`Shape: Display`): `print` may run `b`'s `fmt`, so every value
+  is held across the printing and the move into `Some` is refused ("cannot move `b` while a
+  read-only view of `b` is in use"). The base refuses the same with a struct whose `Display` is
+  the program's (WD15/M4); the program is safe at run time only because `print` formats `b`
+  before it evaluates `Some(b)` (the open item in OPEN_ITEMS).
+- **Two diagnostics gain an error:** tests/fail/dyn_notes_move.kl (`format(w)` of a moved `box
+  dyn Display`) and sh5m_move_loop_drop_dyn_print.kl (`print(v[i], " ")` of a moved `[dyn]box
+  dyn Display`) now report "`w` is borrowed here after it was moved" beside "used here after it
+  was moved", as a struct with a user `fmt` already does in the base (`user_op` holds, then
+  reads, the moved value). Their `// error:` lines still hold; the stored records are updated.
+
+**One change of meaning, from BLOCKER 2's fix:** `append(&s, ..)` into a String moves the owners
+it is given unless they may run user code, which it reads in place (`user_op`). A `box dyn
+Display` was moved before; now, like a struct with a user `Display`, it is read, so after
+`append(&s, b, "!")` `b` is still usable and is dropped at the end of its scope, not after the
+`append`. tests/run/dyn_print.kl's IR changes for this (its output doesn't); SH5m's mutant
+use_after.move_arg.dyn_print.2 (`append(&s, b, "!"); print(b, "\n")`) was refused as a use after
+move and is accepted now, and runs clean under `--checked` (no leak). Keeping the move would
+leave the hole (the `fmt` behind `b` runs while `append`'s other values are held by nothing).
+
+### 93.8 Stored answers and gates of the fix-ups
+
+Stored, each with `--update KEY` after reading it:
+- the new tests' records (9780d5b): expect 32 (build-fail 6, build-run 9 with 3 tests/ir.sums
+  lines, run-run 1, fmt-repo 7, doc-fail 6, doc-programs 3), frozen 22 (fmtmut 7, ownmut 15:
+  the new run test's `use_after`, `view_block`, `reorder` and `capture.unclone` mutants
+  accepted, each safe, and `store_view`, `rw_shared` and the other `capture` refused), lspgold
+  8 (gen 7, one `compl`);
+- the changed ones, all from §93.7's corpus changes: expect 11 (tests/run/dyn_print.kl's IR at
+  every target and flag, the `append` above, with its 3 tests/ir.sums lines; the two
+  tests/fail diagnostics), lspgold 3 (`gen` of the same two, `columns` of the second), frozen 12
+  (the probes 7a6378a342842fd6, newly refused, and 39ba2aa7d82d9a56 and ca5de5e125af968a, whose
+  IR changes by the `append`; SH5m's dyn_print mutants: 7 IR changes, the use_after one
+  accepted, two move_loop diagnostics with the extra error).
+
+The first full gates run (~/.cache/kl-kf20-tmp/gates3) failed only on these records, and on one
+`props` rename: `--every`'s sample moved onto klk/tools/stage-edge/d2_helpers2.kl's `b -> q`,
+whose IR read back differs with KF20's klc as well (two fields `b`, one interned ", b: "
+string, split by the rename). It is listed in sh6.py's new `RENAME_IR_KNOWN`, with its reason.
+

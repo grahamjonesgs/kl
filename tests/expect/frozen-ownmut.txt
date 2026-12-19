@@ -1175,7 +1175,7 @@ move_loop.drop.dyn_methods.3 klausscpu-linux	s 1	e 2c603c79e85b	i -
 move_loop.drop.dyn_methods.3 x86_64-linux	s 1	e 2c603c79e85b	i -
 move_loop.drop.dyn_obj_methods.1 x86_64-linux	s 1	e 1909d3f943df	i -
 move_loop.drop.dyn_obj_methods.3 x86_64-linux	s 1	e 020ac8fcf786	i -
-move_loop.drop.dyn_print.1 x86_64-linux	s 1	e e84c8bad6397	i -
+move_loop.drop.dyn_print.1 x86_64-linux	s 1	e 3b6935e70c6a	i -
 move_loop.drop.dyn_reserve.1 klausscpu-linux	s 0	e 4bf2035c2316	i 9f2cb077c832a666
 move_loop.drop.dyn_reserve.1 x86_64-linux	s 0	e 4bf2035c2316	i 4aaf29d92ee4c550
 move_loop.drop.dyn_reserve.3 klausscpu-linux	s 1	e 81668e468dde	i -
@@ -1679,7 +1679,7 @@ move_loop.let.dyn_methods.2 x86_64-linux	s 0	e -	i f93658fd58bde4e0
 move_loop.let.dyn_methods.4 x86_64-linux	s 0	e -	i a831988aca9af93a
 move_loop.let.dyn_obj_methods.2 x86_64-linux	s 1	e 5018abbad3d4	i -
 move_loop.let.dyn_obj_methods.4 x86_64-linux	s 1	e 6cc152f6fac3	i -
-move_loop.let.dyn_print.2 x86_64-linux	s 1	e b6c385212a1b	i -
+move_loop.let.dyn_print.2 x86_64-linux	s 1	e 7d5211c67d37	i -
 move_loop.let.dyn_reserve.2 x86_64-linux	s 1	e ee81222ae3d3	i -
 move_loop.let.dyn_reserve.4 x86_64-linux	s 0	e -	i f5cd55339a1d6ea4
 move_loop.let.dyn_sort.1 x86_64-linux	s 0	e -	i 3d872447346b6a23
@@ -2930,9 +2930,9 @@ reorder.dup.dyn_panic_remove.2 x86_64-linux	s 0	e -	i cc2438488adf6679
 reorder.dup.dyn_panic_remove.4 x86_64-linux	s 0	e -	i edea895f1154f44a
 reorder.dup.dyn_panic_swap_remove.2 x86_64-linux	s 0	e -	i 7dcb16b5de07ada9
 reorder.dup.dyn_panic_swap_remove.4 x86_64-linux	s 0	e -	i 05a0d2545a255e21
-reorder.dup.dyn_print.2 x86_64-linux	s 0	e -	i c9b888cf9617d0d5
-reorder.dup.dyn_print.4 klausscpu-linux	s 0	e -	i 35a6a969124b5b8d
-reorder.dup.dyn_print.4 x86_64-linux	s 0	e -	i c126a71fb6c0fb77
+reorder.dup.dyn_print.2 x86_64-linux	s 0	e -	i b95787268639f780
+reorder.dup.dyn_print.4 klausscpu-linux	s 0	e -	i e323a8f78d06451a
+reorder.dup.dyn_print.4 x86_64-linux	s 0	e -	i f7ff29eb3b397df4
 reorder.dup.dyn_print_nested.1 x86_64-linux	s 0	e -	i e0aba2d6e8a89aa3
 reorder.dup.dyn_print_nested.3 x86_64-linux	s 0	e -	i 56a06a6997e7e416
 reorder.dup.dyn_reserve.2 x86_64-linux	s 0	e -	i 22af95948eef25df
@@ -5150,8 +5150,8 @@ reorder.swap.dyn_panic_remove.1 x86_64-linux	s 0	e -	i 838c9f5ba4f8678a
 reorder.swap.dyn_panic_remove.3 x86_64-linux	s 0	e -	i 9abfce15657aa584
 reorder.swap.dyn_panic_swap_remove.1 x86_64-linux	s 0	e -	i d68418dbd869f8ab
 reorder.swap.dyn_panic_swap_remove.3 x86_64-linux	s 0	e -	i 38c779d9d679f030
-reorder.swap.dyn_print.1 x86_64-linux	s 0	e -	i b4640f2d2a04a40e
-reorder.swap.dyn_print.3 x86_64-linux	s 0	e -	i ccd31d388cd67dc8
+reorder.swap.dyn_print.1 x86_64-linux	s 0	e -	i bf86456fe02030ad
+reorder.swap.dyn_print.3 x86_64-linux	s 0	e -	i b68d81d76b999ee5
 reorder.swap.dyn_print_nested.2 x86_64-linux	s 0	e -	i c41245824bce9bd7
 reorder.swap.dyn_print_nested.4 x86_64-linux	s 0	e -	i e0f922213b2c4593
 reorder.swap.dyn_reserve.1 x86_64-linux	s 0	e -	i 06670cb36035c184
@@ -9411,8 +9411,8 @@ use_after.move_arg.dyn_methods.1 x86_64-linux	s 0	e -	i 7aa84e8abd265d98
 use_after.move_arg.dyn_methods.3 x86_64-linux	s 0	e -	i ba539164a506fc31
 use_after.move_arg.dyn_methods.4 x86_64-linux	s 0	e -	i 814b87abf253fd77
 use_after.move_arg.dyn_obj_methods.1 x86_64-linux	s 0	e -	i f346ba72ec1d3979
-use_after.move_arg.dyn_print.1 x86_64-linux	s 0	e -	i de9c0e60c32c6792
-use_after.move_arg.dyn_print.2 x86_64-linux	s 1	e 0aa03fd28299	i -
+use_after.move_arg.dyn_print.1 x86_64-linux	s 0	e -	i f00cd7a9bde67325
+use_after.move_arg.dyn_print.2 x86_64-linux	s 0	e -	i 97402be6dc3aedc7
 use_after.move_arg.dyn_reserve.1 x86_64-linux	s 0	e -	i b47064fe6e302733
 use_after.move_arg.dyn_shadow.1 x86_64-linux	s 0	e -	i 01a47ad51c98ab94
 use_after.move_arg.dyn_str.1 x86_64-linux	s 0	e -	i 83b049c3d00e39b2
