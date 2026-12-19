@@ -13900,3 +13900,136 @@ moved: the gates below ran on a `build-tools.sh` build of this tree, ~/.cache/kl
 Not rerun: the full gates.sh (no klk/*.kl logic changed; a comment only, so klc-tools differs from
 the first build by its line numbers). A first props run took 15 minutes before starting because the
 list was built with a quadratic `set()` in a comprehension; fixed before the run above.
+
+## 92. Phase A3: R3, lazy publish (2026-12-19) — STOPPED at the parity check, for decision 9
+
+Branch `lspA3` from lspA2 2f5a3e5 (§89; §90 and §91 are other branches'): step R3 of the post-h2
+design (~/.cache/kl-posth2-tmp/posth2-design.md, revision 1, "R3. The program supplies its
+modules' diagnostics", with the design review's m4). **The step stops here:** the parity check
+found published diagnostics that differ, two of them in stored records, and the design says any
+difference stops R3 for Graham's decision 9. Nothing was stored: tests/expect is lspA2's. The
+implementation is committed so that it can be judged and, if accepted, finished (92.5).
+
+### 92.1 The design as built
+
+lsp_server.kl `publish`:
+- For each open document in URI order, a document without `fn main` whose `program_of` is an open
+  program is **not analysed**, and its own analysis (one a request made) is **not read**: it
+  supplies no diagnostics, to itself or to others. Its program (`program_of`'s choice) is kept for
+  the dirty loop. `program_of` analyses the candidate programs in the order `analysed` did, so the
+  programs' analyses come in the same order as before.
+- Every other document (a program, a module of no open program) is analysed as before, and the
+  dirty loop is unchanged: a module's diagnostics are the ones the made analyses show on it, deduped
+  by key, the first kept.
+- So an edit in a module redoes its program's analysis alone; a module's own analysis (a
+  whole-program analysis, with its program's other modules as `context`) is made only for a request
+  about it (R4 removes those); and what is published doesn't depend on which requests were asked
+  (the review's m4).
+- **`KLK_LSP_NOCACHE=1` publishes as before R3 too** (`eager`: every document analysed, a module's
+  own analysis left out of its own diagnostics only). It is the reference of both R2 and R3, so the
+  lspnocache gate compares lazy and eager publishing on every multi-document record at every run.
+- Documented in lsp_server.kl's header and `publish`, klk/ARCHITECTURE.md §6, lspgold.py's
+  `--nocache` text.
+
+### 92.2 The parity check
+
+**Stored records** (`lspgold.py --explain --against` the lspA2 build, ~/.cache/kl-lspA2-tmp/build3,
+under the corpus lock; log ~/.cache/kl-lspA3-tmp/logs/lspgold-explain1.log): 5,175 jobs, **41
+differ**, 0 stale, 3 harness failures.
+- 39 are fault and batch records of five sessions (fault and batch fixture crash, fault and batch
+  fixture mature, fault gen tests/fail/modules_borrow/main.kl), all of kind `analysis:` or
+  `crash:` (alone or with `request:`/`probe:`): the lazy publish makes fewer analyses, so the deaths
+  fall elsewhere, or (`crash:CRASHMOD`, a crash in a module's text) no longer at publish. The 3
+  harness failures are `analysis:N` past the new count. These are the design's expected class and
+  would be `--respec`'d (92.5); each kind keeps its count with K0 and K.
+- **2 are replies outside every allowed class:** the multidoc records `corpus
+  tests/fail/modules_unknown_types/main.kl modules-first` and `program-first`. In both, the
+  publish of m.kl loses a duplicate:
+
+  | m.kl's diagnostics, program open | lspA2 (eager) | R3 (lazy) |
+  |---|---|---|
+  | 2:13 `unknown type \`Rect\`` + help | yes | yes |
+  | 2:13 `unknown type \`Point\`` + `= help: move it into a module that both use`, related: main.kl:7:8 "the program's file defines a struct `Point`, but a module can't see the program's items" (main.kl's analysis) | yes | yes |
+  | 2:13 `unknown type \`Point\`` (bare: shapes.kl's module-rooted analysis, which doesn't load main.kl) | yes | **no** |
+
+  The keys differ (the message carries the help), so dedup kept both before.
+- **`KLK_LSP_NOCACHE=1` reproduces the stored records** (eager publish): the five sessions above
+  and modules_unknown_types, `--nocache --nocache-all`, 89 jobs, 0 differ. The difference is the
+  lazy publish alone. (The whole `--nocache-all` run waited behind another session's gates for the
+  corpus lock and was not run.)
+
+**Constructed sessions** (~/.cache/kl-lspA3-tmp/probes/r3scen.py, from the R2 review's harness:
+each session run with the lspA2 build, with this build, with this build under
+`KLK_LSP_CACHECHECK=1` and under `KLK_LSP_NOCACHE=1`; each once with publishes alone and once with
+hover, definition, symbols and `use ` completion after every step). 20 sessions: **14 equal** (the
+program with a parse error, a type error, a missing module, a second `fn main`; ownership errors
+in a module; a module only a sibling uses; two programs sharing modules, one with a parse error);
+**6 differ**, in three classes. In every one the lazy server's answers equal its cache check's
+(no `KLK_LSP_CACHECHECK` line), eager equals lspA2 byte for byte, and only publishes differ (every
+request's answer is the same):
+
+1. **A generic module's instance error: the maker named.** aa.kl `pub fn fill<T>() -> u8 {
+   size_of(T) }`, made `fill.<[300]u8>` by main.kl and by ab.kl's `b` (aa < ab < main):
+   - before: "`aa.fill<[300]u8>` is made here, in `b`" (at ab.kl: ab.kl's analysis sorts before
+     main.kl's, and is rooted at ab, so it names its own function bare);
+   - R3: "... is made here, in `main`" (at main.kl), or "in `ab.b`" when only ab makes it;
+   - with two instances at the one `size_of` (300 and 400), their order flips too: equal `span.lo`,
+     broken by each analysis' list order.
+2. **Order** of a module's diagnostics: before, the first analysis in the stable re-sorts' order
+   supplied them (m1.kl: `m1_nope` at line 6, then the cycle at line 0); R3, the program's (line
+   0, then line 6).
+3. **A cycle through the program's file** (m1.kl `use main;`): before, m1.kl's and m2.kl's
+   module-rooted analyses load main.kl as a module and add, on main.kl, "`use m1;` makes a cycle of
+   modules: m1 -> main -> m1", the m2 one, and "`fn main` must be in the program's file, not in
+   module `main`"; and on m2.kl a cycle "m1 -> main -> m2 -> m1". R3 publishes none of these:
+   main.kl's own analysis reports the cycle on m1.kl only ("`use main;` makes a cycle of modules:
+   main -> m1 -> main"), which both show.
+
+R3 only removes sources (a subset of the analyses), so it never shows a diagnostic the eager
+publish didn't, but the first copy of a key can change (class 1) and the order can (class 2).
+
+### 92.3 Decision 9 (Graham's)
+
+- **(a) Accept R3's answers.** A module of an open program then shows exactly what its program's
+  analysis says (what `klc check main.kl` says), independent of the URIs' sort order and of which
+  sibling modules happen to be open. What goes: a duplicate that contradicts the program's view
+  (`Point` "unknown" without the help), a maker named from a sibling's root (bare `b`), and, for a
+  module that uses the program's file, cycle errors repeated on main.kl and m2.kl plus a "`fn main`
+  must be in the program's file" error shown on the program itself (misleading: main.kl is the
+  program). The cycle is still reported, on the module that closes it.
+- **(b) Reject.** Keep the eager publish; R3's gain (92.4) is then not available until R4, which
+  would face the same question.
+
+**Recommendation: (a).** Every removed or changed line came from a module-rooted analysis whose
+view of the program is partial; none is information the program's analysis lacks, except the
+repeated cycle report.
+
+### 92.4 The benchmark
+
+Before: the lspA2 build (build3, sources adc68869, 2f5a3e5's) on this tree, under the corpus lock,
+started at load 1.2 (each scenario 0.8 to 1.2); log ~/.cache/kl-lspA3-tmp/bench/before.log:
+
+| scenario | lspA2 (before) |
+|---|---|
+| U | 2.81 s (2.55 s at the end: drift -9.4%, flagged) |
+| five-one-check | 4.87 U (13.70 s) |
+| five-editor-check | 4.83 U (13.61 s) |
+| five-burst | 9.65 U (27.18 s; one run 34.9) |
+| five-burst-vscode | 9.45 U (26.61 s) |
+| five-hover | 8 ms |
+| five-one-main | 0.99 U (2.79 s) |
+| five-open | 4.79 U (13.48 s) |
+| tools-one / two-programs | 1.07 U (3.02 s) / 3.51 U (9.87 s, 3.27 x tools-one) |
+| worker peak: five-one-check / five-burst-vscode | 545 / 558 MB |
+
+After: see 92.6.
+
+### 92.5 Not done, because the step stopped
+
+- No stored record was changed. If (a): `--update` the two multidoc records; `--respec` the five
+  fault and batch sessions above (reason: the lazy publish makes fewer analyses) and check them with
+  `--explain --against` lspA2 `--respec ...`; `--update` their keys; `--only fault,batch,multidoc
+  --twice`.
+- Not run: `sh6.py props --parts cache` (the cache check on the multidoc and fault families: the
+  constructed sessions above are clean under it), the whole `lspgold --nocache-all`, and
+  `refactor_check.py`'s full gates.
