@@ -13329,3 +13329,48 @@ The probes (~/.cache/kl-kf17-tmp/probes, `runprobes.sh` against the base build):
 r3t, r3b, n3_local, n3_struct_in_variant, n3_enum_in_enum and the long-named n4 change as above,
 and nothing else changes: b4r, b8, b8r, g1, v1, v1r, v2r, v3, n3_ok_*, n4_f12, n4_f17 and n4_f18
 are as before.
+
+### 88.5 Stored answers changed
+
+Each was named with `--update KEY` after reading its record, and the corpus was run whole
+first with the KF17-only klc and with KF17 + KF18 (expect, frozen, lspgold, unitgold;
+`--against` the base build at 5c3a712; logs in ~/.cache/kl-kf17-tmp):
+
+- **The new tests' records** (all new; nothing else of theirs): expect 86 (build at each target
+  and `--checked`/`-g`, run, fmt, doc fragments and pages) and the 9 new tests/ir.sums lines;
+  frozen fmtmut 13 and ownmut 43 (fmt's mutant of each new file, SH5m's mutants of the new
+  tests/run programs); lspgold 18 (gen, and the compl/live sessions the generators now sample
+  from the new files).
+- **The moved lt2w_fr1_g07_deep_ro_filters.kl** (N4): its tests/fail records removed (build-fail,
+  fmt-repo, doc-fail, frozen fmtmut, lsp-gen) and its tests/run records added (counted above).
+- **Two of SH5's probes** (frozen probes, N4): p-00edce985fb6359c (kl-jb-review/core/longn.kl,
+  an alternating `map`/`filter` chain) was refused by the length limit through its closures'
+  names and is now accepted; p-20ca339544966a43 (long1.kl, a `map`/`filter`/`inspect` chain) is
+  still refused, but at a later call (`Iterator.map` in place of `Iterator.inspect`), since each
+  level now measures shorter.
+
+**The corpus:** besides these, no record changed verdict, diagnostics or IR: 25,594 expect jobs,
+52,419 frozen jobs, 4,999 lspgold jobs and unitgold's 777 programs. N2 and N3 change no existing
+program, and N4 changes the three above. klk's own source is unaffected: base's klc and KF18's
+klc build klk/main.kl and klk/tools.kl to byte-identical IR.
+
+### 88.6 Gates
+
+At 4285403 (tree clean; logs in ~/.cache/kl-kf17-tmp/gates):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools |
+| `klk/tools/gates.sh`, full | **PASS**, every gate |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,594 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 28 passed (the new mono test fn), klk/tools.kl 36 passed |
+| lspgold | 4,999 jobs, 0 differ, 0 stale |
+| frozen | 52,419 jobs, 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,123 jobs, 10,105 clean, 18 skipped |
+| props | 20,100 jobs, 0 differ |
+| applyfix | 3,620 jobs, 0 differ (497 fixes; the known exceptions met) |
+| fixedpoint (`--dumps`, stage 3) | holds; peaks 120,900 / 120,120 KiB (ceiling 131,072) |
+| suite | 16,517 passed, 0 failed, 0 categories skipped |
+| the delta board run | **pending** (the supervisor's) |
