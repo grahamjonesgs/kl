@@ -14006,23 +14006,37 @@ repeated cycle report.
 
 ### 92.4 The benchmark
 
-Before: the lspA2 build (build3, sources adc68869, 2f5a3e5's) on this tree, under the corpus lock,
-started at load 1.2 (each scenario 0.8 to 1.2); log ~/.cache/kl-lspA3-tmp/bench/before.log:
+tests/lsp/bench/bench.py, under the corpus lock and kl-heavy.sh, both runs on an idle machine.
+Before: the lspA2 build (build3, sources adc68869, 2f5a3e5's) on this tree, started at load 1.2
+(each scenario 0.8 to 1.2). After: this build (build/, bootstrap/build.sh, sources e2199ec6: d4c985ae
+but for one comment of `publish`), started at load 1.8 (each scenario 0.7 to 1.6), after another
+session's gates released the lock. Logs and JSON in ~/.cache/kl-lspA3-tmp/bench (before, after).
 
-| scenario | lspA2 (before) |
-|---|---|
-| U | 2.81 s (2.55 s at the end: drift -9.4%, flagged) |
-| five-one-check | 4.87 U (13.70 s) |
-| five-editor-check | 4.83 U (13.61 s) |
-| five-burst | 9.65 U (27.18 s; one run 34.9) |
-| five-burst-vscode | 9.45 U (26.61 s) |
-| five-hover | 8 ms |
-| five-one-main | 0.99 U (2.79 s) |
-| five-open | 4.79 U (13.48 s) |
-| tools-one / two-programs | 1.07 U (3.02 s) / 3.51 U (9.87 s, 3.27 x tools-one) |
-| worker peak: five-one-check / five-burst-vscode | 545 / 558 MB |
+| scenario | lspA2 (before) | R3 (after) | change, seconds |
+|---|---|---|---|
+| U | 2.81 s (2.55 s at the end: drift -9.4%, flagged) | 2.56 s (2.55 s at the end) | |
+| **five-one-check** | 4.87 U (13.70 s) | **1.01 U (2.59 s)** | **-81%** |
+| **five-editor-check** | 4.83 U (13.61 s) | **2.06 U (5.29 s)** | **-61%** |
+| **five-burst** | 9.65 U (27.18 s; one run 34.9) | **1.99 U (5.11 s)** | **-81%** |
+| **five-burst-vscode** | 9.45 U (26.61 s) | **2.86 U (7.34 s)** | **-72%** |
+| five-hover | 8 ms | 7 ms | |
+| five-one-main | 0.99 U (2.79 s) | 1.00 U (2.55 s) | |
+| **five-open** | 4.79 U (13.48 s) | **1.02 U (2.61 s)** | **-81%** |
+| tools-one | 1.07 U (3.02 s) | 1.18 U (3.03 s) | 0 |
+| **two-programs** | 3.51 U (9.87 s), 3.27 x tools-one | **1.25 U (3.21 s), 1.06 x tools-one** | **-67%** |
+| worker peak: five-one-main / five-one-check | 509 / 545 MB | **211 / 210 MB** | |
+| worker peak: five-editor-check / five-burst-vscode / five-open / two-programs | 554 / 558 / 486 / 483 MB | 299 / 302 / 179 / 319 MB | |
 
-After: see 92.6.
+- A keystroke in a module now redoes its program's analysis alone (five-one-check = one U, as
+  five-one-main); five-editor-check adds check.kl's own analysis, made for its documentSymbol,
+  semanticTokens and codeAction (R4 removes it); five-burst-vscode adds it for the last
+  completion. Opening the five analyses main.kl alone. two-programs redoes tools.kl alone.
+- The worker keeps one whole-program analysis instead of five: 210 MB, not 545.
+- `--check targets.txt --phase R3`: **every target met** (five-one-main 1.00 U against 1.3,
+  five-one-check 1.01 against 1.3, five-editor-check 2.06 against 2.3, five-burst 1.99 against
+  2.3, five-burst-vscode 2.86 against 3.3, five-open 1.02 against 2, two-programs 1.06 x against
+  1.5 x; the peaks 211 and 210 MB against 450). `restore` and `small` were not run (R3 doesn't
+  change the restore; C3 does).
 
 ### 92.5 Not done, because the step stopped
 
