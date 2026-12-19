@@ -13377,3 +13377,156 @@ At 4285403 (tree clean; logs in ~/.cache/kl-kf17-tmp/gates):
 | fixedpoint (`--dumps`, stage 3) | holds; peaks 120,900 / 120,120 KiB (ceiling 131,072) |
 | suite | 16,517 passed, 0 failed, 0 categories skipped |
 | the delta board run | **pending** (the supervisor's) |
+
+## 93. KF20: views held by format's arguments (2026-12-19)
+
+The L4 lint review (~/.cache/kl-lint4-review/review.md, BLOCKER 1 and its "klc bug too" note)
+found a hole in klc's loan checking: `format(s, " ", grow(&s))`, with `grow` appending to `s`,
+and `format(G, " ", set_g())`, with `set_g` assigning a top-level `String`, were accepted. Plain
+runs printed garbage, `--checked` panicked "use after free". The lint's `redundant_format` fix
+made it reachable from correct code (`format(format(s), " ", grow(&s))` → `format(s, " ",
+grow(&s))`), but the hole is klc's, so by Graham's rule it is a KF step. Branch `kf20` from
+`kf17` at 27853e5. Built by Opus.
+
+### 93.1 The cause
+
+All of klc's printing is one typed-tree form, `ExprKind.Print(args, to)`: `print` (`Out`),
+`os.eprint` (`Err`), `format` (`Format`), `f.write` (`Formatter`) and the panics klc writes
+itself (`Panic`: `unwrap`, `expect`, `assert_eq`, a test's `Err`, index checks). They are lowered
+in two ways (lower.kl `print_values`):
+
+- `print`, `os.eprint` and `f.write` evaluate each argument and print it before the next one is
+  evaluated. Nothing evaluated earlier is kept, so a later argument can't invalidate it:
+  `print(s, " ", grow(&s))` prints `abc 8`, and `print(G, " ", set_g())` the old `G`. Safe, as
+  the review said.
+- `format` and the panics evaluate every argument first (`eval_all`), then format them. That
+  order is milestone P's m1 fix (a `?` among the arguments returned with the String half built,
+  run/format_early_return). `eval_all` keeps each value as a shallow copy: an integer is copied
+  whole, but a `String`, a `[dyn]`, a box or a view is kept as its header (a pointer and a
+  length). If a later argument grows, assigns, moves or frees what the header points to, the
+  formatting reads freed memory.
+
+graph.kl's `ek_print` gave every form the same events: each argument read (`read_expr`) when it
+is evaluated, and nothing after. So for `format` the borrow check never saw that the earlier
+arguments are still in use when the later ones run. A user function taking views gets that from
+its call (the view argument is used at the call), and the other builtins already had it:
+`append(&t, s, grow(&s))` lends `s` until the append (`lend_read`), `s == grows(&s)` holds `s`
+across the right side (`plain_compare`), and a printing that may run a user `fmt` holds every
+value across it (WD15/M4, `user_op`). `format` with no user `impl` among its values was the one
+left out.
+
+The other builtins, checked: `append` lends its String and view values and moves the other
+owners (`append(&t, xs, pushx(&xs))` is refused as a borrow after a move, and a top-level owner
+can't be moved); comparisons, `assert_eq` and index expressions hold their left side;
+`f.write`, `print` and `os.eprint` print in turn. The panics evaluate first like `format`, but
+klc builds their argument lists itself from literals and locals (`expect`'s message is first),
+so no later argument can write; they get the fix anyway, as the form that shares `eval_all`.
+
+### 93.2 The fix
+
+graph.kl `ek_print`: when the printing evaluates all before it formats (`formats_after`: `Format`
+and `Panic`) and no user `fmt` may run (that case is `user_op`'s, unchanged), `format_args`
+gives each argument the events of a call's view argument:
+
+- a view-like argument (a view, a slice `s[..]`, a view struct): its view is used again at the
+  end of the `format`;
+- a place whose type owns heap memory (types.kl `owns_heap`: a `String`, `[dyn]`, box, or a
+  struct or enum holding one, and a type parameter that may be one): held as a read-only view
+  (`hold`) from its evaluation to the end of the `format`;
+- plain data (integers, floats, a struct of them) is copied whole by `eval_all` and is read as
+  before, so `format(N, " ", inc_n())` stays accepted, as `f(n, inc(&n))` is for a user `fn
+  f(a: i64, ..)`.
+
+Only an argument followed by one that may write is held: an argument is `calm` when it is a
+literal, or a place (local, global, field, deref, index, slice, `len`/`cap`) with calm indices,
+and the arguments after the last non-calm one are read as before. A `format` whose later
+arguments are all literals and places (nearly all of them) gets exactly the events it had, so
+its diagnostics are unchanged; without this, tests/fail/dyn_notes_move.kl's `format(w)` of a
+moved `box dyn` gained a second error ("borrowed here after it was moved") beside the first.
+
+The refusal is then the loan checker's own, with its messages, as for a user function:
+
+- a local, field or element: "cannot lend a writable view of `s` to this call while a read-only
+  view of `s` is in use" (note "the view is taken here" at the argument, "and used here, later"
+  at the `format`); "cannot move `s` …", "cannot assign to `t` …" for a move or assignment;
+- a top-level owner: "a view of `G`, a top-level variable that owns memory, is in use across this
+  call to `set_g`", with its help (take the view after the call).
+
+For a top-level owner this is the global-owner rule (WD15): any later argument that calls a Kl
+function is refused, whether or not it touches the variable, as `f(&G, compute())` and
+`G == compute()` already are; the help says to take the view after the call (`let n =
+compute(); format(G, n)`). No program in the corpus had the form (§93.4).
+
+Refusing, not reordering: Kl's other operations with several values are checked this way, and
+`format` keeps the evaluation order m1 needed. `print` is not changed.
+
+The lint consequence: `redundant_format`'s fix on an outer `format` now gives a refused program in
+the review's rf1/rf2/rf3 cases, so the lint's `fixed_ok` undoes it; the lint branch still needs
+its own fix (BLOCKER 1's `calm` condition) for a clean warning.
+
+**klk itself** had instances: five errors at four `format`s, each `format(.., self.text(n) or a
+type parameter's name, .., self.show(t) ..)` where `show` (or `inst_text`) takes `var self`:
+check.kl's "is a variable of type .., not a function", labelled-block `break` and local `where`
+messages, and names.kl's "is bound to two types" (two `show`s). By the rules they are the bug's shape (a view of `self`'s symbol or
+parameter table held across a call that may write `self`); at run time they were harmless (`show`
+interns types, it doesn't free symbol text). The `show`s are hoisted into `let`s before the
+`format`, which keeps the messages and their order.
+
+### 93.3 Tests
+
+tests/fail (one file per form, each with its messages' `// error:` lines):
+- kf20_format_view_local.kl: `format(s, " ", grow(&s))`;
+- kf20_format_view_global.kl: `format(G, " ", set_g())`;
+- kf20_format_view_field.kl: `format(b.s, " ", reset(&b))` and the same through a view,
+  `format(v.s, " ", reset(v))` (review rf2's `c` and `d`);
+- kf20_format_view_in_print.kl: `print(format(xs, " ", grow(&xs)), "\n")` with a `[dyn]i64`;
+- kf20_format_view_moved.kl: a later argument that moves (`eat(s)`), assigns (`{ t = ..; 1 }`)
+  or grows the owner of a slice argument (`format(u[..], " ", grow(&u))`).
+
+tests/run/kf20_format_views_kept.kl, what stays accepted (output checked): later arguments that
+read (`s.len`, `s[0..1]`), an integer changed by a later argument (local and global), an inner
+`format` (the review's original rf1/rf2 forms), a grow *before* the argument, `print`'s forms
+with a later grow and a later global assignment, and `xs[0] = format(xs[0], "b")`.
+
+Probes (~/.cache/kl-kf20-tmp/p, against the base build): every unsafe form listed in §93.1
+(locals, globals, fields through values and views, slices, `[dyn]i64`, `Option<String>`, a
+struct printed by value, a global `[dyn]`, a later move or assignment) panicked "use after free"
+under `--checked` before and is refused now. One more is refused that did not fail at run time:
+`format(xs[0], " ", pushs(&xs))` with `xs: [dyn]String` (the push moves the element's header,
+not its bytes); `pushs` could as well assign `xs[0]`, and `f(&xs[0], pushs(&xs))` is refused
+alike; the review's lint-fixed rf1, rf2 and rf3 (work/) are
+refused at exactly their unsafe `format`s, and their `print` forms and `twice`'s
+`format(*v, " ", n)` are accepted.
+
+### 93.4 The corpus
+
+`klc check` with the base klc (kf17's build) and KF20's, on the whole corpus (stages.py's
+5,300 programs and targets, klk included) and all 36,914 of SH5's probes, then the guide's 1,132
+programs:
+
+- **verdict changes: none** but the five new tests/fail files; no program in the corpus, the
+  probes or the guide is refused now that was accepted (so the holes were never used);
+- **diagnostic changes: none** (with the first version, which held every argument, one:
+  dyn_notes_move.kl's duplicate error, the reason for the `calm` rule).
+
+### 93.5 Stored answers changed
+
+All new records of the new tests, each named with `--update KEY` after reading it, and nothing
+else (no existing record changed in any tool):
+
+- expect, 29: build-fail 5 (the five refusals above, as printed), build-run 9 (the run test at
+  three targets, `--checked`, `-g`) with its 3 tests/ir.sums lines, run-run 1 (`exit 0`, its
+  `// out:` lines checked), fmt-repo 6 (`same`), doc-fail 5 and doc-programs 3;
+- frozen, 18: fmtmut 6 (fmt's mutant of each new file) and ownmut 12 (SH5m's mutants of the new
+  tests/run program: three `use_after` and four `reorder` mutants, which move a whole statement
+  and stay accepted, all read; four `store_view` mutants, refused as storing a String's str);
+- lspgold, 6: `gen` of each new file (the published diagnostics are the refusals above);
+- unitgold: none (777 programs, 0 differ).
+
+The whole-corpus runs before the updates (logs in ~/.cache/kl-kf20-tmp/stored): expect 25,626
+jobs, 29 differ (all new); lspgold 5,006 jobs, 6 differ (all new); frozen 52,438 jobs, 18 differ
+(all new), 0 property failures; unitgold 0 differ.
+
+### 93.6 Gates
+
+FILLME

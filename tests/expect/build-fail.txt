@@ -7609,6 +7609,106 @@ err|   |                     ^^^^^^^^
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err| 1 error found
 
+== build tests/fail/kf20_format_view_field.kl
+status 1
+err| tests/fail/kf20_format_view_field.kl:16:30: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use
+err| 16 |     let c = format(b.s, " ", reset(&b));
+err|    |                              ^^^^^^^^^
+err| tests/fail/kf20_format_view_field.kl:16:20: note: the view is taken here
+err| 16 |     let c = format(b.s, " ", reset(&b));
+err|    |                    ^^^
+err| tests/fail/kf20_format_view_field.kl:16:13: note: and used here, later
+err| 16 |     let c = format(b.s, " ", reset(&b));
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_view_field.kl:19:30: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use
+err| 19 |     let d = format(v.s, " ", reset(v));
+err|    |                              ^^^^^^^^
+err| tests/fail/kf20_format_view_field.kl:19:20: note: the view is taken here
+err| 19 |     let d = format(v.s, " ", reset(v));
+err|    |                    ^^^
+err| tests/fail/kf20_format_view_field.kl:19:13: note: and used here, later
+err| 19 |     let d = format(v.s, " ", reset(v));
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 2 errors found
+
+== build tests/fail/kf20_format_view_global.kl
+status 1
+err| tests/fail/kf20_format_view_global.kl:15:28: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`
+err| 15 |     let a = format(G, " ", set_g());
+err|    |                            ^^^^^^^
+err| tests/fail/kf20_format_view_global.kl:15:20: note: the view is taken here
+err| 15 |     let a = format(G, " ", set_g());
+err|    |                    ^
+err| tests/fail/kf20_format_view_global.kl:15:13: note: and used here, after the call
+err| 15 |     let a = format(G, " ", set_g());
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 1 error found
+
+== build tests/fail/kf20_format_view_in_print.kl
+status 1
+err| tests/fail/kf20_format_view_in_print.kl:16:27: error: cannot lend a writable view of `xs` to this call while a read-only view of `xs` is in use
+err| 16 |     print(format(xs, " ", grow(&xs)), "\n");
+err|    |                           ^^^^^^^^^
+err| tests/fail/kf20_format_view_in_print.kl:16:18: note: the view is taken here
+err| 16 |     print(format(xs, " ", grow(&xs)), "\n");
+err|    |                  ^^
+err| tests/fail/kf20_format_view_in_print.kl:16:11: note: and used here, later
+err| 16 |     print(format(xs, " ", grow(&xs)), "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== build tests/fail/kf20_format_view_local.kl
+status 1
+err| tests/fail/kf20_format_view_local.kl:14:28: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+err| 14 |     let a = format(s, " ", grow(&s));
+err|    |                            ^^^^^^^^
+err| tests/fail/kf20_format_view_local.kl:14:20: note: the view is taken here
+err| 14 |     let a = format(s, " ", grow(&s));
+err|    |                    ^
+err| tests/fail/kf20_format_view_local.kl:14:13: note: and used here, later
+err| 14 |     let a = format(s, " ", grow(&s));
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 1 error found
+
+== build tests/fail/kf20_format_view_moved.kl
+status 1
+err| tests/fail/kf20_format_view_moved.kl:16:32: error: cannot move `s` while a read-only view of `s` is in use
+err| 16 |     let a = format(s, " ", eat(s));
+err|    |                                ^
+err| tests/fail/kf20_format_view_moved.kl:16:20: note: the view is taken here
+err| 16 |     let a = format(s, " ", eat(s));
+err|    |                    ^
+err| tests/fail/kf20_format_view_moved.kl:16:13: note: and used here, later
+err| 16 |     let a = format(s, " ", eat(s));
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_view_moved.kl:19:30: error: cannot assign to `t` while a read-only view of `t` is in use
+err| 19 |     let b = format(t, " ", { t = format("x"); 1 });
+err|    |                              ^
+err| tests/fail/kf20_format_view_moved.kl:19:20: note: the view is taken here
+err| 19 |     let b = format(t, " ", { t = format("x"); 1 });
+err|    |                    ^
+err| tests/fail/kf20_format_view_moved.kl:19:13: note: and used here, later
+err| 19 |     let b = format(t, " ", { t = format("x"); 1 });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_view_moved.kl:22:32: error: cannot lend a writable view of `u` to this call while a read-only view of `u[..]` is in use
+err| 22 |     let c = format(u[..], " ", grow(&u));
+err|    |                                ^^^^^^^^
+err| tests/fail/kf20_format_view_moved.kl:22:20: note: the view is taken here
+err| 22 |     let c = format(u[..], " ", grow(&u));
+err|    |                    ^^^^^
+err| tests/fail/kf20_format_view_moved.kl:22:13: note: and used here, later
+err| 22 |     let c = format(u[..], " ", grow(&u));
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 3 errors found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use

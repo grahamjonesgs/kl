@@ -4409,6 +4409,21 @@ programs are accepted, so the batch needs a **delta board run (pending)**.
   TryInto<Result<Self.A, i64>>`" where the argument should be `Self.A` (older; the `Into` form
   is right). Covered by tests/fail/kf17_tryinto_generic_after_where.kl as it is today.
 
+## KF20 (2026-12-19; SELF_HOSTING_PLAN §93)
+
+Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "klc bug too").
+- **KF20, done:** `format` (and klc's own panics) evaluate every argument before formatting any,
+  and graph.kl let each argument go when evaluated, so `format(s, " ", grow(&s))` and
+  `format(G, " ", set_g())` were accepted and formatted freed memory. Each argument that is a
+  view or a place owning memory is now held as a read-only view until the formatting, when a
+  later argument may write (graph.kl `format_args`), and the loan checker refuses as for a user
+  function's view argument. `print`, `os.eprint` and `f.write` print as they evaluate and are
+  unchanged. No corpus, probe or guide program changed verdict; klk had five instances (hoisted
+  `show`s). Changes which programs are accepted, so it needs a **delta board run (pending)**.
+- Open: the lint's `redundant_format` fix on an outer `format` (the L4 review's BLOCKER 1) is
+  now refused by `fixed_ok` rather than miscompiled, but still offered: the lint branch needs
+  its own `calm` condition.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
