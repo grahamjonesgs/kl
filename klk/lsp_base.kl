@@ -858,7 +858,7 @@ pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, c
 }
 
 fn empty_module() -> ast.Module {
-    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [] }
+    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [] }
 }
 
 fn empty_modules() -> merge.Modules {

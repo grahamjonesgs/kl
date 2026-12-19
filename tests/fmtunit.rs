@@ -941,6 +941,21 @@ fn traits_review_d_derive_line(_: &Path) {
     kept("#[repr(C)] struct S { x: i64 }\n");
 }
 
+/// The lint attributes before an `impl`, a trait and their methods (L1b, SELF_HOSTING_PLAN §90):
+/// kept where they are written, as `#[repr(C)] struct S` is (only `derive` takes a line of its
+/// own), and indented with the method.
+fn lint_attributes(_: &Path) {
+    is(
+        "#[allow( dead_code )] impl P{\n#[deny(unused)] pub fn b(self)->i64{ self.x }\n    #[warn(dead_code)]\n        fn a(self) -> i64 { self.x }\n}\n",
+        "#[allow(dead_code)] impl P {\n    #[deny(unused)] pub fn b(self) -> i64 { self.x }\n    #[warn(dead_code)]\n    fn a(self) -> i64 { self.x }\n}\n",
+    );
+    is(
+        "#[warn(style)]\npub trait T{\n#[allow(unused_variable)]\nfn t(self)->i64 { let a=1; 0 }\n}\n#[deny(all)] impl T for P {\n  #[allow(all)]   fn t(self) -> i64 {0}\n}\n",
+        "#[warn(style)]\npub trait T {\n    #[allow(unused_variable)]\n    fn t(self) -> i64 { let a = 1; 0 }\n}\n#[deny(all)] impl T for P {\n    #[allow(all)] fn t(self) -> i64 { 0 }\n}\n",
+    );
+    kept("#[allow(x)] #[warn(y)]\nimpl<T> S<T> {\n    #[allow(a, b)]\n    #[deny(c)]\n    unsafe fn u(self) {}\n}\n");
+}
+
 /// Milestone I's forms (plan §28.2): generic traits and their defaults,
 /// associated types and constants, bindings, projections, the qualified
 /// form (`<<` split), `where` in rustfmt's layout.
@@ -1078,6 +1093,7 @@ pub fn jobs(out_dir: &Path) -> Vec<Job> {
         ("c_interop_q2", c_interop_q2),
         ("unions_bitfields_q2", unions_bitfields_q2),
         ("traits_review_d_derive_line", traits_review_d_derive_line),
+        ("lint_attributes", lint_attributes),
         ("generic_traits", generic_traits),
         ("closures", closures),
         ("trait_objects", trait_objects),

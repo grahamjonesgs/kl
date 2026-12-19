@@ -628,7 +628,26 @@ pub struct Module {
     /// signature's type, and a lifetime parameter bounded by `'static`
     /// (with its bounds).
     lt_cuts: [dyn]SpanPair,
+    /// Each item, method, `impl` and `trait` written with attributes (L1b).
+    attributed: [dyn]Attributed,
 }
+
+/// An item, a method, an `impl` or a `trait` written with attributes (L1b, SELF_HOSTING_PLAN
+/// §90): the attributes, and the text the thing spans, from its first token after them to its
+/// last. `#[allow]`, `#[warn]` and `#[deny]` set lint levels over that text (klc-tools'
+/// lint_scope.kl builds `klc lint`'s scopes from these). names.kl checks an `impl`'s and a
+/// trait's attributes here; an item's and a method's are its declaration's `attrs` too.
+pub struct Attributed {
+    attrs: List,
+    span: Span,
+    /// `ON_ITEM`, `ON_METHOD`, `ON_IMPL` or `ON_TRAIT`.
+    on: i64,
+}
+
+pub let ON_ITEM: i64 = 0;
+pub let ON_METHOD: i64 = 1;
+pub let ON_IMPL: i64 = 2;
+pub let ON_TRAIT: i64 = 3;
 
 /// `Exprs`' chunks: 2^16 expressions, 4 MiB (measured on klk/main.kl:
 /// with 2^13 or 2^14 the peak was 7-8 MB higher, with 2^17 2-5 MB).

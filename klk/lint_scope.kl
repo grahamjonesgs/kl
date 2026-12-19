@@ -1,0 +1,102 @@
+//! `klc lint`'s scopes (L1b, SELF_HOSTING_PLAN §90; the lint design's 2.3 and its LintScope
+//! table, 2.6): the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` of the
+//! program's items, methods, `impl`s and traits, each with the text it covers. Stage: tools
+//! (klc-tools only, as lint.kl).
+//!
+//! `front` is pipeline.kl's `LINT_FRONT_HOOK`, which lint.kl installs beside `LINT_HOOK`: the
+//! front end calls it with the merged module (after merge, before the checker), and it leaves
+//! the table in `SCOPES` for lint.kl to take once the analysis is done. The parser keeps each
+//! attributed thing's span (ast.kl `Attributed`, from its first token after the attributes to its
+//! last); attrs.kl has already refused an unknown name, so a program whose attributes are wrong
+//! never reaches the lints. The library's modules (embedded) are left out: no lint is reported
+//! there.
+//!
+//! `level`: a lint's level at an offset. The scopes nest as the text does (a method inside its
+//! `impl`), so those holding the offset are applied from the widest in: the innermost attribute
+//! wins, and within one item its attributes and their names count left to right. A lint no
+//! attribute names keeps the level it had from its default, `.kllint` and the command line;
+//! lint.kl applies `-D warnings` after this, to what is still at warn.
+//!
+//! Relies on: ast.kl (`Attributed`, `Attr`, `AttrArg`), merge.kl (`Modules`: which modules are
+//! the library's), lintnames.kl. Used by lint.kl.
+
+use ast;
+use ast.{AttrArg};
+use merge;
+use symtab.{Syms};
+use diag.{Span};
+use lintnames;
+
+/// One name of a lint attribute: a lint, a group or `all`, the level it sets, and the attribute
+/// written (for `attributes no`).
+pub struct Setting {
+    word: String,
+    level: i64,
+    at: Span,
+}
+
+/// An item, method, `impl` or trait with lint attributes: the text it spans and its names in
+/// order.
+pub struct Scope {
+    lo: u32,
+    hi: u32,
+    sets: [dyn]Setting,
+}
+
+/// The last analysis's scopes (`front`).
+pub var SCOPES: [dyn]Scope = [];
+
+/// pipeline.kl's `LINT_FRONT_HOOK`: the scopes of the program's own modules.
+pub fn front(m: *const ast.Module, mods: *const merge.Modules, tree: *const ast.Ast, sy: *const Syms, text: str) {
+    var out: [dyn]Scope = [];
+    for b in m.attributed.iter() {
+        if mods.list.len > 0 && mods.list[mods.at(b.span.lo as i64)].builtin {
+            continue;
+        }
+        var sets: [dyn]Setting = [];
+        for k in 0..b.attrs.len {
+            let a = tree.attrs[tree.ids[b.attrs.start + k]];
+            let level = lintnames.level_of_attr(sy.text(a.name.name));
+            if level < 0 {
+                continue;
+            }
+            let Some(args) = a.args else { continue };
+            for j in 0..args.len {
+                match tree.attr_args[tree.ids[args.start + j]] {
+                    AttrArg.Word(w) => sets.push(Setting { word: format(sy.text(w.name)), level: level, at: a.span }),
+                    _ => {}
+                }
+            }
+        }
+        if sets.len > 0 {
+            out.push(Scope { lo: b.span.lo, hi: b.span.hi, sets: sets });
+        }
+    }
+    SCOPES = out;
+}
+
+/// The level of the lint named `name` (group `group`) at offset `pos`: `base` (its default,
+/// `.kllint` and the command line) unless the attributes of a scope holding `pos` set it, the
+/// innermost scope winning.
+pub fn level(scopes: []const Scope, pos: u32, name: str, group: str, base: i64) -> i64 {
+    var holding: [dyn]i64 = [];
+    for i in 0..scopes.len {
+        if scopes[i].lo <= pos && pos < scopes[i].hi {
+            holding.push(i);
+        }
+    }
+    if holding.len == 0 {
+        return base;
+    }
+    // (Widest first: an outer scope's span holds an inner one's.)
+    holding.sort_by_key(|i| scopes[*i].lo as i64 - scopes[*i].hi as i64);
+    var lv = base;
+    for i in holding.iter() {
+        for s in scopes[*i].sets.iter() {
+            if s.word == "all" || s.word == name || s.word == group {
+                lv = s.level;
+            }
+        }
+    }
+    lv
+}

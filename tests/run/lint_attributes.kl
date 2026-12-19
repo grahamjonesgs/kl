@@ -1,0 +1,56 @@
+// L1b (SELF_HOSTING_PLAN §90): `klc build` accepts the lint attributes `#[allow]`, `#[warn]` and
+// `#[deny]` on every item, on `impl` and `trait` blocks and on methods, and they change nothing in
+// the program; `klc lint` reads them. A group or `all` sets `all_zero_drop` too, which `klc`
+// reads on a type: `correctness`, its group, allows it here, so `make`'s `D { id: id }` (which
+// may be all zero) gets no warning.
+
+#[allow(correctness)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    #[allow(unused_variable)]
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+#[warn(dead_code)] #[allow(style)]
+impl D {
+    #[deny(unused)]
+    pub fn ident(self) -> i64 { self.id }
+    #[allow(all)]
+    fn twice(self) -> i64 { self.id * 2 }
+}
+
+#[allow(unused)]
+pub trait Shape {
+    #[warn(while_true)]
+    fn sides(self) -> i64 { 0 }
+}
+
+#[deny(all)]
+impl Shape for D {
+    #[allow(dead_code, unused_variable)]
+    fn sides(self) -> i64 { 4 }
+}
+
+#[allow(dead_code)]
+let K: i64 = 7;
+
+#[deny(redundant_cast)]
+fn make(id: i64) -> D {
+    D { id: id }
+}
+
+#[warn(unused)]
+fn main() {
+    var all: [dyn]D = [];
+    all.push(make(1));
+    let d = D { id: 2 };
+    print(d.ident(), " ", d.twice(), " ", d.sides(), " ", K, "\n");
+}
+// out: 2 4 4 7
+// out: drop 2
+// out: drop 1

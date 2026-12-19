@@ -1,0 +1,24 @@
+// lint-args: -A style -D warnings
+// L1b: `-D warnings` applies last, to what is still at warn after the attributes: a `#[warn]`
+// becomes deny, a `#[allow]` stays silent, and `-A style` leaves `while_true` off but where an
+// attribute turns it back on.
+#[warn(while_true)]
+fn spins() {
+    while true { // lint: while_true
+        break;
+    }
+}
+
+#[allow(unused_variable)]
+fn quiet() {
+    let a = 1; // ok: allowed
+    while true { // ok: -A style
+        break;
+    }
+}
+
+fn main() {
+    let b = 2; // lint: unused_variable
+    spins();
+    quiet();
+}

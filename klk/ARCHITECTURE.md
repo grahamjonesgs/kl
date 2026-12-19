@@ -45,15 +45,17 @@ by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 64 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun, pipeline and the hidden dumps.
-- `klc-tools` (klk/tools.kl, 98 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 100 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: klfmt (the
   formatter), doc, docb, dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
   --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
   supervisor), unicode (the language server's character tables), json, selfcheck (the debug
-  checks), lint, lint_rules and lint_fix (`klc lint`, SELF_HOSTING_PLAN §86; invariant 37).
+  checks), lint, lint_rules, lint_fix and lint_scope (`klc lint`, SELF_HOSTING_PLAN §86 and §90;
+  invariant 37). lintnames.kl, the registry of lint names that attrs.kl checks `#[allow(NAME)]`
+  against, is in both (a leaf: invariant 38).
 - markdown.kl is in both: the compiler uses its `trim` helpers for the text around a place (quick
   fixes and messages in names.kl, check.kl and moves.kl), and `doc` renders with it (invariant
   33).
@@ -306,6 +308,13 @@ checker would otherwise end a session that should survive it.
   gate if the self build needs more than the recorded ceiling.
 - build-tools.sh builds a matching `klc` and `klc-tools` pair with a `BUILD-INFO` (the sources'
   digest), because `klc` runs `klc-tools` from its own directory.
+
+- klk's own modules never carry a lint attribute (`#[allow(NAME)]`, `#[warn]`, `#[deny]`;
+  SELF_HOSTING_PLAN §90): seed 1 refuses every one but `#[allow(all_zero_drop)]` on a type, and
+  refuses any attribute on a method, an `impl` or a trait, so the seed could no longer build
+  klk/main.kl's modules. klk's lint levels go in a `.kllint` file (`klk/.kllint`, with
+  `attributes no`, which makes `klc lint` refuse a lint attribute there), never in attributes;
+  otherwise each lint added after a seed would need a new seed before klk could name it.
 
 Consequence: klk's own source is also its own largest test program. A change that alters how klk
 compiles klk shows at once as an IR difference. Output must never depend on an address, the time,
@@ -645,7 +654,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
 34. **Module-level `var`s are per process, not per compilation.** Several carry state from one
     compilation to the next in the same process: `check.PRE`, `jlib.ALL`, `graph.GQUIET`,
     `graph.REC`/`NOTES`, `modules.READ_HOOK`, `modules.BOARD_GIVEN`/`BOARD_TEXT`,
-    `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`, `lint_rules.FOUND`/`TIME_MS`, `lint.WARNED`
+    `pipeline.LSP_FRONT_HOOK`, `pipeline.LINT_HOOK`/`LINT_FRONT_HOOK`, `lint_rules.FOUND`/`TIME_MS`,
+    `lint_scope.SCOPES`, `lint.WARNED`
     (on purpose: a `.kllint` warning is printed once per `klc lint`),
     `lsp_base.FRONT`/`SYMBOLS`/`OPEN`, `lsp_log.PROBES`. Established:
     whoever runs several compilations resets or
@@ -653,7 +663,8 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `check.clear_pre`), `check.clear_pre` in `build_text` and doc.kl, doc.kl saving and restoring
     `jlib.ALL`, lsp_base `analyze` setting `OPEN` and `READ_HOOK` around the analysis and taking
     `FRONT`/`SYMBOLS`, genboard clearing `BOARD_*`, lsp.kl resetting the probe count per request, lint.kl
-    `analyze` setting `LINT_HOOK` and clearing `FOUND` around each analysis, and taking `FOUND`.
+    `analyze` setting `LINT_HOOK` and `LINT_FRONT_HOOK` and clearing `FOUND` and `SCOPES` around each
+    analysis, and taking them.
     Relied on: the language server,
     `klc doc`, `test --doc`. A new global left set leaks into the next analysis.
 
@@ -681,7 +692,17 @@ violation looks like. The references name klk modules; the plans' wording is in 
     `check` being unchanged by L1a. A rule reads the program's own files only (`texts_lib` marks
     the library's), skips functions the compiler made (a `$` in the name: `test$NAME`), and reads
     the source text where the typed tree hides the syntax (an `if let` is a `match`, `while let`
-    a `loop`, a `?` a `match`).
+    a `loop`, a `?` a `match`). The lint attributes' scopes come the same way: `LINT_FRONT_HOOK`
+    (lint_scope.kl `front`) reads the merged module's `attributed` list, read-only, before the
+    checker (L1b). `klc` changes only in what it accepts: the lint attributes on items, methods,
+    `impl`s and traits, checked against lintnames.kl (no IR changes).
+
+38. **The registry of lint names is append-only, and a leaf.** Established: klk/lintnames.kl (no
+    `use`), tests/lint/registry.txt and expect.py's `lint-cli --names` record (the stored lines
+    must stay the registry's first lines, in order). Relied on: a program that names a lint in
+    `#[allow(NAME)]` keeps building with every later klc (`klc build` refuses an unknown name), and
+    `klc` loads no tool's module through it (invariant 13). A lint that goes stays as retired; a
+    rename keeps the old name as an alias.
 
 ## 10. Where to start
 

@@ -879,6 +879,11 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     if let Some(h) = LSP_FRONT_HOOK {
         h(&g.m, &g.mods, &tree, &sy, src.files[0].text[..]);
     }
+    // (`klc lint`'s scopes, from the items' lint attributes: lint_scope.kl; set only by
+    // klc-tools' `lint`.)
+    if let Some(h) = LINT_FRONT_HOOK {
+        h(&g.m, &g.mods, &tree, &sy, src.files[0].text[..]);
+    }
     // (klc's library mode: a module checked without a program, which has
     // no `fn main` to miss; driver.rs `front_end_opts`.)
     let library = module_ok && !has_main(&g.m, &sy);
@@ -2522,6 +2527,12 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
 /// before the checker (lsp_symbols.kl's outline; set only in the server, so `klk check` and
 /// `dump-ide` never call it).
 pub var LSP_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *const ast.Ast, *const Syms, str)> = None;
+
+/// `klc lint`'s look at the merged module before the checker (klc-tools' `lint`, lint_scope.kl
+/// `front`; None in `klc`): the items, methods, `impl`s and traits with lint attributes become
+/// the lint levels of the text they span (L1b, SELF_HOSTING_PLAN §90). Read-only, as
+/// `LSP_FRONT_HOOK`.
+pub var LINT_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *const ast.Ast, *const Syms, str)> = None;
 
 /// The lint pass (klc-tools' `lint`, lint_rules.kl `hook`; None in `klc`, so `build`, `run`,
 /// `test` and `check` never call it): `analyze_text` gives it the program at hook B, after the

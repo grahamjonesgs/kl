@@ -48,7 +48,9 @@ klc lint's (§86), only with --only (gates.sh's `lint` and `lintrun` gates):
   lint      `klc lint FILE` on tests/lint (each file's `// lint:` marks must be what is
             reported, its `// lint-args:` given) and on tests/run, tests/hw, examples,
             tests/libtests and the guide's programs: the status and the whole of stderr;
-            the command's usage errors, --list and each --explain
+            the command's usage errors, --list and each --explain; --names, klc's registry
+            of lint names, whose stored lines tests/lint/registry.txt must begin (append-only,
+            §90); and no klk/*.kl line starting with a lint attribute (the seed can't read one)
   lintfix   tests/lint: `klc lint --fix` on a copy, the fixes (and those not applied) and the
             edited text (a diff); the copy must check and be formatted (a CR LF file: with
             its line endings made LF, and no lone CR), and a second --fix change nothing; a
@@ -1635,7 +1637,59 @@ def lint_jobs(ctx):
         def fn(ctx, jd, args=args):
             return transcript(ctx, kl(ctx, ['lint'] + args, jd), extra=[(jd, '{job}')])
         jobs.append(Job('lint', 'lint-cli', 'lint-cli ' + ' '.join(args), fn))
+
+    def registry(ctx, jd):
+        r = kl(ctx, ['lint', '--names'], jd)
+        res = transcript(ctx, r, extra=[(jd, '{job}')])
+        res.problems += registry_problems(r[1].decode('utf-8', 'replace'))
+        return res
+    jobs.append(Job('lint', 'lint-cli', 'lint-cli --names', registry))
+
+    def seed_attrs(ctx, jd):
+        # (The seed can't read a lint attribute, so klk's modules carry none: ARCHITECTURE §7,
+        # lint design 2.3. Fails in seconds what bootstrap/build.sh would fail in minutes.)
+        found = klk_lint_attributes()
+        res = Result([f'klk lint attributes: {len(found)}'])
+        res.problems += [f'{where}: a lint attribute in klk (klk/.kllint sets klk\'s levels)' for where in found]
+        return res
+    jobs.append(Job('lint', 'lint-cli', 'lint klk attributes', seed_attrs))
     return jobs
+
+
+LINT_ATTR = re.compile(r'^\s*#\[\s*(allow|warn|deny)\s*\(')
+
+
+def klk_lint_attributes():
+    """Each `FILE:LINE` of klk/*.kl that starts with a lint attribute."""
+    out = []
+    d = os.path.join(REPO, 'klk')
+    for f in sorted(os.listdir(d)):
+        if f.endswith('.kl'):
+            for i, ln in enumerate(open(os.path.join(d, f), encoding='utf-8').read().split('\n'), 1):
+                if LINT_ATTR.match(ln):
+                    out.append(f'klk/{f}:{i}')
+    return out
+
+
+# klc's registry of lint names (klk/lintnames.kl, L1b), as `klc lint --names` prints it.
+LINT_REGISTRY = os.path.join(REPO, 'tests/lint/registry.txt')
+
+
+def registry_problems(out):
+    """The registry is append-only (lint design 2.2): tests/lint/registry.txt's lines must be the
+    first lines of `klc lint --names`, in order (a name removed, renamed or moved fails), and the
+    file must hold them all (a new name is added to it in the same change)."""
+    have = [ln for ln in out.split('\n') if ln]
+    stored = [ln for ln in open(LINT_REGISTRY, encoding='utf-8').read().split('\n') if ln and not ln.startswith('#')]
+    probs = []
+    if have[:len(stored)] != stored:
+        for i, ln in enumerate(stored):
+            if i >= len(have) or have[i] != ln:
+                probs.append(f'tests/lint/registry.txt: `{ln}` is not the registry\'s line {i + 1} (the registry is append-only)')
+                break
+    elif len(have) > len(stored):
+        probs.append(f'tests/lint/registry.txt lacks the registry\'s new names: {", ".join(have[len(stored):])}')
+    return probs
 
 
 # klc lint --list's names (lint.kl's registry, append-only).

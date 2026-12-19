@@ -1082,10 +1082,19 @@ impl Names {
 
     /// `collect`'s second loop: the functions and methods.
     pub fn collect_fns(var self, diags: *Diags) {
+        // An `impl`'s and a trait's attributes: the lint attributes only (L1b).
+        for b in self.m.attributed.iter() {
+            if b.on == ast.ON_IMPL {
+                attrs.block_attrs(&self.tree, &self.sy, b.attrs, "an `impl` block", diags);
+            } else if b.on == ast.ON_TRAIT {
+                attrs.block_attrs(&self.tree, &self.sy, b.attrs, "a trait", diags);
+            }
+        }
         for idx in 0..self.m.items.len {
             let Item.Fn(f) = self.m.items[idx] else { continue };
             let n = format(self.text(f.name.name));
             if let Some(md) = f.method {
+                attrs.method_attrs(&self.tree, &self.sy, f.attrs, diags);
                 match md.trait_ {
                     Some(ast.TraitPart.Decl(provided)) => self.trait_method(f, md, provided, diags),
                     Some(ast.TraitPart.Impl(iid)) => self.impl_method(f, md, iid as i64, diags),
@@ -3638,12 +3647,12 @@ impl Names {
             variants.push(VariantDef { name: format(vn), value: value, fields: types.NIL });
             spans.push(v.name.span);
         }
-        let az = attrs.allow_zero(&self.tree, &self.sy, e.attrs, diags);
+        let az = attrs.lint_attrs(&self.tree, &self.sy, e.attrs, diags);
         let params = take(&self.tys.enums[id].params);
         self.tys.enums[id] = EnumDef { name: ename, tag: tag, variants: variants, tagged: tagged, generic: None, params: params, inst: None, allow_zero: az, views: e.views.is_some() };
     }
 
-    /// A struct's fields, bitfields, `#[repr]` and `#[allow_zero]`.
+    /// A struct's fields, bitfields, `#[repr]` and its lint attributes (`#[allow(all_zero_drop)]`).
     pub fn struct_fields(var self, id: i64, s: ast.StructDecl, diags: *Diags) {
         var fields: [dyn]types.Field = [];
         let ps0 = self.tys.structs[id].params.clone();
@@ -3715,7 +3724,7 @@ impl Names {
         self.tys.structs[id].pads = pads;
         self.tys.structs[id].fields = fields;
         let repr = attrs.struct_repr(&self.tree, &self.sy, s.attrs, diags);
-        self.tys.structs[id].allow_zero = attrs.allow_zero(&self.tree, &self.sy, s.attrs, diags);
+        self.tys.structs[id].allow_zero = attrs.lint_attrs(&self.tree, &self.sy, s.attrs, diags);
         if self.tys.structs[id].params.len > 0 {
             let g0 = self.tree.generics[self.tree.ids[s.generics.start]];
             let gl = self.tree.generics[self.tree.ids[s.generics.start + s.generics.len - 1]];

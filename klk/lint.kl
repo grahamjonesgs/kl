@@ -4,7 +4,7 @@
 //!
 //!   klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
 //!            [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
-//!   klc lint --list | --explain NAME
+//!   klc lint --list | --explain NAME | --names
 //!
 //! Each FILE is a program root, checked as the editor checks a document (pipeline.kl
 //! `analyze_text`, the ide recorder on) with lint_rules.kl's `hook` installed as
@@ -12,18 +12,22 @@
 //! program's diagnostics are `klc check`'s and the lints are added to them. A compile error
 //! shows the errors and no lint. A module reached from two roots is reported once.
 //!
-//! The registry (`name`, `group`, `default_level`, `auto_fix`, `summary`, `explain`) is the one
-//! table of L1a (L1b adds klk/lintnames.kl to `klc` for attributes). Levels are allow, warn and
-//! deny; groups correctness, unused, clarity, perf and style, and `all`. Precedence, weakest
-//! first: the default, the nearest `.kllint` (the root's directory, then its parents up to `/`;
-//! or `--config FILE`), the command line left to right, then `-D warnings` on what is still warn.
+//! The rules' table here (`name`, `auto_fix`, `summary`, `explain`) is klc-tools'; each name, its
+//! group and its default level are klc's registry's, klk/lintnames.kl (L1b), which also holds
+//! the names of klc's own warnings (`all_zero_drop`) and is what `#[allow(NAME)]` is checked
+//! against in every command (`--names` prints it). Levels are allow, warn and deny; groups
+//! correctness, unused, clarity, perf and style, and `all`. Precedence, weakest first: the
+//! default, the nearest `.kllint` (the root's directory, then its parents up to `/`; or
+//! `--config FILE`), the command line left to right, the lint attributes `#[allow]`, `#[warn]`
+//! and `#[deny]` of the items, methods, `impl`s and traits around the diagnostic (lint_scope.kl:
+//! the innermost wins; L1b), then `-D warnings` on what is still warn.
 //! `-D warnings` denies the lints at warn: the compiler's own warnings (klc's all-zero `Drop`, ...)
 //! stay warnings until L7 names them.
 //!
 //! `.kllint`: one directive a line, `#` starts a comment: `allow|warn|deny NAME|GROUP...`,
 //! `skip FILE...` (relative to the `.kllint`: no lint reported there, and `--fix` never edits
-//! it; a file that doesn't exist is warned about), `attributes no` (L1b's: lint attributes
-//! refused under it; accepted and recorded here). Only the nearest `.kllint` counts: a child's
+//! it; a file that doesn't exist is warned about), `attributes no` (each lint attribute in the
+//! program is an error: klk/.kllint's, since the seed compiler can't read them). Only the nearest `.kllint` counts: a child's
 //! replaces its parent's, the two are not merged (a directory's file holding only `skip` lines
 //! drops the parent's levels). An unknown directive, lint or group is an error of `klc lint`
 //! (exit 2); `klc build` never reads the file.
@@ -46,8 +50,9 @@
 //! (hidden, a test's): `--fix` spoils each file's first fix of lint NAME, so that tests/lint can
 //! show the fixes that fail refused and the others kept.
 //!
-//! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`), lint_rules.kl, lint_fix.kl, diag.kl,
-//! paths.kl, process (canonical paths). Used by tools.kl.
+//! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`, `LINT_FRONT_HOOK`), lint_rules.kl,
+//! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths). Used by
+//! tools.kl.
 
 use os;
 use collections;
@@ -60,13 +65,15 @@ use lint_rules.{Found};
 use lint_rules;
 use lint_fix.{FileEdit};
 use lint_fix;
+use lint_scope;
+use lintnames;
 
-pub let ALLOW: i64 = 0;
-pub let WARN: i64 = 1;
-pub let DENY: i64 = 2;
+pub let ALLOW: i64 = lintnames.ALLOW;
+pub let WARN: i64 = lintnames.WARN;
+pub let DENY: i64 = lintnames.DENY;
 
 /// `--help`'s text after the usage (the usage errors print the usage alone).
-let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; then\n-D warnings, which denies the lints still at warn (not the compiler's own warnings).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n";
+let HELP: str = "\nLevels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,\nelse the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the\nattributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or\nmethod (the innermost wins); then -D warnings, which denies the lints still at warn (not\nthe compiler's own warnings).\n.kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes\nno|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.\n--names lists every lint name klc accepts in an attribute (its own warnings' too): name,\ngroup, default level.\n";
 
 let USAGE: str = "usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]\n                [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...\n       klc lint --list            the lints: name, group, default level, one line each\n       klc lint --explain NAME    what a lint flags and why, with an example\n";
 
@@ -86,20 +93,14 @@ pub fn name(k: i64) -> str {
     }
 }
 
+/// The lint's group and default level: klc's registry's (lintnames.kl, L1b), which names every
+/// rule here (a `test fn` of tools.kl checks it).
 pub fn group(k: i64) -> str {
-    match k {
-        0 | 1 | 2 => "correctness",
-        3 | 4 => "unused",
-        5 => "clarity",
-        _ => "style",
-    }
+    lintnames.group(lintnames.find(name(k)))
 }
 
 pub fn default_level(k: i64) -> i64 {
-    if k < 0 {
-        return ALLOW;
-    }
-    WARN
+    lintnames.default_level(lintnames.find(name(k)))
 }
 
 /// Has the lint a machine-applicable fix (`--fix`)?
@@ -144,19 +145,15 @@ fn lookup(w: str) -> [dyn]i64 {
     out
 }
 
+/// A name of klc's registry (a rule of klc-tools' or a name of klc's own warnings, which only L7
+/// makes `klc lint` set), a group, or `all`.
 fn known(w: str) -> bool {
-    w == "all" || w == "correctness" || w == "unused" || w == "clarity" || w == "perf" || w == "style" || lookup(w).len > 0
+    lintnames.is_group(w) || lintnames.find(w) >= 0
 }
 
 /// `unknown lint or group `w``, with a did-you-mean.
 fn unknown(w: str) -> String {
-    var cands: [dyn]String = [];
-    for k in 0..lint_rules.COUNT {
-        cands.push(format(name(k)));
-    }
-    for g in ["all", "correctness", "unused", "clarity", "perf", "style"] {
-        cands.push(format(g));
-    }
+    let cands = lintnames.words();
     var m = format("unknown lint or group `", w, "`");
     if let Some(s) = diag.suggest(w, cands[..]) {
         append(&m, " (did you mean `", s, "`?)");
@@ -195,6 +192,9 @@ pub fn run(args: []const str) -> i64 {
             return 0;
         } else if a == "--list" {
             list();
+            return 0;
+        } else if a == "--names" {
+            names();
             return 0;
         } else if a == "--explain" {
             if i >= args.len {
@@ -267,7 +267,7 @@ pub fn run(args: []const str) -> i64 {
             }
         };
         let lv = levels(&o, &cfg);
-        let r = if o.fix { fix_root(path, &o, &cfg, lv[..], &canon) } else { analyze(path, &o) };
+        let r = if o.fix { fix_root(path, &o, &cfg, &lv, &canon) } else { analyze(path, &o) };
         let run = match r {
             Ok(x) => x,
             Err(e) => {
@@ -280,7 +280,7 @@ pub fn run(args: []const str) -> i64 {
             os.eprint("error: internal error in klk: the analysis of ", path, " failed (please report this)\n");
             return 70;
         }
-        let out = report(&run, &cfg, lv[..], &seen, &canon);
+        let out = report(&run, &cfg, &lv, &seen, &canon);
         os.eprint(out.text);
         if out.errors > 0 {
             status = 1;
@@ -300,6 +300,16 @@ fn level_name(l: i64) -> str {
     } else {
         "deny"
     }
+}
+
+/// `--names`: klc's registry (lintnames.kl), `NAME GROUP DEFAULT` a line, in its order: every
+/// name an attribute or a `.kllint` may give (tests/lint/registry.txt).
+fn names() {
+    var out: String = [];
+    for k in 0..lintnames.COUNT {
+        append(&out, lintnames.name(k), " ", lintnames.group(k), " ", level_name(lintnames.default_level(k)), "\n");
+    }
+    print(out);
 }
 
 fn list() {
@@ -328,8 +338,15 @@ struct Config {
     attributes: bool,
 }
 
-/// Each lint's level for a root whose configuration is `cfg`.
-fn levels(o: *const Opts, cfg: *const Config) -> [dyn]i64 {
+/// A root's levels: each lint's from its default, the `.kllint` and the command line (`base`),
+/// and `-D warnings` (`dw`), which applies last, after the attributes.
+struct Lv {
+    base: [dyn]i64,
+    dw: bool,
+}
+
+/// Each lint's level for a root whose configuration is `cfg`, before the attributes.
+fn levels(o: *const Opts, cfg: *const Config) -> Lv {
     var lv: [dyn]i64 = [];
     for k in 0..lint_rules.COUNT {
         lv.push(default_level(k));
@@ -340,14 +357,18 @@ fn levels(o: *const Opts, cfg: *const Config) -> [dyn]i64 {
     for i in 0..o.lv.len {
         lv[o.id[i]] = o.lv[i];
     }
-    if o.deny_warnings {
-        for k in 0..lv.len {
-            if lv[k] == WARN {
-                lv[k] = DENY;
-            }
-        }
+    Lv { base: lv, dw: o.deny_warnings }
+}
+
+/// The level of the found diagnostic `f`: the root's (`lv.base`), unless the lint attributes of
+/// an item, method, `impl` or trait around it set it (lint_scope.kl `level`: the innermost wins;
+/// L1b); then `-D warnings` on what is still warn.
+fn level_of(r: *const Run, f: *const Found, lv: *const Lv) -> i64 {
+    var l = lint_scope.level(r.scopes[..], f.d.span.lo, name(f.lint), group(f.lint), lv.base[f.lint]);
+    if l == WARN && lv.dw {
+        l = DENY;
     }
-    lv
+    l
 }
 
 fn canonical(p: str) -> String {
@@ -492,6 +513,8 @@ fn words(s: str) -> [dyn]String {
 struct Run {
     a: pipeline.Analyzed,
     found: [dyn]Found,
+    /// The lint attributes' scopes (lint_scope.kl, L1b).
+    scopes: [dyn]lint_scope.Scope,
     ms: u64,
 }
 
@@ -502,6 +525,8 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
     };
     let t0 = os.now_ms();
     pipeline.LINT_HOOK = Some(lint_rules.hook);
+    pipeline.LINT_FRONT_HOOK = Some(lint_scope.front);
+    lint_scope.SCOPES = [];
     lint_rules.FOUND = [];
     lint_rules.TIME_MS = 0;
     let mmio = match o.mmio {
@@ -510,8 +535,10 @@ fn analyze(path: str, o: *const Opts) -> Result<Run, String> {
     };
     let a = pipeline.analyze_text_m(path, text, o.target[..], mmio, os.getenv("KLK_LIB"), [], false);
     pipeline.LINT_HOOK = None;
+    pipeline.LINT_FRONT_HOOK = None;
     let found = take(&lint_rules.FOUND);
-    Ok(Run { a: a, found: found, ms: os.now_ms() - t0 })
+    let scopes = take(&lint_scope.SCOPES);
+    Ok(Run { a: a, found: found, scopes: scopes, ms: os.now_ms() - t0 })
 }
 
 /// The file `pos` is in: its path as the analysis read it.
@@ -538,8 +565,8 @@ fn skipped(cfg: *const Config, full: str) -> bool {
 }
 
 /// Is the found diagnostic `f` of run `r` shown (its lint not at allow, its file not skipped)?
-fn shown(r: *const Run, f: *const Found, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> bool {
-    if lv[f.lint] == ALLOW {
+fn shown(r: *const Run, f: *const Found, cfg: *const Config, lv: *const Lv, canon: *collections.StrMap<String>) -> bool {
+    if level_of(r, f, lv) == ALLOW {
         return false;
     }
     if cfg.skip.len == 0 {
@@ -556,17 +583,23 @@ struct Out {
 
 /// The root's diagnostics: the compiler's, and (if it checked) the lints shown, by offset; a
 /// lint already reported for another root is left out.
-fn report(r: *const Run, cfg: *const Config, lv: []const i64, seen: *collections.StrSet, canon: *collections.StrMap<String>) -> Out {
+fn report(r: *const Run, cfg: *const Config, lv: *const Lv, seen: *collections.StrSet, canon: *collections.StrMap<String>) -> Out {
     let src = &r.a.src;
     if r.a.diags.has_errors() {
         return Out { text: r.a.diags.render_all(src), errors: 1 };
     }
-    // (Entries: a compiler diagnostic as its index, a lint as -1 - its index.)
+    // (Entries: a compiler diagnostic as its index, a lint as -1 - its index. The compiler's
+    // diagnostics, and the lint attributes `attributes no` refuses.)
+    var own: [dyn]Diag = r.a.diags.list.clone();
+    var errors = 0;
+    if !cfg.attributes {
+        errors += refused_attributes(r, cfg, &own, seen, canon);
+    }
     var ent: [dyn]i64 = [];
     var at: [dyn]u32 = [];
-    for i in 0..r.a.diags.list.len {
+    for i in 0..own.len {
         ent.push(i);
-        at.push(r.a.diags.list[i].span.lo);
+        at.push(own[i].span.lo);
     }
     for j in 0..r.found.len {
         let f = &r.found[j];
@@ -587,15 +620,14 @@ fn report(r: *const Run, cfg: *const Config, lv: []const i64, seen: *collections
     }
     order.sort_by_key(|i| at[*i]);
     var out: String = [];
-    var errors = 0;
     for i in order.iter() {
         let e = ent[*i];
         if e >= 0 {
-            r.a.diags.list[e].render(src, &out);
+            own[e].render(src, &out);
             continue;
         }
         let f = &r.found[-1 - e];
-        if lv[f.lint] == DENY {
+        if level_of(r, f, lv) == DENY {
             var d = f.d.clone();
             d.warning = false;
             d.render(src, &out);
@@ -613,6 +645,37 @@ fn report(r: *const Run, cfg: *const Config, lv: []const i64, seen: *collections
         append(&out, " found\n");
     }
     Out { text: out, errors: errors }
+}
+
+/// `attributes no` (L1b; the lint design's 2.3): each lint attribute of the root's program is an
+/// error, added to `own`; how many. (klk/.kllint's: the seed compiler that builds klk can't read
+/// them.) One reported for another root is left out.
+fn refused_attributes(r: *const Run, cfg: *const Config, own: *[dyn]Diag, seen: *collections.StrSet, canon: *collections.StrMap<String>) -> i64 {
+    let src = &r.a.src;
+    var n = 0;
+    var done: [dyn]u32 = [];
+    for sc in r.scopes.iter() {
+        for st in sc.sets.iter() {
+            var again = false;
+            for d in done.iter() {
+                if *d == st.at.lo {
+                    again = true;
+                }
+            }
+            if again {
+                continue;
+            }
+            done.push(st.at.lo);
+            let k = src.file_at(st.at.lo);
+            let key = format(canon_of(canon, src.files[k].path[..]), ":", st.at.lo as i64 - src.files[k].base, ":attribute");
+            if !seen.insert(key[..]) {
+                continue;
+            }
+            own.push(Diag.error(st.at, format("a lint attribute under a `.kllint` that says `attributes no`")).note(None, format(cfg.path, " sets `attributes no`: give the lint's level there instead (`allow NAME`, `warn NAME` or `deny NAME`)")));
+            n += 1;
+        }
+    }
+    n
 }
 
 // ---- --fix ---------------------------------------------------------------------------------------
@@ -747,7 +810,7 @@ fn write(path: str, text: str) -> bool {
 }
 
 /// `--fix` on the root `path`: the rounds, then the last analysis (for the report).
-fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> Result<Run, String> {
+fn fix_root(path: str, o: *const Opts, cfg: *const Config, lv: *const Lv, canon: *collections.StrMap<String>) -> Result<Run, String> {
     var r = analyze(path, o)?;
     var done_path: [dyn]String = [];
     var done_lint: [dyn]i64 = [];
@@ -866,7 +929,7 @@ fn tally(ps: []const String, ls: []const i64, p: str) -> (i64, String) {
 
 /// The fixes to make in this round, by file: every shown, machine-applicable lint's fix in a
 /// file of the program's own that isn't skipped, but those that overlap an earlier one.
-fn round_fixes(r: *const Run, cfg: *const Config, lv: []const i64, canon: *collections.StrMap<String>) -> [dyn]FileFix {
+fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collections.StrMap<String>) -> [dyn]FileFix {
     let src = &r.a.src;
     var out: [dyn]FileFix = [];
     let spoil = os.getenv("KLK_LINT_SPOIL");
@@ -916,4 +979,27 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: []const i64, canon: *colle
         out.push(FileFix { path: src.files[k].path.clone(), old: old, new: new, lints: lints, edits: edits, keep: keep });
     }
     out
+}
+
+/// Every rule is a name of klc's registry (lintnames.kl), whose group and default level it takes;
+/// the scopes' innermost attribute wins (lint_scope.kl `level`).
+test fn registry_and_scopes() {
+    for k in 0..lint_rules.COUNT {
+        assert(lintnames.find(name(k)) >= 0);
+    }
+    let at = Span { lo: 0, hi: 0 };
+    var outer: [dyn]lint_scope.Setting = [];
+    outer.push(lint_scope.Setting { word: format("unused"), level: ALLOW, at: at });
+    var inner: [dyn]lint_scope.Setting = [];
+    inner.push(lint_scope.Setting { word: format("dead_code"), level: DENY, at: at });
+    inner.push(lint_scope.Setting { word: format("all"), level: WARN, at: at });
+    inner.push(lint_scope.Setting { word: format("dead_code"), level: DENY, at: at });
+    var sc: [dyn]lint_scope.Scope = [];
+    sc.push(lint_scope.Scope { lo: 50, hi: 60, sets: inner });
+    sc.push(lint_scope.Scope { lo: 10, hi: 100, sets: outer });
+    assert(lint_scope.level(sc[..], 5, "dead_code", "unused", WARN) == WARN);
+    assert(lint_scope.level(sc[..], 20, "dead_code", "unused", WARN) == ALLOW);
+    assert(lint_scope.level(sc[..], 55, "dead_code", "unused", WARN) == DENY);
+    assert(lint_scope.level(sc[..], 55, "unused_variable", "unused", DENY) == WARN);
+    assert(lint_scope.level(sc[..], 60, "while_true", "style", DENY) == DENY);
 }

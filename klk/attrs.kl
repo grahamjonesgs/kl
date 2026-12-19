@@ -1,15 +1,24 @@
-//! Attributes: `#[repr(...)]`, `#[link_section]`, `#[align]`, `#[derive]`, `#[allow]`
-//! (ported from names/attrs.rs).
+//! Attributes: `#[repr(...)]`, `#[link_section]`, `#[align]`, `#[derive]`, and the lint
+//! attributes `#[allow]`, `#[warn]` and `#[deny]` (ported from names/attrs.rs; the lint
+//! attributes from L1b, SELF_HOSTING_PLAN §90).
 //!
 //! Stage: names (declaration collection). Reads attribute lists out of the Ast and
 //! checks them, reporting through `Diags`.
 //!
 //! Entry points: `struct_repr` (-> `Repr`: packed / align), `global_attrs`
 //! (-> `GlobalAttrs`: section, align; `reserved_section`, `nobits_section`),
-//! `fn_attrs` (the function attributes; true for an intrinsic), `derives`,
-//! `allow_zero`, `shown` (an attribute as written, for messages).
+//! `fn_attrs` (the function attributes; true for an intrinsic), `method_attrs` and
+//! `block_attrs` (a method's, an `impl`'s or a trait's: only the lint attributes), `derives`,
+//! `lint_attrs` (the lint attributes' names checked against lintnames.kl; whether
+//! `all_zero_drop` is allowed), `shown` (an attribute as written, for messages).
 //!
-//! Relies on: ast.kl (`Attr`, `AttrArg`), symtab.kl (`Syms`), diag.kl, wide.kl.
+//! The lint attributes go on every item (a function, struct, enum or top-level variable), on an
+//! `impl` or `trait` block and on a method. Each names lints, their groups or `all`, from the
+//! registry lintnames.kl; an unknown name is an error with a did-you-mean in every command.
+//! `klc` itself reads only `all_zero_drop` on a type (mono.kl's warning); klc-tools' `klc lint`
+//! reads them all (lint_scope.kl).
+//!
+//! Relies on: ast.kl (`Attr`, `AttrArg`), symtab.kl (`Syms`), diag.kl, wide.kl, lintnames.kl.
 //! Called from names.kl (struct, enum, global and fn collection); also by doc.kl,
 //! traits.kl and main.kl.
 
@@ -17,6 +26,7 @@ use diag.{Diag, Diags, Span, starts_with};
 use ast.{Ast, Attr, AttrArg, Ident, List};
 use symtab.{Syms};
 use wide.{Wide};
+use lintnames;
 
 pub let MAX_ALIGN: i64 = 65536;
 
@@ -201,7 +211,7 @@ pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Dia
     for k in 0..attrs.len {
         let a = tree.attrs[tree.ids[attrs.start + k]];
         let n = name_of(syms, &a);
-        if n == "derive" || n == "allow" {
+        if n == "derive" || is_lint(n) {
             continue;
         }
         not_unsafe(syms, &a, diags);
@@ -318,6 +328,9 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
     for k in 0..attrs.len {
         let a = tree.attrs[tree.ids[attrs.start + k]];
         let n = name_of(syms, &a);
+        if is_lint(n) {
+            continue;
+        }
         var dup = -1;
         for q in 0..seen.len {
             if dup < 0 && seen[q] == a.name.name {
@@ -379,6 +392,7 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
             unknown(syms, &a, "a top-level variable", ["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"][..], diags, "did_you_mean/attrs.rs:global_attrs#1");
         }
     }
+    let _ = lint_attrs(tree, syms, attrs, diags);
     g
 }
 
@@ -387,8 +401,11 @@ pub fn fn_attrs(tree: *const Ast, syms: *const Syms, attrs: List, library: bool,
     var intrinsic = false;
     for k in 0..attrs.len {
         let a = tree.attrs[tree.ids[attrs.start + k]];
-        not_unsafe(syms, &a, diags);
         let n = name_of(syms, &a);
+        if is_lint(n) {
+            continue;
+        }
+        not_unsafe(syms, &a, diags);
         if n == "intrinsic" && library {
             if a.args.is_some() || a.value.is_some() {
                 diags.error(a.span, format("`#[intrinsic]` takes no arguments"));
@@ -400,12 +417,32 @@ pub fn fn_attrs(tree: *const Ast, syms: *const Syms, attrs: List, library: bool,
         } else if n == "repr" || n == "link_section" || n == "align" {
             diags.push(Diag.error(a.span, format("`#[", n, "]` doesn't go on a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[link_section]` and `#[align]` on a top-level variable")));
         } else if library {
-            unknown(syms, &a, "a function", ["#[intrinsic]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
+            unknown(syms, &a, "a function", ["#[intrinsic]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
         } else {
-            diags.push(Diag.error(a.name.span, format("unknown attribute `", n, "` on a function")).note(None, format("Kl's functions take no attributes")));
+            unknown(syms, &a, "a function", ["#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
         }
     }
+    let _ = lint_attrs(tree, syms, attrs, diags);
     intrinsic
+}
+
+/// `method_attrs` (L1b): a method's attributes, the lint attributes only (`on`: "a method").
+/// `block_attrs` is the same for an `impl` block ("an `impl` block") or a trait ("a trait").
+pub fn method_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) {
+    block_attrs(tree, syms, attrs, "a method", diags);
+}
+
+pub fn block_attrs(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags: *Diags) {
+    for k in 0..attrs.len {
+        let a = tree.attrs[tree.ids[attrs.start + k]];
+        let n = name_of(syms, &a);
+        if is_lint(n) {
+            continue;
+        }
+        not_unsafe(syms, &a, diags);
+        unknown(syms, &a, on, ["#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
+    }
+    let _ = lint_attrs(tree, syms, attrs, diags);
 }
 
 fn args_text(tree: *const Ast, syms: *const Syms, xs: List, out: *String) {
@@ -455,7 +492,7 @@ pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags:
         let a = tree.attrs[tree.ids[attrs.start + k]];
         let n = name_of(syms, &a);
         if n != "derive" {
-            if on == "an enum" && n != "allow" {
+            if on == "an enum" && !is_lint(n) {
                 not_unsafe(syms, &a, diags);
                 unknown(syms, &a, on, ["#[derive(...)]", "#[allow(all_zero_drop)]"][..], diags, "did_you_mean/attrs.rs:derives#1");
             }
@@ -492,36 +529,54 @@ pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags:
     out
 }
 
-/// `allow_zero`: `#[allow(all_zero_drop)]` (milestone X).
-pub fn allow_zero(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> bool {
+/// Is `n` a lint attribute's name: `allow`, `warn` or `deny`?
+fn is_lint(n: str) -> bool {
+    lintnames.level_of_attr(n) >= 0
+}
+
+/// `lint_attrs` (L1b; milestone X's `allow_zero` before it): the lint attributes of `attrs`,
+/// `#[allow(NAME, ...)]`, `#[warn(...)]` and `#[deny(...)]`, each NAME a lint of lintnames.kl,
+/// a group or `all` (an unknown one is an error with a did-you-mean). True when they leave
+/// `all_zero_drop` at allow, read left to right (mono.kl: an all-zero value of the type is meant
+/// to be "not live").
+pub fn lint_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> bool {
+    let zero = lintnames.find("all_zero_drop");
     var on = false;
     for k in 0..attrs.len {
         let a = tree.attrs[tree.ids[attrs.start + k]];
-        if name_of(syms, &a) != "allow" {
+        let n = name_of(syms, &a);
+        let level = lintnames.level_of_attr(n);
+        if level < 0 {
             continue;
         }
+        let example = if n == "allow" { "all_zero_drop" } else { "unused_variable" };
         not_unsafe(syms, &a, diags);
         let Some(args) = a.args else {
-            diags.push(Diag.error(a.span, format("`#[allow]` needs the lint to allow: `#[allow(all_zero_drop)]`")));
+            diags.push(Diag.error(a.span, format("`#[", n, "]` needs the lint to ", n, ": `#[", n, "(", example, ")]`")));
             continue;
         };
         if a.value.is_some() {
-            diags.error(a.span, format("`#[allow(...)]` takes no `=`"));
+            diags.error(a.span, format("`#[", n, "(...)]` takes no `=`"));
         }
         for j in 0..args.len {
             match tree.attr_args[tree.ids[args.start + j]] {
                 AttrArg.Word(w) => {
                     let wn = syms.text(w.name);
-                    if wn == "all_zero_drop" {
-                        on = true;
+                    if lintnames.find(wn) >= 0 || lintnames.is_group(wn) {
+                        if lintnames.covers(wn, zero) {
+                            on = level == lintnames.ALLOW;
+                        }
                     } else {
-                        let d = Diag.error(w.span, format("unknown lint `", wn, "`")).note(None, format("klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be \"not live\")"));
-                        let cands: [1]String = [format("all_zero_drop")];
+                        var d = Diag.error(w.span, format("unknown lint `", wn, "`")).note(None, format("`#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`"));
+                        if wn == "warnings" {
+                            d = d.help(format("`warnings` is the command line's: `klc lint -D warnings` denies every lint still at warn"));
+                        }
+                        let cands = lintnames.words();
                         diags.push(d.did_you_mean(wn, w.span, cands[..], "did_you_mean/attrs.rs:allow_zero#1"));
                     }
                 }
-                AttrArg.Int(_, sp) => diags.push(Diag.error(sp, format("`#[allow(...)]` takes the name of a lint: `#[allow(all_zero_drop)]`"))),
-                AttrArg.Call(_, _, sp) => diags.push(Diag.error(sp, format("`#[allow(...)]` takes the name of a lint: `#[allow(all_zero_drop)]`"))),
+                AttrArg.Int(_, sp) => diags.push(Diag.error(sp, format("`#[", n, "(...)]` takes the name of a lint: `#[", n, "(", example, ")]`"))),
+                AttrArg.Call(_, _, sp) => diags.push(Diag.error(sp, format("`#[", n, "(...)]` takes the name of a lint: `#[", n, "(", example, ")]`"))),
             }
         }
     }

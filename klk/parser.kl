@@ -27,7 +27,7 @@
 //!
 //! Relies on: lexer.kl, ast.kl, symtab.kl, diag.kl, wide.kl.
 //! Called from modules.kl (`load_files`); also the tools and regions.kl.
-use ast.{Ack, Arm, Ast, AttrArg, Attr, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
+use ast.{Ack, Arm, Ast, AttrArg, Attr, Attributed, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
 use diag.{Diag, Diags, Span, edit1, edit2};
 use lexer.{Tok, Token};
 use symtab;
@@ -45,6 +45,9 @@ let MAX_NESTING: i64 = 512;
 /// count one, and so do the levels nested in its operands below its last
 /// link. Less with less stack: `HEIGHT`.
 pub let MAX_HEIGHT: i64 = 16384;
+
+/// Where the attributes go (the note of a misplaced one; L1b).
+let ATTR_PLACES: str = "`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method";
 
 /// This run's limit on a chain's height (klc's thread-local `HEIGHT`):
 /// MAX_HEIGHT unless klk's stack is smaller than klc's (stacklimit.kl
@@ -206,6 +209,7 @@ fn parse_roles(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast, role
         move_decl: move_decl,
         move_names: [],
         lt_cuts: [],
+        attributed: [],
     };
     var m = p.module();
     m.move_names = take(&p.move_names);
@@ -319,6 +323,8 @@ struct Parser {
     move_names: [dyn]SpanPair,
     /// `Module.lt_cuts`.
     lt_cuts: [dyn]SpanPair,
+    /// `Module.attributed` (L1b).
+    attributed: [dyn]Attributed,
 }
 
 impl Parser {
@@ -648,7 +654,34 @@ impl Parser {
             }
             // `#[...]` attributes, before `pub`.
             var attrs = self.attrs();
-            // An enum takes `#[derive(...)]` and `#[allow(...)]` only.
+            // (Where the item starts, after its attributes: the text they cover, L1b.)
+            let lo = self.span().lo;
+            // Before an `impl` or a `trait`: the lint attributes (L1b; attrs.kl `block_attrs`).
+            if attrs.len > 0 {
+                var on = -1;
+                if self.at_impl() {
+                    self.impl_decl(&items, &broken);
+                    on = ast.ON_IMPL;
+                } else if self.at_trait() {
+                    self.trait_decl(false, &items, &broken);
+                    on = ast.ON_TRAIT;
+                } else if self.at_word(symtab.W_PUB) {
+                    let save = self.pos;
+                    self.pos += 1;
+                    let t = self.at_trait();
+                    self.pos = save;
+                    if t {
+                        self.bump();
+                        self.trait_decl(true, &items, &broken);
+                        on = ast.ON_TRAIT;
+                    }
+                }
+                if on >= 0 {
+                    self.attributed_at(attrs[..], lo, on);
+                    continue;
+                }
+            }
+            // An enum takes `#[derive(...)]` and the lint attributes only.
             var k = 0;
             if self.at_word(symtab.W_PUB) {
                 k = 1;
@@ -656,11 +689,10 @@ impl Parser {
             let on_enum = self.peek_at(k) == Tok.Enum;
             if on_enum && self.any_attr_not(attrs[..]) {
                 let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
-                self.push(Diag.error(at, format("an attribute must come before a struct, a top-level variable or a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable")));
+                self.push(Diag.error(at, format("an enum takes only `#[derive(...)]` and the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]`")).note(None, format(ATTR_PLACES)));
                 var kept: [dyn]i64 = [];
                 for a in attrs {
-                    let n = self.tree.attrs[a].name.name;
-                    if n == symtab.W_DERIVE || n == symtab.W_ALLOW {
+                    if self.enum_attr(a) {
                         kept.push(a);
                     }
                 }
@@ -668,7 +700,7 @@ impl Parser {
             }
             if attrs.len > 0 && !self.at_attr_target() {
                 let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
-                self.push(Diag.error(at, format("an attribute must come before a struct, a top-level variable or a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable")));
+                self.push(Diag.error(at, format("an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`")).note(None, format(ATTR_PLACES)));
             }
             var intrinsic = false;
             for a in attrs {
@@ -719,9 +751,13 @@ impl Parser {
                 Tok.Ident(n) => Some(n),
                 _ => None,
             };
+            let impl_next = self.at_impl();
             let r = self.item(public, &items, &broken, &uses);
             match r {
                 Ok(Some(item)) => {
+                    if attrs.len > 0 {
+                        self.attributed_at(attrs[..], lo, ast.ON_ITEM);
+                    }
                     let al = self.list(attrs[..]);
                     let it = match item {
                         Item.Fn(f) => {
@@ -748,7 +784,11 @@ impl Parser {
                     };
                     items.push(it);
                 }
-                Ok(None) => {}
+                Ok(None) => {
+                    if impl_next && attrs.len > 0 {
+                        self.attributed_at(attrs[..], lo, ast.ON_IMPL);
+                    }
+                }
                 Err(()) => {
                     if let Some(n) = name {
                         broken.push(format(self.name(n)));
@@ -757,19 +797,56 @@ impl Parser {
                 }
             }
         }
-        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [], lt_cuts: [] }
+        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [], lt_cuts: [], attributed: take(&self.attributed) }
     }
 
     /// Does any of the attributes `attrs` have a name other than `derive`
-    /// and `allow`?
+    /// and the lint attributes' (`allow`, `warn`, `deny`)?
     fn any_attr_not(self, attrs: []const i64) -> bool {
         for a in attrs {
-            let n = self.tree.attrs[a].name.name;
-            if n != symtab.W_DERIVE && n != symtab.W_ALLOW {
+            if !self.enum_attr(a) {
                 return true;
             }
         }
         false
+    }
+
+    /// Is the attribute `a` one an enum takes: `derive` or a lint attribute?
+    fn enum_attr(self, a: i64) -> bool {
+        let n = self.tree.attrs[a].name.name;
+        n == symtab.W_DERIVE || n == symtab.W_ALLOW || self.name(n) == "warn" || self.name(n) == "deny"
+    }
+
+    /// `Module.attributed` (L1b): the attributes `attrs`, written before what was parsed from
+    /// `lo` to the last token taken.
+    fn attributed_at(var self, attrs: []const i64, lo: u32, on: i64) {
+        let hi = self.toks[self.pos - 1].span.hi;
+        let al = self.list(attrs);
+        self.attributed.push(Attributed { attrs: al, span: sp(lo, if hi > lo { hi } else { lo }), on: on });
+    }
+
+    /// Attributes before a method of an `impl` or a trait (L1b): parsed, and refused before
+    /// anything but a function (`pub` aside), as `fn` (the method's own) takes them.
+    fn method_attrs(var self) -> [dyn]i64 {
+        let attrs = self.attrs();
+        if attrs.len == 0 {
+            return attrs;
+        }
+        var k = 0;
+        if self.at_word(symtab.W_PUB) {
+            k = 1;
+        }
+        let ok = match self.peek_at(k) {
+            Tok.Fn | Tok.Unsafe => true,
+            Tok.Ident(n) => n == symtab.W_EXTERN || n == symtab.W_EXPORT,
+            _ => false,
+        };
+        if !ok {
+            let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
+            self.push(Diag.error(at, format("an attribute in an `impl` or a trait must come before a function")).note(None, format(ATTR_PLACES)));
+            return [];
+        }
+        attrs
     }
 
     /// One item after its attributes and `pub` (module's match): the item,
@@ -938,7 +1015,8 @@ impl Parser {
     }
 
     /// Can an attribute stand before what comes next: a struct, a
-    /// top-level variable or a function (after an optional `pub`)?
+    /// top-level variable or a function, an `impl` or a `trait` (after an
+    /// optional `pub`)?
     fn at_attr_target(self) -> bool {
         var k = 0;
         if self.at_word(symtab.W_PUB) {
@@ -946,7 +1024,7 @@ impl Parser {
         }
         match self.peek_at(k) {
             Tok.Fn | Tok.Struct | Tok.Enum | Tok.Let | Tok.Var | Tok.Unsafe => true,
-            Tok.Ident(n) => n == symtab.W_SHARED || n == symtab.W_EXTERN || n == symtab.W_EXPORT || (n == symtab.W_UNION && is_ident(self.peek_at(k + 1))),
+            Tok.Ident(n) => n == symtab.W_SHARED || n == symtab.W_EXTERN || n == symtab.W_EXPORT || (n == symtab.W_UNION && is_ident(self.peek_at(k + 1))) || n == symtab.W_IMPL || n == symtab.W_TRAIT,
             _ => false,
         }
     }
@@ -1856,6 +1934,9 @@ impl Parser {
         }
         self.bump(); // `{`
         while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
+            // A method's attributes (L1b): the lint attributes, checked by attrs.kl `method_attrs`.
+            let mattrs = self.method_attrs();
+            let mlo = self.span().lo;
             var public = false;
             if self.at_word(symtab.W_PUB) {
                 match self.peek_at(1) {
@@ -1900,6 +1981,10 @@ impl Parser {
                 Ok(f) => {
                     var g = f;
                     g.public = public;
+                    if mattrs.len > 0 {
+                        g.attrs = self.list(mattrs[..]);
+                        self.attributed_at(mattrs[..], mlo, ast.ON_METHOD);
+                    }
                     items.push(Item.Fn(g));
                 }
                 Err(()) => {
@@ -2336,6 +2421,9 @@ impl Parser {
         var assoc: [dyn]i64 = [];
         var consts: [dyn]i64 = [];
         while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
+            // A method's attributes (L1b): the lint attributes, checked by attrs.kl `method_attrs`.
+            let mattrs = self.method_attrs();
+            let mlo = self.span().lo;
             var pub_item = false;
             if self.at_word(symtab.W_PUB) {
                 match self.peek_at(1) {
@@ -2416,7 +2504,12 @@ impl Parser {
             match self.fn_decl(Some(ctx)) {
                 Ok(f) => {
                     methods.push(self.new_ident(f.name));
-                    items.push(Item.Fn(f));
+                    var g = f;
+                    if mattrs.len > 0 {
+                        g.attrs = self.list(mattrs[..]);
+                        self.attributed_at(mattrs[..], mlo, ast.ON_METHOD);
+                    }
+                    items.push(Item.Fn(g));
                 }
                 Err(()) => {
                     if let Some(n) = mname {
@@ -2548,6 +2641,9 @@ impl Parser {
         var methods: [dyn]i64 = [];
         var consts: [dyn]i64 = [];
         while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
+            // A method's attributes (L1b): the lint attributes, checked by attrs.kl `method_attrs`.
+            let mattrs = self.method_attrs();
+            let mlo = self.span().lo;
             if self.at_word(symtab.W_PUB) {
                 match self.peek_at(1) {
                     Tok.Fn | Tok.Unsafe | Tok.Ident(_) | Tok.Let | Tok.Const => {
@@ -2640,7 +2736,12 @@ impl Parser {
             match self.fn_decl(Some(ctx)) {
                 Ok(f) => {
                     methods.push(self.new_ident(f.name));
-                    items.push(Item.Fn(f));
+                    var g = f;
+                    if mattrs.len > 0 {
+                        g.attrs = self.list(mattrs[..]);
+                        self.attributed_at(mattrs[..], mlo, ast.ON_METHOD);
+                    }
+                    items.push(Item.Fn(g));
                 }
                 Err(()) => {
                     if let Some(n) = name {
@@ -2688,6 +2789,7 @@ impl Parser {
                 Tok.Fn if depth <= 0 && is_ident(self.peek_at(1)) => return,
                 Tok.Ident(k) if depth <= 0 && k == symtab.W_PUB && (self.peek_at(1) == Tok.Fn || self.peek_at(1) == Tok.Unsafe) => return,
                 _ if depth <= 0 && (self.at_unsafe_fn() || self.at_abi_fn()) => return,
+                Tok.Hash if depth <= 0 && self.peek_at(1) == Tok.LBracket => return,
                 Tok.LBrace => depth += 1,
                 Tok.RBrace => depth -= 1,
                 _ => {}
