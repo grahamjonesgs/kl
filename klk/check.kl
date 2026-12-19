@@ -14587,7 +14587,8 @@ impl Ck {
                 _ => false,
             };
             if !is_fn && !self.g.tys.is_flexible(ty) {
-                let msg = format("`", self.text(n), "` is a variable of type ", self.show(ty), ", not a function");
+                let shown = self.show(ty);
+                let msg = format("`", self.text(n), "` is a variable of type ", shown, ", not a function");
                 self.error(cspan, msg);
                 self.exprs_none(args);
                 return self.err(span);
@@ -19170,7 +19171,9 @@ impl Ck {
                     Some(t) => self.ast_span(t),
                     None => ab.span,
                 };
-                let msg = format("mismatched types: the block gives ", self.show(own), ", but a `break '", self.text(label.name), "` gives ", self.show(bt));
+                let so = self.show(own);
+                let sb = self.show(bt);
+                let msg = format("mismatched types: the block gives ", so, ", but a `break '", self.text(label.name), "` gives ", sb);
                 self.diags.push(Diag.error(at, msg).note(None, format("a labelled block's value is its last expression's or a `break`'s, so they must have the same type")));
                 types.ERROR
             }
@@ -22410,7 +22413,8 @@ impl Ck {
                 let x = self.g.funcs[fi].local_bounds[j];
                 let pt = self.g.tys.mk(Type.Param(x.ty));
                 if pt == u {
-                    let text = format("`", key, "`'s `where ", self.g.tys.params[x.ty].name, ": ", self.g.inst_text(x.inst, pt), "`");
+                    let it = self.g.inst_text(x.inst, pt);
+                    let text = format("`", key, "`'s `where ", self.g.tys.params[x.ty].name, ": ", it, "`");
                     if found.len == 0 || found[found.len - 1][..] != text[..] {
                         found.push(text);
                     }

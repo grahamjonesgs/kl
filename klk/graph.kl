@@ -5260,6 +5260,82 @@ impl Bd {
         }
     }
 
+    /// The arguments of a printing that evaluates them all before it formats
+    /// any (`format`, the panic's printing; KF20). An argument's value is a
+    /// shallow copy, so an argument that is a view, or a place whose value
+    /// owns memory (a `String`, a `[dyn]`, a box, a struct or enum holding
+    /// one), is a view of what it holds until the formatting, as a call's
+    /// view argument is until the call: it is held across the arguments
+    /// after it, which may not write, move or free it (`format(s, " ",
+    /// grow(&s))`, a call that assigns a top-level `String` read before it).
+    /// Plain data (integers, floats, flat structs) is copied whole. Only an
+    /// argument with a later one that may write (not `calm`) is held, so a
+    /// `format` whose later arguments are literals and places reads as before.
+    fn format_args(var self, vals: []const i64, span: Span) {
+        var last = -1;
+        for i in 0..vals.len {
+            if !self.calm(vals[i]) {
+                last = i;
+            }
+        }
+        var held: [dyn]i64 = [];
+        for i in 0..vals.len {
+            let a = vals[i];
+            let at = self.ety(a);
+            let hold = i < last;
+            if self.view_like(at) {
+                self.read_next = self.is_lend_form(a);
+                let v = self.view_read(a);
+                self.read(self.vp(v), self.espan(a), true);
+                if hold {
+                    held.push(v);
+                }
+            } else if self.is_place(a) {
+                let p = self.place(a);
+                if hold && self.p.tys.owns_heap(at) {
+                    let g = self.hold(p, self.espan(a));
+                    if g >= 0 {
+                        held.push(g);
+                    }
+                }
+                self.read(p, self.espan(a), true);
+            } else {
+                self.expr(a, true);
+            }
+        }
+        for v in held.iter() {
+            let v = *v;
+            self.emit(Ev.Use(v, span));
+        }
+    }
+
+    /// An expression that writes nothing and runs no code when evaluated: a
+    /// literal, or a place, its length or a slice of it, with calm indices
+    /// (`format_args`).
+    fn calm(self, e: i64) -> bool {
+        match self.kind(e) {
+            ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Null => true,
+            ExprKind.Local(_) | ExprKind.Global(_) => true,
+            ExprKind.Field(b, _) => self.calm(b),
+            ExprKind.Deref(b) => self.calm(b),
+            ExprKind.Len(b) => self.calm(b),
+            ExprKind.Cap(b) => self.calm(b),
+            ExprKind.Index(b, i) => self.calm(b) && self.calm(i),
+            ExprKind.Slice(b, lo, hi, _) => {
+                let lo_ok = match lo {
+                    Some(x) => self.calm(x),
+                    None => true,
+                };
+                let hi_ok = match hi {
+                    Some(x) => self.calm(x),
+                    None => true,
+                };
+                self.calm(b) && lo_ok && hi_ok
+            }
+            _ => false,
+        }
+    }
+
     fn ptr_to_string(self, t: i64) -> bool {
         match self.p.tys.ty(t) {
             Type.Ptr(x, _) => match self.p.tys.ty(x) {
@@ -6184,6 +6260,17 @@ fn ek_compare(b: *Bd, e: i64, fl: i64) -> i64 {
     }
 }
 
+/// Does this printing evaluate every argument before it formats any (lower.kl
+/// `print_values`: `format` and the panic's printing, through `eval_all`)?
+/// `print`, `os.eprint` and `f.write` format each argument as it is evaluated
+/// (KF20).
+fn formats_after(to: hir.PrintTo) -> bool {
+    match to {
+        hir.PrintTo.Format | hir.PrintTo.Panic(_) => true,
+        _ => false,
+    }
+}
+
 fn ek_print(b: *Bd, e: i64, fl: i64) -> i64 {
     match b.kind(e) {
         ExprKind.Print(xs, to) => {
@@ -6204,6 +6291,8 @@ fn ek_print(b: *Bd, e: i64, fl: i64) -> i64 {
             trs.push(types.DISPLAY);
             if let Some(name) = b.runs_user(trs[..], vals[..], what) {
                 b.user_op(vals[..], -1, b.espan(e), name);
+            } else if formats_after(to) {
+                b.format_args(vals[..], b.espan(e));
             } else {
                 for a in vals.iter() {
                     let a = *a;

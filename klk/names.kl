@@ -5648,7 +5648,9 @@ impl Names {
         let c = self.close_insts(all[..], me);
         for x in c.conflicts {
             let an = if x.a < self.tys.traits.defs[x.t].assoc.len { self.tys.traits.defs[x.t].assoc[x.a].name.clone() } else { format("?") };
-            diags.push(Diag.error(span, format("`", self.tys.params[p].name, ".", an, "` is bound to two types: `", self.tys.show(x.x), "` and `", self.tys.show(x.y), "`")).note(None, format("an associated type has one value per type")));
+            let sx = self.tys.show(x.x);
+            let sy = self.tys.show(x.y);
+            diags.push(Diag.error(span, format("`", self.tys.params[p].name, ".", an, "` is bound to two types: `", sx, "` and `", sy, "`")).note(None, format("an associated type has one value per type")));
         }
         var bounds = self.tys.params[p].bounds.clone();
         for i in c.out.iter() {

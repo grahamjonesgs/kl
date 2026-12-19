@@ -1,0 +1,54 @@
+// KF20 (SELF_HOSTING_PLAN §93): what stays accepted. `format` holds a view of
+// each argument that owns memory until it formats them all, so later
+// arguments may read it; plain data (an integer) is copied when evaluated, so
+// a later argument may change it. `print` (and `os.eprint`) print each
+// argument as they evaluate it, so a later argument may grow an earlier one.
+// An inner `format` copies, and an argument that grows a value before it is
+// evaluated is fine.
+
+var G: String = [];
+var N: i64 = 1;
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+fn inc_n() -> i64 {
+    N += 1;
+    N
+}
+
+fn grow(v: *String) -> i64 {
+    append(v, "+more");
+    v.len
+}
+
+fn main() {
+    var s = format("abc");
+    s = format(s, "!");
+    print(format(s, " ", s.len, " ", s[0..1]), "\n");
+    print(format(N, " ", inc_n()), "\n");
+    var n = 5;
+    print(format(n, " ", { n += 1; n }), "\n");
+    print(format(format(s), " ", grow(&s)), "\n");
+    print(format(grow(&s), " ", s), "\n");
+    print(s, " ", grow(&s), "\n");
+    G = format("old");
+    print(G, " ", set_g(), " ", G, "\n");
+    print(format(format(G), " ", set_g()), "\n");
+    var xs: [dyn]String = [];
+    xs.push(format("a"));
+    xs[0] = format(xs[0], "b");
+    print(format(xs[0], " ", xs.len), "\n");
+}
+
+// out: abc! 4 a
+// out: 1 2
+// out: 5 6
+// out: abc! 9
+// out: 14 abc!+more+more
+// out: abc!+more+more 19
+// out: old 7 new
+// out: new 7
+// out: ab 1

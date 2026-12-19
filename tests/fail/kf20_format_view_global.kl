@@ -1,0 +1,21 @@
+// KF20 (SELF_HOSTING_PLAN §93): a top-level `String` given to `format`, then
+// a later argument that calls a function, which may assign it (`set_g`
+// does): refused, as a view of the variable in use across the call, as for a
+// user function's view argument. It formatted freed memory.
+
+var G: String = [];
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+fn main() {
+    G = format("old");
+    let a = format(G, " ", set_g());
+    print(a, "\n");
+}
+
+// error: kf20_format_view_global.kl:15:28: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`
+// error: kf20_format_view_global.kl:15:20: note: the view is taken here
+// error: kf20_format_view_global.kl:15:13: note: and used here, after the call

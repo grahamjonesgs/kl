@@ -1,0 +1,20 @@
+// KF20 (SELF_HOSTING_PLAN §93): `format` evaluates all its arguments, then
+// formats them, so an argument that owns memory is a view of it until the
+// formatting, as a call's view argument is. A later argument that grows it
+// (here `grow(&s)`) is refused, as for `f(&s, grow(&s))`; it was a use after
+// free (garbage, or `--checked`'s "use after free").
+
+fn grow(v: *String) -> i64 {
+    append(v, "+more");
+    v.len
+}
+
+fn main() {
+    var s = format("abc");
+    let a = format(s, " ", grow(&s));
+    print(a, "\n");
+}
+
+// error: kf20_format_view_local.kl:14:28: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+// error: kf20_format_view_local.kl:14:20: note: the view is taken here
+// error: kf20_format_view_local.kl:14:13: note: and used here, later

@@ -1,0 +1,24 @@
+// KF20 (SELF_HOSTING_PLAN §93): a field that owns memory, given to `format`,
+// then a later argument that assigns it through a view of its struct (here,
+// and through a local view of it).
+
+struct B {
+    s: String,
+}
+
+fn reset(b: *B) -> i64 {
+    b.s = format("reset");
+    1
+}
+
+fn main() {
+    var b = B { s: format("bee") };
+    let c = format(b.s, " ", reset(&b));
+    print(c, "\n");
+    var v = &b;
+    let d = format(v.s, " ", reset(v));
+    print(d, "\n");
+}
+
+// error: kf20_format_view_field.kl:16:30: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use
+// error: kf20_format_view_field.kl:19:30: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use

@@ -1,0 +1,20 @@
+// KF20 (SELF_HOSTING_PLAN §93): the `format` refused inside a `print`. The
+// `print` itself prints each argument as it evaluates it, so its own
+// arguments hold no view (tests/run/kf20_format_views_kept.kl); the `format`
+// in it does.
+
+fn grow(v: *[dyn]i64) -> i64 {
+    for i in 0..40 {
+        v.push(i);
+    }
+    v.len
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    xs.push(1);
+    print(format(xs, " ", grow(&xs)), "\n");
+}
+
+// error: kf20_format_view_in_print.kl:16:27: error: cannot lend a writable view of `xs` to this call while a read-only view of `xs` is in use
+// error: kf20_format_view_in_print.kl:16:18: note: the view is taken here

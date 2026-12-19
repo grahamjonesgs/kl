@@ -1,0 +1,28 @@
+// KF20 (SELF_HOSTING_PLAN §93): what a later argument may not do to an
+// earlier argument of `format` that owns memory, besides lending it: move it,
+// assign it, or take a view of part of it (`s[..]`) and then grow it.
+
+fn eat(s: String) -> i64 {
+    s.len
+}
+
+fn grow(v: *String) -> i64 {
+    append(v, "+more");
+    v.len
+}
+
+fn main() {
+    var s = format("abc");
+    let a = format(s, " ", eat(s));
+    print(a, "\n");
+    var t = format("abc");
+    let b = format(t, " ", { t = format("x"); 1 });
+    print(b, "\n");
+    var u = format("abc");
+    let c = format(u[..], " ", grow(&u));
+    print(c, "\n");
+}
+
+// error: kf20_format_view_moved.kl:16:32: error: cannot move `s` while a read-only view of `s` is in use
+// error: kf20_format_view_moved.kl:19:30: error: cannot assign to `t` while a read-only view of `t` is in use
+// error: kf20_format_view_moved.kl:22:32: error: cannot lend a writable view of `u` to this call while a read-only view of `u[..]` is in use
