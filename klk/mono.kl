@@ -151,6 +151,59 @@ fn no_list() -> List {
     List { start: 0, len: 0 }
 }
 
+/// The length `MAX_NAME` limits: a type argument's shown name with each
+/// closure's `{closure@FILE:LINE:COL}` counted as `{closure}`, 9 characters.
+/// A closure's name holds its file's, so measuring it whole accepted or
+/// refused the same program by the name of its file (KF17, N4); with the
+/// stand-in the length is the type's own, and a name with no closure in it
+/// measures as before. A closure's name ends at the first `:LINE:COL}` after
+/// its `{closure@` (a file name holding one is measured as if it ended there).
+fn measured_len(name: str) -> i64 {
+    let pre = "{closure@";
+    var n = name.len;
+    var i = 0;
+    while i + pre.len <= name.len {
+        if name[i..i + pre.len] == pre {
+            if let Some(e) = closure_name_end(name, i + pre.len) {
+                n -= (e - i) - 9;
+                i = e;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    n
+}
+
+/// Just past the first `:LINE:COL}` at or after `k`, if there is one.
+fn closure_name_end(s: str, k: i64) -> Option<i64> {
+    var j = k;
+    while j < s.len {
+        if s[j] == ':' {
+            let a = digits_at(s, j + 1);
+            let c = j + 1 + a;
+            if a > 0 && c < s.len && s[c] == ':' {
+                let b = digits_at(s, c + 1);
+                let e = c + 1 + b;
+                if b > 0 && e < s.len && s[e] == '}' {
+                    return Some(e + 1);
+                }
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+/// How many ASCII digits begin at `k`.
+fn digits_at(s: str, k: i64) -> i64 {
+    var m = 0;
+    while k + m < s.len && s[k + m] >= '0' && s[k + m] <= '9' {
+        m += 1;
+    }
+    m
+}
+
 fn starts(s: str, p: str) -> bool {
     s.len >= p.len && s[0..p.len] == p
 }
@@ -1216,7 +1269,7 @@ impl Mono {
         for t in ts.iter() {
             let t = *t;
             let name = self.tname(t);
-            if self.depth(t) > MAX_DEPTH || name.len > MAX_NAME {
+            if self.depth(t) > MAX_DEPTH || measured_len(name[..]) > MAX_NAME {
                 let shown = if name.len > 80 { format(name[0..80], "...") } else { name };
                 if !self.too_deep.insert(span.lo as i64) {
                     return None;
@@ -5169,4 +5222,19 @@ fn slot_funcs(vt: *hir.Vtable) -> [dyn]i64 {
         }
     }
     out
+}
+
+test fn closure_names_measured_as_stand_ins() {
+    // (KF17, N4: the same type measures the same whatever its file.)
+    assert_eq(measured_len("iter.Iter<i64>"), 14);
+    let a = "iter.Filter<iter.Iter<i64>, {closure@main.kl:6:30}>";
+    let b = "iter.Filter<iter.Iter<i64>, {closure@a_much_longer_name.kl:6:30}>";
+    assert_eq(measured_len(a), 38);
+    assert_eq(measured_len(b), 38);
+    assert_eq(measured_len("({closure@a.kl:1:2}, {closure@b:c.kl:10:200})"), 22);
+    // A file name holding `:L:C}` ends the closure's name there.
+    assert_eq(measured_len("{closure@x:1:2}y.kl:3:4}"), 18);
+    // Not a closure's name: measured as it is.
+    assert_eq(measured_len("{closure@x"), 10);
+    assert_eq(measured_len("{closure@x:1:}"), 14);
 }

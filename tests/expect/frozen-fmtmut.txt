@@ -544,6 +544,17 @@ tests/fail/kf15_owner_elem_mutual_first.kl	s 0	o 66a79b004183	e -
 tests/fail/kf15_owner_elem_mutual_later.kl	s 0	o d6cb05dc6a80	e -
 tests/fail/kf15_owner_elem_of_itself_view_instance.kl	s 1	o -	e 0714d70734ee
 tests/fail/kf15_owner_elem_two_fields.kl	s 0	o f67b28c195c2	e -
+tests/fail/kf17_closure_chain_over_the_limit.kl	s 0	o 70c59e0dc886	e -
+tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl	s 0	o 7a6a8732050b	e -
+tests/fail/kf17_into_generic_impl_after_where.kl	s 0	o 401c8b0278a3	e -
+tests/fail/kf17_into_generic_impl_before_where.kl	s 1	o -	e 8666455e5639
+tests/fail/kf17_into_through_where_copy.kl	s 1	o -	e 23d6b9631dd1
+tests/fail/kf17_into_through_where_copy_rev.kl	s 1	o -	e c0fd14c219df
+tests/fail/kf17_tryinto_generic_after_where.kl	s 1	o -	e 88eb6b2cffea
+tests/fail/kf18_enum_payload_struct_view_instance.kl	s 0	o 8474ef1188e7	e -
+tests/fail/kf18_enum_payload_view_instance_dangling.kl	s 0	o 8a0411a66a07	e -
+tests/fail/kf18_enum_payload_view_instance_first.kl	s 1	o -	e a8466547b122
+tests/fail/kf18_enum_payload_view_instance_later.kl	s 0	o c943fee77948	e -
 tests/fail/kf7_held_class_source.kl	s 1	o -	e e9ed7aff15d9
 tests/fail/kf8b_collect_blanked_library.kl	s 0	o acef8b1131fc	e -
 tests/fail/kf9_containment_order.kl	s 1	o -	e 73f9bbfa5410
@@ -988,7 +999,6 @@ tests/fail/lt2w_c17_itermut_ro_view_elems.kl	s 1	o -	e 18087f74b3c9
 tests/fail/lt2w_c20_peek.kl	s 1	o -	e f2e6e65f598c
 tests/fail/lt2w_c21_prog_sum_impl.kl	s 1	o -	e 05b8cd084eb2
 tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl	s 1	o -	e 20f4685c51c9
-tests/fail/lt2w_fr1_g07_deep_ro_filters.kl	s 0	o f06b9f05cb65	e -
 tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl	s 1	o -	e 4eb1efa41fa1
 tests/fail/lt2w_fr1_w03b.kl	s 0	o 061d746394aa	e -
 tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl	s 1	o -	e 3dc735f05115
@@ -2691,6 +2701,9 @@ tests/run/kf14_into_local_projection_bound.kl	s 1	o -	e 96b8ed8073f3
 tests/run/kf14_into_other_impl.kl	s 0	o 8af5652729fe	e -
 tests/run/kf15_view_struct_between_owner.kl	s 1	o -	e 83c84b009876
 tests/run/kf15_view_struct_owns_views_of_itself.kl	s 1	o -	e c1fb82fe03a4
+tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl	s 1	o -	e db90ca36ae8a
+tests/run/kf17_into_own_trait_after_where.kl	s 1	o -	e 34d60f92d4b2
+tests/run/kf18_enum_payload_views.kl	s 1	o -	e 187c3eadbe78
 tests/run/kf7_held_class_source.kl	s 0	o 76086508ea96	e -
 tests/run/labeled_blocks.kl	s 1	o -	e 66896deaa87c
 tests/run/labels.kl	s 1	o -	e fe17dde34e7e
@@ -2946,6 +2959,7 @@ tests/run/lt2w_fr1_g01_generic_collect_T.kl	s 0	o 87767ea80629	e -
 tests/run/lt2w_fr1_g02_generic_partition_T.kl	s 1	o -	e cf29bffd5a57
 tests/run/lt2w_fr1_g03_generic_collect_simple.kl	s 1	o -	e 1c092149708c
 tests/run/lt2w_fr1_g04_generic_box_T.kl	s 0	o 62e633c237e7	e -
+tests/run/lt2w_fr1_g07_deep_ro_filters.kl	s 1	o -	e 807345224c72
 tests/run/lt2w_fr1_itermut_T_values.kl	s 1	o -	e eefc430cc71c
 tests/run/lt2w_g01_for_iter_mut.kl	s 0	o eafd075a623d	e -
 tests/run/lt2w_g02_while_next.kl	s 1	o -	e 9e7d2953a4da

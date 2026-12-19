@@ -3271,6 +3271,39 @@ same
 == fmt tests/fail/kf15_owner_elem_two_fields.kl
 same
 
+== fmt tests/fail/kf17_closure_chain_over_the_limit.kl
+same
+
+== fmt tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+same
+
+== fmt tests/fail/kf17_into_generic_impl_after_where.kl
+same
+
+== fmt tests/fail/kf17_into_generic_impl_before_where.kl
+same
+
+== fmt tests/fail/kf17_into_through_where_copy.kl
+same
+
+== fmt tests/fail/kf17_into_through_where_copy_rev.kl
+same
+
+== fmt tests/fail/kf17_tryinto_generic_after_where.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_struct_view_instance.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_dangling.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_first.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_later.kl
+same
+
 == fmt tests/fail/kf7_held_class_source.kl
 same
 
@@ -4685,9 +4718,6 @@ same
 same
 
 == fmt tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl
-same
-
-== fmt tests/fail/lt2w_fr1_g07_deep_ro_filters.kl
 same
 
 == fmt tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl
@@ -9458,6 +9488,15 @@ same
 == fmt tests/run/kf15_view_struct_owns_views_of_itself.kl
 same
 
+== fmt tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+same
+
+== fmt tests/run/kf17_into_own_trait_after_where.kl
+same
+
+== fmt tests/run/kf18_enum_payload_views.kl
+same
+
 == fmt tests/run/kf7_held_class_source.kl
 same
 
@@ -10221,6 +10260,9 @@ same
 same
 
 == fmt tests/run/lt2w_fr1_g04_generic_box_T.kl
+same
+
+== fmt tests/run/lt2w_fr1_g07_deep_ro_filters.kl
 same
 
 == fmt tests/run/lt2w_fr1_itermut_T_values.kl

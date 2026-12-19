@@ -1,0 +1,14 @@
+// KF18 (SELF_HOSTING_PLAN §88, N3; the KF15 re-check's r3): LD62 keeps view
+// instances out of owners, and KF15 made that hold for an owner of views of
+// a struct holding one. A non-generic enum's variants were not looked at, so
+// `[dyn]*const F`, with `F`'s variant `X(W<*const i64>)`, was accepted as a
+// rule 1 owner. `holds_view_instance` now enters the variants as it enters
+// a struct's fields: refused, with `F` declared after the owner as here or
+// before it (kf18_enum_payload_view_instance_first.kl).
+struct W<T> { x: T }
+enum E<'a> { A([dyn]*const F), B }
+enum F<'a> { X(W<*const i64>), Y }
+fn main() {}
+
+// error: kf18_enum_payload_view_instance_later.kl:9:21: error: a [dyn] array's elements can't be a view (*const F)
+// error: 1 error found

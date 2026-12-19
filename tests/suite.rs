@@ -452,7 +452,7 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// klc is always build/klc, an optimized Kl build, so `debug_assertions` is
 /// the suite's profile, not klc's; the 90 s is kept as room under load.
 /// (Before h2 it was a debug Rust klc's: KF1's fix check saw one take 26 s for
-/// fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11, its time doubling per
+/// lt2w_fr1_g07_deep_ro_filters.kl (in tests/fail then, tests/run since KF17) at load 11, its time doubling per
 /// `.filter` of the chain; KF2 made that 0.2 s, `adapter_chains`.)
 const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 

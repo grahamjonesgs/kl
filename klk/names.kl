@@ -5878,10 +5878,16 @@ impl Names {
     /// checked's own, which `pop_local_bounds` takes away again). The
     /// checker calls it before each `push_local_bounds`, so a parameter is
     /// indexed as declared, never with a function's local bounds on it
-    /// (KF14).
+    /// (KF14). A body's own copies (`copy_of`, `local_param_copies`) are
+    /// skipped, as `proj_roots` skips them: they carry that body's `where`
+    /// (`Self.A: From<Self.B>`), which indexed for good let a later
+    /// sibling's `b.into()` through, and only in that order (KF17, N2).
     pub fn index_bound_args(var self) {
         let np = self.tys.params.len;
         for q in self.bound_args_params..np {
+            if self.tys.params[q].copy_of.is_some() {
+                continue;
+            }
             let ni = self.tys.params[q].insts.len;
             for k in 0..ni {
                 let i = self.tys.params[q].insts[k];

@@ -1,0 +1,9 @@
+// KF18 (SELF_HOSTING_PLAN §88, N3): kf18_enum_payload_view_instance_later.kl
+// with `F` declared first; an owner in a struct's field.
+struct W<T> { x: T }
+enum F<'a> { X(W<*const i64>), Y }
+struct R<'a> { fs: [dyn]*const F }
+fn main() {}
+
+// error: kf18_enum_payload_view_instance_first.kl:5:25: error: a [dyn] array's elements can't be a view (*const F)
+// error: 1 error found

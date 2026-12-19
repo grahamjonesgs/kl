@@ -1,8 +1,12 @@
 // Milestone LT2w's fix round 1 (the built review's g07): main's text kept.
-// 18 nested filters over iter() (read-only): main refuses it with R3′'s text, unchanged.
+// 18 nested filters over iter() (read-only): main refused it with R3′'s text, unchanged.
 // (With LT2u merged: R3′'s walk is exact at any depth (LT2u's BLOCKER 3),
 // so it finds no owner here, where main's depth 16 named `[]const i64`;
-// mono's nesting limit refuses the chain. 17 filters are accepted.)
+// mono's length limit refused the chain, 17 filters were accepted.)
+// Accepted since KF17 (SELF_HOSTING_PLAN §88, N4), and moved from tests/fail:
+// the 1,024 characters were reached only through the closures' names, which
+// held this file's 31-character name; each closure now counts as
+// `{closure}`, so the chain is 446 characters long.
 fn main() {
     var v: [dyn]i64 = []; v.push(1);
     var s = 0;
@@ -10,4 +14,4 @@ fn main() {
     print(s, "\n");
 }
 
-// error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply
+// out: 1

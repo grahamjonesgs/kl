@@ -13876,6 +13876,174 @@ lock was held for 40 min by another run): `--explain: PASS`, 132 records differ,
 fault records "show the base's change and nothing else" (exit 1 is lspgold's usual status for
 records that differ).
 
+## 88. KF17 and KF18: three small language fixes (2026-12-19)
+
+Graham's decisions 2, 3 and 4 on the post-h2 design (~/.cache/kl-posth2-tmp/posth2-design.md,
+N2 to N4; its review, design-review.md, found them sound). Branch `kf17` from `h2` at 5c3a712.
+Built by Opus. klk is the only klc since h2, so each fix is made once, in klk. All three change
+what programs compile to or which are refused, so each is listed here and the batch needs a delta
+board run (**pending: the supervisor's**, not run here).
+
+- **KF17 = N2 + N4** (klk/names.kl, klk/mono.kl);
+- **KF18 = N3** (klk/types.kl).
+
+### 88.1 N2: the stale "doesn't convert" message (KF17)
+
+§82.2 found the cause and left it unfixed. `local_param_copies` gives a method with its own
+`where Self.A: From<Self.B>` copies of `Self.A` and `Self.B` for its body, and those copies carry
+the bound. `index_bound_args` indexed every parameter added since its last call, so at the next
+function it indexed the copies' (From, `Self.B`) for good. A later sibling's `b.into()` on
+`Self.B` then found `Into` through that entry:
+
+- with `fn other(self, b: Self.B) -> Self.A { b.into() }` (probe b4), the conversion check
+  refused it with the wrong message, "`Self.A` doesn't convert from a `Self.B`";
+- with a written `impl<T> From<T> for S<T>` and `fn other(self, b: Self.B) -> S<Self.B> {
+  b.into() }` (probe v2), it was **accepted**, printing `3 4`.
+
+With the two methods swapped (b4r, v2r), both were refused with "the method `into` needs
+`Self.B: Into<..>`", as a plain `fn f<T>(b: T) -> S<T> { b.into() }` is.
+
+**The fix** is §82.2's line: `index_bound_args` skips parameters with `copy_of`, which are a
+body's own, as `proj_roots` already skips them. b4 now gets b4r's message, and v2 is refused
+like v2r. So the program accepted only because of method order is refused in both orders. Kl's
+rule for `x.into()` on a type parameter is: some declared bound, of this function or of another
+(`index_bound_args` is global), says `X: From<st>`; another method's own type parameter
+`U: From<Self.B>` still lets a sibling's `b.into()` through (review MINOR 1; sound, and Rust
+accepts it). Rust accepts v2 itself through its blanket `Into`, which design option (b) could add
+later. b8/b8r, where the sibling's `into` is its own trait's
+method, stay accepted.
+
+### 88.2 N4: the type-argument length limit counted the file's name (KF17)
+
+mono refuses an instance whose type argument nests more than 32 levels deep or whose name, as
+messages show it, is over 1,024 characters (`MAX_NAME`). A closure's name is
+`{closure@FILE:LINE:COL}`, with the file's base name in it. So a chain of adapters over closures
+compiled or not by the name of its file: 12 `filter`s were accepted in `n4_f12.kl` and refused in
+a file with a 200-character name, and tests/fail/lt2w_fr1_g07_deep_ro_filters.kl (18 filters) was
+refused only because its own name is 31 characters long.
+
+**The fix**, recommendation (b): the limit measures the name with each closure counted as a
+fixed-length stand-in, `{closure}` (9 characters), whatever its file, line and column
+(mono.kl `measured_len`). The stand-in covers the whole closure name, not only its file: a
+blank line or a moved closure can't change the verdict either, and the measure is then the
+type's own. The message still shows the real name (its first 80 characters).
+
+How: the name is the shown name, and `measured_len` replaces each `{closure@...:LINE:COL}` in it
+(up to the first `:LINE:COL}` after the `{closure@`) by the stand-in's length. A first try made
+`type_name` write the stand-in, but a shown instance's name is stored when the instance is made
+(`structs[id].name`), with the closures' real names in it, so only the string is reliable. A name
+with no closure measures as before, byte for byte, so only types holding closures can change
+verdict. A file name that itself holds `:LINE:COL}` would end the closure's name early: still
+deterministic, and the test fn says so.
+
+What it changes: closures used to count 20 to 50 characters each in typical tests, now 9, so
+chains of closure adapters reach the 32-level depth limit before the length limit unless their
+other names are long. Programs refused only by the length of closure names are now accepted.
+
+### 88.3 N3: enum payloads in `holds_view_instance` (KF18)
+
+LD62 keeps view instances out of owners, and KF15 made it hold for structs: `[dyn]*const S`, with
+`S` holding `W<*const i64>`, is refused in either declaration order. A non-generic enum's variants
+were not looked at, so `[dyn]*const F`, with `F`'s variant `X(W<*const i64>)`, was accepted (the
+KF15 re-check's r3, r3t). The dangling form r3b was refused at the drop because the loans of the
+views pushed were followed, so nothing unsound was found. But LT-S's soundness argument leans on
+LD62, so the design chose to make it true rather than prove the enum path safe.
+
+**The fix**, recommendation (a): `hvi_go`'s `Type.Tagged` arm, for an enum with no builtin
+generic arguments (a user's enum), walks every variant's payloads (`all_vfields`), as the
+`Type.Struct` arm walks fields and as `held_closures_go` already walked variants. An owner of
+views of such an enum is then refused by the existing checks: a field or payload at declaration
+or at KF15's recheck after `fill_instances`, and a local as with a struct. It is the same
+message, "a [dyn] array's elements can't be a view (*const F)". Generic enums (`G<i64>`, an
+instance) were already refused (`view_instance`, review probe g1). An enum holding only plain
+views, or an instance with no view in it (`W<i64>`), is still a rule 1 owner.
+
+`holds_view_instance` has three other users: graph.kl's `per_loan` and "loans by type", and
+selfcheck's admission check. For an enum holding a view instance they now answer as for a
+struct holding one. No corpus program reaches them with such an enum (below: no IR changed).
+
+### 88.4 Tests
+
+N2 (tests/fail, each refused with "the method `into` needs `Self.B: Into<..>`"):
+- kf17_into_through_where_copy.kl (b4, `no-error: doesn't convert`) and its swapped twin
+  kf17_into_through_where_copy_rev.kl (b4r);
+- kf17_into_generic_impl_after_where.kl (v2, accepted before) and its swapped twin
+  kf17_into_generic_impl_before_where.kl (v2r);
+- tests/run/kf17_into_own_trait_after_where.kl (b8 with a second sibling): still accepted,
+  `3 5 7`.
+
+N4:
+- tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_x....kl: 30 `filter`s
+  over a struct with a 300-character name, in a file with a 128-character name. At the limit
+  (its longest type argument measures 1,007 characters) and accepted; refused before KF17.
+- tests/fail/kf17_closure_chain_over_the_limit.kl and its long-named twin: 31 filters, one past
+  the limit (1,031), refused at the same call in both files. That makes the limit deterministic:
+  the boundary is the same whatever the file is called.
+- klk/mono.kl `test fn closure_names_measured_as_stand_ins`: two file names measure the same; two
+  closures in one name; a file name holding `:L:C}`; text that only looks like a closure's name.
+- tests/fail/lt2w_fr1_g07_deep_ro_filters.kl **moved to tests/run** (text kept, comment updated,
+  `// out: 1`). Its 18 filters reached 1,024 characters only through its closures' names (now
+  446). tests/suite.rs's comment on FAIL_TIMEOUT names its new place.
+
+N3:
+- tests/fail: kf18_enum_payload_view_instance_later.kl (r3, an enum payload) and
+  kf18_enum_payload_view_instance_first.kl (`F` first, a struct field), one error each;
+  kf18_enum_payload_struct_view_instance.kl (the instance in a struct inside a variant, and an
+  enum inside an enum's variant: two errors); kf18_enum_payload_view_instance_dangling.kl (r3b:
+  three errors at the owners, `no-error: is dropped here`).
+- tests/run/kf18_enum_payload_views.kl: plain-view payloads and a `W<i64>` payload are still
+  rule 1 owners (`3 y 7 4 |`).
+
+The probes (~/.cache/kl-kf17-tmp/probes, `runprobes.sh` against the base build): b4, v2, r3,
+r3t, r3b, n3_local, n3_struct_in_variant, n3_enum_in_enum and the long-named n4 change as above,
+and nothing else changes: b4r, b8, b8r, g1, v1, v1r, v2r, v3, n3_ok_*, n4_f12, n4_f17 and n4_f18
+are as before.
+
+### 88.5 Stored answers changed
+
+Each was named with `--update KEY` after reading its record, and the corpus was run whole
+first with the KF17-only klc and with KF17 + KF18 (expect, frozen, lspgold, unitgold;
+`--against` the base build at 5c3a712; logs in ~/.cache/kl-kf17-tmp):
+
+- **The new tests' records** (all new; nothing else of theirs): expect 86 (build at each target
+  and `--checked`/`-g`, run, fmt, doc fragments and pages) and the 12 new tests/ir.sums lines;
+  frozen fmtmut 14 and ownmut 43 (fmt's mutant of each new file, SH5m's mutants of the new
+  tests/run programs); lspgold 18 (gen, and the compl/live sessions the generators now sample
+  from the new files).
+- **The moved lt2w_fr1_g07_deep_ro_filters.kl** (N4): its tests/fail records removed (build-fail,
+  fmt-repo, doc-fail, frozen fmtmut, lsp-gen) and its tests/run records added (counted above).
+- **Two of SH5's probes** (frozen probes, N4): p-00edce985fb6359c (kl-jb-review/core/longn.kl,
+  an alternating `map`/`filter` chain) was refused by the length limit through its closures'
+  names and is now accepted; p-20ca339544966a43 (long1.kl, a `map`/`filter`/`inspect` chain) is
+  still refused, but at a later call (`Iterator.map` in place of `Iterator.inspect`), since each
+  level now measures shorter.
+
+**The corpus:** besides these, no record changed verdict, diagnostics or IR: 25,594 expect jobs,
+52,419 frozen jobs, 4,999 lspgold jobs and unitgold's 777 programs. N2 and N3 change no existing
+program, and N4 changes the three above. klk's own source is unaffected: base's klc and KF18's
+klc build klk/main.kl and klk/tools.kl to byte-identical IR.
+
+### 88.6 Gates
+
+At 4285403 (tree clean; logs in ~/.cache/kl-kf17-tmp/gates):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools |
+| `klk/tools/gates.sh`, full | **PASS**, every gate |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,594 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 28 passed (the new mono test fn), klk/tools.kl 36 passed |
+| lspgold | 4,999 jobs, 0 differ, 0 stale |
+| frozen | 52,419 jobs, 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,123 jobs, 10,105 clean, 18 skipped |
+| props | 20,100 jobs, 0 differ |
+| applyfix | 3,620 jobs, 0 differ (497 fixes; the known exceptions met) |
+| fixedpoint (`--dumps`, stage 3) | holds; peaks 120,900 / 120,120 KiB (ceiling 131,072) |
+| suite | 16,517 passed, 0 failed, 0 categories skipped |
+| the delta board run | **pending** (the supervisor's) |
+
 ## 89. Phase A2: R2, exact invalidation (2026-12-19)
 
 Branch `lspA2` from lspA1 3061c40 (§87; §88 is KF17/KF18's, on another branch): step R2 of the
