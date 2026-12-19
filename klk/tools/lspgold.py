@@ -7,7 +7,7 @@ lines; records sorted by key).
 
   klk/tools/lspgold.py [--compiler K] [--only F,...] [--match TEXT]...
                        [--every N] [--update KEY... | --update-all [--force]] [--against K0]
-                       [--twice] [--jobs N] [--list] [--tmp DIR]
+                       [--twice] [--jobs N] [--list] [--tmp DIR] [--explain [--allow CLASS,...]]
 
 The families (each its shard, tests/expect/lsp-FAMILY.txt):
 
@@ -59,6 +59,22 @@ KEY...` stores what the compiler gives for those records, `--update-all` for the
 (new records only: a changed one, or past --max-changes, is refused unless --force), each change
 printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
 `--twice`: every job twice, reporting the records that differ between the runs.
+
+`--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
+server's behaviour): after the run, the records that differ, counted by class: new, changed or
+stale; the family; a fault or batch record's death points (its spec's kinds joined by `+`:
+request, write, analysis, probe, answered, published, restore, crash; `base` for the session's
+base record); the number of documents the session opens. `--allow CLASS,...` (`FAMILY` or
+`FAMILY:KIND`; a spec is in a kind's class when one of its death points is that kind) names the
+classes the step may change: a changed or stale record outside them exits 3 (new records are
+listed, not judged). For each fault or batch session with a changed record, its base record must
+be unchanged, and its spec list is recomputed with the compiler: the count of specs of each kind,
+stored and recomputed, is printed, and a kind exercised before but no more exits 3 (a batch
+session's recomputed list has none of the probe-owner specs, `probe:N,write:...` and
+`probe:N,answered:...`, whose owners came from the Rust klc's log, so fewer of those is
+expected there). Then the
+procedure: `--update KEY...` of the changed records only, the family run `--twice`, the
+reviewer reading the `--against K0` diffs.
 
 K is the compiler judged (default $KLC, else build/klc; klc-tools beside it): KLK_LIB is this
 tree's lib/, and the faults are KLK_LSP_FAULT's. Imports sh6.py and sh6_compl.py (the generators
@@ -400,30 +416,33 @@ def live_gen(progs):
 # ---- the families' jobs ---------------------------------------------------------------------
 
 class Job:
-    def __init__(self, family, key, fn, slow=0):
+    def __init__(self, family, key, fn, slow=0, src=None):
         self.family, self.key, self.fn, self.slow = family, key, fn, slow
         self.shard = 'lsp-' + family
+        # (--explain: the session, as log bytes or groups of messages.)
+        self.src = src
 
 
 def jobs_sessions(ctx):
     out = []
     for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
         p = os.path.join(sh6.SESSIONS_DIR, f)
-        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p: replay_job(c, jd, p, full=True)))
+        out.append(Job('sessions', 'sessions ' + f, lambda c, jd, p=p: replay_job(c, jd, p, full=True), src=lambda p=p: open(p, 'rb').read()))
     return out
 
 
 def jobs_gen(ctx):
-    return [Job('gen', 'gen ' + rel, lambda c, jd, p=p, rel=rel: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel)))) for rel, p in gen_programs()]
+    return [Job('gen', 'gen ' + rel, lambda c, jd, p=p, rel=rel: replay_job(c, jd, write_log(jd, rel, gen_session(p, rel))),
+                src=lambda p=p, rel=rel: gen_session(p, rel)) for rel, p in gen_programs()]
 
 
 def jobs_compl(ctx):
-    return [Job('compl', 'compl ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 1)
+    return [Job('compl', 'compl ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 1, src=lambda data=data: data)
             for name, data in compl_sessions(ctx.tmp)]
 
 
 def jobs_columns(ctx):
-    return [Job('columns', 'columns ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 2)
+    return [Job('columns', 'columns ' + name, lambda c, jd, data=data, name=name: replay_job(c, jd, write_log(jd, name, data)), 2, src=lambda data=data: data)
             for name, data in sh6.columns_sessions(stable_every={'fail': 196, 'run': 42})]
 
 
@@ -444,10 +463,11 @@ def live_job(ctx, jd, logf, extra):
 def jobs_live(ctx):
     out = []
     for rel, p in live_gen(gen_programs()):
-        out.append(Job('live', 'live gen ' + rel, lambda c, jd, p=p, rel=rel: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), {}), 1))
+        out.append(Job('live', 'live gen ' + rel, lambda c, jd, p=p, rel=rel: live_job(c, jd, write_log(jd, rel, gen_session(p, rel)), {}), 1,
+                       src=lambda p=p, rel=rel: gen_session(p, rel)))
     for f in sorted(x for x in os.listdir(sh6.SESSIONS_DIR) if x.endswith('.log')):
         p = os.path.join(sh6.SESSIONS_DIR, f)
-        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, {})))
+        out.append(Job('live', 'live sessions ' + f, lambda c, jd, p=p: live_job(c, jd, p, {}), src=lambda p=p: open(p, 'rb').read()))
     return out
 
 
@@ -550,9 +570,10 @@ def jobs_fault(ctx):
     out = []
     for name, groups, extra in fault_sessions(ctx):
         have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
-        out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1))
+        out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1, src=lambda g=groups: g))
         for spec in have:
-            out.append(Job('fault', f'fault {name} | {spec}', lambda c, jd, name=name, groups=groups, spec=spec: fault_job(c, jd, name, groups, spec), 1))
+            out.append(Job('fault', f'fault {name} | {spec}', lambda c, jd, name=name, groups=groups, spec=spec: fault_job(c, jd, name, groups, spec), 1,
+                           src=lambda g=groups: g))
     return out
 
 
@@ -627,7 +648,8 @@ def jobs_batch(ctx):
     for name, groups, extra in batch_sessions(ctx):
         have = spec_list(ctx, 'batch', name, lambda name=name, groups=groups, extra=extra: batch_specs(ctx, name, groups, extra))
         for spec in [''] + have:
-            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1))
+            out.append(Job('batch', f'batch {name} | {spec or "base"}', lambda c, jd, groups=groups, spec=spec: batch_job(c, jd, groups, spec), 1,
+                           src=lambda g=groups: g))
     return out
 
 
@@ -754,6 +776,117 @@ def first_block(old, new_lines, msgs):
     return ''
 
 
+# ---- --explain (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4) ----------------------------------
+
+# A fault spec's kinds of death point.
+DEATHS = ['request', 'write', 'analysis', 'probe', 'answered', 'published', 'restore', 'crash']
+
+
+def spec_kinds(spec):
+    return sorted({x.split(':', 1)[0] for x in spec.split(',') if x})
+
+
+def n_docs(job):
+    """The number of documents a job's session opens (distinct didOpen URIs), None if unknown."""
+    if job is None or job.src is None:
+        return None
+    x = job.src()
+    msgs = []
+    if isinstance(x, (bytes, bytearray)):
+        for t, b in sh6.read_log(bytes(x)):
+            if t == '>':
+                try:
+                    msgs.append(json.loads(b))
+                except ValueError:
+                    pass
+    else:
+        msgs = [m for g in x for m in g if isinstance(m, dict)]
+    return len({json.dumps(m.get('params', {}).get('textDocument', {}).get('uri')) for m in msgs
+                if isinstance(m, dict) and m.get('method') == 'textDocument/didOpen'})
+
+
+def class_of(key, shard, job):
+    """(family, kind, documents) of a record: the kind is a fault or batch record's spec's death
+    points joined by `+` (`base` for its base record), else `-`."""
+    fam = shard[4:]
+    kind = '-'
+    if fam in ('fault', 'batch') and ' | ' in key:
+        spec = key.rsplit(' | ', 1)[1]
+        kind = 'base' if spec == 'base' else '+'.join(spec_kinds(spec))
+    return fam, kind, n_docs(job)
+
+
+def allowed_class(fam, kind, allow):
+    """Is a changed record of this class in --allow's list (`FAMILY` or `FAMILY:KIND`; a fault or
+    batch record's spec is allowed when one of its death points is a listed kind)?"""
+    for x in allow:
+        f, _, k = x.partition(':')
+        if f != fam:
+            continue
+        if not k or k == kind or (kind not in ('-', 'base') and k in kind.split('+')):
+            return True
+    return False
+
+
+def explain(ctx, a, changes, stale, stored, job_of, all_jobs):
+    """Classifies the run's changed records; checks the fault and batch sessions' base records
+    and their death points' coverage (the spec lists recomputed with the compiler). True when
+    every changed record is in --allow's classes (with --allow) and no coverage is lost."""
+    allow = [x for x in (a.allow or '').split(',') if x]
+    existing = {k for recs in stored.values() for k in recs}
+    rows = {}
+    out_of_class = []
+    for k in list(changes) + list(stale):
+        shard = changes[k][0] if k in changes else stale[k]
+        new = k not in existing
+        fam, kind, nd = class_of(k, shard, job_of.get(k))
+        c = ('new' if new else 'stale' if k in stale else 'changed', fam, kind, nd)
+        rows.setdefault(c, []).append(k)
+        if not new and allow and not allowed_class(fam, kind, allow):
+            out_of_class.append(k)
+    ok = True
+    print(f'\n--explain: {sum(len(v) for v in rows.values())} records differ, by class (what, family, death points, documents):')
+    for c in sorted(rows, key=lambda c: (c[0], c[1], c[2], c[3] if c[3] is not None else -1)):
+        what, fam, kind, nd = c
+        print(f'  {what:<8} {fam:<9} {kind:<28} {"?" if nd is None else nd:>3} docs  {len(rows[c]):>5}  e.g. {rows[c][0]}')
+    if allow:
+        if out_of_class:
+            ok = False
+            print(f'--explain: {len(out_of_class)} changed records are OUTSIDE --allow {a.allow}:')
+            for k in out_of_class[:30]:
+                print(f'    {k}')
+        else:
+            print(f'--explain: every changed record is in --allow {a.allow} (new records are listed, not judged)')
+    # The fault and batch sessions with a changed record: the base unchanged, the coverage kept.
+    sessions = {}
+    for k in changes:
+        sh = changes[k][0]
+        if sh in ('lsp-fault', 'lsp-batch') and k in existing and ' | ' in k:
+            sessions.setdefault(k.rsplit(' | ', 1)[0], []).append(k)
+    if sessions:
+        print(f'--explain: {len(sessions)} fault or batch sessions with changed records; their death points, stored and recomputed:')
+    for sess in sorted(sessions):
+        form, name = sess.split(' ', 1)
+        if f'{sess} | base' in changes:
+            ok = False
+            print(f'  {sess}: its BASE record changed (the base transcripts must not)')
+        before = ctx.specs.get(sess, [])
+        groups = job_of[sessions[sess][0]].src()
+        extra = None
+        if name.startswith('fixture '):
+            extra = sh6.FIXTURE_FAULTS.get(name[len('fixture '):], [])
+        after = specs_of(ctx, name, groups, extra) if form == 'fault' else batch_specs(ctx, name, groups, extra)
+        cb = {d: sum(1 for x in before if d in spec_kinds(x)) for d in DEATHS}
+        ca = {d: sum(1 for x in after if d in spec_kinds(x)) for d in DEATHS}
+        lost = [d for d in DEATHS if cb[d] and not ca[d]]
+        if lost:
+            ok = False
+        shown = ' '.join(f'{d} {cb[d]}->{ca[d]}' for d in DEATHS if cb[d] or ca[d])
+        print(f'  {sess}: {len(sessions[sess])} changed; specs {len(before)} stored, {len(after)} recomputed; {shown}'
+              + (f'; LOST: {", ".join(lost)}' if lost else ''))
+    return ok
+
+
 # ---- main ---------------------------------------------------------------------------------------
 
 def main():
@@ -768,6 +901,10 @@ def main():
     ap.add_argument('--tmp', default=None)
     ap.add_argument('--keep-tmp', action='store_true')
     ap.add_argument('--diff-lines', type=int, default=40)
+    ap.add_argument('--explain', action='store_true',
+                    help='classify the changed records (family, death points, documents) and check the fault and batch sessions\' coverage (§87)')
+    ap.add_argument('--allow', default=None, metavar='CLASS,...',
+                    help='with --explain: the classes that may change (FAMILY or FAMILY:KIND, e.g. fault:analysis,batch:restore); exit 3 if another changed')
     gold.add_args(ap)
     a = ap.parse_args()
     a.compiler = os.path.abspath(a.compiler)
@@ -934,10 +1071,13 @@ def main():
           f'{len(harness)} harness failures; {len(accepted)} stored{" (an update REFUSED)" if refused else ""}; {elapsed:.0f} s; the shards {size / 1e6:.2f} MB', flush=True)
     for why, n in sorted(skipped.items()):
         print(f'lspgold.py: {n} jobs skipped: {why}')
+    explained = explain(ctx, a, changes, stale, stored, job_of, all_jobs) if a.explain else True
     if own_tmp and not a.keep_tmp:
         shutil.rmtree(a.tmp, ignore_errors=True)
     if harness:
         return 2
+    if not explained:
+        return 3
     return 1 if n_bad else 0
 
 

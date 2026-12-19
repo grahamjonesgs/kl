@@ -53,6 +53,10 @@ record that changed; nothing is written unless asked:
   can't bless a regression unread.
 - `--against K0` runs another klc (the merge base's build, say) on each changed record and shows
   both answers as text, so a digest's change can be judged.
+- `lspgold.py --explain [--allow CLASS,...]` classifies the language server's changed records
+  (family, a fault spec's death points, documents), checks that each fault or batch session's
+  base record is unchanged and that no kind of death point stops being exercised (its spec list
+  recomputed), and exits 3 for a change outside the step's classes (SELF_HOSTING_PLAN §87).
 
 A change to a stored answer is a behaviour change: say why in the commit. tests/expect/README
 says how to read the records.
@@ -62,6 +66,7 @@ says how to read the records.
 | tool | use |
 |---|---|
 | gates.sh | the merge gate, above |
+| refactor_check.py | the refactor gate: gates.sh's differences classified (only fmt records of edited files may change), `--comments-only` (the tokens of every changed .kl file the same), `--speed` (klc check, U, the self-build against the base's build) (§87) |
 | build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO |
 | fixedpoint.sh | the fixed point: klc builds klk, klk builds klk (`--quick`, `--dumps`, `--checked`, `--all`) |
 | expect.py, unitgold.py, lspgold.py, frozen.py, gold.py | stored answers, above |

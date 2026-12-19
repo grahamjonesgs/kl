@@ -39,7 +39,8 @@
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
 # Whole-corpus gates take long (on 24 cores, a busy machine: expect 3-5 min, unittests 2, lspgold
 # 4-9, frozen 13-51 with the probes, selfcheck 3, props 11, fixedpoint 3, the suite 11: about an hour
-# to 1.5); run it under the machine's heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each.
+# to 1.5); run it under the machine's heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each
+# (also in DIR/summary.txt, which klk/tools/refactor_check.py --from-log DIR reads).
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
@@ -210,6 +211,8 @@ gate suite suite
 echo
 printf '%s\n' "${RESULTS[@]}"
 [ ${#NOTES[@]} -gt 0 ] && printf '%s\n' "${NOTES[@]}"
+# (The summary kept with the logs: refactor_check.py --from-log DIR reads it.)
+{ echo "klc $K"; printf '%s\n' "${RESULTS[@]}"; [ ${#NOTES[@]} -gt 0 ] && printf '%s\n' "${NOTES[@]}"; } > "$LOG/summary.txt"
 if [ $FAIL = 0 ]; then
     echo "gates: PASS"
     rm -rf "$WORK"
