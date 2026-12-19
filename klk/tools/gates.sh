@@ -39,8 +39,16 @@
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
 # Whole-corpus gates take long (on 24 cores, a busy machine: expect 3-5 min, unittests 2, lspgold
 # 4-9, frozen 13-51 with the probes, selfcheck 3, props 11, fixedpoint 3, the suite 11: about an hour
-# to 1.5); run it under the machine's heavy-job and corpus locks. Exit 0 iff every gate run passed; the summary lists each
-# (also in DIR/summary.txt, which klk/tools/refactor_check.py --from-log DIR reads).
+# to 1.5); run it under the machine's heavy-job and corpus locks: gates.sh takes neither itself, so the
+# caller must (`flock -o ~/.cache/kl-oracle-full.lock`, klk/tools/README.md; refactor_check.py takes
+# the corpus lock when it runs gates.sh). Exit 0 iff every gate run passed; the summary lists each.
+#
+# DIR/summary.txt (klk/tools/refactor_check.py --from-log DIR reads it; SELF_HOSTING_PLAN §87.6):
+# removed at the start, then written as the run ends, however it ends (an EXIT trap): `gates-summary
+# 2`; `klc K`; the tree judged, taken at the start (klk/tools/treeid.py: `head`, `dirty`,
+# `worktree`, `sources`); `flags` (--quick, --only, --skip, --no-probes, --allow-skips, or `none`);
+# a `PASS`/`FAIL` line for each gate run and `SKIP  NAME (why)` for each not run; the warnings;
+# `exit N`, gates.sh's exit status. A summary without its `exit` line is of a run that was killed.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
@@ -65,6 +73,48 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$LOG" ] || LOG=$(mktemp -d "$HOME/.cache/kl-gates.XXXXXX") || exit 2
+want() {
+    { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
+}
+
+GATES=(build-info corpus expect unitgold unittests lspgold frozen selfcheck props applyfix fixedpoint suite)
+RESULTS=()
+NOTES=()
+FLAGS=()
+[ $QUICK = 1 ] && FLAGS+=(--quick)
+[ -n "$ONLY" ] && FLAGS+=("--only ${ONLY:1:-1}")
+[ -n "$SKIP" ] && FLAGS+=("--skip ${SKIP:1:-1}")
+[ $NO_PROBES = 1 ] && FLAGS+=(--no-probes)
+[ $ALLOW_SKIPS = 1 ] && FLAGS+=(--allow-skips)
+# (The summary: an old one never outlives this run; the tree is taken now, before any gate.)
+rm -f "$LOG/summary.txt"
+TREE=$(python3 klk/tools/treeid.py "$REPO" 2>&1) || TREE="tree unknown: $TREE"
+DONE=" "
+finish() {
+    local rc=$? g why
+    {
+        echo "gates-summary 2"
+        echo "klc $K"
+        echo "$TREE"
+        echo "flags ${FLAGS[*]:-none}"
+        [ ${#RESULTS[@]} -gt 0 ] && printf '%s\n' "${RESULTS[@]}"
+        for g in "${GATES[@]}"; do
+            [[ $DONE == *" $g "* ]] && continue
+            if ! want "$g"; then why="--only/--skip"
+            elif [ "$g" = corpus ] && [ $NO_PROBES = 1 ]; then why="--no-probes"
+            elif [ "$g" = corpus ]; then why="no gate that reads the probes"
+            else why="not reached"
+            fi
+            echo "SKIP  $g ($why)"
+        done
+        [ ${#NOTES[@]} -gt 0 ] && printf '%s\n' "${NOTES[@]}"
+        echo "exit $rc"
+    } > "$LOG/summary.txt"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [ ! -x "$K" ] || [ ! -x "$(dirname "$K")/klc-tools" ]; then
     echo "gates: no klc and klc-tools at $(dirname "$K") (bootstrap/build.sh)" >&2
     exit 2
@@ -72,26 +122,21 @@ fi
 CARGO=${GATES_CARGO:-cargo}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$REPO/target}
 PROBES=0
-NOTES=()
 EVERY=1
 [ $QUICK = 1 ] && EVERY=10
 # (Every tool is given K, and $KLC is K for those that read it.)
 export KLC=$K
 WORK=$LOG/work
 mkdir -p "$WORK"
-RESULTS=()
 FAIL=0
 FROZEN_ARGS=()
-
-want() {
-    { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
-}
 
 # gate NAME CMD...: CMD's output in LOG/NAME.log, its last line shown, its time.
 gate() {
     local name=$1
     shift
     want "$name" || return 0
+    DONE+="$name "
     local t0=$SECONDS
     echo "== $name: $*"
     "$@" > "$LOG/$name.log" 2>&1
@@ -211,8 +256,7 @@ gate suite suite
 echo
 printf '%s\n' "${RESULTS[@]}"
 [ ${#NOTES[@]} -gt 0 ] && printf '%s\n' "${NOTES[@]}"
-# (The summary kept with the logs: refactor_check.py --from-log DIR reads it.)
-{ echo "klc $K"; printf '%s\n' "${RESULTS[@]}"; [ ${#NOTES[@]} -gt 0 ] && printf '%s\n' "${NOTES[@]}"; } > "$LOG/summary.txt"
+# (The summary, DIR/summary.txt, is written by `finish` as gates.sh exits.)
 if [ $FAIL = 0 ]; then
     echo "gates: PASS"
     rm -rf "$WORK"
