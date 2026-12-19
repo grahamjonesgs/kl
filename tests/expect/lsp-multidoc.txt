@@ -293,13 +293,13 @@ blk 0 6a2525942358 91cc5f4e60c0
 
 == multidoc corpus tests/fail/modules_unknown_types/main.kl modules-first
 status 0
-msgs 51 34ed0625a240908b
-blk 0 315eb8e71751 c67707c74aa7 9f426b70facf f8202943ea64
+msgs 51 95a314eb0b03a420
+blk 0 9f8d7977f8c0 aa8db4006317 f624a89f0457 f8202943ea64
 
 == multidoc corpus tests/fail/modules_unknown_types/main.kl program-first
 status 0
-msgs 45 acdc87fb2be686fc
-blk 0 ce482cbb0875 6bb850b6ea0d e961d2feb510
+msgs 45 e70a5a9d83394846
+blk 0 824478cce34c 5b999f2c7a9e e961d2feb510
 
 == multidoc corpus tests/fail/option_module_names/main.kl modules-first
 status 0

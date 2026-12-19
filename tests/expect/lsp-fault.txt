@@ -309,8 +309,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture crash | analysis:13
 status 0
 ran-to-end 1
-msgs 97 80e78c5981ddad5b
-blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 e9c206977e35 01f765089396 07d44e4de047 2d28defd3270
+msgs 97 4056ce2c4dc673d4
+blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 93d592d47fc8 01f765089396 07d44e4de047 2d28defd3270
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
@@ -325,24 +325,24 @@ tree 0 e3b0c44298fc1c14
 == fault fixture crash | analysis:4
 status 0
 ran-to-end 1
-msgs 97 f9f0f183d4f8117f
-blk 0 701681a0e7f6 22f2c4d80de3 bd4e7b3f4b59 5aa7a8116851 01f765089396 07d44e4de047 2d28defd3270
+msgs 97 59067dc250e51709
+blk 0 701681a0e7f6 a7b292c24fc9 bd4e7b3f4b59 5aa7a8116851 01f765089396 07d44e4de047 2d28defd3270
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture crash | analysis:9
 status 0
 ran-to-end 1
-msgs 97 dfa9e6212356d8a1
-blk 0 701681a0e7f6 4ef56b2404a1 1079894f71d7 5aa7a8116851 01f765089396 07d44e4de047 2d28defd3270
+msgs 97 9f2af0986d09c1bb
+blk 0 701681a0e7f6 4ef56b2404a1 e4c4ca6732c0 5aa7a8116851 01f765089396 07d44e4de047 2d28defd3270
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture crash | analysis:9,analysis:10
 status 0
 ran-to-end 1
-msgs 97 b5efaa203e2eb14b
-blk 0 701681a0e7f6 4ef56b2404a1 497a36ef7641 5aa7a8116851 01f765089396 07d44e4de047 2d28defd3270
+msgs 97 8887184211c732ea
+blk 0 701681a0e7f6 4ef56b2404a1 5d5752d0ef7d 5aa7a8116851 01f765089396 07d44e4de047 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -350,8 +350,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture crash | analysis:9,request:textDocument/documentSymbol:8
 status 0
 ran-to-end 1
-msgs 97 507c3ccd45644c47
-blk 0 701681a0e7f6 4ef56b2404a1 1079894f71d7 5aa7a8116851 01f765089396 d34eee22087e 2d28defd3270
+msgs 97 ff094c7cffcd1862
+blk 0 701681a0e7f6 4ef56b2404a1 e4c4ca6732c0 5aa7a8116851 01f765089396 d34eee22087e 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -359,8 +359,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture crash | analysis:9,request:textDocument/formatting:1
 status 0
 ran-to-end 1
-msgs 97 1ba5e2b6eb7c19b4
-blk 0 701681a0e7f6 4ef56b2404a1 1079894f71d7 6c26c08a4636 01f765089396 07d44e4de047 2d28defd3270
+msgs 97 47b5e6d18fdfcbbd
+blk 0 701681a0e7f6 4ef56b2404a1 e4c4ca6732c0 6c26c08a4636 01f765089396 07d44e4de047 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -413,7 +413,7 @@ status 0
 ran-to-end 1
 msgs 97 af3d5d3e04145e35
 blk 0 3d33c0d6384b 46124684d700 4ee043031f07 3d1f212a7f8c a778a3c1b7dd 820994bd9133 2d28defd3270
-err 32 0eb8e66cf535aedb
+err 18 41b71206e61c08d8
 tree 0 e3b0c44298fc1c14
 
 == fault fixture crash | crash:CRASHME,request:textDocument/documentSymbol:2
@@ -437,7 +437,8 @@ status 0
 ran-to-end 1
 msgs 97 01f1237069591b74
 blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 93d592d47fc8 62d851bb93b2 07d44e4de047 2d28defd3270
-err 16 26f4fc2408af564e
+err| <panic>
+err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture crash | crash:CRASHMOD,request:textDocument/hover
@@ -445,7 +446,8 @@ status 0
 ran-to-end 1
 msgs 97 f60e21981b497c15
 blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 99380c0e8537 62d851bb93b2 07d44e4de047 2d28defd3270
-err 17 2c6ff8a79c352ad9
+err| <panic>
+err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture crash | published:1
@@ -486,7 +488,7 @@ blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 5aa7a8116851 01f765089396 d34eee220
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:1,analysis:26
+== fault fixture mature | analysis:1,analysis:23
 status 0
 ran-to-end 1
 msgs 103 997d26addaac4770
@@ -498,65 +500,65 @@ tree 0 e3b0c44298fc1c14
 == fault fixture mature | analysis:10,analysis:11
 status 0
 ran-to-end 1
-msgs 103 411f551eb6013144
-blk 0 2af552acab24 c38c1b06145e fc24057ad42b ee352ddb06cd 03be536d969f d7d79658d30d e4fe923f61a5
+msgs 103 142a9963830280f0
+blk 0 2af552acab24 c38c1b06145e 7601831b37de ee352ddb06cd 03be536d969f d7d79658d30d e4fe923f61a5
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:13
+== fault fixture mature | analysis:11
 status 0
 ran-to-end 1
-msgs 103 358102a66a08aa3c
-blk 0 2af552acab24 c38c1b06145e 8db64882534f 7b5cb41fc90f 03be536d969f d7d79658d30d e4fe923f61a5
+msgs 103 19445a988310165b
+blk 0 2af552acab24 c38c1b06145e 0ca3b1d65964 ee352ddb06cd 03be536d969f d7d79658d30d e4fe923f61a5
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:13,analysis:14
+== fault fixture mature | analysis:11,analysis:12
 status 0
 ran-to-end 1
-msgs 103 fdafdab4106111e6
-blk 0 2af552acab24 c38c1b06145e 8db64882534f 7729850534e9 03be536d969f d7d79658d30d e4fe923f61a5
-err| <panic>
-err| <panic>
-tree 0 e3b0c44298fc1c14
-
-== fault fixture mature | analysis:13,request:textDocument/documentSymbol:6
-status 0
-ran-to-end 1
-msgs 103 cf38fb186e15b047
-blk 0 2af552acab24 c38c1b06145e 8db64882534f 7b5cb41fc90f 03be536d969f ff4f25573b30 e4fe923f61a5
+msgs 103 352bb70cad7673d8
+blk 0 2af552acab24 c38c1b06145e 0ca3b1d65964 7b5cb41fc90f 03be536d969f d7d79658d30d e4fe923f61a5
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:13,request:textDocument/formatting:3
+== fault fixture mature | analysis:11,request:textDocument/documentSymbol:6
 status 0
 ran-to-end 1
-msgs 103 abb7e95d912bf185
-blk 0 2af552acab24 c38c1b06145e 8db64882534f 7b5cb41fc90f 03be536d969f d7d79658d30d d08dfe6f20cf
+msgs 103 c5640fc1a6328546
+blk 0 2af552acab24 c38c1b06145e 0ca3b1d65964 ee352ddb06cd 03be536d969f ff4f25573b30 e4fe923f61a5
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:19
+== fault fixture mature | analysis:11,request:textDocument/formatting:3
 status 0
 ran-to-end 1
-msgs 103 271fa6f2ee8d3d24
-blk 0 2af552acab24 c38c1b06145e 8db64882534f ee352ddb06cd 03be536d969f d7d79658d30d e4fe923f61a5
+msgs 103 2a6e7f95b0de3210
+blk 0 2af552acab24 c38c1b06145e 0ca3b1d65964 ee352ddb06cd 03be536d969f d7d79658d30d d08dfe6f20cf
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture mature | analysis:17
+status 0
+ran-to-end 1
+msgs 103 f30515d2bf9194bc
+blk 0 2af552acab24 c38c1b06145e 8db64882534f ee352ddb06cd b440933d7593 4f778a62f204 e4fe923f61a5
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture mature | analysis:20,request:textDocument/formatting:3
 status 0
 ran-to-end 1
-msgs 103 3fd0cddc8be40685
-blk 0 2af552acab24 c38c1b06145e 8db64882534f ee352ddb06cd b440933d7593 4f778a62f204 d08dfe6f20cf
+msgs 103 879a49459debce68
+blk 0 2af552acab24 c38c1b06145e 8db64882534f ee352ddb06cd 03be536d969f 0ad73f3eddc8 d08dfe6f20cf
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:26
+== fault fixture mature | analysis:23
 status 0
 ran-to-end 1
 msgs 103 b9831c381bbbf8f1
@@ -564,7 +566,7 @@ blk 0 2af552acab24 c38c1b06145e 8db64882534f ee352ddb06cd 03be536d969f d7d79658d
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture mature | analysis:6
+== fault fixture mature | analysis:5
 status 0
 ran-to-end 1
 msgs 103 4b0a8d8622c78324
@@ -2261,7 +2263,7 @@ err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:1,analysis:25
+== fault gen tests/fail/modules_borrow/main.kl | analysis:1,analysis:20
 status 0
 ran-to-end 1
 msgs 369 9cd7e6d1350ad938
@@ -2272,67 +2274,67 @@ err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:12
+== fault gen tests/fail/modules_borrow/main.kl | analysis:10
 status 0
 ran-to-end 1
-msgs 369 7fe84d79ec00768d
+msgs 369 43b8e2a37296315d
 blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
 blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 e9a5639cd1be 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
+blk 16 bae0a4c1bc16 f3864d55c3ec 0480842eda43 87bc1117b472 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:12,analysis:13
+== fault gen tests/fail/modules_borrow/main.kl | analysis:10,analysis:11
 status 0
 ran-to-end 1
-msgs 369 416bb423a0db01b9
+msgs 369 5a65d2d96d00ba24
 blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
 blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 3a2aac319f59 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
-err| <panic>
-err| <panic>
-tree 0 e3b0c44298fc1c14
-
-== fault gen tests/fail/modules_borrow/main.kl | analysis:12,probe:12
-status 0
-ran-to-end 1
-msgs 369 f9a53abf11c57b3d
-blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
-blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 e9a5639cd1be 42b5dfe6d22b 433ed3b62456 2857c50683e7 2d28defd3270
+blk 16 bae0a4c1bc16 f3864d55c3ec 0480842eda43 e9a5639cd1be 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:12,request:textDocument/completion:21
+== fault gen tests/fail/modules_borrow/main.kl | analysis:10,probe:12
 status 0
 ran-to-end 1
-msgs 369 233c6cf1e531ebba
+msgs 369 b423dcbb61cb4a16
 blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
 blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 e9a5639cd1be a53b29ae8ec5 433ed3b62456 2857c50683e7 2d28defd3270
+blk 16 bae0a4c1bc16 f3864d55c3ec 0480842eda43 87bc1117b472 42b5dfe6d22b 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:12,request:textDocument/hover:24
+== fault gen tests/fail/modules_borrow/main.kl | analysis:10,request:textDocument/completion:21
 status 0
 ran-to-end 1
-msgs 369 c437126dd52f514c
+msgs 369 abd8e34617730558
 blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
 blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 e9a5639cd1be 354863d33d8b 433ed3b62456 c56ed40f7a9f 2d28defd3270
+blk 16 bae0a4c1bc16 f3864d55c3ec 0480842eda43 87bc1117b472 a53b29ae8ec5 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:18
+== fault gen tests/fail/modules_borrow/main.kl | analysis:10,request:textDocument/hover:24
 status 0
 ran-to-end 1
-msgs 369 9facdf07b6148c06
+msgs 369 5aae4747137e4c71
 blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
 blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 87bc1117b472 354863d33d8b f372db027fb3 2857c50683e7 2d28defd3270
+blk 16 bae0a4c1bc16 f3864d55c3ec 0480842eda43 87bc1117b472 354863d33d8b 433ed3b62456 c56ed40f7a9f 2d28defd3270
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault gen tests/fail/modules_borrow/main.kl | analysis:15
+status 0
+ran-to-end 1
+msgs 369 3ea59be4523f8a2f
+blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
+blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
+blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 87bc1117b472 310d7cf78295 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
@@ -2346,7 +2348,7 @@ blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 87bc1117b472 354863d33d8b 433ed3b6
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:25
+== fault gen tests/fail/modules_borrow/main.kl | analysis:20
 status 0
 ran-to-end 1
 msgs 369 9f1cac39bdc02a77
@@ -2359,21 +2361,21 @@ tree 0 e3b0c44298fc1c14
 == fault gen tests/fail/modules_borrow/main.kl | analysis:3,request:textDocument/hover:2
 status 0
 ran-to-end 1
-msgs 369 bc58d2cf61547f56
+msgs 369 c534a02579f5410a
 blk 0 e9e07960e08b f1b910876070 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
-blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 87bc1117b472 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
+blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 ddf92184419d
+blk 16 4346cee329d4 f3864d55c3ec 7f1074fcbb51 87bc1117b472 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault gen tests/fail/modules_borrow/main.kl | analysis:6
+== fault gen tests/fail/modules_borrow/main.kl | analysis:5
 status 0
 ran-to-end 1
-msgs 369 e2fcf0dc0e5dd0d1
+msgs 369 f91b09937e340aa7
 blk 0 e9e07960e08b dc75aeb42606 7b030ce44233 efd575a3a115 a335e9a5e9b4 208bed1975de e15d4fc21ea1 fe1044cb0d36
-blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 109eee32561a
-blk 16 580080e50633 43b7fd9effd6 7f1074fcbb51 87bc1117b472 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
+blk 8 ae5341c0001d e26a2f93ec71 1a36579d534e ab01decb156c 397981ca19a2 ec87fcda49e2 de9b8c9eaa54 d74321433cb1
+blk 16 bae0a4c1bc16 f3864d55c3ec 7f1074fcbb51 87bc1117b472 354863d33d8b 433ed3b62456 2857c50683e7 2d28defd3270
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
