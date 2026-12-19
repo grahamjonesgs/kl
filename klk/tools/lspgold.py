@@ -581,14 +581,14 @@ def jobs_fault(ctx):
 
 def batch_sessions(ctx):
     """[(name, groups, fixture specs or None)]: sh6.py batch's sessions, regrouped (the
-    fixture `batch` as it is)."""
+    fixtures `batch` and `cancel` as they are)."""
     out = []
     progs = [x for x in gen_programs() if stable(x[0], ' batch') % BATCH_EVERY == 0]
     for rel, p in progs:
         groups = [[json.loads(b)] for t, b in sh6.read_log(gen_session(p, rel)) if t == '>']
         out.append(('gen ' + rel, sh6.regroup(groups), None))
     for name, groups in sorted(ctx.fixtures().items()):
-        out.append(('fixture ' + name, groups if name == 'batch' else sh6.regroup(groups), sh6.FIXTURE_FAULTS.get(name, [])))
+        out.append(('fixture ' + name, groups if name in ('batch', 'cancel') else sh6.regroup(groups), sh6.FIXTURE_FAULTS.get(name, [])))
     return out
 
 

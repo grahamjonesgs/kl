@@ -267,7 +267,11 @@ checker would otherwise end a session that should survive it.
   state-changing messages (`initialize`, `didOpen`, `didChange`, `didClose`, configuration), and
   starts the worker. Writes both ways don't block; SIGPIPE is ignored.
 - The worker (`klc-tools lsp --worker`, lsp.kl and lsp_server.kl) is the real server: open documents,
-  analyses, the diagnostics published after each batch of messages. It reports what it is doing to
+  analyses, the diagnostics published after each batch of messages. It reads a batch whole before
+  handling it, and answers a request that a `$/cancelRequest` later in the same batch names
+  (ids compared as JSON values) with RequestCancelled (-32800), without analysing anything; it
+  still marks and reports that message (`M`, `S`), so the supervisor's counts are unchanged.
+  `initialize` and `shutdown` are never cancelled. `--replay` does the same per logged batch. It reports what it is doing to
   the supervisor on a control descriptor (fd 3): `B` ready for a batch, `M` a message starts, `A "URI"`
   an analysis starts, `S {...}` the state (dirty, analysed and failed documents), `P` a publish
   starts, `X` exit. The full protocol is the header of super.kl.

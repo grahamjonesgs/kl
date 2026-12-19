@@ -10,7 +10,8 @@
 //! and workspace symbols), lsp_tokens.kl (semantic tokens), lsp_sig.kl (signature help),
 //! lsp_rename.kl (prepareRename, rename) and lsp_fix.kl (code actions). A family's function
 //! returns None for a method it doesn't answer: answered -32601, as an unknown method is
-//! (`unsupported`).
+//! (`unsupported`). A request that a `$/cancelRequest` later in its batch names is answered
+//! RequestCancelled (-32800) without analysis (`cancelled`, SELF_HOSTING_PLAN §87).
 //!
 //! Relies on: lsp_server.kl (`Server`: documents, analyses, replies), lsp_base.kl (`Analysis`),
 //! lsp_log.kl (log, replay), json.kl, klfmt.kl and the families above. Its server state and
@@ -41,8 +42,17 @@ use unicode;
 /// The version `initialize` says (klc's `CARGO_PKG_VERSION`).
 let VERSION: str = "0.1.0";
 
+/// LSP's RequestCancelled: the error a request the client cancelled is answered with.
+let REQUEST_CANCELLED: i64 = -32800;
+
 /// Handle one message; Some(code) to exit (klc's `Server::handle`).
 pub fn handle(sv: *Server, m: *const Json) -> Option<i64> {
+    handle_as(sv, m, false)
+}
+
+/// `handle`, for a message that is a request cancelled later in its batch (`cancel`, see
+/// `cancelled`): answered RequestCancelled, without its analysis.
+fn handle_as(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     let t = sv.target.clone();
     // (A restarted worker's replay of the session isn't logged again: lsp_log.kl `APPEND`.)
     if !sv.replaying {
@@ -50,7 +60,7 @@ pub fn handle(sv: *Server, m: *const Json) -> Option<i64> {
             l.message(m, t[..]);
         }
     }
-    let r = handle_message(sv, m);
+    let r = handle_message(sv, m, cancel);
     sv.faults.writing = None;
     // klk's own `answered:` fault: the worker dies after the answer is written.
     if let Some(method) = take(&sv.faults.answering) {
@@ -80,7 +90,7 @@ fn at(sv: *Server, p: *const Json, f: fn(*Analysis, str, i64, str) -> Option<Jso
     f(a, uri[..], off, t[..])
 }
 
-fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
+fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     let method = format(m.str_at(["method"][..]).unwrap_or(""));
     let id = m.clone_at(["id"][..]);
     let p = m.clone_at(["params"][..]);
@@ -108,6 +118,12 @@ fn handle_message(sv: *Server, m: *const Json) -> Option<i64> {
         }
         sv.panicked();
         sv.error(id, -32803, lsp_server.failed_text(method[..])[..]);
+        return None;
+    }
+    // Cancelled later in its batch (R1): answered so, nothing analysed. (After the request
+    // fault, so that the fault counts are the supervisor's, which counts every request.)
+    if cancel {
+        sv.error(id, REQUEST_CANCELLED, "the request was cancelled");
         return None;
     }
     // The request's probes (SH6g): numbered from 0; those the supervisor said fail in it are
@@ -303,10 +319,49 @@ fn workspace_symbols(sv: *Server, p: *const Json) -> Json {
     Json.Arr(out)
 }
 
+/// Which of a batch's messages `ms` are requests cancelled later in the same batch (R1): a
+/// `$/cancelRequest` after the request names its id, the ids compared as JSON values (a number
+/// and a string differ). `initialize` and `shutdown` are never cancelled: they change the
+/// session's state, which the supervisor's log keeps (super.kl `keep`). A message that isn't
+/// JSON is Null here. LSP asks a server not to drop a request because a later edit is queued,
+/// so only an explicit cancel counts.
+fn cancelled(ms: []const Json) -> [dyn]bool {
+    var out: [dyn]bool = [];
+    for _ in 0..ms.len {
+        out.push(false);
+    }
+    // (From the end: the cancels seen are those after the message.)
+    var ids: [dyn]Json = [];
+    var i = ms.len;
+    while i > 0 {
+        i -= 1;
+        let m = &ms[i];
+        let method = m.str_at(["method"][..]).unwrap_or("");
+        if m.null_at(["id"][..]) {
+            if method == "$/cancelRequest" {
+                ids.push(m.clone_at(["params", "id"][..]));
+            }
+            continue;
+        }
+        if method.len == 0 || method == "initialize" || method == "shutdown" {
+            continue;
+        }
+        let id = m.clone_at(["id"][..]);
+        for c in ids.iter() {
+            if c.same(&id) {
+                out[i] = true;
+                break;
+            }
+        }
+    }
+    out
+}
+
 // ---- the server's runs -----------------------------------------------------------------------
 
 /// `klc lsp --replay FILE`: the log's messages, batch ends, `d` and end given to the server on
-/// this process; what it sends goes to stdout; the exit status is the session's.
+/// this process; what it sends goes to stdout; the exit status is the session's. A logged
+/// batch's cancelled requests are answered as the worker answers them (`cancelled`).
 pub fn replay(path: str) -> i64 {
     let data = match os.read_file(path) {
         Ok(t) => t,
@@ -324,18 +379,47 @@ pub fn replay(path: str) -> i64 {
             return 2;
         }
     };
+    // Each logged batch's cancelled requests (R1, as the worker finds them): the messages
+    // between two batch ends (`p`) or the log's end.
+    var msgs: [dyn]Json = [];
+    var parsed: [dyn]bool = [];
+    var gone: [dyn]bool = [];
+    var from = 0;
+    for k in 0..events.len {
+        let e = &events[k];
+        if e.kind == lsp_log.EV_MESSAGE {
+            match json.parse(e.text[..]) {
+                Ok(j) => {
+                    msgs.push(j);
+                    parsed.push(true);
+                }
+                Err(_) => {
+                    msgs.push(Json.Null);
+                    parsed.push(false);
+                }
+            }
+        } else {
+            msgs.push(Json.Null);
+            parsed.push(false);
+        }
+        if e.kind == lsp_log.EV_PUBLISH || e.kind == lsp_log.EV_EOF || k + 1 == events.len {
+            let c = cancelled(msgs[from..k + 1]);
+            for x in c.iter() {
+                gone.push(*x);
+            }
+            from = k + 1;
+        }
+    }
     var sv = Server.new(-1);
-    for e in events.iter() {
+    for k in 0..events.len {
+        let e = &events[k];
         if e.kind == lsp_log.EV_TARGET {
             sv.target = e.text.clone();
         } else if e.kind == lsp_log.EV_MESSAGE {
-            match json.parse(e.text[..]) {
-                Ok(j) => {
-                    if let Some(code) = handle(&sv, &j) {
-                        return code;
-                    }
+            if parsed[k] {
+                if let Some(code) = handle_as(&sv, &msgs[k], gone[k]) {
+                    return code;
                 }
-                Err(_) => {}
             }
         } else if e.kind == lsp_log.EV_PUBLISH {
             sv.publish_dirty();
@@ -432,31 +516,56 @@ impl Input {
 }
 
 /// `klc-tools lsp --worker`: the server under the supervisor (super.kl's header gives the
-/// protocol). It takes the client's messages a batch at a time: it says `B` (ready), handles
-/// each message the supervisor sends (`M` before each, the documents' state `S` after), and at
-/// the batch's end (a `batch` control) publishes (`P`, `p`, `S`). Its exit, at `exit` or the end
-/// of its input, is `X`.
+/// protocol). It takes the client's messages a batch at a time: it says `B` (ready), reads the
+/// batch whole (to its `batch` control or the input's end), handles each message the
+/// supervisor sent (`M` before each, the documents' state `S` after; a request cancelled later
+/// in the batch answered RequestCancelled, `cancelled`), and at the batch's end publishes (`P`,
+/// `p`, `S`). Its exit, at `exit` or the end of its input, is `X`.
 pub fn worker() -> i64 {
     var sv = Server.new(3);
     var input = Input { buf: [], at: 0 };
     loop {
         sv.tell("B\n");
+        // The batch, read whole before any of it is handled (R1): its frames up to the `batch`
+        // control or the input's end, so that a request cancelled later in it is known.
+        var frames: [dyn]Frame = [];
+        var ended = false;
         loop {
             let f = input.next();
             if f.eof {
-                sv.eof();
-                sv.tell("X\n");
-                return 1;
+                ended = true;
+                break;
             }
-            if f.control {
-                let c = match json.parse(f.body[..]) {
+            if f.control && op_of(f.body[..])[..] == "batch" {
+                break;
+            }
+            frames.push(f);
+        }
+        var msgs: [dyn]Json = [];
+        var parsed: [dyn]bool = [];
+        for f in frames.iter() {
+            var ok = false;
+            var m = Json.Null;
+            if !f.control {
+                match json.parse(f.body[..]) {
+                    Ok(j) => {
+                        m = j;
+                        ok = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+            msgs.push(m);
+            parsed.push(ok);
+        }
+        let gone = cancelled(msgs[..]);
+        for i in 0..frames.len {
+            if frames[i].control {
+                let c = match json.parse(frames[i].body[..]) {
                     Ok(j) => j,
                     Err(_) => Json.Null,
                 };
                 let op = format(c.str_at(["op"][..]).unwrap_or(""));
-                if op[..] == "batch" {
-                    break;
-                }
                 if op[..] == "replay" {
                     sv.replaying = true;
                 } else if op[..] == "restore" {
@@ -477,23 +586,35 @@ pub fn worker() -> i64 {
                 }
                 continue;
             }
-            let m = match json.parse(f.body[..]) {
-                Ok(j) => j,
-                Err(_) => continue,
-            };
+            if !parsed[i] {
+                continue;
+            }
             sv.mark("M");
             sv.tell("M\n");
-            if let Some(code) = handle(&sv, &m) {
+            if let Some(code) = handle_as(&sv, &msgs[i], gone[i]) {
                 sv.tell("X\n");
                 return code;
             }
             sv.tell(sv.state_line()[..]);
+        }
+        if ended {
+            sv.eof();
+            sv.tell("X\n");
+            return 1;
         }
         sv.mark("P");
         sv.tell("P\n");
         sv.publish_dirty();
         sv.tell("p\n");
         sv.tell(sv.state_line()[..]);
+    }
+}
+
+/// A control frame's `op`.
+fn op_of(body: str) -> String {
+    match json.parse(body) {
+        Ok(j) => format(j.str_at(["op"][..]).unwrap_or("")),
+        Err(_) => format(""),
     }
 }
 

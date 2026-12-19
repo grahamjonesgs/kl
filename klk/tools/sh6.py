@@ -944,6 +944,25 @@ def lsp_fixtures(tmp):
           fx_note('textDocument/didClose', fx_td(A)), R('textDocument/documentSymbol', fx_td(A)), R('textDocument/documentSymbol', fx_td(B))],
          [R('shutdown', None)], [fx_note('exit', None)]]
     out['batch'] = g
+    # R1 (SELF_HOSTING_PLAN §87): requests cancelled later in their batch (given as these groups,
+    # as `batch` is: lspgold.py's batch form doesn't regroup it), a cancel of a request answered
+    # in an earlier batch, ids compared as JSON values (the string "N" doesn't name the request N).
+    st[0] = 0
+    K = u('k.kl')
+    k_text = 'fn twice(x: i64) -> i64 {\n    x * 2\n}\n\nfn main() {\n    let a = twice(3);\n    print(a);\n    let b = nope_k;\n}\n'
+    cn = lambda i: fx_note('$/cancelRequest', {'id': i})  # noqa: E731
+    hov = R('textDocument/hover', {**fx_td(K), 'position': {'line': 5, 'character': 9}})
+    com = R('textDocument/completion', {**fx_td(K), 'position': {'line': 6, 'character': 10}})
+    sym = R('textDocument/documentSymbol', fx_td(K))
+    g = [[R('initialize', {'capabilities': {}})], [fx_note('initialized', {}), fx_open(K, k_text)],
+         [fx_change(K, 2, {'range': fx_rng(7, 12, 7, 18), 'text': 'twice'}), hov, com, sym, cn(hov['id']), cn(com['id'])],
+         [cn(sym['id'])]]
+    hov2 = R('textDocument/hover', {**fx_td(K), 'position': {'line': 5, 'character': 13}})
+    dfn = {'jsonrpc': '2.0', 'id': 'd1', 'method': 'textDocument/definition', 'params': {**fx_td(K), 'position': {'line': 5, 'character': 13}}}
+    g += [[fx_change(K, 3, {'range': fx_rng(7, 17, 7, 17), 'text': '(a)'}), dfn, hov2, cn('d1'), cn(str(hov2['id']))],
+          [R('textDocument/hover', {**fx_td(K), 'position': {'line': 6, 'character': 10}}), cn(99)],
+          [R('shutdown', None)], [fx_note('exit', None)]]
+    out['cancel'] = g
     # A document the checker really crashes on (CRASH_MARK), edited many times (each edit
     # analyses it again: klc fails each analysis and goes on), with a program and its module
     # (the module CRASH_MOD's), requests on all of them, the mark taken out and put back, a
@@ -982,6 +1001,8 @@ FIXTURE_FAULTS = {
     'mature': ['analysis:10,analysis:11', 'request:shutdown', 'request:initialize', 'analysis:3,analysis:30', 'analysis:20,request:textDocument/formatting:3'],
     'nluri': ['request:textDocument/documentSymbol', 'request:textDocument/documentSymbol:2'],
     'batch': ['analysis:4,analysis:5', 'analysis:3,request:textDocument/documentSymbol:2'],
+    # (A death in a cancelled request: the supervisor answers it -32803; in its answer's write.)
+    'cancel': ['request:textDocument/hover', 'write:textDocument/hover', 'request:textDocument/completion', 'analysis:2,request:textDocument/hover:2'],
     'crash': ['crash:' + CRASH_MARK, 'crash:' + CRASH_MOD, f'crash:{CRASH_MARK},crash:{CRASH_MOD}', f'crash:{CRASH_MARK},analysis:3',
               f'crash:{CRASH_MARK},analysis:9', f'crash:{CRASH_MARK},request:textDocument/documentSymbol:2',
               f'crash:{CRASH_MARK},write:textDocument/documentSymbol:4', f'crash:{CRASH_MOD},request:textDocument/hover'],

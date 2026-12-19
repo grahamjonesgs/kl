@@ -28,7 +28,9 @@
 //! waiting, handles them and publishes the diagnostics (a batch). Here the worker says when it is
 //! ready (`B`), and is sent every message received since, then a `batch` control (or, when the
 //! client's input has ended, its input is closed instead: klc handles the messages before the end
-//! and exits without publishing).
+//! and exits without publishing). The worker reads a batch whole before handling it, and answers
+//! a request cancelled later in the batch RequestCancelled (lsp.kl `cancelled`); it marks and
+//! reports that request as any other (`M`, `S`), so nothing here changes for it.
 //!
 //! **The protocol.** To the worker: a client's message as `Content-Length: N`, a control as
 //! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`). From the
