@@ -4785,6 +4785,16 @@ Open:
     (no mtime or inode in the library); or skip it when the previous one is under, say, 100 ms old.
     The bench's `hover-only` scenario (§89.6) tracks it for R3 to R7.
 
+- **R3 follow-ups (phase A3, 2026-12-19; SELF_HOSTING_PLAN §92):**
+  - **The cache check under faults:** `KLK_LSP_CACHECHECK=1` on the fault and batch records (lspgold
+    given a klc that sets it) differs on 415 of 904 records (413 on lspA2): the kept answer comes
+    from a failed or poisoned analysis or probe while the fresh pass ignores faults and poison, and a
+    `published:N` death loses the publish the check holds captured. Skipping the comparison for a
+    request or publish that read a failed analysis or probe, and emitting the captured publish before
+    the `published:` fault, would make it a gate over the fault families too (§92.6).
+  - **A fault form of the two-programs fixture** (the R2 review's MINOR 4) would also cover R3's
+    path: a death in the program analysis `program_of` makes for a skipped module during `publish`.
+
 ## 5. Checks still to run
 
 - **JTAG debugging: tried on 2026-11-23**, with the CPU session's debug

@@ -13901,22 +13901,22 @@ Not rerun: the full gates.sh (no klk/*.kl logic changed; a comment only, so klc-
 the first build by its line numbers). A first props run took 15 minutes before starting because the
 list was built with a quadratic `set()` in a comprehension; fixed before the run above.
 
-## 92. Phase A3: R3, lazy publish (2026-12-19) — STOPPED at the parity check, for decision 9
+## 92. Phase A3: R3, lazy publish (2026-12-19)
 
 Branch `lspA3` from lspA2 2f5a3e5 (§89; §90 and §91 are other branches'): step R3 of the post-h2
 design (~/.cache/kl-posth2-tmp/posth2-design.md, revision 1, "R3. The program supplies its
-modules' diagnostics", with the design review's m4). **The step stops here:** the parity check
-found published diagnostics that differ, two of them in stored records, and the design says any
-difference stops R3 for Graham's decision 9. Nothing was stored: tests/expect is lspA2's. The
-implementation is committed so that it can be judged and, if accepted, finished (92.5).
+modules' diagnostics", with the design review's m4). The parity check found published
+diagnostics that differ (92.2), so the step stopped for decision 9; **Graham chose (a), accept
+R3's answers** (92.3), and the step was finished. Commits: the implementation and the stop report
+d4c985ae, the benchmark 8ab39bc0, the stored answers 61665ce9 (kept apart), `KLK_LSP_NOCACHE` back
+to R2's meaning b825633d (92.1), this write-up.
 
 ### 92.1 The design as built
 
 lsp_server.kl `publish`:
 - For each open document in URI order, a document without `fn main` whose `program_of` is an open
   program is **not analysed**, and its own analysis (one a request made) is **not read**: it
-  supplies no diagnostics, to itself or to others. Its program (`program_of`'s choice) is kept for
-  the dirty loop. `program_of` analyses the candidate programs in the order `analysed` did, so the
+  supplies no diagnostics, to itself or to others. `program_of` analyses the candidate programs in the order `analysed` did, so the
   programs' analyses come in the same order as before.
 - Every other document (a program, a module of no open program) is analysed as before, and the
   dirty loop is unchanged: a module's diagnostics are the ones the made analyses show on it, deduped
@@ -13925,9 +13925,12 @@ lsp_server.kl `publish`:
   whole-program analysis, with its program's other modules as `context`) is made only for a request
   about it (R4 removes those); and what is published doesn't depend on which requests were asked
   (the review's m4).
-- **`KLK_LSP_NOCACHE=1` publishes as before R3 too** (`eager`: every document analysed, a module's
-  own analysis left out of its own diagnostics only). It is the reference of both R2 and R3, so the
-  lspnocache gate compares lazy and eager publishing on every multi-document record at every run.
+- **`KLK_LSP_NOCACHE=1` keeps R2's meaning** (every change drops every analysis) and publishes
+  lazily too, so lspnocache compares cache on and off under one publish rule. The first build
+  (d4c985ae) made it publish eagerly as well, the reference of the parity check (92.2); once
+  decision 9 accepted R3's answers, that reference differs from the stored records by design (the
+  two multidoc records of 92.2, at every lspnocache run), so b825633d took it back out, with
+  `publish`'s now-dead per-document `programs` vector.
 - Documented in lsp_server.kl's header and `publish`, klk/ARCHITECTURE.md §6, lspgold.py's
   `--nocache` text.
 
@@ -13941,7 +13944,7 @@ differ**, 0 stale, 3 harness failures.
   `crash:` (alone or with `request:`/`probe:`): the lazy publish makes fewer analyses, so the deaths
   fall elsewhere, or (`crash:CRASHMOD`, a crash in a module's text) no longer at publish. The 3
   harness failures are `analysis:N` past the new count. These are the design's expected class and
-  would be `--respec`'d (92.5); each kind keeps its count with K0 and K.
+  are `--respec`'d (92.5); each kind keeps its count with K0 and K.
 - **2 are replies outside every allowed class:** the multidoc records `corpus
   tests/fail/modules_unknown_types/main.kl modules-first` and `program-first`. In both, the
   publish of m.kl loses a duplicate:
@@ -13953,14 +13956,13 @@ differ**, 0 stale, 3 harness failures.
   | 2:13 `unknown type \`Point\`` (bare: shapes.kl's module-rooted analysis, which doesn't load main.kl) | yes | **no** |
 
   The keys differ (the message carries the help), so dedup kept both before.
-- **`KLK_LSP_NOCACHE=1` reproduces the stored records** (eager publish): the five sessions above
-  and modules_unknown_types, `--nocache --nocache-all`, 89 jobs, 0 differ. The difference is the
-  lazy publish alone. (The whole `--nocache-all` run waited behind another session's gates for the
-  corpus lock and was not run.)
+- **The eager build reproduced the stored records** (d4c985ae's `KLK_LSP_NOCACHE=1`, which then
+  published eagerly): the five sessions above and modules_unknown_types, `--nocache --nocache-all`,
+  89 jobs, 0 differ. The difference is the lazy publish alone.
 
 **Constructed sessions** (~/.cache/kl-lspA3-tmp/probes/r3scen.py, from the R2 review's harness:
 each session run with the lspA2 build, with this build, with this build under
-`KLK_LSP_CACHECHECK=1` and under `KLK_LSP_NOCACHE=1`; each once with publishes alone and once with
+`KLK_LSP_CACHECHECK=1` and under `KLK_LSP_NOCACHE=1` (eager then); each once with publishes alone and once with
 hover, definition, symbols and `use ` completion after every step). 20 sessions: **14 equal** (the
 program with a parse error, a type error, a missing module, a second `fn main`; ownership errors
 in a module; a module only a sibling uses; two programs sharing modules, one with a parse error);
@@ -13988,7 +13990,9 @@ request's answer is the same):
 R3 only removes sources (a subset of the analyses), so it never shows a diagnostic the eager
 publish didn't, but the first copy of a key can change (class 1) and the order can (class 2).
 
-### 92.3 Decision 9 (Graham's)
+### 92.3 Decision 9: Graham chose (a), 2026-12-19
+
+The options, as put to Graham:
 
 - **(a) Accept R3's answers.** A module of an open program then shows exactly what its program's
   analysis says (what `klc check main.kl` says), independent of the URIs' sort order and of which
@@ -14000,16 +14004,18 @@ publish didn't, but the first copy of a key can change (class 1) and the order c
 - **(b) Reject.** Keep the eager publish; R3's gain (92.4) is then not available until R4, which
   would face the same question.
 
-**Recommendation: (a).** Every removed or changed line came from a module-rooted analysis whose
+The recommendation was (a): every removed or changed line came from a module-rooted analysis whose
 view of the program is partial; none is information the program's analysis lacks, except the
-repeated cycle report.
+repeated cycle report. **Graham chose (a), 2026-12-19.** The two multidoc records were stored
+(92.5), and the three classes of 92.2 are R3's behaviour.
 
 ### 92.4 The benchmark
 
 tests/lsp/bench/bench.py, under the corpus lock and kl-heavy.sh, both runs on an idle machine.
 Before: the lspA2 build (build3, sources adc68869, 2f5a3e5's) on this tree, started at load 1.2
-(each scenario 0.8 to 1.2). After: this build (build/, bootstrap/build.sh, sources e2199ec6: d4c985ae
-but for one comment of `publish`), started at load 1.8 (each scenario 0.7 to 1.6), after another
+(each scenario 0.8 to 1.2). After: d4c985ae's build (build/, bootstrap/build.sh, sources e2199ec6:
+d4c985ae but for one comment of `publish`; b825633d changes only the `KLK_LSP_NOCACHE` path and
+removes dead code, so its publish is the same), started at load 1.8 (each scenario 0.7 to 1.6), after another
 session's gates released the lock. Logs and JSON in ~/.cache/kl-lspA3-tmp/bench (before, after).
 
 | scenario | lspA2 (before) | R3 (after) | change, seconds |
@@ -14038,12 +14044,59 @@ session's gates released the lock. Logs and JSON in ~/.cache/kl-lspA3-tmp/bench 
   1.5 x; the peaks 211 and 210 MB against 450). `restore` and `small` were not run (R3 doesn't
   change the restore; C3 does).
 
-### 92.5 Not done, because the step stopped
+### 92.5 The stored answers (61665ce9)
 
-- No stored record was changed. If (a): `--update` the two multidoc records; `--respec` the five
-  fault and batch sessions above (reason: the lazy publish makes fewer analyses) and check them with
-  `--explain --against` lspA2 `--respec ...`; `--update` their keys; `--only fault,batch,multidoc
-  --twice`.
-- Not run: `sh6.py props --parts cache` (the cache check on the multidoc and fault families: the
-  constructed sessions above are clean under it), the whole `lspgold --nocache-all`, and
-  `refactor_check.py`'s full gates.
+The design's 1.4 procedure, with the lspA2 build as K0 (logs in ~/.cache/kl-lspA3-tmp/logs):
+1. `lspgold.py --explain --against` K0 `--allow fault:analysis,fault:restore,fault:crash,
+   batch:analysis,batch:restore,batch:crash,multidoc --respec 'SESSION=the lazy publish (R3) makes
+   fewer analyses'` for the five sessions: **`--explain: PASS`**. 41 records differ (92.2), every
+   changed one in the allowed classes, no base record changed; the five sessions judged by kind:
+
+   | session | specs K0 -> K | request | write | analysis | probe | answered | published | crash | renumbered |
+   |---|---|---|---|---|---|---|---|---|---|
+   | fault fixture crash | 26 -> 26 | 6 | 3 | 10 | | 4 | 2 | 8 | 0 |
+   | batch fixture crash | 26 -> 26 | 6 | 3 | 10 | | 4 | 2 | 8 | 0 |
+   | fault fixture mature | 27 -> 27 | 9 | 4 | 10 | | 5 | 2 | | 8 |
+   | batch fixture mature | 26 -> 26 | 8 | 4 | 9 | | 5 | 2 | | 7 |
+   | fault gen modules_borrow | 39 -> 39 | 12 | 6 | 13 | 5 | 5 | 2 | | 9 |
+
+   Every kind keeps its count. The two crash fixtures' specs are the same; their records changed
+   because the deaths fall elsewhere (`crash:CRASHMOD`, a crash in a module's text, no longer fires
+   at a publish, only at a request about the module).
+2. `--respec` of the five (lsp-specs.txt): mature's and modules_borrow's quartile `analysis:N` specs
+   renumbered (e.g. modules_borrow `analysis:12` -> `analysis:10`, `analysis:25` -> `analysis:20`).
+   The hand-written fixture specs it names as dropped are the ones R2 already dropped (§89.3:
+   mature's `analysis:3,analysis:30`, batch mature's `analysis:20,request:...formatting:3`).
+3. `--update` of the respec's 173 keys and the two multidoc records: 151 jobs, 70 stored (46
+   changed or new), 24 stale removed.
+4. `--only fault,batch,multidoc --twice`: 1,044 jobs, 0 differ, 0 unstable.
+
+### 92.6 Verification
+
+On b825633d's build (bootstrap/build.sh, the fixed point held at both targets; sources f8b25205):
+
+| run | result |
+|---|---|
+| `lspgold.py` (every family) | 5,175 jobs, 0 differ, 0 stale |
+| `lspgold.py --nocache --nocache-all` (cache off, every record) | 4,876 jobs, 0 differ (299 analysis-counting fault and batch records left out) |
+| `sh6.py props --parts cache` (sessions generated for this tree; 8ab39bc0's build, the same publish) | 911 jobs (89 multi-document, 675 of 6,747 single-document, the fixtures, 140 multidoc), 0 differ, 0 harness failures |
+| the cache check on fault, batch and multidoc (below) | multidoc 0 differ; fault/batch: the faults' own artefact, as on lspA2 |
+| the constructed sessions (92.2) | lazy = its cache check = `KLK_LSP_NOCACHE=1` in all 20; against lspA2 the 6 of decision 9 |
+
+**The cache check on the fault families.** sh6.py props runs the cache check on the supervisor's
+fixtures without faults. To run it on every fault and batch record, lspgold was given a klc that
+sets `KLK_LSP_CACHECHECK=1` and execs build/klc (a wrapper; lspgold removes the variable from the
+server's environment), so a `KLK_LSP_CACHECHECK` line in a record's stderr makes it differ:
+- multidoc (140): 0 differ.
+- fault and batch: 415 of 904 differ; lspA2's build, the same way against its own records: 413.
+  All of it is the cache check meeting the faults, not the cache: in a record with an `analysis:`,
+  `probe:` or `crash:` death the kept answer comes from the failed or poisoned analysis ("klc's
+  checker failed", or an empty answer) while the fresh pass, which ignores faults and poison by
+  design, makes a real one; in a `published:N` record (65) the worker dies while the cache check
+  holds the publish captured, so the record loses it, with no `KLK_LSP_CACHECHECK` line. No record
+  whose faults don't fail an analysis or a probe (base, `request:`, `write:`, `answered:`) differs.
+  A cache check that skips faulted analyses would make this a usable gate (OPEN_ITEMS).
+
+### 92.7 Gates
+
+(Filled in after the run.)
