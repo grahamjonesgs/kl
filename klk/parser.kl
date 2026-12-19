@@ -689,7 +689,7 @@ impl Parser {
             let on_enum = self.peek_at(k) == Tok.Enum;
             if on_enum && self.any_attr_not(attrs[..]) {
                 let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
-                self.push(Diag.error(at, format("an enum takes only `#[derive(...)]` and the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]`")).note(None, format(ATTR_PLACES)));
+                self.push(Diag.error(at, format("an attribute must come before a struct, a top-level variable or a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable")));
                 var kept: [dyn]i64 = [];
                 for a in attrs {
                     if self.enum_attr(a) {
@@ -700,7 +700,13 @@ impl Parser {
             }
             if attrs.len > 0 && !self.at_attr_target() {
                 let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
-                self.push(Diag.error(at, format("an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`")).note(None, format(ATTR_PLACES)));
+                // (A lint attribute's own message, L1b; the others' as before, which the stored
+                // answers of misplaced attributes hold.)
+                if self.any_lint_attr(attrs[..]) {
+                    self.push(Diag.error(at, format("an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`")).note(None, format(ATTR_PLACES)));
+                } else {
+                    self.push(Diag.error(at, format("an attribute must come before a struct, a top-level variable or a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable")));
+                }
             }
             var intrinsic = false;
             for a in attrs {
@@ -811,6 +817,17 @@ impl Parser {
         false
     }
 
+    /// Is any of the attributes `attrs` a lint attribute (`allow`, `warn`, `deny`)?
+    fn any_lint_attr(self, attrs: []const i64) -> bool {
+        for a in attrs {
+            let n = self.tree.attrs[a].name.name;
+            if n == symtab.W_ALLOW || self.name(n) == "warn" || self.name(n) == "deny" {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Is the attribute `a` one an enum takes: `derive` or a lint attribute?
     fn enum_attr(self, a: i64) -> bool {
         let n = self.tree.attrs[a].name.name;
@@ -825,16 +842,33 @@ impl Parser {
         self.attributed.push(Attributed { attrs: al, span: sp(lo, if hi > lo { hi } else { lo }), on: on });
     }
 
-    /// Attributes before a method of an `impl` or a trait (L1b): parsed, and refused before
-    /// anything but a function (`pub` aside), as `fn` (the method's own) takes them.
+    /// Attributes before a method of an `impl` or a trait (L1b): parsed when they stand before
+    /// a function (`pub` aside), found by looking past their brackets first. Anywhere else in the
+    /// block (before a constant, an associated type, `}`, or brackets that don't close) nothing
+    /// is taken, and the block refuses the `#` as before L1b ("expected `fn` ... found `#`").
     fn method_attrs(var self) -> [dyn]i64 {
-        let attrs = self.attrs();
-        if attrs.len == 0 {
-            return attrs;
-        }
         var k = 0;
-        if self.at_word(symtab.W_PUB) {
-            k = 1;
+        while self.peek_at(k) == Tok.Hash && self.peek_at(k + 1) == Tok.LBracket {
+            var depth = 0;
+            k += 1;
+            loop {
+                match self.peek_at(k) {
+                    Tok.LBracket => depth += 1,
+                    Tok.RBracket => depth -= 1,
+                    Tok.LBrace | Tok.RBrace | Tok.Semi | Tok.Eof => return [],
+                    _ => {}
+                }
+                k += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+        if k == 0 {
+            return [];
+        }
+        if self.peek_at(k) == Tok.Ident(symtab.W_PUB) {
+            k += 1;
         }
         let ok = match self.peek_at(k) {
             Tok.Fn | Tok.Unsafe => true,
@@ -842,11 +876,21 @@ impl Parser {
             _ => false,
         };
         if !ok {
+            // A lint attribute (new in L1b, so no stored answer holds the old text) gets its own
+            // message; any other attribute is left to the block, as before.
+            let lint = match self.peek_at(2) {
+                Tok.Ident(n) => n == symtab.W_ALLOW || self.name(n) == "warn" || self.name(n) == "deny",
+                _ => false,
+            };
+            if !lint {
+                return [];
+            }
+            let attrs = self.attrs();
             let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
             self.push(Diag.error(at, format("an attribute in an `impl` or a trait must come before a function")).note(None, format(ATTR_PLACES)));
             return [];
         }
-        attrs
+        self.attrs()
     }
 
     /// One item after its attributes and `pub` (module's match): the item,
@@ -2789,7 +2833,6 @@ impl Parser {
                 Tok.Fn if depth <= 0 && is_ident(self.peek_at(1)) => return,
                 Tok.Ident(k) if depth <= 0 && k == symtab.W_PUB && (self.peek_at(1) == Tok.Fn || self.peek_at(1) == Tok.Unsafe) => return,
                 _ if depth <= 0 && (self.at_unsafe_fn() || self.at_abi_fn()) => return,
-                Tok.Hash if depth <= 0 && self.peek_at(1) == Tok.LBracket => return,
                 Tok.LBrace => depth += 1,
                 Tok.RBrace => depth -= 1,
                 _ => {}
