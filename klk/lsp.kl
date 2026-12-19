@@ -130,7 +130,11 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     // klc's failed analyses, with klc's caught panic.
     lsp_log.PROBES.n = 0;
     lsp_log.PROBES.panicked = false;
-    let r = request(sv, method[..], id, &p);
+    let r = if sv.cachecheck && !sv.replaying && method[..] != "initialize" && method[..] != "shutdown" {
+        checked_request(sv, method[..], id, &p)
+    } else {
+        request(sv, method[..], id, &p)
+    };
     lsp_log.PROBES.fail = [];
     if lsp_log.PROBES.panicked {
         lsp_log.PROBES.panicked = false;
@@ -207,6 +211,39 @@ fn request(sv: *Server, method: str, id: Json, p0: *const Json) -> Option<i64> {
         None => unsupported(sv, id, method[..]),
     }
     None
+}
+
+/// A request under the cache check (`KLK_LSP_CACHECHECK=1`, R2's property for sh6.py props):
+/// answered from the analyses the server kept, then again with every analysis set aside, as a
+/// server that drops them all at each change would answer now (lsp_server.kl `set_aside`); a
+/// difference is reported on stderr (`cache_differs`). The first answer is the one sent. Its
+/// probes are made again too, not told or counted.
+fn checked_request(sv: *Server, method: str, id: Json, p: *const Json) -> Option<i64> {
+    sv.capturing = true;
+    let r = request(sv, method, id.clone(), p);
+    let first = sv.uncapture();
+    // (The probes' state, kept: the second answer's probes aren't told, counted or failed.)
+    let (n, count, panicked, ctl) = (lsp_log.PROBES.n, lsp_log.PROBES.count, lsp_log.PROBES.panicked, lsp_log.PROBES.ctl);
+    let fail = take(&lsp_log.PROBES.fail);
+    let specs = take(&lsp_log.PROBES.specs);
+    lsp_log.PROBES.n = 0;
+    lsp_log.PROBES.ctl = -1;
+    let kept = sv.set_aside();
+    sv.capturing = true;
+    let _ = request(sv, method, id, p);
+    let second = sv.uncapture();
+    sv.put_back(kept);
+    lsp_log.PROBES.n = n;
+    lsp_log.PROBES.count = count;
+    lsp_log.PROBES.panicked = panicked;
+    lsp_log.PROBES.ctl = ctl;
+    lsp_log.PROBES.fail = fail;
+    lsp_log.PROBES.specs = specs;
+    lsp_server.cache_differs(method, first[..], second[..]);
+    for b in first.iter() {
+        sv.emit(b.clone());
+    }
+    r
 }
 
 fn unsupported(sv: *Server, id: Json, method: str) {
@@ -413,6 +450,11 @@ pub fn replay(path: str) -> i64 {
     var sv = Server.new(-1);
     for k in 0..events.len {
         let e = &events[k];
+        // R2: at each batch's start, the disk files the analyses read are read again, as the
+        // worker does.
+        if k == 0 || events[k - 1].kind == lsp_log.EV_PUBLISH {
+            sv.check_disk();
+        }
         if e.kind == lsp_log.EV_TARGET {
             sv.target = e.text.clone();
         } else if e.kind == lsp_log.EV_MESSAGE {
@@ -559,6 +601,8 @@ pub fn worker() -> i64 {
             parsed.push(ok);
         }
         let gone = cancelled(msgs[..]);
+        // R2: the disk files the analyses read, read again before the batch's first message.
+        sv.check_disk();
         for i in 0..frames.len {
             if frames[i].control {
                 let c = match json.parse(frames[i].body[..]) {

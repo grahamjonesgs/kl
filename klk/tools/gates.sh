@@ -18,6 +18,9 @@
 #   unittests   K test klk/main.kl and K test klk/tools.kl: klk's own `test fn`s (§81; the Fable
 #               review found no gate ran them)
 #   lspgold     klk/tools/lspgold.py --compiler K: the language server's stored answers (§81)
+#   lspnocache  klk/tools/lspgold.py --compiler K --nocache: the same records with the server's
+#               analysis cache off (KLK_LSP_NOCACHE=1, R2's reference, §89), but the fault and
+#               batch records whose spec counts analyses: the cache changes no answer
 #   frozen      klk/tools/frozen.py --compiler K: klc's answers on the probes, SH5m's mutants,
 #               fmt's, Markdown's and gen-board's mutants (§81; the probes from the repository's
 #               tests/frozen/sh5-corpus.tar.xz, unpacked into ~/.cache/kl-sh5-corpus)
@@ -34,7 +37,7 @@
 #               toolchain checkouts beside this one, or KLAUSSCPU_LLVM_BIN, KLC_KLAUSSCPU_RUNTIME,
 #               KLC_KLAUSSCC, are missing) are counted, and any FAILS the gate unless --allow-skips
 #               (§81.7: after h2 the suite is the only judge of them)
-# --quick: expect, lspgold and frozen every 10th job, props every 4th, fixedpoint --quick.
+# --quick: expect, lspgold, lspnocache and frozen every 10th job, props every 4th, fixedpoint --quick.
 # Environment: GATES_CARGO (default `cargo`): the cargo command, e.g. a slot wrapper
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
 # Whole-corpus gates take long (on 24 cores, a busy machine: expect 3-5 min, unittests 2, lspgold
@@ -77,7 +80,7 @@ want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }
 
-GATES=(build-info corpus expect unitgold unittests lspgold frozen selfcheck props applyfix fixedpoint suite)
+GATES=(build-info corpus expect unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
 RESULTS=()
 NOTES=()
 FLAGS=()
@@ -246,6 +249,7 @@ gate expect python3 klk/tools/expect.py --compiler "$K" --every $EVERY --tmp "$W
 gate unitgold python3 klk/tools/unitgold.py --compiler "$K" --tmp "$WORK/unitgold"
 gate unittests unittests
 gate lspgold python3 klk/tools/lspgold.py --compiler "$K" --every $EVERY --tmp "$WORK/lspgold"
+gate lspnocache python3 klk/tools/lspgold.py --compiler "$K" --nocache --every $EVERY --tmp "$WORK/lspnocache"
 gate frozen python3 klk/tools/frozen.py --compiler "$K" --every $EVERY --tmp "$WORK/frozen" "${FROZEN_ARGS[@]}"
 gate selfcheck selfcheck
 gate props props

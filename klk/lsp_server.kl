@@ -13,7 +13,22 @@
 //! Relies on: lsp_base.kl (`analyze`, `Analysis`), lsp_log.kl (`Log`, `Faults`), lsp_symbols.kl
 //! (`Server.new` sets pipeline.kl `LSP_FRONT_HOOK` to its `outline`), pipeline.kl, json.kl.
 //!
+//! Analyses are kept until an edit can change them (R2, SELF_HOSTING_PLAN §89): `changed` drops,
+//! at each opened, changed or closed document, its own analysis, each analysis whose reads of its
+//! file would now find something else (`reads_hold`) and every failed one; `check_disk` reads the
+//! disk files the analyses read again at each batch's start; `analysed` chooses a module's program
+//! again, and refreshes the analysis' open documents, at its first use after a change.
+//! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`, the server before R2:
+//! R2's reference); `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice,
+//! from the kept analyses and with every analysis set aside (`set_aside`), and reports a
+//! difference.
+//!
 //! Invariants:
+//!  - An analysis kept (not dropped by `changed` or `check_disk`) equals what a fresh analysis
+//!    would give now, once `analysed` has checked it: its inputs are its document's text, the
+//!    target, its `reads`, its `program` and `context` (compared at use) and `open` (refreshed at
+//!    use); nothing else an analysis reads may change while it is kept (established here, relied
+//!    on by every request and `publish`; checked by lspgold.py --nocache and sh6.py props).
 //!  - `Server.new` must run before the first analysis: it installs `LSP_FRONT_HOOK`, without
 //!    which no analysis has an outline or a captured module (established here, relied on in
 //!    lsp_base.kl `analyze`; see its header).
@@ -31,6 +46,7 @@ use lsp_log;
 use lsp_log.{Log, Faults};
 use lsp_base;
 use lsp_base.{Analysis, Lines, OpenRef, Shown};
+use paths;
 use lsp_symbols;
 use pipeline;
 
@@ -42,6 +58,12 @@ pub struct Doc {
     analysis: Option<Analysis>,
     /// Changed since its diagnostics were published.
     dirty: bool,
+    /// Does its text declare `fn main` (lsp_base.kl `has_main`: a program, not a module)? 1 or
+    /// 0; -1 not yet known since its last change (`main_of`, which `program_of` asks at every
+    /// check of a module's analysis, R2).
+    main: i64,
+    /// The server's `gen` when its analysis was made or last checked (`analysed`, R2).
+    checked: i64,
 }
 
 pub struct Server {
@@ -64,6 +86,21 @@ pub struct Server {
     /// The documents whose next analysis is the failed one (the supervisor's poisoned
     /// analyses: the worker died in them).
     poisoned: [dyn]String,
+    /// `KLK_LSP_NOCACHE=1`, R2's reference (SELF_HOSTING_PLAN §89): every change of a document
+    /// or of a file an analysis read drops every analysis, as the server did before R2.
+    nocache: bool,
+    /// The changes so far: of the open documents (opened, changed, closed) and of the disk files
+    /// the analyses read (`check_disk`). An analysis checked at this count needs no check.
+    gen: i64,
+    /// `KLK_LSP_CACHECHECK=1` (sh6.py props, R2's property): each request and publish is made
+    /// again with every analysis dropped, and a difference reported (lsp.kl `checked_request`,
+    /// `publish_dirty`).
+    cachecheck: bool,
+    /// The cache check's second answer is being made: nothing is told, no fault counted.
+    checking: bool,
+    /// `send` keeps what it would write in `captured` instead (the cache check).
+    capturing: bool,
+    captured: [dyn]String,
 }
 
 /// The message of a request klc caught a panic in (lsp.rs).
@@ -82,13 +119,13 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [] }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, capturing: false, captured: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying
     /// but for the restore's analyses).
     pub fn tell(self, line: str) {
-        if self.ctl < 0 || (self.replaying && !self.restoring) {
+        if self.ctl < 0 || (self.replaying && !self.restoring) || self.checking {
             return;
         }
         let _ = child.write_all(self.ctl, line);
@@ -166,6 +203,21 @@ impl Server {
             }
         }
         let body = m.text();
+        if self.capturing {
+            self.captured.push(body);
+            return;
+        }
+        self.emit(body);
+    }
+
+    /// What `send` kept since `capturing` was set, and back to writing.
+    pub fn uncapture(var self) -> [dyn]String {
+        self.capturing = false;
+        take(&self.captured)
+    }
+
+    /// Writes a message's body, framed (logged).
+    pub fn emit(var self, body: String) {
         if let Some(l) = self.log {
             l.sent(body[..]);
         }
@@ -213,12 +265,13 @@ impl Server {
             let text = format(p.str_at(["textDocument", "text"][..]).unwrap_or(""));
             let version = p.num_at(["textDocument", "version"][..]);
             let k = self.find(uri[..]);
+            let u = uri.clone();
             if k >= 0 {
-                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true };
+                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1 };
             } else {
-                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true });
+                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1 });
             }
-            self.invalidate();
+            self.changed(u[..]);
         } else if method == "textDocument/didChange" {
             let k = self.find(uri[..]);
             if k < 0 {
@@ -245,7 +298,8 @@ impl Server {
                 }
             }
             self.docs[k].version = p.num_at(["textDocument", "version"][..]);
-            self.invalidate();
+            self.docs[k].main = -1;
+            self.changed(uri[..]);
         } else if method == "textDocument/didSave" {
             let k = self.find(uri[..]);
             if k >= 0 {
@@ -255,8 +309,8 @@ impl Server {
             let k = self.find(uri[..]);
             if k >= 0 {
                 self.docs.remove(k);
-                self.notify("textDocument/publishDiagnostics", Obj.new().put("uri", Json.Str(uri)).put("diagnostics", json.empty_arr()).done());
-                self.invalidate();
+                self.notify("textDocument/publishDiagnostics", Obj.new().put("uri", Json.Str(uri.clone())).put("diagnostics", json.empty_arr()).done());
+                self.changed(uri[..]);
             }
         } else if method == "workspace/didChangeConfiguration" {
             let t = if p.null_at(["settings", "kl"][..]) { p.str_at(["settings", "target"][..]) } else { p.str_at(["settings", "kl", "target"][..]) };
@@ -265,8 +319,8 @@ impl Server {
         }
     }
 
-    /// A document changed, was opened or closed: it may be a module of the others, so every
-    /// analysis is redone, and every document's diagnostics published again.
+    /// Every analysis dropped, and every document's diagnostics published again (a new target;
+    /// any change under `KLK_LSP_NOCACHE=1`, as the server did before R2).
     pub fn invalidate(var self) {
         for i in 0..self.docs.len {
             self.docs[i].analysis = None;
@@ -274,6 +328,121 @@ impl Server {
         }
     }
 
+    /// Document `uri` was opened, changed or closed (R2, SELF_HOSTING_PLAN §89). Dropped: its own
+    /// analysis; each other analysis that read its file (`same_file`) and would now find
+    /// something else there (`reads_hold`: the open document's text, or the disk's once it is
+    /// closed); and every failed analysis, so that a death retries at the next change of any
+    /// document, as before R2. Every document is published again, as before, so an analysis kept
+    /// gives the same bytes. Whether a module's program changed is asked at its analysis' next use
+    /// (`analysed`). `KLK_LSP_NOCACHE=1`: every analysis is dropped (`invalidate`).
+    fn changed(var self, uri: str) {
+        self.gen += 1;
+        if self.nocache {
+            self.invalidate();
+            return;
+        }
+        let path = lsp_base.uri_to_path(uri);
+        let open = self.open_docs();
+        for i in 0..self.docs.len {
+            self.docs[i].dirty = true;
+            let mine = self.docs[i].uri[..] == uri;
+            var keep = false;
+            match self.docs[i].analysis {
+                Some(a) => keep = !mine && !a.failed && reads_hold(a, open[..], path[..]),
+                None => {}
+            }
+            if !keep {
+                self.docs[i].analysis = None;
+            }
+        }
+    }
+
+    /// At a batch's start, before any of its messages (R2): the disk files the analyses read
+    /// (not found in an open document) are read again, and an analysis that would now find
+    /// another text, or a file that appeared or went, is dropped, with every failed analysis;
+    /// every document is then published again. So a `git checkout` is seen by the batch's first
+    /// request. (There is no mtime, lib/fs.kl's `Meta` has none: the texts are compared, each
+    /// file read once.) `KLK_LSP_NOCACHE=1`: such a change drops every analysis. Nothing when no
+    /// file changed.
+    pub fn check_disk(var self) {
+        var seen: [dyn]String = [];
+        var found: [dyn]paths.Read = [];
+        var stale: [dyn]bool = [];
+        var any = false;
+        for i in 0..self.docs.len {
+            var gone = false;
+            match self.docs[i].analysis {
+                Some(a) => {
+                    for r in a.reads.iter() {
+                        if r.open {
+                            continue;
+                        }
+                        var j = -1;
+                        for q in 0..seen.len {
+                            if seen[q] == r.path {
+                                j = q;
+                                break;
+                            }
+                        }
+                        if j < 0 {
+                            seen.push(r.path.clone());
+                            found.push(paths.read_module(r.path[..]));
+                            j = seen.len - 1;
+                        }
+                        if !lsp_base.same_read(&found[j], &r.got) {
+                            gone = true;
+                            break;
+                        }
+                    }
+                }
+                None => {}
+            }
+            stale.push(gone);
+            any = any || gone;
+        }
+        if !any {
+            return;
+        }
+        self.gen += 1;
+        if self.nocache {
+            self.invalidate();
+            return;
+        }
+        for i in 0..self.docs.len {
+            self.docs[i].dirty = true;
+            var failed = false;
+            match self.docs[i].analysis {
+                Some(a) => failed = a.failed,
+                None => {}
+            }
+            if stale[i] || failed {
+                self.docs[i].analysis = None;
+            }
+        }
+    }
+
+    /// Every analysis set aside, with when it was checked (the cache check's second answer: an
+    /// invalidate-everything server's), until `put_back`. Nothing is told or counted meanwhile.
+    pub fn set_aside(var self) -> [dyn]Kept {
+        var out: [dyn]Kept = [];
+        for i in 0..self.docs.len {
+            out.push(Kept { analysis: take(&self.docs[i].analysis), checked: self.docs[i].checked });
+        }
+        self.checking = true;
+        out
+    }
+
+    /// The analyses `set_aside` kept, back in place (the second answer's dropped).
+    pub fn put_back(var self, kept: [dyn]Kept) {
+        var ks = kept;
+        for i in 0..self.docs.len {
+            if i < ks.len {
+                self.docs[i].analysis = take(&ks[i].analysis);
+                self.docs[i].checked = ks[i].checked;
+            }
+        }
+        self.checking = false;
+    }
     /// Analyses document `uri` if its text changed: its index in `docs`, or -1 if it isn't open
     /// (klc's `with_analysis`). A document without `fn main` that an open program uses as a
     /// module is checked with that program's other modules.
@@ -281,6 +450,37 @@ impl Server {
         var k = self.find(uri);
         if k < 0 {
             return -1;
+        }
+        // R2: an analysis kept across a change is checked at its first use after it. A module's
+        // program is chosen again (a program opened, closed or edited may change it, or the
+        // other modules it is checked with), and the open documents its requests read are
+        // refreshed (`Analysis.open`: `use` completion's names, where a diagnostic is shown,
+        // the probes' module texts).
+        if self.docs[k].analysis.is_some() && self.docs[k].checked != self.gen {
+            var keep = true;
+            var failed = false;
+            match self.docs[k].analysis {
+                Some(a) => failed = a.failed,
+                None => {}
+            }
+            if !failed && !self.main_of(k) {
+                let (context, program) = self.program_of(uri);
+                k = self.find(uri);
+                match self.docs[k].analysis {
+                    Some(a) => keep = same_program(&a.program, &program) && same_strs(a.context[..], context[..]),
+                    None => keep = false,
+                }
+            }
+            if keep {
+                let open = self.open_docs();
+                match self.docs[k].analysis {
+                    Some(a) => a.open = open,
+                    None => {}
+                }
+                self.docs[k].checked = self.gen;
+            } else {
+                self.docs[k].analysis = None;
+            }
         }
         if self.docs[k].analysis.is_none() {
             let (context, program) = self.program_of(uri);
@@ -299,7 +499,7 @@ impl Server {
                         lsp_log.die();
                     }
                 }
-            } else if !self.replaying {
+            } else if !self.replaying && !self.checking {
                 self.tell(format("A ", quoted, "\n")[..]);
                 if self.faults.analysis() {
                     lsp_log.report(format("KLK_LSP_FAULT: analysis ", self.faults.analyses)[..]);
@@ -319,7 +519,7 @@ impl Server {
             }
             // `crash:`, a checker that crashes on this text: whenever it is analysed (while a
             // worker restores too), unless the supervisor poisoned it.
-            if !failed && !poisoned && self.faults.crash(self.docs[k].text[..]) {
+            if !failed && !poisoned && !self.checking && self.faults.crash(self.docs[k].text[..]) {
                 lsp_log.report("KLK_LSP_FAULT: crash");
                 if self.ctl >= 0 {
                     lsp_log.die();
@@ -336,6 +536,7 @@ impl Server {
                 self.panicked();
             }
             self.docs[k].analysis = Some(a);
+            self.docs[k].checked = self.gen;
             self.tell("a\n");
         }
         k
@@ -370,18 +571,26 @@ impl Server {
         open
     }
 
+    /// Does document `k`'s text declare `fn main` (a program)? Parsed once a text.
+    pub fn main_of(var self, k: i64) -> bool {
+        if self.docs[k].main < 0 {
+            self.docs[k].main = if lsp_base.has_main(self.docs[k].text[..]) { 1 } else { 0 };
+        }
+        self.docs[k].main == 1
+    }
+
     /// The open program (a document with `fn main`) that uses the document `uri` as a module, if
     /// it has no `fn main` itself: the program's other modules' names, and its URI.
     pub fn program_of(var self, uri: str) -> ([dyn]String, Option<String>) {
         let k = self.find(uri);
-        if k < 0 || lsp_base.has_main(self.docs[k].text[..]) {
+        if k < 0 || self.main_of(k) {
             return ([], None);
         }
         let me = lsp_base.uri_to_path(uri);
         var candidates: [dyn]String = [];
-        for d in self.docs.iter() {
-            if d.uri[..] != uri && lsp_base.has_main(d.text[..]) {
-                candidates.push(d.uri.clone());
+        for i in 0..self.docs.len {
+            if self.docs[i].uri[..] != uri && self.main_of(i) {
+                candidates.push(self.docs[i].uri.clone());
             }
         }
         candidates.sort();
@@ -422,9 +631,38 @@ impl Server {
         if let Some(l) = self.log {
             l.event("p", t[..]);
         }
-        self.publish();
+        if self.cachecheck && !self.replaying {
+            self.checked_publish();
+        } else {
+            self.publish();
+        }
         if let Some(l) = self.log {
             l.after();
+        }
+    }
+
+    /// `publish` under the cache check (`KLK_LSP_CACHECHECK=1`): made from the analyses kept,
+    /// then again with every analysis dropped; a difference is reported (`cache_differs`). The
+    /// first is the one sent.
+    fn checked_publish(var self) {
+        var dirty: [dyn]bool = [];
+        for d in self.docs.iter() {
+            dirty.push(d.dirty);
+        }
+        self.capturing = true;
+        self.publish();
+        let first = self.uncapture();
+        let kept = self.set_aside();
+        for i in 0..self.docs.len {
+            self.docs[i].dirty = dirty[i];
+        }
+        self.capturing = true;
+        self.publish();
+        let second = self.uncapture();
+        self.put_back(kept);
+        cache_differs("publish", first[..], second[..]);
+        for b in first.iter() {
+            self.emit(b.clone());
         }
     }
 
@@ -498,7 +736,7 @@ impl Server {
             }
             self.notify("textDocument/publishDiagnostics", params.done());
             // klk's own `published:` fault: the worker dies after this notification.
-            if self.ctl >= 0 && !self.replaying && self.faults.published() {
+            if self.ctl >= 0 && !self.replaying && !self.checking && self.faults.published() {
                 lsp_log.report(format("KLK_LSP_FAULT: published ", self.faults.pubs)[..]);
                 lsp_log.die();
             }
@@ -527,6 +765,78 @@ impl Server {
         }
         let j = Obj.new().put("d", Json.Arr(d)).put("c", Json.Arr(c)).put("f", Json.Arr(f)).done();
         format("S ", j.text(), "\n")
+    }
+}
+
+/// An analysis set aside by the cache check (`Server.set_aside`).
+pub struct Kept {
+    analysis: Option<Analysis>,
+    checked: i64,
+}
+
+/// Would each of analysis `a`'s reads of the file `path` find what it found (R2), the open
+/// documents being `open` (sorted by URI)? One found in another place but the same (an open
+/// document's text that is the disk's, or the reverse) is kept, its place updated, so that
+/// `check_disk` reads the disk's files alone.
+fn reads_hold(a: *Analysis, open: []const OpenRef, path: str) -> bool {
+    for i in 0..a.reads.len {
+        if !lsp_base.same_file(a.reads[i].path[..], path) {
+            continue;
+        }
+        let (o, got) = lsp_base.lookup(open, a.reads[i].path[..]);
+        if !lsp_base.same_read(&got, &a.reads[i].got) {
+            return false;
+        }
+        a.reads[i].open = o;
+    }
+    true
+}
+
+fn same_program(a: *const Option<String>, b: *const Option<String>) -> bool {
+    match *a {
+        Some(x) => match *b {
+            Some(y) => x[..] == y[..],
+            None => false,
+        },
+        None => b.is_none(),
+    }
+}
+
+fn same_strs(a: []const String, b: []const String) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is environment variable `name` set, and neither empty nor `0`?
+fn env_on(name: str) -> bool {
+    match os.getenv(name) {
+        Some(v) => v.len > 0 && v != "0",
+        None => false,
+    }
+}
+
+/// The cache check's verdict (`KLK_LSP_CACHECHECK=1`): `what`'s messages from the analyses
+/// kept (`first`) and with every analysis dropped (`second`); a difference reported on stderr,
+/// `KLK_LSP_CACHECHECK: WHAT differs`, with the first message that does.
+pub fn cache_differs(what: str, first: []const String, second: []const String) {
+    var n = first.len;
+    if second.len > n {
+        n = second.len;
+    }
+    for i in 0..n {
+        let x = if i < first.len { first[i][..] } else { "(none)" };
+        let y = if i < second.len { second[i][..] } else { "(none)" };
+        if x != y {
+            os.eprint(format("KLK_LSP_CACHECHECK: ", what, " differs: message ", i, "\n  kept:  ", x, "\n  fresh: ", y, "\n")[..]);
+            return;
+        }
     }
 }
 

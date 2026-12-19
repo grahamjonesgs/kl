@@ -284,7 +284,20 @@ checker would otherwise end a session that should survive it.
 - An analysis is `pipeline.analyze_text` (front end, checker, ownership stages and mono, as `klc
   check` runs them, with the ide recorder on; the program's modules are read from the open
   documents first, modules.kl `READ_HOOK`, set by lsp_base.kl `analyze`); ide.kl is the index the checker fills while it runs (definitions, types, scopes, hover
-  lines). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
+  lines).
+- Analyses are kept until an edit can change them (R2, exact invalidation; SELF_HOSTING_PLAN §89).
+  An analysis depends on its document's text, the target, every path its loader looked up (its
+  `reads`: what it found there, in an open document or on the disk, or nothing; paths compared as
+  `same_file` does), the program `program_of` chose for a module with that program's other
+  modules (`program`, `context`), and the open documents its requests read (`open`). Opening,
+  changing or closing a document drops its own analysis, each analysis that read its file and
+  would now find something else there, and every failed one (lsp_server.kl `changed`); the disk
+  files read are read again at each batch's start (`check_disk`); a module's program is chosen
+  again, and `open` refreshed, at the first use after a change (`analysed`). Every document is
+  still published after each change, so a kept analysis gives the same bytes. `KLK_LSP_NOCACHE=1`
+  drops every analysis at every change, as before R2: lspgold.py `--nocache` (gate lspnocache)
+  runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request and publish twice,
+  from the kept analyses and with every analysis dropped (sh6.py props, part `cache`). Request families are in lsp_hover, lsp_nav, lsp_complete (+ lsp_complete_traits),
   lsp_symbols, lsp_tokens, lsp_sig, lsp_rename, lsp_fix and lsp_qfix, with shared helpers in lsp_base,
   lsp_common, lsp_iter, lsp_lifetimes, lsp_traits, and lsp_log (session logs and the fault injection
   `KLK_LSP_FAULT` used by the tests).

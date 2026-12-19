@@ -42,6 +42,14 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
             300,000 and all bytes: the status and the bytes read
+  multidoc  sh6.py's multidoc sessions (R2, SELF_HOSTING_PLAN §89): several open documents that
+            share modules, through the live server, each group one batch: every corpus program
+            under tests/ with modules beside it, its modules and it opened and closed in two orders
+            with edits between (`corpus REL modules-first`, `program-first`), and stand-ins of
+            klk's shape in the job's own directory (`fixture NAME`: two programs sharing a module,
+            the one that sorts first opened later; a module of one program; an unsaved new file
+            and `use` completion; the disk changed between batches): digests. Stored with the
+            server's cache; `--nocache` must give the same
 
 The fault and batch sessions' spec lists are tests/expect/lsp-specs.txt (one entry a session).
 
@@ -65,6 +73,12 @@ KEY...` stores what the compiler gives for those records, `--update-all` for the
 (new records only: a changed one, or past --max-changes, is refused unless --force), each change
 printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
 `--twice`: every job twice, reporting the records that differ between the runs.
+
+`--nocache` (R2's reference, §89; gates.sh's lspnocache): the server with KLK_LSP_NOCACHE=1, which
+drops every analysis at every change as the server did before R2, judged against the stored
+records (made with the cache): every one must match but the fault and batch records whose spec
+counts analyses (`analysis:`, `restore:`, `crash:`: the cache makes fewer analyses, so their deaths
+fall elsewhere), which are left out. Nothing is stored, and no record is stale.
 
 `--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
 server's behaviour): after the run, the records that differ, counted by class: new, changed,
@@ -131,7 +145,7 @@ REPO = sh6.REPO
 
 from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
-FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress']
+FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress', 'multidoc']
 BLOCK = 16
 PER_LINE = 8
 # The fault form's generated sessions: one in FAULT_EVERY by path digest (about ten; a threshold, not
@@ -698,6 +712,36 @@ def jobs_batch(ctx):
     return out
 
 
+# -- multidoc --
+
+def multidoc_sessions():
+    """[(name, groups)]: sh6.py's multidoc sessions, the corpus's (its programs under tests/ with
+    modules beside them) and the stand-ins'."""
+    return sh6.md_sessions(gen_programs())
+
+
+def multidoc_job(ctx, jd, groups):
+    """A multidoc session (R2, SELF_HOSTING_PLAN §89) through the live server, each group one
+    batch (sh6.py `live_groups`; its disk changes made between them), in the job's own directory
+    (`$JOB/md`): a digest record."""
+    root = os.path.join(jd, 'md')
+    os.makedirs(root, exist_ok=True)
+    g = sh6.md_resolve(groups, root)
+    xdg = os.path.join(jd, 'xdg')
+    sh6.fresh(xdg)
+    st, tr, err = sh6.live_groups(ctx.k, g, jd, sh6.env_of({'XDG_CACHE_HOME': xdg}))
+    msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
+    rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '', client=client_of(g, jd))
+    if not gold.full():
+        rec = rec[:-1]  # (no tree)
+    return Result(rec, msgs)
+
+
+def jobs_multidoc(ctx):
+    return [Job('multidoc', 'multidoc ' + name, lambda c, jd, groups=groups: multidoc_job(c, jd, groups), 1, src=lambda g=groups: g)
+            for name, groups in multidoc_sessions()]
+
+
 # -- stress --
 
 def stress(k, tmp, close_after):
@@ -759,7 +803,7 @@ def jobs_stress(ctx):
     return [Job('stress', f'stress close after {n} bytes', lambda c, jd, n=n: one(c, jd, n), 3) for n in (100, 300000, sh6.LIVE_MAX)]
 
 
-JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress}
+JOBS = {'sessions': jobs_sessions, 'gen': jobs_gen, 'compl': jobs_compl, 'columns': jobs_columns, 'live': jobs_live, 'fault': jobs_fault, 'batch': jobs_batch, 'stress': jobs_stress, 'multidoc': jobs_multidoc}
 
 
 # ---- the stored records (expect.py's form) ----------------------------------------------------
@@ -1074,6 +1118,10 @@ def main():
                     help='classify the changed records (family, death points, documents) and check the fault and batch sessions\' coverage (§87)')
     ap.add_argument('--allow', default=None, metavar='CLASS,...',
                     help='with --explain: the classes that may change (FAMILY or FAMILY:KIND, e.g. fault:analysis,batch:restore); exit 3 if another changed')
+    ap.add_argument('--nocache', action='store_true',
+                    help='R2\'s reference run (§89): the server with KLK_LSP_NOCACHE=1 (every change drops every analysis) against the '
+                         'stored records, which the server with its cache made; the fault and batch records whose spec counts analyses '
+                         '(NOCACHE_KINDS) are left out. Nothing is stored, and no record is stale')
     ap.add_argument('--accept-base', action='append', default=[], metavar='SESSION=REASON',
                     help='with --explain and --against K0: a fault or batch session (e.g. `batch gen tests/fail/x.kl`) whose base record '
                          'may change, for REASON: its changed records must each show the base\'s change and nothing else')
@@ -1091,7 +1139,15 @@ def main():
         print('lspgold.py: --accept-base needs --explain and --against K0 (its records are checked against the base\'s change)', file=sys.stderr)
         return 2
     accepted_bases(a)  # (a missing reason is refused here, before any work)
+    if a.nocache and (a.updating or a.explain or a.against):
+        print('lspgold.py: --nocache judges the stored records alone: no --update, --explain or --against', file=sys.stderr)
+        return 2
     os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
+    if a.nocache:
+        os.environ['KLK_LSP_NOCACHE'] = '1'
+    else:
+        os.environ.pop('KLK_LSP_NOCACHE', None)
+    os.environ.pop('KLK_LSP_CACHECHECK', None)
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
         if f not in JOBS:
@@ -1113,12 +1169,16 @@ def main():
             return 2
         keys[j.key] = j
     jobs = [j for j in all_jobs if (not a.match or any(m in j.key for m in a.match)) and gold.wanted(a, j.key)]
+    if a.nocache:
+        left_out = [j for j in jobs if counts_analyses(j)]
+        jobs = [j for j in jobs if not counts_analyses(j)]
+        print(f'lspgold.py: --nocache: KLK_LSP_NOCACHE=1; {len(left_out)} fault and batch records whose spec counts analyses left out', file=sys.stderr)
     jobs = [j for i, j in enumerate(jobs) if i % a.every == 0]
     if a.list:
         for j in jobs:
             print(f'{j.shard}\t{j.key}')
         return 0
-    full = not a.match and a.every == 1 and not a.update_keys
+    full = not a.match and a.every == 1 and not a.update_keys and not a.nocache
     print(f'lspgold.py: {len(jobs)} jobs ({", ".join(fams)}), {a.compiler}, {a.jobs} at a time', file=sys.stderr)
     done = [0]
     lock = threading.Lock()
@@ -1257,6 +1317,20 @@ def main():
     if not explained:
         return 3
     return 1 if n_bad else 0
+
+
+# The kinds of fault whose death point is an analysis' number (`analysis:N`, `restore:N`) or
+# every analysis of a text (`crash:MARK`): with R2's cache (§89) the server makes fewer analyses,
+# so these records are the cached server's, and the --nocache run leaves them out.
+NOCACHE_KINDS = ('analysis', 'restore', 'crash')
+
+
+def counts_analyses(j):
+    """Is job J a fault or batch record whose spec has a part of NOCACHE_KINDS?"""
+    if j.family not in ('fault', 'batch'):
+        return False
+    spec = j.key.rsplit(' | ', 1)[-1]
+    return any(x.split(':', 1)[0] in NOCACHE_KINDS for x in spec.split(','))
 
 
 _CTXS = {}

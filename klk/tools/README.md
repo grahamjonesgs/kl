@@ -38,10 +38,11 @@ exit status; refactor_check.py refuses a summary that isn't a whole run of the t
 | expect | expect.py | the repository's corpus: status, diagnostics, IR digests, run output, fmt, doc, the command line (tests/expect/*.txt, tests/ir.sums) |
 | unitgold | unitgold.py | the Rust checker unit tests' programs at hook D (tests/expect/unit-*.txt) |
 | unittests | `klc test klk/main.kl`, `klk/tools.kl` | klk's own `test fn`s |
-| lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults (tests/expect/lsp-*.txt) |
+| lspgold | lspgold.py | the language server: stored sessions, generated sessions, faults, several open documents sharing modules (`multidoc`) (tests/expect/lsp-*.txt) |
+| lspnocache | lspgold.py --nocache | the same records with the server's analysis cache off (KLK_LSP_NOCACHE=1, SELF_HOSTING_PLAN §89), but the fault and batch records whose spec counts analyses: the cache changes no answer |
 | frozen | frozen.py | the Rust klc's answers on the probes and on generated mutants (tests/expect/frozen-*.txt) |
 | selfcheck | stages.py selfcheck | every corpus program under `--self-check` |
-| props | sh6.py sessions, sh6.py props | rename keeps the IR, fmt is idempotent and keeps the tokens, no crash on broken text |
+| props | sh6.py sessions, sh6.py props | rename keeps the IR, fmt is idempotent and keeps the tokens, no crash on broken text, the language server's kept analyses answer every request and publish as fresh ones do (`cache`, KLK_LSP_CACHECHECK=1, §89) |
 | applyfix | sh6.py applyfix | every quick fix applied leaves no new error (applyfix-known.txt) |
 | fixedpoint | fixedpoint.sh --dumps | klk built by klc builds klk to the same IR, then itself (stage 3); the dumps equal; peak-ceiling.txt |
 | suite | `cargo test --manifest-path tests/Cargo.toml` | tests/suite.rs against `$KLC` |

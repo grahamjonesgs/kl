@@ -400,6 +400,12 @@ pub struct Analysis {
     /// The open program this document is a module of, when it was checked with that program's
     /// modules: that program's analysis gives this document's diagnostics.
     program: Option<String>,
+    /// That program's other modules, loaded for their devices (`analyze`'s `context`): with
+    /// `program`, what lsp_server.kl `program_of` chose (R2 compares it at each use).
+    context: [dyn]String,
+    /// Every path the loader looked up, and what it found (`read_open`; R2). Empty after a
+    /// failed analysis.
+    reads: [dyn]ReadRec,
     src: Source,
     lines: Lines,
     /// The modules (the document is module 0); empty after a failed analysis.
@@ -783,15 +789,90 @@ impl Analysis {
 /// The open documents (the analysis' `open`), for the analysis' module reader.
 var OPEN: [dyn]OpenRef = [];
 
-/// modules.kl's `READ_HOOK` while an analysis runs: the open document that is file `p`.
+/// One path an analysis' loader looked up (R2, SELF_HOSTING_PLAN §89): what it found there and
+/// where, the open document that is that file or the disk. The server keeps an analysis while
+/// every one of its reads would find the same now (lsp_server.kl `reads_hold`, `check_disk`).
+pub struct ReadRec {
+    /// The path as the loader asked for it (compared with `same_file`, never as a string).
+    path: String,
+    /// Found in an open document (else the disk was read, or it is missing there).
+    open: bool,
+    got: paths.Read,
+}
+
+/// The reads of the analysis being made (`read_open`), taken by `analyze`.
+var READS: [dyn]ReadRec = [];
+
+/// What the loader finds at path `p` now: the open document of `open` (sorted by URI, as
+/// `Server.open_docs` gives them) that is file `p`, the first, else the disk (`paths.read_module`).
+/// (Whether it was an open document, what it found.)
+pub fn lookup(open: []const OpenRef, p: str) -> (bool, paths.Read) {
+    for i in 0..open.len {
+        if same_file(open[i].path[..], p) {
+            return (true, paths.Read.Text(format(open[i].text[..])));
+        }
+    }
+    (false, paths.read_module(p))
+}
+
+/// The text a find found, if it found one.
+fn text_of(r: *const paths.Read) -> Option<String> {
+    match *r {
+        paths.Read.Text(t) => Some(format(t)),
+        _ => None,
+    }
+}
+
+/// Do two of the loader's finds agree (the same text, the same error, both missing)?
+pub fn same_read(a: *const paths.Read, b: *const paths.Read) -> bool {
+    match *a {
+        paths.Read.Missing => match *b {
+            paths.Read.Missing => true,
+            _ => false,
+        },
+        paths.Read.Failed(x) => match *b {
+            paths.Read.Failed(y) => x[..] == y[..],
+            _ => false,
+        },
+        paths.Read.Text(x) => match *b {
+            paths.Read.Text(y) => x[..] == y[..],
+            _ => false,
+        },
+    }
+}
+
+/// modules.kl's `READ_HOOK` while an analysis runs: the open document that is file `p`, else
+/// the disk's text of it. Every module read of an analysis comes here (modules.kl `read_disk`,
+/// `own_library`), so each is recorded (`READS`, R2): found or not, and where. Missing or
+/// unreadable on the disk: None, and the loader reads it itself (finding the same).
 fn read_open(p: str) -> Option<String> {
+    var o = false;
+    var got = paths.Read.Missing;
+    var found = false;
     for i in 0..OPEN.len {
         let q = format(OPEN[i].path[..]);
         if same_file(q[..], p) {
-            return Some(format(OPEN[i].text[..]));
+            o = true;
+            got = paths.Read.Text(format(OPEN[i].text[..]));
+            found = true;
+            break;
         }
     }
-    None
+    if !found {
+        got = paths.read_module(p);
+    }
+    let out = text_of(&got);
+    var seen = false;
+    for i in 0..READS.len {
+        if READS[i].path[..] == p {
+            seen = true;
+            break;
+        }
+    }
+    if !seen {
+        READS.push(ReadRec { path: format(p), open: o, got: got });
+    }
+    out
 }
 
 /// The message of an analysis klc's checker failed on (klc catches the panic).
@@ -809,9 +890,10 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
+        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
     }
     OPEN = open;
+    READS = [];
     modules.READ_HOOK = Some(read_open);
     var ctx: [dyn]String = [];
     for x in context.iter() {
@@ -820,6 +902,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     var r = pipeline.analyze_text(path[..], text, target, os.getenv("KLK_LIB"), ctx);
     modules.READ_HOOK = None;
     let open = take(&OPEN);
+    let reads = take(&READS);
     let symbols = match take(&SYMBOLS) {
         Some(j) => j,
         None => json.empty_arr(),
@@ -832,8 +915,8 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
-        None => Analysis { uri: format(uri), open: open, program: program, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
     };
     a.decls = declarations(&a);
     a
@@ -855,6 +938,14 @@ pub fn probe_analysis(uri: str, text: String, target: str, open: [dyn]OpenRef, c
     }
     lsp_log.probe_end();
     a
+}
+
+fn clone_strs(xs: []const String) -> [dyn]String {
+    var out: [dyn]String = [];
+    for x in xs.iter() {
+        out.push(x.clone());
+    }
+    out
 }
 
 fn empty_module() -> ast.Module {
