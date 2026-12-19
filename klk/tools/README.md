@@ -73,7 +73,7 @@ says how to read the records.
 | tool | use |
 |---|---|
 | gates.sh | the merge gate, above |
-| refactor_check.py | the refactor gate: gates.sh run under the corpus lock (taken unless a caller holds it), its summary checked (this tree, a whole run, its exit status), its differences classified (only fmt records of edited files may change, as a formatted file's would; each tool's count line reconciled, so nothing else hides behind them), `--comments-only` (the tokens of every changed .kl file the same; other files listed for review; lib/ doc comments flagged user-visible), `--speed` (klc check, U, the self-build against the base's build) (§87) |
+| refactor_check.py | the refactor gate: gates.sh run under the corpus lock (taken unless a caller holds it), its summary checked (this tree, a whole run, its exit status; any new commit, even a docs-only one, invalidates a log: run the gates on the commit to be merged), its differences classified (only fmt records of edited files may change, as a formatted file's would; each tool's count line reconciled, so nothing else hides behind them), `--comments-only` (the tokens of every changed .kl file the same; other files listed for review; lib/ doc comments flagged user-visible), `--speed` (klc check, U, the self-build against the base's build) (§87) |
 | refactor_check_test.py | refactor_check.py's tests: the A1 review's repros (a stale or partial summary, an allowed difference hiding a property failure) and the summary, count and fmt rules (§87.6) |
 | treeid.py | the tree a gates run judges (head, dirty, worktree digest, sources): gates.sh records it, refactor_check.py compares it |
 | build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO |

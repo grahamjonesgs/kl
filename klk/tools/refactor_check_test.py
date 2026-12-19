@@ -13,11 +13,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import refactor_check as rc  # noqa: E402
+import lspgold  # noqa: E402
 import treeid  # noqa: E402
 
 TOOL = os.path.join(HERE, 'refactor_check.py')
@@ -207,6 +209,16 @@ class Major2Counts(unittest.TestCase):
                 self.assertFalse(ok, lines)
                 self.assertIn(what, lines[0])
 
+    def test_forged_count_above_a_property_line(self):
+        """NIT 10: a count line forged to 0 property failures, with the PROPERTY line above it."""
+        for what in ('PROPERTY', 'HARNESS', 'UNSTABLE'):
+            with self.subTest(what=what):
+                text = (f'{what} x tests/run/x.kl: boom\n'
+                        'frozen.py: 9 jobs checked; 0 differ, 0 stale, 0 unstable, 0 property failures, 0 harness failures; 0 stored; 1 s\n')
+                ok, lines = self.judge('frozen', text)
+                self.assertFalse(ok, lines)
+                self.assertIn(f'{what}', lines[0])
+
     def test_no_count_line(self):
         ok, lines = self.judge('frozen', 'DIFF fmtmut klk/lsp.kl: stored 0 aaaa, now 0 bbbb\n')
         self.assertFalse(ok, lines)
@@ -286,6 +298,67 @@ class Lock(unittest.TestCase):
         held = subprocess.run(['flock', '-o', lk, sys.executable, '-c', probe], capture_output=True, text=True, timeout=60).stdout.strip()
         free = subprocess.run([sys.executable, '-c', probe], capture_output=True, text=True, timeout=60).stdout.strip()
         self.assertEqual((held, free), ('1', '0'))
+
+
+    def test_fd_idiom(self):
+        """`( flock 9; tool ) 9>LOCK`: the flock that /proc/locks names has exited; the subshell's fd 9 holds it."""
+        d = tempfile.mkdtemp(prefix='kl-rc-test-lock-')
+        self.addCleanup(shutil.rmtree, d, True)
+        lk = os.path.join(d, 'lock')
+        probe = f'import sys; sys.path.insert(0, {HERE!r}); import refactor_check as r; print(len(r.lock_held_by_caller({lk!r})))'
+        cmd = f'( flock 9; {sys.executable} -c "{probe}" ) 9>{lk}'
+        got = subprocess.run(['bash', '-c', cmd], capture_output=True, text=True, timeout=60).stdout.strip()
+        self.assertNotEqual(got, '0')
+        self.assertTrue(got.isdigit(), got)
+
+    def test_waiting_prints_periodically(self):
+        d = tempfile.mkdtemp(prefix='kl-rc-test-lock-')
+        self.addCleanup(shutil.rmtree, d, True)
+        lk = os.path.join(d, 'lock')
+        holder = subprocess.Popen(['flock', lk, 'sleep', '2.5'])
+        try:
+            time.sleep(0.5)
+            msgs = []
+            old = rc.say
+            rc.say = msgs.append
+            try:
+                status = rc.run_locked(['sh', '-c', 'exit 3'], lk, period=0.7)
+            finally:
+                rc.say = old
+        finally:
+            holder.wait()
+        self.assertEqual(status, 3)
+        self.assertGreaterEqual(len(msgs), 2, msgs)
+        self.assertIn('still waiting', msgs[0])
+
+
+class AcceptBase(unittest.TestCase):
+    """lspgold --explain --accept-base (the re-check's MINOR 5 and NIT 12)."""
+    A = '<| {"id": 114, "result": [1]}'
+    C = '<| {"id": 114, "error": {"code": -32800}}'
+    P, Q = '|> publish 1', '<| {"method": "publishDiagnostics"}'
+
+    def test_order(self):
+        want = lspgold.change_of(([self.A, self.P, self.Q], [self.C, self.P, self.Q]))
+        same = ([self.A, self.P, self.Q], [self.C, self.P, self.Q])
+        moved = ([self.A, self.P, self.Q], [self.Q, self.C, self.P])
+        self.assertTrue(lspgold.same_change(same, want))
+        # the old answer a fault changed (here by another body) still sits at the answer's position
+        fault = ([self.P, '<| {"id": 114, "result": []}', self.Q], [self.P, self.C, self.Q])
+        self.assertTrue(lspgold.same_change(fault, want))
+        # the same change counted, the order not the base's: not explained
+        self.assertEqual(lspgold.change_of(moved), want)
+        self.assertFalse(lspgold.same_change(moved, want))
+        self.assertFalse(lspgold.same_change(([self.P, self.A, self.Q], [self.C, self.P, self.Q]), want))
+
+    def test_reason_required(self):
+        class A:
+            accept_base = ['s=why']
+        self.assertEqual(lspgold.accepted_bases(A), {'s': 'why'})
+        for bad in ('s', 's=', 's=  ', '=why'):
+            A.accept_base = [bad]
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                lspgold.accepted_bases(A)
 
 
 class Nit5Comments(unittest.TestCase):

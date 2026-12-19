@@ -13575,3 +13575,30 @@ itself and waited for another session's run to release it:
 | `refactor_check.py --base HEAD --from-log` of the run | **PASS** |
 | a perturbed copy (frozen FAIL, an fmtmut DIFF and a PROPERTY line, its count line to match) | **FAIL**: `frozen: 1 property failures; 1 records a refactor may not change` |
 | the same `--from-log` after this write-up's commit (another head) | **FAIL**: `another tree` (below) |
+
+### 87.7 The re-check's minor items
+
+The re-check (~/.cache/kl-lspA1-review/review.md, "Re-check") merged lspA1 with one MINOR open on
+each of two tools and four NITs. All are fixed in klk/tools, tool-only (no .kl or build change, so
+no full gates run; refactor_check_test.py has 30 tests, OK).
+
+- **`--accept-base` and order (MINOR 5):** lspgold's `same_change` also requires the sequences to
+  agree once the base's substituted answer (K0's by its id, K's if it is one of the base's added
+  lines) is one token: the only edit allowed is the base's substitution, at the position of the
+  answer with that id. A fault record that emits the same messages in another order is not
+  explained (tested with a reordered record).
+- **The lock (MINOR 6):** `lock_held_by_caller` also counts an open fd, in this process or an
+  ancestor, on the lock file's inode (/proc/PID/fd), so `( flock 9; refactor_check ... ) 9>LOCK`
+  is seen as held. Waiting for another run's lock prints a message every 60 s (`run_locked`:
+  `flock -w 60 -E 200`). Tested: the fd idiom, and the periodic message.
+- **NITs:** a klc in the summary other than `--klc` is a WARNING in the report; any
+  `PROPERTY`, `HARNESS` or `UNSTABLE` line in a stored-answer gate's log fails it, whatever the
+  count line says; `--accept-base` needs a non-empty REASON (refused up front, exit 2); the README
+  says any new commit invalidates a log.
+
+**Checked:** the re-check's recheck_p0.py: the forged-count case now fails (it also fails the
+frozen/harness lines the counts hid) and the other-klc case passes with the warning;
+`lspgold.py --explain --against` the h2 build on R1's four batch sessions (a scratch tree with h2's lsp-batch.txt, the corpus lock taken; the
+lock was held for 40 min by another run): `--explain: PASS`, 132 records differ, each session's 32
+fault records "show the base's change and nothing else" (exit 1 is lspgold's usual status for
+records that differ).

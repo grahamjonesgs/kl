@@ -883,20 +883,42 @@ def change_of(lines):
     import collections
     k0, k = lines
     c0, c1 = collections.Counter(k0), collections.Counter(k)
-
-    def ident(x):
-        if x.startswith('<| '):
-            try:
-                m = json.loads(x[3:])
-            except ValueError:
-                return x
-            if isinstance(m, dict) and 'id' in m and 'method' not in m:
-                return f'<| the answer to {json.dumps(m["id"])}'
-        return x
     dropped = collections.Counter()
     for x, n in (c0 - c1).items():
-        dropped[ident(x)] += n
+        dropped[answer_ident(x)] += n
     return (c1 - c0), dropped
+
+
+def answer_ident(x):
+    """A line of a transcript, an answer (`<| {"id": N, ...}`) named by its id alone."""
+    if x.startswith('<| '):
+        try:
+            m = json.loads(x[3:])
+        except ValueError:
+            return x
+        if isinstance(m, dict) and 'id' in m and 'method' not in m:
+            return f'<| the answer to {json.dumps(m["id"])}'
+    return x
+
+
+def same_change(lines, want):
+    """Does a fault record's change (LINES = K0's, K's) equal the base's WANT (change_of), in order?
+    The counters must equal, and the only edit allowed is the base's substitution, at the position
+    of the answer with that id: with each substituted answer (K0's by its id, K's if it is one of
+    the base's added lines) replaced by one token, the two sequences must be equal (a reordering,
+    an answer before or after a publish, is not the base's change)."""
+    if change_of(lines) != want:
+        return False
+    added, ids = want[0], want[1]
+    k0, k = lines
+
+    def norm(seq, only_added):
+        out = []
+        for x in seq:
+            i = answer_ident(x)
+            out.append(i if i in ids and (not only_added or x in added) else x)
+        return out
+    return norm(k0, False) == norm(k, True)
 
 
 def accepted_bases(a):
@@ -904,6 +926,9 @@ def accepted_bases(a):
     out = {}
     for x in a.accept_base or []:
         sess, _, why = x.partition('=')
+        if not sess.strip() or not why.strip():
+            print(f'lspgold.py: --accept-base {x!r}: needs SESSION=REASON, with a non-empty reason (the audit trail)', file=sys.stderr)
+            sys.exit(2)
         out[sess.strip()] = why.strip()
     return out
 
@@ -943,7 +968,7 @@ def explain(ctx, a, changes, stale, stored, job_of, all_jobs, raw):
         for k in sessions[sess]:
             if k == bk:
                 continue
-            (same if k in raw and change_of(raw[k]) == want else other).append(k)
+            (same if k in raw and same_change(raw[k], want) else other).append(k)
         explained.update(same)
         shown = ('dropped ' + ', '.join(x[:100] for x in sorted(want[1])) + '; added ' + ', '.join(x[:100] for x in sorted(want[0])))[:400]
         verdicts.append(f'  {sess}: its BASE record changed, ACCEPTED ({accept[sess]}): the change {shown}')
@@ -1065,6 +1090,7 @@ def main():
     if a.accept_base and not (a.explain and a.against):
         print('lspgold.py: --accept-base needs --explain and --against K0 (its records are checked against the base\'s change)', file=sys.stderr)
         return 2
+    accepted_bases(a)  # (a missing reason is refused here, before any work)
     os.environ['KLK_LIB'] = os.path.join(REPO, 'lib')
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
@@ -1254,3 +1280,4 @@ def run_full(a, compiler, j, tag):
 
 if __name__ == '__main__':
     sys.exit(main())
+    accepted_bases(a)  # (a missing reason is refused here, before any work)

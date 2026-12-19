@@ -310,8 +310,12 @@ def check_summary(sp, tree, rc=None, allow_partial=False):
 
 
 def lock_held_by_caller(path):
-    """The PIDs among this process's ancestors that hold an flock on PATH (/proc/locks): a caller
-    that ran us under `flock -o PATH` holds it, and our own flock would wait for it forever."""
+    """The PIDs of this process and its ancestors that hold the lock on PATH, so that our own flock
+    would wait for them forever (§87.7):
+    - an flock on it in /proc/locks (`flock -o PATH cmd` leaves the holder one of our ancestors);
+    - an open fd, inherited or not, that points at the lock file's inode (/proc/PID/fd): the idiom
+      `( flock 9; refactor_check ... ) 9>PATH` holds it through the subshell's fd 9, while the
+      PID /proc/locks names is that of the `flock 9` that has already exited."""
     try:
         st = os.stat(path)
     except OSError:
@@ -326,10 +330,10 @@ def lock_held_by_caller(path):
             if len(f) >= 6 and f[1] == 'FLOCK' and '->' not in f and f[5] == want:
                 holders.add(int(f[4]))
     except OSError:
-        return []
+        pass
     out, p = [], os.getpid()
     while p > 1:
-        if p in holders:
+        if p in holders or has_fd_on(p, st):
             out.append(p)
         try:
             with open(f'/proc/{p}/stat') as fh:
@@ -337,6 +341,34 @@ def lock_held_by_caller(path):
         except (OSError, ValueError, IndexError):
             break
     return out
+
+
+def has_fd_on(pid, st):
+    """Does process PID have an open fd on the file whose os.stat is ST?"""
+    try:
+        fds = os.listdir(f'/proc/{pid}/fd')
+    except OSError:
+        return False
+    for fd in fds:
+        try:
+            x = os.stat(f'/proc/{pid}/fd/{fd}')
+        except OSError:
+            continue
+        if (x.st_dev, x.st_ino) == (st.st_dev, st.st_ino):
+            return True
+    return False
+
+
+def run_locked(cmd, lock, period=60):
+    """cmd's exit status, run under `flock -o LOCK`; while another run holds the lock, a message
+    every PERIOD seconds (§87.7) instead of a silent wait. (flock's -E gives a timeout its own
+    status, 200, so that it isn't taken for the command's.)"""
+    t0 = time.time()
+    while True:
+        rc = subprocess.run(['flock', '-w', str(period), '-E', '200', '-o', lock] + cmd).returncode
+        if rc != 200:
+            return rc
+        say(f'refactor_check: still waiting for the corpus lock {lock} ({int(time.time() - t0)} s: another whole-corpus run holds it)')
 
 
 def run_gates(a):
@@ -364,7 +396,9 @@ def run_gates(a):
             say(f'refactor_check: the corpus lock {LOCK} is held by our caller (PID {held[0]})')
         else:
             say(f'refactor_check: taking the corpus lock {LOCK} (it waits while another whole-corpus run holds it)')
-            cmd = ['flock', '-o', LOCK] + cmd
+            say(f'refactor_check: {" ".join(cmd)}')
+            t0 = time.time()
+            return log, run_locked(cmd, LOCK), t0
     say(f'refactor_check: {" ".join(cmd)}')
     t0 = time.time()
     rc = subprocess.run(cmd).returncode
@@ -427,6 +461,11 @@ def judge_gate(gate, res, fail_line, text, changed):
                 problems.append(f'the count line says {c["differ"]} differ, but {len(keys)} records are listed')
             if c['stale'] != len(stale):
                 problems.append(f'the count line says {c["stale"]} stale, but {len(stale)} records are listed')
+    # (Whatever the count line says: the tools build it from the lists they print, so these lines
+    # and the line can't disagree in an honest log.)
+    bad_lines = [ln for ln in text.splitlines() if re.match(r'^(PROPERTY|HARNESS|UNSTABLE) ', ln)]
+    if bad_lines:
+        problems.append(f'{len(bad_lines)} PROPERTY/HARNESS/UNSTABLE lines in the log (the first: {bad_lines[0][:100]})')
     if res == 'PASS' and recs:
         problems.append(f'the summary says PASS, but its log lists {len(recs)} records')
     m = re.match(r'\(exit (\d+)', fail_line or '')
@@ -650,7 +689,10 @@ def main():
         else:
             log, rc, t0 = run_gates(a)
         sp = os.path.join(log, 'summary.txt')
-        s_ok, partial, s_lines, _ = check_summary(sp, TREE(), rc, a.allow_partial)
+        s_ok, partial, s_lines, s_sum = check_summary(sp, TREE(), rc, a.allow_partial)
+        sk = (s_sum or {}).get('klc')
+        if sk and os.path.realpath(sk) != os.path.realpath(a.klc):
+            s_lines.append(f'WARNING  the gates judged {sk}, but --klc is {a.klc}: --comments-only and --speed judge --klc')
         if s_ok and t0 is not None and os.path.getmtime(sp) < t0:
             s_ok = False
             s_lines.append(f'FAIL  {sp} is older than this run')
