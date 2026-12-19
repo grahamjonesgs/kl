@@ -3,19 +3,19 @@
 # `N U` (in units of U, one analysis of klk/main.kl, measured in the same run), `N s` (seconds)
 # or `N x SCENARIO` (times that scenario's median). A median passes at most 1.25 times its limit.
 
-# Today: the medians measured at R0 (main 5c3a712, §87.1), a regression bound until a step lowers
-# them.
+# Today: the medians after R1 (SELF_HOSTING_PLAN §87.1; at h2, before R1, five-burst was 17.4 U
+# and five-burst-vscode 18.4 U), a regression bound until a step lowers them.
 [today]
 small 0.02 s
-five-one-main 5.4 U
-five-one-check 5.4 U
-five-editor-check 5.7 U
-five-burst 16 U
-five-burst-vscode 16 U
-five-open 6.4 U
-tools-one 1.6 U
-two-programs 4.4 x tools-one
-restore 5.4 U
+five-one-main 5.3 U
+five-one-check 5.3 U
+five-editor-check 5.3 U
+five-burst 10.6 U
+five-burst-vscode 10.5 U
+five-open 6.3 U
+tools-one 1.2 U
+two-programs 4.1 x tools-one
+restore 5.2 U
 
 # After R1 to R3 (cancel, exact invalidation, lazy publish).
 [R3]
@@ -27,7 +27,7 @@ five-burst 2.3 U
 five-burst-vscode 3.3 U
 five-open 2 U
 two-programs 1.5 x tools-one
-restore 5.4 U
+restore 5.2 U
 
 # After R4 and R7 (module answers from the program, a cheaper analysis), and C3 (lazy restore).
 [R7]

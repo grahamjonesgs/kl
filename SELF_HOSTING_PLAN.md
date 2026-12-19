@@ -13209,3 +13209,198 @@ this plan), `~/.cargo/bin` off PATH but for the suite's cargo:
 | suite | 16,464 passed, 0 failed, 0 categories skipped |
 | editors/vscode-test (gjs), in the same clone | 100 + 13 + 61 passed |
 | `--verify-seed` (throwaway clone, local tag) | holds; `--rust-klc` of a Kl klc refused (m1) |
+
+
+## 87. Phase A1: benchmark, refactor gate, cancel (2026-12-19)
+
+Branch `lspA1` from h2 5c3a712, the first steps of phase A of the post-h2 plan
+(~/.cache/kl-posth2-tmp/posth2-design.md, revision 1; review design-review.md): R0, P0 and R1.
+§86 is L1a's. Commits: R0 f595189f, P0 6945cfd1, R1 becf1bfc with its new records e71ffd3f, and
+the R1 behaviour change to 4 batch sessions aa0e5811 (87.3), kept apart.
+
+### 87.1 R0: the benchmark
+
+tests/lsp/bench/bench.py (from the prototype in ~/.cache/kl-posth2-tmp/bench) measures how long
+`klc-tools lsp` takes to settle on klk's own sources, in units of U: one analysis of klk/main.kl,
+the median of 3 times from opening it alone to its first publish, measured in the same run.
+"Settle" is the time from the last message sent to the server's last message before 1 s of quiet,
+once every request has its answer and the edited document is published at its new version. Each
+scenario runs 5 times: median and maximum, in seconds and in U, and the worker's VmHWM. The
+scenarios are the design's 1.3 (small, five-one-main, five-one-check, five-editor-check,
+five-burst, five-burst-vscode, five-open, two-programs with its reference tools-one, restore), but
+not `trace`: it replays a recorded VS Code session with its own delays, and the session log has no
+times, so it waits for a recording from Graham with times added to KLC_LSP_LOG. It refuses to run
+above nproc/2 load (exit 2; `--force-load`). `--check targets.txt --phase P` judges the medians
+with a 25% margin; the phases are `today` (after R1, a regression bound), `R3` and `R7` (the
+design's targets). `--docs TREE` takes another checkout's documents; `--only=` measures U alone
+(refactor_check.py's `--speed`). A whole run takes about 27 minutes now.
+
+The burst scenarios type a word in a comment at the top of a function in check.kl. My first
+version typed a bare name, a parse error that stops each analysis early: five keystrokes then cost
+less than one. Comment typing keeps each analysis whole, as the design's p5c did.
+
+Measured on the 24-core PC, under the corpus lock, at load 0.8 to 1.1 (base: the h2 build; the
+second base column is a separate run of the bursts):
+
+| scenario | h2 | h2 again | R1 | design (U = 3.3 s) |
+|---|---|---|---|---|
+| U (main.kl alone) | 2.58 s | 2.54 s | 2.54 s | 3.2 to 3.4 s |
+| small | 0.013 s | | 0.014 s | 0.014 s |
+| five-one-main | 5.24 U | | 5.26 U | 5.4 U |
+| five-one-check | 5.74 U | | 5.26 U | 5.3 U |
+| five-editor-check | 5.78 U | | 5.28 U | 5.5 U |
+| five-burst (p5c) | **17.39 U** (44.9 s) | 16.75 U | **10.57 U** (26.9 s) | 17 U (55.8 s) |
+| five-burst-vscode | **18.35 U** (47.3 s) | 16.54 U | **10.46 U** (26.6 s) | (not measured) |
+| five-open | 6.23 U | | 6.29 U | 6.4 U |
+| tools-one | 1.16 U | | 1.18 U | 3.8 to 3.9 s |
+| two-programs | 4.75 U (4.10 x tools-one) | | 4.81 U (4.07 x) | 16.0 s |
+| restore | 5.09 U | | 5.18 U | 17.2 s |
+| worker peak, five | 540 to 543 MB | | 543 to 564 MB | 536 MB |
+
+The ratios to U reproduce the design's. **Repeatability:** a first h2 run, started at load 7.5,
+agrees with the second within 10% on most scenarios, but five-one-check, five-editor-check
+(5.24 against 5.74 and 5.78 U) and tools-one differ by 10 to 13%. The two burst runs differ by 4%
+and 11% (five-burst-vscode's 5 runs in the first spread from 43.3 to 47.5 s). The R1 run's runs
+are within 1% of each other. A second h2 and R1 pair: 87.5.
+
+**R1's effect:** the bursts fall from about 17 to 18 U to 10.5 U (-40%): their completions are
+cancelled in the batch and analyse nothing. What is left is two publishes of the five documents:
+the first keystroke arrives alone and starts a publish, and the rest wait for it as one batch.
+Nothing else moves (each within the runs' spread). R2 and R3 make each publish cheaper.
+
+### 87.2 P0: the refactor gate
+
+- **klk/tools/refactor_check.py** runs gates.sh (`--quick`, `--only`, `--skip`, `--log`), or
+  reads a finished run's logs (`--from-log DIR`; gates.sh now writes DIR/summary.txt), and
+  classifies every record the stored-answer gates (expect, unitgold, lspgold, frozen) report as
+  differing, new or stale. Only fmt-repo's (`fmt PATH`) and frozen fmtmut's records of a file
+  that differs from the base (`--base REV`, default the merge base with main) may change. Every
+  other gate must pass, and a stored-answer gate that failed with nothing to classify fails.
+  - `--comments-only`: each changed .kl file's tokens equal the base's (`klc dump-ast --tokens`,
+    spans dropped; comments and doc comments are not tokens; klc-tools' after P4 moves the dump).
+    An added or deleted .kl file fails.
+  - `--speed --base-klc K0`: K against the base's build. `klc check klk/main.kl`, the median of 5
+    runs interleaved, within 5%, its peak shown. U and the worker's peak from the bench, each
+    build on its own tree's documents, within 10%. The self-build, the median of 3, within 10%.
+- **lspgold.py --explain [--allow CLASS,...]**, the design's 1.4 procedure:
+  - It counts the differing records by class: new, changed or stale; the family; a fault or
+    batch record's death points (its spec's kinds: request, write, analysis, probe, answered,
+    published, restore, crash; `base`); and the documents the session opens.
+  - `--allow` names the classes a step may change (`FAMILY` or `FAMILY:KIND`; a spec is in a
+    kind's class when one of its death points is that kind). A changed record outside them exits 3.
+  - For each fault or batch session with a changed record, its base record must be unchanged and
+    its spec list is recomputed: the count of each kind is printed stored and recomputed, and a
+    kind no longer exercised exits 3. A batch session's recomputed list lacks the probe-owner
+    specs, whose owners came from the Rust klc's log, so its probe, write and answered counts
+    drop for that reason alone.
+- **Verified:**
+  - `--comments-only` passes a comment edit in klk/lexer.kl ("4983 tokens, the same") and catches
+    a seeded one-character code change (`+ 10` to `+ 20`: "the tokens differ ... Int(10) / Int(20)").
+  - The classifier on a constructed log allows an edited file's fmt-repo and fmtmut records and
+    fails every other kind (expect, lspgold, frozen; new and stale).
+  - `--from-log` on this branch's full gates run with `--base HEAD` (no file differs): 87.4.
+  - `--explain` on a perturbed stored record (fixture batch, `analysis:4,analysis:5`): class
+    `changed batch analysis, 2 docs`; outside `--allow batch:request`, exit 3; coverage stored
+    22, recomputed 22, no kind lost.
+  - Its real use is R1's batch change (87.3).
+  - `--speed` was run once, base against the final build: 87.4.
+
+### 87.3 R1: cancel
+
+- **The worker** (lsp.kl) reads a batch whole, to its `batch` control or the input's end, before
+  handling any of it.
+- **A cancelled request** is one that a `$/cancelRequest` later in the same batch names, the ids
+  compared as JSON values (`Json.same`: 5 and 5.0 match, 3 and "3" don't). It is answered
+  RequestCancelled (-32800, "the request was cancelled") and analyses nothing.
+  - It is checked after the request fault, so `request:`/`write:` fault counts stay the
+    supervisor's, which counts every request. A death there is answered -32803 by the
+    supervisor, as before.
+  - It still gets its `M` mark and `S` line, so super.kl is unchanged (comments only).
+  - `initialize` and `shutdown` are never cancelled: they change the state the supervisor's log
+    replays.
+  - A cancel before its request, or in a later batch, does nothing.
+- **`--replay`** applies the same rule per logged batch: the messages between `p` events.
+- **Documented in** ARCHITECTURE §6 and the headers of lsp.kl and super.kl.
+
+**Sessions** (all new records, e71ffd3f):
+- tests/lsp/sessions/cancel_in_batch.log: in one batch, hover 2 and documentSymbol 5 are
+  cancelled (by 2 and 5.0); completion 3 and definition "4" are not (by "3" and 4); a cancel
+  before its request; shutdown with a cancel.
+- cancel_answered.log: cancels of an answered request, of an unknown id, and of a formatting
+  request in its own batch.
+- The supervisor fixture `cancel` (sh6.py), kept in its groups by the batch form. Its own specs
+  include a request death and a write death in a cancelled hover, and a death in a cancelled
+  completion. With the specs computed by lspgold, that makes 20 specs each in fault (lockstep,
+  where nothing is cancelled) and batch.
+
+**Stored answers that changed (aa0e5811): not 0 as the design expected.**
+- The design's claim "gen sends its one cancel in a batch of its own" holds for the lockstep forms
+  (gen, live, fault), not for `batch`. That form regroups each generated session into groups of up
+  to 6 messages, and in 4 of its 8 generated sessions the cancel shares a group with the request
+  it names:
+  - tests/fail/collect_routes_fail.kl (id 115);
+  - tests/fail/lt2_f_orphan5.kl (id 114);
+  - tests/run/closures_option_infer.kl (id 125);
+  - tests/run/lts_fu_for_held_local.kl (id 114).
+- In each, R1 answers that request -32800. `--against` the h2 build shows exactly that one
+  message changed in each base transcript, and nothing else.
+- `--explain`: 4 changed base records; spec coverage kept (request 6, analysis 9, published 2 in
+  both; the fewer probe, write and answered specs are the probe-owner limit above).
+- 104 records were stored by key: each session's base and its klc-form specs. The 28 klk-only
+  specs (answered:, published:) are same-as-base and follow it.
+- The family's 153 jobs for these sessions then ran `--twice`: 0 differ, 0 unstable.
+- This is R1 doing what it should, but it is a change of stored answers the brief didn't expect,
+  so it is a commit of its own: dropping it means rethinking R1 or the batch form.
+
+### 87.4 Gates
+
+The pair build/klc and klc-tools built by `klk/tools/build-tools.sh` (with the h2 build) at
+aa0e5811, tree clean, sources 2fe8d806...; `klk/tools/gates.sh` in full under the corpus lock,
+with GATES_CARGO through kl-cargo-slot.sh. Logs in ~/.cache/kl-lspA1-tmp/logs/gates.
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl and klk/tools.kl: all passed (tools.kl 35) |
+| lspgold | 5,028 jobs (h2's 4,982, plus 46 new), 0 differ, 0 stale |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,032 jobs, 0 differ |
+| applyfix | 3,607 jobs, 0 differ; the 6 known met |
+| fixedpoint (`--dumps`) | holds; dump D identical |
+| suite | 16,464 passed, 0 failed, 0 categories skipped |
+| `refactor_check.py --from-log` of this run, `--base HEAD` (no source differs) | PASS: every gate passes, nothing to classify |
+| lspgold before storing (the R1 build) | 4,988 jobs: 6 new (2 sessions, 2 live, the fixture's fault and batch bases) and the 132 batch records of 87.3; nothing else |
+
+### 87.5 The second pair, repeatability and speed
+
+A second pair under the lock: h2 started at load 5.0 (my wait was for a load under 6), the final
+build at load 1.8:
+
+| scenario | h2 (2nd) | R1 (2nd, build/ at aa0e5811) | R1, 1st and 2nd |
+|---|---|---|---|
+| U | 2.60 s | 2.60 s | 2.54, 2.60 s |
+| five-one-main | 6.19 U | 5.83 U | 5.26, 5.83 U (11%: one run 14.6, four 15.0 to 15.4 s) |
+| five-one-check | 6.12 U | 5.26 U | 5.26, 5.26 U |
+| five-editor-check | 5.37 U | 5.19 U | 5.28, 5.19 U |
+| five-burst | 17.97 U | 10.41 U | 10.57, 10.41 U |
+| five-burst-vscode | 16.99 U | 10.21 U | 10.46, 10.21 U |
+| five-open | 6.22 U | 6.18 U | 6.29, 6.18 U |
+| tools-one | 1.30 U | 1.15 U | 1.18, 1.15 U |
+| two-programs | 5.27 U | 4.72 U | 4.81, 4.72 U |
+| restore | 5.74 U | 5.06 U | 5.18, 5.06 U |
+
+- **Repeatability.** On an idle machine (the two R1 runs, at load 1.1 and 1.8) every scenario
+  repeats within 2.5%, but five-one-main within 11%. The h2 run started at load 5 is 5 to 18% higher
+  than the idle one. So the design's nproc/2 refusal (12 here) is too permissive for a 10% claim;
+  I kept it as designed, and a write-up should quote runs started below load 2 or so.
+- **R1's effect holds in every pair:** five-burst 16.8 to 18.0 U at h2 against 10.4 to 10.6 U, and
+  five-burst-vscode 16.5 to 18.4 U against 10.2 to 10.5 U. Nothing else moves beyond the noise.
+- **`refactor_check.py --no-gates --speed --base 5c3a712 --base-klc` (the h2 build)** against
+  build/ (R1): PASS.
+  - `klc check klk/main.kl`: 1.798 against 1.804 s (+0.3%); peak 114 MB both.
+  - U: 2.536 against 2.577 s (+1.6%); the worker's peak 179 MB both.
+  - The self-build: 44.9 against 44.8 s (-0.2%); peak 703 MB both.
