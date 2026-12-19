@@ -1,5 +1,5 @@
-//! `klc lint`'s rules (SELF_HOSTING_PLAN §86, step L1a of the lint design, revision 1, section
-//! 3). Stage: tools (klc-tools only: `klc` never loads it, invariant 13).
+//! `klc lint`'s rules (SELF_HOSTING_PLAN §86 and §91, steps L1a and L4 of the lint design,
+//! revision 1, section 3). Stage: tools (klc-tools only: `klc` never loads it, invariant 13).
 //!
 //! `hook` is pipeline.kl's `LINT_HOOK`, which lint.kl installs: `analyze_text` calls it at hook B
 //! with the checked program, the ide index and the sources, each a read-only view, so a rule can
@@ -25,8 +25,33 @@
 //!  - `collapsible_else_if` (3.20): an `else` block holding only an `if` (or `if let`); fix: the
 //!    block replaced by the `if`, one level less indented.
 //!
-//! The typed tree hides some syntax (an `if let` is a `match`, `while let` a `loop`), so the
-//! rules that need the written form read the source at the node's span. Nothing here reads a
+//! L4's eleven (SELF_HOSTING_PLAN §91), the remaining rules on the tree and the source:
+//!  - `same_operands` (3.3): both sides of a comparison, `&&`, `||`, `&`, `|`, `^`, `-` or `/`
+//!    the same place read with no effect, of an integer, `bool`, string or array of those type
+//!    (not `f64`, a type parameter, a struct or enum, a call); no fix.
+//!  - `self_assign` (3.4): `x = x;`; fix (machine-applicable when the place owns nothing and
+//!    reads no element): delete the statement.
+//!  - `if_same_then_else` (3.6): an `if` and its last `else` block, the same tokens; no fix.
+//!  - `bool_compare` (3.14): `x == true` and the like, written so; fix: `x` or `!x`.
+//!  - `redundant_format` (3.15): `format` inside `format`, or a calm one inside `print`, its
+//!    arguments formatted by klc itself; fix: its arguments into the outer call.
+//!  - `needless_return` (3.16): `return x;` ending a function's body; fix: `x`.
+//!  - `let_and_return` (3.17): `let x = e; x` ending a block (no type, no pattern); fix: `e`.
+//!  - `match_bool` (3.19): a written `match` on a `bool`; fix: an `if`, when the condition makes
+//!    no owning temporary.
+//!  - `single_match` (3.21): a written `match` with one arm and `_ => {}`; fix: `if let`, a
+//!    probe (the editor's, never `--fix`).
+//!  - `question_mark` (3.22): `let Some(x) = e else { return None };` (fix: `let x = e?;`) and
+//!    `match e { Ok(v) => v, Err(x) => return Err(x) }` (fix, a probe: `e?`).
+//!  - `needless_range_loop` (3.23, off by default): `for i in 0..xs.len` reading only `xs[i]`; no
+//!    fix yet.
+//! A fix that `--fix` applies keeps the program's output and its drops' order (tests/lint's `//
+//! lint-run` files and expect.py's `lintrun` check it); where the source holds what a fix would
+//! lose (a comment), the lint is reported with no fix.
+//!
+//! The typed tree hides some syntax (an `if let` is a `match`, `while let` a `loop`,
+//! `assert_eq(x, true)` an `==`), so the rules that need the written form read the source at the
+//! node's span. Nothing here reads a
 //! library file's code for a report: `Found`s are only made in the program's own files.
 //!
 //! Relies on: hir.kl (`Program`, the tree), ide.kl (`Index`: locals, uses, signatures), diag.kl
@@ -37,6 +62,7 @@ use collections;
 use diag.{Diag, Span, Source};
 use diag;
 use ast.{BinOp, UnOp, FnAbi};
+use ast;
 use types.{Type};
 use types;
 use hir.{Program, ExprKind, Stmt, Pat};
@@ -53,7 +79,19 @@ pub let DEAD_CODE: i64 = 4;
 pub let REDUNDANT_CAST: i64 = 5;
 pub let WHILE_TRUE: i64 = 6;
 pub let COLLAPSIBLE_ELSE_IF: i64 = 7;
-pub let COUNT: i64 = 8;
+// L4's (SELF_HOSTING_PLAN §91).
+pub let SAME_OPERANDS: i64 = 8;
+pub let SELF_ASSIGN: i64 = 9;
+pub let IF_SAME_THEN_ELSE: i64 = 10;
+pub let BOOL_COMPARE: i64 = 11;
+pub let REDUNDANT_FORMAT: i64 = 12;
+pub let NEEDLESS_RETURN: i64 = 13;
+pub let LET_AND_RETURN: i64 = 14;
+pub let MATCH_BOOL: i64 = 15;
+pub let SINGLE_MATCH: i64 = 16;
+pub let QUESTION_MARK: i64 = 17;
+pub let NEEDLESS_RANGE_LOOP: i64 = 18;
+pub let COUNT: i64 = 19;
 
 /// One diagnostic of a rule: the lint's id, the diagnostic (a warning, its fixes), and whether
 /// its fix is machine-applicable (`--fix` may apply it).
@@ -78,6 +116,7 @@ struct Cx {
     blk: [dyn]bool,
     cur: i64,
     quiet: bool,
+    in_defer: i64,
     from: [dyn]i64,
     to: [dyn]i64,
     inits: collections.HashMap<i64, i64>,
@@ -86,7 +125,7 @@ struct Cx {
 /// pipeline.kl's `LINT_HOOK`: every rule on the program at hook B.
 pub fn hook(p: *const Program, ix: *const ide.Index, src: *const Source) {
     let t0 = os.now_ms();
-    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, from: [], to: [], inits: collections.HashMap.new() };
+    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, in_defer: 0, from: [], to: [], inits: collections.HashMap.new() };
     for k in 0..src.files.len {
         c.lib.push(k < p.texts_lib.len && p.texts_lib[k]);
     }
@@ -94,6 +133,7 @@ pub fn hook(p: *const Program, ix: *const ide.Index, src: *const Source) {
         if own_fn(&c, p, src, f) {
             c.cur = f;
             walk_block(&c, p, src, p.funcs[f].body);
+            needless_return(&c, p, src, f);
         } else if made(p, f) {
             // (A function the compiler made, `main$`'s or `test$NAME`'s wrapper: walked for its
             // calls only, which reach the user's `main` or test.)
@@ -284,6 +324,7 @@ fn walk_block(c: *Cx, p: *const Program, src: *const Source, b: i64) {
         }
         i += 1;
     }
+    let_and_return(c, p, src, b);
     for k in 0..st.len {
         walk_stmt(c, p, src, p.hir.ids[st.start + k], false);
     }
@@ -298,6 +339,7 @@ fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bo
             if !c.quiet && c.cur >= 0 && l >= 0 && l < p.funcs[c.cur].locals.len {
                 c.inits.insert(p.funcs[c.cur].locals[l].span.lo as i64, x);
             }
+            question_mark_let(c, p, src, l, x);
             walk_expr(c, p, src, x);
         }
         Stmt.Expr(x) => {
@@ -307,6 +349,7 @@ fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bo
             walk_expr(c, p, src, x);
         }
         Stmt.Assign(a, x, _) => {
+            self_assign(c, p, src, a, x);
             walk_expr(c, p, src, a);
             walk_expr(c, p, src, x);
         }
@@ -314,7 +357,11 @@ fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bo
             walk_expr(c, p, src, a);
             walk_expr(c, p, src, x);
         }
-        Stmt.Defer(inner) => walk_stmt(c, p, src, inner, true),
+        Stmt.Defer(inner) => {
+            c.in_defer += 1;
+            walk_stmt(c, p, src, inner, true);
+            c.in_defer -= 1;
+        }
     }
 }
 
@@ -323,14 +370,30 @@ fn walk_expr(c: *Cx, p: *const Program, src: *const Source, e: i64) {
         ExprKind.Call(f, _, _, _) => edge(c, f),
         ExprKind.FuncRef(f, _) => edge(c, f),
         ExprKind.Cast(x) => redundant_cast(c, p, src, e, x),
-        ExprKind.Binary(op, a, b) => absurd_compare(c, p, src, e, op, a, b),
-        ExprKind.While(cond, _) => while_true(c, p, src, e, cond),
-        ExprKind.If(_, t, els) => {
-            if let Some(x) = els {
-                else_if(c, p, src, p.hir.blocks[t].end, x);
+        ExprKind.Binary(op, a, b) => {
+            absurd_compare(c, p, src, e, op, a, b);
+            same_operands(c, p, src, e, op, a, b);
+            bool_compare(c, p, src, e, op, a, b);
+        }
+        ExprKind.Equal(ne, a, b) => same_strings(c, p, src, e, ne, a, b),
+        ExprKind.Order(op, a, b) => {
+            if plain_operand(p, p.hir.exprs[a].ty) {
+                same_operands(c, p, src, e, op, a, b);
             }
         }
-        ExprKind.Match(_, arms) => {
+        ExprKind.Print(args, to) => redundant_format(c, p, src, args, to),
+        ExprKind.ForRange(i, lo, hi, incl, body) => needless_range_loop(c, p, src, e, i, lo, hi, incl, body),
+        ExprKind.While(cond, _) => while_true(c, p, src, e, cond),
+        ExprKind.If(cond, t, els) => {
+            if let Some(x) = els {
+                else_if(c, p, src, p.hir.blocks[t].end, x);
+                if_same_then_else(c, p, src, cond, t, x);
+            }
+        }
+        ExprKind.Match(s, arms) => {
+            match_bool(c, p, src, e, s, arms);
+            single_match(c, p, src, e, s, arms);
+            question_mark_match(c, p, src, e, s, arms);
             // (An `if let`'s `else` is its last arm, a `_`.)
             if arms.len == 2 && starts_if(text_of(src, p.hir.exprs[e].span)) {
                 let first = p.hir.ids[arms.start];
@@ -1487,6 +1550,1782 @@ fn shorthand(t: str, lo: i64, hi: i64) -> bool {
             depth -= 1;
         }
         k -= 1;
+    }
+    false
+}
+
+// ---- L4: shared helpers -------------------------------------------------------------------------------------------
+
+/// The text of the file holding `pos`, and the file's base.
+fn file_text(src: *const Source, pos: u32) -> str {
+    let k = src.file_at(pos);
+    src.files[k].text[..]
+}
+
+fn file_base(src: *const Source, pos: u32) -> i64 {
+    src.files[src.file_at(pos)].base
+}
+
+fn span_of(lo: i64, hi: i64) -> Span {
+    Span { lo: lo as u32, hi: hi as u32 }
+}
+
+/// Does `t` start with the word `w` (followed by white space or a bracket)?
+fn starts_word(t: str, w: str) -> bool {
+    t.len > w.len && t[..w.len] == w && !is_word(t[w.len])
+}
+
+/// Is `f` a closure's body?
+fn closure_fn(p: *const Program, f: i64) -> bool {
+    f >= 0 && is_closure(p, f)
+}
+
+/// The indentation (spaces and tabs) of the line holding `t[i]`.
+fn indent_at(t: str, i: i64) -> i64 {
+    var ls = i;
+    while ls > 0 && t[ls - 1] != '\n' {
+        ls -= 1;
+    }
+    var j = ls;
+    while j < t.len && (t[j] == ' ' || t[j] == '\t') {
+        j += 1;
+    }
+    j - ls
+}
+
+/// Is there a comment in `s` (outside string and character literals)?
+fn has_comment(s: str) -> bool {
+    var i = 0;
+    while i < s.len {
+        let ch = s[i];
+        if ch == '/' && i + 1 < s.len && (s[i + 1] == '/' || s[i + 1] == '*') {
+            return true;
+        }
+        if ch == '"' {
+            i += 1;
+            while i < s.len && s[i] != '"' {
+                if s[i] == '\\' {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '\'' {
+            // A character literal (`'x'`, `'\n'`), else a label.
+            if i + 2 < s.len && s[i + 1] == '\\' {
+                var j = i + 2;
+                while j < s.len && s[j] != '\'' && s[j] != '\n' {
+                    j += 1;
+                }
+                i = j + 1;
+                continue;
+            }
+            if i + 2 < s.len && s[i + 2] == '\'' {
+                i += 3;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// `s` with each line after the first `by` columns less indented; None if a line that isn't
+/// empty has fewer leading spaces than that, or a line break falls inside a string literal.
+fn dedent(s: str, by: i64) -> Option<String> {
+    if by == 0 {
+        return Some(format(s));
+    }
+    if by < 0 || broken_literal(s) {
+        return None;
+    }
+    var out: String = [];
+    var i = 0;
+    var line_start = false;
+    while i < s.len {
+        let ch = s[i];
+        if line_start {
+            line_start = false;
+            if ch != '\n' && !(ch == '\r' && i + 1 < s.len && s[i + 1] == '\n') {
+                for k in 0..by {
+                    if i + k >= s.len || s[i + k] != ' ' {
+                        return None;
+                    }
+                }
+                i += by;
+                continue;
+            }
+        }
+        diag.push_byte(&out, ch);
+        if ch == '\n' {
+            line_start = true;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Can `t` take a prefix `!` or a postfix `?` as it stands: a name, a literal, or a chain of
+/// calls, fields, indexes and parenthesised groups, with nothing at its top level but words,
+/// `.` and brackets (no comment, no white space, no operator)?
+fn postfix_ok(t: str) -> bool {
+    if t.len == 0 || !(is_word(t[0]) || t[0] == '(') {
+        return false;
+    }
+    var depth = 0;
+    var i = 0;
+    while i < t.len {
+        let ch = t[i];
+        if ch == '"' {
+            i += 1;
+            while i < t.len && t[i] != '"' {
+                if t[i] == '\\' {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '\'' {
+            if i + 2 < t.len && t[i + 1] == '\\' {
+                var j = i + 2;
+                while j < t.len && t[j] != '\'' {
+                    j += 1;
+                }
+                i = j + 1;
+                continue;
+            }
+            if i + 2 < t.len && t[i + 2] == '\'' {
+                i += 3;
+                continue;
+            }
+            return false;
+        }
+        if ch == '/' && i + 1 < t.len && (t[i + 1] == '/' || t[i + 1] == '*') {
+            return false;
+        }
+        if ch == '(' || ch == '[' || ch == '{' {
+            depth += 1;
+        } else if ch == ')' || ch == ']' || ch == '}' {
+            depth -= 1;
+            if depth < 0 {
+                return false;
+            }
+        } else if depth == 0 && !is_word(ch) && ch != '.' {
+            return false;
+        }
+        i += 1;
+    }
+    depth == 0
+}
+
+/// Is the operator between the operands `a` and `b` written `sym` (white space and the operands'
+/// own brackets aside)? klc makes comparisons the source doesn't write (`assert_eq(x, true)`).
+fn written_op(src: *const Source, p: *const Program, a: i64, b: i64, sym: str) -> bool {
+    let sa = p.hir.exprs[a].span;
+    let sb = p.hir.exprs[b].span;
+    if sa.hi > sb.lo || src.file_at(sa.lo) != src.file_at(sb.lo) {
+        return false;
+    }
+    let t = text_of(src, Span { lo: sa.hi, hi: sb.lo });
+    var i = 0;
+    var j = t.len;
+    while i < j && (is_space(t[i]) || t[i] == ')') {
+        i += 1;
+    }
+    while j > i && (is_space(t[j - 1]) || t[j - 1] == '(') {
+        j -= 1;
+    }
+    t[i..j] == sym
+}
+
+/// Are `a` and `b` the same place, read with no effect: the same local or global, the same field
+/// of the same place, the same element (by a place or a literal) of the same place, the same
+/// view's target, or the same place's `.len`? A raw pointer's target is never one (a device may
+/// answer differently each time).
+fn same_place(p: *const Program, a: i64, b: i64) -> bool {
+    match p.hir.exprs[a].kind {
+        ExprKind.Local(x) => match p.hir.exprs[b].kind {
+            ExprKind.Local(y) => x == y,
+            _ => false,
+        },
+        ExprKind.Global(x) => match p.hir.exprs[b].kind {
+            ExprKind.Global(y) => x == y,
+            _ => false,
+        },
+        ExprKind.Field(x, f) => match p.hir.exprs[b].kind {
+            ExprKind.Field(y, g) => f == g && !raw_ptr(p, p.hir.exprs[x].ty) && same_place(p, x, y),
+            _ => false,
+        },
+        ExprKind.Index(x, i) => match p.hir.exprs[b].kind {
+            ExprKind.Index(y, j) => !raw_ptr(p, p.hir.exprs[x].ty) && same_index(p, i, j) && same_place(p, x, y),
+            _ => false,
+        },
+        ExprKind.Deref(x) => match p.hir.exprs[b].kind {
+            ExprKind.Deref(y) => !raw_ptr(p, p.hir.exprs[x].ty) && same_place(p, x, y),
+            _ => false,
+        },
+        ExprKind.Len(x) => match p.hir.exprs[b].kind {
+            ExprKind.Len(y) => same_place(p, x, y),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn same_index(p: *const Program, i: i64, j: i64) -> bool {
+    match p.hir.exprs[i].kind {
+        ExprKind.Int(v) => match p.hir.exprs[j].kind {
+            ExprKind.Int(w) => v == w,
+            _ => false,
+        },
+        _ => same_place(p, i, j),
+    }
+}
+
+/// Does the place `e` index anything (an element read can panic)?
+fn place_indexes(p: *const Program, e: i64) -> bool {
+    match p.hir.exprs[e].kind {
+        ExprKind.Index(_, _) => true,
+        ExprKind.Field(x, _) => place_indexes(p, x),
+        ExprKind.Deref(x) => place_indexes(p, x),
+        ExprKind.Len(x) => place_indexes(p, x),
+        _ => false,
+    }
+}
+
+/// `t` is an `Option` (`b` true) or a `Result`; its enum id.
+fn builtin_enum(p: *const Program, t: i64, option: bool) -> i64 {
+    if t < 0 {
+        return -1;
+    }
+    match p.tys.ty(t) {
+        Type.Tagged(id) => match p.tys.enums[id].generic {
+            Some(g) => {
+                let hit = match g.b {
+                    types.Builtin.Option => option,
+                    types.Builtin.Result => !option,
+                };
+                if hit { id } else { -1 }
+            }
+            None => -1,
+        },
+        _ => -1,
+    }
+}
+
+/// The name of variant `k` of enum `id` ("" if none).
+fn variant_name(p: *const Program, id: i64, k: i64) -> str {
+    if id < 0 || k < 0 || k >= p.tys.enums[id].variants.len {
+        return "";
+    }
+    p.tys.enums[id].variants[k].name[..]
+}
+
+/// Is `e` (through `MoveOut`) the local `l`?
+fn is_local(p: *const Program, e: i64, l: i64) -> bool {
+    match p.hir.exprs[e].kind {
+        ExprKind.Local(x) => x == l,
+        ExprKind.MoveOut(x) => is_local(p, x, l),
+        _ => false,
+    }
+}
+
+/// The edits of a fix: one per `(span, text)`.
+fn edits2(a: Span, at: String, b: Span, bt: String) -> [dyn]diag.Edit {
+    var out: [dyn]diag.Edit = [];
+    out.push(diag.Edit { span: a, text: at });
+    out.push(diag.Edit { span: b, text: bt });
+    out
+}
+
+/// Where a statement at `t[lo..]` ends: after its `;` (white space before it skipped), or -1.
+fn after_semi(t: str, hi: i64) -> i64 {
+    var i = hi;
+    while i < t.len && (t[i] == ' ' || t[i] == '\t') {
+        i += 1;
+    }
+    if i < t.len && t[i] == ';' { i + 1 } else { -1 }
+}
+
+/// Does nothing but white space follow `t[i]` on its line?
+fn line_ends(t: str, i: i64) -> bool {
+    var z = i;
+    while z < t.len && (t[z] == ' ' || t[z] == '\t' || t[z] == '\r') {
+        z += 1;
+    }
+    z >= t.len || t[z] == '\n'
+}
+
+/// What to delete to remove the statement `t[lo..hi]` (its `;` included) when it stands alone on
+/// its line(s): from the first line's start to after the last line's line break; or, when a `//`
+/// comment ends its last line, the statement and the white space after it (the comment stays on
+/// its own line). None when anything else shares its lines.
+fn own_lines(t: str, lo: i64, hi: i64) -> Option<(i64, i64)> {
+    var a = lo;
+    while a > 0 && (t[a - 1] == ' ' || t[a - 1] == '\t') {
+        a -= 1;
+    }
+    if a > 0 && t[a - 1] != '\n' {
+        return None;
+    }
+    var z = hi;
+    while z < t.len && (t[z] == ' ' || t[z] == '\t') {
+        z += 1;
+    }
+    if z + 1 < t.len && t[z] == '/' && t[z + 1] == '/' {
+        return Some((lo, z));
+    }
+    while z < t.len && t[z] == '\r' {
+        z += 1;
+    }
+    if z < t.len && t[z] != '\n' {
+        return None;
+    }
+    if z < t.len {
+        z += 1;
+    }
+    Some((a, z))
+}
+
+/// A block or arm body `body` (an expression), written where `at` (the `match`) is, as the block
+/// of an `if`: a block's text, its lines `by` columns less indented; another expression on one
+/// line as `{ x }` (`{ x; }` with `semi`). None where that can't be done exactly.
+fn as_block(p: *const Program, src: *const Source, body: i64, by: i64, semi: bool) -> Option<String> {
+    let bt = text_of(src, p.hir.exprs[body].span);
+    if bt.len == 0 {
+        return None;
+    }
+    match p.hir.exprs[body].kind {
+        ExprKind.Block(_) => {
+            if bt[0] != '{' {
+                return None;
+            }
+            dedent(bt, by)
+        }
+        _ => {
+            if diag.contains(bt, "\n") {
+                return None;
+            }
+            if semi { Some(format("{ ", bt, "; }")) } else { Some(format("{ ", bt, " }")) }
+        }
+    }
+}
+
+/// How much less indented a match arm's body must be to stand in an `if` where the `match` is:
+/// the arm's line's indentation less the `match`'s line's, when the body is on more than one line
+/// (else 0); -1 if negative.
+fn arm_shift(p: *const Program, src: *const Source, m: i64, body: i64) -> i64 {
+    let bs = p.hir.exprs[body].span;
+    let t = file_text(src, bs.lo);
+    let base = file_base(src, bs.lo);
+    if !diag.contains(text_of(src, bs), "\n") {
+        return 0;
+    }
+    let d = indent_at(t, bs.lo as i64 - base) - indent_at(t, p.hir.exprs[m].span.lo as i64 - base);
+    if d < 0 { -1 } else { d }
+}
+
+// ---- same_operands (3.3) ------------------------------------------------------------------------------------------
+
+/// Can a value of type `t` be compared with itself and give the obvious answer: an integer, a
+/// `bool`, a `str` or a `String`? Not an `f64` (`x != x` is the NaN test), nothing holding one,
+/// not a type parameter (an instance may be an `f64`), and nothing a user's `impl` compares (a
+/// struct or an enum: `==` may then be any code).
+fn plain_operand(p: *const Program, t: i64) -> bool {
+    if t < 0 {
+        return false;
+    }
+    match p.tys.ty(t) {
+        Type.Int(_) | Type.Bool | Type.Str | Type.String => true,
+        Type.Array(e, _) => plain_operand(p, e),
+        _ => false,
+    }
+}
+
+/// `x == x`, `a.lo < a.lo`, `c && c`, `n - n`: both sides the same place, read with no effect.
+fn same_operands(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp, a: i64, b: i64) {
+    let is_bool = p.hir.exprs[a].ty == types.BOOL;
+    let verdict = match op {
+        BinOp.Eq | BinOp.Le | BinOp.Ge => "this is always `true`",
+        BinOp.Ne | BinOp.Lt | BinOp.Gt => "this is always `false`",
+        BinOp.LogAnd | BinOp.LogOr | BinOp.And | BinOp.Or => "this is just the value itself",
+        BinOp.Xor => if is_bool { "this is always `false`" } else { "this is always `0`" },
+        BinOp.Sub => "this is always `0`",
+        BinOp.Div => "this is always `1` (or a panic, when it is `0`)",
+        _ => return,
+    };
+    let sym = ast.binop_symbol(op);
+    if !plain_operand(p, p.hir.exprs[a].ty) || !same_place(p, a, b) || !written_op(src, p, a, b, sym) {
+        return;
+    }
+    operands_hit(c, p, src, e, sym, verdict);
+}
+
+/// `s == s` and `s < s` on strings and arrays (klc's `Equal` and `Order`; a struct's or an enum's
+/// may be a user's `impl`, and a type parameter's an `f64`).
+fn same_strings(c: *Cx, p: *const Program, src: *const Source, e: i64, ne: bool, a: i64, b: i64) {
+    if !plain_operand(p, p.hir.exprs[a].ty) || !same_place(p, a, b) || !written_op(src, p, a, b, if ne { "!=" } else { "==" }) {
+        return;
+    }
+    if ne {
+        operands_hit(c, p, src, e, "!=", "this is always `false`");
+    } else {
+        operands_hit(c, p, src, e, "==", "this is always `true`");
+    }
+}
+
+fn operands_hit(c: *Cx, p: *const Program, src: *const Source, e: i64, sym: str, verdict: str) {
+    let d = Diag.new_warning(p.hir.exprs[e].span, format("both sides of `", sym, "` are the same: ", verdict)).help(format("one side was probably meant to be something else"));
+    push(c, src, SAME_OPERANDS, d, false);
+}
+
+// ---- self_assign (3.4) --------------------------------------------------------------------------------------------
+
+/// `x = x;`, `self.f = self.f;`. The fix deletes the statement, machine-applicable when the place
+/// owns nothing (no `Drop`, nothing moved out and back), indexes nothing (an element's read can
+/// panic) and the statement has its line(s) to itself.
+fn self_assign(c: *Cx, p: *const Program, src: *const Source, a: i64, x: i64) {
+    var v = x;
+    match p.hir.exprs[x].kind {
+        ExprKind.MoveOut(y) => v = y,
+        _ => {}
+    }
+    if !same_place(p, a, v) {
+        return;
+    }
+    let s = p.hir.exprs[a].span.to(p.hir.exprs[x].span);
+    if !own_span(c, src, s) {
+        return;
+    }
+    var d = Diag.new_warning(s, format("this assigns `", text_of(src, p.hir.exprs[a].span), "` to itself: it does nothing")).help(format("the right-hand side was probably meant to be something else"));
+    var auto = false;
+    let ty = p.hir.exprs[a].ty;
+    if owns_nothing(p, ty) && !place_indexes(p, a) {
+        let t = file_text(src, s.lo);
+        let base = file_base(src, s.lo);
+        let semi = after_semi(t, s.hi as i64 - base);
+        if semi > 0 && !has_comment(t[s.lo as i64 - base..semi]) {
+            if let Some((lo, hi)) = own_lines(t, s.lo as i64 - base, semi) {
+                d = d.fix(format("remove the statement"), diag.edit1(span_of(lo + base, hi + base), format("")), "lint/self_assign#1");
+                auto = true;
+            }
+        }
+    }
+    push(c, src, SELF_ASSIGN, d, auto);
+}
+
+// ---- if_same_then_else (3.6) ------------------------------------------------------------------------------------
+
+/// `if c { A } else { A }`: the two blocks are the same code (the same tokens; both are checked
+/// in the same scope, so the same names mean the same things). Not two empty blocks, not an
+/// `else if` (only the block after a last `else`).
+fn if_same_then_else(c: *Cx, p: *const Program, src: *const Source, cond: i64, t: i64, x: i64) {
+    match p.hir.exprs[x].kind {
+        ExprKind.Block(_) => {}
+        _ => return,
+    }
+    if p.hir.blocks[t].stmts.len == 0 && p.hir.blocks[t].tail.is_none() {
+        return;
+    }
+    let cs = p.hir.exprs[cond].span;
+    let ts = Span { lo: cs.hi, hi: p.hir.blocks[t].end.hi };
+    let es = p.hir.exprs[x].span;
+    if !own_span(c, src, ts) || !own_span(c, src, es) || ts.hi > es.lo {
+        return;
+    }
+    let tt = text_of(src, ts);
+    var k = 0;
+    while k < tt.len && tt[k] != '{' {
+        k += 1;
+    }
+    if k >= tt.len {
+        return;
+    }
+    let a = tokens(tt[k..]);
+    let b = tokens(text_of(src, es));
+    if a.len < 3 || a != b {
+        return;
+    }
+    let d = Diag.new_warning(es, format("this `else` block is the same as the `if` block: the condition decides nothing")).note(Some(Span { lo: (ts.lo as i64 + k) as u32, hi: ts.hi }), format("the `if` block")).help(format("one of them was probably meant to differ; if not, keep one block and drop the `if`"));
+    push(c, src, IF_SAME_THEN_ELSE, d, false);
+}
+
+/// `s` without its comments, and white space kept only where it separates two words: the same
+/// tokens give the same text.
+fn tokens(s: str) -> String {
+    var out: String = [];
+    var i = 0;
+    var gap = false;
+    while i < s.len {
+        let ch = s[i];
+        if ch == '/' && i + 1 < s.len && s[i + 1] == '/' {
+            while i < s.len && s[i] != '\n' {
+                i += 1;
+            }
+            gap = true;
+            continue;
+        }
+        if ch == '/' && i + 1 < s.len && s[i + 1] == '*' {
+            var depth = 1;
+            i += 2;
+            while i < s.len && depth > 0 {
+                if s[i] == '/' && i + 1 < s.len && s[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if s[i] == '*' && i + 1 < s.len && s[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            gap = true;
+            continue;
+        }
+        if is_space(ch) {
+            gap = true;
+            i += 1;
+            continue;
+        }
+        if gap && out.len > 0 && is_word(out[out.len - 1]) && is_word(ch) {
+            diag.push_byte(&out, ' ');
+        }
+        gap = false;
+        if ch == '"' {
+            // A string literal, as written.
+            diag.push_byte(&out, ch);
+            i += 1;
+            while i < s.len && s[i] != '"' {
+                if s[i] == '\\' && i + 1 < s.len {
+                    diag.push_byte(&out, s[i]);
+                    i += 1;
+                }
+                diag.push_byte(&out, s[i]);
+                i += 1;
+            }
+            if i < s.len {
+                diag.push_byte(&out, '"');
+            }
+            i += 1;
+            continue;
+        }
+        if ch == '\'' && i + 2 < s.len && (s[i + 2] == '\'' || s[i + 1] == '\\') {
+            // A character literal, as written (a label is copied like a word).
+            var j = i + 1;
+            if s[j] == '\\' {
+                j += 1;
+            }
+            j += 1;
+            while j < s.len && s[j] != '\'' {
+                j += 1;
+            }
+            while i <= j && i < s.len {
+                diag.push_byte(&out, s[i]);
+                i += 1;
+            }
+            continue;
+        }
+        diag.push_byte(&out, ch);
+        i += 1;
+    }
+    out
+}
+
+// ---- bool_compare (3.14) ----------------------------------------------------------------------------------------
+
+/// A `bool` literal written `true` or `false` (not a constant).
+fn bool_lit(p: *const Program, src: *const Source, e: i64) -> Option<bool> {
+    match p.hir.exprs[e].kind {
+        ExprKind.Bool(v) => {
+            let t = text_of(src, p.hir.exprs[e].span);
+            if v && t == "true" || !v && t == "false" { Some(v) } else { None }
+        }
+        _ => None,
+    }
+}
+
+/// `x == true` is `x`, `x == false` is `!x`, `x != false` is `x`, `x != true` is `!x` (either
+/// side). The fix writes the value, or `!` before it (`!(...)` unless it is a name, a call, a
+/// field or an index).
+fn bool_compare(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp, a: i64, b: i64) {
+    let eq = match op {
+        BinOp.Eq => true,
+        BinOp.Ne => false,
+        _ => return,
+    };
+    var x = a;
+    var lit = b;
+    var v = false;
+    if let Some(w) = bool_lit(p, src, b) {
+        v = w;
+    } else if let Some(w) = bool_lit(p, src, a) {
+        v = w;
+        x = b;
+        lit = a;
+    } else {
+        return;
+    }
+    if p.hir.exprs[x].ty != types.BOOL || bool_lit(p, src, x).is_some() || !written_op(src, p, a, b, if eq { "==" } else { "!=" }) {
+        return;
+    }
+    let es = p.hir.exprs[e].span;
+    let xs = p.hir.exprs[x].span;
+    if !own_span(c, src, es) || xs.lo < es.lo || xs.hi > es.hi {
+        return;
+    }
+    let positive = eq == v;
+    let xt = text_of(src, xs);
+    let lt = text_of(src, p.hir.exprs[lit].span);
+    let repl = if positive { format(xt) } else if postfix_ok(xt) { format("!", xt) } else { format("!(", xt, ")") };
+    let what = if positive { "the value itself" } else { "its negation" };
+    var d = Diag.new_warning(es, format("comparing a `bool` with `", lt, "` is just ", what));
+    var auto = false;
+    if !has_comment(text_of(src, es)) && !diag.contains(xt, "\n") {
+        d = d.help(format("write `", repl, "`")).fix(format("write `", repl, "`"), diag.edit1(es, repl), "lint/bool_compare#1");
+        auto = true;
+    } else {
+        d = d.help(format("write ", what));
+    }
+    push(c, src, BOOL_COMPARE, d, auto);
+}
+
+// ---- redundant_format (3.15) ------------------------------------------------------------------------------------
+
+/// `format(..., format(a, b), ...)`, and `print(..., format(a, b), ...)` when the inner arguments
+/// are calm (`calm`): the inner `format` builds a `String` only to be formatted again. The fix
+/// unwraps the inner `format`'s arguments into the outer call. Not `os.eprint` (one write per
+/// argument), not `panic` (it takes one argument), not a `print` whose inner `format` calls
+/// anything: `print` prints argument by argument, `format` evaluates them all first.
+fn redundant_format(c: *Cx, p: *const Program, src: *const Source, args: ast.List, to: hir.PrintTo) {
+    let outer_format = match to {
+        hir.PrintTo.Format => true,
+        hir.PrintTo.Out => false,
+        _ => return,
+    };
+    for i in 0..args.len {
+        let a = p.hir.ids[args.start + i];
+        let inner = match p.hir.exprs[a].kind {
+            ExprKind.Print(xs, hir.PrintTo.Format) => xs,
+            _ => continue,
+        };
+        if inner.len == 0 {
+            continue;
+        }
+        // (Each inner argument is formatted by klc itself, not by a user's `impl`: a user's
+        // formatting is code, which flattening would run later, after the outer call's later
+        // arguments.)
+        var builtin = true;
+        var calm_all = true;
+        for j in 0..inner.len {
+            let x = p.hir.ids[inner.start + j];
+            builtin = builtin && klc_formats(p, p.hir.exprs[x].ty);
+            calm_all = calm_all && calm(p, x);
+        }
+        if !outer_format && !(calm_all && builtin) {
+            continue;
+        }
+        let s = p.hir.exprs[a].span;
+        let at = text_of(src, s);
+        if !own_span(c, src, s) || !starts_word(at, "format") {
+            continue;
+        }
+        let msg = if outer_format { "`format` inside `format`: its arguments can go straight into the outer one" } else { "`format` inside `print`: `print` formats its arguments itself" };
+        var d = Diag.new_warning(s, format(msg));
+        // The fix: `format(ARGS)` becomes `ARGS` (one line; a trailing comma dropped).
+        var auto = false;
+        var o = 6;
+        while o < at.len && is_space(at[o]) {
+            o += 1;
+        }
+        if builtin && o < at.len && at[o] == '(' && at[at.len - 1] == ')' && !diag.contains(at, "\n") {
+            var lo = o + 1;
+            var hi = at.len - 1;
+            while lo < hi && is_space(at[lo]) {
+                lo += 1;
+            }
+            while hi > lo && is_space(at[hi - 1]) {
+                hi -= 1;
+            }
+            if hi > lo && at[hi - 1] == ',' {
+                hi -= 1;
+                while hi > lo && is_space(at[hi - 1]) {
+                    hi -= 1;
+                }
+            }
+            if hi > lo {
+                let inside = format(at[lo..hi]);
+                let title = if outer_format { "pass the arguments to the outer `format`" } else { "pass the arguments to `print`" };
+                d = d.help(format(title, ": no `String` is built")).fix(format(title), diag.edit1(s, inside), "lint/redundant_format#1");
+                auto = true;
+            }
+        }
+        if !auto {
+            d = d.help(format("pass `format`'s arguments to the outer call: no `String` is built"));
+        }
+        push(c, src, REDUNDANT_FORMAT, d, auto);
+    }
+}
+
+/// Is a value of type `t` printed by klc itself (an integer, an `f64`, a `bool`, a string, `()`,
+/// a range of those), not by a user's formatting `impl`?
+fn klc_formats(p: *const Program, t: i64) -> bool {
+    if t < 0 {
+        return false;
+    }
+    match p.tys.ty(t) {
+        Type.Int(_) | Type.F64 | Type.Bool | Type.Str | Type.String | Type.Unit => true,
+        Type.Struct(id) => {
+            if p.tys.structs[id].generic.is_none() {
+                return false;
+            }
+            for f in p.tys.structs[id].fields.iter() {
+                if !klc_formats(p, f.ty) {
+                    return false;
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Is computing `e` free of calls and of anything that can panic or touch a device: literals,
+/// locals, globals, fields, `.len`, views' targets, ranges and struct values of those, and
+/// arithmetic other than `/`, `%` and shifts (Kl's arithmetic wraps)?
+fn calm(p: *const Program, e: i64) -> bool {
+    var order: [dyn]i64 = [];
+    p.hir.pre_expr(e, &order);
+    for x in order.iter() {
+        if *x < 0 {
+            return false;
+        }
+        match p.hir.exprs[*x].kind {
+            ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Local(_) | ExprKind.Global(_) => {}
+            ExprKind.Len(_) | ExprKind.Cap(_) | ExprKind.StructLit(_, _) | ExprKind.Unary(_, _) => {}
+            ExprKind.Field(b, _) => {
+                if raw_ptr(p, p.hir.exprs[b].ty) {
+                    return false;
+                }
+            }
+            ExprKind.Deref(b) => {
+                if raw_ptr(p, p.hir.exprs[b].ty) {
+                    return false;
+                }
+            }
+            ExprKind.Binary(op, _, _) => {
+                match op {
+                    BinOp.Div | BinOp.Rem | BinOp.Shl | BinOp.Shr => return false,
+                    _ => {}
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+// ---- needless_return (3.16) ---------------------------------------------------------------------------------------
+
+/// `return x;` (or `return;`) as the last statement of a function's body, or `return x` as its
+/// tail: the body's value is returned anyway. Only the body's top level; not a closure's. The fix
+/// deletes `return ` and the `;` (`return;`: its line), machine-applicable.
+fn needless_return(c: *Cx, p: *const Program, src: *const Source, f: i64) {
+    if is_closure(p, f) {
+        return;
+    }
+    let b = p.funcs[f].body;
+    let st = p.hir.blocks[b].stmts;
+    var r = -1;
+    var stmt = false;
+    match p.hir.blocks[b].tail {
+        Some(t) => r = t,
+        None => {
+            if st.len == 0 {
+                return;
+            }
+            match p.hir.stmts[p.hir.ids[st.start + st.len - 1]] {
+                Stmt.Expr(x) => {
+                    r = x;
+                    stmt = true;
+                }
+                _ => return,
+            }
+        }
+    }
+    let v = match p.hir.exprs[r].kind {
+        ExprKind.Return(v, _) => v,
+        _ => return,
+    };
+    let rs = p.hir.exprs[r].span;
+    let rt = text_of(src, rs);
+    if !own_span(c, src, rs) || !starts_word(rt, "return") && rt != "return" {
+        return;
+    }
+    let t = file_text(src, rs.lo);
+    let base = file_base(src, rs.lo);
+    let lo = rs.lo as i64 - base;
+    let hi = rs.hi as i64 - base;
+    let end = if stmt { after_semi(t, hi) } else { hi };
+    var d = Diag.new_warning(rs, format("`return` at the end of a function: the body's value is returned anyway"));
+    var auto = false;
+    match v {
+        Some(x) => {
+            d = d.help(format("write the value alone, as the body's last expression"));
+            let xs = p.hir.exprs[x].span;
+            let xl = xs.lo as i64 - base;
+            var gap = lo + 6;
+            while gap < xl && is_space(t[gap]) {
+                gap += 1;
+            }
+            if end > 0 && gap == xl && xs.hi as i64 - base == hi && !is_never(p, p.hir.exprs[x].ty) && !has_comment(t[hi..end]) {
+                let fix = if stmt { edits2(span_of(lo + base, xl + base), format(""), span_of(hi + base, end + base), format("")) } else { diag.edit1(span_of(lo + base, xl + base), format("")) };
+                d = d.fix(format("remove `return`"), fix, "lint/needless_return#1");
+                auto = true;
+            }
+        }
+        None => {
+            d = d.help(format("remove it"));
+            if end > 0 && !has_comment(t[hi..end]) {
+                if let Some((a, z)) = own_lines(t, lo, end) {
+                    d = d.fix(format("remove `return`"), diag.edit1(span_of(a + base, z + base), format("")), "lint/needless_return#1");
+                    auto = true;
+                }
+            }
+        }
+    }
+    push(c, src, NEEDLESS_RETURN, d, auto);
+}
+
+// ---- let_and_return (3.17) ----------------------------------------------------------------------------------------
+
+/// `let x = e; x` at the end of a block is `e`. Only a plain `let NAME =` or `var NAME =` (no
+/// written type: it may be what makes `e` check; no pattern, no let-else). The fix replaces the
+/// two with `e`, machine-applicable (a block's tail ends its own temporaries before the block's
+/// locals are dropped, as the `let` does: the same order, lint design 3.17).
+fn let_and_return(c: *Cx, p: *const Program, src: *const Source, b: i64) {
+    let st = p.hir.blocks[b].stmts;
+    let Some(tl) = p.hir.blocks[b].tail else { return };
+    if st.len == 0 || c.cur < 0 || c.quiet {
+        return;
+    }
+    let (l, x) = match p.hir.stmts[p.hir.ids[st.start + st.len - 1]] {
+        Stmt.Let(l, x) => (l, x),
+        _ => return,
+    };
+    if l < 0 || l >= p.funcs[c.cur].locals.len || !is_local(p, tl, l) || is_never(p, p.hir.exprs[x].ty) || moves_place(p, c.cur, x) {
+        return;
+    }
+    let loc = &p.funcs[c.cur].locals[l];
+    let name = loc.name[..];
+    let ts = p.hir.exprs[tl].span;
+    if diag.contains(name, "$") || !own_span(c, src, ts) || text_of(src, ts) != name || loc.span.hi <= loc.span.lo {
+        return;
+    }
+    let t = file_text(src, ts.lo);
+    let base = file_base(src, ts.lo);
+    let kw = let_word(src, loc.span.lo) as i64 - base;
+    let dl = loc.span.lo as i64 - base;
+    let dh = loc.span.hi as i64 - base;
+    if kw + 3 >= dl {
+        return;
+    }
+    // `let NAME =`: the keyword, white space, the name, white space, `=` (not `==`).
+    for i in kw + 3..dl {
+        if !is_space(t[i]) {
+            return;
+        }
+    }
+    var q = dh;
+    while q < t.len && is_space(t[q]) {
+        q += 1;
+    }
+    if q + 1 >= t.len || t[q] != '=' || t[q + 1] == '=' {
+        return;
+    }
+    let xs = p.hir.exprs[x].span;
+    var d = Diag.new_warning(ts, format("`", name, "` is returned right after it is bound")).note(Some(loc.span), format("bound here")).help(format("write its value as the block's last expression"));
+    // The fix: from `let` to the tail, the value's text. The value is the text after `=`, to the
+    // `;` before the tail (only white space between them).
+    var semi = ts.lo as i64 - base - 1;
+    while semi > dh && is_space(t[semi]) {
+        semi -= 1;
+    }
+    var v0 = q + 1;
+    while v0 < semi && is_space(t[v0]) {
+        v0 += 1;
+    }
+    var v1 = semi;
+    while v1 > v0 && is_space(t[v1 - 1]) {
+        v1 -= 1;
+    }
+    var auto = false;
+    if t[semi] == ';' && v0 <= xs.lo as i64 - base && xs.hi as i64 - base <= v1 && v1 > v0 && !has_comment(t[kw..v0]) {
+        d = d.fix(format("return the value directly"), diag.edit1(span_of(kw + base, ts.hi as i64), format(t[v0..v1])), "lint/let_and_return#1");
+        auto = true;
+    }
+    push(c, src, LET_AND_RETURN, d, auto);
+}
+
+/// May the value of `e` be an owner already held somewhere (a local, a parameter, a field, an
+/// element; directly or as a branch's value), which `let x = e;` moves out? Then `let x = e; x`
+/// is not `e`: as a block's value, a place need not be moved (`print("[", { y }, "]")` lends `y`,
+/// which is dropped at its scope's end, where `{ let b = y; b }` drops it after the `print`:
+/// tests/run/autodrop_hoist_live.kl, found by the lintrun gate).
+fn moves_place(p: *const Program, f: i64, e: i64) -> bool {
+    moves_held(p, f, p.hir.exprs[e].span, e)
+}
+
+/// `moves_place`'s walk: a local bound inside `outer` (a branch's own) is not held outside it.
+fn moves_held(p: *const Program, f: i64, outer: Span, e: i64) -> bool {
+    if owns_nothing(p, p.hir.exprs[e].ty) {
+        return false;
+    }
+    match p.hir.exprs[e].kind {
+        ExprKind.Local(l) => {
+            let at = p.funcs[f].locals[l].span;
+            p.funcs[f].locals[l].param || at.lo < outer.lo || at.lo >= outer.hi
+        }
+        ExprKind.Global(_) | ExprKind.Field(_, _) | ExprKind.Index(_, _) | ExprKind.Deref(_) => true,
+        ExprKind.MoveOut(x) => moves_held(p, f, outer, x),
+        ExprKind.Temp(x, _) => moves_held(p, f, outer, x),
+        ExprKind.Block(b) => match p.hir.blocks[b].tail {
+            Some(t) => moves_held(p, f, outer, t),
+            None => false,
+        },
+        ExprKind.If(_, t, els) => {
+            let a = match p.hir.blocks[t].tail {
+                Some(x) => moves_held(p, f, outer, x),
+                None => false,
+            };
+            a || match els {
+                Some(x) => moves_held(p, f, outer, x),
+                None => false,
+            }
+        }
+        ExprKind.Match(_, arms) => {
+            for k in 0..arms.len {
+                if moves_held(p, f, outer, arm_body(p, arms, k)) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+// ---- match_bool (3.19) --------------------------------------------------------------------------------------------
+
+/// The arm `k` of a match: its one pattern (-1 if it has a guard or several patterns).
+fn arm_pat(p: *const Program, arms: ast.List, k: i64) -> i64 {
+    let a = p.hir.ids[arms.start + k];
+    let ps = p.hir.arms[a].pats;
+    if ps.len != 1 || p.hir.arms[a].guard.is_some() {
+        return -1;
+    }
+    p.hir.ids[ps.start]
+}
+
+fn arm_body(p: *const Program, arms: ast.List, k: i64) -> i64 {
+    p.hir.arms[p.hir.ids[arms.start + k]].body
+}
+
+/// Is `e` a `match` as written (not one klc made: `if let`, `.unwrap()`, a let-else)?
+fn written_match(p: *const Program, src: *const Source, e: i64) -> bool {
+    starts_word(text_of(src, p.hir.exprs[e].span), "match")
+}
+
+/// Does computing `e` make no temporary that owns anything (one with a `Drop`, a box, a `[dyn]`
+/// or a `String`)? Places don't count: they are not temporaries.
+fn no_owning_temp(p: *const Program, e: i64) -> bool {
+    var order: [dyn]i64 = [];
+    p.hir.pre_expr(e, &order);
+    for x in order.iter() {
+        if *x < 0 {
+            return false;
+        }
+        match p.hir.exprs[*x].kind {
+            ExprKind.Local(_) | ExprKind.Global(_) | ExprKind.Field(_, _) | ExprKind.Index(_, _) | ExprKind.Deref(_) => {}
+            ExprKind.Temp(_, _) => return false,
+            _ => {
+                if !owns_nothing(p, p.hir.exprs[*x].ty) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Is there a comment in the match `e`'s text outside its arm bodies (but the one at `skip`,
+/// `lead_comment`'s)?
+fn comment_outside_arms(p: *const Program, src: *const Source, e: i64, arms: ast.List, skip: Span) -> bool {
+    let s = p.hir.exprs[e].span;
+    var at = s.lo;
+    for k in 0..arms.len {
+        let bs = p.hir.exprs[arm_body(p, arms, k)].span;
+        if bs.lo < at || bs.hi > s.hi {
+            return true;
+        }
+        if comment_in(src, Span { lo: at, hi: bs.lo }, skip) {
+            return true;
+        }
+        at = bs.hi;
+    }
+    comment_in(src, Span { lo: at, hi: s.hi }, skip)
+}
+
+fn comment_in(src: *const Source, s: Span, skip: Span) -> bool {
+    if skip.hi > skip.lo && s.lo <= skip.lo && skip.hi <= s.hi {
+        return has_comment(text_of(src, Span { lo: s.lo, hi: skip.lo })) || has_comment(text_of(src, Span { lo: skip.hi, hi: s.hi }));
+    }
+    has_comment(text_of(src, s))
+}
+
+/// The `//` comment ending the line of a match's `{` (after its scrutinee `ss`), as in
+/// `match b { // why`: its span (a CR before the line break left out), or an empty span.
+fn lead_comment(src: *const Source, ss: Span) -> Span {
+    let none = Span { lo: 0, hi: 0 };
+    let t = file_text(src, ss.lo);
+    let base = file_base(src, ss.lo);
+    var i = ss.hi as i64 - base;
+    while i < t.len && (t[i] == ' ' || t[i] == '\t') {
+        i += 1;
+    }
+    if i >= t.len || t[i] != '{' {
+        return none;
+    }
+    i += 1;
+    while i < t.len && (t[i] == ' ' || t[i] == '\t') {
+        i += 1;
+    }
+    if i + 1 >= t.len || t[i] != '/' || t[i + 1] != '/' {
+        return none;
+    }
+    var z = i;
+    while z < t.len && t[z] != '\n' {
+        z += 1;
+    }
+    if z > i && t[z - 1] == '\r' {
+        z -= 1;
+    }
+    span_of(i + base, z + base)
+}
+
+/// The edits that replace the match at `es` with `fix`, keeping the comment at `cm` (an empty
+/// span for none) that ended the match's first line: at the end of the fix's first line when
+/// the fix has several, else at the end of the line where the match ends. None when that line
+/// already has a comment after the match.
+fn match_edits(src: *const Source, es: Span, fix: String, cm: Span) -> Option<[dyn]diag.Edit> {
+    if cm.hi <= cm.lo {
+        return Some(diag.edit1(es, fix));
+    }
+    let c = text_of(src, cm);
+    var k = 0;
+    while k < fix.len && fix[k] != '\n' {
+        k += 1;
+    }
+    if k < fix.len {
+        var e = k;
+        if e > 0 && fix[e - 1] == '\r' {
+            e -= 1;
+        }
+        var out: String = [];
+        append(&out, fix[..e], " ", c, fix[e..]);
+        return Some(diag.edit1(es, out));
+    }
+    let t = file_text(src, es.hi);
+    let base = file_base(src, es.hi);
+    var z = es.hi as i64 - base;
+    while z < t.len && t[z] != '\n' {
+        z += 1;
+    }
+    if z > 0 && t[z - 1] == '\r' {
+        z -= 1;
+    }
+    if has_comment(t[es.hi as i64 - base..z]) {
+        return None;
+    }
+    Some(edits2(es, fix, span_of(z + base, z + base), format(" ", c)))
+}
+
+/// `match b { true => A, false => B }` (or `_ =>` for the second) is `if b { A } else { B }`. The
+/// fix is machine-applicable when the condition makes no temporary that owns: a `match` keeps its
+/// scrutinee's temporaries to the end of the statement, an `if` ends its condition's at once, so
+/// the drop would move (the review's M4; lint design 3.19). Otherwise the help says to bind the
+/// condition first.
+fn match_bool(c: *Cx, p: *const Program, src: *const Source, e: i64, s: i64, arms: ast.List) {
+    if arms.len != 2 || p.hir.exprs[s].ty != types.BOOL || !written_match(p, src, e) {
+        return;
+    }
+    let p0 = arm_pat(p, arms, 0);
+    let p1 = arm_pat(p, arms, 1);
+    if p0 < 0 || p1 < 0 {
+        return;
+    }
+    let first = match p.hir.pats[p0] {
+        Pat.Bool(v) => v,
+        _ => return,
+    };
+    match p.hir.pats[p1] {
+        Pat.Bool(v) => {
+            if v == first {
+                return;
+            }
+        }
+        Pat.Wild => {}
+        _ => return,
+    }
+    let es = p.hir.exprs[e].span;
+    let ss = p.hir.exprs[s].span;
+    if !own_span(c, src, es) || ss.lo < es.lo || ss.hi > es.hi {
+        return;
+    }
+    let at = Span { lo: es.lo, hi: ss.hi };
+    var d = Diag.new_warning(at, format("`match` on a `bool` is an `if`"));
+    let then_b = if first { arm_body(p, arms, 0) } else { arm_body(p, arms, 1) };
+    let else_b = if first { arm_body(p, arms, 1) } else { arm_body(p, arms, 0) };
+    var auto = false;
+    if !no_owning_temp(p, s) {
+        d = d.help(format("bind the condition first, `let c = ...;`, then write `if c { .. } else { .. }`: the condition's temporaries are then dropped before the branches, where the `match` drops them after"));
+    } else {
+        d = d.help(format("write `if ... { .. } else { .. }`"));
+        let st = text_of(src, ss);
+        let s0 = arm_shift(p, src, e, then_b);
+        let s1 = arm_shift(p, src, e, else_b);
+        let cm = lead_comment(src, ss);
+        if !diag.contains(st, "{") && !diag.contains(st, "\n") && s0 >= 0 && s1 >= 0 && !comment_outside_arms(p, src, e, arms, cm) {
+            if let Some(tb) = as_block(p, src, then_b, s0, false) {
+                if let Some(eb) = as_block(p, src, else_b, s1, false) {
+                    if let Some(ed) = match_edits(src, es, format("if ", st, " ", tb, " else ", eb), cm) {
+                        d = d.fix(format("write an `if`"), ed, "lint/match_bool#1");
+                        auto = true;
+                    }
+                }
+            }
+        }
+    }
+    push(c, src, MATCH_BOOL, d, auto);
+}
+
+// ---- single_match (3.21) ------------------------------------------------------------------------------------------
+
+/// `match x { P => A, _ => {} }` is `if let P = x { A }`. Not with a guard (Kl has no `if let ...
+/// && g`), not when the first pattern matches everything. The fix is a probe (offered in the
+/// editor when the edited program checks; never `--fix`).
+fn single_match(c: *Cx, p: *const Program, src: *const Source, e: i64, s: i64, arms: ast.List) {
+    if arms.len != 2 || !written_match(p, src, e) || p.hir.exprs[s].ty == types.BOOL {
+        return;
+    }
+    // (The first arm: no guard, and no pattern of it matches everything; an or-pattern is
+    // fine, `if let A | B = x` checks.)
+    let a0 = p.hir.ids[arms.start];
+    if p.hir.arms[a0].guard.is_some() || p.hir.arms[a0].pats.len == 0 {
+        return;
+    }
+    for k in 0..p.hir.arms[a0].pats.len {
+        match p.hir.pats[p.hir.ids[p.hir.arms[a0].pats.start + k]] {
+            Pat.Wild | Pat.Bind(_, _) => return,
+            _ => {}
+        }
+    }
+    let p1 = arm_pat(p, arms, 1);
+    if p1 < 0 {
+        return;
+    }
+    match p.hir.pats[p1] {
+        Pat.Wild => {}
+        _ => return,
+    }
+    let b1 = arm_body(p, arms, 1);
+    match p.hir.exprs[b1].kind {
+        ExprKind.Block(bb) => {
+            if p.hir.blocks[bb].stmts.len > 0 || p.hir.blocks[bb].tail.is_some() {
+                return;
+            }
+        }
+        _ => return,
+    }
+    let es = p.hir.exprs[e].span;
+    let ss = p.hir.exprs[s].span;
+    if !own_span(c, src, es) || ss.lo < es.lo || ss.hi > es.hi || text_of(src, p.hir.exprs[b1].span) != "{}" {
+        return;
+    }
+    var d = Diag.new_warning(Span { lo: es.lo, hi: ss.hi }, format("a `match` with one arm and `_ => {}` is an `if let`")).help(format("write `if let PATTERN = ... { .. }`"));
+    // The fix (a probe): the pattern's text is from the `{` after the scrutinee to the first arm's
+    // `=>`.
+    let t = file_text(src, es.lo);
+    let base = file_base(src, es.lo);
+    var i = ss.hi as i64 - base;
+    while i < t.len && is_space(t[i]) {
+        i += 1;
+    }
+    let b0 = arm_body(p, arms, 0);
+    let bl = p.hir.exprs[b0].span.lo as i64 - base;
+    let st = text_of(src, ss);
+    var pat: Option<str> = None;
+    let cm = lead_comment(src, ss);
+    if i < bl && t[i] == '{' {
+        var a = i + 1;
+        if cm.hi > cm.lo {
+            a = cm.hi as i64 - base;
+        }
+        while a < bl && is_space(t[a]) {
+            a += 1;
+        }
+        var z = bl;
+        while z > a && is_space(t[z - 1]) {
+            z -= 1;
+        }
+        if z - 2 > a && t[z - 2] == '=' && t[z - 1] == '>' {
+            z -= 2;
+            while z > a && is_space(t[z - 1]) {
+                z -= 1;
+            }
+            pat = Some(t[a..z]);
+        }
+    }
+    let shift = arm_shift(p, src, e, b0);
+    if let Some(pt) = pat {
+        if shift >= 0 && !diag.contains(st, "{") && !diag.contains(st, "\n") && !diag.contains(pt, "\n") && !has_comment(pt) && !comment_outside_arms(p, src, e, arms, cm) {
+            let semi = match p.hir.exprs[b0].kind {
+                ExprKind.Block(_) => false,
+                _ => true,
+            };
+            if let Some(body) = as_block(p, src, b0, shift, semi) {
+                if let Some(ed) = match_edits(src, es, format("if let ", pt, " = ", st, " ", body), cm) {
+                    d = d.fix(format("write `if let`"), ed, "lint/single_match#1");
+                }
+            }
+        }
+    }
+    push(c, src, SINGLE_MATCH, d, false);
+}
+
+// ---- question_mark (3.22) -----------------------------------------------------------------------------------------
+
+/// May `?` stand in the function walked: not a closure (its result type may be inferred from its
+/// returns), not in a deferred statement (refused there)? Its result type, if it is an `Option`
+/// (`option`) or a `Result`; else -1.
+fn try_fn(c: *const Cx, p: *const Program, option: bool) -> i64 {
+    if c.cur < 0 || c.quiet || c.in_defer > 0 || closure_fn(p, c.cur) {
+        return -1;
+    }
+    builtin_enum(p, p.funcs[c.cur].ret, option)
+}
+
+/// Does the block or expression `e` only return `None` (`return None`, `{ return None }` or
+/// `{ return None; }`)?
+fn returns_none(p: *const Program, e: i64) -> bool {
+    var r = e;
+    match p.hir.exprs[e].kind {
+        ExprKind.Block(b) => {
+            let st = p.hir.blocks[b].stmts;
+            match p.hir.blocks[b].tail {
+                Some(t) => {
+                    if st.len != 0 {
+                        return false;
+                    }
+                    r = t;
+                }
+                None => {
+                    if st.len != 1 {
+                        return false;
+                    }
+                    match p.hir.stmts[p.hir.ids[st.start]] {
+                        Stmt.Expr(x) => r = x,
+                        _ => return false,
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    let Some(v) = (match p.hir.exprs[r].kind {
+        ExprKind.Return(v, _) => v,
+        _ => None,
+    }) else {
+        return false;
+    };
+    match p.hir.exprs[v].kind {
+        ExprKind.Variant(_, k, xs) => {
+            let id = builtin_enum(p, p.hir.exprs[v].ty, true);
+            id >= 0 && xs.len == 0 && variant_name(p, id, k) == "None"
+        }
+        _ => false,
+    }
+}
+
+/// `let Some(x) = e else { return None };` in a function returning an `Option` is `let x = e?;`
+/// (`var` stays `var`). Not when `x` would be bound as a view (an owner reached through a view,
+/// an index or a global: `?` would take it out, which klc refuses), not in a closure or a
+/// deferred statement. The fix is machine-applicable (let-else and `?` drop the same things in
+/// the same order, lint design 3.22); it parenthesises `e` unless it is a name, a call, a field
+/// or an index chain (`*hp` gives `(*hp)?`).
+fn question_mark_let(c: *Cx, p: *const Program, src: *const Source, l: i64, m: i64) {
+    if try_fn(c, p, true) < 0 {
+        return;
+    }
+    let (s, arms) = match p.hir.exprs[m].kind {
+        ExprKind.Match(s, arms) => (s, arms),
+        _ => return,
+    };
+    if arms.len != 2 || builtin_enum(p, p.hir.exprs[s].ty, true) < 0 {
+        return;
+    }
+    let p0 = arm_pat(p, arms, 0);
+    let p1 = arm_pat(p, arms, 1);
+    if p0 < 0 || p1 < 0 {
+        return;
+    }
+    let inner = match p.hir.pats[p0] {
+        Pat.Variant(k, ps) => {
+            if ps.len != 1 || variant_name(p, builtin_enum(p, p.hir.exprs[s].ty, true), k) != "Some" {
+                return;
+            }
+            match p.hir.pats[p.hir.ids[ps.start]] {
+                Pat.Bind(x, hir.BindMode.Value) => x,
+                _ => return,
+            }
+        }
+        _ => return,
+    };
+    match p.hir.pats[p1] {
+        Pat.Wild => {}
+        _ => return,
+    }
+    if !is_local(p, arm_body(p, arms, 0), inner) || !returns_none(p, arm_body(p, arms, 1)) {
+        return;
+    }
+    if l < 0 || l >= p.funcs[c.cur].locals.len {
+        return;
+    }
+    let loc = &p.funcs[c.cur].locals[l];
+    let name = loc.name[..];
+    // The source: `let|var Some ( NAME ) = INIT else { return None ;? }`.
+    let ms = p.hir.exprs[m].span;
+    let ss = p.hir.exprs[s].span;
+    let eb = p.hir.exprs[arm_body(p, arms, 1)].span;
+    if !own_span(c, src, ms) || text_of(src, loc.span) != name {
+        return;
+    }
+    let t = file_text(src, ms.lo);
+    let base = file_base(src, ms.lo);
+    // (klc's span of a let-else is the whole statement, from `let`.)
+    let kw = ms.lo as i64 - base;
+    if !starts_word(t[kw..], "let") && !starts_word(t[kw..], "var") {
+        return;
+    }
+    var pl = kw + 3;
+    while pl < t.len && is_space(t[pl]) {
+        pl += 1;
+    }
+    if !starts_word(t[pl..], "Some") {
+        return;
+    }
+    // `Some(NAME)`: the pattern's span, to its `)`.
+    var i = pl + 4;
+    while i < t.len && is_space(t[i]) {
+        i += 1;
+    }
+    if i >= t.len || t[i] != '(' {
+        return;
+    }
+    i += 1;
+    while i < t.len && is_space(t[i]) {
+        i += 1;
+    }
+    if i != loc.span.lo as i64 - base {
+        return;
+    }
+    i = loc.span.hi as i64 - base;
+    while i < t.len && is_space(t[i]) {
+        i += 1;
+    }
+    if i >= t.len || t[i] != ')' {
+        return;
+    }
+    let pat_hi = i + 1;
+    i = pat_hi;
+    while i < t.len && is_space(t[i]) {
+        i += 1;
+    }
+    if i >= t.len || t[i] != '=' || i + 1 >= t.len || t[i + 1] == '=' {
+        return;
+    }
+    let sl = ss.lo as i64 - base;
+    let sh = ss.hi as i64 - base;
+    let el = eb.lo as i64 - base;
+    let eh = eb.hi as i64 - base;
+    var d = Diag.new_warning(Span { lo: (kw + base) as u32, hi: eb.hi }, format("this let-else returns `None` when there is none: that is what `?` does"));
+    let it = t[sl..sh];
+    let q = if postfix_ok(it) { format(it, "?") } else { format("(", it, ")?") };
+    d = d.help(format("write `", t[kw..kw + 3], " ", name, " = ", q, "`"));
+    // (Between INIT and the block: white space and `else`; no comment in the block.)
+    var j = sh;
+    while j < el && is_space(t[j]) {
+        j += 1;
+    }
+    var auto = false;
+    // (A `//` comment ending the `else {` line moves after the statement's `;`, when that ends its
+    // line: `let Some(v) = e else { // why` gives `let v = e?; // why`.)
+    let cm = lead_comment(src, Span { lo: (j + 4 + base) as u32, hi: (j + 4 + base) as u32 });
+    var rest_ok = !has_comment(t[sh..eh]);
+    var semi = -1;
+    if cm.hi > cm.lo {
+        rest_ok = !has_comment(t[sh..cm.lo as i64 - base]) && !has_comment(t[cm.hi as i64 - base..eh]);
+        semi = after_semi(t, eh);
+        if semi < 0 || !line_ends(t, semi) {
+            rest_ok = false;
+        }
+    }
+    if j + 4 <= el && t[j..j + 4] == "else" && rest_ok && !has_comment(t[pl..sl]) && !diag.contains(it, "\n") {
+        var fix: [dyn]diag.Edit = [];
+        fix.push(diag.Edit { span: span_of(pl + base, pat_hi + base), text: format(name) });
+        if postfix_ok(it) {
+            fix.push(diag.Edit { span: span_of(sh + base, eh + base), text: format("?") });
+        } else {
+            fix.push(diag.Edit { span: span_of(sl + base, sl + base), text: format("(") });
+            fix.push(diag.Edit { span: span_of(sh + base, eh + base), text: format(")?") });
+        }
+        if cm.hi > cm.lo {
+            fix.push(diag.Edit { span: span_of(semi + base, semi + base), text: format(" ", text_of(src, cm)) });
+        }
+        d = d.fix(format("write `?`"), fix, "lint/question_mark#1");
+        auto = true;
+    }
+    push(c, src, QUESTION_MARK, d, auto);
+}
+
+/// `match e { Some(v) => v, None => return None }` and `match e { Ok(v) => v, Err(x) => return
+/// Err(x) }` (either order, `_` for the second) are `e?`. The error type is the function's (else
+/// `return Err(x)` wouldn't check), so `?` converts nothing. The fix is a probe.
+fn question_mark_match(c: *Cx, p: *const Program, src: *const Source, e: i64, s: i64, arms: ast.List) {
+    if arms.len != 2 || !written_match(p, src, e) {
+        return;
+    }
+    let st = p.hir.exprs[s].ty;
+    let option = builtin_enum(p, st, true) >= 0;
+    let id = builtin_enum(p, st, option);
+    if id < 0 || try_fn(c, p, option) < 0 {
+        return;
+    }
+    let p0 = arm_pat(p, arms, 0);
+    let p1 = arm_pat(p, arms, 1);
+    if p0 < 0 || p1 < 0 {
+        return;
+    }
+    // Which arm keeps the value (`Some(v) => v`, `Ok(v) => v`) and which returns.
+    var keep = -1;
+    for k in 0..2 {
+        let pk = if k == 0 { p0 } else { p1 };
+        match p.hir.pats[pk] {
+            Pat.Variant(vk, ps) => {
+                let n = variant_name(p, id, vk);
+                if (n == "Some" || n == "Ok") && ps.len == 1 {
+                    match p.hir.pats[p.hir.ids[ps.start]] {
+                        Pat.Bind(x, hir.BindMode.Value) => {
+                            if is_local(p, arm_body(p, arms, k), x) {
+                                keep = k;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if keep < 0 {
+        return;
+    }
+    let other = 1 - keep;
+    let po = if other == 0 { p0 } else { p1 };
+    let rb = arm_body(p, arms, other);
+    if option {
+        let none = match p.hir.pats[po] {
+            Pat.Wild => true,
+            Pat.Variant(vk, ps) => ps.len == 0 && variant_name(p, id, vk) == "None",
+            _ => false,
+        };
+        if !none || !returns_none(p, rb) {
+            return;
+        }
+    } else {
+        let err = match p.hir.pats[po] {
+            Pat.Variant(vk, ps) => {
+                if ps.len == 1 && variant_name(p, id, vk) == "Err" {
+                    match p.hir.pats[p.hir.ids[ps.start]] {
+                        Pat.Bind(x, hir.BindMode.Value) => x,
+                        _ => -1,
+                    }
+                } else {
+                    -1
+                }
+            }
+            _ => -1,
+        };
+        if err < 0 || !returns_err(p, rb, err) {
+            return;
+        }
+    }
+    let es = p.hir.exprs[e].span;
+    let ss = p.hir.exprs[s].span;
+    if !own_span(c, src, es) || ss.lo < es.lo || ss.hi > es.hi {
+        return;
+    }
+    let it = text_of(src, ss);
+    let q = if postfix_ok(it) { format(it, "?") } else { format("(", it, ")?") };
+    var d = Diag.new_warning(Span { lo: es.lo, hi: ss.hi }, format("this `match` returns early when there is no value: that is what `?` does")).help(format("write `", q, "`"));
+    let cm = lead_comment(src, ss);
+    if !diag.contains(it, "\n") && !comment_outside_arms(p, src, e, arms, cm) && !has_comment(text_of(src, p.hir.exprs[rb].span)) {
+        if let Some(ed) = match_edits(src, es, q, cm) {
+            d = d.fix(format("write `?`"), ed, "lint/question_mark#2");
+        }
+    }
+    push(c, src, QUESTION_MARK, d, false);
+}
+
+/// Does the block or expression `e` only return `Err(x)`, of the local `x`?
+fn returns_err(p: *const Program, e: i64, x: i64) -> bool {
+    var r = e;
+    match p.hir.exprs[e].kind {
+        ExprKind.Block(b) => {
+            let st = p.hir.blocks[b].stmts;
+            match p.hir.blocks[b].tail {
+                Some(t) => {
+                    if st.len != 0 {
+                        return false;
+                    }
+                    r = t;
+                }
+                None => {
+                    if st.len != 1 {
+                        return false;
+                    }
+                    match p.hir.stmts[p.hir.ids[st.start]] {
+                        Stmt.Expr(y) => r = y,
+                        _ => return false,
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    let Some(v) = (match p.hir.exprs[r].kind {
+        ExprKind.Return(v, _) => v,
+        _ => None,
+    }) else {
+        return false;
+    };
+    match p.hir.exprs[v].kind {
+        ExprKind.Variant(_, k, xs) => {
+            let id = builtin_enum(p, p.hir.exprs[v].ty, false);
+            id >= 0 && xs.len == 1 && variant_name(p, id, k) == "Err" && is_local(p, p.hir.ids[xs.start], x)
+        }
+        _ => false,
+    }
+}
+
+// ---- needless_range_loop (3.23) -------------------------------------------------------------------------------------
+
+/// `for i in 0..xs.len` where `i` is used only to read `xs[i]` (or view it, `&xs[i]`) and nothing
+/// in the loop writes `xs` (an assignment into it, a writable view of it, `append`, `take`,
+/// `swap`, a `var self` method on it). Off by default. No fix in L4: the editor's probe (L2)
+/// needs a fresh name and the borrows checked.
+fn needless_range_loop(c: *Cx, p: *const Program, src: *const Source, e: i64, i: i64, lo: i64, hi: i64, incl: bool, body: i64) {
+    if incl || c.quiet || c.cur < 0 {
+        return;
+    }
+    match p.hir.exprs[lo].kind {
+        ExprKind.Int(v) => {
+            if v != 0 {
+                return;
+            }
+        }
+        _ => return,
+    }
+    let xs = match p.hir.exprs[hi].kind {
+        ExprKind.Len(x) => x,
+        _ => return,
+    };
+    if !same_place(p, xs, xs) {
+        return;
+    }
+    var order: [dyn]i64 = [];
+    p.hir.pre_expr(e, &order);
+    var uses = 0;
+    var reads = 0;
+    for k in order.iter() {
+        if *k < 0 {
+            match p.hir.stmts[-1 - *k] {
+                Stmt.Assign(a, _, _) => {
+                    if touches(p, a, xs) {
+                        return;
+                    }
+                }
+                Stmt.CompoundAssign(_, a, _) => {
+                    if touches(p, a, xs) {
+                        return;
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let x = *k;
+        if x == lo || x == hi {
+            continue;
+        }
+        match p.hir.exprs[x].kind {
+            ExprKind.Local(l) => {
+                if l == i {
+                    uses += 1;
+                }
+            }
+            ExprKind.Index(b, j) => {
+                if same_place(p, b, xs) {
+                    match p.hir.exprs[j].kind {
+                        ExprKind.Local(l) => {
+                            if l == i {
+                                reads += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ExprKind.AddrOf(y) => {
+                if writable_view(p, p.hir.exprs[x].ty) && touches(p, y, xs) {
+                    return;
+                }
+            }
+            ExprKind.Append(y, _) => {
+                if touches(p, y, xs) {
+                    return;
+                }
+            }
+            ExprKind.Reserve(y, _) => {
+                if touches(p, y, xs) {
+                    return;
+                }
+            }
+            ExprKind.Take(y) => {
+                if touches(p, y, xs) {
+                    return;
+                }
+            }
+            ExprKind.Free(y) => {
+                if touches(p, y, xs) {
+                    return;
+                }
+            }
+            ExprKind.Call(_, _, args, _) => {
+                if writes_through(p, args, xs) {
+                    return;
+                }
+            }
+            ExprKind.DynCall(_, _, args, _) => {
+                if writes_through(p, args, xs) {
+                    return;
+                }
+            }
+            ExprKind.CallIndirect(_, args) => {
+                if writes_through(p, args, xs) {
+                    return;
+                }
+            }
+            ExprKind.Swap(y, z) => {
+                if touches(p, y, xs) || touches(p, z, xs) {
+                    return;
+                }
+            }
+            ExprKind.Atomic(_, y, _, _) => {
+                if touches(p, y, xs) {
+                    return;
+                }
+            }
+            ExprKind.ForEachRef(_, y, _, w) => {
+                if w && touches(p, y, xs) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+    }
+    if reads == 0 || reads != uses {
+        return;
+    }
+    let es = p.hir.exprs[e].span;
+    let hs = p.hir.exprs[hi].span;
+    if !own_span(c, src, es) || hs.hi < es.lo {
+        return;
+    }
+    let xt = text_of(src, p.hir.exprs[xs].span);
+    let d = Diag.new_warning(Span { lo: es.lo, hi: hs.hi }, format("the index is only used to read `", xt, "[..]`: iterate over `", xt, "` instead")).help(format("write `for x in ", xt, "` (or `", xt, ".iter()` for views of the elements): no index to get wrong, and no bounds check"));
+    push(c, src, NEEDLESS_RANGE_LOOP, d, false);
+}
+
+/// Is `t` a writable view (`*T`, `[]T`)?
+fn writable_view(p: *const Program, t: i64) -> bool {
+    if t < 0 {
+        return false;
+    }
+    match p.tys.ty(t) {
+        Type.Ptr(_, v) => v == types.View.Mut,
+        Type.Slice(_, v) => v == types.View.Mut,
+        _ => false,
+    }
+}
+
+/// Does writing the place `a` (or through a view of it) write `xs`: is one of them inside the
+/// other (`xs[k]`, `xs.f`, `xs` itself, or a place that holds `xs`)?
+fn touches(p: *const Program, a: i64, xs: i64) -> bool {
+    var y = a;
+    while y >= 0 {
+        if same_place(p, y, xs) {
+            return true;
+        }
+        y = base_of(p, y, true);
+    }
+    var z = xs;
+    while z >= 0 {
+        if same_place(p, z, a) {
+            return true;
+        }
+        z = base_of(p, z, false);
+    }
+    false
+}
+
+/// The place a place, view or slice `e` is part of (`x` for `x.f`, `x[i]`, `*x`; with `wide`
+/// also `x.len`, `&x`, `x[a..b]` and klc's retypings), or -1.
+fn base_of(p: *const Program, e: i64, wide: bool) -> i64 {
+    match p.hir.exprs[e].kind {
+        ExprKind.Field(b, _) => b,
+        ExprKind.Index(b, _) => b,
+        ExprKind.Deref(b) => b,
+        ExprKind.Len(b) => if wide { b } else { -1 },
+        ExprKind.AddrOf(b) => if wide { b } else { -1 },
+        ExprKind.Retype(b) => if wide { b } else { -1 },
+        ExprKind.Unsize(b) => if wide { b } else { -1 },
+        ExprKind.Slice(b, _, _, _) => if wide { b } else { -1 },
+        _ => -1,
+    }
+}
+
+/// Does a call's argument in `args` give a writable view of `xs`, or of a place holding it (a
+/// `var self` method of `self` while iterating `self.items`)?
+fn writes_through(p: *const Program, args: ast.List, xs: i64) -> bool {
+    for k in 0..args.len {
+        let a = p.hir.ids[args.start + k];
+        if writable_view(p, p.hir.exprs[a].ty) && touches(p, a, xs) {
+            return true;
+        }
     }
     false
 }

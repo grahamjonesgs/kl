@@ -1,0 +1,43 @@
+// L4's fixes where the source holds what a fix could lose or change: a string literal broken over
+// lines (re-indenting it would change the string), comments inside a `match` or a block that a
+// fix replaces. Each is reported with no fix; lintfix runs the program before and after
+// `--fix`.
+// lint-env: KLK_LINT_PROBE=1
+// lint-run
+fn text(b: bool) {
+    match b { // lint: match_bool
+        true => {
+            print("a
+                b\n");
+        }
+        false => print("c\n"),
+    }
+}
+
+fn noted(o: Option<i64>) {
+    match o { // lint: single_match
+        Some(v) => print(v, "\n"), // the one case
+        _ => {}
+    }
+}
+
+fn kept(o: Option<i64>) -> Option<i64> {
+    let Some(v) = o else { // lint: question_mark
+        // nothing to do
+        return None;
+    };
+    Some(v)
+}
+
+fn ret(n: i64) -> i64 {
+    return /* the answer */ n; // lint: needless_return
+}
+
+fn main() {
+    text(true);
+    noted(Some(2));
+    print(kept(Some(3)).unwrap_or(0), " ", ret(4), "\n");
+    var x = 5;
+    x = /* still */ x; // lint: self_assign
+    print(x, "\n");
+}

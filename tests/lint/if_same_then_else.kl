@@ -1,0 +1,31 @@
+// klc lint's `if_same_then_else` (lint-design.md 3.6): the `if` and `else` blocks are the same
+// code, so the condition decides nothing.
+fn pick(c: bool, a: i64, b: i64) -> i64 {
+    if c { a } else { a } // lint: if_same_then_else
+}
+
+fn layout(c: bool) -> i64 {
+    if c {
+        1 + 2
+    } else { // lint: if_same_then_else
+        // the same code, laid out and commented differently
+        1 +
+            2
+    }
+}
+
+#[allow(if_same_then_else)]
+fn allowed(c: bool) -> i64 {
+    if c { 0 } else { 0 } // ok: allowed on the function
+}
+
+fn main() {
+    let c = true;
+    print(pick(c, 1, 2), " ", layout(c), " ", allowed(c), "\n");
+    if c {} else {} // ok: both empty
+    if c { print("a\n"); } else if !c { print("a\n"); } else { print("b\n"); } // ok: an `else if` chain
+    if c { print("a\n"); } else { print("b\n"); } // ok: different
+    let s = if c { "x" } else { "x " }; // ok: the strings differ
+    let t = if c { 'a' } else { 'b' }; // ok: different characters
+    print(s, t, "\n");
+}

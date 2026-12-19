@@ -39,6 +39,22 @@ status 0
 
 == lint tests/hw/consuming_no_warning.kl
 status 0
+err| tests/hw/consuming_no_warning.kl:8:48: warning: this `else` block is the same as the `if` block: the condition decides nothing
+err| 8 |     let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+err|   |                                                ^^^^^^^^^^^^^^^^
+err| tests/hw/consuming_no_warning.kl:8:26: note: the `if` block
+err| 8 |     let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+err|   |                          ^^^^^^^^^^^^^^^^
+err|   = help: one of them was probably meant to differ; if not, keep one block and drop the `if`
+err|   = note: lint `if_same_then_else` (correctness)
+err| tests/hw/consuming_no_warning.kl:12:37: warning: `t` is returned right after it is bound
+err| 12 |     let c = { let t = Uart.rx_data; t } + 1;
+err|    |                                     ^
+err| tests/hw/consuming_no_warning.kl:12:19: note: bound here
+err| 12 |     let c = { let t = Uart.rx_data; t } + 1;
+err|    |                   ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/hw/consuming_warning.kl
 status 0
@@ -190,6 +206,11 @@ status 0
 
 == lint tests/hw/wait_change_precedence.kl
 status 0
+err| tests/hw/wait_change_precedence.kl:8:16: warning: comparing a `bool` with `false` is just its negation
+err| 8 |     let down = wait change Board.switches.sw0 from last == false;
+err|   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `!(wait change Board.switches.sw0 from last)`
+err|   = note: lint `bool_compare` (clarity)
 
 == lint tests/hw/wait_change_timing.kl
 status 0

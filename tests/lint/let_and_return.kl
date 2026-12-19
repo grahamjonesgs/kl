@@ -1,0 +1,99 @@
+// klc lint's `let_and_return` (lint-design.md 3.17): `let x = e; x` at the end of a block is
+// `e`. Not with a written type, a pattern or a let-else. lintfix runs the program before and
+// after `--fix`: the temporaries and the locals are dropped in the same order. Not when `e` is
+// an owner held in a place (a local, a field, a branch's value of one): `let x = y;` moves `y`
+// out, where a block's value `y` may only be lent, and dropped later (the lintrun gate's
+// tests/run/autodrop_hoist_live.kl).
+// lint-run
+#[allow(all_zero_drop)]
+struct D {
+    k: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.k, "\n");
+    }
+}
+
+fn mk(k: i64) -> D {
+    D { k: k }
+}
+
+fn plain(k: i64) -> i64 {
+    let y = k + 1;
+    y // lint: let_and_return
+}
+
+fn temps(k: i64) -> i64 {
+    let local = mk(k);
+    let n = mk(k + 10).k + local.k;
+    n // lint: let_and_return
+}
+
+fn owner(k: i64) -> D {
+    let _first = mk(k);
+    var d = mk(k + 1);
+    d // lint: let_and_return
+}
+
+fn nested(c: bool) -> String {
+    let s = if c {
+        let t = format("yes");
+        t // lint: let_and_return
+    } else {
+        format("no")
+    };
+    s // lint: let_and_return
+}
+
+fn typed() -> [dyn]i64 {
+    let e: [dyn]i64 = [];
+    e // ok: the written type may be what makes `[]` check
+}
+
+fn pattern(p: (i64, i64)) -> i64 {
+    let (a, _) = p;
+    a // ok: a pattern
+}
+
+fn let_else(o: Option<i64>) -> i64 {
+    let Some(v) = o else { return 0 };
+    v // ok: a let-else
+}
+
+fn commented(k: i64) -> i64 {
+    let y = k * 3;
+    // a comment between them: reported, not fixed
+    y // lint: let_and_return
+}
+
+fn moved(c: bool, y: D, z: D) {
+    print("[", if c { let b = y; b } else { z }.k, "]\n"); // ok: `y` moved out of its place
+    let w = mk(30);
+    let v = {
+        let x = w;
+        x // ok: `w` moved out of its place
+    };
+    print("[", v.k, "]\n");
+}
+
+#[allow(let_and_return)]
+fn allowed(k: i64) -> i64 {
+    let y = k;
+    y // ok: allowed on the function
+}
+
+fn main() {
+    print(plain(1), "\n");
+    print(temps(2), "\n");
+    let o = owner(3);
+    print(o.k, " ", nested(true), " ", nested(false), "\n");
+    print(typed().len, " ", pattern((4, 5)), " ", let_else(Some(6)), " ", commented(7), " ", allowed(8), "\n");
+    let b = {
+        let x = mk(20).k;
+        x // lint: let_and_return
+    };
+    print(b, "\n");
+    moved(true, mk(40), mk(41));
+}

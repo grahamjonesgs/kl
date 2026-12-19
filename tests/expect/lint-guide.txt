@@ -9,6 +9,11 @@ status 0
 
 == lint guide/guide-01-getting-started-L58.kl
 status 0
+err| guide-01-getting-started-L58.kl:3:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 3 |     return 3;
+err|   |     ^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint guide/guide-01-getting-started-L74.kl
 status 0
@@ -400,6 +405,11 @@ status 0
 
 == lint guide/guide-07-function-values-enums-match-L414.kl
 status 0
+err| guide-07-function-values-enums-match-L414.kl:3:11: warning: `match` on a `bool` is an `if`
+err| 3 |     print(match ready { true => "go", false => "wait" }, "\n");
+err|   |           ^^^^^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
 
 == lint guide/guide-07-function-values-enums-match-L46.kl
 status 0
@@ -624,6 +634,11 @@ status 0
 
 == lint guide/guide-12-operators-and-conversions-L341.kl
 status 0
+err| guide-12-operators-and-conversions-L341.kl:40:5: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 40 |     match byte(300) {
+err|    |     ^^^^^^^^^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
 
 == lint guide/guide-12-operators-and-conversions-L415.kl
 status 0
@@ -719,6 +734,11 @@ status 0
 
 == lint guide/guide-14-programs-on-linux-L447/main.kl
 status 0
+err| guide-14-programs-on-linux-L447/main.kl:43:21: warning: this `match` returns early when there is no value: that is what `?` does
+err| 43 |             let n = match number(value) {
+err|    |                     ^^^^^^^^^^^^^^^^^^^
+err|   = help: write `number(value)?`
+err|   = note: lint `question_mark` (style)
 
 == lint guide/guide-14-programs-on-linux-L524.kl
 status 0

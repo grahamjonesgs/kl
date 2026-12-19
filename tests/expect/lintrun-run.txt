@@ -8,7 +8,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/array_sum.kl
-unchanged
+klc lint: tests/run/array_sum.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun tests/run/arrays.kl
 unchanged
@@ -85,14 +86,16 @@ klc lint: tests/run/autodrop_basic.kl: fixed 20 (unused_variable 20)
 run as stored
 
 == lintrun tests/run/autodrop_block_values.kl
-klc lint: tests/run/autodrop_block_values.kl: fixed 3 (unused_variable 1, redundant_cast 2)
+klc lint: tests/run/autodrop_block_values.kl: fixed 31 (unused_variable 1, redundant_cast 2, let_and_return 27, match_bool 1)
 run as stored
 
 == lintrun tests/run/autodrop_block_values_os.kl
-unchanged
+klc lint: tests/run/autodrop_block_values_os.kl: fixed 2 (let_and_return 2)
+run as stored
 
 == lintrun tests/run/autodrop_cost.kl
-unchanged
+klc lint: tests/run/autodrop_cost.kl: fixed 30 (let_and_return 30)
+run as stored
 
 == lintrun tests/run/autodrop_escape_defer.kl
 unchanged
@@ -106,13 +109,15 @@ run as stored
 
 == lintrun tests/run/autodrop_generic_block_values.kl
 unchanged
+klc lint: tests/run/autodrop_generic_block_values.kl: 1 fix not applied (let_and_return 1)
 
 == lintrun tests/run/autodrop_handlers.kl
 klc lint: tests/run/autodrop_handlers.kl: fixed 3 (unused_variable 3)
 run as stored
 
 == lintrun tests/run/autodrop_hoist_live.kl
-unchanged
+klc lint: tests/run/autodrop_hoist_live.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/autodrop_iflet.kl
 klc lint: tests/run/autodrop_iflet.kl: fixed 5 (unused_variable 5)
@@ -123,7 +128,8 @@ klc lint: tests/run/autodrop_in_flight.kl: fixed 2 (redundant_cast 2)
 run as stored
 
 == lintrun tests/run/autodrop_lent_branches.kl
-unchanged
+klc lint: tests/run/autodrop_lent_branches.kl: fixed 3 (match_bool 3)
+run as stored
 
 == lintrun tests/run/autodrop_list_long.kl
 unchanged
@@ -213,7 +219,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/callback_table.kl
-unchanged
+klc lint: tests/run/callback_table.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun tests/run/chain_fuse.kl
 unchanged
@@ -352,7 +359,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/closures_result.kl
-unchanged
+klc lint: tests/run/closures_result.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/closures_shadow.kl
 klc lint: tests/run/closures_shadow.kl: fixed 1 (unused_variable 1)
@@ -422,7 +430,7 @@ unchanged
 unchanged
 
 == lintrun tests/run/defer.kl
-klc lint: tests/run/defer.kl: fixed 1 (while_true 1)
+klc lint: tests/run/defer.kl: fixed 3 (while_true 1, needless_return 1, let_and_return 1)
 run as stored
 
 == lintrun tests/run/display_patterns.kl
@@ -432,7 +440,7 @@ unchanged
 unchanged
 
 == lintrun tests/run/diverging.kl
-klc lint: tests/run/diverging.kl: fixed 1 (while_true 1)
+klc lint: tests/run/diverging.kl: fixed 2 (while_true 1, needless_return 1)
 run as stored
 
 == lintrun tests/run/dyn_align8.kl
@@ -538,7 +546,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/enums.kl
-unchanged
+klc lint: tests/run/enums.kl: fixed 1 (match_bool 1)
+run as stored
 
 == lintrun tests/run/equality.kl
 unchanged
@@ -568,13 +577,15 @@ unchanged
 unchanged
 
 == lintrun tests/run/exit_code.kl
-unchanged
+klc lint: tests/run/exit_code.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun tests/run/expect_message_first.kl
 unchanged
 
 == lintrun tests/run/expr_tree.kl
-unchanged
+klc lint: tests/run/expr_tree.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun tests/run/extern_never.kl
 unchanged
@@ -880,7 +891,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/gtraits_ops.kl
-unchanged
+klc lint: tests/run/gtraits_ops.kl: fixed 1 (match_bool 1)
+run as stored
 
 == lintrun tests/run/gtraits_range_nth.kl
 unchanged
@@ -926,7 +938,8 @@ klc lint: tests/run/gtraits_where_review3.kl: fixed 6 (unused_variable 6)
 run as stored
 
 == lintrun tests/run/handler_struct.kl
-unchanged
+klc lint: tests/run/handler_struct.kl: fixed 2 (needless_return 2)
+run as stored
 
 == lintrun tests/run/hash_order_deterministic.kl
 unchanged
@@ -987,7 +1000,7 @@ unchanged
 unchanged
 
 == lintrun tests/run/labels.kl
-klc lint: tests/run/labels.kl: fixed 2 (unused_variable 1, while_true 1)
+klc lint: tests/run/labels.kl: fixed 3 (unused_variable 1, while_true 1, let_and_return 1)
 run as stored
 
 == lintrun tests/run/labels_critical.kl
@@ -1249,7 +1262,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/loop_values.kl
-unchanged
+klc lint: tests/run/loop_values.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/lt1p_br_p42_slice_param_ok.kl
 unchanged
@@ -2447,7 +2461,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/range_values.kl
-unchanged
+klc lint: tests/run/range_values.kl: fixed 1 (redundant_format 1)
+run as stored
 
 == lintrun tests/run/ranges_step.kl
 unchanged
@@ -2585,7 +2600,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/structs.kl
-unchanged
+klc lint: tests/run/structs.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun tests/run/tagged_unions.kl
 unchanged
@@ -2700,7 +2716,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/tuplehole_parts_ok.kl
-unchanged
+klc lint: tests/run/tuplehole_parts_ok.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/tuplehole_verify2_ok.kl
 unchanged
@@ -2895,7 +2912,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/vareview_core_tmp1.kl
-unchanged
+klc lint: tests/run/vareview_core_tmp1.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/vareview_core_tmp1_1.kl
 unchanged
@@ -2904,7 +2922,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/vareview_core_tmp1_3.kl
-unchanged
+klc lint: tests/run/vareview_core_tmp1_3.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/run/vareview_core_va32d.kl
 unchanged
@@ -3079,7 +3098,8 @@ unchanged
 unchanged
 
 == lintrun tests/run/vbh_u_template_lend_plain.kl
-unchanged
+klc lint: tests/run/vbh_u_template_lend_plain.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun tests/run/viewadapters_basic.kl
 unchanged

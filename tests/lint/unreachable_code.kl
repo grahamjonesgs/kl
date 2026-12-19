@@ -44,7 +44,7 @@ fn after_call(n: i64) -> i64 {
 
 fn ok_returns(o: Option<i64>) -> Option<i64> {
     let v = o?; // ok: `?` may return, but needn't
-    let Some(w) = o else { return None }; // ok: only the `else` returns
+    let Some(w) = o else { return None }; // ok: only the `else` returns // lint: question_mark
     while let Some(x) = o { // ok: a `while let` is a desugared loop
         print(x, "\n");
         break;

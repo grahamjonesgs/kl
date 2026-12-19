@@ -32,6 +32,17 @@ out|
 out|     let safe: u32 = ...;
 out|     if safe >= 0 { ... }        // always true
 
+== lint-cli --explain bool_compare
+status 0
+out| lint `bool_compare` (clarity, warn by default; --fix applies its fix)
+out|
+out| `x == true` is `x`, `x == false` is `!x`, `x != false` is `x` and `x != true` is `!x`: a
+out| `bool` is a condition already. The fix writes the value (or `!` before it, with brackets
+out| when it is more than a name, a call, a field or an index).
+out|
+out|     if done == false { ... }    // before
+out|     if !done { ... }            // after (--fix)
+
 == lint-cli --explain collapsible_else_if
 status 0
 out| lint `collapsible_else_if` (style, warn by default; --fix applies its fix)
@@ -58,6 +69,80 @@ out| count. No fix.
 out|
 out|     fn helper() -> i64 { 3 }    // never called: function `helper` is never used
 
+== lint-cli --explain if_same_then_else
+status 0
+out| lint `if_same_then_else` (correctness, warn by default)
+out|
+out| The `if` block and the `else` block are the same code (the same tokens, comments and
+out| layout aside), so the condition decides nothing: probably a copy-paste slip. Two empty blocks
+out| are not flagged, nor an `else if`'s branches. No fix.
+out|
+out|     if wide { pad(4) } else { pad(4) }      // one branch was meant to differ
+
+== lint-cli --explain let_and_return
+status 0
+out| lint `let_and_return` (style, warn by default; --fix applies its fix)
+out|
+out| `let x = e; x` at the end of a block is just `e`. Not when the `let` writes a type (it may be
+out| what makes `e` check: `let e: [dyn]i64 = []; e`), nor a pattern or a let-else. The fix is
+out| exact: a block's tail ends its own temporaries before the block's locals are dropped, as the
+out| `let` does.
+out|
+out|     let n = self.items.len + 1;     // before
+out|     n
+out|     self.items.len + 1              // after (--fix)
+
+== lint-cli --explain match_bool
+status 0
+out| lint `match_bool` (style, warn by default; --fix applies its fix)
+out|
+out| `match b { true => A, false => B }` (or `_` for the second arm) is `if b { A } else { B }`.
+out| The fix is applied only when the condition makes no temporary that owns something: a `match`
+out| keeps its scrutinee's temporaries until the end of the statement, while an `if` drops its
+out| condition's at once, so a `Drop` would run earlier. Otherwise bind the condition first.
+out|
+out|     match n > 0 { true => a(), false => b() }     // before
+out|     if n > 0 { a() } else { b() }                 // after (--fix)
+
+== lint-cli --explain needless_range_loop
+status 0
+out| lint `needless_range_loop` (style, allow by default)
+out|
+out| `for i in 0..xs.len` where `i` is only used to read `xs[i]` (or view it, `&xs[i]`), and
+out| nothing in the loop writes `xs` (no assignment into it, no writable view of it, no `append`,
+out| `take` or `var self` method on it or on what holds it). `for x in xs` (or `xs.iter()`) says
+out| the same with no index to get wrong and no bounds check. Off by default: turn it on with
+out| `-W needless_range_loop`. No fix yet (the editor's, which needs a fresh name and the borrows
+out| checked, is L2's).
+out|
+out|     for i in 0..xs.len { total += xs[i]; }    // before
+out|     for x in xs { total += x; }               // after
+
+== lint-cli --explain needless_return
+status 0
+out| lint `needless_return` (style, warn by default; --fix applies its fix)
+out|
+out| `return x;` (or `return;`) as the last statement of a function's body: the body's value is
+out| returned anyway. Only the body's top level is flagged, not a `return` inside an `if`, and not
+out| a closure's. The fix removes `return` and the `;`.
+out|
+out|     fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before
+out|     fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)
+
+== lint-cli --explain question_mark
+status 0
+out| lint `question_mark` (style, warn by default; --fix applies its fix)
+out|
+out| `let Some(x) = e else { return None };` in a function returning an `Option` is
+out| `let x = e?;` (`var` stays `var`). `match e { Ok(v) => v, Err(err) => return Err(err) }` (or
+out| with `Some` and `None`) is `e?`. Not in a closure, not in a deferred statement, and not when
+out| `x` is a view of an owner reached through a view, an index or a global (`?` would take it out,
+out| which klc refuses). The let-else fix is applied by --fix (the same drops in the same order);
+out| the `match` one is offered by the editor when the edited program checks.
+out|
+out|     let Some(w) = word_at(info, k) else { return None };      // before
+out|     let w = word_at(info, k)?;                                 // after (--fix)
+
 == lint-cli --explain redundant_cast
 status 0
 out| lint `redundant_cast` (clarity, warn by default; --fix applies its fix)
@@ -69,6 +154,62 @@ out| just `'.'`. The fix removes ` as T`.
 out|
 out|     if name[i] == '.' as u8 {   // before
 out|     if name[i] == '.' {         // after
+
+== lint-cli --explain redundant_format
+status 0
+out| lint `redundant_format` (perf, warn by default; --fix applies its fix)
+out|
+out| A `format(...)` as an argument of another `format`, or of `print` when its own arguments call
+out| nothing and can't panic (literals, locals, fields, `.len`, ranges, arithmetic other than `/`
+out| and `%`) and are printed by klc itself (numbers, `bool`s, strings, ranges): the inner `String`
+out| is built on the heap only to be formatted again. The fix passes its arguments to the outer
+out| call. Not `os.eprint` (one write per argument: the message would stop being one write), not
+out| `panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`
+out| prints argument by argument, `format` evaluates all first, so the output would reorder).
+out|
+out|     print(format("{", lo, "..", hi, "}"), "\n");      // before
+out|     print("{", lo, "..", hi, "}", "\n");              // after (--fix)
+
+== lint-cli --explain same_operands
+status 0
+out| lint `same_operands` (correctness, warn by default)
+out|
+out| Both sides of `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `&`, `|`, `^`, `-` or `/` are the
+out| same place (a local, a global, a field, an element, a `.len`), read with no effect. The answer
+out| is known (`x == x` is `true`, `n - n` is `0`), so one side was probably meant to differ:
+out| `a.lo == a.lo` for `a.lo == b.lo`. Only integers, `bool`s and strings: not an `f64`
+out| (`x != x` is the NaN test), not a type parameter (an instance may be an `f64`), not a struct
+out| or an enum (its `==` may be a user's `impl`), not a call (`f() == f()`). No fix.
+out|
+out|     if p.span.lo == p.span.lo { ... }      // before: always true
+out|     if p.span.lo == q.span.lo { ... }      // after: what was meant
+
+== lint-cli --explain self_assign
+status 0
+out| lint `self_assign` (correctness, warn by default; --fix applies its fix)
+out|
+out| `x = x;` or `self.f = self.f;` does nothing, so the right-hand side was probably meant to
+out| differ. The fix deletes the statement, only when the place owns nothing (no `Drop`), reads no
+out| element (an index can panic) and the statement is alone on its line.
+out|
+out|     self.lo = self.lo;          // before
+out|     self.lo = other.lo;         // after: what was meant
+
+== lint-cli --explain single_match
+status 0
+out| lint `single_match` (style, warn by default)
+out|
+out| A `match` with two arms, the second `_ => {}`, is an `if let` of the first arm's pattern.
+out| Not with a guard (Kl has no `if let ... && g`). The fix is offered by the editor when the
+out| edited program checks; `--fix` doesn't apply it.
+out|
+out|     match self.peek() {                       // before
+out|         Tok.Comma => { self.bump(); }
+out|         _ => {}
+out|     }
+out|     if let Tok.Comma = self.peek() {          // after
+out|         self.bump();
+out|     }
 
 == lint-cli --explain unreachable_code
 status 0
@@ -168,6 +309,17 @@ out| dead_code             unused       warn       a private function nothing ca
 out| redundant_cast        clarity      warn  fix  `x as T` where `x` is already a `T`
 out| while_true            style        warn  fix  `while true { ... }` is `loop { ... }`
 out| collapsible_else_if   style        warn  fix  `else { if c { .. } }` is `else if c { .. }`
+out| same_operands         correctness  warn       `x == x`, `a - a`, `c && c`: both sides are the same place
+out| self_assign           correctness  warn  fix  `x = x;`: an assignment of a place to itself
+out| if_same_then_else     correctness  warn       both branches of an `if` are the same code
+out| bool_compare          clarity      warn  fix  `x == true`, `done != false`: a `bool` compared with a literal
+out| redundant_format      perf         warn  fix  `format` inside `format`, or a call-free `format` inside `print`
+out| needless_return       style        warn  fix  `return x;` as a function's last statement
+out| let_and_return        style        warn  fix  `let x = e; x` at the end of a block
+out| match_bool            style        warn  fix  `match b { true => .., false => .. }` is an `if`
+out| single_match          style        warn       a `match` with one arm and `_ => {}` is an `if let`
+out| question_mark         style        warn  fix  `let Some(x) = e else { return None };` is `let x = e?;`
+out| needless_range_loop   style        allow      `for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`
 
 == lint-cli --mmio none x.kl
 status 2
@@ -188,6 +340,17 @@ out| dead_code unused warn
 out| redundant_cast clarity warn
 out| while_true style warn
 out| collapsible_else_if style warn
+out| same_operands correctness warn
+out| self_assign correctness warn
+out| if_same_then_else correctness warn
+out| bool_compare clarity warn
+out| redundant_format perf warn
+out| needless_return style warn
+out| let_and_return style warn
+out| match_bool style warn
+out| single_match style warn
+out| question_mark style warn
+out| needless_range_loop style allow
 
 == lint-cli --target z80 x.kl
 status 2

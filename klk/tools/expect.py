@@ -1745,7 +1745,11 @@ def registry_problems(out):
 
 # klc lint --list's names (lint.kl's registry, append-only).
 LINT_NAMES = ['unused_result', 'unreachable_code', 'absurd_compare', 'unused_variable', 'dead_code', 'redundant_cast',
-              'while_true', 'collapsible_else_if']
+              'while_true', 'collapsible_else_if',
+              # L4's (§91)
+              'same_operands', 'self_assign', 'if_same_then_else', 'bool_compare', 'redundant_format',
+              'needless_return', 'let_and_return', 'match_bool', 'single_match', 'question_mark',
+              'needless_range_loop']
 
 
 def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):
@@ -1770,11 +1774,21 @@ def lint_run_both(ctx, jd, name, before_dir, after_dir):
         tag = 'run' + ('-checked' if flags else '')
         if not flags:
             lines += [f'{tag} status {got[1][0]}'] + text(tag, got[1][1]) + text(tag + '-err', got[1][2])
-        if got[0] != got[1]:
+        if masked_leaks(got[0]) != masked_leaks(got[1]):
             probs.append(f'the fixed program\'s `klc run {" ".join(flags + [name])}` differs from the original\'s\n'
                          + udiff((got[0][1] + got[0][2]).decode('utf-8', 'replace'), (got[1][1] + got[1][2]).decode('utf-8', 'replace')))
-        lines.append(f'{tag}: ' + ('the same before and after --fix' if got[0] == got[1] else 'DIFFERS after --fix'))
+        lines.append(f'{tag}: ' + ('the same before and after --fix' if masked_leaks(got[0]) == masked_leaks(got[1]) else 'DIFFERS after --fix'))
     return lines, probs
+
+
+LEAK_COUNTS = re.compile(rb'(leak check: 0 allocations outstanding) \(\d+ allocated, \d+ freed\)')
+
+
+def masked_leaks(run):
+    """A run (status, stdout, stderr) with --checked's leak-check counts masked when nothing is
+    outstanding: a fix may allocate less (`redundant_format` builds no inner `String`, L4), which
+    is not a change of behaviour; a leak still differs."""
+    return (run[0], LEAK_COUNTS.sub(rb'\1', run[1]), LEAK_COUNTS.sub(rb'\1', run[2]))
 
 
 def lintfix_jobs(ctx):

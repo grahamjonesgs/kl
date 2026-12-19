@@ -1,0 +1,63 @@
+// klc lint's `needless_return` (lint-design.md 3.16): `return x;` as a function's last
+// statement. The fix removes `return` and the `;`; lintfix runs the program before and after
+// `--fix` (the drops and `defer`s run in the same order).
+// lint-run
+#[allow(all_zero_drop)]
+struct D {
+    k: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.k, "\n");
+    }
+}
+
+fn mk(k: i64) -> D {
+    print("mk ", k, "\n");
+    D { k: k }
+}
+
+fn value(k: i64) -> i64 {
+    let d = mk(k);
+    defer print("defer ", k, "\n");
+    return d.k + mk(k + 1).k; // lint: needless_return
+}
+
+fn tail(k: i64) -> i64 {
+    return k * 2 // lint: needless_return
+}
+
+fn unit(k: i64) {
+    print("unit ", k, "\n");
+    return; // lint: needless_return
+}
+
+fn owned(k: i64) -> D {
+    let a = mk(k);
+    return a; // lint: needless_return
+}
+
+fn early(k: i64) -> i64 {
+    if k > 2 {
+        return 1; // ok: not the body's last statement
+    }
+    if k > 1 { return 2; } else { return 3; } // ok: inside an `if`
+}
+
+#[allow(needless_return)]
+fn allowed(k: i64) -> i64 {
+    return k; // ok: allowed on the function
+}
+
+fn main() {
+    print(value(1), "\n");
+    print(tail(2), "\n");
+    unit(3);
+    let o = owned(4);
+    print(early(1), " ", allowed(5), " ", o.k, "\n");
+    let f = |x: i64| -> i64 {
+        return x + 1; // ok: a closure's
+    };
+    print(f(1), "\n");
+}

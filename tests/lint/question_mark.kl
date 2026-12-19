@@ -1,0 +1,87 @@
+// klc lint's `question_mark` (lint-design.md 3.22), its let-else form: `let Some(x) = e else {
+// return None };` is `let x = e?;`. Machine-applicable (the same drops in the same order);
+// lintfix runs the program before and after `--fix`.
+// lint-run
+#[allow(all_zero_drop)]
+struct D {
+    k: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.k, "\n");
+    }
+}
+
+struct Holder {
+    name: Option<String>,
+}
+
+fn find(k: i64) -> Option<D> {
+    print("find ", k, "\n");
+    if k > 0 { Some(D { k: k }) } else { None }
+}
+
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn plain(k: i64) -> Option<i64> {
+    let _guard = D { k: 100 + k };
+    let Some(d) = find(k) else { return None }; // lint: question_mark
+    let Some(h) = half(d.k) else { // lint: question_mark
+        return None;
+    };
+    var Some(m) = half(h) else { return None; }; // lint: question_mark
+    m += 1;
+    Some(m)
+}
+
+fn deref(p: *const Option<i64>) -> Option<i64> {
+    let Some(v) = *p else { return None }; // lint: question_mark
+    Some(v + 1)
+}
+
+fn view(h: *const Holder) -> Option<i64> {
+    let Some(n) = h.name else { return None }; // ok: `n` is a view of an owner reached through a view
+    Some(n.len)
+}
+
+fn other(k: i64) -> Option<i64> {
+    let Some(v) = half(k) else { return Some(0) }; // ok: returns something else
+    let Some(w) = half(v) else { // ok: does more than return
+        print("odd\n");
+        return None;
+    };
+    Some(w)
+}
+
+fn result(k: i64) -> Result<i64, String> {
+    let Some(v) = half(k) else { return Err(format("odd")) }; // ok: `?` would not make this error
+    Ok(v)
+}
+
+fn closure(k: i64) -> Option<i64> {
+    let f = |x: i64| -> Option<i64> {
+        let Some(v) = half(x) else { return None }; // ok: a closure's
+        Some(v)
+    };
+    f(k)
+}
+
+#[allow(question_mark)]
+fn allowed(k: i64) -> Option<i64> {
+    let Some(v) = half(k) else { return None }; // ok: allowed on the function
+    Some(v)
+}
+
+fn main() {
+    print(plain(8).unwrap_or(-1), "\n");
+    print(plain(6).unwrap_or(-1), "\n");
+    print(plain(0).unwrap_or(-1), "\n");
+    let o = Some(4);
+    print(deref(&o).unwrap_or(-1), "\n");
+    let h = Holder { name: Some(format("abc")) };
+    print(view(&h).unwrap_or(-1), " ", other(8).unwrap_or(-1), " ", other(6).unwrap_or(-1), "\n");
+    print(result(4).unwrap_or(-1), " ", closure(4).unwrap_or(-1), " ", allowed(4).unwrap_or(-1), "\n");
+}

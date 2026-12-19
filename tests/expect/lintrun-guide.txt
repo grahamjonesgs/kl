@@ -8,7 +8,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-01-getting-started-L58.kl
-unchanged
+klc lint: guide-01-getting-started-L58.kl: fixed 1 (needless_return 1)
+run as stored
 
 == lintrun guide/guide-01-getting-started-L74.kl
 unchanged
@@ -354,7 +355,8 @@ unchanged
 unchanged
 
 == lintrun guide/guide-07-function-values-enums-match-L414.kl
-unchanged
+klc lint: guide-07-function-values-enums-match-L414.kl: fixed 1 (match_bool 1)
+run as stored
 
 == lintrun guide/guide-07-function-values-enums-match-L46.kl
 unchanged
