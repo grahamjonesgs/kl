@@ -13336,13 +13336,13 @@ Nothing else moves (each within the runs' spread). R2 and R3 make each publish c
 **Stored answers that changed (aa0e5811): not 0 as the design expected.**
 - The design's claim "gen sends its one cancel in a batch of its own" holds for the lockstep forms
   (gen, live, fault), not for `batch`. That form regroups each generated session into groups of up
-  to 6 messages, and in 4 of its 8 generated sessions the cancel shares a group with the request
-  it names:
+  to 6 messages, and in 4 of its 7 generated sessions the cancel shares a group with the request
+  it names, a `textDocument/codeAction` in each:
   - tests/fail/collect_routes_fail.kl (id 115);
   - tests/fail/lt2_f_orphan5.kl (id 114);
   - tests/run/closures_option_infer.kl (id 125);
   - tests/run/lts_fu_for_held_local.kl (id 114).
-- In each, R1 answers that request -32800. `--against` the h2 build shows exactly that one
+- In each, R1 answers that codeAction -32800. `--against` the h2 build shows exactly that one
   message changed in each base transcript, and nothing else.
 - `--explain`: 4 changed base records; spec coverage kept (request 6, analysis 9, published 2 in
   both; the fewer probe, write and answered specs are the probe-owner limit above).
