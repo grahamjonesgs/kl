@@ -3,16 +3,21 @@
 `klc-tools lsp` takes to settle after what an editor sends, on klk's own sources, in units of U.
 
   tests/lsp/bench/bench.py [--klc K] [--only S,S...] [--runs N] [--json OUT] [--check TARGETS
-                           [--phase P]] [--force-load] [--docs TREE]
+                           [--phase P]] [--max-load L | --force-load] [--docs TREE]
 
 U is one analysis of klk/main.kl: the median of 3 times from opening klk/main.kl alone (a new
 server each time) to its first publish, measured in the same run, so that each scenario's time in
-U holds across machine loads. Each scenario runs N times (default 5) and reports its median and
-maximum, in seconds and in U, and the worker's peak memory (VmHWM, the largest of its workers).
+U holds across machine loads. (U is open-to-first-publish; the post-h2 design's U, 3.2 to 3.4 s,
+was a keystroke on main.kl alone. The ratios reproduce the design's all the same: SELF_HOSTING_PLAN
+§87.1.) U is measured again at the end and the drift reported (flagged above 5%: the run's ratios
+are uncertain by about that much); the ratios use the first. Each scenario runs N times (default
+5) and reports its median and maximum, in seconds and in U, the worker's peak memory (VmHWM, the
+largest of its workers) and the 1-minute load when it started.
 
-"Settle" is the time from the last message sent to the last message the server sends before 1 s
-of quiet, once every request has its answer (a result or an error) and the edited document is
-published at its new version. "The five" are klk/main.kl, check.kl, types.kl, parser.kl and
+"Settle" is the time from the scenario's clock start (the first message of the keystroke and the
+requests that follow it; a burst's last keystroke; a restore's kill) to the last message the
+server sends before 1 s of quiet, once every request has its answer (a result or an error) and
+the edited document is published at its new version. "The five" are klk/main.kl, check.kl, types.kl, parser.kl and
 lower.kl, opened in that order (main.kl is the program, the others its modules).
 
 The scenarios:
@@ -32,14 +37,19 @@ The scenarios:
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
                      most of klk): a keystroke in lsp_server.kl
   restore            the five open, the worker killed (SIGKILL, by its PID): a hover in main.kl,
-                     timed to its answer (the restore makes the dead worker's analyses again)
+                     timed from the kill to its answer (the restore makes the dead worker's
+                     analyses again)
 
-Repeatability. The 1-minute load average is recorded before and after; above nproc/2 at the start
-the run is refused (exit 2) unless --force-load. Run it under the machine's heavy-job scope
+Repeatability. The 1-minute load average is recorded at the start, before each scenario and at
+the end; above --max-load (default 2, the A1 review's MINOR 4: nproc/2 let a run at load 5 to 7.5
+through, 5 to 18% slower) at the start the run is refused (exit 2) unless --force-load. Even at
+load 2 or less one scenario moved 11% between two runs (§87.5): quote runs started on an idle
+machine, under the corpus lock. Run it under the machine's heavy-job scope
 (~/.cache/kl-heavy.sh on the development machine) with a `timeout`: a whole run takes about 25
 minutes at today's speed. `--check TARGETS` compares each scenario's median with its limit in
 TARGETS (tests/lsp/bench/targets.txt, the section `--phase P`, default `today`) with a 25%
-margin: exit 1 if one is over. Timing is noisy, so the bench is not a merge gate; each language
+margin, and each `peak` target (the worker's peak, in MB or in times U's, main.kl alone) with a
+5% margin: exit 1 if one is over. Timing is noisy, so the bench is not a merge gate; each language
 server step's write-up quotes it.
 
 The server is K's klc-tools (default build/klc's, beside it), in a fresh XDG_CACHE_HOME; the
@@ -73,6 +83,11 @@ QUIET = 1.0
 # VS Code's keystrokes in five-burst-vscode (s apart).
 TYPING = 0.1
 MARGIN = 1.25
+# The worker's peak is steadier than a time: its targets' margin.
+PEAK_MARGIN = 1.05
+# The 1-minute load above which a run is refused (--max-load), and U's drift that is flagged.
+MAX_LOAD = 2.0
+DRIFT = 0.05
 
 
 def say(*a):
@@ -175,7 +190,8 @@ class Server:
     def settle(self, answers, want=None, pubs=0, t0=None):
         """Reads until `answers` answers have come and (`want` = (path, version)) that document
         is published at that version (else `pubs` publishes), then until QUIET s pass with
-        nothing: the time of the last message since t0 (None if the server ended or hung)."""
+        nothing: the time of the last message since t0, the caller's clock start (default now;
+        None if the server ended or hung)."""
         t0 = t0 if t0 is not None else time.time()
         got_a = got_p = 0
         done_v = want is None
@@ -345,10 +361,11 @@ def restore(s, docs, runs):
         ws = s.workers()
         if len(ws) != 1:
             raise SystemExit(f'bench: restore: the server has {len(ws)} workers, not 1')
+        # (Timed from the kill: the supervisor starts its restore when it sees the death, so the
+        # 0.3 s before the hover is sent is part of what the user waits for.)
         os.kill(ws[0], signal.SIGKILL)
-        last_kill = time.time()
+        last_kill = t0 = time.time()
         time.sleep(0.3)
-        t0 = time.time()
         s.request('textDocument/hover', {'textDocument': {'uri': uri(path)}, 'position': lsp_pos(text, body_line(text))})
         t = s.settle(1, t0=t0)
         if t is None:
@@ -411,10 +428,14 @@ def calibrate(tools, xdg):
 # ---- targets -----------------------------------------------------------------------------------
 
 def read_targets(path, phase):
-    """{scenario: (limit, unit, ref)} of section `[phase]`: `SCENARIO LIMIT` where LIMIT is `N U`
-    (in U), `N s` (seconds) or `N x SCENARIO` (times that scenario's median)."""
+    """{(scenario, 'time' or 'peak'): (limit, unit, ref)} of section `[phase]`: `SCENARIO LIMIT`
+    where LIMIT is `N U` (in U), `N s` (seconds) or `N x SCENARIO` (times that scenario's median);
+    or `SCENARIO peak N MB` or `SCENARIO peak N x main` (the worker's peak, in MB or in times the
+    peak of main.kl alone, U's)."""
     out, cur = {}, None
-    for ln in open(path, encoding='utf-8'):
+    with open(path, encoding='utf-8') as fh:
+        text = fh.read()
+    for ln in text.splitlines():
         ln = ln.split('#', 1)[0].strip()
         if not ln:
             continue
@@ -425,9 +446,13 @@ def read_targets(path, phase):
             continue
         f = ln.split()
         if len(f) == 3 and f[2] in ('U', 's'):
-            out[f[0]] = (float(f[1]), f[2], None)
+            out[(f[0], 'time')] = (float(f[1]), f[2], None)
         elif len(f) == 4 and f[2] == 'x':
-            out[f[0]] = (float(f[1]), 'x', f[3])
+            out[(f[0], 'time')] = (float(f[1]), 'x', f[3])
+        elif len(f) == 4 and f[1] == 'peak' and f[3] == 'MB':
+            out[(f[0], 'peak')] = (float(f[2]), 'MB', None)
+        elif len(f) == 5 and f[1] == 'peak' and f[3] == 'x' and f[4] == 'main':
+            out[(f[0], 'peak')] = (float(f[2]), 'x', 'main')
         else:
             raise SystemExit(f'bench: {path}: a target line I can\'t read: {ln!r}')
     if not out:
@@ -435,11 +460,21 @@ def read_targets(path, phase):
     return out
 
 
-def check(results, u, targets):
+def check(results, u, upeak, targets):
     bad = 0
-    say(f'\ntargets (a {MARGIN:.2f} margin):')
-    for name, (lim, unit, ref) in targets.items():
+    say(f'\ntargets (a {MARGIN:.2f} margin for times, {PEAK_MARGIN:.2f} for peaks):')
+    for (name, what), (lim, unit, ref) in targets.items():
         if name not in results:
+            continue
+        if what == 'peak':
+            pk = results[name]['peak_mb']
+            if unit == 'MB':
+                got, shown = pk, f'peak {pk} MB'
+            else:
+                got, shown = pk / upeak, f'peak {pk / upeak:.2f} x main'
+            ok = got <= lim * PEAK_MARGIN
+            bad += not ok
+            say(f'  {name:<18} {shown:>16}  limit {lim:g} {unit if unit == "MB" else "x main"}  {"ok" if ok else "OVER"}')
             continue
         med = results[name]['median']
         if unit == 'U':
@@ -460,7 +495,8 @@ def check(results, u, targets):
 # ---- main --------------------------------------------------------------------------------------
 
 def load1():
-    return float(open('/proc/loadavg').read().split()[0])
+    with open('/proc/loadavg') as f:
+        return float(f.read().split()[0])
 
 
 def main():
@@ -471,7 +507,8 @@ def main():
     ap.add_argument('--json', default=None, help='write the results here')
     ap.add_argument('--check', default=None, metavar='TARGETS')
     ap.add_argument('--phase', default='today')
-    ap.add_argument('--force-load', action='store_true', help='run even above nproc/2 load')
+    ap.add_argument('--max-load', type=float, default=MAX_LOAD, help=f'refuse to start above this 1-minute load (default {MAX_LOAD:g})')
+    ap.add_argument('--force-load', action='store_true', help='run even above --max-load')
     ap.add_argument('--docs', default=REPO, metavar='TREE', help='the checkout whose klk/ and tests/lsp/sample.kl are opened')
     a = ap.parse_args()
     global DOCS, KLK
@@ -489,8 +526,8 @@ def main():
     targets = read_targets(a.check, a.phase) if a.check else None
     l0 = load1()
     cpus = os.cpu_count() or 1
-    if l0 > cpus / 2 and not a.force_load:
-        say(f'bench: the load is {l0:.1f}, above nproc/2 = {cpus / 2:g}: refused (--force-load to run anyway)')
+    if l0 > a.max_load and not a.force_load:
+        say(f'bench: the load is {l0:.1f}, above --max-load {a.max_load:g}: refused (wait for an idle machine; --force-load runs anyway)')
         return 2
     info = ''
     bi = os.path.join(os.path.dirname(tools), 'BUILD-INFO')
@@ -504,19 +541,25 @@ def main():
         results = {}
         say(f'\n{"scenario":<18} {"median":>8} {"max":>8} {"med U":>7} {"max U":>7} {"peak MB":>8}  runs')
         for name in only:
+            ls = load1()
             times, peak, note = run_scenario(name, tools, xdg, a.runs)
             med, mx = statistics.median(times), max(times)
-            results[name] = {'median': med, 'max': mx, 'times': times, 'peak_mb': peak, 'note': note}
+            note = f'load {ls:.1f}' + (f'; {note}' if note else '')
+            results[name] = {'median': med, 'max': mx, 'times': times, 'peak_mb': peak, 'note': note, 'load': ls}
             say(f'{name:<18} {med:8.3f} {mx:8.3f} {med / u:7.2f} {mx / u:7.2f} {peak:8d}  '
-                f'{" ".join(f"{t:.2f}" for t in times)}{"  (" + note + ")" if note else ""}')
+                f'{" ".join(f"{t:.2f}" for t in times)}  ({note})')
+        u_end, us_end, _ = calibrate(tools, xdg) if only else (u, us, upeak)
+        drift = u_end / u - 1
+        say(f'\nU = {u_end:.2f} s at the end ({", ".join(f"{x:.2f}" for x in us_end)}): {drift * 100:+.1f}% from the start'
+            + (f'  DRIFT over {DRIFT * 100:.0f}%: the ratios are uncertain by about that much' if abs(drift) > DRIFT else ''))
         l1 = load1()
-        say(f'\nload {l0:.1f} at the start, {l1:.1f} at the end')
+        say(f'load {l0:.1f} at the start, {l1:.1f} at the end')
         if a.json:
             with open(a.json, 'w') as f:
                 json.dump({'tools': tools, 'build': info, 'load': [l0, l1], 'runs': a.runs, 'U': u, 'U_times': us,
-                           'U_peak_mb': upeak, 'results': results}, f, indent=1)
+                           'U_peak_mb': upeak, 'U_end': u_end, 'U_end_times': us_end, 'U_drift': drift, 'results': results}, f, indent=1)
         if targets:
-            return 1 if check(results, u, targets) else 0
+            return 1 if check(results, u, upeak, targets) else 0
         return 0
     finally:
         shutil.rmtree(xdg, ignore_errors=True)
