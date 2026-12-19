@@ -13608,3 +13608,30 @@ doc-fail, lsp-gen, fmt), tests/run/lint_attributes.kl (build-run, run-run, doc, 
 lintrun-run, lsp-gen, fmt, fmtmut and 6 ownmut mutants), klk/lintnames.kl and klk/lint_scope.kl
 (fmt-repo).
 
+
+### 90.6 Gates
+
+build/ from `bootstrap/build.sh` at 5f76364e (the compiler's last change; 733ca099 adds tests,
+records and this section): c0, c1, c2, the fixed point holds at both targets (IR_b == IR_c,
+92.8 MB each), klc-tools built. klk's own source carries no lint attribute (the seed builds it;
+expect.py's `lint klk attributes` checks it). The first full `gates.sh` run (stopped at
+selfcheck) showed the wider message change of 90.1 (4 fmt-repo, 1 doc, 1 build, 50 lspgold
+and 10 frozen records outside the design's list); after the narrowing only the records of 90.5
+differed, stored by name, then full `gates.sh` (flock'd, through kl-heavy.sh): **PASS**, every
+gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current; the archived probe corpus |
+| expect | 25,567 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,523 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,399 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 37 passed (`lint.registry_and_scopes` new) |
+| lspgold | 4,984 jobs, 0 differ, 0 stale |
+| frozen | 52,405 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,106 jobs, 10,088 clean, 18 skipped |
+| props | 19,971 jobs, 0 differ |
+| applyfix | 3,643 files, 498 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,477 passed, 0 failed; 0 categories skipped |
