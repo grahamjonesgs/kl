@@ -77,7 +77,9 @@ lspgold.py, frozen.py and unitgold.py (no --against: its records are text).
 Other tools' shards in this directory (each its own reader; SELF_HOSTING_PLAN.md §75, §81):
 
     unit-*.txt     klk/tools/unitgold.py: the checker unit tests' programs
-                   (tests/unit/programs.txt): status, diagnostics, hook D digests
+                   (tests/unit/programs.txt): status, diagnostics, hook D digests,
+                   and the checker's view tables (`sh5|`: verdicts, view verdicts,
+                   lt_leaves, t_outlives; SELF_HOSTING_PLAN.md §85.8)
     lsp-*.txt      klk/tools/lspgold.py: the language server's answers to
                    tests/lsp/sessions (whole: `<| MESSAGE` lines) and to generated
                    sessions (digests: `msgs N D`, `blk I D...` per 16 messages)

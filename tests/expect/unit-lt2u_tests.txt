@@ -25,6 +25,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/bind_by_view_refused.2.kl
 status 1
@@ -47,6 +52,11 @@ err| bind_by_view_refused.2.kl:2:41: note: `pick<str>` is made here, in `main`
 err| 2 | fn main() { let s = format("ab"); print(pick(Some(s[..])), "\n"); }
 err|   |                                         ^^^^^^^^^^^^^^^^^
 err| 3 errors found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/classes_and_routes.1.kl
 status 0
@@ -73,6 +83,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/classes_and_routes.2.kl
 status 0
@@ -110,6 +125,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/e3_static_position.1.kl
 status 0
@@ -151,6 +171,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.1.kl
 status 1
@@ -161,6 +186,11 @@ err| every_route_checked.1.kl:3:42: note: `Wrap<str>.drop` is made here, in `mai
 err| 3 | fn main() { let s = format("hello"); let w = Wrap { v: s[0..2] }; print(w.v, "\n"); }
 err|   |                                          ^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.2.kl
 status 1
@@ -171,6 +201,11 @@ err| every_route_checked.2.kl:3:75: note: `Wrap<str>.fmt` is made here, in `main
 err| 3 | fn main() { let s = format("hello"); let w = Wrap { v: s[0..2] }; let t = format(w); print(t, "\n"); }
 err|   |                                                                           ^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.3.kl
 status 0
@@ -207,6 +242,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.4.kl
 status 0
@@ -245,6 +285,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.5.kl
 status 0
@@ -283,6 +328,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.6.kl
 status 0
@@ -317,6 +367,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.7.kl
 status 1
@@ -327,6 +382,11 @@ err| every_route_checked.7.kl:3:67: note: `Wrap<str>.fmt` is made here, in `main
 err| 3 | fn main() { let s = format("hello"); let w = Wrap { v: s[0..2] }; print(w, "\n"); }
 err|   |                                                                   ^^^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/every_route_checked.8.kl
 status 1
@@ -337,6 +397,11 @@ err| every_route_checked.8.kl:3:73: note: `Wrap<str>.eq` is made here, in `main`
 err| 3 | fn main() { let s = format("hello"); let w = Wrap { v: s[0..2] }; print(w == w, "\n"); }
 err|   |                                                                         ^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/field_instances_marked.1.kl
 status 0
@@ -375,6 +440,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [91] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/field_instances_marked.2.kl
 status 1
@@ -389,6 +459,11 @@ err| field_instances_marked.2.kl:7:46: note: the view of `s[..]` was stored here
 err| 7 | fn main() { let s = format("hello"); let o = mk(D { s: s[0..2] }); let w = o.w; drop(s); }
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/field_instances_marked.3.kl
 status 1
@@ -403,6 +478,11 @@ err| field_instances_marked.3.kl:7:46: note: the view of `s[..]` was stored here
 err| 7 | fn main() { let s = format("hello"); let o = mk(D { s: s[0..2] }); match o { E.Yes(w) => { drop(s); } E.No => {} } }
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/flows_by_signature.1.kl
 status 1
@@ -423,6 +503,13 @@ err| 3 | fn main() { var all: [dyn]L = []; { let s = format("ab"); put(&all, L {
 err|   |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: a view can't outlive what it views: declare `s` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| obligation F122 P201 S82 50281 50390 unit false stmt -
+sh5| view-obligation P201 S82 50281 50390 gens [P200 P201] targs [P197, S82] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P152 9249-9250 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P153 9452-9453 "the result `iter.Filter<Self, P>` holds `P`") (F38 P155 9662-9663 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P156 9890-9891 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P157 10129-10130 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P159 10366-10367 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P160 10581-10582 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P162 10820-10821 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P165 11096-11097 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P166 ok) (F46 P168 ok) (F47 P169 ok) (F48 P170 ok) (F49 P171 ok) (F50 P172 ok) (F51 P174 ok) (F52 P175 ok) (F53 P177 ok) (F54 P179 ok) (F55 P180 ok) (F56 P181 ok) (F121 P199 ok) (F122 P201 ok) (F123 P203 ok) (F124 P205 ok) (F125 P207 ok) (F126 P209 ok) (F129 P213 ok)]
+sh5| verdicts result_only [(F36 P151 9246-9247 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P154 9659-9660 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P158 10363-10364 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P161 10807-10808 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P164 11093-11094 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P167 11599-11600 "a parameter's type holds `B`") (F51 P173 ok) (F53 P176 14182-14198 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P178 14800-14816 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P198 50281-50390 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/flows_by_signature.2.kl
 status 0
@@ -460,6 +547,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [134] inst_regions 1
 hir| last_call_id 119
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F122 P201 S82 50277 50386 unit false stmt -
+sh5| view-obligation P201 S82 50277 50386 gens [P200 P201] targs [P197, S82] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P152 9245-9246 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P153 9448-9449 "the result `iter.Filter<Self, P>` holds `P`") (F38 P155 9658-9659 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P156 9886-9887 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P157 10125-10126 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P159 10362-10363 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P160 10577-10578 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P162 10816-10817 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P165 11092-11093 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P166 ok) (F46 P168 ok) (F47 P169 ok) (F48 P170 ok) (F49 P171 ok) (F50 P172 ok) (F51 P174 ok) (F52 P175 ok) (F53 P177 ok) (F54 P179 ok) (F55 P180 ok) (F56 P181 ok) (F121 P199 ok) (F122 P201 ok) (F123 P203 ok) (F124 P205 ok) (F125 P207 ok) (F126 P209 ok) (F129 P213 ok)]
+sh5| verdicts result_only [(F36 P151 9242-9243 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P154 9655-9656 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P158 10359-10360 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P161 10803-10804 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P164 11089-11090 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P167 11595-11596 "a parameter's type holds `B`") (F51 P173 ok) (F53 P176 14178-14194 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P178 14796-14812 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P198 50277-50386 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/flows_by_signature.3.kl
 status 1
@@ -480,6 +574,13 @@ err| 3 | fn main() { var all: [dyn]L = []; all.push(L { s: "st" }); { let s = fo
 err|   |                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: a view can't outlive what it views: declare `s` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| obligation F122 P201 S82 50325 50434 unit false stmt -
+sh5| view-obligation P201 S82 50325 50434 gens [P200 P201] targs [P197, S82] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P152 9293-9294 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P153 9496-9497 "the result `iter.Filter<Self, P>` holds `P`") (F38 P155 9706-9707 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P156 9934-9935 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P157 10173-10174 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P159 10410-10411 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P160 10625-10626 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P162 10864-10865 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P165 11140-11141 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P166 ok) (F46 P168 ok) (F47 P169 ok) (F48 P170 ok) (F49 P171 ok) (F50 P172 ok) (F51 P174 ok) (F52 P175 ok) (F53 P177 ok) (F54 P179 ok) (F55 P180 ok) (F56 P181 ok) (F121 P199 ok) (F122 P201 ok) (F123 P203 ok) (F124 P205 ok) (F125 P207 ok) (F126 P209 ok) (F129 P213 ok)]
+sh5| verdicts result_only [(F36 P151 9290-9291 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P154 9703-9704 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P158 10407-10408 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P161 10851-10852 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P164 11137-11138 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P167 11643-11644 "a parameter's type holds `B`") (F51 P173 ok) (F53 P176 14226-14242 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P178 14844-14860 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P198 50325-50434 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/fn_types_refused.1.kl
 status 0
@@ -515,6 +616,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/fn_types_refused.2.kl
 status 1
@@ -525,6 +631,11 @@ err| fn_types_refused.2.kl:3:41: note: `ap<str>` is made here, in `main`
 err| 3 | fn main() { let s = format("hi"); print(ap(s[..], len), "\n"); }
 err|   |                                         ^^^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/function_values.1.kl
 status 0
@@ -557,6 +668,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/function_values.2.kl
 status 0
@@ -587,6 +703,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/function_values.3.kl
 status 1
@@ -595,6 +716,11 @@ err| 3 | fn main() { let f = put.<L>; var a: [dyn]L = []; f(&a, L { s: "a" }); }
 err|   |                     ^^^^^^^
 err|   = note: a call of a template given a plain view stores by its signature (plan §38.37, G5); an indirect call routes no store (F6)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/function_values.4.kl
 status 1
@@ -609,6 +735,11 @@ err| 2 | fn main() { let f = id.<str>; let s = format("hello"); let t = f(s[0..2
 err|   |                                                                                           ^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.1.kl
 status 0
@@ -664,6 +795,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [2] own_valu
 hir| own_instances [92, 93] inst_regions 2
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.2.kl
 status 0
@@ -701,6 +837,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.3.kl
 status 1
@@ -711,6 +852,11 @@ err| g2b_rows.3.kl:2:58: note: `grab<str>` is made here, in `main`
 err| 2 | fn main() { var v: [dyn]str = []; append(&v, "x"); print(grab(&v), "\n"); }
 err|   |                                                          ^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.4.kl
 status 1
@@ -728,6 +874,11 @@ err| 2 | fn main() { var v: [dyn]str = []; append(&v, "x"); let r = raw(&v[0]); 
 err|   |                                                            ^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(v)`; if nothing does, say so with `drop(v)` before this point
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.5.kl
 status 1
@@ -735,6 +886,11 @@ err| g2b_rows.5.kl:4:42: error: a `box` can't keep a `Rest`: it is or holds a vi
 err| 4 | fn keep<T: Show>(x: T) -> box dyn Show { box x }
 err|   |                                          ^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.6.kl
 status 1
@@ -745,6 +901,11 @@ err| g2b_rows.6.kl:2:41: note: `boxit<str>` is made here, in `main`
 err| 2 | fn main() { let s = format("hi"); print(boxit(s[..]), "\n"); }
 err|   |                                         ^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/g2b_rows.7.kl
 status 1
@@ -755,6 +916,11 @@ err| g2b_rows.7.kl:2:41: note: `mk<str>` is made here, in `main`
 err| 2 | fn main() { let s = format("hi"); print(mk(s[..]), "\n"); }
 err|   |                                         ^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/instance_checked.1.kl
 status 1
@@ -772,6 +938,11 @@ err| instance_checked.1.kl:2:46: note: the view of `s[..]` was stored here into 
 err| 2 | fn main() { let s = format("hello"); let t = id(s[0..2]); drop(s); print(t, "\n"); }
 err|   |                                              ^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/instance_checked.2.kl
 status 1
@@ -783,6 +954,11 @@ err| instance_checked.2.kl:2:46: note: `one<str>` is made here, in `main`
 err| 2 | fn main() { let s = format("hello"); let v = one(s[0..2]); print(v[0], "\n"); }
 err|   |                                              ^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/literal_site_g2a.1.kl
 status 0
@@ -804,6 +980,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/literal_site_g2a.2.kl
 status 1
@@ -812,6 +993,11 @@ err| 3 | fn main() { let s = format("hello"); var t = H { v: s[0..2], kids: [] }
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `H<str>` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/literal_site_scope.1.kl
 status 1
@@ -821,6 +1007,11 @@ err|   |                                                                        
 err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
 err|   = help: use `String`, or write the function for `str`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/literal_site_scope.2.kl
 status 0
@@ -843,6 +1034,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/lt2_reached_instances.1.kl
 status 0
@@ -886,6 +1082,13 @@ hir| admitted calls [1, 2] closures [] closure_structs [] exempt [] own [] own_v
 hir| own_instances [138] inst_regions 1
 hir| last_call_id 120
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F122 P202 S87 50455 50564 unit false stmt -
+sh5| view-obligation P202 S87 50455 50564 gens [P201 P202] targs [P198, S87] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P153 9423-9424 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P154 9626-9627 "the result `iter.Filter<Self, P>` holds `P`") (F38 P156 9836-9837 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P157 10064-10065 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P158 10303-10304 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P160 10540-10541 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P161 10755-10756 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P163 10994-10995 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P166 11270-11271 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P167 ok) (F46 P169 ok) (F47 P170 ok) (F48 P171 ok) (F49 P172 ok) (F50 P173 ok) (F51 P175 ok) (F52 P176 ok) (F53 P178 ok) (F54 P180 ok) (F55 P181 ok) (F56 P182 ok) (F121 P200 ok) (F122 P202 ok) (F123 P204 ok) (F124 P206 ok) (F125 P208 ok) (F126 P210 ok) (F129 P214 ok)]
+sh5| verdicts result_only [(F36 P152 9420-9421 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P155 9833-9834 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P159 10537-10538 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P162 10981-10982 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P165 11267-11268 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P168 11773-11774 "a parameter's type holds `B`") (F51 P174 ok) (F53 P177 14356-14372 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P179 14974-14990 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F121 P199 50455-50564 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/main_routes_kept.1.kl
 status 0
@@ -930,6 +1133,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/marked_drop_is_use.1.kl
 status 1
@@ -944,6 +1152,11 @@ err| marked_drop_is_use.1.kl:5:46: note: the view of `s[..]` was stored here int
 err| 5 | fn main() { let s = format("hello"); let w = wrap(D { s: s[0..2] }); drop(s); }
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/marked_instance_fields.1.kl
 status 1
@@ -958,6 +1171,11 @@ err| 3 | fn main() { let s = format("ab"); let f = Foo { p: Pair { a: s[..], b: 
 err|   |                                                                                                  ^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/marked_instance_fields.2.kl
 status 1
@@ -968,6 +1186,11 @@ err|   = note: views (`*T`, `[]T` and their `const` forms) live only in paramete
 err|   = help: keep indexes into the text, or a String
 err|   = help: to hold views, mark the struct: `struct Foo<'a> { .. }`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/marked_instances.1.kl
 status 0
@@ -996,6 +1219,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/nested_view_targets_own.1.kl
 status 1
@@ -1009,6 +1237,11 @@ err| 3 | fn main() { let long = format("long"); var l = L { s: long[..] }; let s
 err|   |                                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: build a new `L` where it is kept (`x = L { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/nested_view_targets_own.2.kl
 status 0
@@ -1047,6 +1280,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/nested_view_targets_own.3.kl
 status 1
@@ -1067,6 +1305,11 @@ err| 3 | fn main() { let long = format("long"); var l = L { s: long[..] }; { let
 err|   |                                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: a view can't outlive what it views: declare `short` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/no_mark_in_main_shapes.1.kl
 status 0
@@ -1099,6 +1342,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/own_record_and_instance.1.kl
 status 0
@@ -1127,6 +1375,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/own_record_and_instance.2.kl
 status 0
@@ -1159,6 +1412,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.1.kl
 status 1
@@ -1168,6 +1426,11 @@ err|   |        ^
 err|   = note: a list or tree of views through a generic type of yours (`List<str>`, `Tree<str>`) is a later step (plan §38.37.16's costs): its inner values' views would be ones klc can't see
 err|   = help: hold indexes into the text, or owners (`List<String>`), in the recursive type
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.2.kl
 status 1
@@ -1181,6 +1444,11 @@ err| 2 | fn main() { let s = format("hello"); let t = Tree { v: s[0..2], kids: [
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `Tree<str>` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)
 err| 2 errors found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.3.kl
 status 1
@@ -1199,6 +1467,11 @@ err| 3 | fn main() { let s = format("hello"); let x = A { v: s[0..2], b: None };
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `A<str>` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)
 err| 3 errors found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.4.kl
 status 0
@@ -1219,6 +1492,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.5.kl
 status 0
@@ -1241,6 +1519,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.6.kl
 status 1
@@ -1254,6 +1537,11 @@ err| 2 | fn main() { let s = format("hello"); let l = List { v: s[0..2], next: N
 err|   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `List<str>` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)
 err| 2 errors found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.7.kl
 status 0
@@ -1272,6 +1560,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.8.kl
 status 1
@@ -1281,6 +1574,11 @@ err|   |        ^^^^
 err|   = note: a list or tree of views through a generic type of yours (`List<str>`, `Tree<str>`) is a later step (plan §38.37.16's costs): its inner values' views would be ones klc can't see
 err|   = help: hold indexes into the text, or owners (`List<String>`), in the recursive type
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/recursive_views_refused.9.kl
 status 1
@@ -1302,6 +1600,11 @@ err| 2 | fn main() { let s = format("hello"); let l = L.Cons(s[0..2], box L.Nil)
 err|   |                                                                  ^^^^^
 err|   = note: a `box` is an owner, and a view lives only in parameters, locals and temporaries
 err| 4 errors found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/set_call_recorded.1.kl
 status 0
@@ -1339,6 +1642,11 @@ hir| admitted calls [40] closures [] closure_structs [] exempt [] own [2] own_va
 hir| own_instances [91] inst_regions 1
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2u_tests/t_static.1.kl
 status 1
@@ -1347,6 +1655,11 @@ err| 2 | fn main() { let s = format("hi"); let t = keep(s[..]); print(t, "\n"); 
 err|   |                                                ^^^^^
 err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives [(F0 [(P98 "static")])]
 
 == unit lt2u_tests/t_static.2.kl
 status 0
@@ -1375,6 +1688,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [1] own_valu
 hir| own_instances [90] inst_regions 1
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives [(F0 [(P98 "static")])]
 
 == unit lt2u_tests/t_static.3.kl
 status 0
@@ -1403,3 +1721,8 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives [(F0 [(P98 "static")])]

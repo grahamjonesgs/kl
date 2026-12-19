@@ -8,8 +8,9 @@ chapter 18, "Known limitations". Update this file as items start and finish.
 Status words: **chosen** (agreed, not started), **in progress**, **done**
 (with the commit), **open** (not chosen yet), **won't do**.
 
-**Since h2 (SELF_HOSTING_PLAN §85) klk is the only klc**: the Rust klc (src/*.rs) was retired, and
-is kept only at the git tag seed-1. The merge gate is `klk/tools/gates.sh` with build/klc
+**Since h2 (SELF_HOSTING_PLAN §85) klk is the only klc**: the Rust klc (src/*.rs) was retired. The
+git tag seed-1 names f921a91, the commit seed 1 was built from (its src/ is the Rust klc); the
+Rust klc's last state is h2's parent on main, 2a5f6ba. The merge gate is `klk/tools/gates.sh` with build/klc
 (klk/tools/README.md), in place of the comparisons with the Rust klc (cmp.py, the oracle, sh5.py,
 stages.py's and sh6.py's two-compiler forms) and of `cargo test` of the Rust package that the
 records below name. Items that were open in the Rust klc alone are closed by its retirement; the

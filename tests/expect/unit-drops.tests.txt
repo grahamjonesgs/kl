@@ -66,6 +66,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/dynamic_with_write_back.1.kl
 status 0
@@ -91,6 +96,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/escapes.1.kl
 status 0
@@ -137,6 +147,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/generic_template.1.kl
 status 0
@@ -169,6 +184,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/guard_scope.1.kl
 status 0
@@ -193,6 +213,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/in_flight.1.kl
 status 0
@@ -226,6 +251,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/known_empty.1.kl
 status 0
@@ -250,6 +280,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/known_empty.2.kl
 status 0
@@ -276,6 +311,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/known_empty.3.kl
 status 0
@@ -302,6 +342,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/known_empty.4.kl
 status 0
@@ -329,6 +374,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/loops_assignments_temporaries.1.kl
 status 0
@@ -358,6 +408,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/match_refines.1.kl
 status 0
@@ -382,6 +437,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/matched_temporary.1.kl
 status 0
@@ -411,6 +471,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/part_dynamic.1.kl
 status 0
@@ -437,6 +502,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/partial_moves.1.kl
 status 0
@@ -463,6 +533,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/partial_moves.2.kl
 status 0
@@ -488,6 +563,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/per_exit.1.kl
 status 0
@@ -513,6 +593,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/receivers_and_extension.1.kl
 status 0
@@ -551,6 +636,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit drops.tests/whole_or_nothing.1.kl
 status 0
@@ -577,3 +667,8 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

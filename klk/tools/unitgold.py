@@ -25,6 +25,13 @@ field lines) holds
                      admitted and recorded (`admitted`, `own_instances`, `marks`, `f8`,
                      `index_calls`, `lost_at`, `proj_stops`, `own_wheres`, `reached`,
                      `last_call_id`)
+    sh5| TEXT        the checker's view tables, from `build --dump-at D --sh5`'s section
+                     (every program, refused ones too: the section is written before
+                     a refusal): `obligation` and `view-obligation` (hook A), `verdicts
+                     call_only`, `verdicts result_only`, `view_verdicts`, `lt_leaves`,
+                     `t_outlives`; not its `pass` ranges and diagnostics count (the
+                     `err|` lines have the diagnostics). These hold what the dropped
+                     checker unit tests asserted of the verdicts and leaves (§85.8)
 
 K is a klc (default build/klc; KLK_LIB is this tree's lib/, and the word `klk` that starts a
 line it writes on stderr is read as `klc`, as the records were stored). Exit 0 when every record matches, 1
@@ -140,6 +147,27 @@ def text_lines(b, a):
     return ls
 
 
+# The section's lines `sh5|` keeps: not `pass NAME LO HI` and `sh5-a diagnostics N` (counts of
+# the diagnostics, which `err|` has whole).
+SH5_SKIP = ('pass ', 'sh5-a diagnostics ')
+
+
+def sh5_split(out):
+    """`build --dump-at D --sh5 -o -`'s stdout: (the section's kept lines or None when it has
+    none, the rest: the dump)."""
+    ls = out.split('\n')
+    if not ls or ls[0] != 'sh5' or 'end-sh5' not in ls:
+        return None, out
+    e = ls.index('end-sh5')
+    return [ln for ln in ls[1:e] if not ln.startswith(SH5_SKIP)], '\n'.join(ls[e + 1:])
+
+
+def sh5_lines(sec, status=None):
+    if sec is None:
+        return [f'sh5 none{"" if status is None else f" (status {status})"}']
+    return ['sh5| ' + ln for ln in sec]
+
+
 def record(a, rel, opts):
     path = os.path.join(a.work, rel)
     cwd, base = os.path.dirname(path), os.path.basename(path)
@@ -152,19 +180,22 @@ def record(a, rel, opts):
     except subprocess.TimeoutExpired:
         return ['status timeout']
     rec = [f'status {r.returncode}'] + ['err| ' + ln for ln in text_lines(r.stderr, a)]
-    if r.returncode != 0:
-        return rec
     dopts = [o for o in opts if o != '--lib'] + (['--lib'] if '--lib' in opts else [])
-    cmd = [a.compiler, 'build'] + pin + ['--dump-at', 'D', '-o', '-'] + dopts + [base]
+    # (One run gives the dump and the `--sh5` section, which comes first on stdout; for a
+    # refused program, the section alone.)
+    cmd = [a.compiler, 'build'] + pin + ['--dump-at', 'D', '--sh5', '-o', '-'] + dopts + [base]
     try:
         d = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=TIMEOUT, preexec_fn=limits, env=env)
     except subprocess.TimeoutExpired:
-        return rec + ['dump timeout']
+        return rec + (['sh5 timeout'] if r.returncode != 0 else ['dump timeout'])
+    sec, rest = sh5_split(d.stdout.decode(errors='replace'))
+    if r.returncode != 0:
+        return rec + sh5_lines(sec, None if sec is not None else d.returncode)
     if d.returncode != 0:
-        return rec + [f'dump status {d.returncode}'] + ['dump-err| ' + ln for ln in text_lines(d.stderr, a)[-5:]]
-    ls = cut(d.stdout.decode(errors='replace'))
+        return rec + [f'dump status {d.returncode}'] + ['dump-err| ' + ln for ln in text_lines(d.stderr, a)[-5:]] + sh5_lines(sec)
+    ls = cut(rest)
     digest = hashlib.sha256('\n'.join(ls).encode()).hexdigest()[:16]
-    return rec + [f'dump D {len(ls)} {digest}'] + ['hir| ' + ln for ln in own_records(ls)]
+    return rec + [f'dump D {len(ls)} {digest}'] + ['hir| ' + ln for ln in own_records(ls)] + sh5_lines(sec)
 
 
 def shard_of(rel):

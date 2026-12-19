@@ -12840,6 +12840,16 @@ The Rust klc stays reachable at the commit seed 1 was made from (bootstrap/SEED,
 rust-klc`); its last state (KF14–KF16 came after seed 1) is h2's parent on main, 2a5f6ba. The tag is made with the merge, not on the branch (§76.7):
 
     git tag -a seed-1 f921a91 -m "seed 1: the commit bootstrap/klc-seed.bc.xz (seed 1) was made from; its src/ is the Rust klc, retired at h2 (SELF_HOSTING_PLAN §85)"
+    git push origin seed-1
+
+(`git push` sends no tags: without the second command the tag exists on one machine only, and a
+clone's `--verify-seed` prints the "no tag" note, using the commit.)
+
+**After the merge, in every checkout from before h2** (~/Documents/src/kl among them): run
+`bootstrap/build.sh`, then `editors/install-vscode.sh` again (its kl-install.json may name
+`target/release/klc`, the Rust klc: the extension, 0.16.2, warns and runs build/klc in its place),
+and delete `target/release/klc` and `target/debug/klc` (target/ is ignored by git, so the merge
+leaves them). The README ("Editor support") and the guide's chapter 22 say the same for users.
 
 `bootstrap/build.sh` checks each `seed-N` tag that exists against SEED's commit (a tag naming
 another commit fails; a missing one is a note). bootstrap/SEED and reseed.sh say the same:
@@ -12855,7 +12865,8 @@ previous is the Rust klc of the tag, so the check needs it built:
 
 (Without `--rust-klc`, `--verify-seed` makes the worktree of the tag and runs cargo itself.) The
 Rust klc's `--emit-ll` of klk at the tag must be seed 1's bitcode, module for module through
-llvm-dis; then each later seed is checked from the seed before it.
+llvm-dis; then each later seed is checked from the seed before it. `--rust-klc K` refuses a Kl klc
+(klc-tools or BUILD-INFO beside K, or no rustc library in it: §85.8).
 
 ### 85.2 What went, and what judges it now
 
@@ -12927,6 +12938,123 @@ for the rest.
   (verdicts, view verdicts, `lt_leaves`, `inst_regions`, `cfg_events`, the FLOW and xpart
   traces, predicate and W_SET tables, `held_classes`, `ops::satisfies`): those assertions are
   lost; each program's acceptance or refusal and its diagnostics stay stored.
+  (Re-sorted test by test at the review fix-ups, §85.8: 137 + 6 + 9 + 56, below.)
+
+**Partial weakenings among the adapted ports** (the h2 review's n4): fmt
+`range_hunks_take_the_range_lines` lost its `range_hunks(..) is None` case (the refusal when the
+tokens change: no command gives the formatter such a pair of texts); doc `library_names` lost its
+check that `Split.next` resolves in text (the pages' links are checked, not `resolve`'s answer
+for that name). The language server's position fuzz at every 3rd character (`KL_FUZZ_STEP`) is
+said above.
+
+**The checker tests, one by one** (§85.8; the h2 review's M1 asked for the list). Each of the 208
+was read against 2a5f6ba's src/ and the stored records: **137** assert only what unitgold.py
+stored before (acceptance or refusal, the diagnostics, data in the hook-D dump: the `hir|`
+records or the digest of the rest: regions, closure capture records, drop plans, `inst`,
+`admitted`, `f8`); **6** assert checker data the D dump leaves out that the `sh5|` field now holds
+(verdicts, view verdicts, `lt_leaves`); **9** are ported to tests/unitmisc.rs (dynobj
+names_in_the_ir, lazy_slots, slots_and_dispatch; generics unused_libraries_lower_nothing,
+instance_order_and_symbols, root_atomic_ordering, own_where_chains_are_linear; jlib
+libraries_need_no_region; lt2 views_region_changes_nothing); **56** lose an assertion on an
+internal (the earlier sort said 146 and 53). In every one of the 56, each program's acceptance or
+refusal and its diagnostics stay stored, and many lose only a side check. Three counted as stored
+store a function's inputs rather than its answer (lifetimes `written_lifetimes_route_by_the_outlives_closure`:
+`lives_for_ret`, `held_only`, `static_own` from the `regions` record; lt2u `marked_instances`:
+`holds_marked`; lt2 `call_ids`: the ids in the dump's bodies); read strictly they are lost too
+(59). The rows below are the 6 held again and the 56 that lose something:
+
+| test | what it asserted | now |
+|---|---|---|
+| check.closures_tests.call_only_fixpoint | call-only verdicts: calls, fwd, ping, pong, cap call-only; keep, bad not | **held again**: the `sh5` field |
+| check.closures_tests.fn_traits_table | `gtraits::fn_holds` on closure types, fn types, and views of closures | lost: fn_holds answers on synthetic types; the closure kinds themselves are in D |
+| check.closures_tests.library_closure_parameters | every Iterator consumer's closure parameter call-only, every adapter's not; lib/slice.kl's call-only | **held again**: the `sh5` field |
+| check.closures_tests.result_only_fixpoint | result-only verdicts: with, twice, opt `R` ok; store not | **held again**: the `sh5` field |
+| check.viewparams_tests.closure_held_types | `view_like` and `closure_held` on the closure types and on `str` | lost: type predicates |
+| check.viewparams_tests.library_verdicts | V-a's library view verdicts (adapters' I/F admit, items don't) | held: view_verdicts is `none` here (nothing forces them in `build`), but the same `library()` checks hold on library_verdicts_e's stored the `sh5` field table |
+| check.viewparams_tests.library_verdicts_e | `library()`, plus E's verdicts (Rev's I, FromIterator A, collect_option/result, the three from_iter `I`s) | **held again**: the `sh5` field |
+| check.viewparams_tests.structs_and_impls | view verdicts of Button F (admits), Keeper, One, Guard (don't) | lost: view_verdicts `none` (the test forced them) |
+| check.viewparams_tests.walk_forms | view verdicts of 23 functions' T/F and of the Button and Bad structs; the gives reason names keepit | lost: view_verdicts `none` (the test forced them); the call_only rows stored are a different table |
+| dynobj_tests.fn_rows | `fn_holds` and `satisfies` for `box dyn Fn*`, `*dyn`, `box dyn Iterator`, `box dyn Shape` | lost: fn_holds/satisfies answers |
+| generics_tests.bound_docs_examples | the builtins doc's example types match `satisfies` for each bound | lost: the satisfies table; the probe programs' acceptance is stored |
+| generics_tests.builtin_method_names_against_the_prelude | built-in method names don't clash with prelude traits' methods (step_by, rev excepted) | lost: in-process method tables |
+| generics_tests.eq_and_ord_exclude_f64 | `satisfies` Eq/Ord for six types | lost: the satisfies table |
+| generics_tests.instances_interned | one id per instance, a recursive field, the template's `inst` none, `struct_instance(tmpl, own params) == tmpl` | lost: only the `struct_instance` call; the rest is in D |
+| generics_tests.predicates_are_the_operations | `satisfies(t, B)` equals "the operation compiles", for 26 types | lost: the satisfies side; the operation programs' acceptance (182 records) is stored |
+| generics_tests.type_names_both_forms | `type_name` Shown equals the written text; Symbol forms have no spaces and are unique | lost: type_name forms |
+| lt1b2_tests.call_results_records | accepted and refused; main's cfg_events hold `Records` | lost: cfg_events; the verdicts are stored |
+| lt1b2_tests.declaration_refusals | error texts; one diagnostic has 2 quick fixes | lost: the fix count only; the texts are stored |
+| lt1b2_tests.leaves_of_two_lifetime_declarations | lt_leaves of Two, Out, Tok, W, Same; 5 entries | **held again**: the `sh5` field |
+| lt1b2_tests.narrowing_reads_one_lifetimes_records | accepted and refused; cfg_events narrow [[0]] and [[0, 0]] | lost: cfg_events; the verdicts are stored |
+| lt1b2_tests.nothing_split_without_two_lifetimes | lt_leaves empty; no split or ret_split; lit ret static | **held again**: the `sh5` field (lt_leaves []; the splits are in D's regions) |
+| lt1b2_tests.split_parameters_placeholders_and_records | accepted; `borrow::split_seed` loans and records | lost: split_seed |
+| lt1p_tests.f1_local_view_store_accepted_and_followed | accepted; FLOW_TRACE marks `lx` in main | lost: FLOW trace |
+| lt1p_tests.f1_setter_accepted | accepted; the flowing set has `set` | lost: FLOWING trace |
+| lt1p_tests.f2_marks_the_holder | accepted; FLOW_TRACE marks `s` | lost: FLOW trace |
+| lt1p_tests.f3_chain_two_passes | accepted; the flowing set and the flow passes (relay pass 2, main pass 3) | lost: FLOWING traces |
+| lt1p_tests.f3_no_flow_no_pass | accepted; no flowing set, no passes | lost: FLOWING traces |
+| lt1p_tests.f3_recursive | accepted; the flowing set has `down` | lost: FLOWING trace |
+| lt1p_tests.gate_peek_merges_no_flow | accepted; no flowing set | lost: FLOWING trace |
+| lt1p_tests.gate_storeback_no_flow | accepted; no flowing set, no flows in main or L.adv | lost: FLOW traces |
+| lt1x_tests.merge_closure_reaches_held_chain | with `touch` seeded: the xpart set has touch and m2; merges forget o and s | lost: TEST_XPART seed, xtrace, MERGE trace (stored: unseeded acceptance) |
+| lt1x_tests.merge_forgets_lent_tuple | unseeded accepted; seeded refused, pass 2 has main, forgets t | lost: the seed and traces (stored: unseeded acceptance) |
+| lt1x_tests.merge_keeps_origins_and_sets | seeded accepted with a merge in O::m; `sets` refused both ways | lost: the seed and MERGE trace (stored: unseeded results) |
+| lt1x_tests.merge_keeps_taint | taint error, seeded and unseeded; forgets t | lost: the seeded run and MERGE trace (stored: the unseeded error) |
+| lt1x_tests.merge_keeps_unrelated_tuple | seeded accepted; merge forgets s, not t | lost: the seed and MERGE trace |
+| lt1x_tests.merge_survives_join | seeded: `i += 0` accepted, the call refused | lost: the seeded refusal (stored: unseeded acceptance) |
+| lt1x_tests.provided_body_instance_is_trait_method | `is_trait_method` true for a provided body's instance (trait_decl none), false for plain | lost: is_trait_method answers; the instance and trait_decl are in D |
+| lt1x_tests.r1_accepts | accepted; the xpart set has peek and main, not next_word | lost: xtrace (stored: acceptance) |
+| lt1x_tests.r1_refusals | R1's refusals with exact notes; no xpart function | lost: only the empty-xtrace check; all texts are stored |
+| lt1x_tests.summary_closure | the xpart set's closure (bottom, rec, mid, top, gen, viaimpl, main; not other) | lost: the seed and xtrace |
+| lt1x_tests.vbf23_unchanged | nine tests/fail programs refused; one accepted; no xpart | lost: xtrace (stored: the accepted program; the fail files are judged by tests/fail) |
+| lt2_tests.audit | no set function's body has a box, alloc, global, raw, indirect call or call outside the set | lost: the audit rule over the set's bodies (the bodies are in D, so a change shows, but nothing judges it) |
+| lt2_tests.predicates | is_pva, pva_writable, hidden_owner, drop_code on 18 shapes | lost: plainargs predicates |
+| lt2_tests.set_table | each SET identity names one library function, with those parameters | lost: klc's SET table against the library |
+| lt2u_tests.classes_and_routes | the instance's regions sources [0]; `lt2u::classes` gives A and B one class | lost: inst_regions, classes |
+| lt2u_tests.e3_static_position | the instance's regions sources empty | lost: inst_regions |
+| lt2u_tests.nested_view_targets_own | the instance's regions own/held per parameter; f08/f17 refusals | lost: inst_regions (the refusals are stored) |
+| lt2u_tests.own_record_and_instance | admitted.own 1, own_instances, the instance's regions by_regions and sources [0]; governing case empty | lost: inst_regions (the rest is in hir) |
+| lt2w_tests.w1_shapes | w_source, holds_trait_object, w_item, w2_elem, writable_in_owner on shapes | lost: plainargs predicates |
+| lt2w_tests.w_audit | W_SET bodies write only locals and `self.f`; M and K codes | lost: W_SET audit |
+| lt2w_tests.w_audit_items | W_SET item types not Copy/Clone; an item's address only as a closure argument | lost: W_SET audit |
+| lt2w_tests.w_set_rows | each W_SET row names one function; its W parameters are iterator parameters | lost: W_SET table |
+| lt2x_tests.active_set | `borrow::active_of` false in main-shaped programs, true for shower and main | lost: the active set per function (hir has only `lt2x_now`) |
+| lt2x_tests.moves_only_bodies | $slice.truncate and rotate_in return unit and only move or drop | lost: the library-body audit (the bodies are in D) |
+| lt2x_tests.own_holders | `own::holder_info` dynamic set {ws, a}, not st; refusals | lost: holder_info (the refusals are stored) |
+| lts_tests.audit_list | view_like, lts_owner, holds_held, owner_value, tuple_like, etc. on 16 shapes | lost: type predicates |
+| ltsfu_tests.ro_slice_binding | refusals and acceptances; `view_writes` false on two synthetic slice types | lost: the view_writes answers (the verdicts are stored) |
+| ltsfu_tests.texts | `names::postfix_operand` on ten strings; three error texts | lost: postfix_operand cases (the error texts are stored) |
+| viewstructs_tests.held_classes | `borrow::held_classes`: Copy, Child, Place and parts, for six methods | lost: held_classes |
+| viewstructs_tests.held_fixpoint | held_classes for mutually recursive a, b, c, d | lost: held_classes |
+| viewstructs_tests.predicates | drop_runs_code, holds_writable, owner_value, tuple_like | lost: type predicates |
+| viewstructs_tests.the_marks_refusals | error texts; the quick fixes' edited texts | lost: the fix edits (the texts are stored) |
+
+The lost kinds: the FLOW and FLOWING traces (8 lt1p tests); the TEST_XPART seed hook with its
+xtrace and MERGE traces (10 lt1x tests; only the unseeded runs are stored); forced view verdicts
+(3 viewparams tests: klk computes view verdicts only for `doc` or a program with a `from_iter`, so
+`build --sh5` prints `view_verdicts none` for these; a hidden switch forcing them in unitgold's
+run would bring `walk_forms` and `structs_and_impls` back, a possible follow-up, not done);
+`inst_regions` and `lt2u::classes` (4 lt2u tests; the dump has their count only); type and
+plainargs predicates, `satisfies`, `fn_holds` (about 15); the SET and W_SET tables and the library
+bodies' audits (6; the bodies are in the dump, so a change shows, but nothing judges the rule);
+`cfg_events` and `split_seed` (3 lt1b2); `held_classes` (2); quick-fix edits, which `err|` doesn't
+render (2: `declaration_refusals`' fix count, `the_marks_refusals`' edited texts; fixes are judged
+on other programs by applyfix and the language server's records); one each of `is_trait_method`,
+`active_of`, `holder_info`, `type_name`, the built-in method table and `postfix_operand`.
+`vbf23_unchanged`'s nine tests/fail programs aren't in programs.txt (tests/fail judges them).
+
+**The other dropped tests** (not checker programs), and what holds them now:
+
+| test | what it asserted | now |
+|---|---|---|
+| lsp `declarations_are_unique` | the server's index has one entry per definition | partly: `same_def_maps_each_definition` (a rename at a use and at the definition make the same edits) |
+| fmt `the_check_catches_changed_tokens` | fmt's token guard refuses a changed token stream | the property: `sh6.py props` (fmt keeps the tokens), frozen.py's fmtmut; the guard itself is not reached |
+| fmt `the_temporary_file_is_exclusive_and_removed_on_an_error` | `write_atomically` on a directory, a planted PID file | partly: the suite's `fmt_cli` checks no temporary file is left |
+| doc `library_links_resolve` | every library page's links resolve | yes: the suite's `doc::library_pages` |
+| `check.plainargs.set_table` | the Rust klc's SET table has unique identities | lost (klk/hir.kl has its own table; the programs' admitted records are stored) |
+| `dynobj_tests.view_invariants` | invariants of in-process HIR types | lost; the dyn run programs judge the behaviour |
+| `lt1b2_tests.no_lt1b2_events_without_two_lifetimes` | no `cfg_events` and no `lt_leaves` without two lifetimes | lost (its programs weren't captured); `lt_leaves []` of the other programs is in the `sh5` field |
+| `lt1x_tests.empty_xpart_same_graph` | an empty TEST_XPART seed gives the same graph | lost: klk has no seed hook |
+| `lt2u_tests.gate_sites_tripwire` | fingerprints of src/ lines | moot: src/ is gone |
 
 Run times on a loaded machine (load 29–40): the whole `lsp unit` set is dominated by
 fuzz_every_position (349 s; 161 s of CPU), rename_keeps_the_program (87 s), rename_to_other_names
@@ -13003,6 +13131,84 @@ but the suite's cargo (`GATES_CARGO="env PATH=... ~/.cache/kl-cargo-slot.sh carg
 | `sh6.py onoff --every 300` | 23 jobs, 0 differ |
 | editors/vscode-test (gjs) | 97 + 13 + 60 passed |
 | `grep -rE 'src/[A-Za-z_/]+\.rs\|target/release/klc\|cargo build'` outside the plans, OPEN_ITEMS' and DECISIONS' records and tests/fmtmut's frozen copies | only bootstrap/build.sh's `--verify-seed` (the tag's Rust klc, by design), the README's line on it, and klausscc's own src/ (runtime/klrt.c, klk/libtext.kl's copy of it, editors/vscode/src/debug.js) |
+
+### 85.8 Review fix-ups
+
+The review of h2 (~/.cache/kl-h2-review/review.md: approve, one MAJOR, four MINORs, five NITs)
+and what answers each:
+
+- **M1, the dropped checker assertions.** unitgold.py stores a new field, `sh5|`, for all 777
+  programs (refused ones too: `build --dump-at D --sh5` writes its section before a refusal): the
+  obligations at hook A, `verdicts call_only`, `verdicts result_only`, `view_verdicts`,
+  `lt_leaves` and `t_outlives`, not the `pass` ranges and the diagnostics count (which `err|`
+  has whole). For a program that builds, the same run gives the dump, the section coming first on
+  stdout; a refused one costs one more run (the whole gate: 2 s). Stored by name (`--update` of
+  the 777 keys) after checking that every change was the added `sh5|` lines only (no record lost
+  a line; the dump digests and `hir|` records are the same); a second run, at `--jobs 3`, gave 0
+  differences. 117 programs have call-only rows, 114 result-only, 59 `lt_leaves`, 4
+  `t_outlives`, 1 view verdicts. The 208 tests were re-sorted one by one (85.3): 6 are held
+  again, their assertions checked against the stored tables with the F and P ids named from the
+  dump (closures `call_only_fixpoint`, `result_only_fixpoint`, `library_closure_parameters`: the
+  9 adapters not call-only, the 12 consumers and lib/slice.kl's functions call-only; viewparams
+  `library_verdicts_e`; lt1b2 `leaves_of_two_lifetime_declarations`,
+  `nothing_split_without_two_lifetimes`), and `library_verdicts`' checks hold on
+  `library_verdicts_e`'s table. The review's "about 8" also counted viewparams `walk_forms` and
+  `structs_and_impls`: they forced view verdicts, which `build` computes only for a program with a
+  `from_iter`, so their programs have `view_verdicts none`; a hidden switch forcing them in
+  unitgold's run would bring them back (a compiler change, not made here). No dropped test
+  asserted `t_outlives`. The posth2 design's P3 (~/.cache/kl-posth2-tmp/posth2-design.md,
+  amended) now keeps the `--sh5` section writer, and P4 moves it to klc-tools with the dumps.
+- **m1, `--rust-klc` took any klc.** `bootstrap/build.sh --verify-seed` refuses, as the Rust klc
+  (given or built by cargo), a klc with klc-tools or BUILD-INFO beside it, or one without rustc's
+  standard library in it (its panic locations' `/rustc/HASH/library/` paths, which stripping
+  keeps, or `rust_begin_unwind`). In a throwaway clone given a local tag `seed-1` (deleted after;
+  no tag in the repository): `--rust-klc build/klc` is refused ("…has klc-tools or BUILD-INFO…"),
+  a copy of it alone is refused ("…no Rust standard library in it…"), and the default run (cargo
+  at the tag) passes the check and holds, both targets byte for byte.
+- **m2, the old Rust klc after the merge.** 85.1 lists the steps after the merge in a checkout
+  from before h2 (bootstrap/build.sh, install-vscode.sh again, delete target/release/klc and
+  target/debug/klc); the README ("Editor support", with a pointer from the build section), the
+  guide's chapter 22 (in place of the plan's words) and the extension's README say it to users.
+  install-vscode.sh never took cargo's klc since h2 (its fallback went with the docs merge); it now
+  also notes those binaries when they are there. The extension (0.16.2) warns, by a message and in
+  the output channel, when kl-install.json names `<kl>/target/release/klc` or `target/debug/klc`,
+  and runs `<kl>/build/klc` in its place when it is built (3 pure tests, 1 end to end).
+- **m3.** README and OPEN_ITEMS: `seed-1` names f921a91, the commit seed 1 was built from; the
+  Rust klc's last state is h2's parent, 2a5f6ba.
+- **m4.** 85.1 and reseed.sh (its comment and its last line) say to push the tag,
+  `git push origin seed-N`.
+- **n1.** The `KL_BLESS_IR` hints (suite.rs's message and comment, expect.py) name
+  `--manifest-path tests/Cargo.toml`.
+- **n2.** suite.rs's FAIL_TIMEOUT comment: `debug_assertions` is the suite's profile now, not
+  klc's.
+- **n3.** unitmisc `own_where_chains_are_linear` measures klc's CPU time (bash's `time`, user +
+  sys), which load hardly changes, under the Rust test's 2 s; build/klc takes about 0.06 s for the
+  600-method trait and 0.3 s for 2,400 methods (linear).
+- **n4.** 85.3 lists fmt `range_hunks_take_the_range_lines`' and doc `library_names`' lost cases.
+- **n5.** klk/tools/README.md gives the plain `klk/tools/gates.sh` first, then the wrapped form,
+  saying the wrappers are this machine's helpers, optional elsewhere.
+
+The README and guide edits keep the line numbers of their program blocks (the records' keys):
+the new README paragraph is after its last block.
+
+**Gates**, from ~/Documents/src/kl-h2-fresh pulled to e7a196d4 (the commits after it change only
+this plan), `~/.cargo/bin` off PATH but for the suite's cargo:
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools; 4 min 43 s |
+| `klk/tools/gates.sh`, full | **PASS**, all 12 gates, 81 min 31 s (load from other sessions) |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ (with `sh5|`) |
+| lspgold | 4,982 jobs, 0 differ |
+| frozen | 52,363 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,032 jobs, 0 differ |
+| applyfix | 3,607 jobs, 0 differ |
+| fixedpoint (`--dumps`) | holds |
+| suite | 16,464 passed, 0 failed, 0 categories skipped |
+| editors/vscode-test (gjs), in the same clone | 100 + 13 + 61 passed |
+| `--verify-seed` (throwaway clone, local tag) | holds; `--rust-klc` of a Kl klc refused (m1) |
 
 ## 86. L1a: klc lint, first slice (2026-12-19)
 

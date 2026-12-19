@@ -10,6 +10,11 @@ err|   |                           ^^^^^^^^^
 err|   = note: its fields are: v, i
 err|   = note: `rposition`: it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m1_trait_object_text.1.kl
 status 1
@@ -19,6 +24,13 @@ err|   |                                        ^^
 err|   = note: a call through a trait object runs an `impl` klc can't follow for the views it carries: klc's borrowing iterators reach klc's adapters and consumers only by direct calls (plan §38.29, LD241)
 err|   = help: call its methods directly (`c.next()`, `let t: i64 = c.sum();`), or write the function for the sequence (`fn f(xs: []const i64)`, with `xs.iter()` inside) and apply the adapters inside, or collect the values and pass an owning iterator (`f(xs.into_iter())`)
 err| 1 error found
+sh5| obligation F158 P262 S124 50275 50384 unit false stmt -
+sh5| view-obligation P262 S124 50275 50384 gens [P261 P262] targs [P258, S124] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P191 9243-9244 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P192 9446-9447 "the result `iter.Filter<Self, P>` holds `P`") (F37 P194 9656-9657 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P195 9884-9885 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P196 10123-10124 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P198 10360-10361 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P199 10575-10576 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P201 10814-10815 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P204 11090-11091 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P205 ok) (F45 P207 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P213 ok) (F51 P214 ok) (F52 P216 ok) (F53 P218 ok) (F54 P219 ok) (F55 P220 ok) (F57 P222 ok) (F67 P226 ok) (F68 P228 ok) (F157 P260 ok) (F158 P262 ok) (F159 P264 ok) (F160 P266 ok) (F161 P268 ok) (F162 P270 ok) (F165 P274 ok)]
+sh5| verdicts result_only [(F35 P190 9240-9241 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P193 9653-9654 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P197 10357-10358 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P200 10801-10802 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P203 11087-11088 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P206 11593-11594 "a parameter's type holds `B`") (F50 P212 ok) (F52 P215 14176-14192 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P217 14794-14810 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F68 P227 21228-21229 "a parameter's type holds `B`") (F157 P259 50275-50384 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m1_trait_object_text.2.kl
 status 1
@@ -28,6 +40,13 @@ err|   |                 ^^
 err|   = note: a call through a trait object runs an `impl` klc can't follow for the views it carries: klc's borrowing iterators reach klc's adapters and consumers only by direct calls (plan §38.29, LD241)
 err|   = help: call its methods directly (`c.next()`, `let t: i64 = c.sum();`), or write the function for the sequence (`fn f(s: str)`, with `s.bytes()` inside) and apply the adapters inside
 err| 1 error found
+sh5| obligation F159 P262 S125 50319 50428 unit false stmt -
+sh5| view-obligation P262 S125 50319 50428 gens [P261 P262] targs [P258, S125] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P191 9287-9288 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P192 9490-9491 "the result `iter.Filter<Self, P>` holds `P`") (F38 P194 9700-9701 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P195 9928-9929 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P196 10167-10168 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P198 10404-10405 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P199 10619-10620 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P201 10858-10859 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P204 11134-11135 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P205 ok) (F46 P207 ok) (F47 P208 ok) (F48 P209 ok) (F49 P210 ok) (F50 P211 ok) (F51 P213 ok) (F52 P214 ok) (F53 P216 ok) (F54 P218 ok) (F55 P219 ok) (F56 P220 ok) (F58 P222 ok) (F68 P226 ok) (F69 P228 ok) (F158 P260 ok) (F159 P262 ok) (F160 P264 ok) (F161 P266 ok) (F162 P268 ok) (F163 P270 ok) (F166 P274 ok)]
+sh5| verdicts result_only [(F36 P190 9284-9285 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P193 9697-9698 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P197 10401-10402 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P200 10845-10846 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P203 11131-11132 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P206 11637-11638 "a parameter's type holds `B`") (F51 P212 ok) (F53 P215 14220-14236 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P217 14838-14854 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P227 21272-21273 "a parameter's type holds `B`") (F158 P259 50319-50428 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m2_lt2u_helps.1.kl
 status 0
@@ -72,6 +91,13 @@ hir| admitted calls [4, 5, 168] closures [] closure_structs [] exempt [] own [2]
 hir| own_instances [183] inst_regions 1
 hir| last_call_id 168
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F159 P263 S125 50329 50438 unit false stmt -
+sh5| view-obligation P263 S125 50329 50438 gens [P262 P263] targs [P259, S125] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P192 9297-9298 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P193 9500-9501 "the result `iter.Filter<Self, P>` holds `P`") (F38 P195 9710-9711 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P196 9938-9939 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P197 10177-10178 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P199 10414-10415 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P200 10629-10630 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P202 10868-10869 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P205 11144-11145 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P206 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P212 ok) (F51 P214 ok) (F52 P215 ok) (F53 P217 ok) (F54 P219 ok) (F55 P220 ok) (F56 P221 ok) (F58 P223 ok) (F68 P227 ok) (F69 P229 ok) (F158 P261 ok) (F159 P263 ok) (F160 P265 ok) (F161 P267 ok) (F162 P269 ok) (F163 P271 ok) (F166 P275 ok)]
+sh5| verdicts result_only [(F36 P191 9294-9295 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P194 9707-9708 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P198 10411-10412 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P201 10855-10856 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P204 11141-11142 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P207 11647-11648 "a parameter's type holds `B`") (F51 P213 ok) (F53 P216 14230-14246 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P218 14848-14864 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P228 21282-21283 "a parameter's type holds `B`") (F158 P260 50329-50438 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m2_lt2u_helps.2.kl
 status 0
@@ -115,6 +141,13 @@ hir| admitted calls [3, 166] closures [] closure_structs [] exempt [] own [2] ow
 hir| own_instances [181] inst_regions 1
 hir| last_call_id 166
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F159 P263 S124 50359 50468 unit false stmt -
+sh5| view-obligation P263 S124 50359 50468 gens [P262 P263] targs [P259, S124] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P192 9327-9328 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P193 9530-9531 "the result `iter.Filter<Self, P>` holds `P`") (F38 P195 9740-9741 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P196 9968-9969 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P197 10207-10208 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P199 10444-10445 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P200 10659-10660 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P202 10898-10899 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P205 11174-11175 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P206 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P212 ok) (F51 P214 ok) (F52 P215 ok) (F53 P217 ok) (F54 P219 ok) (F55 P220 ok) (F56 P221 ok) (F58 P223 ok) (F68 P227 ok) (F69 P229 ok) (F158 P261 ok) (F159 P263 ok) (F160 P265 ok) (F161 P267 ok) (F162 P269 ok) (F163 P271 ok) (F166 P275 ok)]
+sh5| verdicts result_only [(F36 P191 9324-9325 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P194 9737-9738 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P198 10441-10442 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P201 10885-10886 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P204 11171-11172 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P207 11677-11678 "a parameter's type holds `B`") (F51 P213 ok) (F53 P216 14260-14276 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P218 14878-14894 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P228 21312-21313 "a parameter's type holds `B`") (F158 P260 50359-50468 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m2_lt2u_helps.3.kl
 status 0
@@ -156,6 +189,13 @@ hir| admitted calls [166] closures [] closure_structs [] exempt [] own [2] own_v
 hir| own_instances [181] inst_regions 1
 hir| last_call_id 166
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F159 P263 S124 50286 50395 unit false stmt -
+sh5| view-obligation P263 S124 50286 50395 gens [P262 P263] targs [P259, S124] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P192 9254-9255 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P193 9457-9458 "the result `iter.Filter<Self, P>` holds `P`") (F38 P195 9667-9668 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P196 9895-9896 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P197 10134-10135 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P199 10371-10372 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P200 10586-10587 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P202 10825-10826 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P205 11101-11102 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P206 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P212 ok) (F51 P214 ok) (F52 P215 ok) (F53 P217 ok) (F54 P219 ok) (F55 P220 ok) (F56 P221 ok) (F58 P223 ok) (F68 P227 ok) (F69 P229 ok) (F158 P261 ok) (F159 P263 ok) (F160 P265 ok) (F161 P267 ok) (F162 P269 ok) (F163 P271 ok) (F166 P275 ok)]
+sh5| verdicts result_only [(F36 P191 9251-9252 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P194 9664-9665 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P198 10368-10369 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P201 10812-10813 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P204 11098-11099 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P207 11604-11605 "a parameter's type holds `B`") (F51 P213 ok) (F53 P216 14187-14203 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P218 14805-14821 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P228 21239-21240 "a parameter's type holds `B`") (F158 P260 50286-50395 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m2_lt2u_helps.4.kl
 status 1
@@ -165,6 +205,13 @@ err|   | ^^^^
 err|   = note: its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and klc's own `next` must stay the only one its iterators run (plan §38.37, LD637; LT2w's W1)
 err|   = help: write a function for the concrete iterator (`fn take_two(it: *iter.IterMut<i64>)`), or implement the trait for a struct of yours
 err| 1 error found
+sh5| obligation F160 P264 S123 50231 50340 unit false stmt -
+sh5| view-obligation P264 S123 50231 50340 gens [P263 P264] targs [P260, S123] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F113 P219 33921-33922 "the result `iter.Map<Self, F, B>` holds `F`") (F114 P220 34124-34125 "the result `iter.Filter<Self, P>` holds `P`") (F115 P222 34334-34335 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F116 P223 34562-34563 "the result `iter.TakeWhile<Self, P>` holds `P`") (F117 P224 34801-34802 "the result `iter.SkipWhile<Self, P>` holds `P`") (F118 P226 35038-35039 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F119 P227 35253-35254 "the result `iter.Inspect<Self, F>` holds `F`") (F120 P229 35492-35493 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F121 P232 35768-35769 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F122 P233 ok) (F123 P235 ok) (F124 P236 ok) (F125 P237 ok) (F126 P238 ok) (F127 P239 ok) (F128 P241 ok) (F129 P242 ok) (F130 P244 ok) (F131 P246 ok) (F132 P247 ok) (F133 P248 ok) (F135 P250 ok) (F145 P254 ok) (F146 P256 ok) (F159 P262 ok) (F160 P264 ok) (F161 P266 ok) (F162 P268 ok) (F163 P270 ok) (F164 P272 ok) (F167 P276 ok)]
+sh5| verdicts result_only [(F113 P218 33918-33919 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F115 P221 34331-34332 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F118 P225 35035-35036 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F120 P228 35479-35480 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F121 P231 35765-35766 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F123 P234 36271-36272 "a parameter's type holds `B`") (F128 P240 ok) (F130 P243 38854-38870 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F131 P245 39472-39488 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F146 P255 45906-45907 "a parameter's type holds `B`") (F159 P261 50231-50340 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m2_lt2u_helps.5.kl
 status 0
@@ -206,6 +253,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [2] own_valu
 hir| own_instances [181] inst_regions 1
 hir| last_call_id 165
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F159 P263 S123 50273 50382 unit false stmt -
+sh5| view-obligation P263 S123 50273 50382 gens [P262 P263] targs [P259, S123] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P192 9241-9242 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P193 9444-9445 "the result `iter.Filter<Self, P>` holds `P`") (F38 P195 9654-9655 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P196 9882-9883 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P197 10121-10122 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P199 10358-10359 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P200 10573-10574 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P202 10812-10813 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P205 11088-11089 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P206 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P212 ok) (F51 P214 ok) (F52 P215 ok) (F53 P217 ok) (F54 P219 ok) (F55 P220 ok) (F56 P221 ok) (F58 P223 ok) (F68 P227 ok) (F69 P229 ok) (F158 P261 ok) (F159 P263 ok) (F160 P265 ok) (F161 P267 ok) (F162 P269 ok) (F163 P271 ok) (F166 P275 ok)]
+sh5| verdicts result_only [(F36 P191 9238-9239 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P194 9651-9652 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P198 10355-10356 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P201 10799-10800 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P204 11085-11086 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P207 11591-11592 "a parameter's type holds `B`") (F51 P213 ok) (F53 P216 14174-14190 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P218 14792-14808 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P228 21226-21227 "a parameter's type holds `B`") (F158 P260 50273-50382 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m2_suggested_signatures_compile.1.kl
 status 0
@@ -325,6 +379,13 @@ hir| admitted calls [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18] closures ["F183 [
 hir| own_instances [] inst_regions 0
 hir| last_call_id 190
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F166 P262 S142 51157 51266 unit false stmt -
+sh5| view-obligation P262 S142 51157 51266 gens [P261 P262] targs [P258, S142] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F119 P217 34847-34848 "the result `iter.Map<Self, F, B>` holds `F`") (F120 P218 35050-35051 "the result `iter.Filter<Self, P>` holds `P`") (F121 P220 35260-35261 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F122 P221 35488-35489 "the result `iter.TakeWhile<Self, P>` holds `P`") (F123 P222 35727-35728 "the result `iter.SkipWhile<Self, P>` holds `P`") (F124 P224 35964-35965 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F125 P225 36179-36180 "the result `iter.Inspect<Self, F>` holds `F`") (F126 P227 36418-36419 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F127 P230 36694-36695 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F128 P231 ok) (F129 P233 ok) (F130 P234 ok) (F131 P235 ok) (F132 P236 ok) (F133 P237 ok) (F134 P239 ok) (F135 P240 ok) (F136 P242 ok) (F137 P244 ok) (F138 P245 ok) (F139 P246 ok) (F141 P248 ok) (F151 P252 ok) (F152 P254 ok) (F165 P260 ok) (F166 P262 ok) (F167 P264 ok) (F168 P266 ok) (F169 P268 ok) (F170 P270 ok) (F173 P274 ok)]
+sh5| verdicts result_only [(F119 P216 34844-34845 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F121 P219 35257-35258 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F124 P223 35961-35962 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F126 P226 36405-36406 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F127 P229 36691-36692 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F129 P232 37197-37198 "a parameter's type holds `B`") (F134 P238 ok) (F136 P241 39780-39796 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F137 P243 40398-40414 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F152 P253 46832-46833 "a parameter's type holds `B`") (F165 P259 51157-51266 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m3_struct_parts.1.kl
 status 1
@@ -339,6 +400,11 @@ err| 11 |     print(*r, "\n");
 err|    |           ^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m3_struct_parts.2.kl
 status 1
@@ -357,6 +423,11 @@ err| 8 |     let p: *i64 = &o.w[0];
 err|   |                   ^^^^^^^
 err|   = help: give `O` two lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w` written with `'b` and every other view field with `'a`), so its views are followed apart
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m3_struct_parts.3.kl
 status 1
@@ -373,6 +444,11 @@ err|   = note: growing, freeing, moving or replacing an owner can move what it h
 err|   = note: `v1` is one of the places this view may view: it is read from a part of `o`, and an `O` keeps the views of all its parts in one lifetime
 err|   = help: give `O` two lifetimes, `w`'s apart from the others' (`struct O<'a, 'b>`, `w` written with `'b` and every other view field with `'a`), so its views are followed apart
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m4_m5_xpart_texts.1.kl
 status 1
@@ -381,6 +457,11 @@ err| 15 | var G: fn(*S) = w12;
 err|    |                 ^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m4_m5_xpart_texts.2.kl
 status 1
@@ -394,6 +475,11 @@ err|   |                         ^^^^^^^^
 err|   = note: a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that
 err|   = help: call it from a plain function (not a closure, a trait's method or an `export fn`)
 err| 2 errors found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m6_articles.1.kl
 status 1
@@ -403,6 +489,11 @@ err|   |                                  ^^^^^
 err|   = note: an `H` copied out would let what is only read here be written through the copy
 err|   = help: take `var self` (a writable view), or copy only the fields you read
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m6_articles.2.kl
 status 1
@@ -412,6 +503,11 @@ err|   |                           ^^
 err|   = note: an `In` copied out would let what is only read here be written through the copy
 err|   = help: bind the parts you read with patterns of their own (`In { w }` in place of a name): through a read-only view, a pattern binds them read-only, but a whole `In` keeps its writable view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m7_fresh_lifetime.1.kl
 status 1
@@ -422,6 +518,11 @@ err|   = note: a function may return a view only when exactly one of its paramet
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
 err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn g<'b>(o: *'b const L<'b>, p: *'b const L<'b>) -> L<'b>`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m7_fresh_lifetime.2.kl
 status 1
@@ -432,6 +533,11 @@ err|   = note: a function may return a view only when exactly one of its paramet
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
 err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn g<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m7_fresh_lifetime.3.kl
 status 1
@@ -442,6 +548,11 @@ err|   = note: a function may return a view only when exactly one of its paramet
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
 err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn g<'c>(o: *'c const Two<'c, 'c>, p: *'c const Two<'c, 'c>) -> Two<'c, 'c>`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt3b_tests/m8_r9_text.1.kl
 status 1
@@ -456,6 +567,13 @@ err|    |                                                 ^^^^
 err|   = note: `filter` hands its function `*const str`, a view of a view: only a closure written here is checked to read it in place (plan §38.29, R9)
 err|   = help: write the closure at the call, reading the item in place there (`|w| .. *w ..`), or `.copied()` the items first
 err| 2 errors found
+sh5| obligation F123 P200 S86 50583 50692 unit false stmt -
+sh5| view-obligation P200 S86 50583 50692 gens [P199 P200] targs [P196, S86] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F37 P151 9551-9552 "the result `iter.Map<Self, F, B>` holds `F`") (F38 P152 9754-9755 "the result `iter.Filter<Self, P>` holds `P`") (F39 P154 9964-9965 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F40 P155 10192-10193 "the result `iter.TakeWhile<Self, P>` holds `P`") (F41 P156 10431-10432 "the result `iter.SkipWhile<Self, P>` holds `P`") (F42 P158 10668-10669 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F43 P159 10883-10884 "the result `iter.Inspect<Self, F>` holds `F`") (F44 P161 11122-11123 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F45 P164 11398-11399 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F46 P165 ok) (F47 P167 ok) (F48 P168 ok) (F49 P169 ok) (F50 P170 ok) (F51 P171 ok) (F52 P173 ok) (F53 P174 ok) (F54 P176 ok) (F55 P178 ok) (F56 P179 ok) (F57 P180 ok) (F122 P198 ok) (F123 P200 ok) (F124 P202 ok) (F125 P204 ok) (F126 P206 ok) (F127 P208 ok) (F130 P212 ok)]
+sh5| verdicts result_only [(F37 P150 9548-9549 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F39 P153 9961-9962 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F42 P157 10665-10666 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F44 P160 11109-11110 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F45 P163 11395-11396 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F47 P166 11901-11902 "a parameter's type holds `B`") (F52 P172 ok) (F54 P175 14484-14500 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F55 P177 15102-15118 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F122 P197 50583-50692 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m9_r6_note.1.kl
 status 1
@@ -465,6 +583,13 @@ err|   |                                                            ^^^^^^^^^^^^
 err|   = note: `self.it` would view what isn't `self`'s, but whoever lent `self` only knows the loans `self` carries
 err|   = help: build a new `Lx` where it is kept (`x = Lx { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| obligation F159 P262 S124 50433 50542 unit false stmt -
+sh5| view-obligation P262 S124 50433 50542 gens [P261 P262] targs [P258, S124] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F112 P217 34123-34124 "the result `iter.Map<Self, F, B>` holds `F`") (F113 P218 34326-34327 "the result `iter.Filter<Self, P>` holds `P`") (F114 P220 34536-34537 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F115 P221 34764-34765 "the result `iter.TakeWhile<Self, P>` holds `P`") (F116 P222 35003-35004 "the result `iter.SkipWhile<Self, P>` holds `P`") (F117 P224 35240-35241 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F118 P225 35455-35456 "the result `iter.Inspect<Self, F>` holds `F`") (F119 P227 35694-35695 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F120 P230 35970-35971 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F121 P231 ok) (F122 P233 ok) (F123 P234 ok) (F124 P235 ok) (F125 P236 ok) (F126 P237 ok) (F127 P239 ok) (F128 P240 ok) (F129 P242 ok) (F130 P244 ok) (F131 P245 ok) (F132 P246 ok) (F134 P248 ok) (F144 P252 ok) (F145 P254 ok) (F158 P260 ok) (F159 P262 ok) (F160 P264 ok) (F161 P266 ok) (F162 P268 ok) (F163 P270 ok) (F166 P274 ok)]
+sh5| verdicts result_only [(F112 P216 34120-34121 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F114 P219 34533-34534 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F117 P223 35237-35238 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F119 P226 35681-35682 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F120 P229 35967-35968 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F122 P232 36473-36474 "a parameter's type holds `B`") (F127 P238 ok) (F129 P241 39056-39072 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F130 P243 39674-39690 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F145 P253 46108-46109 "a parameter's type holds `B`") (F158 P259 50433-50542 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/m9_r6_note.2.kl
 status 1
@@ -475,6 +600,13 @@ err|   = note: `self.b` would view what isn't `self`'s, but whoever lent `self` 
 err|   = note: this view is made by `bytes` from what `self` holds: klc's library's iterators and their items are new views of their arguments (plan §38.29, R5), not `self`'s own, so it is a view made through what `self` holds, which a setter can't store back
 err|   = help: build a new `Lx` where it is kept (`x = Lx { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| obligation F159 P262 S123 50331 50440 unit false stmt -
+sh5| view-obligation P262 S123 50331 50440 gens [P261 P262] targs [P258, S123] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F112 P217 34021-34022 "the result `iter.Map<Self, F, B>` holds `F`") (F113 P218 34224-34225 "the result `iter.Filter<Self, P>` holds `P`") (F114 P220 34434-34435 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F115 P221 34662-34663 "the result `iter.TakeWhile<Self, P>` holds `P`") (F116 P222 34901-34902 "the result `iter.SkipWhile<Self, P>` holds `P`") (F117 P224 35138-35139 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F118 P225 35353-35354 "the result `iter.Inspect<Self, F>` holds `F`") (F119 P227 35592-35593 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F120 P230 35868-35869 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F121 P231 ok) (F122 P233 ok) (F123 P234 ok) (F124 P235 ok) (F125 P236 ok) (F126 P237 ok) (F127 P239 ok) (F128 P240 ok) (F129 P242 ok) (F130 P244 ok) (F131 P245 ok) (F132 P246 ok) (F134 P248 ok) (F144 P252 ok) (F145 P254 ok) (F158 P260 ok) (F159 P262 ok) (F160 P264 ok) (F161 P266 ok) (F162 P268 ok) (F163 P270 ok) (F166 P274 ok)]
+sh5| verdicts result_only [(F112 P216 34018-34019 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F114 P219 34431-34432 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F117 P223 35135-35136 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F119 P226 35579-35580 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F120 P229 35865-35866 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F122 P232 36371-36372 "a parameter's type holds `B`") (F127 P238 ok) (F129 P241 38954-38970 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F130 P243 39572-39588 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F145 P253 46006-46007 "a parameter's type holds `B`") (F158 P259 50331-50440 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/review_minors.1.kl
 status 0
@@ -519,6 +651,13 @@ hir| admitted calls [4, 168] closures [] closure_structs [] exempt [] own [2] ow
 hir| own_instances [182] inst_regions 1
 hir| last_call_id 168
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F159 P263 S124 50324 50433 unit false stmt -
+sh5| view-obligation P263 S124 50324 50433 gens [P262 P263] targs [P259, S124] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P192 9292-9293 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P193 9495-9496 "the result `iter.Filter<Self, P>` holds `P`") (F38 P195 9705-9706 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P196 9933-9934 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P197 10172-10173 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P199 10409-10410 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P200 10624-10625 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P202 10863-10864 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P205 11139-11140 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P206 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P212 ok) (F51 P214 ok) (F52 P215 ok) (F53 P217 ok) (F54 P219 ok) (F55 P220 ok) (F56 P221 ok) (F58 P223 ok) (F68 P227 ok) (F69 P229 ok) (F158 P261 ok) (F159 P263 ok) (F160 P265 ok) (F161 P267 ok) (F162 P269 ok) (F163 P271 ok) (F166 P275 ok)]
+sh5| verdicts result_only [(F36 P191 9289-9290 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P194 9702-9703 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P198 10406-10407 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P201 10850-10851 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P204 11136-11137 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P207 11642-11643 "a parameter's type holds `B`") (F51 P213 ok) (F53 P216 14225-14241 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P218 14843-14859 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P228 21277-21278 "a parameter's type holds `B`") (F158 P260 50324-50433 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/review_minors.2.kl
 status 0
@@ -551,6 +690,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 161
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F146 P243 S110 50353 50462 unit false stmt -
+sh5| view-obligation P243 S110 50353 50462 gens [P242 P243] targs [P239, S110] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P174 9321-9322 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P175 9524-9525 "the result `iter.Filter<Self, P>` holds `P`") (F37 P177 9734-9735 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P178 9962-9963 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P179 10201-10202 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P181 10438-10439 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P182 10653-10654 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P184 10892-10893 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P187 11168-11169 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P188 ok) (F45 P190 ok) (F46 P191 ok) (F47 P192 ok) (F48 P193 ok) (F49 P194 ok) (F50 P196 ok) (F51 P197 ok) (F52 P199 ok) (F53 P201 ok) (F54 P202 ok) (F55 P203 ok) (F57 P205 ok) (F67 P209 ok) (F68 P211 ok) (F145 P241 ok) (F146 P243 ok) (F147 P245 ok) (F148 P247 ok) (F149 P249 ok) (F150 P251 ok) (F153 P255 ok)]
+sh5| verdicts result_only [(F35 P173 9318-9319 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P176 9731-9732 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P180 10435-10436 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P183 10879-10880 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P186 11165-11166 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P189 11671-11672 "a parameter's type holds `B`") (F50 P195 ok) (F52 P198 14254-14270 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P200 14872-14888 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F68 P210 21306-21307 "a parameter's type holds `B`") (F145 P240 50353-50462 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/review_minors.3.kl
 status 1
@@ -566,6 +712,13 @@ err|   |               ^^^^^^^^^
 err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
 err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
 err| 2 errors found
+sh5| obligation F158 P262 S124 50246 50355 unit false stmt -
+sh5| view-obligation P262 S124 50246 50355 gens [P261 P262] targs [P258, S124] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P191 9214-9215 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P192 9417-9418 "the result `iter.Filter<Self, P>` holds `P`") (F37 P194 9627-9628 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P195 9855-9856 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P196 10094-10095 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P198 10331-10332 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P199 10546-10547 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P201 10785-10786 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P204 11061-11062 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P205 ok) (F45 P207 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P213 ok) (F51 P214 ok) (F52 P216 ok) (F53 P218 ok) (F54 P219 ok) (F55 P220 ok) (F57 P222 ok) (F67 P226 ok) (F68 P228 ok) (F157 P260 ok) (F158 P262 ok) (F159 P264 ok) (F160 P266 ok) (F161 P268 ok) (F162 P270 ok) (F165 P274 ok)]
+sh5| verdicts result_only [(F35 P190 9211-9212 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P193 9624-9625 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P197 10328-10329 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P200 10772-10773 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P203 11058-11059 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P206 11564-11565 "a parameter's type holds `B`") (F50 P212 ok) (F52 P215 14147-14163 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P217 14765-14781 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F68 P227 21199-21200 "a parameter's type holds `B`") (F157 P259 50246-50355 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/review_minors.4.kl
 status 1
@@ -575,6 +728,13 @@ err|    |                 ^^
 err|   = note: a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries
 err|   = help: pass a view of the parameter instead (`*const T`, `[]const T`), or an owner
 err| 1 error found
+sh5| obligation F123 P200 S85 50540 50649 unit false stmt -
+sh5| view-obligation P200 S85 50540 50649 gens [P199 P200] targs [P196, S85] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F37 P151 9508-9509 "the result `iter.Map<Self, F, B>` holds `F`") (F38 P152 9711-9712 "the result `iter.Filter<Self, P>` holds `P`") (F39 P154 9921-9922 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F40 P155 10149-10150 "the result `iter.TakeWhile<Self, P>` holds `P`") (F41 P156 10388-10389 "the result `iter.SkipWhile<Self, P>` holds `P`") (F42 P158 10625-10626 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F43 P159 10840-10841 "the result `iter.Inspect<Self, F>` holds `F`") (F44 P161 11079-11080 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F45 P164 11355-11356 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F46 P165 ok) (F47 P167 ok) (F48 P168 ok) (F49 P169 ok) (F50 P170 ok) (F51 P171 ok) (F52 P173 ok) (F53 P174 ok) (F54 P176 ok) (F55 P178 ok) (F56 P179 ok) (F57 P180 ok) (F122 P198 ok) (F123 P200 ok) (F124 P202 ok) (F125 P204 ok) (F126 P206 ok) (F127 P208 ok) (F130 P212 ok)]
+sh5| verdicts result_only [(F37 P150 9505-9506 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F39 P153 9918-9919 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F42 P157 10622-10623 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F44 P160 11066-11067 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F45 P163 11352-11353 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F47 P166 11858-11859 "a parameter's type holds `B`") (F52 P172 ok) (F54 P175 14441-14457 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F55 P177 15059-15075 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F122 P197 50540-50649 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt3b_tests/review_minors.5.kl
 status 1
@@ -585,3 +745,10 @@ err|   = note: a program's templates take read-only plain views (plan §38.37); 
 err|   = note: a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)
 err|   = help: write the function for the concrete type (`fn f(it: *iter.IterMut<i64>)`) or for the sequence (`fn f(xs: []i64)`, with `xs.iter_mut()` inside)
 err| 1 error found
+sh5| obligation F159 P263 S123 50277 50386 unit false stmt -
+sh5| view-obligation P263 S123 50277 50386 gens [P262 P263] targs [P259, S123] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F36 P192 9245-9246 "the result `iter.Map<Self, F, B>` holds `F`") (F37 P193 9448-9449 "the result `iter.Filter<Self, P>` holds `P`") (F38 P195 9658-9659 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F39 P196 9886-9887 "the result `iter.TakeWhile<Self, P>` holds `P`") (F40 P197 10125-10126 "the result `iter.SkipWhile<Self, P>` holds `P`") (F41 P199 10362-10363 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F42 P200 10577-10578 "the result `iter.Inspect<Self, F>` holds `F`") (F43 P202 10816-10817 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F44 P205 11092-11093 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F45 P206 ok) (F46 P208 ok) (F47 P209 ok) (F48 P210 ok) (F49 P211 ok) (F50 P212 ok) (F51 P214 ok) (F52 P215 ok) (F53 P217 ok) (F54 P219 ok) (F55 P220 ok) (F56 P221 ok) (F58 P223 ok) (F68 P227 ok) (F69 P229 ok) (F158 P261 ok) (F159 P263 ok) (F160 P265 ok) (F161 P267 ok) (F162 P269 ok) (F163 P271 ok) (F166 P275 ok)]
+sh5| verdicts result_only [(F36 P191 9242-9243 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F38 P194 9655-9656 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F41 P198 10359-10360 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F43 P201 10803-10804 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F44 P204 11089-11090 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F46 P207 11595-11596 "a parameter's type holds `B`") (F51 P213 ok) (F53 P216 14178-14194 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F54 P218 14796-14812 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F69 P228 21230-21231 "a parameter's type holds `B`") (F158 P260 50277-50386 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

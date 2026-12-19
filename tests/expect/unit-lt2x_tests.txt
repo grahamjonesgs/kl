@@ -44,6 +44,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/active_set.2.kl
 status 0
@@ -87,6 +92,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/active_set.3.kl
 status 0
@@ -110,6 +120,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/active_set.4.kl
 status 0
@@ -137,6 +152,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/active_set.5.kl
 status 0
@@ -162,6 +182,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.1.kl
 status 1
@@ -170,6 +195,11 @@ err| 7 | fn main() { let t = format("ab"); G.push(box Rest { s: t[..], n: 1 }); 
 err|   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.2.kl
 status 1
@@ -178,6 +208,11 @@ err| 7 | fn main() { let t = format("ab"); var b: box dyn Show = box P { n: 1 };
 err|   |                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.3.kl
 status 1
@@ -186,6 +221,11 @@ err| 7 | fn main() { let t = format("ab"); let b: box dyn Show + 'static = box R
 err|   |                                                         ^^^^^^^
 err|   = note: a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.4.kl
 status 0
@@ -227,6 +267,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.5.kl
 status 0
@@ -270,6 +315,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.6.kl
 status 0
@@ -309,6 +359,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/coercion_positions.7.kl
 status 1
@@ -317,6 +372,11 @@ err| 7 | fn mk(r: Rest) -> box dyn Show { box r }
 err|   |                                ^^^^^^^^^
 err|   = note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.1.kl
 status 0
@@ -363,6 +423,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.10.kl
 status 1
@@ -374,6 +439,11 @@ err| confinement.10.kl:7:71: note: the view is taken here
 err| 7 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; G.push(b); }
 err|   |                                                                       ^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.2.kl
 status 1
@@ -385,6 +455,11 @@ err| confinement.2.kl:7:71: note: the view is taken here
 err| 7 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; let p = &b; print(p.show()); }
 err|   |                                                                       ^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.3.kl
 status 1
@@ -393,6 +468,11 @@ err| 1 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..])
 err|   |                                                                                   ^^^
 err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.4.kl
 status 0
@@ -455,6 +535,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 164
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F151 P244 S110 50785 50894 unit false stmt -
+sh5| view-obligation P244 S110 50785 50894 gens [P243 P244] targs [P240, S110] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F40 P175 9753-9754 "the result `iter.Map<Self, F, B>` holds `F`") (F41 P176 9956-9957 "the result `iter.Filter<Self, P>` holds `P`") (F42 P178 10166-10167 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F43 P179 10394-10395 "the result `iter.TakeWhile<Self, P>` holds `P`") (F44 P180 10633-10634 "the result `iter.SkipWhile<Self, P>` holds `P`") (F45 P182 10870-10871 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F46 P183 11085-11086 "the result `iter.Inspect<Self, F>` holds `F`") (F47 P185 11324-11325 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F48 P188 11600-11601 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F49 P189 ok) (F50 P191 ok) (F51 P192 ok) (F52 P193 ok) (F53 P194 ok) (F54 P195 ok) (F55 P197 ok) (F56 P198 ok) (F57 P200 ok) (F58 P202 ok) (F59 P203 ok) (F60 P204 ok) (F62 P206 ok) (F72 P210 ok) (F73 P212 ok) (F150 P242 ok) (F151 P244 ok) (F152 P246 ok) (F153 P248 ok) (F154 P250 ok) (F155 P252 ok) (F158 P256 ok)]
+sh5| verdicts result_only [(F40 P174 9750-9751 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F42 P177 10163-10164 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F45 P181 10867-10868 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F47 P184 11311-11312 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F48 P187 11597-11598 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F50 P190 12103-12104 "a parameter's type holds `B`") (F55 P196 ok) (F57 P199 14686-14702 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F58 P201 15304-15320 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F73 P211 21738-21739 "a parameter's type holds `B`") (F150 P241 50785-50894 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.5.kl
 status 1
@@ -466,6 +553,11 @@ err| confinement.5.kl:8:71: note: the view is taken here
 err| 8 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; print(id(b).show()); }
 err|   |                                                                       ^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.6.kl
 status 1
@@ -477,6 +569,11 @@ err| confinement.6.kl:8:71: note: the view is taken here
 err| 8 | fn main() { let t = format("ab"); let b: box dyn Show = box Rest { s: t[..], n: 1 }; keep(b); }
 err|   |                                                                       ^^^^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.7.kl
 status 1
@@ -485,6 +582,11 @@ err| 2 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..])
 err|   |                                                                              ^^
 err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.8.kl
 status 1
@@ -493,6 +595,11 @@ err| 3 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..])
 err|   |                                                                               ^^^^^^
 err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/confinement.9.kl
 status 1
@@ -501,6 +608,13 @@ err| 1 | fn main() { let t = format("ab"); var ws: [dyn]str = []; ws.push(t[..])
 err|   |                                                                          ^^
 err|   = note: a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)
 err| 1 error found
+sh5| obligation F121 P200 S81 50189 50298 unit false stmt -
+sh5| view-obligation P200 S81 50189 50298 gens [P199 P200] targs [P196, S81] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P151 9157-9158 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P152 9360-9361 "the result `iter.Filter<Self, P>` holds `P`") (F37 P154 9570-9571 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P155 9798-9799 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P156 10037-10038 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P158 10274-10275 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P159 10489-10490 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P161 10728-10729 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P164 11004-11005 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P165 ok) (F45 P167 ok) (F46 P168 ok) (F47 P169 ok) (F48 P170 ok) (F49 P171 ok) (F50 P173 ok) (F51 P174 ok) (F52 P176 ok) (F53 P178 ok) (F54 P179 ok) (F55 P180 ok) (F120 P198 ok) (F121 P200 ok) (F122 P202 ok) (F123 P204 ok) (F124 P206 ok) (F125 P208 ok) (F128 P212 ok)]
+sh5| verdicts result_only [(F35 P150 9154-9155 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P153 9567-9568 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P157 10271-10272 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P160 10715-10716 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P163 11001-11002 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P166 11507-11508 "a parameter's type holds `B`") (F50 P172 ok) (F52 P175 14090-14106 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P177 14708-14724 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F120 P197 50189-50298 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/moves_only_bodies.1.kl
 status 0
@@ -529,6 +643,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 161
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F146 P243 S108 50216 50325 unit false stmt -
+sh5| view-obligation P243 S108 50216 50325 gens [P242 P243] targs [P239, S108] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P174 9184-9185 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P175 9387-9388 "the result `iter.Filter<Self, P>` holds `P`") (F37 P177 9597-9598 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P178 9825-9826 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P179 10064-10065 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P181 10301-10302 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P182 10516-10517 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P184 10755-10756 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P187 11031-11032 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P188 ok) (F45 P190 ok) (F46 P191 ok) (F47 P192 ok) (F48 P193 ok) (F49 P194 ok) (F50 P196 ok) (F51 P197 ok) (F52 P199 ok) (F53 P201 ok) (F54 P202 ok) (F55 P203 ok) (F57 P205 ok) (F67 P209 ok) (F68 P211 ok) (F145 P241 ok) (F146 P243 ok) (F147 P245 ok) (F148 P247 ok) (F149 P249 ok) (F150 P251 ok) (F153 P255 ok)]
+sh5| verdicts result_only [(F35 P173 9181-9182 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P176 9594-9595 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P180 10298-10299 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P183 10742-10743 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P186 11028-11029 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P189 11534-11535 "a parameter's type holds `B`") (F50 P195 ok) (F52 P198 14117-14133 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P200 14735-14751 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F68 P210 21169-21170 "a parameter's type holds `B`") (F145 P240 50216-50325 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/own_holders.1.kl
 status 1
@@ -540,6 +661,11 @@ err| 7 | fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; 
 err|   |                                                                            ^
 err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/own_holders.2.kl
 status 1
@@ -551,6 +677,11 @@ err| 1 | fn main() { let t = format("abc"); unsafe { let r = t[..] as []raw u8; 
 err|   |                                                                            ^
 err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/own_holders.3.kl
 status 0
@@ -585,6 +716,13 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 159
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| obligation F146 P243 S108 50361 50470 unit false stmt -
+sh5| view-obligation P243 S108 50361 50470 gens [P242 P243] targs [P239, S108] stmt - j true implicit None rule -
+sh5| verdicts call_only [(F35 P174 9329-9330 "the result `iter.Map<Self, F, B>` holds `F`") (F36 P175 9532-9533 "the result `iter.Filter<Self, P>` holds `P`") (F37 P177 9742-9743 "the result `iter.FilterMap<Self, F, B>` holds `F`") (F38 P178 9970-9971 "the result `iter.TakeWhile<Self, P>` holds `P`") (F39 P179 10209-10210 "the result `iter.SkipWhile<Self, P>` holds `P`") (F40 P181 10446-10447 "the result `iter.MapWhile<Self, F, B>` holds `F`") (F41 P182 10661-10662 "the result `iter.Inspect<Self, F>` holds `F`") (F42 P184 10900-10901 "the result `iter.FlatMap<Self, F, U>` holds `F`") (F43 P187 11176-11177 "the result `iter.Scan<Self, St, F, B>` holds `F`") (F44 P188 ok) (F45 P190 ok) (F46 P191 ok) (F47 P192 ok) (F48 P193 ok) (F49 P194 ok) (F50 P196 ok) (F51 P197 ok) (F52 P199 ok) (F53 P201 ok) (F54 P202 ok) (F55 P203 ok) (F57 P205 ok) (F67 P209 ok) (F68 P211 ok) (F145 P241 ok) (F146 P243 ok) (F147 P245 ok) (F148 P247 ok) (F149 P249 ok) (F150 P251 ok) (F153 P255 ok)]
+sh5| verdicts result_only [(F35 P173 9326-9327 "the result `iter.Map<Self, F, B>` holds `B` in another type") (F37 P176 9739-9740 "the result `iter.FilterMap<Self, F, B>` holds `B` in another type") (F40 P180 10443-10444 "the result `iter.MapWhile<Self, F, B>` holds `B` in another type") (F42 P183 10887-10888 "the result `iter.FlatMap<Self, F, U>` holds `U` in another type") (F43 P186 11173-11174 "the result `iter.Scan<Self, St, F, B>` holds `B` in another type") (F45 P189 11679-11680 "a parameter's type holds `B`") (F50 P195 ok) (F52 P198 14262-14278 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F53 P200 14880-14896 "gives `B` to `$prelude.Ord.cmp`, which does more with its `Self` than return it") (F68 P210 21314-21315 "a parameter's type holds `B`") (F145 P240 50361-50470 "gives `K` to `slice.sort_by`, which does more with its `F` than return it")]
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/own_holders.4.kl
 status 1
@@ -593,6 +731,11 @@ err| 1 | fn main() { let t = format("ab"); var ws: [dyn]str = []; let p = &ws; p
 err|   |                                                                              ^^^^^
 err|   = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/positions.1.kl
 status 1
@@ -601,6 +744,11 @@ err| 7 | fn maybe<'a>(r: Rest<'a>) -> Option<box dyn Show + 'a> { None }
 err|   |                                                    ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/positions.2.kl
 status 0
@@ -658,6 +806,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 40
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/positions.3.kl
 status 1
@@ -666,6 +819,11 @@ err| 7 | fn run<'a, T: Show>(x: T, b: box dyn Show + 'a) -> i64 { b.show() }
 err|   |                                             ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/uses.1.kl
 status 1
@@ -680,6 +838,11 @@ err| 1 | fn main() { var t = format("ab"); let a: [2]str = [t[0..1], t[1..2]]; l
 err|   |                                                                                                         ^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/uses.2.kl
 status 1
@@ -694,6 +857,11 @@ err| 1 | fn main() { var t = format("ab"); var ws: [dyn]str = []; ws.push(t[0..1
 err|   |                                                                                                   ^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/uses.3.kl
 status 1
@@ -708,6 +876,11 @@ err| 7 | fn main() { var t = format("ab"); let b: box dyn Show = box Rest { s: t
 err|   |                                                                                                             ^^^^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt2x_tests/uses.4.kl
 status 1
@@ -719,3 +892,8 @@ err| 5 | fn main() { var a = format("one"); let g: box dyn Tag = box G2 { s: a[.
 err|   |                                                                     ^^^^^
 err|   = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

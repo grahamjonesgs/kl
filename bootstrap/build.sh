@@ -30,7 +30,8 @@
 #     the git tag `seed-1` names (h2 removed the Rust klc from the tree; the tag keeps its commit
 #     reachable): `cargo build --release` in a temporary worktree of the tag (or --rust-klc KLC, a
 #     klc already built in a checkout of the tag: `git worktree add DIR seed-1`, then
-#     `cargo build --release` in DIR and `--rust-klc DIR/target/release/klc`), whose --emit-ll at
+#     `cargo build --release` in DIR and `--rust-klc DIR/target/release/klc`; a Kl klc is refused:
+#     one with klc-tools or BUILD-INFO beside it, or without rustc's library in it), whose --emit-ll at
 #     both targets must be the seed (the diverse check). The seed must also rebuild itself: the
 #     seed's own chain (this script's build) at that commit gives the seed again.
 #   - each seed N's tag `seed-N`, where this clone has it, must name the commit bootstrap/SEED
@@ -371,8 +372,24 @@ for t in $TARGETS; do
     echo "  $t: $(llvm_as "$t"): $(llvm_ver "$(llvm_as "$t")")"
     echo "  $(printf '%*s' ${#t} '')  seed $newest's llvm-as: $(seed_field "$newest" "llvm-as-$t")"
 done
+# not_rust K: why K isn't a Rust klc (nothing when it is one). A Kl klc built from the tag's klk
+# would give seed 1's IR too, and the diverse check would hold with no diverse compiler in it (the
+# h2 review's m1); both answer --version alike. So: no bootstrap/build.sh output beside it (klc-tools,
+# BUILD-INFO), and rustc's standard library in it (the panic locations' `/rustc/HASH/library/`
+# paths, which stripping keeps; a Kl klc has none).
+not_rust() {
+    local d
+    d=$(dirname "$1")
+    if [ -e "$d/klc-tools" ] || [ -e "$d/BUILD-INFO" ]; then
+        echo "$d has klc-tools or BUILD-INFO: $1 is bootstrap/build.sh's Kl klc"
+    elif ! LC_ALL=C grep -aq -e '/rustc/[0-9a-f]\{40\}/library/' -e 'rust_begin_unwind' "$1"; then
+        echo "$1 has no Rust standard library in it: not a klc built by cargo"
+    fi
+}
 if [ -n "$RUSTKLC" ]; then
     [ -x "$RUSTKLC" ] || die "--rust-klc: no klc at $RUSTKLC"
+    why=$(not_rust "$RUSTKLC")
+    [ -z "$why" ] || die "--rust-klc: $why. Give the Rust klc built at the tag seed-1 (see SELF_HOSTING_PLAN §85.1), or leave out --rust-klc to build it"
 elif [ "$(seed_field 1 previous | cut -d' ' -f1)" = rust-klc ]; then
     command -v cargo > /dev/null || die "--verify-seed needs cargo to build seed 1's Rust klc at the tag seed-1, or --rust-klc KLC"
 fi
@@ -430,6 +447,8 @@ while [ "$n" -ge 1 ]; do
             (cd "$T" && cargo build --release -q) || die "cargo build --release failed in $T"
             K=$T/target/release/klc
         fi
+        why=$(not_rust "$K")
+        [ -z "$why" ] || die "the Rust klc: $why"
         for t in $TARGETS; do
             (cd "$T" && ulimit -v 8000000 && "$K" build --emit-ll --target "$t" klk/main.kl -o "$D/ir/klc-$t.ll") || { echo "  the Rust klc fails at $t"; FAIL=1; }
         done

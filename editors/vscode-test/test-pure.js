@@ -148,6 +148,16 @@ __vfs['/k/build/klc'] = { exec: true, mtime: 1 };
 check('klcChoice install says build/klc: it alone', choose('klc', '/k/build/klc'), { path: '/k/build/klc', watch: ['/k/build/klc'] });
 __vfs['/other/klc'] = { exec: true, mtime: 1 };
 check('klcChoice install elsewhere', choose('klc', '/other/klc'), { path: '/other/klc', watch: ['/other/klc'] });
+// kl-install.json from before h2: the retired Rust klc under target/ (h2 review m2)
+const rustWarn = (p) => `kl-install.json names ${p}, the retired Rust klc (cargo's, before h2): run bootstrap/build.sh and editors/install-vscode.sh again in that checkout, and delete target/release/klc and target/debug/klc`;
+__vfs['/k/target/release/klc'] = { exec: true, mtime: 1 };
+check('klcChoice install says target/release/klc, build/klc built: build/klc, warned', choose('klc', '/k/target/release/klc'),
+  { path: '/k/build/klc', watch: ['/k/build/klc'], warning: rustWarn('/k/target/release/klc') + '; running /k/build/klc' });
+__vfs['/r/target/debug/klc'] = { exec: true, mtime: 1 };
+check('klcChoice install says target/debug/klc, no build/klc: it runs, warned', choose('klc', '/r/target/debug/klc'),
+  { path: '/r/target/debug/klc', watch: ['/r/target/debug/klc'], warning: rustWarn('/r/target/debug/klc') });
+check('klcChoice install says a missing target/release/klc: plain, warned', choose('klc', '/q/target/release/klc'),
+  { path: 'klc', watch: ['klc'], warning: rustWarn('/q/target/release/klc') });
 choose('klc', '/k/build/klc');
 check('klcPath is the choice', U.klcPath('klc'), '/k/build/klc');
 delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';

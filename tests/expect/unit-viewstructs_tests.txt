@@ -9,6 +9,11 @@ err| 8 |     let s = lx_of(pr).s;
 err|   |             ^^^^^^^^^^^
 err|   = note: a view of a view struct carries the loans of what the struct holds; klc couldn't find them for this view, so it refuses the use rather than guess
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/held_classes.1.kl
 status 0
@@ -63,6 +68,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/held_fixpoint.1.kl
 status 0
@@ -112,6 +122,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 41
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/predicates.1.kl
 status 0
@@ -135,6 +150,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_mark.1.kl
 status 0
@@ -155,6 +175,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.1.kl
 status 1
@@ -162,6 +187,11 @@ err| the_marks_refusals.1.kl:1:13: error: the mark `'a` comes first, before the 
 err| 1 | struct S<T, 'a> { t: T, s: str }
 err|   |             ^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.2.kl
 status 1
@@ -170,6 +200,11 @@ err| 1 | struct S<'a> { n: i64 }
 err|   |          ^^
 err|   = note: the mark says that the struct's `str` fields (or its view fields: `[]const T`, `*T`, ...) may view what it doesn't own; this one has none
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.3.kl
 status 1
@@ -178,6 +213,11 @@ err| 1 | struct S<'a, 'b> { s: str }
 err|   |                          ^
 err|   = note: in a struct or enum with two lifetimes, each view a field holds is written with one of them (`str<'a>`, `*'a T`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [])]
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.4.kl
 status 0
@@ -201,6 +241,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.5.kl
 status 1
@@ -210,6 +255,11 @@ err|   |                       ^^^^^^^^^^^
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err|   = help: to hold views, mark the struct: `struct Window<'a> { .. }`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.6.kl
 status 1
@@ -219,6 +269,11 @@ err|   |                              ^^^^^^^^^^^
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err|   = help: to hold views, mark the struct: `struct Pair<'a, T> { .. }`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.7.kl
 status 1
@@ -227,6 +282,11 @@ err| 2 | fn f(l: *const L<'a>) -> str { l.s }
 err|   |                  ^^
 err|   = note: every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit viewstructs_tests/the_marks_refusals.8.kl
 status 1
@@ -235,3 +295,8 @@ err| 1 | struct S<'static> { s: str }
 err|   |          ^^^^^^^
 err|   = note: the mark says that the struct's `str` fields (and its view fields) may view what it doesn't own; a struct of static strs needs no mark
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []

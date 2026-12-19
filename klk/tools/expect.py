@@ -17,7 +17,7 @@ sorted by key; tests/expect/README says how to read them):
   build     `build FILE --emit-ll -o -` at each target: the status, the whole of the
             diagnostics, and the IR's FNV-1a digest. tests/run, tests/hw and examples
             as tests/suite.rs's ir_unchanged builds them (their digests are
-            tests/ir.sums', which --update rewrites as `KL_BLESS_IR=1 cargo test`
+            tests/ir.sums', which --update rewrites as `KL_BLESS_IR=1 cargo test --manifest-path tests/Cargo.toml`
             does); tests/fail as suite.rs's fail_test; the guide's programs, tests/lsp,
             tests/debug (-g too), tests/shim, klk/tools/stage-edge, README.md's
             programs; `--checked` and `-g` IR of tests/run at x86_64-linux
@@ -1990,7 +1990,7 @@ def main():
         for s_ in sorted({changes[k][0] if k in changes else stale[k] for k in accepted}):
             write_shard(s_, stored[s_])
         if any(k in changes and changes[k][2] for k in accepted):
-            # (In suite.rs's order, so `KL_BLESS_IR=1 cargo test` writes the same file.)
+            # (In suite.rs's order, so `KL_BLESS_IR=1 cargo test --manifest-path tests/Cargo.toml` writes the same file.)
             write_sums(sum_order, sums)
     done_ = set(accepted)
     for k in changes:

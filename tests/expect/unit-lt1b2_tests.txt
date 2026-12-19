@@ -33,6 +33,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/call_results_records.2.kl
 status 1
@@ -47,6 +52,11 @@ err| 7 |     print(r, "\n");
 err|   |           ^
 err|   = help: a view can't outlive what it views: declare `s2` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/counts_and_storage_lifetimes_told_once.1.kl
 status 1
@@ -54,6 +64,11 @@ err| counts_and_storage_lifetimes_told_once.1.kl:2:14: error: `Two` takes 2 life
 err| 2 | impl<'a> Two<'a> { fn f(self) -> i64 { 0 } }
 err|   |              ^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/counts_and_storage_lifetimes_told_once.2.kl
 status 1
@@ -62,6 +77,11 @@ err| 1 | struct P<'a, 'b> { s: []'a const str<'b> }
 err|   |                                      ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/counts_and_storage_lifetimes_told_once.3.kl
 status 1
@@ -70,6 +90,11 @@ err| 1 | struct P<'a, 'b> { n: i64 }
 err|   |          ^^
 err|   = note: a struct's lifetimes are those of the views it holds (its `str` fields, `[]const T`, `*T`, ...); this one has none
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/counts_and_storage_lifetimes_told_once.4.kl
 status 1
@@ -78,6 +103,11 @@ err| 2 | fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a> { Two { x: x, y: y } }
 err|   |                                              ^^
 err|   = note: Rust's E0107
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/counts_and_storage_lifetimes_told_once.5.kl
 status 1
@@ -86,6 +116,11 @@ err| 1 | struct P<'a, 'b> { x: str<'a>, f: fn(str<'b>) -> i64 }
 err|   |                                          ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/cross_part_stores_per_lifetime.1.kl
 status 1
@@ -96,6 +131,11 @@ err|   = note: `self.a` may take only static text or a copy of what it holds its
 err|   = note: `self.c` may hold views of the other of `P`'s lifetimes than `self.a`'s: a store across its lifetimes needs the value's to outlive the destination's (`'b: 'a`)
 err|   = help: build a new `P` where it is kept (`x = P { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 0), ([2], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/cross_part_stores_per_lifetime.2.kl
 status 1
@@ -107,6 +147,11 @@ err|   = note: a setter's value must live as long as what it is stored in: a par
 err|   = note: `x.p` holds views of both of `P`'s lifetimes: a store across its parts there isn't in Kl yet (a view of one lifetime stored where the other is expected must outlive it: `'b: 'a`)
 err|   = help: build a new `P` where it is kept (`x = P { .. }`), or keep an index instead of the view
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0, 0], 0), ([0, 1], 1), ([1, 0], 0), ([1, 1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/cross_part_stores_per_lifetime.3.kl
 status 0
@@ -140,6 +185,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 0), ([2], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.1.kl
 status 1
@@ -148,6 +198,11 @@ err| 1 | struct Two<'a, 'b: 'a> { x: str<'a>, y: str<'b> }
 err|   |                    ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.2.kl
 status 1
@@ -155,6 +210,11 @@ err| declaration_refusals.2.kl:2:27: error: `Two` takes 2 lifetimes (`'a`, `'b`)
 err| 2 | struct O<'a, 'b> { t: Two<'a>, z: str<'b> }
 err|   |                           ^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)]) (S1 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.3.kl
 status 1
@@ -163,6 +223,11 @@ err| 1 | struct Two<'a, 'b> { x: str<'a>, y: str }
 err|   |                                        ^
 err|   = note: in a struct or enum with two lifetimes, each view a field holds is written with one of them (`str<'a>`, `*'a T`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.4.kl
 status 1
@@ -171,6 +236,11 @@ err| 2 | struct O<'a, 'b> { o: Option<Two<'a, 'b>> }
 err|   |                       ^^^^^^^^^^^^^^^^^^^
 err|   = note: each part of a struct or enum with two lifetimes holds views of one of them, or is split by value into such parts (fields, tuple elements, a nested struct's or enum's parts); a view of a struct holding views, or an owner or `Option` of both, isn't split
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.5.kl
 status 1
@@ -179,6 +249,11 @@ err| 1 | struct Two<'a, 'b> { x: str<'a>, y: str<'static> }
 err|   |                                         ^^^^^^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.6.kl
 status 1
@@ -187,6 +262,11 @@ err| 1 | struct P<'a, 'b> { x: str<'a> }
 err|   |              ^^
 err|   = note: each of a struct's or enum's two lifetimes is the lifetime of views it holds (Rust's E0392)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.7.kl
 status 1
@@ -195,6 +275,11 @@ err| 1 | struct T3<'a, 'b, 'c> { x: str<'a>, y: str<'b>, z: str<'c> }
 err|   |                   ^^
 err|   = note: Kl takes one or two lifetimes per struct or enum (`struct Two<'a, 'b>`): each view it holds lives for one of them
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.8.kl
 status 1
@@ -202,6 +287,11 @@ err| declaration_refusals.8.kl:1:41: error: `'c` isn't declared: this declaratio
 err| 1 | struct Two<'a, 'b> { x: str<'a>, y: str<'c> }
 err|   |                                         ^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/declaration_refusals.9.kl
 status 1
@@ -210,6 +300,11 @@ err| 2 | struct Parser<'p, 'a> { lx: *'p Lexer<'a>, n: i64 }
 err|   |                             ^^^^^^^^^^^^^
 err|   = note: each part of a struct or enum with two lifetimes holds views of one of them, or is split by value into such parts (fields, tuple elements, a nested struct's or enum's parts); a view of a struct holding views, or an owner or `Option` of both, isn't split
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1b2_tests/elision_with_two.1.kl
 status 0
@@ -245,6 +340,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/elision_with_two.2.kl
 status 1
@@ -253,6 +353,11 @@ err| 2 | fn gx<'a>(t: *const Two<'a>) -> str<'a> { t.x }
 err|   |                         ^^
 err|   = note: Rust's E0107
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/elision_with_two.3.kl
 status 1
@@ -261,6 +366,11 @@ err| 2 | impl<'a, 'b> Two<'a, 'b> { fn new(x: str<'a>, y: str<'b>) -> Self { Two
 err|   |                                                              ^^^^
 err|   = help: the `impl`'s lifetimes are `'a` and `'b`: write them on the result, `-> Two<'a, 'b>`, and on the parameters it views (`Self` has its lifetimes elided)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/elision_with_two.4.kl
 status 1
@@ -269,6 +379,11 @@ err| 2 | fn x_of(t: *const Two) -> str { t.x }
 err|   |                           ^^^
 err|   = help: for example `fn x_of<'a>(..) -> str<'a>`, with `'a` on the parameters it views
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/elision_with_two.5.kl
 status 1
@@ -279,6 +394,11 @@ err|   = note: a function may return a view only when exactly one of its paramet
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
 err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn mk<'a>(x: str<'a>, y: str<'a>) -> Two<'a, 'a>`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/impl_headers_with_two.1.kl
 status 1
@@ -286,6 +406,11 @@ err| impl_headers_with_two.1.kl:2:14: error: `Two` takes 2 lifetimes (`'a`, `'b`
 err| 2 | impl<'a> Two<'a> { fn f(self) -> i64 { 0 } }
 err|   |              ^^
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/impl_headers_with_two.2.kl
 status 1
@@ -294,6 +419,11 @@ err| 4 | impl<'a, 'b> Iterator for V<'a, 'b> { type Item = str<'a>; fn next(var 
 err|   |                                                       ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)]) (S1 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/impl_headers_with_two.3.kl
 status 0
@@ -323,6 +453,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/impl_headers_with_two.4.kl
 status 0
@@ -351,6 +486,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/impl_headers_with_two.5.kl
 status 1
@@ -360,6 +500,11 @@ err|   |                  ^^
 err|   = note: Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold
 err|   = note: an `impl` of a struct or enum with two lifetimes names each of them once (`impl<'a, 'b> Two<'a, 'b>`), or none (`impl Two`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/join_keeps_a_union.1.kl
 status 1
@@ -374,6 +519,11 @@ err| 11 |     print(r, "\n");
 err|    |           ^
 err|   = help: a view can't outlive what it views: declare `s2` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/leaves_of_two_lifetime_declarations.1.kl
 status 0
@@ -391,6 +541,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S1 [([0], 0), ([1], 1)]) (S2 [([0], 0), ([1, 0], 0), ([1, 1], 1), ([2, 0], 1), ([2, 1], 0)]) (S3 [([1], 0), ([2], 1)]) (S4 [([0], 0), ([1], 1)]) (E0 [([2147483648, 0], 0), ([2147483649, 1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/narrowing_reads_one_lifetimes_records.1.kl
 status 0
@@ -417,6 +572,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/narrowing_reads_one_lifetimes_records.2.kl
 status 0
@@ -442,6 +602,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/narrowing_reads_one_lifetimes_records.3.kl
 status 1
@@ -456,6 +621,11 @@ err| 6 |     print(r, "\n");
 err|   |           ^
 err|   = help: a view can't outlive what it views: declare `s2` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/narrowing_reads_one_lifetimes_records.4.kl
 status 0
@@ -482,6 +652,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/nothing_split_without_two_lifetimes.1.kl
 status 0
@@ -567,6 +742,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves []
+sh5| t_outlives []
 
 == unit lt1b2_tests/returned_per_lifetime.1.kl
 status 0
@@ -590,6 +770,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/returned_per_lifetime.2.kl
 status 1
@@ -602,6 +787,11 @@ err| 2 | fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: y, y: x
 err|   |                           ^
 err|   = help: give `y` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/returned_per_lifetime.3.kl
 status 1
@@ -614,6 +804,11 @@ err| 2 | fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'a, 'b> { Two { x: t.y, y: t.x } }
 err|   |               ^
 err|   = help: give `t` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/returned_per_lifetime.4.kl
 status 0
@@ -637,6 +832,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/returned_per_lifetime.5.kl
 status 0
@@ -660,6 +860,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/returned_per_lifetime.6.kl
 status 1
@@ -672,6 +877,11 @@ err| 2 | fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.y }
 err|   |               ^
 err|   = help: give `t` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_parameters_placeholders_and_records.1.kl
 status 0
@@ -725,6 +935,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 41
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S2 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_parameters_placeholders_and_records.2.kl
 status 0
@@ -760,6 +975,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S1 [([0], 0), ([1], 1), ([2, 0], 0), ([2, 1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_positions.1.kl
 status 0
@@ -826,6 +1046,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 37
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_result_from_one_view_argument.1.kl
 status 0
@@ -864,6 +1089,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_result_from_one_view_argument.2.kl
 status 1
@@ -878,6 +1108,11 @@ err| 10 |     print(r, "\n");
 err|    |           ^
 err|   = help: a view can't outlive what it views: declare `s2` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_result_from_one_view_argument.3.kl
 status 1
@@ -892,6 +1127,11 @@ err| 10 |     print(r, "\n");
 err|    |           ^
 err|   = help: a view can't outlive what it views: declare `s2` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/split_result_from_one_view_argument.4.kl
 status 0
@@ -930,6 +1170,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/static_per_lifetime.1.kl
 status 0
@@ -961,6 +1206,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/static_per_lifetime.2.kl
 status 1
@@ -972,6 +1222,11 @@ err| 6 |     { let s2 = format("y"); let t = Two { x: s1[..], y: s2[..] }; r = k
 err|   |                                              ^^^^^^
 err|   = note: a `'static` position takes only views of what lives as long as the program (string literals, constants, a `'static` parameter's views)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/trait_methods_route_whole.1.kl
 status 1
@@ -986,6 +1241,11 @@ err| 8 |     print(r, "\n");
 err|   |           ^
 err|   = help: a view can't outlive what it views: declare `s2` in the block where the view is used, or copy out what you need
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/trait_methods_route_whole.2.kl
 status 0
@@ -1017,6 +1277,11 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 38
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/verify1_items.1.kl
 status 1
@@ -1025,6 +1290,11 @@ err| 1 | struct P<'_, 'b> { x: str<'b> }
 err|   |          ^^
 err|   = note: `'_` is an elided lifetime in a use; a struct's or enum's lifetimes are declared by name (Rust's E0637)
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/verify1_items.2.kl
 status 1
@@ -1035,6 +1305,11 @@ err|   = note: a function may return a view only when exactly one of its paramet
 err|   = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
 err|   = help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn g<'c>(o: *'c const Two<'c, 'c>, p: *'c const Two<'c, 'c>) -> Two<'c, 'c>`
 err| 1 error found
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S0 [([0], 0), ([1], 1)])]
+sh5| t_outlives []
 
 == unit lt1b2_tests/verify1_items.3.kl
 status 0
@@ -1075,3 +1350,8 @@ hir| admitted calls [] closures [] closure_structs [] exempt [] own [] own_value
 hir| own_instances [] inst_regions 0
 hir| last_call_id 39
 hir| f8 false f8_on false f8_forms [] f8_written [] f8_fns [] f8_locals []
+sh5| verdicts call_only []
+sh5| verdicts result_only []
+sh5| view_verdicts none
+sh5| lt_leaves [(S1 [([0], 0), ([1], 1)])]
+sh5| t_outlives []

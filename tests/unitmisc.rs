@@ -1319,9 +1319,28 @@ fn instance_order_and_symbols(d: &Path) {
     }
 }
 
+/// `$KLC ARGS` in `dir` under bash's `time`: (its status, its stderr, the CPU seconds it used,
+/// user + system). CPU time, unlike the wall clock, hardly grows with the machine's load.
+fn klc_cpu(dir: &Path, args: &[&str]) -> (Option<i32>, String, f64) {
+    let mut c = Command::new("bash");
+    c.arg("-c").arg("TIMEFORMAT='cpu %3U %3S'; time \"$0\" \"$@\" 2> klc-cpu.err").arg(KLC).args(args).current_dir(dir);
+    let o = output_within(&mut c, FAIL_TIMEOUT).unwrap_or_else(|e| panic!("klc {}: {e}", args.join(" ")));
+    let times = show(&o.stderr);
+    let cpu = times
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("cpu "))
+        .map(|t| t.split(' ').map(|x| x.parse::<f64>().unwrap_or_else(|_| panic!("bash's time: `{t}`"))).sum())
+        .unwrap_or_else(|| panic!("no time from bash: {times}"));
+    let err = std::fs::read(dir.join("klc-cpu.err")).unwrap_or_default();
+    (o.status.code(), show(&err), cpu)
+}
+
 /// A method's own `where` chains (IB43) cost linear time: an inherent `impl` of 50 methods
 /// with a four-predicate chain and a trait of 600 methods each with a two-predicate chain
-/// check quickly (in-process limit 2 s; a process on a loaded machine: 20 s).
+/// check quickly. The limit is 2 s of klc's CPU time, the Rust test's in-process limit (the
+/// h2 review's n3: the port's 20 s of wall time, process start included, caught only gross
+/// blow-ups); build/klc takes about 0.06 s for the larger, and about 0.3 s for 2,400 methods.
 fn own_where_chains_are_linear(d: &Path) {
     let mut a = String::from("trait It { type Item; fn nx(var self) -> Option<Self.Item>; }\nstruct W<I> { i: I }\ntrait Src { type A; fn get(self: Self) -> Self.A; }\nimpl<I: Src> W<I> where I.A: It, I.A.Item: It, I.A.Item.Item: It, I.A.Item.Item.Item: Copy {\n");
     for k in 0..50 {
@@ -1334,11 +1353,11 @@ fn own_where_chains_are_linear(d: &Path) {
     }
     b.push_str("}\nfn main() {}\n");
     for (k, (what, text)) in [("50 methods, a four-predicate chain", a), ("600 methods, a two-predicate chain", b)].into_iter().enumerate() {
-        let t = std::time::Instant::now();
-        let (st, e) = diags(d, &format!("chain{k}.kl"), &text);
-        let s = t.elapsed();
+        let name = format!("chain{k}.kl");
+        write(d, &name, &text);
+        let (st, e, cpu) = klc_cpu(d, &["build", &name, "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]);
         assert!(st == Some(0), "{what}: {e}");
-        assert!(s < std::time::Duration::from_secs(20), "{what}: {s:?}");
+        assert!(cpu < 2.0, "{what}: {cpu} s of CPU time");
     }
 }
 
