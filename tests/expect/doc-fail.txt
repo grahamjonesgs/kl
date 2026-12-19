@@ -1673,6 +1673,42 @@ tree| frag.html file 644 n1 ba65cd479e488dde
 tree| prog dir 755
 tree| prog/kf15_owner_elem_two_fields.kl file 644 n1 c670399693a3685c
 
+== doc tests/fail/kf17_closure_chain_over_the_limit.kl --fragment
+status 0
+tree| frag.html file 644 n1 a093c101a6546c4e
+tree| prog dir 755
+tree| prog/kf17_closure_chain_over_the_limit.kl file 644 n1 bd51022b160b70bb
+
+== doc tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl --fragment
+status 0
+tree| frag.html file 644 n1 73b934b2a2181e32
+tree| prog dir 755
+tree| prog/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl file 644 n1 f59c732f1494b76e
+
+== doc tests/fail/kf17_into_generic_impl_after_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 d5d5b7decee1f95a
+tree| prog dir 755
+tree| prog/kf17_into_generic_impl_after_where.kl file 644 n1 f90371b3cfd5b1b7
+
+== doc tests/fail/kf17_into_generic_impl_before_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 e50487ac26eae884
+tree| prog dir 755
+tree| prog/kf17_into_generic_impl_before_where.kl file 644 n1 ab45b84e65d4b1f3
+
+== doc tests/fail/kf17_into_through_where_copy.kl --fragment
+status 0
+tree| frag.html file 644 n1 0793d29471e2aaf6
+tree| prog dir 755
+tree| prog/kf17_into_through_where_copy.kl file 644 n1 020e08b36273c0fe
+
+== doc tests/fail/kf17_into_through_where_copy_rev.kl --fragment
+status 0
+tree| frag.html file 644 n1 192bf9c82996ba29
+tree| prog dir 755
+tree| prog/kf17_into_through_where_copy_rev.kl file 644 n1 3d90da3617d3e850
+
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0
 tree| frag.html file 644 n1 52926f26740b698c
@@ -4369,12 +4405,6 @@ status 0
 tree| frag.html file 644 n1 c316eb79f5ee9a16
 tree| prog dir 755
 tree| prog/lt2w_fr1_c20_boxdyn_elems_foreach.kl file 644 n1 4fb6c95c5fc6148a
-
-== doc tests/fail/lt2w_fr1_g07_deep_ro_filters.kl --fragment
-status 0
-tree| frag.html file 644 n1 ce3ccaeed63759cc
-tree| prog dir 755
-tree| prog/lt2w_fr1_g07_deep_ro_filters.kl file 644 n1 2d510a344f687923
 
 == doc tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl --fragment
 status 0

@@ -1090,6 +1090,12 @@ exit 0
 == run tests/run/kf15_view_struct_owns_views_of_itself.kl
 exit 0
 
+== run tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+exit 0
+
+== run tests/run/kf17_into_own_trait_after_where.kl
+exit 0
+
 == run tests/run/kf7_held_class_source.kl
 exit 0
 
@@ -1854,6 +1860,9 @@ exit 0
 exit 0
 
 == run tests/run/lt2w_fr1_g04_generic_box_T.kl
+exit 0
+
+== run tests/run/lt2w_fr1_g07_deep_ro_filters.kl
 exit 0
 
 == run tests/run/lt2w_fr1_itermut_T_values.kl

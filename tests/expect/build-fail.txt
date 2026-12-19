@@ -7489,6 +7489,70 @@ err|   |                                                                        
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err| 2 errors found
 
+== build tests/fail/kf17_closure_chain_over_the_limit.kl
+status 1
+err| tests/fail/kf17_closure_chain_over_the_limit.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
+err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 1
+err| tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
+err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build tests/fail/kf17_into_generic_impl_after_where.kl
+status 1
+err| tests/fail/kf17_into_generic_impl_after_where.kl:17:48: error: the method `into` needs `Self.B: Into<S<Self.B>>`
+err| 17 |     fn other(self, b: Self.B) -> S<Self.B> { b.into() }
+err|    |                                                ^^^^
+err| tests/fail/kf17_into_generic_impl_after_where.kl:13:7: note: `Self.B` is declared here, with no bounds
+err| 13 | trait K {
+err|    |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<S<Self.B>>`
+err| 1 error found
+
+== build tests/fail/kf17_into_generic_impl_before_where.kl
+status 1
+err| tests/fail/kf17_into_generic_impl_before_where.kl:10:48: error: the method `into` needs `Self.B: Into<S<Self.B>>`
+err| 10 |     fn other(self, b: Self.B) -> S<Self.B> { b.into() }
+err|    |                                                ^^^^
+err| tests/fail/kf17_into_generic_impl_before_where.kl:7:7: note: `Self.B` is declared here, with no bounds
+err| 7 | trait K {
+err|   |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<S<Self.B>>`
+err| 1 error found
+
+== build tests/fail/kf17_into_through_where_copy.kl
+status 1
+err| tests/fail/kf17_into_through_where_copy.kl:14:45: error: the method `into` needs `Self.B: Into<Self.A>`
+err| 14 |     fn other(self, b: Self.B) -> Self.A { b.into() }
+err|    |                                             ^^^^
+err| tests/fail/kf17_into_through_where_copy.kl:10:7: note: `Self.B` is declared here, with no bounds
+err| 10 | trait K {
+err|    |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<Self.A>`
+err| 1 error found
+
+== build tests/fail/kf17_into_through_where_copy_rev.kl
+status 1
+err| tests/fail/kf17_into_through_where_copy_rev.kl:8:45: error: the method `into` needs `Self.B: Into<Self.A>`
+err| 8 |     fn other(self, b: Self.B) -> Self.A { b.into() }
+err|   |                                             ^^^^
+err| tests/fail/kf17_into_through_where_copy_rev.kl:5:7: note: `Self.B` is declared here, with no bounds
+err| 5 | trait K {
+err|   |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<Self.A>`
+err| 1 error found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use
@@ -14206,14 +14270,6 @@ err| 9 |     bs.iter_mut().for_each(|b| b.bump());
 err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: klc's adapters take writable views only from `iter_mut()`, with no trait object beside them (plan §38.38, W1, LD671): what a trait object holds can't be judged from its type
 err|   = help: use the view in concrete code here (`while let Some(x) = it.next()`), or copy the values out
-err| 1 error found
-
-== build tests/fail/lt2w_fr1_g07_deep_ro_filters.kl
-status 1
-err| tests/fail/lt2w_fr1_g07_deep_ro_filters.kl:9:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
-err| 9 |     for x in v.iter().filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0) { s += *x; }
-err|   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
 err| 1 error found
 
 == build tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl

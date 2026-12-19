@@ -1,0 +1,24 @@
+// KF17 (SELF_HOSTING_PLAN §88, N2; §82.2): accepted before KF17, and only in
+// this order. `other`'s `b.into()` on `Self.B` found `Into` through the stale
+// index entry that `conv`'s `where` copies left (`S<Self.B>: From<Self.B>`
+// then held by the written `impl`). With the methods swapped
+// (kf17_into_generic_impl_before_where.kl) it was refused, as a plain
+// `fn f<T>(b: T) -> S<T> { b.into() }` is: Kl's `x.into()` on a type
+// parameter needs a bound that says `Into` (Rust's blanket `Into` for every
+// `From` is not Kl's). Now refused in both orders.
+struct S<T> { x: T }
+impl<T> From<T> for S<T> { fn from(x: T) -> S<T> { S { x: x } } }
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+trait K {
+    type A;
+    type B;
+    fn conv(self, b: Self.B) -> Self.A where Self.A: From<Self.B> { b.into() }
+    fn other(self, b: Self.B) -> S<Self.B> { b.into() }
+}
+struct W {}
+impl K for W { type A = C; type B = i64; }
+fn main() { let w = W {}; print(w.conv(3).d, " ", w.other(4).x, "\n"); }
+
+// error: kf17_into_generic_impl_after_where.kl:17:48: error: the method `into` needs `Self.B: Into<S<Self.B>>`
+// error: 1 error found

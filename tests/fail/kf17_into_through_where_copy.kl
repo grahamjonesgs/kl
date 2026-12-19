@@ -1,0 +1,20 @@
+// KF17 (SELF_HOSTING_PLAN §88, N2; §82.2): `conv`'s own `where Self.A:
+// From<Self.B>` made copies of `Self.A` and `Self.B` for its body, and the
+// copies' bound was indexed for good at the next method. `other`'s
+// `b.into()` then found `Into` by that stale entry and was refused with the
+// wrong message ("`Self.A` doesn't convert from a `Self.B`"). The copies are
+// no longer indexed: the same message as with the methods swapped
+// (kf17_into_through_where_copy_rev.kl).
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+trait K {
+    type A;
+    type B;
+    fn conv(self, b: Self.B) -> Self.A where Self.A: From<Self.B> { b.into() }
+    fn other(self, b: Self.B) -> Self.A { b.into() }
+}
+fn main() {}
+
+// error: kf17_into_through_where_copy.kl:14:45: error: the method `into` needs `Self.B: Into<Self.A>`
+// error: 1 error found
+// no-error: doesn't convert

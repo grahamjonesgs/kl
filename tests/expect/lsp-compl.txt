@@ -200,6 +200,12 @@ msgs 8 b7aa39e459fbbd48
 blk 0 b7aa39e459fb
 tree 0 e3b0c44298fc1c14
 
+== compl split_tests_fail_kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 0
+msgs 28 d4159c25fcf360c0
+blk 0 e63f6529e31f 1d29852eae6c
+tree 0 e3b0c44298fc1c14
+
 == compl split_tests_fail_lifetimes_two_s29_m5_closure_field.kl
 status 0
 msgs 8 8c1f545b0767da2c

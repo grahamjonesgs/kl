@@ -1,0 +1,14 @@
+// KF17 (SELF_HOSTING_PLAN §88, N2): kf17_into_through_where_copy.kl with the
+// two methods swapped, refused with this message before KF17 too.
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+trait K {
+    type A;
+    type B;
+    fn other(self, b: Self.B) -> Self.A { b.into() }
+    fn conv(self, b: Self.B) -> Self.A where Self.A: From<Self.B> { b.into() }
+}
+fn main() {}
+
+// error: kf17_into_through_where_copy_rev.kl:8:45: error: the method `into` needs `Self.B: Into<Self.A>`
+// error: 1 error found

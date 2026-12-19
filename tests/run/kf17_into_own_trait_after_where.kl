@@ -1,0 +1,20 @@
+// KF17 (SELF_HOSTING_PLAN §88, N2): still accepted. `other`'s `b.into()` is
+// its own trait's method (`where Self.B: MyConv`), after `conv`'s `where
+// Self.A: From<Self.B>`, whose copies no longer leave `Into` indexed on
+// `Self.B`; `conv`'s own `b.into()` is the conversion.
+trait MyConv { fn into(self) -> i64; }
+impl MyConv for i64 { fn into(self) -> i64 { *self + 1 } }
+trait K {
+    type A;
+    type B;
+    fn conv(self, b: Self.B) -> Self.A where Self.A: From<Self.B> { b.into() }
+    fn other(self, b: Self.B) -> i64 where Self.B: MyConv { b.into() }
+    fn other2(self, b: Self.B) -> i64 where Self.B: MyConv { b.into() }
+}
+struct C { d: i64 }
+impl From<i64> for C { fn from(x: i64) -> C { C { d: x } } }
+struct W {}
+impl K for W { type A = C; type B = i64; }
+fn main() { let w = W {}; print(w.conv(3).d, " ", w.other(4), " ", w.other2(6), "\n"); }
+
+// out: 3 5 7

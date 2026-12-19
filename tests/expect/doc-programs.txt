@@ -10581,6 +10581,62 @@ tree| out/kf15_view_struct_owns_views_of_itself.html file 644 n1 ecfd109170e1485
 tree| out/kf15_view_struct_owns_views_of_itself.kl.html file 644 n1 dca3be0d30d18f33
 tree| prog/kf15_view_struct_owns_views_of_itself.kl file 644 n1 8da7f0796e587804
 
+== doc tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 31ce4f3148115f5a
+tree| out/index.html file 644 n1 fb76b0bc8a4bf137
+tree| out/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.html file 644 n1 63e200e45f9e921a
+tree| out/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl.html file 644 n1 847bfcd1cb76276e
+tree| prog/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl file 644 n1 5b7f6cc5c7363765
+
+== doc tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl --fragment
+status 0
+tree| frag.html file 644 n1 c12c8171eaa841a6
+tree| prog dir 755
+tree| prog/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl file 644 n1 5b7f6cc5c7363765
+
+== doc tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 2 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 c5af95af0119c0d4
+tree| out/index.html file 644 n1 27b44305b4588478
+tree| out/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.html file 644 n1 b53f62a52c24ac34
+tree| out/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl.html file 644 n1 7f3c5149ac8906be
+tree| prog/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl file 644 n1 5b7f6cc5c7363765
+
+== doc tests/run/kf17_into_own_trait_after_where.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 4f5457dba0f95104
+tree| out/index.html file 644 n1 35d64389c4f258bc
+tree| out/kf17_into_own_trait_after_where.html file 644 n1 a8b7d1cfa13729ee
+tree| out/kf17_into_own_trait_after_where.kl.html file 644 n1 5d5af594e381fcc4
+tree| prog/kf17_into_own_trait_after_where.kl file 644 n1 8b6e373a2074321f
+
+== doc tests/run/kf17_into_own_trait_after_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 4778acfecfb16ef3
+tree| prog dir 755
+tree| prog/kf17_into_own_trait_after_where.kl file 644 n1 8b6e373a2074321f
+
+== doc tests/run/kf17_into_own_trait_after_where.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 5 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 b5e423815f726c87
+tree| out/index.html file 644 n1 b684aa21e4889d0a
+tree| out/kf17_into_own_trait_after_where.html file 644 n1 0c5161f5de1afae1
+tree| out/kf17_into_own_trait_after_where.kl.html file 644 n1 2ed3cd99b2b8c690
+tree| prog/kf17_into_own_trait_after_where.kl file 644 n1 8b6e373a2074321f
+
 == doc tests/run/kf7_held_class_source.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
@@ -17728,6 +17784,34 @@ tree| out/index.html file 644 n1 bbd01ea501ad2df3
 tree| out/lt2w_fr1_g04_generic_box_T.html file 644 n1 69b7a23ef8c36d40
 tree| out/lt2w_fr1_g04_generic_box_T.kl.html file 644 n1 facaf62bf050396d
 tree| prog/lt2w_fr1_g04_generic_box_T.kl file 644 n1 476091045878d2af
+
+== doc tests/run/lt2w_fr1_g07_deep_ro_filters.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 ff43df242fa7a72d
+tree| out/index.html file 644 n1 3849cbe55041311c
+tree| out/lt2w_fr1_g07_deep_ro_filters.html file 644 n1 02ee0c9e719475b9
+tree| out/lt2w_fr1_g07_deep_ro_filters.kl.html file 644 n1 aad560eaec43bd58
+tree| prog/lt2w_fr1_g07_deep_ro_filters.kl file 644 n1 8c487b68b67ba3b1
+
+== doc tests/run/lt2w_fr1_g07_deep_ro_filters.kl --fragment
+status 0
+tree| frag.html file 644 n1 ce3ccaeed63759cc
+tree| prog dir 755
+tree| prog/lt2w_fr1_g07_deep_ro_filters.kl file 644 n1 8c487b68b67ba3b1
+
+== doc tests/run/lt2w_fr1_g07_deep_ro_filters.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 1 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 915bbefe2099d72c
+tree| out/index.html file 644 n1 f1b6dd846811a925
+tree| out/lt2w_fr1_g07_deep_ro_filters.html file 644 n1 6f327529c9f47fa2
+tree| out/lt2w_fr1_g07_deep_ro_filters.kl.html file 644 n1 66d7d177056ad5b5
+tree| prog/lt2w_fr1_g07_deep_ro_filters.kl file 644 n1 8c487b68b67ba3b1
 
 == doc tests/run/lt2w_fr1_itermut_T_values.kl
 status 0
