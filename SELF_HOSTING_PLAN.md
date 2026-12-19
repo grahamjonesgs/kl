@@ -13736,11 +13736,11 @@ tests/lint/registry.txt; lint.kl has its summary, `--explain` text and fix flag.
 
 | lint | group, level | reports | fix |
 |---|---|---|---|
-| `same_operands` | correctness, warn | `==`, `!=`, `<`..`>=`, `&&`, `\|\|`, `&`, `\|`, `^`, `-`, `/` with both sides the same place read with no effect (a local, global, field, element by a place or a literal, a view's `*`, `.len`), of an integer, `bool`, string or array of those type | none |
+| `same_operands` | correctness, warn | `==`, `!=`, `<`..`>=`, `&&`, `\|\|`, `&`, `\|`, `^`, `-`, `/` with both sides the same place read with no effect (a local, a global but a `shared` one (91.7), field, element by a place or a literal, a view's `*`, `.len`), of an integer, `bool`, string or array of those type | none |
 | `self_assign` | correctness, warn | `x = x;` (the same place) | delete the statement: `--fix` when the place owns nothing, reads no element, and the statement is alone on its line (a trailing comment stays) |
 | `if_same_then_else` | correctness, warn | an `if` and its last `else` (a plain block) with the same tokens; empty blocks excluded | none |
 | `bool_compare` | clarity, warn | `x == true`, `x != false` and the like, the literal and the operator written so | `x`, `!x` or `!(x)` |
-| `redundant_format` | perf, warn | `format` inside `format`, or inside `print` when its arguments call nothing | the inner arguments into the outer call, when klc formats each of them itself and the call is on one line |
+| `redundant_format` | perf, warn | `format` inside `format`, or inside `print` when its arguments call nothing | the inner arguments into the outer call, when klc formats each of them itself and the call is on one line; into a `format` only when the later outer arguments are calm or the inner ones are copied values (91.7) |
 | `needless_return` | style, warn | `return x;` / `return;` ending a function's body (not a closure's) | `x` / the line deleted |
 | `let_and_return` | style, warn | `let x = e; x` (or `var`) ending a block, no written type, no pattern | `e` |
 | `match_bool` | style, warn | a written `match` on a `bool` with arms `true`/`false` (or `_`) | an `if`, when the condition makes no owning temporary and is one line with no `{` |
@@ -13781,7 +13781,7 @@ What keeps each fix from changing behaviour (the task's four hazards and the rev
   leak line says "(10 allocated, 10 freed)" instead of 13. expect.py's lint-run comparison
   (`masked_leaks`) masks the counts when nothing is outstanding; a leak still differs.
 
-`KLK_LINT_PROBE=1` (hidden, lint.kl): `--fix` also applies the probe fixes (`single_match`,
+`KLK_LINT_PROBE=1` (hidden, lint.kl): `--fix` also applies the probe fixes (only `single_match`,
 `question_mark`'s `match` form), each still kept only if the program checks, so tests/lint can
 check their text and run the fixed program.
 
@@ -13895,5 +13895,90 @@ gate:
 | selfcheck | 10,108 jobs, 10,090 clean, 18 skipped |
 | props | 19,947 jobs, 0 differ |
 | applyfix | 3,660 files, 498 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,479 passed, 0 failed; 0 categories skipped |
+
+### 91.7 Review fix-ups
+
+The review (~/.cache/kl-lint4-review/review.md) approved L4 once its BLOCKER was fixed. Every
+finding is dealt with (lint_rules.kl unless said):
+
+- **BLOCKER 1, `redundant_format --fix` made a use after free.** `format(format(X), ..., LATER)`
+  became `format(X, ..., LATER)`: the outer `format` keeps a view of X until all its arguments
+  are evaluated, where the inner one had copied X at once, so a LATER that changes X (`grow(&s)`,
+  a function assigning a global `String` or a field) made the formatting read freed bytes
+  (the review's rf1-rf3: garbage plain, `use after free` under `--checked`). Into an outer
+  `format` the fix is now applied only when every outer argument after the inner `format` is
+  `calm`, or every inner argument is a value copied when evaluated (an integer, an `f64`, a
+  `bool`; `copied_value`) or a string literal. Otherwise the lint warns without a fix, and the
+  help says why. The `print` form is unchanged (`print` evaluates and prints one argument at a
+  time). `--explain redundant_format` says so. New tests/lint/redundant_format_later.kl (`//
+  lint-run`) holds rf1, rf2 and rf3: 12 hits, the 5 unsafe ones not fixed, the 7 safe ones
+  fixed (an integer, a literal, calm later arguments, the `print` form), the same output plain
+  and `--checked`. klc's own hole (it accepts `format(s, " ", grow(&s))`) is KF20's, on its
+  own branch; klc's checking is not changed here.
+- **MINOR 2, `shared` globals.** `same_place` returns false for a `Global` whose
+  `p.globals[x].shared` is set: `ticks - ticks` and `ticks == ticks` are no longer reported, and
+  `self_assign` no longer reports (or deletes) `ticks = ticks;`. New
+  tests/lint/same_operands_shared.kl is the review's so1.kl (`// lint-args: --target
+  x86_64-linux` for its device; `// lint-run`): the `shared` lines are `// ok:`, `plain = plain;`
+  and the plain places are still reported.
+- **MINOR 3, a `format` in a `format` in a `print`.** `print(format("a", format("b", 1)), "\n")`:
+  the inner fix made the outer `format` a new `print` hit, so `--fix` undid it every time. At a
+  `print`, each `format` argument that flattening its inner `format`s would make a `print` hit
+  (`into_print`: each argument, an inner `format`'s own in its place, calm and formatted by klc)
+  is noted (`Cx.nested`); the inner hits' fix then flattens both levels at once
+  (`flat_args`: `print("a", "b", 1, "\n")`). A deeper nesting takes two rounds. New
+  tests/lint/redundant_format_nested.kl (the review's rfd.kl and more: 10 hits, all gone after
+  9 fixes (two hits in one `format` share one fix), the same output) and tests/lint/l4_crlf_format.kl (the review's crlf1.kl, `// lint-crlf`, with the
+  probe: 8 fixes, line 35's included, CR LF kept).
+- **NIT, `match_bool`**: an empty arm (`false => {}`) gives `if c { .. }`, no `else {}`.
+  New tests/lint/match_bool_else.kl.
+- **NIT, `bool_compare`'s brackets**: the value's own brackets are dropped when what they hold
+  binds at least as tightly as `==` (`tight`: a comparison, bit or arithmetic operator, a unary
+  one) or the comparison stands where any expression may (`whole_ctx`: after `(`, `,`, `[`,
+  `{`, `;`, an assignment, `=>`, `if`, `while`, `match`, `return`, and before `)`, `,`, `]`,
+  `}`, `;` or that `{`, comments respected). `!y == false` is `y`. Doing this found a real bug
+  beside the NIT: a comparison written in brackets of its own has them in its span, so
+  `!(a & b == true)` became `!a & b` (a different value when `a` is true and `b` false). Now
+  such a comparison keeps its brackets around anything but a name, a call, a field or an index
+  (`!(a & b)`); a negation keeps them only before a call, field, index or `?`. New
+  tests/lint/bool_compare_brackets.kl (22 fixes, the same output; a comment ending in `(` before
+  the comparison keeps the brackets).
+- **NIT, `KLK_LINT_PROBE`**: restricted to `single_match` and `question_mark` (lint.kl
+  `round_fixes`), and the comments say so.
+
+The review's probes, re-run with this build (probe.sh over all 18 files of orig/, plain and
+`PROBE=1`): every program gives the same output after `--fix`, plain and `--checked`. The only
+differences are the leak line's counts (fewer `String`s built: rfd, crlf1, rf1, rf3), with the
+same number outstanding (0, or rf1's and rf3's 1, their global `String` never freed, before
+and after). rf2 now gets no fix; rf1 keeps `format(format(G), " ", set_g())`.
+
+**Changed records**, stored by name (`--update KEY`): lint-cli `lint-cli --explain
+redundant_format` (the outer-`format` rule). New (`--update-all`): the six new tests/lint
+files' lint, lintfix, fmt-repo and fmtmut records; after the string-literal case was added
+(d8b9306a), the lint and lintfix records of redundant_format_later.kl and
+redundant_format_nested.kl, by name (one more fix each, its help line). No other record
+changed: the corpus's lint and lintrun records are the same.
+
+**Gates.** build/ from `bootstrap/build.sh` at d8b9306a (the code; 4e39512b adds the last two
+records' updates, and this section follows): c0, c1, c2, the fixed point holds at both targets
+(IR_b == IR_c: 92,829,092 bytes at x86_64-linux, 92,829,801 at klausscpu-linux), klc-tools
+built. Then the full `klk/tools/gates.sh` (flock'd, through kl-heavy.sh, the cargo slot):
+**PASS**, every gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current |
+| expect | 25,594 jobs, 0 differ, 0 stale (the 6 new tests/lint `fmt` records) |
+| lint (lint, lintfix) | 1,576 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,399 jobs, 0 differ: every fixed program runs as stored |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 37 passed, 0 failed |
+| lspgold | 4,986 jobs, 0 differ, 0 stale |
+| frozen | 52,428 jobs (the 6 new fmtmut), 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,108 jobs, 10,090 clean, 18 skipped |
+| props | 19,953 jobs, 0 differ |
+| applyfix | 3,666 files, 498 fixes, 0 differ; the known 6 met |
 | fixedpoint | holds |
 | suite | 16,479 passed, 0 failed; 0 categories skipped |
