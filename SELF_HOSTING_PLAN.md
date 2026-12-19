@@ -12837,7 +12837,7 @@ seed (build/klc and build/klc-tools), every tool takes build/klc by default, and
 ### 85.1 The tag
 
 The Rust klc stays reachable at the commit seed 1 was made from (bootstrap/SEED, `previous
-rust-klc`). The tag is made with the merge, not on the branch (§76.7):
+rust-klc`); its last state (KF14–KF16 came after seed 1) is h2's parent on main, 2a5f6ba. The tag is made with the merge, not on the branch (§76.7):
 
     git tag -a seed-1 f921a91 -m "seed 1: the commit bootstrap/klc-seed.bc.xz (seed 1) was made from; its src/ is the Rust klc, retired at h2 (SELF_HOSTING_PLAN §85)"
 
@@ -12885,7 +12885,7 @@ Kept Rust, which needs only rustc or the suite's cargo: tests/suite.rs, tests/kf
 src/ held 416 `#[test]`s (§84.3's count). Each went one of three ways: **moved** into the suite,
 run through the binary (the same inputs and assertions, or the nearest the command line shows:
 **adapted**); **covered** by stored answers; or **dropped**, with the reason. The ports were
-checked against build/klc and against the Rust klc (built at f921a91): every moved job passes on
+checked against build/klc and against the last Rust klc (h2prep's, from 37dd3da's src/): every moved job passes on
 both, and **no klk divergence was found**.
 
 | from | tests | where | moved / adapted | covered | dropped |
@@ -12979,4 +12979,27 @@ the guide's program blocks keep their line numbers (the records' keys, `readme_L
 
 ### 85.7 Gates
 
-@@GATES@@
+All from a fresh clone of the branch (`git clone -b h2`, ~/Documents/src/kl-h2-fresh, beside the
+toolchain checkouts) with no target/ and no build/; `~/.cargo/bin` taken off PATH for everything
+but the suite's cargo (`GATES_CARGO="env PATH=... ~/.cache/kl-cargo-slot.sh cargo"`).
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` (at 33722310; the commits after it change only records and this plan) | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools; 3 min 48 s |
+| `klk/tools/gates.sh`, full, at 5d91fea6 | **PASS**, every gate, 47 min 33 s |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,511 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 27 passed, klk/tools.kl 35 passed |
+| lspgold | 4,982 jobs, 0 differ, 0 stale |
+| frozen | 52,363 jobs, 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,032 jobs, 0 differ |
+| applyfix | 3,607 files (1,932 with diagnostics), 493 fixes, 0 differ; the 6 known met |
+| fixedpoint (`--dumps`, stage 3) | holds |
+| suite | kf10 4 passed; suite 16,464 passed (the moved `lsp unit`, `fmt unit`, `doc unit` and `unit:` jobs among them), 0 failed; 0 categories skipped |
+| `--verify-seed`, in a throwaway clone given a local tag `seed-1` (deleted after; no tag made in the repository) | the tag check ("the tag seed-1 is this commit"), cargo build of the Rust klc in a worktree of the tag, its IR is seed 1 at both targets (bitcode byte for byte): holds, 5 min 28 s |
+| the quick gates on the branch's worktree (before the last merges) | PASS (all but the suite) |
+| `sh6.py onoff --every 300` | 23 jobs, 0 differ |
+| editors/vscode-test (gjs) | 97 + 13 + 60 passed |
+| `grep -rE 'src/[A-Za-z_/]+\.rs\|target/release/klc\|cargo build'` outside the plans, OPEN_ITEMS' and DECISIONS' records and tests/fmtmut's frozen copies | only bootstrap/build.sh's `--verify-seed` (the tag's Rust klc, by design), the README's line on it, and klausscc's own src/ (runtime/klrt.c, klk/libtext.kl's copy of it, editors/vscode/src/debug.js) |
