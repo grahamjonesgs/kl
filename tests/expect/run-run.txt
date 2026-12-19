@@ -1099,6 +1099,9 @@ exit 0
 == run tests/run/kf18_enum_payload_views.kl
 exit 0
 
+== run tests/run/kf20_format_tails_kept.kl
+exit 0
+
 == run tests/run/kf20_format_views_kept.kl
 exit 0
 

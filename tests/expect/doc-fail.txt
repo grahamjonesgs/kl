@@ -1739,6 +1739,36 @@ tree| frag.html file 644 n1 2bc91299939ce278
 tree| prog dir 755
 tree| prog/kf18_enum_payload_view_instance_later.kl file 644 n1 b2c994331a5886ef
 
+== doc tests/fail/kf20_compare_tail.kl --fragment
+status 0
+tree| frag.html file 644 n1 fc14ae2724747f76
+tree| prog dir 755
+tree| prog/kf20_compare_tail.kl file 644 n1 04bb8b83ea57150b
+
+== doc tests/fail/kf20_dyn_drop.kl --fragment
+status 0
+tree| frag.html file 644 n1 9b6307491c35363a
+tree| prog dir 755
+tree| prog/kf20_dyn_drop.kl file 644 n1 ac0536f43873d50e
+
+== doc tests/fail/kf20_format_dyn.kl --fragment
+status 0
+tree| frag.html file 644 n1 d477cf9649868a24
+tree| prog dir 755
+tree| prog/kf20_format_dyn.kl file 644 n1 e11d5ff45d87240d
+
+== doc tests/fail/kf20_format_tail_global.kl --fragment
+status 0
+tree| frag.html file 644 n1 1178555860a18d96
+tree| prog dir 755
+tree| prog/kf20_format_tail_global.kl file 644 n1 98c7220aa0284f35
+
+== doc tests/fail/kf20_format_tail_local.kl --fragment
+status 0
+tree| frag.html file 644 n1 15746588c7a9ef1b
+tree| prog dir 755
+tree| prog/kf20_format_tail_local.kl file 644 n1 c8f156e305e3f0e3
+
 == doc tests/fail/kf20_format_view_field.kl --fragment
 status 0
 tree| frag.html file 644 n1 5ae3516f6bdb8440
@@ -1768,6 +1798,12 @@ status 0
 tree| frag.html file 644 n1 a619f47a8f70d284
 tree| prog dir 755
 tree| prog/kf20_format_view_moved.kl file 644 n1 07414498e2b6909f
+
+== doc tests/fail/kf20_user_op_tail.kl --fragment
+status 0
+tree| frag.html file 644 n1 f609828a0ac51a90
+tree| prog dir 755
+tree| prog/kf20_user_op_tail.kl file 644 n1 a569937f748fb708
 
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0

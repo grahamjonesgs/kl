@@ -3289,6 +3289,21 @@ same
 == fmt tests/fail/kf18_enum_payload_view_instance_later.kl
 same
 
+== fmt tests/fail/kf20_compare_tail.kl
+same
+
+== fmt tests/fail/kf20_dyn_drop.kl
+same
+
+== fmt tests/fail/kf20_format_dyn.kl
+same
+
+== fmt tests/fail/kf20_format_tail_global.kl
+same
+
+== fmt tests/fail/kf20_format_tail_local.kl
+same
+
 == fmt tests/fail/kf20_format_view_field.kl
 same
 
@@ -3302,6 +3317,9 @@ same
 same
 
 == fmt tests/fail/kf20_format_view_moved.kl
+same
+
+== fmt tests/fail/kf20_user_op_tail.kl
 same
 
 == fmt tests/fail/kf7_held_class_source.kl
@@ -9357,6 +9375,9 @@ same
 same
 
 == fmt tests/run/kf18_enum_payload_views.kl
+same
+
+== fmt tests/run/kf20_format_tails_kept.kl
 same
 
 == fmt tests/run/kf20_format_views_kept.kl

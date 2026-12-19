@@ -481,6 +481,8 @@ capture.move.viewadapters_writes.4 x86_64-linux	s 0	e -	i b63f04aa58dce245
 capture.move.viewstructs_closures_q17.1 x86_64-linux	s 1	e b94500dea915	i -
 capture.move.viewstructs_owning_byvalue.1 x86_64-linux	s 0	e -	i 2fd2e705e32c76da
 capture.unclone.gtraits_where_implied.1 x86_64-linux	s 0	e -	i 08bf35fbe2f322d6
+capture.unclone.kf20_format_tails_kept.1 x86_64-linux	s 0	e -	i 6e388d088ebaf9e0
+capture.unclone.kf20_format_tails_kept.2 x86_64-linux	s 1	e 88acc13d6501	i -
 capture.unclone.lt2w_fr1_g01_generic_collect_T.1 x86_64-linux	s 1	e c45a826134f7	i -
 capture.unclone.traits_review_b_clone_copy.1 x86_64-linux	s 1	e 812ee3b51539	i -
 capture.unclone.traits_review_b_clone_copy.2 x86_64-linux	s 0	e -	i c34c33ff9d6e0233
@@ -3201,6 +3203,8 @@ reorder.dup.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxx
 reorder.dup.kf17_into_own_trait_after_where.1 x86_64-linux	s 0	e -	i 40584ac85b0a6738
 reorder.dup.kf18_enum_payload_views.1 x86_64-linux	s 0	e -	i 66670f825b7810ef
 reorder.dup.kf18_enum_payload_views.3 x86_64-linux	s 0	e -	i 55a6f95e70914bbe
+reorder.dup.kf20_format_tails_kept.1 x86_64-linux	s 0	e -	i 4db59d8a29d3eefa
+reorder.dup.kf20_format_tails_kept.3 x86_64-linux	s 0	e -	i 350e91530fb18e73
 reorder.dup.kf20_format_views_kept.1 x86_64-linux	s 0	e -	i 53d5f01c5ac7be53
 reorder.dup.kf20_format_views_kept.3 x86_64-linux	s 0	e -	i 3e8f9343ba7406a8
 reorder.dup.kf7_held_class_source.2 x86_64-linux	s 0	e -	i f8b52934085b2940
@@ -5365,6 +5369,8 @@ reorder.swap.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxx
 reorder.swap.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.3 x86_64-linux	s 0	e -	i 180b6ff8538fbf60
 reorder.swap.kf18_enum_payload_views.2 x86_64-linux	s 0	e -	i dc69de1e6ad9e572
 reorder.swap.kf18_enum_payload_views.4 x86_64-linux	s 0	e -	i ca89615228332335
+reorder.swap.kf20_format_tails_kept.2 x86_64-linux	s 0	e -	i c1f4566464a8a8cb
+reorder.swap.kf20_format_tails_kept.4 x86_64-linux	s 0	e -	i b6c821263b33b787
 reorder.swap.kf20_format_views_kept.2 x86_64-linux	s 0	e -	i 9a1435986cae7054
 reorder.swap.kf20_format_views_kept.4 klausscpu-linux	s 0	e -	i 39da2de2157ec6fd
 reorder.swap.kf20_format_views_kept.4 x86_64-linux	s 0	e -	i 8e6ef22419fab42b
@@ -7292,6 +7298,7 @@ rw_shared.ref.dyn_two_phase.1 x86_64-linux	s 1	e 0623213215b0	i -
 rw_shared.ref.float_methods.1 x86_64-linux	s 1	e b0d24471e8bf	i -
 rw_shared.ref.fn_values.1 x86_64-linux	s 1	e 5723b2a12899	i -
 rw_shared.ref.handler_struct.1 x86_64-linux	s 1	e ad88715768a9	i -
+rw_shared.ref.kf20_format_tails_kept.1 x86_64-linux	s 1	e 14561f3e22a0	i -
 rw_shared.ref.lifetimes_xpart_c01_local_view.1 x86_64-linux	s 1	e 3e871edb653b	i -
 rw_shared.ref.lifetimes_xpart_g01_a6_k7w.1 x86_64-linux	s 1	e d9a586a82d33	i -
 rw_shared.ref.lifetimes_xpart_g02_a7_nested.1 klausscpu-linux	s 1	e 650f1d35d1a6	i -
@@ -7709,6 +7716,7 @@ store_view.global_param_string.autodrop_raw_view.2 x86_64-linux	s 1	e bf211fd363
 store_view.global_param_string.autodrop_raw_view.4 x86_64-linux	s 1	e 092d495fa376	i -
 store_view.global_param_string.const_views.2 x86_64-linux	s 1	e d870766b9a00	i -
 store_view.global_param_string.extern_never.3 x86_64-linux	s 1	e 41e9311bf4c4	i -
+store_view.global_param_string.kf20_format_tails_kept.3 x86_64-linux	s 1	e ba6e67405784	i -
 store_view.global_param_string.kf20_format_views_kept.1 x86_64-linux	s 1	e cd3dbfc4f80a	i -
 store_view.global_param_string.string_builder.3 x86_64-linux	s 1	e 051a065da8c7	i -
 store_view.global_param_string.traits_review_b_append.4 klausscpu-linux	s 1	e e8836d2bc983	i -
@@ -7787,6 +7795,8 @@ store_view.global_string.generics_owners.2 x86_64-linux	s 1	e deaf48b24b22	i -
 store_view.global_string.gtraits_iter.2 x86_64-linux	s 1	e c62478613915	i -
 store_view.global_string.hashmap_string_keys.1 x86_64-linux	s 1	e 7a6870de46ff	i -
 store_view.global_string.implicit_borrows.2 x86_64-linux	s 1	e fcec5f1eea0d	i -
+store_view.global_string.kf20_format_tails_kept.4 klausscpu-linux	s 1	e 6308bd4bad8d	i -
+store_view.global_string.kf20_format_tails_kept.4 x86_64-linux	s 1	e 6308bd4bad8d	i -
 store_view.global_string.kf20_format_views_kept.2 x86_64-linux	s 1	e 153df148a301	i -
 store_view.global_string.kf7_held_class_source.1 x86_64-linux	s 1	e b948e13eae0e	i -
 store_view.global_string.let_patterns.2 x86_64-linux	s 1	e a60085274496	i -
@@ -8307,6 +8317,8 @@ store_view.push_param_string.const_views.3 klausscpu-linux	s 1	e 65079c7124dc	i 
 store_view.push_param_string.const_views.3 x86_64-linux	s 1	e 65079c7124dc	i -
 store_view.push_param_string.expr_tree.3 x86_64-linux	s 1	e 6e2be107be47	i -
 store_view.push_param_string.extern_never.1 x86_64-linux	s 1	e bdc1fc9da41a	i -
+store_view.push_param_string.kf20_format_tails_kept.2 klausscpu-linux	s 1	e c0b07a6b19d4	i -
+store_view.push_param_string.kf20_format_tails_kept.2 x86_64-linux	s 1	e c0b07a6b19d4	i -
 store_view.push_param_string.kf20_format_views_kept.4 x86_64-linux	s 1	e 18034e7c15b5	i -
 store_view.push_param_string.traits_review_b_append.3 x86_64-linux	s 1	e 189a6c6f92b7	i -
 store_view.push_param_string.tuplehole_caps_ok.2 x86_64-linux	s 1	e d8263cf5682c	i -
@@ -8385,6 +8397,7 @@ store_view.push_string.generics_owners.1 x86_64-linux	s 1	e 4d18cd6404eb	i -
 store_view.push_string.gtraits_iter.1 x86_64-linux	s 1	e 614e7ea43509	i -
 store_view.push_string.hashmap_string_keys.2 x86_64-linux	s 1	e a7aadf5fe206	i -
 store_view.push_string.implicit_borrows.4 x86_64-linux	s 1	e 2b92d3cc2651	i -
+store_view.push_string.kf20_format_tails_kept.1 x86_64-linux	s 1	e cc7f9b1a16b0	i -
 store_view.push_string.kf20_format_views_kept.3 x86_64-linux	s 1	e 701281aad947	i -
 store_view.push_string.kf7_held_class_source.2 x86_64-linux	s 1	e 977bd5a9502a	i -
 store_view.push_string.let_patterns.1 x86_64-linux	s 1	e 9861480b63c2	i -
@@ -9520,6 +9533,7 @@ use_after.move_arg.kf15_view_struct_owns_views_of_itself.1 x86_64-linux	s 1	e ec
 use_after.move_arg.kf15_view_struct_owns_views_of_itself.2 klausscpu-linux	s 1	e 9716a9476aa8	i -
 use_after.move_arg.kf15_view_struct_owns_views_of_itself.2 x86_64-linux	s 1	e 9716a9476aa8	i -
 use_after.move_arg.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.1 x86_64-linux	s 0	e -	i 1623943c251443fb
+use_after.move_arg.kf20_format_tails_kept.1 x86_64-linux	s 0	e -	i 05828c0fb32c9f00
 use_after.move_arg.kf20_format_views_kept.1 x86_64-linux	s 0	e -	i aa10987f433b83fb
 use_after.move_arg.kf20_format_views_kept.2 x86_64-linux	s 0	e -	i 048337c20aa1e14e
 use_after.move_arg.kf20_format_views_kept.3 x86_64-linux	s 0	e -	i ed077c46fa297370
@@ -10178,6 +10192,7 @@ view_block.other.integers.1 x86_64-linux	s 0	e -	i 0d9c7c6d12f73fd7
 view_block.other.kf15_view_struct_between_owner.1 x86_64-linux	s 0	e -	i f067d4fd7f53ed14
 view_block.other.kf15_view_struct_owns_views_of_itself.1 x86_64-linux	s 0	e -	i b94327733b8c1873
 view_block.other.kf15_view_struct_owns_views_of_itself.2 x86_64-linux	s 0	e -	i e78ad9780367d686
+view_block.other.kf20_format_tails_kept.1 x86_64-linux	s 0	e -	i d4caf95c16836327
 view_block.other.labeled_blocks.1 klausscpu-linux	s 0	e -	i fccf11cab8fd5f61
 view_block.other.labeled_blocks.1 x86_64-linux	s 0	e -	i aed2944440e3de4f
 view_block.other.labeled_blocks.2 x86_64-linux	s 0	e -	i c72ca9ed3e20497c

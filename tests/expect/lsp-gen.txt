@@ -2550,6 +2550,40 @@ msgs 124 e08fad6a8497145f
 blk 0 e9aaa809a33b d1dd14f81e9c 02ccee12b28e adbe0a91ab35 b416f41085cd 009e198e6800 fb139c297165 3e3b8869f74e
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/kf20_compare_tail.kl
+status 0
+msgs 139 6424668b533a9de6
+blk 0 36c992dff8af 681e923aa3c2 8f3fc380e4d0 168b239fd122 a41625e0da9d e7b0207ecac3 074ef08e5458 942b6ca0a819
+blk 8 4f25f2d12619
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_dyn_drop.kl
+status 0
+msgs 137 4e484c9d47ba3c20
+blk 0 4e77494820ec 846db84beb7e bdd6bcfdb5ae 9ec0f051ed63 3b7b98e48689 0d9901491e92 5d0211c3e1e9 eef9b3782a52
+blk 8 f37c402c3d90
+tree 4 f7d1cea41fd56ff6
+
+== gen tests/fail/kf20_format_dyn.kl
+status 0
+msgs 127 2359522ac41ae184
+blk 0 f33309f26e99 e1d9ff40bf73 d5a9dd9a5f1c fd7e9abb7990 40653fbeb455 a8ab929a7713 3de644a07549 3b9d625fa2af
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_tail_global.kl
+status 0
+msgs 155 e3957f02dd029c79
+blk 0 4895edf1ae2f 342ff3a5e050 6c75e6276876 916fc4323364 ca35e792ecb6 5c090e19ee7e c70cc32f328a 67437ed176fd
+blk 8 8d1f83a3d27a f5ce558c093f
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_tail_local.kl
+status 1
+msgs 135 55bfcb091ddcb109
+blk 0 a9e66000ac21 1ef760c0020e a13c05c16a43 03b3314f64ff 1f50adaecf61 52825e742740 f0f5fa89dea2 e49be4fa06b1
+blk 8 2e284e6bb934
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/kf20_format_view_field.kl
 status 1
 msgs 168 5816a69a82531431
@@ -2581,6 +2615,13 @@ status 0
 msgs 137 a78d7e34eacf607a
 blk 0 daee1caa47d8 5368a8359b12 3e0e53ba552d 23001497d4ae 2b49dcfcd908 7ec747294132 62d91d1b8afe e4c27a6bd9e9
 blk 8 4bd5d1c9af62
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_user_op_tail.kl
+status 0
+msgs 134 3d01cd1d6f741038
+blk 0 d1c2066179a8 8cde2f1de202 fc40fbd92d75 8b6bb331e42b 28cfda616e0b 22a19ecbf202 e710b3f61463 e62c556bf4c8
+blk 8 396bb5ac2a89
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/kf7_held_class_source.kl
@@ -14883,6 +14924,13 @@ status 0
 msgs 145 44966897f741d64a
 blk 0 b5c284ea0b39 55c904f17433 e3cd9643f5fd 8324de455c8e e13816960453 70c81a876ff0 7727d8f20281 21fc20c58e35
 blk 8 299da3974071 3219dd130290
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/kf20_format_tails_kept.kl
+status 0
+msgs 132 4b10541f08427470
+blk 0 292dff1d01e9 b85d8d781c49 5f63cd1827be f551fa27ae99 9e3e0f7e1fee 891a28af0579 e4a794a984f5 10db34e43b79
+blk 8 d6b896859de2
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/kf20_format_views_kept.kl

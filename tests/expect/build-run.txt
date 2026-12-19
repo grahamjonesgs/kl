@@ -11155,6 +11155,39 @@ ir fa31cd6ae5f90366
 status 0
 ir 4b5753dfd93a3f9e
 
+== build tests/run/kf20_format_tails_kept.kl klausscpu-linux
+status 0
+
+== build tests/run/kf20_format_tails_kept.kl klausscpu-linux --checked
+status 0
+ir 0ebe2bba35ce0474
+
+== build tests/run/kf20_format_tails_kept.kl klausscpu-linux -g
+status 0
+ir 84601087e9dd0bff
+
+== build tests/run/kf20_format_tails_kept.kl klausscpu-none
+status 0
+
+== build tests/run/kf20_format_tails_kept.kl klausscpu-none -g
+status 0
+ir ab759cb4266cfb3a
+
+== build tests/run/kf20_format_tails_kept.kl x86_64-linux
+status 0
+
+== build tests/run/kf20_format_tails_kept.kl x86_64-linux --checked
+status 0
+ir 19448c003f95f3ba
+
+== build tests/run/kf20_format_tails_kept.kl x86_64-linux -g
+status 0
+ir 620636688003e5f9
+
+== build tests/run/kf20_format_tails_kept.kl x86_64-linux -g --checked
+status 0
+ir e1955eee8c949ece
+
 == build tests/run/kf20_format_views_kept.kl klausscpu-linux
 status 0
 

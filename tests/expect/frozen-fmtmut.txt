@@ -555,11 +555,17 @@ tests/fail/kf18_enum_payload_struct_view_instance.kl	s 0	o 8474ef1188e7	e -
 tests/fail/kf18_enum_payload_view_instance_dangling.kl	s 0	o 8a0411a66a07	e -
 tests/fail/kf18_enum_payload_view_instance_first.kl	s 1	o -	e a8466547b122
 tests/fail/kf18_enum_payload_view_instance_later.kl	s 0	o c943fee77948	e -
+tests/fail/kf20_compare_tail.kl	s 0	o 756cd6687b76	e -
+tests/fail/kf20_dyn_drop.kl	s 0	o 170135f353f9	e -
+tests/fail/kf20_format_dyn.kl	s 1	o -	e 521f0db759cb
+tests/fail/kf20_format_tail_global.kl	s 0	o 63b59bc61603	e -
+tests/fail/kf20_format_tail_local.kl	s 0	o 649747b18a07	e -
 tests/fail/kf20_format_view_field.kl	s 0	o edca1dae63f9	e -
 tests/fail/kf20_format_view_global.kl	s 1	o -	e 004ae2a302b0
 tests/fail/kf20_format_view_in_print.kl	s 0	o bd6e1e734de7	e -
 tests/fail/kf20_format_view_local.kl	s 0	o 7bd5710b80db	e -
 tests/fail/kf20_format_view_moved.kl	s 0	o 772f46e58e59	e -
+tests/fail/kf20_user_op_tail.kl	s 0	o c42fad41b1ff	e -
 tests/fail/kf7_held_class_source.kl	s 1	o -	e e9ed7aff15d9
 tests/fail/kf8b_collect_blanked_library.kl	s 0	o acef8b1131fc	e -
 tests/fail/kf9_containment_order.kl	s 1	o -	e 73f9bbfa5410
@@ -2671,6 +2677,7 @@ tests/run/kf15_view_struct_owns_views_of_itself.kl	s 1	o -	e c1fb82fe03a4
 tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl	s 1	o -	e db90ca36ae8a
 tests/run/kf17_into_own_trait_after_where.kl	s 1	o -	e 34d60f92d4b2
 tests/run/kf18_enum_payload_views.kl	s 1	o -	e 187c3eadbe78
+tests/run/kf20_format_tails_kept.kl	s 1	o -	e 4b7190f764f9
 tests/run/kf20_format_views_kept.kl	s 1	o -	e 0fa9b2b673e5
 tests/run/kf7_held_class_source.kl	s 0	o 76086508ea96	e -
 tests/run/labeled_blocks.kl	s 1	o -	e 66896deaa87c

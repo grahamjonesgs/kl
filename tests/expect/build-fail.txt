@@ -7609,6 +7609,220 @@ err|   |                     ^^^^^^^^
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err| 1 error found
 
+== build tests/fail/kf20_compare_tail.kl
+status 1
+err| tests/fail/kf20_compare_tail.kl:21:22: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+err| 21 |     let e = { s } == growr(&s);
+err|    |                      ^^^^^^^^^
+err| tests/fail/kf20_compare_tail.kl:21:15: note: the view is taken here
+err| 21 |     let e = { s } == growr(&s);
+err|    |               ^
+err| tests/fail/kf20_compare_tail.kl:21:13: note: and used here, later
+err| 21 |     let e = { s } == growr(&s);
+err|    |             ^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_compare_tail.kl:23:47: error: cannot lend a writable view of `t` to this call while a read-only view of `t` is in use
+err| 23 |     let f = if c { t } else { format("x") } < growr(&t);
+err|    |                                               ^^^^^^^^^
+err| tests/fail/kf20_compare_tail.kl:23:20: note: the view is taken here
+err| 23 |     let f = if c { t } else { format("x") } < growr(&t);
+err|    |                    ^
+err| tests/fail/kf20_compare_tail.kl:23:13: note: and used here, later
+err| 23 |     let f = if c { t } else { format("x") } < growr(&t);
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_compare_tail.kl:25:24: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`
+err| 25 |     let g = { G } == { set_g(); format("x") };
+err|    |                        ^^^^^^^
+err| tests/fail/kf20_compare_tail.kl:25:15: note: the view is taken here
+err| 25 |     let g = { G } == { set_g(); format("x") };
+err|    |               ^
+err| tests/fail/kf20_compare_tail.kl:25:13: note: and used here, after the call
+err| 25 |     let g = { G } == { set_g(); format("x") };
+err|    |             ^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 3 errors found
+
+== build tests/fail/kf20_dyn_drop.kl
+status 1
+err| tests/fail/kf20_dyn_drop.kl:36:30: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Drop` behind the `box dyn Shape` that `drop` may run
+err| 36 |     let a = format(G, " ", { drop(d); 1 });
+err|    |                              ^^^^^^^
+err| tests/fail/kf20_dyn_drop.kl:36:20: note: the view is taken here
+err| 36 |     let a = format(G, " ", { drop(d); 1 });
+err|    |                    ^
+err| tests/fail/kf20_dyn_drop.kl:36:13: note: and used here, after the call
+err| 36 |     let a = format(G, " ", { drop(d); 1 });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 1 error found
+
+== build tests/fail/kf20_format_dyn.kl
+status 1
+err| tests/fail/kf20_format_dyn.kl:46:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display` behind the `box dyn Display` that `format` may run
+err| 46 |     let a = format(d, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/fail/kf20_format_dyn.kl:46:28: note: the view is taken here
+err| 46 |     let a = format(d, " ", G);
+err|    |                            ^
+err| tests/fail/kf20_format_dyn.kl:46:13: note: and used here, after the call
+err| 46 |     let a = format(d, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/kf20_format_dyn.kl:49:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display` behind the `*const dyn Display` that `format` may run
+err| 49 |     let b = format(p, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/fail/kf20_format_dyn.kl:49:28: note: the view is taken here
+err| 49 |     let b = format(p, " ", G);
+err|    |                            ^
+err| tests/fail/kf20_format_dyn.kl:49:13: note: and used here, after the call
+err| 49 |     let b = format(p, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/kf20_format_dyn.kl:51:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display` behind the `box dyn Named` that `format` may run
+err| 51 |     let c = format(n, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/fail/kf20_format_dyn.kl:51:28: note: the view is taken here
+err| 51 |     let c = format(n, " ", G);
+err|    |                            ^
+err| tests/fail/kf20_format_dyn.kl:51:13: note: and used here, after the call
+err| 51 |     let c = format(n, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/kf20_format_dyn.kl:53:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Debug` behind the `box dyn Debug` that `format` may run
+err| 53 |     let e = format(o, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err| tests/fail/kf20_format_dyn.kl:53:28: note: the view is taken here
+err| 53 |     let e = format(o, " ", G);
+err|    |                            ^
+err| tests/fail/kf20_format_dyn.kl:53:13: note: and used here, after the call
+err| 53 |     let e = format(o, " ", G);
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 4 errors found
+
+== build tests/fail/kf20_format_tail_global.kl
+status 1
+err| tests/fail/kf20_format_tail_global.kl:16:32: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`
+err| 16 |     let a = format({ G }, " ", set_g());
+err|    |                                ^^^^^^^
+err| tests/fail/kf20_format_tail_global.kl:16:22: note: the view is taken here
+err| 16 |     let a = format({ G }, " ", set_g());
+err|    |                      ^
+err| tests/fail/kf20_format_tail_global.kl:16:13: note: and used here, after the call
+err| 16 |     let a = format({ G }, " ", set_g());
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/kf20_format_tail_global.kl:17:48: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`
+err| 17 |     let b = format(if c { G } else { G }, " ", set_g());
+err|    |                                                ^^^^^^^
+err| tests/fail/kf20_format_tail_global.kl:17:38: note: the view is taken here
+err| 17 |     let b = format(if c { G } else { G }, " ", set_g());
+err|    |                                      ^
+err| tests/fail/kf20_format_tail_global.kl:17:13: note: and used here, after the call
+err| 17 |     let b = format(if c { G } else { G }, " ", set_g());
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 2 errors found
+
+== build tests/fail/kf20_format_tail_local.kl
+status 1
+err| tests/fail/kf20_format_tail_local.kl:30:34: error: cannot lend a writable view of `s1` to this call while a read-only view of `s1` is in use
+err| 30 |     let a1 = format({ s1 }, " ", grow(&s1));
+err|    |                                  ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:30:23: note: the view is taken here
+err| 30 |     let a1 = format({ s1 }, " ", grow(&s1));
+err|    |                       ^^
+err| tests/fail/kf20_format_tail_local.kl:30:14: note: and used here, later
+err| 30 |     let a1 = format({ s1 }, " ", grow(&s1));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:32:60: error: cannot lend a writable view of `s2` to this call while a read-only view of `s2` is in use
+err| 32 |     let a2 = format(if c { s2 } else { format("x") }, " ", grow(&s2));
+err|    |                                                            ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:32:28: note: the view is taken here
+err| 32 |     let a2 = format(if c { s2 } else { format("x") }, " ", grow(&s2));
+err|    |                            ^^
+err| tests/fail/kf20_format_tail_local.kl:32:14: note: and used here, later
+err| 32 |     let a2 = format(if c { s2 } else { format("x") }, " ", grow(&s2));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:34:47: error: cannot lend a writable view of `s3` to this call while a read-only view of `s3` is in use
+err| 34 |     let a3 = format(match i { _ => s3 }, " ", grow(&s3));
+err|    |                                               ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:34:36: note: the view is taken here
+err| 34 |     let a3 = format(match i { _ => s3 }, " ", grow(&s3));
+err|    |                                    ^^
+err| tests/fail/kf20_format_tail_local.kl:34:14: note: and used here, later
+err| 34 |     let a3 = format(match i { _ => s3 }, " ", grow(&s3));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:36:21: warning: this `unsafe` block does nothing that needs it
+err| 36 |     let a4 = format(unsafe { s4 }, " ", grow(&s4));
+err|    |                     ^^^^^^^^^^^^^
+err|   = note: `unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it
+err| tests/fail/kf20_format_tail_local.kl:36:41: error: cannot lend a writable view of `s4` to this call while a read-only view of `s4` is in use
+err| 36 |     let a4 = format(unsafe { s4 }, " ", grow(&s4));
+err|    |                                         ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:36:30: note: the view is taken here
+err| 36 |     let a4 = format(unsafe { s4 }, " ", grow(&s4));
+err|    |                              ^^
+err| tests/fail/kf20_format_tail_local.kl:36:14: note: and used here, later
+err| 36 |     let a4 = format(unsafe { s4 }, " ", grow(&s4));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:38:38: error: cannot lend a writable view of `s5` to this call while a read-only view of `s5` is in use
+err| 38 |     let a5 = format({ { s5 } }, " ", grow(&s5));
+err|    |                                      ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:38:25: note: the view is taken here
+err| 38 |     let a5 = format({ { s5 } }, " ", grow(&s5));
+err|    |                         ^^
+err| tests/fail/kf20_format_tail_local.kl:38:14: note: and used here, later
+err| 38 |     let a5 = format({ { s5 } }, " ", grow(&s5));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:40:35: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use
+err| 40 |     let a6 = format({ b.s }, " ", reset(&b));
+err|    |                                   ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:40:23: note: the view is taken here
+err| 40 |     let a6 = format({ b.s }, " ", reset(&b));
+err|    |                       ^^^
+err| tests/fail/kf20_format_tail_local.kl:40:14: note: and used here, later
+err| 40 |     let a6 = format({ b.s }, " ", reset(&b));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:44:37: error: cannot lend a writable view of `xs` to this call while a read-only view of `xs[..]` is in use
+err| 44 |     let a7 = format({ xs[1] }, " ", popx(&xs));
+err|    |                                     ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:44:23: note: the view is taken here
+err| 44 |     let a7 = format({ xs[1] }, " ", popx(&xs));
+err|    |                       ^^^^^
+err| tests/fail/kf20_format_tail_local.kl:44:14: note: and used here, later
+err| 44 |     let a7 = format({ xs[1] }, " ", popx(&xs));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:46:36: error: cannot assign to `s8` while a read-only view of `s8` is in use
+err| 46 |     let a8 = format({ s8 }, " ", { s8 = format("new"); 1 });
+err|    |                                    ^^
+err| tests/fail/kf20_format_tail_local.kl:46:23: note: the view is taken here
+err| 46 |     let a8 = format({ s8 }, " ", { s8 = format("new"); 1 });
+err|    |                       ^^
+err| tests/fail/kf20_format_tail_local.kl:46:14: note: and used here, later
+err| 46 |     let a8 = format({ s8 }, " ", { s8 = format("new"); 1 });
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| tests/fail/kf20_format_tail_local.kl:49:51: error: cannot lend a writable view of `t9` to this call while a read-only view of `t9` is in use
+err| 49 |     let a9 = format(if c { s9 } else { t9 }, " ", grow(&t9));
+err|    |                                                   ^^^^^^^^^
+err| tests/fail/kf20_format_tail_local.kl:49:40: note: the view is taken here
+err| 49 |     let a9 = format(if c { s9 } else { t9 }, " ", grow(&t9));
+err|    |                                        ^^
+err| tests/fail/kf20_format_tail_local.kl:49:14: note: and used here, later
+err| 49 |     let a9 = format(if c { s9 } else { t9 }, " ", grow(&t9));
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+err| 9 errors found
+
 == build tests/fail/kf20_format_view_field.kl
 status 1
 err| tests/fail/kf20_format_view_field.kl:16:30: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use
@@ -7708,6 +7922,30 @@ err| 22 |     let c = format(u[..], " ", grow(&u));
 err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
 err| 3 errors found
+
+== build tests/fail/kf20_user_op_tail.kl
+status 1
+err| tests/fail/kf20_user_op_tail.kl:27:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display for W` that `format` may run
+err| 27 |     let a = format(W { k: 1 }, " ", { G });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/kf20_user_op_tail.kl:27:39: note: the view is taken here
+err| 27 |     let a = format(W { k: 1 }, " ", { G });
+err|    |                                       ^
+err| tests/fail/kf20_user_op_tail.kl:27:13: note: and used here, after the call
+err| 27 |     let a = format(W { k: 1 }, " ", { G });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| tests/fail/kf20_user_op_tail.kl:28:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display for W` that `format` may run
+err| 28 |     let b = format(W { k: 2 }, " ", if c { G } else { G });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/fail/kf20_user_op_tail.kl:28:55: note: the view is taken here
+err| 28 |     let b = format(W { k: 2 }, " ", if c { G } else { G });
+err|    |                                                       ^
+err| tests/fail/kf20_user_op_tail.kl:28:13: note: and used here, after the call
+err| 28 |     let b = format(W { k: 2 }, " ", if c { G } else { G });
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: a function can free or grow what a top-level variable owns (it can use `G` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call
+err| 2 errors found
 
 == build tests/fail/kf7_held_class_source.kl
 status 1
