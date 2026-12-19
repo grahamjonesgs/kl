@@ -13462,3 +13462,24 @@ on the panicking line). Now fixed that weren't: letstr (the bare `rd(2);`), letu
 (all three), w3's m.kl (its rename and `rd(1);`). No longer fixed: shadow1, shadow2 (MAJOR 1),
 elseq (MINOR 3), whileparen's commented `while` (NIT 9). crlfelse: no lone CR, and fmt-clean with
 LF endings; castshift: the parentheses go.
+
+**Gates** (build/ from `bootstrap/build.sh` at 9e1a4937: c0, c1, c2, the fixed point holds at
+both targets; klc unchanged, 3a19f90f7d7c6688; its sources are 2b942f2e's). The first full
+`gates.sh` run failed only the suite's "every .kl file is formatted" (the committed CR LF file);
+after 2b942f2e, full `gates.sh`: **PASS**, every gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current; the archived probe corpus |
+| expect | 25,540 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,504 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,398 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 27 passed, klk/tools.kl 36 passed |
+| lspgold | 4,982 jobs, 0 differ |
+| frozen | 52,389 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,061 jobs, 0 differ |
+| applyfix | 3,633 files, 493 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,464 passed, 0 failed; 0 categories skipped |
