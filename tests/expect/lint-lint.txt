@@ -52,6 +52,119 @@ err|    |                  ^^^^^^^^^^^^^^^
 err|   = help: write `!odd(5)`
 err|   = note: lint `bool_compare` (clarity)
 
+== lint tests/lint/bool_compare_brackets.kl
+status 0
+err| tests/lint/bool_compare_brackets.kl:13:5: warning: comparing a `bool` with `false` is just its negation
+err| 13 |     !(x || false) == false // lint: bool_compare
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: write `x || false`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:20:12: warning: comparing a `bool` with `true` is just the value itself
+err| 20 |     print(!(a & b == true), " ", !(b | a == false), "\n"); // lint: bool_compare
+err|    |            ^^^^^^^^^^^^^^^
+err|   = help: write `(a & b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:20:35: warning: comparing a `bool` with `false` is just its negation
+err| 20 |     print(!(a & b == true), " ", !(b | a == false), "\n"); // lint: bool_compare
+err|    |                                   ^^^^^^^^^^^^^^^^
+err|   = help: write `!(b | a)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:21:12: warning: comparing a `bool` with `true` is just the value itself
+err| 21 |     print(!(b & a == true), " ", !(a | b == false), "\n"); // lint: bool_compare
+err|    |            ^^^^^^^^^^^^^^^
+err|   = help: write `(b & a)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:21:35: warning: comparing a `bool` with `false` is just its negation
+err| 21 |     print(!(b & a == true), " ", !(a | b == false), "\n"); // lint: bool_compare
+err|    |                                   ^^^^^^^^^^^^^^^^
+err|   = help: write `!(a | b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:22:13: warning: comparing a `bool` with `true` is just the value itself
+err| 22 |     let v = (a || b) == true; // lint: bool_compare
+err|    |             ^^^^^^^^^^^^^^^^
+err|   = help: write `a || b`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:24:8: warning: comparing a `bool` with `false` is just its negation
+err| 24 |     if (a && b) == false { // lint: bool_compare
+err|    |        ^^^^^^^^^^^^^^^^^
+err|   = help: write `!(a && b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:27:13: warning: comparing a `bool` with `false` is just its negation
+err| 27 |     let w = !(a || c) == false; // lint: bool_compare
+err|    |             ^^^^^^^^^^^^^^^^^^
+err|   = help: write `a || c`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:29:16: warning: comparing a `bool` with `true` is just the value itself
+err| 29 |     print(c && ((a || b) == true), "\n"); // lint: bool_compare
+err|    |                ^^^^^^^^^^^^^^^^^^
+err|   = help: write `(a || b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:30:11: warning: comparing a `bool` with `true` is just the value itself
+err| 30 |     print(((a || b) == true) && c, "\n"); // lint: bool_compare
+err|    |           ^^^^^^^^^^^^^^^^^^
+err|   = help: write `(a || b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:31:16: warning: comparing a `bool` with `true` is just the value itself
+err| 31 |     print(c && (b || a) == true, "\n"); // lint: bool_compare
+err|    |                ^^^^^^^^^^^^^^^^
+err|   = help: write `(b || a)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:32:12: warning: comparing a `bool` with `false` is just its negation
+err| 32 |     print(!((a ^ b) == false), "\n"); // lint: bool_compare
+err|    |            ^^^^^^^^^^^^^^^^^^
+err|   = help: write `!(a ^ b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:33:11: warning: comparing a `bool` with `true` is just its negation
+err| 33 |     print((t() && b) != true, "\n"); // lint: bool_compare
+err|    |           ^^^^^^^^^^^^^^^^^^
+err|   = help: write `!(t() && b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:34:16: warning: comparing a `bool` with `true` is just the value itself
+err| 34 |     print(c && (1 < 2) == true, " ", (-1 < 0) == true, "\n"); // lint: bool_compare
+err|    |                ^^^^^^^^^^^^^^^
+err|   = help: write `1 < 2`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:34:38: warning: comparing a `bool` with `true` is just the value itself
+err| 34 |     print(c && (1 < 2) == true, " ", (-1 < 0) == true, "\n"); // lint: bool_compare
+err|    |                                      ^^^^^^^^^^^^^^^^
+err|   = help: write `-1 < 0`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:36:9: warning: comparing a `bool` with `true` is just the value itself
+err| 36 |     z = (a || b) == true; // lint: bool_compare
+err|    |         ^^^^^^^^^^^^^^^^
+err|   = help: write `a || b`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:37:10: warning: comparing a `bool` with `false` is just the value itself
+err| 37 |     z |= (b && a) != false; // lint: bool_compare
+err|    |          ^^^^^^^^^^^^^^^^^
+err|   = help: write `b && a`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:39:15: warning: comparing a `bool` with `true` is just the value itself
+err| 39 |     let xs = [(a || b) == true, (b) == false]; // lint: bool_compare
+err|    |               ^^^^^^^^^^^^^^^^
+err|   = help: write `a || b`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:39:33: warning: comparing a `bool` with `false` is just its negation
+err| 39 |     let xs = [(a || b) == true, (b) == false]; // lint: bool_compare
+err|    |                                 ^^^^^^^^^^^^
+err|   = help: write `!b`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:41:11: warning: comparing a `bool` with `true` is just the value itself
+err| 41 |     while (b && c) == true { // lint: bool_compare
+err|    |           ^^^^^^^^^^^^^^^^
+err|   = help: write `b && c`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:44:13: warning: comparing a `bool` with `false` is just its negation
+err| 44 |     print({ (a || b) == false }, "\n"); // lint: bool_compare
+err|    |             ^^^^^^^^^^^^^^^^^
+err|   = help: write `!(a || b)`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/bool_compare_brackets.kl:47:9: warning: comparing a `bool` with `true` is just the value itself
+err| 47 |         (b && c) == true; // lint: bool_compare
+err|    |         ^^^^^^^^^^^^^^^^
+err|   = help: write `(b && c)`
+err|   = note: lint `bool_compare` (clarity)
+
 == lint tests/lint/collapsible_else_if.kl
 status 0
 err| tests/lint/collapsible_else_if.kl:14:7: warning: `else { if .. }` can be `else if ..`
@@ -193,6 +306,52 @@ err| 46 |     a = a; // lint: self_assign
 err|    |     ^^^^^
 err|   = help: the right-hand side was probably meant to be something else
 err|   = note: lint `self_assign` (correctness)
+
+== lint tests/lint/l4_crlf_format.kl
+status 0
+err| tests/lint/l4_crlf_format.kl:15:5: warning: `x` is returned right after it is bound
+err| 15 |     x // lint: let_and_return
+err|    |     ^
+err| tests/lint/l4_crlf_format.kl:13:9: note: bound here
+err| 13 |     let x = half(n)
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/lint/l4_crlf_format.kl:20:5: warning: this assigns `b` to itself: it does nothing
+err| 20 |     b = b; // lint: self_assign
+err|    |     ^^^^^
+err|   = help: the right-hand side was probably meant to be something else
+err|   = note: lint `self_assign` (correctness)
+err| tests/lint/l4_crlf_format.kl:21:8: warning: comparing a `bool` with `false` is just its negation
+err| 21 |     if b == false { print("small\n"); } // lint: bool_compare
+err|    |        ^^^^^^^^^^
+err|   = help: write `!b`
+err|   = note: lint `bool_compare` (clarity)
+err| tests/lint/l4_crlf_format.kl:22:13: warning: `match` on a `bool` is an `if`
+err| 22 |     let m = match b { true => 1, false => 2 }; // lint: match_bool
+err|    |             ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/lint/l4_crlf_format.kl:23:13: warning: `match` on a `bool` is an `if`
+err| 23 |     let k = match b { // lint: match_bool
+err|    |             ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/lint/l4_crlf_format.kl:25:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 25 |     return m + k; // lint: needless_return
+err|    |     ^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/lint/l4_crlf_format.kl:29:13: warning: this `match` returns early when there is no value: that is what `?` does
+err| 29 |     let v = match o { Some(v) => v, None => return None }; // lint: question_mark
+err|    |             ^^^^^^^
+err|   = help: write `o?`
+err|   = note: lint `question_mark` (style)
+err| tests/lint/l4_crlf_format.kl:35:23: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 35 |     print(format("a", format("b", 1)), qm(Some(2)).unwrap_or(0), "\n"); // lint: redundant_format
+err|    |                       ^^^^^^^^^^^^^^
+err|   = help: pass the arguments of both `format`s to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
 
 == lint tests/lint/l4_text.kl
 status 0
@@ -514,6 +673,34 @@ err|    |     ^^^^^^^
 err|   = help: write `if ... { .. } else { .. }`
 err|   = note: lint `match_bool` (style)
 
+== lint tests/lint/match_bool_else.kl
+status 0
+err| tests/lint/match_bool_else.kl:5:5: warning: `match` on a `bool` is an `if`
+err| 5 |     match c { true => print("t\n"), false => {} } // lint: match_bool
+err|   |     ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/lint/match_bool_else.kl:6:5: warning: `match` on a `bool` is an `if`
+err| 6 |     match c { false => {}, true => print("t2\n") } // lint: match_bool
+err|   |     ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/lint/match_bool_else.kl:7:5: warning: `match` on a `bool` is an `if`
+err| 7 |     match c { true => print("t3\n"), _ => {} } // lint: match_bool
+err|   |     ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/lint/match_bool_else.kl:8:5: warning: `match` on a `bool` is an `if`
+err| 8 |     match c { // lint: match_bool
+err|   |     ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/lint/match_bool_else.kl:14:5: warning: `match` on a `bool` is an `if`
+err| 14 |     match c { true => {}, false => print("f\n") } // lint: match_bool
+err|    |     ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+
 == lint tests/lint/needless_range_loop.kl
 status 0
 err| tests/lint/needless_range_loop.kl:15:9: warning: the index is only used to read `self.items[..]`: iterate over `self.items` instead
@@ -665,6 +852,122 @@ err|    |                         ^^^^^^^^^^^^^^^^^^^^^
 err|   = help: pass `format`'s arguments to the outer call: no `String` is built
 err|   = note: lint `redundant_format` (perf)
 
+== lint tests/lint/redundant_format_later.kl
+status 0
+err| tests/lint/redundant_format_later.kl:39:12: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 39 |     format(format(*v), " ", n) // lint: redundant_format
+err|    |            ^^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:45:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 45 |     let a = format(format(G), " ", set_g()); // lint: redundant_format
+err|    |                    ^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:49:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 49 |     let b = format(format(s), " ", grow(&s)); // lint: redundant_format
+err|    |                    ^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:53:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 53 |     let c = format(format(r.s), " ", reset(&r)); // lint: redundant_format
+err|    |                    ^^^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:56:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 56 |     let u = format(format(t, "!"), grow(&t)); // lint: redundant_format
+err|    |                    ^^^^^^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:60:24: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 60 |         let d = format(format(v.s), " ", reset(v)); // lint: redundant_format
+err|    |                        ^^^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:64:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 64 |     let n = format(format(N), " ", inc_n()); // lint: redundant_format
+err|    |                    ^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:66:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 66 |     let e = format(format("lit"), " ", inc_n()); // lint: redundant_format
+err|    |                    ^^^^^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:69:20: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 69 |     let w = format(format(G, N,), "|", format("x")); // lint: redundant_format
+err|    |                    ^^^^^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:69:40: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 69 |     let w = format(format(G, N,), "|", format("x")); // lint: redundant_format
+err|    |                                        ^^^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:72:11: warning: `format` inside `print`: `print` formats its arguments itself
+err| 72 |     print(format(G), " ", set_g(), "\n"); // lint: redundant_format
+err|    |           ^^^^^^^^^
+err|   = help: pass the arguments to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_later.kl:73:11: warning: `format` inside `print`: `print` formats its arguments itself
+err| 73 |     print(format(s), " ", grow(&s), "\n"); // lint: redundant_format
+err|    |           ^^^^^^^^^
+err|   = help: pass the arguments to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+
+== lint tests/lint/redundant_format_nested.kl
+status 0
+err| tests/lint/redundant_format_nested.kl:13:23: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 13 |     print(format("a", format("b", n)), "\n"); // lint: redundant_format
+err|    |                       ^^^^^^^^^^^^^^
+err|   = help: pass the arguments of both `format`s to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:14:25: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 14 |     let s = format("a", format("b", 1)); // lint: redundant_format
+err|    |                         ^^^^^^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:16:23: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 16 |     print(format("a", format("b", 1)), 2, "\n"); // lint: redundant_format
+err|    |                       ^^^^^^^^^^^^^^
+err|   = help: pass the arguments of both `format`s to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:17:18: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 17 |     print(format(format("x"), "-", format("y", n)), "\n"); // lint: redundant_format
+err|    |                  ^^^^^^^^^^^
+err|   = help: pass the arguments of both `format`s to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:17:36: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 17 |     print(format(format("x"), "-", format("y", n)), "\n"); // lint: redundant_format
+err|    |                                    ^^^^^^^^^^^^^^
+err|   = help: pass the arguments of both `format`s to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:18:18: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 18 |     print(format(format("z")), "\n"); // lint: redundant_format
+err|    |                  ^^^^^^^^^^^
+err|   = help: pass the arguments of both `format`s to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:20:23: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 20 |     print(format("c", format("d", side())), "\n"); // lint: redundant_format
+err|    |                       ^^^^^^^^^^^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:21:18: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 21 |     print(format(format("e"), side()), "\n"); // lint: redundant_format
+err|    |                  ^^^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:23:23: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 23 |     print(format("f", format("g", format("h", n))), "\n"); // lint: redundant_format
+err|    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+err| tests/lint/redundant_format_nested.kl:23:35: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 23 |     print(format("f", format("g", format("h", n))), "\n"); // lint: redundant_format
+err|    |                                   ^^^^^^^^^^^^^^
+err|   = help: pass the arguments to the outer `format`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
+
 == lint tests/lint/same_operands.kl
 status 1
 err| tests/lint/same_operands.kl:38:5: error: both sides of `<=` are the same: this is always `true`
@@ -738,6 +1041,29 @@ err|    |           ^^^^^^^^^^^^
 err|   = help: one side was probably meant to be something else
 err|   = note: lint `same_operands` (correctness)
 err| 1 error found
+
+== lint tests/lint/same_operands_shared.kl
+status 0
+err| tests/lint/same_operands_shared.kl:22:5: warning: this assigns `plain` to itself: it does nothing
+err| 22 |     plain = plain; // lint: self_assign
+err|    |     ^^^^^^^^^^^^^
+err|   = help: the right-hand side was probably meant to be something else
+err|   = note: lint `self_assign` (correctness)
+err| tests/lint/same_operands_shared.kl:32:11: warning: both sides of `-` are the same: this is always `0`
+err| 32 |     print(q - q, " ", xs.len == xs.len, " ", xs[0] == xs[0], "\n"); // lint: same_operands
+err|    |           ^^^^^
+err|   = help: one side was probably meant to be something else
+err|   = note: lint `same_operands` (correctness)
+err| tests/lint/same_operands_shared.kl:32:23: warning: both sides of `==` are the same: this is always `true`
+err| 32 |     print(q - q, " ", xs.len == xs.len, " ", xs[0] == xs[0], "\n"); // lint: same_operands
+err|    |                       ^^^^^^^^^^^^^^^^
+err|   = help: one side was probably meant to be something else
+err|   = note: lint `same_operands` (correctness)
+err| tests/lint/same_operands_shared.kl:32:46: warning: both sides of `==` are the same: this is always `true`
+err| 32 |     print(q - q, " ", xs.len == xs.len, " ", xs[0] == xs[0], "\n"); // lint: same_operands
+err|    |                                              ^^^^^^^^^^^^^^
+err|   = help: one side was probably meant to be something else
+err|   = note: lint `same_operands` (correctness)
 
 == lint tests/lint/self_assign.kl
 status 0

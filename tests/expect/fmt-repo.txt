@@ -8115,6 +8115,9 @@ same
 == fmt tests/lint/bool_compare.kl
 same
 
+== fmt tests/lint/bool_compare_brackets.kl
+same
+
 == fmt tests/lint/collapsible_else_if.kl
 same
 
@@ -8137,6 +8140,9 @@ same
 same
 
 == fmt tests/lint/l4_crlf.kl
+same
+
+== fmt tests/lint/l4_crlf_format.kl
 same
 
 == fmt tests/lint/l4_text.kl
@@ -8193,6 +8199,9 @@ same
 == fmt tests/lint/match_bool.kl
 same
 
+== fmt tests/lint/match_bool_else.kl
+same
+
 == fmt tests/lint/needless_range_loop.kl
 same
 
@@ -8214,7 +8223,16 @@ same
 == fmt tests/lint/redundant_format.kl
 same
 
+== fmt tests/lint/redundant_format_later.kl
+same
+
+== fmt tests/lint/redundant_format_nested.kl
+same
+
 == fmt tests/lint/same_operands.kl
+same
+
+== fmt tests/lint/same_operands_shared.kl
 same
 
 == fmt tests/lint/self_assign.kl

@@ -166,6 +166,10 @@ out| is built on the heap only to be formatted again. The fix passes its argumen
 out| call. Not `os.eprint` (one write per argument: the message would stop being one write), not
 out| `panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`
 out| prints argument by argument, `format` evaluates all first, so the output would reorder).
+out| Into an outer `format` the fix needs the outer arguments after the inner one to call nothing,
+out| or the inner arguments to be numbers, `bool`s or literals: the outer `format` reads its
+out| arguments only once all are evaluated, so a later `grow(&s)` could change (or free) the `s`
+out| the inner one had already copied.
 out|
 out|     print(format("{", lo, "..", hi, "}"), "\n");      // before
 out|     print("{", lo, "..", hi, "}", "\n");              // after (--fix)

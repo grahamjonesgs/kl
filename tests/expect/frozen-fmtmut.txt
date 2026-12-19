@@ -2271,6 +2271,7 @@ tests/libtests/fs_tests.kl	s 1	o -	e 29293e42cebb
 tests/libtests/process_tests.kl	s 0	o f9051eef1ad3	e -
 tests/lint/absurd_compare.kl	s 0	o dfa9128b10a0	e -
 tests/lint/bool_compare.kl	s 1	o -	e 80cc72ac9e5d
+tests/lint/bool_compare_brackets.kl	s 0	o 031c83346fa7	e -
 tests/lint/collapsible_else_if.kl	s 1	o -	e 77a4c92b928d
 tests/lint/collapsible_else_if_crlf.kl	s 0	o ad78a48bb311	e -
 tests/lint/collapsible_else_if_literal.kl	s 0	o 139abf486ff7	e -
@@ -2279,6 +2280,7 @@ tests/lint/dead_code_main_result.kl	s 0	o e5f05cb615cc	e -
 tests/lint/fix_fallback.kl	s 0	o bb0aef86016f	e -
 tests/lint/if_same_then_else.kl	s 1	o -	e 6a14e2076487
 tests/lint/l4_crlf.kl	s 1	o -	e 416ad3a72ece
+tests/lint/l4_crlf_format.kl	s 1	o -	e 7da8f72814f5
 tests/lint/l4_text.kl	s 1	o -	e a3241a75793b
 tests/lint/let_and_return.kl	s 1	o -	e 6e9ada220fc1
 tests/lint/levels/attrs.kl	s 1	o -	e 6f64c38b35a1
@@ -2297,6 +2299,7 @@ tests/lint/levels/nested/near.kl	s 0	o 93b96e6ba00f	e -
 tests/lint/levels/skip_missing/main.kl	s 0	o 0448238273c6	e -
 tests/lint/levels/skipped.kl	s 1	o -	e 08e3a0a21739
 tests/lint/match_bool.kl	s 1	o -	e d4a274b9e328
+tests/lint/match_bool_else.kl	s 0	o f7d9510e4fa8	e -
 tests/lint/needless_range_loop.kl	s 1	o -	e b9040a2f32b1
 tests/lint/needless_return.kl	s 1	o -	e b9aa78540a38
 tests/lint/question_mark.kl	s 1	o -	e a242f910ab9e
@@ -2304,7 +2307,10 @@ tests/lint/question_mark_match.kl	s 1	o -	e 74e4329593c5
 tests/lint/redundant_cast.kl	s 1	o -	e 935cd8842db5
 tests/lint/redundant_cast_parens.kl	s 0	o 456b2bb94885	e -
 tests/lint/redundant_format.kl	s 1	o -	e 15a5b021839a
+tests/lint/redundant_format_later.kl	s 1	o -	e 33ea5716d226
+tests/lint/redundant_format_nested.kl	s 1	o -	e a5aea3612c8c
 tests/lint/same_operands.kl	s 1	o -	e 7aeea7f38dda
+tests/lint/same_operands_shared.kl	s 1	o -	e 342f0c36a893
 tests/lint/self_assign.kl	s 0	o 80a1e0bd0ed1	e -
 tests/lint/single_match.kl	s 1	o -	e 5105be519395
 tests/lint/unreachable_code.kl	s 1	o -	e a8a81c519d89
