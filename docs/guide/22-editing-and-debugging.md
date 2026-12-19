@@ -60,10 +60,10 @@ server's messages; look there first when something doesn't start.
 
 With the default `kl.klcPath` and no klc on PATH, the extension runs the
 installing checkout's klc: `build/klc`, which `bootstrap/build.sh` installs,
-and the server restarts when a new build replaces it. (Before h2 the script
-could record the earlier klc, written in Rust; that compiler is retired, and
-kept at the git tag seed-1.) An explicit
-`kl.klcPath` is used, and watched, as it is.
+and the server restarts when a new build replaces it. An explicit `kl.klcPath` is used, and
+watched, as it is. If you installed the extension when klc was written in Rust (cargo's
+`target/release/klc`), run `bootstrap/build.sh`, then `editors/install-vscode.sh` again, and
+delete `target/release/klc` and `target/debug/klc`; until then the extension warns, and runs `build/klc` in the old one's place when it is built.
 
 ## Editing
 

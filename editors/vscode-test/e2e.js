@@ -441,6 +441,22 @@ await sleep(1100);
 writeFk(fbKlc, 'build 2, longer');
 await waitFor(() => inits() > before, 20000, 'the restart after build/klc was rebuilt');
 check('a rebuilt build/klc restarts the server', messages.some((m) => m.includes(`${fbKlc} changed (rebuilt?)`)), messages.slice(-4).join('\n'));
+// A kl-install.json from before h2 names the retired Rust klc (target/release/klc):
+// warned, and the checkout's build/klc runs in its place (h2 review m2).
+const oldKlc = TMP + '/fakekl2/target/release/klc';
+imports.gi.GLib.mkdir_with_parents(TMP + '/fakekl2/target/release', 0o755);
+writeFk(oldKlc, 'the retired Rust klc');
+imports.gi.GLib.file_set_contents(TMP + '/kl-install.json', JSON.stringify({ klc: oldKlc }));
+const mark = messages.length;
+before = inits();
+await vscode.workspace.getConfiguration('kl').update('klcPath', 'klc');
+await waitFor(() => inits() > before, 20000, 'the server when kl-install.json names target/release/klc');
+{
+  const now = messages.slice(mark);
+  check('install klc under target/: warned, build/klc runs in its place',
+    now.some((m) => m.startsWith('WARN: Kl: kl-install.json names ' + oldKlc + ', the retired Rust klc')) && now.some((m) => m.includes(`starting ${fbKlc} lsp`)),
+    now.slice(-6).join('\n'));
+}
 delete process.env.KL_INSTALL_JSON;
 
 await ext.deactivate();

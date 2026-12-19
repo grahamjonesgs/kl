@@ -183,6 +183,11 @@ class KlLanguageClient {
     const cwd = folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : os.homedir();
     this.log(`starting ${klc} lsp` + (choice.watch.length > 1 ? ` (the newer of ${choice.watch.join(' and ')})` : ''));
     this.watchKlc(choice.watch);
+    if (choice.warning) {
+      this.log('warning: ' + choice.warning);
+      if (!this.warnedInstall) vscode.window.showWarningMessage('Kl: ' + choice.warning);
+      this.warnedInstall = true;
+    }
     const stale = util.staleBuild(klc);
     if (stale) this.log('warning: ' + stale);
     let child;

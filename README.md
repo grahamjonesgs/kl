@@ -8,9 +8,9 @@ programming KlaussCPU, first under Linux on the board, later bare metal. Its
 compiler, `klc`, is written in Kl itself (klk/, SELF_HOSTING_PLAN.md) and
 emits LLVM IR text; clang (the KlaussCPU fork of LLVM for the board, the
 host clang for x86_64) turns that into an executable linked with a small C
-runtime. It is built from a committed seed with no Rust
-(`bootstrap/build.sh`, below). The first klc, in Rust, was retired at h2;
-the git tag `seed-1` names its last commit.
+runtime. It is built from a committed seed with no Rust (`bootstrap/build.sh`,
+below). The first klc, in Rust, was retired at h2: the git tag `seed-1` names
+the commit seed 1 was built from, and its last state is h2's parent, 2a5f6ba.
 
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md);
 everything not yet done is tracked in [OPEN_ITEMS.md](OPEN_ITEMS.md).
@@ -150,9 +150,9 @@ those variables.
   --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
   the next re-seeds and may use it).
-- **The Rust klc** was retired at h2 (src/*.rs and the root Cargo.toml went); the git tag `seed-1`
-  (f921a91) keeps it. `--verify-seed` builds it in a worktree of the tag, or takes `--rust-klc
-  KLC`, built by `cargo build --release` in a checkout of the tag.
+- **The Rust klc** was retired at h2: the tag `seed-1` (f921a91, seed 1's source commit) keeps it, its last
+  state is h2's parent 2a5f6ba. `--verify-seed` builds it at the tag, or takes `--rust-klc KLC` (cargo's, in
+  a checkout of the tag; a Kl klc is refused). Pulling h2 into an older checkout: "Editor support", the end.
 
 Testing, the merge gate and the stored answers: "Tests" below.
 
@@ -3855,3 +3855,10 @@ against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over
 DAP). Vim has highlighting only; `editors/vim/README.md` shows LSP client
 configurations for Neovim and vim-lsp.
+
+**A checkout from before h2** (when klc was written in Rust and cargo built it as
+`target/release/klc`): after pulling, run `bootstrap/build.sh`, then
+`editors/install-vscode.sh` again if you use the extension (its kl-install.json may still
+name the old klc: the extension warns, and runs `build/klc` in its place once built), and
+delete the Rust klc's binaries, `target/release/klc` and `target/debug/klc` (target/ is
+ignored by git, so the pull leaves them).

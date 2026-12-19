@@ -146,7 +146,11 @@ no npm, no build step.
   when the server starts, if `build/klc` is stale: its `BUILD-INFO` names
   other sources than the checkout's `klk/`, `lib/` and `runtime/klrt.c`
   (klc embeds its library, so an edit of `lib/` needs `bootstrap/build.sh`
-  before klc sees it).
+  before klc sees it). Since 0.16.2, when `kl-install.json` (written by an install
+  from before h2) names the retired Rust klc, `<kl>/target/release/klc` or
+  `target/debug/klc`, the extension warns (a message and the output channel) and runs
+  `<kl>/build/klc` in its place when it is built: run `bootstrap/build.sh` and
+  `editors/install-vscode.sh` again, and delete those two binaries.
 - **Lifetimes** (0.15.0): lifetimes (`*'a const T`, `str<'a>`,
   `'static`) and loop labels (`'outer: loop`, `break 'outer`) are told
   apart: by the grammar (a label is after `break` or `continue` or before

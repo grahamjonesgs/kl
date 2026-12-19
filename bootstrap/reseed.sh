@@ -15,7 +15,8 @@
 # the klausscpu-llvm checkout's commit), the archive's sha256,
 # and each part's offset, size and sha256. Commit the result (the seed's source commit is then
 # its parent: `--verify-seed` checks it out there), and tag that source commit `seed-N` when it is
-# merged (SELF_HOSTING_PLAN §76.7: the audit needs it reachable for good).
+# merged, then push the tag, `git push origin seed-N` (a plain `git push` sends no tags), so every
+# clone has it (SELF_HOSTING_PLAN §76.7, §85.1: the audit needs it reachable for good).
 #
 # When: the compiler's source wants a language feature the seed's compiler lacks (merge 1 adds
 # the feature, merge 2 re-seeds and may use it); or an LLVM stops reading the seed's bitcode
@@ -105,4 +106,4 @@ KCOMMIT=$(git -C "$(dirname "$(readlink -f "$AS_K")")" rev-parse HEAD 2>/dev/nul
     echo "part-klausscpu-linux ${FILE[klausscpu-linux]}"
     echo "klrt klrt.c.xz $(sha256sum < runtime/klrt.c | cut -d' ' -f1) $(wc -c < runtime/klrt.c)"
 } >> "$SEED"
-echo "reseed: seed $n written; commit bootstrap/"
+echo "reseed: seed $n written; commit bootstrap/ (and when it is merged: git tag -a seed-$n <its source commit>, git push origin seed-$n)"

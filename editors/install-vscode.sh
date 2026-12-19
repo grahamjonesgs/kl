@@ -37,10 +37,15 @@ run() {
   if [ "$DRY" = 0 ]; then "$@"; fi
 }
 
-# This checkout's klc: the Kl klc bootstrap/build.sh installs (build/klc), if built.
+# This checkout's klc: the Kl klc bootstrap/build.sh installs (build/klc), if built. Never
+# cargo's target/release/klc or target/debug/klc: the Rust klc, retired at h2 (its binaries
+# outlive the merge, target/ being ignored by git; SELF_HOSTING_PLAN §85).
 KLC=
 if [ -x "$ROOT/build/klc" ]; then KLC=$ROOT/build/klc; fi
 [ -n "$KLC" ] || echo "note: no klc built in $ROOT/build; build it (bootstrap/build.sh) or set kl.klcPath"
+for old in "$ROOT/target/release/klc" "$ROOT/target/debug/klc"; do
+  [ -e "$old" ] && echo "note: $old is the retired Rust klc (before h2); delete it (rm $old)"
+done
 
 CODE=${CODE:-code}
 command -v "$CODE" >/dev/null 2>&1 || { echo "no \`$CODE\` on PATH (set CODE=/path/to/code)" >&2; exit 1; }

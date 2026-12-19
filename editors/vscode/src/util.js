@@ -124,7 +124,10 @@ function toolPath(setting, klc, rel, name) {
 // kl-install.json). That klc (<kl>/build/klc, which bootstrap/build.sh
 // replaces, with klc-tools beside it) is run and watched if it is executable.
 // Otherwise (an explicit setting, a klc on PATH) only that one file is run
-// and watched.
+// and watched. A kl-install.json written before h2 can name the retired Rust
+// klc, cargo's <kl>/target/release/klc or target/debug/klc (SELF_HOSTING_PLAN
+// §85): then the choice has a `warning`, and <kl>/build/klc runs in its place
+// when it is built (else the old one, still warned of).
 function klcChoice(setting) {
   const p = expandHome(setting || 'klc');
   const plain = { path: p, watch: [which(p) || p] };
@@ -135,6 +138,15 @@ function klcChoice(setting) {
   } catch (e) { return plain; /* not installed by the script */ }
   if (!info || typeof info.klc !== 'string') return plain;
   const installed = info.klc;
+  const rust = /^(.*)\/target\/(release|debug)\/klc$/.exec(installed);
+  if (rust) {
+    const built = path.join(rust[1], 'build', 'klc');
+    const warning = `kl-install.json names ${installed}, the retired Rust klc (cargo's, before h2): ` +
+      'run bootstrap/build.sh and editors/install-vscode.sh again in that checkout, and delete target/release/klc and target/debug/klc';
+    if (isExecutable(built)) return { path: built, watch: [built], warning: warning + `; running ${built}` };
+    if (isExecutable(installed)) return { path: installed, watch: [installed], warning };
+    return Object.assign(plain, { warning });
+  }
   if (isExecutable(installed)) return { path: installed, watch: [installed] };
   return plain;
 }
