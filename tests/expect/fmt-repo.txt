@@ -8112,6 +8112,9 @@ same
 == fmt tests/lint/absurd_compare.kl
 same
 
+== fmt tests/lint/bool_compare.kl
+same
+
 == fmt tests/lint/collapsible_else_if.kl
 same
 
@@ -8128,6 +8131,18 @@ same
 same
 
 == fmt tests/lint/fix_fallback.kl
+same
+
+== fmt tests/lint/if_same_then_else.kl
+same
+
+== fmt tests/lint/l4_crlf.kl
+same
+
+== fmt tests/lint/l4_text.kl
+same
+
+== fmt tests/lint/let_and_return.kl
 same
 
 == fmt tests/lint/levels/attrs.kl
@@ -8175,10 +8190,37 @@ same
 == fmt tests/lint/levels/skipped.kl
 same
 
+== fmt tests/lint/match_bool.kl
+same
+
+== fmt tests/lint/needless_range_loop.kl
+same
+
+== fmt tests/lint/needless_return.kl
+same
+
+== fmt tests/lint/question_mark.kl
+same
+
+== fmt tests/lint/question_mark_match.kl
+same
+
 == fmt tests/lint/redundant_cast.kl
 same
 
 == fmt tests/lint/redundant_cast_parens.kl
+same
+
+== fmt tests/lint/redundant_format.kl
+same
+
+== fmt tests/lint/same_operands.kl
+same
+
+== fmt tests/lint/self_assign.kl
+same
+
+== fmt tests/lint/single_match.kl
 same
 
 == fmt tests/lint/unreachable_code.kl
