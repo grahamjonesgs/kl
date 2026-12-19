@@ -13860,3 +13860,40 @@ Changed, each stored by name (`--update KEY`):
 
 New (`--update-all`): tests/lint's 14 files (lint, lintfix; fmt-repo and fmtmut), the 11
 `lint-cli --explain` records. No other record changed.
+
+### 91.5 Speed
+
+`klc lint klk/main.kl` against `klc check klk/main.kl`, median of 5:
+
+| | `check` | `lint` | ratio | the design's bound (5.4) |
+|---|---|---|---|---|
+| quiet machine (load 1), L4's klc-tools before the last rule change | 1.85 s | 2.09 s | 1.13x | 1.6x |
+| under this branch's own gates run (load 7), bootstrap's build | 3.14 s | 3.93 s | 1.25x | |
+| L1b's klc-tools, quiet | | 2.04 s | | |
+| peak (RSS) | 117 MB | 159-160 MB (L1b 159.4) | | `check --record`, about 160 MB |
+
+The rules take 40 ms (73 ms under load) of it (`KLK_LINT_TIMES=1`; L1b's 30 ms), under 2%, within
+the design's 10%.
+
+### 91.6 Gates
+
+build/ from `bootstrap/build.sh` at d6d97b7e (the code; 78a8b61d adds the fmt/fmtmut records
+and this section): c0, c1, c2, the fixed point holds at both targets (IR_b == IR_c, 92.8 MB),
+klc-tools built. Then full `klk/tools/gates.sh` (flock'd, through kl-heavy.sh): **PASS**, every
+gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current |
+| expect | 25,588 jobs, 0 differ, 0 stale (the 14 new tests/lint `fmt` records) |
+| lint (lint, lintfix) | 1,564 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,399 jobs, 0 differ: every fixed program runs as stored |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | pass |
+| lspgold | 4,986 jobs, 0 differ, 0 stale |
+| frozen | 52,422 jobs (the 14 new fmtmut), 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,108 jobs, 10,090 clean, 18 skipped |
+| props | 19,947 jobs, 0 differ |
+| applyfix | 3,660 files, 498 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,479 passed, 0 failed; 0 categories skipped |
