@@ -13354,4 +13354,27 @@ the machine shared with other sessions' runs, so two measurements):
 
 ### 86.6 Gates
 
-RESULTS-GATES
+At 53bb1fbe (h2 5c3a712 merged), on the branch's worktree (build/ from bootstrap/build.sh, the
+machine shared with other sessions' runs):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools; 3 min 9 s |
+| `klk/tools/gates.sh`, full | **PASS**, every gate, 45 min 49 s |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,531 jobs, 0 differ, 0 stale (h2's 25,511 plus tests/lint's 17 `fmt` and klk/lint*.kl's 3) |
+| lint (lint, lintfix) | 1,486 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,398 jobs, 0 differ: 66 fixed programs run as stored |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 27 passed, klk/tools.kl 36 passed (`lint_fix.choose_and_apply` new) |
+| lspgold | 4,982 jobs, 0 differ, 0 stale |
+| frozen | 52,380 jobs (tests/lint's 17 fmtmut new), 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,052 jobs, 0 differ |
+| applyfix | 3,624 files (tests/lint among them), 493 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`, stage 3) | holds |
+| suite | 16,464 passed, 0 failed; 0 categories skipped |
+
+The same full gates passed before the merge (at 5bc7f6ee; its expect gate first failed only on
+the three new `fmt klk/lint*.kl` records, stored by name, then passed). No stored record changed:
+every record L1a stores is new.
