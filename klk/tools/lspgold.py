@@ -84,12 +84,11 @@ KEY...` stores what the compiler gives for those records, `--update-all` for the
 printed first (SELF_HOSTING_PLAN §81.7); a session with no spec list gets one computed with the compiler, as sh6.py fault does.
 `--twice`: every job twice, reporting the records that differ between the runs.
 
-`--nocache` (R2's and R3's reference, §89, §92; gates.sh's lspnocache): the server with
-KLK_LSP_NOCACHE=1, which drops every analysis at every change as the server did before R2, and
-analyses every document to publish, a module of an open program too, as before R3, judged against
-the stored records (made with the cache and R3's lazy publish): every one must match but the fault
-and batch records whose spec counts analyses (`analysis:`, `restore:`, `crash:`: the cache and the
-lazy publish make fewer analyses, so their deaths fall elsewhere), which are left out. Nothing is stored, and no record is stale.
+`--nocache` (R2's reference, §89; gates.sh's lspnocache): the server with KLK_LSP_NOCACHE=1, which
+drops every analysis at every change as the server did before R2 (and publishes as R3 does, §92),
+judged against the stored records (made with the cache): every one must match but the fault and
+batch records whose spec counts analyses (`analysis:`, `restore:`, `crash:`: the cache makes fewer
+analyses, so their deaths fall elsewhere), which are left out. Nothing is stored, and no record is stale.
 
 `--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
 server's behaviour): after the run, the records that differ, counted by class: new, changed,
@@ -1222,8 +1221,7 @@ def main():
     ap.add_argument('--allow', default=None, metavar='CLASS,...',
                     help='with --explain: the classes that may change (FAMILY or FAMILY:KIND, e.g. fault:analysis,batch:restore); exit 3 if another changed')
     ap.add_argument('--nocache', action='store_true',
-                    help='R2\'s and R3\'s reference run (§89, §92): the server with KLK_LSP_NOCACHE=1 (every change drops every analysis; '
-                         'every document analysed to publish, as before R3) against the '
+                    help='R2\'s reference run (§89): the server with KLK_LSP_NOCACHE=1 (every change drops every analysis) against the '
                          'stored records, which the server with its cache made; the fault and batch records whose spec counts analyses '
                          '(NOCACHE_KINDS) are left out. Nothing is stored, and no record is stale')
     ap.add_argument('--nocache-all', action='store_true',
@@ -1441,9 +1439,9 @@ def main():
 
 
 # The kinds of fault whose death point is an analysis' number (`analysis:N`, `restore:N`) or
-# every analysis of a text (`crash:MARK`): with R2's cache (§89) and R3's lazy publish (§92) the
-# server makes fewer analyses, so these records are the cached server's, and the --nocache run
-# leaves them out.
+# every analysis of a text (`crash:MARK`): with R2's cache (§89) the server makes fewer analyses,
+# so these records are the cached server's, and the --nocache run leaves them out. (R3's lazy
+# publish, §92, makes fewer analyses too, but the same with KLK_LSP_NOCACHE=1.)
 NOCACHE_KINDS = ('analysis', 'restore', 'crash')
 
 

@@ -21,8 +21,8 @@
 //! A module of an open program is not analysed to publish its diagnostics: its program's analysis
 //! (with the other open documents') gives them (R3, lazy publish, SELF_HOSTING_PLAN §92), and its
 //! own analysis is made only for a request about it, and never read by `publish`.
-//! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`) and publishes as before
-//! R3 (every document analysed): the server before R2 and R3, their reference.
+//! `KLK_LSP_NOCACHE=1` drops every analysis at every change (`invalidate`, the server before R2:
+//! R2's reference; it publishes as R3 does).
 //! `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice, from the kept
 //! analyses and with every analysis set aside (`set_aside`), and reports a difference.
 //!
@@ -93,9 +93,8 @@ pub struct Server {
     /// The documents whose next analysis is the failed one (the supervisor's poisoned
     /// analyses: the worker died in them).
     poisoned: [dyn]String,
-    /// `KLK_LSP_NOCACHE=1`, R2's and R3's reference (SELF_HOSTING_PLAN §89, §92): every change of
-    /// a document or of a file an analysis read drops every analysis, as the server did before R2,
-    /// and `publish` analyses every document, a module of an open program too, as before R3.
+    /// `KLK_LSP_NOCACHE=1`, R2's reference (SELF_HOSTING_PLAN §89): every change of a document
+    /// or of a file an analysis read drops every analysis, as the server did before R2.
     nocache: bool,
     /// The changes so far: of the open documents (opened, changed, closed) and of the disk files
     /// the analyses read (`check_disk`). An analysis checked at this count needs no check.
@@ -687,8 +686,7 @@ impl Server {
     /// analysis was left out of its own diagnostics but gave its siblings'. The two differ where
     /// a sibling's module-rooted analysis said something the program's doesn't (§92: a duplicate
     /// that can't see the program's items, a generic instance's maker, a cycle through the
-    /// program's file; decision 9). `KLK_LSP_NOCACHE=1` publishes as before R3 too (`eager`), so
-    /// the lspnocache gate compares the two at every run.
+    /// program's file): Graham's decision 9 (a) accepted the program's view.
     fn publish(var self) {
         var dirty: [dyn]String = [];
         for d in self.docs.iter() {
@@ -700,34 +698,22 @@ impl Server {
         if dirty.len == 0 {
             return;
         }
-        let eager = self.nocache;
         let uris = self.uris();
-        // The program of each document that is a module of one (R3; indexed as `docs`:
-        // `program_of` and `analysed` never open or close one).
-        var programs: [dyn]Option<String> = [];
-        for _ in 0..self.docs.len {
-            programs.push(None);
-        }
         // (the document shown on, the one analysed, where, the diagnostic)
         var found: [dyn]Found = [];
         for u in uris.iter() {
-            if !eager {
-                let i = self.find(u[..]);
-                if i >= 0 && !self.main_of(i) {
-                    // (Analyses the candidate programs, in the order `analysed` would.)
-                    let (_, program) = self.program_of(u[..]);
-                    if program.is_some() {
-                        programs[i] = program;
-                        continue;
-                    }
+            let i = self.find(u[..]);
+            if i >= 0 && !self.main_of(i) {
+                // A module of an open program (R3): not analysed. (`program_of` analyses the
+                // candidate programs, in the order `analysed` would.)
+                let (_, program) = self.program_of(u[..]);
+                if program.is_some() {
+                    continue;
                 }
             }
             let k = self.analysed(u[..]);
             if k < 0 {
                 continue;
-            }
-            if eager {
-                programs[k] = self.analysis_of(k).program.clone();
             }
             let list = lsp_base.diagnostics(self.analysis_of(k));
             for x in list.iter() {
@@ -737,14 +723,13 @@ impl Server {
         let libdir = lsp_base.library_dir();
         for uri in dirty.iter() {
             let k = self.find(uri[..]);
-            let program = programs[k].clone();
             // (Stable: the document's own analysis first. A module of an open program has none
-            // in `found` (R3), but before R3 it had, and left it out.)
+            // in `found`, R3.)
             found.sort_by_key(|f| f.from != *uri);
             var seen: [dyn]String = [];
             var out: [dyn]Json = [];
             for f in found.iter() {
-                if f.on != *uri || (program.is_some() && f.from == *uri) {
+                if f.on != *uri {
                     continue;
                 }
                 var dup = false;
