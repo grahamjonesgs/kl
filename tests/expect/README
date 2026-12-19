@@ -42,8 +42,9 @@ The keys are the family, the file and what varies (target, options):
                                          the fix, `run| ` lines, and `run: ...` and
                                          `run-checked: ...`, the same as before the fix
                                          or not; `// lint-env: NAME=VALUE` sets the
-                                         environment of `--fix`; a CR LF file: no lone CR,
-                                         and fmt --check with LF line endings
+                                         environment of `--fix`; `// lint-crlf` gives
+                                         the copy CR LF line endings; a CR LF file: no lone
+                                         CR, and fmt --check with LF line endings
     lintrun FILE                         run's FILE copied, `--fix -W all`, run: the
                                          fixes, then `run as stored` (or `unchanged`)
 

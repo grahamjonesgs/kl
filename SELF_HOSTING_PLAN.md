@@ -13411,10 +13411,12 @@ files; their records are new):
   run is the same (the old build's record: `run: DIFFERS`).
 - **MINOR 4, CR LF and the moved comment.** `collapsed` drops the comment's CR and writes the
   `if` line's CR after the comment: `} else if c { // why\r\n`. tests/lint/
-  collapsible_else_if_crlf.kl, a CR LF file. `klc fmt` writes LF, so `fmt --check` of any CR LF
-  file fails (the review's crlf.kl too, before any fix): lintfix checks a CR LF file for a lone
-  CR and runs `fmt --check` on a copy with LF line endings (the old build: "the fixed CR LF
-  program has a lone CR", and fmt's syntax error).
+  collapsible_else_if_crlf.kl: the file is LF (the suite's "every .kl file is formatted" refuses
+  a CR LF file in the repository: the first full gates run failed there), and its `// lint-crlf`
+  line (new in expect.py) makes lintfix give the copy CR LF line endings before `--fix`. `klc
+  fmt` writes LF, so `fmt --check` of any CR LF file fails (the review's crlf.kl too, before any
+  fix): lintfix checks a CR LF result for a lone CR and runs `fmt --check` on it with LF line
+  endings (the old build: "the fixed CR LF program has a lone CR", and fmt's syntax error).
 - **MINOR 5, `--fix` all or nothing per file.** lint.kl `fix_file`: when a file's fixes fail
   together, its fixes are tried lint by lint, then (a lint with at most 8) fix by fix, each step
   keeping what passed; `klc lint: FILE: N fixes not applied (NAME K, ...)` follows the `fixed`
@@ -13445,8 +13447,9 @@ files; their records are new):
 - `lint-cli --explain unused_variable` (MAJOR 1's no-fix case, MINOR 6's wording);
 - `lintfix tests/lint/redundant_cast.kl`: `let d = (a + 1);` is now `let d = a + 1;` (NIT 10).
 
-New records (`--update-all`, new only): lint-lint 9, lintfix-lint 9, fmt-repo 9 (all `same` but
-the CR LF file, which fmt rewrites with LF) and frozen-fmtmut 9 for the 9 new tests/lint files.
+New records (`--update-all`, new only): lint-lint 9, lintfix-lint 9, fmt-repo 9 (all `same`) and
+frozen-fmtmut 9 for the 9 new tests/lint files (the CR LF file's four stored again by name when it
+became LF with `// lint-crlf`).
 No corpus record changed: across tests/run, tests/hw, examples, tests/libtests and the guide no
 `lint` or `lintrun` record moved (no `_name` capture, no owning `let _ =`, no parenthesised
 whole-value cast and no "remove it" with an effect occur there).

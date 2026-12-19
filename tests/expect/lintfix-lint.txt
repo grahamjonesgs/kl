@@ -36,7 +36,7 @@ diff| +        print("one\n");
 == lintfix tests/lint/collapsible_else_if_crlf.kl
 status 0
 klc lint: tests/lint/collapsible_else_if_crlf.kl: fixed 1 (collapsible_else_if 1)
-diff| @@ -8,4 +8,2 @@
+diff| @@ -10,4 +10,2 @@
 diff| -    } else { // lint: collapsible_else_if\r
 diff| -        if c {\r
 diff| -            print("yes\n");\r

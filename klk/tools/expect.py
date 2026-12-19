@@ -54,7 +54,7 @@ klc lint's (§86), only with --only (gates.sh's `lint` and `lintrun` gates):
             its line endings made LF, and no lone CR), and a second --fix change nothing; a
             file with a `// lint-run` line is also run (x86_64-linux, plain and --checked)
             before and after the fix, which must give the same; `// lint-env: NAME=VALUE`
-            sets --fix's environment
+            sets --fix's environment; `// lint-crlf` gives the copy CR LF line endings first
   lintrun   every program of the run family copied, `klc lint --fix -W all` on the copy,
             then run as `run` runs it: its record must be the stored `run` record (this
             record holds only the fixes applied)
@@ -1511,6 +1511,7 @@ LINT_FIXED = re.compile(r'^klc lint: (.*): fixed (\d+) \((.*)\)$')
 LINT_NOT_APPLIED = re.compile(r'^klc lint: (.*): (\d+) fix(?:es)? not applied \((.*)\)$')
 LINT_ENV = '// lint-env:'
 LINT_RUN = '// lint-run'
+LINT_CRLF = '// lint-crlf'
 
 
 def lint_target(e):
@@ -1682,6 +1683,12 @@ def lintfix_jobs(ctx):
         def fn(ctx, jd, p=p, name=name):
             src = os.path.join(jd, 'src')
             copy_tree(os.path.join(REPO, 'tests/lint'), os.path.join(src, 'tests/lint'))
+            # (`// lint-crlf`: the copy is given CR LF line endings first; the repository's files
+            # stay LF, which the suite's `fmt --check` of the repository needs.)
+            orig_b = open(p, 'rb').read()
+            if any(ln.startswith(LINT_CRLF) for ln in orig_b.decode('utf-8', 'replace').split('\n')):
+                orig_b = orig_b.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+                open(os.path.join(src, name), 'wb').write(orig_b)
             args = lint_args(p)
             env = lint_env(ctx, p)
             kw = {'env': env} if env else {}
@@ -1696,7 +1703,7 @@ def lintfix_jobs(ctx):
                 res.problems += ps
             if not fixed:
                 return res
-            before = open(p, encoding='utf-8', newline='').read().split('\n')
+            before = orig_b.decode('utf-8').split('\n')
             after = open(os.path.join(src, name), encoding='utf-8', newline='').read().split('\n')
             res.lines += [('diff| ' + d if d else 'diff|').replace('\r', '\\r') for d in difflib.unified_diff(before, after, 'before', 'after', lineterm='', n=0)][2:]
             # (Only the root's file may change: tests/lint's programs are one file each.)
@@ -1711,7 +1718,7 @@ def lintfix_jobs(ctx):
             # it must have no lone CR, which fmt refuses as a syntax error: the L1a review's MINOR 4.)
             raw = open(os.path.join(src, name), 'rb').read()
             fname = name
-            if b'\r\n' in open(p, 'rb').read():
+            if b'\r\n' in orig_b:
                 if re.search(rb'\r(?!\n)', raw):
                     res.problems.append('the fixed CR LF program has a lone CR')
                 fname = name[:-3] + '-lf.kl'

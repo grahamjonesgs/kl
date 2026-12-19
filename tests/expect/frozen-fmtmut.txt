@@ -2268,7 +2268,7 @@ tests/libtests/fs_tests.kl	s 1	o -	e 29293e42cebb
 tests/libtests/process_tests.kl	s 0	o f9051eef1ad3	e -
 tests/lint/absurd_compare.kl	s 0	o dfa9128b10a0	e -
 tests/lint/collapsible_else_if.kl	s 1	o -	e 77a4c92b928d
-tests/lint/collapsible_else_if_crlf.kl	s 0	o 319370d4ed62	e -
+tests/lint/collapsible_else_if_crlf.kl	s 0	o ad78a48bb311	e -
 tests/lint/collapsible_else_if_literal.kl	s 0	o 139abf486ff7	e -
 tests/lint/dead_code.kl	s 1	o -	e b5119150cbd4
 tests/lint/dead_code_main_result.kl	s 0	o e5f05cb615cc	e -

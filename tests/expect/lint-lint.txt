@@ -45,9 +45,9 @@ err|   = note: lint `collapsible_else_if` (style)
 
 == lint tests/lint/collapsible_else_if_crlf.kl
 status 0
-err| tests/lint/collapsible_else_if_crlf.kl:8:7: warning: `else { if .. }` can be `else if ..`
-err| 8 |     } else { // lint: collapsible_else_if
-err|   |       ^^^^^^
+err| tests/lint/collapsible_else_if_crlf.kl:10:7: warning: `else { if .. }` can be `else if ..`
+err| 10 |     } else { // lint: collapsible_else_if
+err|    |       ^^^^^^
 err|   = note: lint `collapsible_else_if` (style)
 
 == lint tests/lint/collapsible_else_if_literal.kl
