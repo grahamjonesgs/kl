@@ -15240,3 +15240,104 @@ summary (this tree, a whole run) and classifies all 15 gates, lint and lintrun w
 | suite | 16,533 passed, 0 failed; 0 categories skipped |
 
 Pending after the merge: kf17's delta board run (OPEN_ITEMS, KF17 and KF18).
+
+## 95. int6: merging lint4, kf20 (2026-12-20)
+
+Branch `int6` from main (190aca6, int5), in ~/Documents/src/kl-int6: the two approved branches.
+
+### 95.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `lint4` (3d10b8f, from `lint1b`) | ae27b77 | SELF_HOSTING_PLAN.md: lint4's §91 and main's §94 both appended after §90; both kept, in number order (§90, §91, §94) |
+| merge `kf20` (665e588, from `kf17`) | 602b680 | SELF_HOSTING_PLAN.md: kf20's §93 against main's §89 to §94, all appended after §88; all kept, in number order (§89, §90, §91, §93, §94) |
+
+No other file conflicted. Each branch's plan changes are only its appended section (checked: each
+section is byte for byte the branch's). The two branches share no klk source file (lint4:
+lint.kl, lint_rules.kl, lintnames.kl, tools/expect.py; kf20: check.kl, graph.kl, names.kl,
+types.kl, tools/sh6.py); both add to tests/expect/fmt-repo.txt and frozen-fmtmut.txt, with
+distinct keys. **No record was changed on two sides:** every shard of tests/expect and
+tests/ir.sums, split into records (`== KEY` blocks, or a line's key), compared main against
+lint4 (base lint1b), main against kf20 (base kf17), lint4 against kf20, and the merged tree
+against kf20 (base kf17): no key changed on both, so no record needed regenerating at the merges.
+
+The kf20 merge commit also closes OPEN_ITEMS' KF20 item on the lint: the `redundant_format` fix
+on an outer `format` was still offered. lint4's review fix-up (§91.7, `calm`/`copied_value`)
+gives the lint its own condition.
+
+Neither branch adds a gate. gates.sh `GATES`, refactor_check.py `GATES` (the same 15, in order)
+and `STORED` (expect, lint, lintrun, unitgold, lspgold, frozen) are unchanged and consistent.
+kf20's sh6.py `RENAME_IR_KNOWN` (props) and lint4's expect.py (`LINT_NAMES`, `masked_leaks`)
+merged without a conflict.
+
+### 95.2 The interactions
+
+- **KF20 and lint4's `redundant_format`.** lint4's fix and its tests rely on nothing KF20
+  changed. The tests/lint files `redundant_format_later.kl` and `redundant_format_nested.kl`
+  (`// lint-run`) give the same lint and lintfix records with the merged klc: the 5 unsafe
+  BLOCKER 1 shapes are still warned without a fix (KF20 now refuses their flattened forms too),
+  and the 7 safe fixes still check under KF20 (an `i64` global, a literal, calm later arguments,
+  the `print` form) and run the same. KF20's `append` change (a `box dyn Display` read, not moved)
+  touches no lint4 test and no lint4 rule. One meeting point, checked ad hoc: `calm` counts a
+  `box dyn Display` local as calm, so for `format(format(G), " ", d)` (G a global `String`) the
+  lint offers the fix, KF20 refuses `format(G, " ", d)` (the open WD15/M4 item: `d`'s `fmt` may
+  run user code), and `fixed_ok` leaves it unapplied ("1 fix not applied"). Safe; the offered fix
+  is a wart, listed in OPEN_ITEMS (KF20). The same with a local `String` is fixed and runs the same.
+- **The lint gates on kf20's new run programs:** 4 new records (95.3). No existing lint, lintfix
+  or lintrun record changed; kf17's 4 run programs (stored at int5 with lint1b's lints) draw no
+  L4 lint.
+- **lint4's lints on kf20's klk code:** `klc lint klk/main.kl klk/tools.kl` gives 472 warnings on
+  int6, the same as lint4's klc on lint4's tree; compared by file, message and lint, ignoring
+  positions, the two are the same (the differences are line shifts in check.kl, graph.kl,
+  types.kl, names.kl: kf20's; lsp_base.kl, mono.kl, super.kl: lspA2's and kf17's). kf20's klk
+  changes add no hit. main's klc on main gives 68 (L1's), all still there; the other 404 are L4's
+  (question_mark 145, single_match 259; the L1 rules 68), as on lint4.
+
+### 95.3 The records (a01fad3)
+
+New, each read and stored by name (`expect.py --update KEY`):
+
+| record | content |
+|---|---|
+| lint tests/run/kf20_format_tails_kept.kl | `status 0`, two `let_and_return` (`{ let t = format("x"); t }`, lines 54 and 63) |
+| lintrun tests/run/kf20_format_tails_kept.kl | fixed 2 (let_and_return 2), run as stored |
+| lint tests/run/kf20_format_views_kept.kl | `status 0`, two `redundant_format` without a fix (lines 34, 39: `format(format(s), " ", grow(&s))`, `format(format(G), " ", set_g())`, BLOCKER 1's shapes) |
+| lintrun tests/run/kf20_format_views_kept.kl | unchanged |
+
+No stored record changed.
+
+### 95.4 The KF20 re-review's NITs (1d5ba58)
+
+The re-review (~/.cache/kl-kf20-review2/review.md) approved KF20's fix-ups, no BLOCKER or MAJOR.
+Its three NITs are in OPEN_ITEMS under KF20: NIT 1 (the top-level refusal with `trait Both:
+Display + Debug` names the `impl Debug`, but `Display` runs), NIT 2 (§93.7's "the comparisons
+can't take a trait object": `==` on `box dyn` compares identity; §93.7 reworded), NIT 3
+(`RENAME_IR_KNOWN` skips the whole comparison; renumbering and merging string constants would
+make it unnecessary). Nothing else changed.
+
+### 95.5 Gates
+
+`bootstrap/build.sh` at 602b680 (the merged code; nothing after it touches a source): the fixed
+point holds (IR_b == IR_c: x86_64-linux 92,933,875 bytes, klausscpu-linux 92,934,584,
+identical); klc-tools built. Full `klk/tools/gates.sh` at a01fad3 (a clean tree), under the
+corpus lock and kl-heavy.sh, the cargo slot (logs ~/.cache/kl-int6-tmp/gates1): **PASS**, all 15
+gates. The judged run is on this section's commit, the head (gates2, the same flags):
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored one |
+| expect | 25,741 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,582 jobs, 0 differ (kf20's 2 new) |
+| lintrun | 1,405 jobs, 0 differ (kf20's 2 new) |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 28 passed, klk/tools.kl 38 passed |
+| lspgold | 5,211 jobs, 0 differ, 0 stale |
+| lspnocache | 861 jobs (sampled), 0 differ |
+| frozen | 52,525 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,147 jobs, 10,129 clean, 18 skipped |
+| props | 21,159 jobs, 0 differ (the rename sample no longer meets `RENAME_IR_KNOWN`'s entry) |
+| applyfix | 3,693 jobs, 504 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`) | holds; peaks 120,548 / 120,084 KiB (ceiling 131,072) |
+| suite | 16,566 passed, 0 failed; 0 categories skipped |
+
+Pending after the merge: KF20's delta board run (OPEN_ITEMS, KF20), and kf17's (§94).
