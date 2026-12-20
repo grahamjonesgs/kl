@@ -2556,7 +2556,22 @@ pub struct Analyzed {
     /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is the one
     /// klc gives when its checker panics (lsp_base.kl `FAILED`, no index).
     failed: bool,
+    /// The last phase the analysis ran (`REACHED_FRONT` .. `REACHED_ALL`): an error stops the
+    /// phases after the one that found it, for every module (the language server's fallback,
+    /// lsp_server.kl `publish`, SELF_HOSTING_PLAN §92.8).
+    reached: i64,
 }
+
+/// `Analyzed.reached`: the front end (parsing, loading, names, types, the checker's own passes)
+/// found an error, so nothing after it ran: no ownership, borrow or instance check.
+pub let REACHED_FRONT: i64 = 0;
+/// The ownership check (`ownstage.run_checked`'s own pass) ran and an error stopped the borrow
+/// check: no borrow or instance check.
+pub let REACHED_OWN: i64 = 1;
+/// The borrow check ran and an error stopped the instance check (mono): none.
+pub let REACHED_BORROW: i64 = 2;
+/// Every phase ran (mono's instance check the last), whatever it found.
+pub let REACHED_ALL: i64 = 3;
 
 /// The language server's analysis of `text` (the document at `path`), as
 /// klc's lsp.rs `analyze` runs `driver::front_end` under `ide::start` and
@@ -2601,6 +2616,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     }
     let texts_lib = lib_texts(&csrc, &ck.g);
     var cd = ownstage.Checked.new();
+    var reached = REACHED_FRONT;
     if !front_refused {
         var b = bridge(ck);
         rec = take(&b.rec);
@@ -2611,7 +2627,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         if b.bugs.len > 0 {
             drop(b);
             ide_end(run);
-            return Analyzed { src: csrc, diags: ds, mods: mods, index: ide.Index.new(false, false), tys: [], failed: true };
+            return Analyzed { src: csrc, diags: ds, mods: mods, index: ide.Index.new(false, false), tys: [], failed: true, reached: REACHED_FRONT };
         }
         var p = b.prog;
         p.verdicts = ckd.vd;
@@ -2639,6 +2655,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         var nreg = 0;
         graph.REC = rec.on && hover;
         var q = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
+        reached = if cd.ran { REACHED_BORROW } else { REACHED_OWN };
         graph_notes(&rec);
         for d in cd.own.iter() {
             ds.push(d.clone());
@@ -2677,6 +2694,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
             seed.given = true;
             seed.flowing = cd.flowing.clone();
             var r = mono.run_handled(q, false, seed, true, hinfo[..]);
+            reached = REACHED_ALL;
             graph_notes(&rec);
             for d in r.diags.list.iter() {
                 ds.push(d.clone());
@@ -2691,5 +2709,5 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         drop(ck);
     }
     ide_end(run);
-    Analyzed { src: csrc, diags: ds, mods: mods, index: rec, tys: fin, failed: false }
+    Analyzed { src: csrc, diags: ds, mods: mods, index: rec, tys: fin, failed: false, reached: reached }
 }

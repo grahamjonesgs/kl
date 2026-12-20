@@ -417,6 +417,9 @@ pub struct Analysis {
     /// klc's failed analysis ("klc's checker failed"): the supervisor's poisoned documents keep
     /// it across a worker's restart (super.kl).
     failed: bool,
+    /// The last phase it ran (pipeline.kl `Analyzed.reached`; `REACHED_FRONT` when failed): a
+    /// program's analysis that stopped early may hide its modules' later errors (`hides`).
+    reached: i64,
     /// What the analysis recorded (ide.kl, klc's `ide::take`; empty after a failed analysis):
     /// SH6f2's methods read it.
     index: ide.Index,
@@ -909,7 +912,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
+        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, reached: pipeline.REACHED_FRONT, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
     }
     OPEN = open;
     READS = [];
@@ -934,8 +937,8 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
     };
     a.decls = declarations(&a);
     a
@@ -1133,6 +1136,37 @@ pub fn mod_at(mods: []const modules.ModInfo, pos: i64) -> i64 {
     0
 }
 
+/// The module of analysis `a` that is the file `path` (its index in `a.mods`; the document
+/// itself, module 0, is never one), or -1 (lsp_server.kl `program_of`, `publish`).
+pub fn module_index(a: *const Analysis, path: str) -> i64 {
+    for i in 1..a.mods.len {
+        if let Some(d) = a.mods[i].disk.clone() {
+            if same_file(d[..], path) {
+                return i;
+            }
+        }
+    }
+    -1
+}
+
+/// Can program analysis `a` hide errors of its module `m` (an index in `a.mods`)? (R3's
+/// fallback, Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8: lsp_server.kl `publish` then
+/// analyses the module on its own.) Yes when it stopped before its last phase (`reached`: an
+/// error anywhere in the program stops the later phases for every module) and shows no error in
+/// `m`: a module with one there has its own analysis stop at that phase too, so that analysis
+/// would find nothing the program's misses.
+pub fn hides(a: *const Analysis, m: i64) -> bool {
+    if a.failed || a.reached == pipeline.REACHED_ALL || m <= 0 {
+        return false;
+    }
+    for d in a.diags.iter() {
+        if !d.warning && mod_at(a.mods[..], d.span.lo as i64) == m {
+            return false;
+        }
+    }
+    true
+}
+
 // ---- positions and places as LSP says them ---------------------------------------------------
 
 pub fn position(l: i64, ch: i64) -> Json {
@@ -1221,9 +1255,22 @@ pub struct Shown {
 
 /// The analysis' diagnostics in order of where they start (klc's stable sort).
 pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
+    diagnostics_of(a, false)
+}
+
+/// `diagnostics`, of those in the document's own text alone (R3's fallback, lsp_server.kl
+/// `publish`: a module analysed on its own gives its own errors; those of the modules it loads
+/// are its program's analysis' to show).
+pub fn own_diagnostics(a: *const Analysis) -> [dyn]Shown {
+    diagnostics_of(a, true)
+}
+
+fn diagnostics_of(a: *const Analysis, own: bool) -> [dyn]Shown {
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
-        order.push(i);
+        if !own || a.in_main(a.diags[i].span.lo) {
+            order.push(i);
+        }
     }
     // (Stable: by the start, then the list's order.)
     order.sort_by_key(|i| a.diags[*i].span.lo as i64 * 4294967296 + *i);
