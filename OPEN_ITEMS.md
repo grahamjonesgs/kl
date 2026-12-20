@@ -4444,6 +4444,27 @@ Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "k
   `fixed_ok` rather than miscompiled, but still offered. L4's fix-up gives the lint its own
   condition (lint_rules.kl `calm`/`copied_value`, §91.7): into a `format` only when the later
   outer arguments are calm or the inner ones copied; otherwise a warning without a fix.
+  Left (a wart, not a hole; found at int6): `calm` counts a `box dyn Display` local as calm, so
+  `format(format(G), " ", d)` (G a global `String`) is offered the fix, which KF20 refuses (the
+  open item above: `d`'s `fmt` may run user code), and `fixed_ok` leaves it unapplied ("1 fix not
+  applied"). `calm` could refuse a later argument whose printing runs user code.
+- The KF20 re-review (~/.cache/kl-kf20-review2/review.md: approved, no BLOCKER or MAJOR) left
+  three NITs, open:
+  - **NIT 1, the refusal names the wrong impl:** with `trait Both: Display + Debug`,
+    `format(e, " ", G)` (`e: box dyn Both`, at the top) is refused "… across this call to the
+    `impl Debug` behind the `box dyn Both` that `format` may run", but at the top `Display` is
+    what runs (`dyn_fmt_slot`). Sound; only the named impl is wrong: types.kl `runs_user_go`
+    returns the first of `[DEBUG, DISPLAY]` the dyn implies; prefer `DISPLAY` when `!inside`
+    (~/.cache/kl-kf20-review2/p/z01.kl).
+  - **NIT 2, §93.7's wording:** it said "the comparisons can't take a trait object", but `==` on
+    two `box dyn` is accepted and compares identity (p/z03.kl prints `true true`); no user code
+    runs. Corrected in §93.7 (int6).
+  - **NIT 3 (MINOR at most), sh6.py `RENAME_IR_KNOWN`:** it skips that rename's IR comparison
+    entirely, so a later change breaking the rename another way would be caught only by the
+    references check. The cause is general (two structs sharing a field name, both with a derived
+    `Debug`, one interned string constant): renumbering the `@.str.N` constants in order of first
+    use and merging identical ones before comparing a `same`/`longer` rename would make the list
+    unnecessary.
 
 ## 2. Open: the language
 

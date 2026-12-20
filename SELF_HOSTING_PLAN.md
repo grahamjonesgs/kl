@@ -15061,7 +15061,9 @@ The other users of `runs_user`, checked: `drop`, scope-end drops (`drop_call_nam
 value behind it, whatever the trait, and `runs_user([DROP], box dyn T)` was `None`, so
 `format(G, " ", { drop(d); 1 })` with `W`'s `Drop` assigning `G` formatted freed memory (base
 and KF20 alike). A `box dyn` (`View.Own`) now answers "the `impl Drop` behind the `box dyn T`"
-for `Drop`. `clone` and the comparisons can't take a trait object.
+for `Drop`. `clone` can't take a trait object, and a comparison of trait objects compares their
+identity and runs no user code (`==` on two `box dyn` is accepted; `<` is refused; `PartialEq`
+can't be `dyn`, even as a supertrait: the KF20 re-review's NIT 2).
 
 Messages: the loan checker's own, as for a place argument ("cannot lend a writable view of `s`
 … while a read-only view of `s` is in use", the note at the tail place); for user code behind a
