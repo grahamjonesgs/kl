@@ -4879,6 +4879,13 @@ programs are accepted, so the batch needs a **delta board run (pending)**.
     the `published:` fault, would make it a gate over the fault families too (§92.6).
   - **A fault form of the two-programs fixture** (the R2 review's MINOR 4) would also cover R3's
     path: a death in the program analysis `program_of` makes for a skipped module during `publish`.
+  - **Decision 9 (b)'s fallback (§92.8) costs memory and one cold keystroke** while the program's
+    file has an error: the five open, the worker keeps main.kl's analysis and the four modules' own
+    (535 MB, against 215 MB), and the keystroke that first breaks main.kl takes 4.4 U (the four
+    module analyses; later ones are kept, since they don't read main.kl). R4 (module answers from
+    the program) and R7's peak targets should count it. The alternative that removes it is a
+    checker change: carry on into the ownership and borrow checks for the modules whose own
+    earlier phases are clean, so the program's analysis itself shows their errors.
 
 ## 5. Checks still to run
 
