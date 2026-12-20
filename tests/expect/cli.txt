@@ -2392,3 +2392,38 @@ tree| hello.kl file 644 n1 e2cc27ad65036302
 tree| other.kl file 644 n1 e2cc27ad65036302
 tree| tests.kl file 644 n1 19f9be2a057a7b3f
 tree| x.c file 644 n1 1a4799e20d310b20
+
+== cli utf8 build bad.kl
+status 1
+err| bad.kl:2:15: invalid UTF-8 (byte 0xff)
+tree| bad.kl file 644 n1 64bb5e55381a6bed
+tree| cut.kl file 644 n1 49962a2c0edcf667
+tree| surrogate.kl file 644 n1 d499b17cd419ce31
+
+== cli utf8 build cut.kl
+status 1
+err| cut.kl:2:4: invalid UTF-8 (byte 0xe2)
+tree| bad.kl file 644 n1 64bb5e55381a6bed
+tree| cut.kl file 644 n1 49962a2c0edcf667
+tree| surrogate.kl file 644 n1 d499b17cd419ce31
+
+== cli utf8 build surrogate.kl
+status 1
+err| surrogate.kl:3:4: invalid UTF-8 (byte 0xed)
+tree| bad.kl file 644 n1 64bb5e55381a6bed
+tree| cut.kl file 644 n1 49962a2c0edcf667
+tree| surrogate.kl file 644 n1 d499b17cd419ce31
+
+== cli utf8 run bad.kl
+status 1
+err| bad.kl:2:15: invalid UTF-8 (byte 0xff)
+tree| bad.kl file 644 n1 64bb5e55381a6bed
+tree| cut.kl file 644 n1 49962a2c0edcf667
+tree| surrogate.kl file 644 n1 d499b17cd419ce31
+
+== cli utf8 test bad.kl
+status 1
+err| bad.kl:2:15: invalid UTF-8 (byte 0xff)
+tree| bad.kl file 644 n1 64bb5e55381a6bed
+tree| cut.kl file 644 n1 49962a2c0edcf667
+tree| surrogate.kl file 644 n1 d499b17cd419ce31
