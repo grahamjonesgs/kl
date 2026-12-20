@@ -1,8 +1,10 @@
 //! The lint names `klc` knows (lint design 2.2, SELF_HOSTING_PLAN §90, step L1b): one table of
 //! name, group and default level. Stage: names (attrs.kl `lint_attrs` checks `#[allow(NAME)]`,
 //! `#[warn(NAME)]` and `#[deny(NAME)]` against it in every command, so a program that `klc lint`
-//! reads builds with `klc build` too). The rules, their explanations and their fixes are
-//! klc-tools' (lint.kl, lint_rules.kl); this table holds only what `klc` needs to accept a name.
+//! reads builds with `klc build` too). It names klc's own warnings too (L7, the lint design's
+//! 2.9: 0 and 20 to 31), which `Diag.lint_warning` makes and an `#[allow]` around silences
+//! (diag.kl `Diags.push`). The rules, their explanations and their fixes are klc-tools' (lint.kl,
+//! lint_rules.kl); this table holds only what `klc` needs to accept a name.
 //!
 //! Append-only: a shipped name is never removed or renamed, since `klc build` refuses an unknown
 //! lint name and a program naming it would stop building. A lint that goes stays here as retired
@@ -20,16 +22,15 @@ pub let WARN: i64 = 1;
 pub let DENY: i64 = 2;
 
 /// How many names the table holds.
-pub let COUNT: i64 = 20;
+pub let COUNT: i64 = 32;
 
 /// The `k`th name (0 <= k < COUNT).
 pub fn name(k: i64) -> str {
     match k {
-        // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl). Until L7, klc
-        // reads it only from a struct's or an enum's attributes: `#[allow]` (this name, its group
-        // or `all`) silences it and a later `#[warn]` or `#[deny]` undoes that, but it is never
-        // an error; on a function, a method, an `impl` or a trait it is accepted and changes
-        // nothing (the L1b review's MINOR 4; OPEN_ITEMS, L7).
+        // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl). Like klc's other
+        // warnings (20 to 31, L7) an `#[allow]` on an item, method, `impl` or trait around it
+        // silences it in every command; on the struct or enum itself it also silences it for
+        // every literal of the type.
         0 => "all_zero_drop",
         // klc lint's first rules (L1a).
         1 => "unused_result",
@@ -51,17 +52,32 @@ pub fn name(k: i64) -> str {
         16 => "match_bool",
         17 => "single_match",
         18 => "question_mark",
-        _ => "needless_range_loop",
+        19 => "needless_range_loop",
+        // L7: klc's own warnings (lint design 2.9), each made with `Diag.lint_warning`. In `klc`
+        // an `#[allow]` around one silences it (diag.kl `Diags.push`); `#[warn]` and `#[deny]`
+        // undo an outer `#[allow]` but leave it a warning. `klc lint` gives them every level.
+        20 => "raw_outlives_owner",
+        21 => "free_box_not_content",
+        22 => "closure_never_called",
+        23 => "unused_unsafe",
+        24 => "writable_view_from_raw",
+        25 => "large_closure_copy",
+        26 => "noop_drop",
+        27 => "overlapping_range_endpoints",
+        28 => "recursive_fmt",
+        29 => "wait_without_timeout",
+        30 => "consuming_read_twice",
+        _ => "useless_critical",
     }
 }
 
 /// The group of the `k`th name.
 pub fn group(k: i64) -> str {
     match k {
-        0 | 1 | 2 | 3 | 9 | 10 | 11 => "correctness",
-        4 | 5 => "unused",
-        6 | 12 => "clarity",
-        13 => "perf",
+        0 | 1 | 2 | 3 | 9 | 10 | 11 | 20 | 21 | 22 | 24 | 27 | 28 | 29 | 30 => "correctness",
+        4 | 5 | 23 => "unused",
+        6 | 12 | 26 | 31 => "clarity",
+        13 | 25 => "perf",
         _ => "style",
     }
 }

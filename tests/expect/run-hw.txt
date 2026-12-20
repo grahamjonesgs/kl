@@ -23,6 +23,9 @@ err| leak check: 0 allocations outstanding (7 allocated, 7 freed)
 == run tests/hw/fields.kl
 exit 0
 
+== run tests/hw/lint_klc_warnings_hw.kl
+exit 0
+
 == run tests/hw/linux_no_driver.kl
 exit 101
 err| panic at tests/hw/linux_no_driver.kl:7:5: can't write Board.leds (0xf0040000): there is no /dev/klausscpu-mmio (hardware access needs the board's Linux with the klausscpu-mmio driver)

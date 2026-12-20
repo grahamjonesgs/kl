@@ -1749,7 +1749,12 @@ LINT_NAMES = ['unused_result', 'unreachable_code', 'absurd_compare', 'unused_var
               # L4's (§91)
               'same_operands', 'self_assign', 'if_same_then_else', 'bool_compare', 'redundant_format',
               'needless_return', 'let_and_return', 'match_bool', 'single_match', 'question_mark',
-              'needless_range_loop']
+              'needless_range_loop',
+              # klc's own warnings, named in L7
+              'all_zero_drop', 'raw_outlives_owner', 'free_box_not_content', 'closure_never_called',
+              'unused_unsafe', 'writable_view_from_raw', 'large_closure_copy', 'noop_drop',
+              'overlapping_range_endpoints', 'recursive_fmt', 'wait_without_timeout',
+              'consuming_read_twice', 'useless_critical']
 
 
 def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):

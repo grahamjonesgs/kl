@@ -10,20 +10,24 @@
 //! `fn_attrs` (the function attributes; true for an intrinsic), `method_attrs` and
 //! `block_attrs` (a method's, an `impl`'s or a trait's: only the lint attributes), `derives`,
 //! `lint_attrs` (the lint attributes' names checked against lintnames.kl; whether
-//! `all_zero_drop` is allowed), `shown` (an attribute as written, for messages).
+//! `all_zero_drop` is allowed), `lint_scopes` (the program's lint attributes as klc reads them,
+//! L7), `shown` (an attribute as written, for messages).
 //!
 //! The lint attributes go on every item (a function, struct, enum or top-level variable), on an
 //! `impl` or `trait` block and on a method. Each names lints, their groups or `all`, from the
 //! registry lintnames.kl; an unknown name is an error with a did-you-mean in every command.
-//! `klc` itself reads only `all_zero_drop` on a type (mono.kl's warning); klc-tools' `klc lint`
-//! reads them all (lint_scope.kl).
+//! `klc` reads them for its own warnings (L7: `lint_scopes`, which merge.kl leaves in diag.kl's
+//! `LINT_SCOPES`; an `#[allow]` silences the named warnings inside the item), and an
+//! `#[allow(all_zero_drop)]` on a type for every literal of it (mono.kl); klc-tools' `klc lint`
+//! reads them for every lint and level (lint_scope.kl).
 //!
 //! Relies on: ast.kl (`Attr`, `AttrArg`), symtab.kl (`Syms`), diag.kl, wide.kl, lintnames.kl.
 //! Called from names.kl (struct, enum, global and fn collection); also by doc.kl,
 //! traits.kl and main.kl.
 
 use diag.{Diag, Diags, Span, starts_with};
-use ast.{Ast, Attr, AttrArg, Ident, List};
+use ast.{Ast, Attr, AttrArg, Ident, List, Module};
+use diag;
 use symtab.{Syms};
 use wide.{Wide};
 use lintnames;
@@ -587,4 +591,39 @@ pub fn lint_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diag
         }
     }
     on
+}
+
+/// `lint_scopes` (L7): the lint attributes of every item, method, `impl` and trait of the merged
+/// module `m` (ast.kl `Attributed`), each with the text it spans and the levels it sets, each
+/// name spread over the lints it covers (a group, `all`). A name that isn't in lintnames.kl is
+/// left out: `lint_attrs` refuses it. What `Diags.push` reads (diag.kl `LINT_SCOPES`).
+pub fn lint_scopes(m: *const Module, tree: *const Ast, syms: *const Syms) -> [dyn]diag.LintScope {
+    var out: [dyn]diag.LintScope = [];
+    for b in m.attributed.iter() {
+        var lints: [dyn]i64 = [];
+        var levels: [dyn]i64 = [];
+        for k in 0..b.attrs.len {
+            let a = tree.attrs[tree.ids[b.attrs.start + k]];
+            let level = lintnames.level_of_attr(name_of(syms, &a));
+            if level < 0 {
+                continue;
+            }
+            let Some(args) = a.args else { continue };
+            for j in 0..args.len {
+                if let AttrArg.Word(w) = tree.attr_args[tree.ids[args.start + j]] {
+                    let wn = syms.text(w.name);
+                    for x in 0..lintnames.COUNT {
+                        if lintnames.covers(wn, x) {
+                            lints.push(x);
+                            levels.push(level);
+                        }
+                    }
+                }
+            }
+        }
+        if lints.len > 0 {
+            out.push(diag.LintScope { lo: b.span.lo, hi: b.span.hi, lints: lints, levels: levels });
+        }
+    }
+    out
 }

@@ -1026,6 +1026,74 @@ err|   = note: under Linux the kernel owns every interrupt source a program coul
 err|   = note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal
 err| 1 error found
 
+== build tests/hw/lint_klc_warnings_hw.kl klausscpu-linux
+status 1
+err| tests/hw/lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
+err| 11 |     critical {
+err|    |     ^
+err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
+err| tests/hw/lint_klc_warnings_hw.kl:18:6: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |      ^^^^^^^^^^^^
+err|   = note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+err|   = note: a bare-metal program (`--target klausscpu-none`) can use every register
+err| tests/hw/lint_klc_warnings_hw.kl:18:34: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 18 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |                                  ^^^^^^^^^^^^
+err| tests/hw/lint_klc_warnings_hw.kl:22:6: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |      ^^^^^^^^^^^^
+err| tests/hw/lint_klc_warnings_hw.kl:22:34: error: `Uart.rx_data` (0xF0010008) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |                                  ^^^^^^^^^^^^
+err| tests/hw/lint_klc_warnings_hw.kl:27:28: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| 27 |     critical { wait change Board.leds from 0 }
+err|    |                            ^^^^^^^^^^
+err|   = note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
+err|   = note: poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for
+err| tests/hw/lint_klc_warnings_hw.kl:31:28: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+err| 31 |     critical { wait change Board.leds from 0 }
+err|    |                            ^^^^^^^^^^
+err| 6 errors found
+
+== build tests/hw/lint_klc_warnings_hw.kl klausscpu-none
+status 0
+err| tests/hw/lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
+err| 11 |     critical {
+err|    |     ^
+err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
+err| tests/hw/lint_klc_warnings_hw.kl:22:34: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |                                  ^^^^^^^^^^^^
+err| tests/hw/lint_klc_warnings_hw.kl:22:6: note: the first read
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |      ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/lint_klc_warnings_hw.kl:31:16: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+err| 31 |     critical { wait change Board.leds from 0 }
+err|    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
+err|   = note: add `within T ms else { ... }`, or wait outside
+
+== build tests/hw/lint_klc_warnings_hw.kl x86_64-linux
+status 0
+err| tests/hw/lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
+err| 11 |     critical {
+err|    |     ^
+err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
+err| tests/hw/lint_klc_warnings_hw.kl:22:34: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |                                  ^^^^^^^^^^^^
+err| tests/hw/lint_klc_warnings_hw.kl:22:6: note: the first read
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |      ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/hw/lint_klc_warnings_hw.kl:31:16: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+err| 31 |     critical { wait change Board.leds from 0 }
+err|    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
+err|   = note: add `within T ms else { ... }`, or wait outside
+
 == build tests/hw/linux_no_driver.kl klausscpu-linux
 status 0
 

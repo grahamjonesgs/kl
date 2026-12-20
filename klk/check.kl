@@ -2520,7 +2520,7 @@ impl Ck {
                 if let ast.ExprKind.Closure(c) = self.ast_kind(e) {
                     if !self.g.tys.contains_error(t) {
                         let head = self.g.tree.closures[c].head;
-                        self.diags.push(Diag.new_warning(head, format("this closure is never called")).note(None, format("a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it")));
+                        self.diags.push(Diag.lint_warning("closure_never_called", head, format("this closure is never called")).note(None, format("a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it")));
                     }
                 }
                 if !semi && t != types.UNIT && t != types.NEVER && t != types.ERROR {
@@ -3991,7 +3991,7 @@ impl Ck {
         self.f.unsafe_depth = depth;
         if self.f.unsafe_used == used && depth == 0 {
             self.diags.push(
-                Diag.new_warning(span, format("this `unsafe` block does nothing that needs it"))
+                Diag.lint_warning("unused_unsafe", span, format("this `unsafe` block does nothing that needs it"))
                 .note(None, format("`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it"))
                 .fix(format("remove `unsafe`"), diag.edit1(Span { lo: span.lo, hi: self.g.tree.blocks[b].span.lo }, format("")), "fix/check.rs:expr_inner#3"),
             );
@@ -4587,7 +4587,7 @@ impl Ck {
         }
         let shown = self.show(t);
         self.diags.push(
-            Diag.new_warning(span, format("a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `", shown, "`"))
+            Diag.lint_warning("writable_view_from_raw", span, format("a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `", shown, "`"))
             .note(None, format("`", shown, "` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes"))
             .help(format("write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that")),
         );
@@ -6876,7 +6876,7 @@ impl Ck {
                 let bn = if caps.len > 0 { caps[big].cp.name.clone() } else { format("") };
                 var ss: String = [];
                 size.udec(&ss);
-                self.diags.push(Diag.new_warning(cl.head, format("this closure is ", ss, " bytes and is copied at each call: bind the part of `", bn, "` it needs to a `let` first"))
+                self.diags.push(Diag.lint_warning("large_closure_copy", cl.head, format("this closure is ", ss, " bytes and is copied at each call: bind the part of `", bn, "` it needs to a `let` first"))
                     .note(None, format("it holds views, so it is passed to its body by copy; its largest capture is `", bn, "`")));
             }
         }
@@ -15105,7 +15105,7 @@ impl Ck {
             if !self.g.tys.has_param(t) && !self.g.tys.owns(t) && !self.in_internal() {
                 let shown = self.show(t);
                 let nothing = if forget { "a value that owns nothing is copied, and nothing drops it" } else { "a value that owns nothing is copied, and nothing frees it" };
-                self.diags.push(Diag.new_warning(span, format("`", what, "` of ", types.a_code(shown[..]), " does nothing: it owns no memory and has no `Drop`"))
+                self.diags.push(Diag.lint_warning("noop_drop", span, format("`", what, "` of ", types.a_code(shown[..]), " does nothing: it owns no memory and has no `Drop`"))
                     .note(None, format(nothing))
                     .help(format("remove the call")));
             }
@@ -18527,7 +18527,7 @@ impl Ck {
                                 }
                             }
                             if let Some(v) = shared {
-                                self.diags.push(Diag.new_warning(pspan, format("multiple patterns overlap on their endpoints: this range and one above both match `", int_text(v, it), "`"))
+                                self.diags.push(Diag.lint_warning("overlapping_range_endpoints", pspan, format("multiple patterns overlap on their endpoints: this range and one above both match `", int_text(v, it), "`"))
                                     .note(None, format("the value goes to the arm above"))
                                     .help(format("if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)")));
                             }
@@ -23734,7 +23734,7 @@ impl Ck {
                     if im < self.g.tys.traits.impls.len && self.g.tys.traits.impls[im].trait_ == want_t {
                         if let hir.ExprKind.Local(lid) = self.kind_of(p) {
                             if self.f.locals[lid].name == "self" {
-                                self.diags.push(Diag.new_warning(aspan, format("this prints `self` with the `", if debug { "Debug" } else { "Display" }, "` being written, which calls this `fmt` again, without end"))
+                                self.diags.push(Diag.lint_warning("recursive_fmt", aspan, format("this prints `self` with the `", if debug { "Debug" } else { "Display" }, "` being written, which calls this `fmt` again, without end"))
                                     .help(format("write its fields (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`)")));
                             }
                         }
@@ -28747,7 +28747,7 @@ impl Ck {
         // register, nothing can change it.
         if w.within.is_none() && self.g.regs[r].writable && (self.f.critical > 0 || self.f.handler.is_some()) {
             let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
-            self.diags.push(Diag.new_warning(span, format("this `wait change` has no timeout and runs with interrupts off (", here, ")"))
+            self.diags.push(Diag.lint_warning("wait_without_timeout", span, format("this `wait change` has no timeout and runs with interrupts off (", here, ")"))
                 .note(None, format("`", full, "` can be written: if only the program changes it, no handler can run to do so, and the wait never ends"))
                 .note(None, format("add `within T ms else { ... }`, or wait outside")));
         }
@@ -29202,7 +29202,7 @@ impl Ck {
             }
             self.f.warned_at.push(WarnedAt { reg: r, lo: second.lo });
             let name = self.g.regs[r].full_name.clone();
-            self.diags.push(Diag.new_warning(second, format("`", name, "` is read twice here, and each read has a side effect (it is `consuming`)"))
+            self.diags.push(Diag.lint_warning("consuming_read_twice", second, format("`", name, "` is read twice here, and each read has a side effect (it is `consuming`)"))
                 .note(Some(reads[i].span), format("the first read"))
                 .note(None, format("read it once into a variable: `let v = ", name, ";`")));
         }
@@ -29252,7 +29252,7 @@ impl Ck {
     fn critical(var self, b: i64, expected: Option<i64>, span: Span) -> i64 {
         if self.f.handler.is_some() && self.f.critical == 0 {
             let what = self.f.handler.clone().unwrap();
-            self.diags.push(Diag.new_warning(span, format("`critical` has no effect here"))
+            self.diags.push(Diag.lint_warning("useless_critical", span, format("`critical` has no effect here"))
                 .note(None, format(what, " already runs with interrupts off (under Linux, with the timer signal blocked)")));
         }
         self.f.critical += 1;

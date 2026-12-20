@@ -737,6 +737,7 @@ err| tests/run/autodrop_escape_defer.kl:11:11: note: after this deferred stateme
 err| 11 |     defer print(buf.len, "\n");
 err|    |           ^^^^^^^^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err|   = note: lint `raw_outlives_owner` (correctness)
 
 == lint tests/run/autodrop_forget.kl
 status 0
@@ -915,6 +916,7 @@ err| 60 |         let p: *Node = &*r;
 err|    |                        ^^^
 err|   = note: `Node` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
 err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err|   = note: lint `writable_view_from_raw` (correctness)
 
 == lint tests/run/autodrop_raw_temp.kl
 status 0
@@ -926,16 +928,19 @@ err| 43 |         let v = r as *Node;
 err|    |                 ^^^^^^^^^^
 err|   = note: `Node` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
 err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err|   = note: lint `writable_view_from_raw` (correctness)
 err| tests/run/autodrop_raw_view.kl:45:17: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `String`
 err| 45 |         let n = &(*r).name;
 err|    |                 ^^^^^^^^^^
 err|   = note: `String` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
 err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err|   = note: lint `writable_view_from_raw` (correctness)
 err| tests/run/autodrop_raw_view.kl:47:9: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `Node`
 err| 47 |         (*r).rename(format("fourth"));
 err|    |         ^^^^
 err|   = note: `Node` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
 err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err|   = note: lint `writable_view_from_raw` (correctness)
 
 == lint tests/run/autodrop_review.kl
 status 0
@@ -962,6 +967,7 @@ err| tests/run/autodrop_zero.kl:19:1: note: `Indent` has a `Drop`, which then wo
 err| 19 | impl Drop for Indent {
 err|    | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 err| tests/run/autodrop_zero.kl:62:9: warning: `n` is never read
 err| 62 |     let n = Wrap { v: 0 };
 err|    |         ^
@@ -974,6 +980,7 @@ err| tests/run/autodrop_zero.kl:54:1: note: `Wrap<i64>` has a `Drop`, which then
 err| 54 | impl<T> Drop for Wrap<T> {
 err|    | ^
 err|   = help: give `Wrap<i64>` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Wrap<i64>` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 err| tests/run/autodrop_zero.kl:63:9: warning: `a` is never read
 err| 63 |     let a = enter();
 err|    |         ^
@@ -1030,6 +1037,7 @@ err| tests/run/block_value_fb3.kl:7:14: warning: this `unsafe` block does nothin
 err| 7 |     for x in unsafe { xs } {
 err|   |              ^^^^^^^^^^^^^
 err|   = note: `unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it
+err|   = note: lint `unused_unsafe` (unused)
 
 == lint tests/run/block_value_fb4.kl
 status 0
@@ -1119,6 +1127,7 @@ err| tests/run/closures_basic.kl:109:5: warning: this closure is never called
 err| 109 |     |x: i64| x + 1;
 err|     |     ^^^^^^^^
 err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
+err|   = note: lint `closure_never_called` (correctness)
 
 == lint tests/run/closures_body_views.kl
 status 0
@@ -1262,6 +1271,7 @@ err| tests/run/closures_views.kl:59:17: warning: this closure is 80 bytes and is
 err| 59 |     let heavy = |i: i64| *t.0 += t.1[i];
 err|    |                 ^^^^^^^^
 err|   = note: it holds views, so it is passed to its body by copy; its largest capture is `t`
+err|   = note: lint `large_closure_copy` (perf)
 
 == lint tests/run/collect_basic.kl
 status 0
@@ -1296,6 +1306,7 @@ err| tests/run/consuming_shapes.kl:26:18: note: the first read
 err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
 err|    |                  ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
 err|    |                                     ^^^^^^^^^^^^
@@ -1303,6 +1314,7 @@ err| tests/run/consuming_shapes.kl:27:20: note: the first read
 err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
 err|    |                    ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
 err|    |                                 ^^^^^^^^^^^^
@@ -1310,6 +1322,7 @@ err| tests/run/consuming_shapes.kl:28:19: note: the first read
 err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
 err|    |                   ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
 err|    |                              ^^^^^^^^^^^^
@@ -1317,6 +1330,7 @@ err| tests/run/consuming_shapes.kl:29:16: note: the first read
 err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
 err|    |                ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
 err|    |                            ^^^^^^^^^^^^
@@ -1324,6 +1338,7 @@ err| tests/run/consuming_shapes.kl:30:14: note: the first read
 err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
 err|    |              ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
 err|    |                                         ^^^^^^^^^^^^
@@ -1331,6 +1346,7 @@ err| tests/run/consuming_shapes.kl:31:19: note: the first read
 err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
 err|    |                   ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
 err|    |                                              ^^^^^^^^^^^^
@@ -1338,6 +1354,7 @@ err| tests/run/consuming_shapes.kl:32:18: note: the first read
 err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
 err|    |                  ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
 err|    |              ^^^^^^^^^^^^
@@ -1345,6 +1362,7 @@ err| tests/run/consuming_shapes.kl:33:19: note: the first read
 err| 33 |     let m = match Uart.rx_data {
 err|    |                   ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 
 == lint tests/run/contextual_words.kl
 status 0
@@ -2916,6 +2934,99 @@ status 0
 == lint tests/run/lint_attributes.kl
 status 0
 
+== lint tests/run/lint_klc_warnings.kl
+status 1
+err| tests/run/lint_klc_warnings.kl:32:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 32 |     let g = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/lint_klc_warnings.kl:18:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 18 | impl Drop for Indent {
+err|    | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
+err| tests/run/lint_klc_warnings.kl:62:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 62 | }
+err|    | ^
+err| tests/run/lint_klc_warnings.kl:61:22: note: the raw pointer is made here
+err| 61 |     print(first_byte(&buf[0] as *raw u8), "\n");
+err|    |                      ^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err|   = note: lint `raw_outlives_owner` (correctness)
+err| tests/run/lint_klc_warnings.kl:76:1: warning: `t` is dropped here, running its `Drop`, and a raw pointer was made from it
+err| 76 | }
+err|    | ^
+err| tests/run/lint_klc_warnings.kl:74:13: note: the raw pointer is made here
+err| 74 |     let p = &t as *raw Tok;
+err|    |             ^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this and needs `t` not dropped, keep its `Drop` from running with `forget(t)`; if nothing does, say so with `drop(t)` before this point
+err|   = note: lint `raw_outlives_owner` (correctness)
+err| tests/run/lint_klc_warnings.kl:80:9: warning: `p` is never read
+err| 80 |     let p = format("tmp")[..] as []raw u8;
+err|    |         ^
+err|   = help: name it `_p` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/lint_klc_warnings.kl:84:9: warning: `p` is never read
+err| 84 |     let p = format("tmp")[..] as []raw u8;
+err|    |         ^
+err|   = help: name it `_p` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/lint_klc_warnings.kl:84:13: warning: this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory
+err| 84 |     let p = format("tmp")[..] as []raw u8;
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/lint_klc_warnings.kl:84:13: note: the temporary
+err| 84 |     let p = format("tmp")[..] as []raw u8;
+err|    |             ^^^^^^^^^^^^^
+err|   = help: keep the value in a variable (`let s = ...;`) and make the raw pointer from that
+err|   = note: lint `raw_outlives_owner` (correctness)
+err| tests/run/lint_klc_warnings.kl:95:5: warning: `free` frees the box, not the `T` in it
+err| 95 |     free(b);
+err|    |     ^^^^^^^
+err| tests/run/lint_klc_warnings.kl:94:14: note: `T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks
+err| 94 | fn free_loud<T>(b: box T) {
+err|    |              ^
+err|   = help: return or store it, give it back to the caller, or require `T: Copy`
+err|   = help: `drop(x)` frees a value and everything it owns
+err|   = note: lint `free_box_not_content` (correctness)
+err| tests/run/lint_klc_warnings.kl:112:9: warning: this closure is never called
+err| 112 |         |x: i64| x + 2;
+err|     |         ^^^^^^^^
+err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
+err|   = note: lint `closure_never_called` (correctness)
+err| tests/run/lint_klc_warnings.kl:126:5: error: this `unsafe` block does nothing that needs it
+err| 126 |     unsafe { 6 }
+err|     |     ^^^^^^^^^^^^
+err|   = note: `unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it
+err|   = note: lint `unused_unsafe` (unused)
+err| tests/run/lint_klc_warnings.kl:147:26: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `String`
+err| 147 |         let p: *String = &*r;
+err|     |                          ^^^
+err|   = note: `String` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
+err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err|   = note: lint `writable_view_from_raw` (correctness)
+err| tests/run/lint_klc_warnings.kl:174:21: warning: this closure is 80 bytes and is copied at each call: bind the part of `t` it needs to a `let` first
+err| 174 |         let heavy = |i: i64| *t.0 += t.1[i];
+err|     |                     ^^^^^^^^
+err|   = note: it holds views, so it is passed to its body by copy; its largest capture is `t`
+err|   = note: lint `large_closure_copy` (perf)
+err| tests/run/lint_klc_warnings.kl:191:5: warning: `forget` of an `i64` does nothing: it owns no memory and has no `Drop`
+err| 191 |     forget(n);
+err|     |     ^^^^^^^^^
+err|   = note: a value that owns nothing is copied, and nothing drops it
+err|   = help: remove the call
+err|   = note: lint `noop_drop` (clarity)
+err| tests/run/lint_klc_warnings.kl:207:9: warning: multiple patterns overlap on their endpoints: this range and one above both match `60`
+err| 207 |         60..=u8.MAX => "high",
+err|     |         ^^^^^^^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+err|   = note: lint `overlapping_range_endpoints` (correctness)
+err| tests/run/lint_klc_warnings.kl:232:17: warning: this prints `self` with the `Display` being written, which calls this `fmt` again, without end
+err| 232 |         f.write(self);
+err|     |                 ^^^^
+err|   = help: write its fields (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`)
+err|   = note: lint `recursive_fmt` (correctness)
+err| 1 error found
+
 == lint tests/run/loanhole_cursor_ok.kl
 status 0
 
@@ -3618,6 +3729,7 @@ err| tests/run/lt2x_a21_drop_in_scope.kl:5:1: note: `Guard` has a `Drop`, which 
 err| 5 | impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
 err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: give `Guard` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/lt2x_a22_elem_assign.kl
 status 0
@@ -4246,11 +4358,13 @@ err| 8 |         50..=100 => "mid",
 err|   |         ^^^^^^^^
 err|   = note: the value goes to the arm above
 err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+err|   = note: lint `overlapping_range_endpoints` (correctness)
 err| tests/run/range_overlap.kl:9:9: warning: multiple patterns overlap on their endpoints: this range and one above both match `100`
 err| 9 |         100..=u8.MAX => "high",
 err|   |         ^^^^^^^^^^^^
 err|   = note: the value goes to the arm above
 err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+err|   = note: lint `overlapping_range_endpoints` (correctness)
 
 == lint tests/run/range_patterns.kl
 status 0
@@ -4450,6 +4564,7 @@ err| tests/run/traits_drop.kl:36:1: note: `Token` has a `Drop`, which then would
 err| 36 | impl Drop for Token {
 err|    | ^
 err|   = help: give `Token` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Token` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/traits_drop_padding.kl
 status 0
@@ -4484,6 +4599,7 @@ err| tests/run/traits_review_a_clone_drop.kl:10:1: note: `Token` has a `Drop`, w
 err| 10 | impl Drop for Token {
 err|    | ^
 err|   = help: give `Token` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Token` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 err| tests/run/traits_review_a_clone_drop.kl:26:5: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value
 err| 26 |     Token { n: n }
 err|    |     ^^^^^^^^^^^^^^
@@ -4491,6 +4607,7 @@ err| tests/run/traits_review_a_clone_drop.kl:10:1: note: `Token` has a `Drop`, w
 err| 10 | impl Drop for Token {
 err|    | ^
 err|   = help: give `Token` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Token` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/traits_review_a_handler_drop.kl
 status 0
@@ -4504,6 +4621,7 @@ err| tests/run/traits_review_a_nested_drop.kl:35:1: note: `Slot` has a `Drop`, w
 err| 35 | impl Drop for Slot {
 err|    | ^
 err|   = help: give `Slot` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Slot` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/traits_review_a_zero_padding.kl
 status 0
@@ -4514,6 +4632,7 @@ err| tests/run/traits_review_a_zero_padding.kl:22:1: note: `T` has a `Drop`, whi
 err| 22 | impl Drop for T {
 err|    | ^
 err|   = help: give `T` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `T` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/traits_review_b_append.kl
 status 0
@@ -4545,6 +4664,7 @@ err| tests/run/traits_review_b_print_view.kl:32:63: warning: this prints `self` 
 err| 32 | impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }
 err|    |                                                               ^^^^
 err|   = help: write its fields (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`)
+err|   = note: lint `recursive_fmt` (correctness)
 
 == lint tests/run/traits_shadow/main.kl
 status 0
@@ -4561,6 +4681,7 @@ err| tests/run/traits_tour.kl:48:1: note: `Named` has a `Drop`, which then would
 err| 48 | impl Drop for Named {
 err|    | ^
 err|   = help: give `Named` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Named` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/traits_views.kl
 status 0
@@ -5426,6 +5547,7 @@ err| tests/run/viewstructs_drop_q22b.kl:5:1: note: `Guard` has a `Drop`, which t
 err| 5 | impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
 err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: give `Guard` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint tests/run/viewstructs_dyn_q19.kl
 status 0

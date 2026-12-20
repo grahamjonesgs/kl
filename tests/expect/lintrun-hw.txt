@@ -23,6 +23,9 @@ unchanged
 == lintrun tests/hw/fields.kl
 unchanged
 
+== lintrun tests/hw/lint_klc_warnings_hw.kl
+unchanged
+
 == lintrun tests/hw/linux_no_driver.kl
 unchanged
 

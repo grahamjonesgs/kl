@@ -15,8 +15,14 @@
 //! `SELF_CHECK` and `sc_fail`: the debug-only internal checks of `klc --self-check`;
 //! the flag is off unless klc-tools sets it and installs selfcheck.kl's hooks.
 //!
-//! Relies on: os (file reads) only. Used by nearly every other module.
+//! klc's warnings are named lints (L7, the lint design's 2.9): `Diag.lint_warning` makes one
+//! with its name from lintnames.kl, kept in `Diag.lint`, never rendered. `LINT_SCOPES` holds the
+//! program's lint attributes (attrs.kl `lint_scopes`, set by merge.kl after each merge), and
+//! `Diags.push` drops a named warning that an `#[allow]` around it silences.
+//!
+//! Relies on: os (file reads) and lintnames.kl (a leaf). Used by nearly every other module.
 use os;
+use lintnames;
 
 /// A half-open byte range `lo..hi` in the position space of all files.
 pub struct Span {
@@ -190,6 +196,9 @@ pub struct Diag {
     helps: [dyn]String,
     /// The quick fixes (not rendered).
     fixes: [dyn]Fix,
+    /// A warning's lint: its index in lintnames.kl, or -1 (an error, an unnamed warning). Not
+    /// rendered by klc (`klc lint` adds `= note: lint NAME (GROUP)`).
+    lint: i64,
 }
 
 /// One edit: `[(span, text)]`.
@@ -209,12 +218,22 @@ pub fn edit2(s1: Span, t1: String, s2: Span, t2: String) -> [dyn]Edit {
 
 impl Diag {
     pub fn error(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [] }
+        Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
     }
 
     /// (klc's `Diag::warning`: a field and a method can't share a name, §1h item 9.)
     pub fn new_warning(span: Span, msg: String) -> Diag {
-        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [] }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
+    }
+
+    /// A warning of klc's that is the lint `name` (lintnames.kl; L7): `#[allow(name)]` around it
+    /// silences it (`Diags.push`).
+    pub fn lint_warning(name: str, span: Span, msg: String) -> Diag {
+        let k = lintnames.find(name);
+        if k < 0 {
+            panic("diag.kl: a warning names a lint that isn't in lintnames.kl");
+        }
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: k }
     }
 
     pub fn note(self: Self, span: Option<Span>, msg: String) -> Diag {
@@ -317,6 +336,47 @@ pub fn repeat(out: *String, s: str, n: i64) {
     }
 }
 
+/// The lint attributes of an item, method, `impl` or trait (L7): the text it spans, and the
+/// levels its attributes set, in order, each word (a group, `all`) spread over its lints
+/// (lintnames.kl indexes).
+pub struct LintScope {
+    lo: u32,
+    hi: u32,
+    lints: [dyn]i64,
+    levels: [dyn]i64,
+}
+
+/// The lint attributes of the program last merged (merge.kl sets it after each merge, from
+/// attrs.kl `lint_scopes`; empty when it has none): what `Diags.push` reads.
+pub var LINT_SCOPES: [dyn]LintScope = [];
+
+/// Is the lint `k` at allow at offset `pos` by the attributes of `scopes` (the default being
+/// warn)? The scopes holding `pos` apply from the widest in, so the innermost wins, and one
+/// scope's settings left to right; `#[warn]` and `#[deny]` undo an outer `#[allow]`.
+pub fn lint_allowed(scopes: []const LintScope, k: i64, pos: u32) -> bool {
+    var holding: [dyn]i64 = [];
+    for i in 0..scopes.len {
+        if scopes[i].lo <= pos && pos < scopes[i].hi {
+            holding.push(i);
+        }
+    }
+    if holding.len == 0 {
+        return false;
+    }
+    // (Widest first: an outer scope's span holds an inner one's.)
+    holding.sort_by_key(|i| scopes[*i].lo as i64 - scopes[*i].hi as i64);
+    var lv = lintnames.WARN;
+    for i in holding.iter() {
+        let sc = &scopes[*i];
+        for j in 0..sc.lints.len {
+            if sc.lints[j] == k {
+                lv = sc.levels[j];
+            }
+        }
+    }
+    lv == lintnames.ALLOW
+}
+
 /// Every diagnostic of the phases, in the order they were pushed.
 pub struct Diags {
     list: [dyn]Diag,
@@ -328,6 +388,15 @@ impl Diags {
     }
 
     pub fn push(var self, d: Diag) {
+        if d.lint >= 0 && d.warning && LINT_SCOPES.len > 0 {
+            // (Taken for the call: a view of the global can't live across it.)
+            let scopes = take(&LINT_SCOPES);
+            let allowed = lint_allowed(scopes[..], d.lint, d.span.lo);
+            LINT_SCOPES = scopes;
+            if allowed {
+                return;
+            }
+        }
         self.list.push(shown_diag(d));
     }
 

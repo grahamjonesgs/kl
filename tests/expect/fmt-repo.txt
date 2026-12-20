@@ -8049,6 +8049,9 @@ same
 == fmt tests/hw/irq_shared_copy.kl
 same
 
+== fmt tests/hw/lint_klc_warnings_hw.kl
+same
+
 == fmt tests/hw/linux_no_driver.kl
 same
 
@@ -8248,6 +8251,9 @@ same
 same
 
 == fmt tests/lint/levels/config.kl
+same
+
+== fmt tests/lint/levels/klc_warnings.kl
 same
 
 == fmt tests/lint/levels/nested/near.kl
@@ -9849,6 +9855,9 @@ same
 same
 
 == fmt tests/run/lint_attributes.kl
+same
+
+== fmt tests/run/lint_klc_warnings.kl
 same
 
 == fmt tests/run/loanhole_cursor_ok.kl

@@ -1,0 +1,47 @@
+// L7 (SELF_HOSTING_PLAN §97): klc's register warnings are named lints, and an `#[allow(NAME)]`
+// on the function around one silences it in `klc build`; the same code in a function without
+// it is the near miss. useless_critical is reported only in a handler, which takes no
+// attributes: only `klc lint` (`-A useless_critical`, a `.kllint`) can allow it, so here it is
+// only the near miss. (tests/run/lint_klc_warnings.kl has klc's other warnings.)
+use board;
+
+shared var n: u32 = 0;
+
+every 5 ms {
+    critical {
+        n += 1;
+    }
+}
+
+#[allow(consuming_read_twice)]
+fn pair_quiet() -> u16 {
+    (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+}
+
+fn pair_loud() -> u16 {
+    (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+}
+
+#[allow(correctness)]
+fn wait_quiet() -> u16 {
+    critical { wait change Board.leds from 0 }
+}
+
+fn wait_loud() -> u16 {
+    critical { wait change Board.leds from 0 }
+}
+
+fn main() {
+    print(pair_quiet(), " ", pair_loud(), "\n");
+    let v = wait_quiet();
+    let w = wait_loud();
+    print(v, " ", w, "\n");
+}
+
+// mock: 0xf0010008=0x41,0xf0040000@2=0x5
+// out: 16705 16705
+// out: 5 5
+// warning: lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
+// warning: lint_klc_warnings_hw.kl:22:34: warning: `Uart.rx_data` is read twice here
+// warning: lint_klc_warnings_hw.kl:31:16: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+// targets: x86

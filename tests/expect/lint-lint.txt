@@ -626,6 +626,40 @@ err|    |        ^^^^^^
 err|   = note: lint `absurd_compare` (correctness)
 err| 1 error found
 
+== lint tests/lint/levels/klc_warnings.kl
+status 1
+err| tests/lint/levels/klc_warnings.kl:25:5: warning: `forget` of an `i64` does nothing: it owns no memory and has no `Drop`
+err| 25 |     forget(k); // lint: noop_drop
+err|    |     ^^^^^^^^^
+err|   = note: a value that owns nothing is copied, and nothing drops it
+err|   = help: remove the call
+err|   = note: lint `noop_drop` (clarity)
+err| tests/lint/levels/klc_warnings.kl:36:5: error: this `unsafe` block does nothing that needs it
+err| 36 |     unsafe { 7 } // lint: unused_unsafe
+err|    |     ^^^^^^^^^^^^
+err|   = note: `unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it
+err|   = note: lint `unused_unsafe` (unused)
+err| tests/lint/levels/klc_warnings.kl:41:5: error: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 41 |     Indent { prev: p } // lint: all_zero_drop
+err|    |     ^^^^^^^^^^^^^^^^^^
+err| tests/lint/levels/klc_warnings.kl:9:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 9 | impl Drop for Indent {
+err|   | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
+err| tests/lint/levels/klc_warnings.kl:50:5: warning: this closure is never called
+err| 50 |     |x: i64| x + 2; // lint: closure_never_called
+err|    |     ^^^^^^^^
+err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
+err|   = note: lint `closure_never_called` (correctness)
+err| tests/lint/levels/klc_warnings.kl:56:9: error: multiple patterns overlap on their endpoints: this range and one above both match `50`
+err| 56 |         50..=u8.MAX => "high", // lint: overlapping_range_endpoints
+err|    |         ^^^^^^^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+err|   = note: lint `overlapping_range_endpoints` (correctness)
+err| 3 errors found
+
 == lint tests/lint/levels/nested/near.kl
 status 0
 err| tests/lint/levels/nested/near.kl:3:9: warning: `a` is never read

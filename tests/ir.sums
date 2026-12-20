@@ -1149,6 +1149,9 @@ d0544a4d7e860dff klausscpu-none tests/run/linked_list.kl
 36528beec630846a x86_64-linux tests/run/lint_attributes.kl
 2028c26d901de1b4 klausscpu-linux tests/run/lint_attributes.kl
 3d96c208bba33bf8 klausscpu-none tests/run/lint_attributes.kl
+0e07f34b2c99208f x86_64-linux tests/run/lint_klc_warnings.kl
+da99b1f47927a31d klausscpu-linux tests/run/lint_klc_warnings.kl
+0bd0aa16494957ef klausscpu-none tests/run/lint_klc_warnings.kl
 518171b175d24934 x86_64-linux tests/run/loanhole_cursor_ok.kl
 f2f4d6071b49afc2 klausscpu-linux tests/run/loanhole_cursor_ok.kl
 f01f3429b9e7dbc6 klausscpu-none tests/run/loanhole_cursor_ok.kl
@@ -3217,6 +3220,8 @@ b9980768e7e25a40 klausscpu-none tests/hw/irq_ack.kl
 66f67b44da173621 klausscpu-none tests/hw/irq_shadowed.kl
 926d19ff02f68af0 klausscpu-none tests/hw/irq_shared_array.kl
 9b41508605cad3ad klausscpu-none tests/hw/irq_shared_copy.kl
+d6674f9c4973cb4e x86_64-linux tests/hw/lint_klc_warnings_hw.kl
+04c2877b12ec97f2 klausscpu-none tests/hw/lint_klc_warnings_hw.kl
 ec69dc42267124ee x86_64-linux tests/hw/linux_no_driver.kl
 425190f6942810c0 klausscpu-linux tests/hw/linux_no_driver.kl
 1fe7eae59d16c97c x86_64-linux tests/hw/mock_devices.kl

@@ -1,0 +1,75 @@
+// lint-args: -A closure_never_called -A useless_critical -D overlapping_range_endpoints
+// L7: klc's own warnings are lints in `klc lint`: each gets the `= note: lint NAME (GROUP)` line,
+// and every level applies, as to a rule's: the default (warn), the command line, the attributes
+// (the innermost winning), and `#[deny]` makes one an error (in `klc build` it stays a warning).
+struct Indent {
+    prev: i64,
+}
+
+impl Drop for Indent {
+    fn drop(var self) {
+        print(self.prev);
+    }
+}
+
+shared var n: u32 = 0;
+
+every 5 ms {
+    critical { // ok: -A useless_critical (a handler takes no attributes)
+        n += 1;
+    }
+}
+
+fn loud() {
+    let k = 5;
+    forget(k); // lint: noop_drop
+}
+
+#[allow(noop_drop)]
+fn quiet() {
+    let k = 6;
+    forget(k); // ok: allowed on the function
+}
+
+#[deny(unused_unsafe)]
+fn denied() -> i64 {
+    unsafe { 7 } // lint: unused_unsafe
+}
+
+#[deny(all_zero_drop)]
+fn zero(p: i64) -> Indent {
+    Indent { prev: p } // lint: all_zero_drop
+}
+
+fn never() {
+    |x: i64| x + 1; // ok: -A closure_never_called
+}
+
+#[warn(closure_never_called)]
+fn never_loud() {
+    |x: i64| x + 2; // lint: closure_never_called
+}
+
+fn grade(v: u8) -> str {
+    match v {
+        0..=50 => "low",
+        50..=u8.MAX => "high", // lint: overlapping_range_endpoints
+    }
+}
+
+#[allow(overlapping_range_endpoints)]
+fn grade_quiet(v: u8) -> str {
+    match v {
+        0..=60 => "low",
+        60..=u8.MAX => "high", // ok: the attribute beats -D
+    }
+}
+
+fn main() {
+    loud();
+    quiet();
+    never();
+    never_loud();
+    let z = zero(1);
+    print(denied(), grade(3), grade_quiet(4), z.prev);
+}

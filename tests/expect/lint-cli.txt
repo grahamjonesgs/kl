@@ -32,6 +32,20 @@ out|
 out|     let safe: u32 = ...;
 out|     if safe >= 0 { ... }        // always true
 
+== lint-cli --explain all_zero_drop
+status 0
+out| lint `all_zero_drop` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A struct or enum literal of a type with a
+out| `Drop` whose value can be all zero while it is live. Kl takes an all-zero value as "not live"
+out| (what a move leaves behind), so its `drop` would never run. Give the type a field that is
+out| non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a
+out| variant that is never live first. If an all-zero value is meant to be "not live", say so with
+out| `#[allow(all_zero_drop)]` on the type: that silences it for every literal of the type.
+out|
+out|     struct Indent { prev: i64 }     // impl Drop for Indent { ... }
+out|     let g = Indent { prev: 0 };     // all zero: a `drop` never runs on it
+
 == lint-cli --explain bool_compare
 status 0
 out| lint `bool_compare` (clarity, warn by default; --fix applies its fix)
@@ -42,6 +56,16 @@ out| when it is more than a name, a call, a field or an index).
 out|
 out|     if done == false { ... }    // before
 out|     if !done { ... }            // after (--fix)
+
+== lint-cli --explain closure_never_called
+status 0
+out| lint `closure_never_called` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A closure written as a statement and never
+out| called: making a closure runs nothing. Call it (`(|x| ...)(5)`), or give it to a function that
+out| calls it.
+out|
+out|     |x: i64| x + 1;                 // made and dropped: nothing runs
 
 == lint-cli --explain collapsible_else_if
 status 0
@@ -58,6 +82,16 @@ out|     } else if c {               // after
 out|         a();
 out|     }
 
+== lint-cli --explain consuming_read_twice
+status 0
+out| lint `consuming_read_twice` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A `consuming` register (reading it has a
+out| side effect: a FIFO's next byte) read twice in one statement, where the order of the reads
+out| is easy to misjudge. Read it once into a variable: `let v = Uart.rx_data;`.
+out|
+out|     let a = pair(Uart.rx_data, Uart.rx_data);   // two reads, two bytes
+
 == lint-cli --explain dead_code
 status 0
 out| lint `dead_code` (unused, warn by default)
@@ -69,6 +103,18 @@ out| count. No fix.
 out|
 out|     fn helper() -> i64 { 3 }    // never called: function `helper` is never used
 
+== lint-cli --explain free_box_not_content
+status 0
+out| lint `free_box_not_content` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). `free` of a `box T` whose `T` is a type
+out| parameter frees the box only (`free` is shallow): for a `T` that owns memory (a `String`, a
+out| `[dyn]` array) that leaks. Return or store the value, give it back to the caller, require
+out| `T: Copy`, or use `drop`, which frees the box and what it holds.
+out|
+out|     fn done<T>(b: box T) { free(b); }     // a `T` that owns memory leaks
+out|     fn done<T>(b: box T) { drop(b); }     // frees both
+
 == lint-cli --explain if_same_then_else
 status 0
 out| lint `if_same_then_else` (correctness, warn by default)
@@ -78,6 +124,17 @@ out| layout aside), so the condition decides nothing: probably a copy-paste slip
 out| are not flagged, nor an `else if`'s branches. No fix.
 out|
 out|     if wide { pad(4) } else { pad(4) }      // one branch was meant to differ
+
+== lint-cli --explain large_closure_copy
+status 0
+out| lint `large_closure_copy` (perf, warn by default)
+out|
+out| klc's own warning (every command reports it). A closure that holds views is passed to its
+out| body by copy, so a large one (here, one holding a big array or tuple) is copied at each call.
+out| Bind the part of the captured value it needs to a `let` first, so that it captures only that.
+out|
+out|     let t = (&acc, big);            // big: [9]i64
+out|     let heavy = |i: i64| *t.0 += t.1[i];    // 80 bytes, copied at each call
 
 == lint-cli --explain let_and_return
 status 0
@@ -129,6 +186,27 @@ out|
 out|     fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before
 out|     fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)
 
+== lint-cli --explain noop_drop
+status 0
+out| lint `noop_drop` (clarity, warn by default)
+out|
+out| klc's own warning (every command reports it). `drop(x)` or `forget(x)` of a value that owns
+out| no memory and has no `Drop`: the value is copied, and nothing frees or drops it, so the call
+out| does nothing. Remove it.
+out|
+out|     forget(n);                      // n: i64
+
+== lint-cli --explain overlapping_range_endpoints
+status 0
+out| lint `overlapping_range_endpoints` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). Two range patterns of a `match` share an
+out| endpoint: the value at both ends goes to the arm above, which is often not what was meant.
+out| If the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out `b`).
+out|
+out|     0..=50 => "low",
+out|     50..=100 => "mid",              // 50 is "low"
+
 == lint-cli --explain question_mark
 status 0
 out| lint `question_mark` (style, warn by default; --fix applies its fix)
@@ -142,6 +220,31 @@ out| the `match` one is offered by the editor when the edited program checks.
 out|
 out|     let Some(w) = word_at(info, k) else { return None };      // before
 out|     let w = word_at(info, k)?;                                 // after (--fix)
+
+== lint-cli --explain raw_outlives_owner
+status 0
+out| lint `raw_outlives_owner` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). An owner is dropped (at the end of its block,
+out| or a temporary at the end of its statement) while a raw pointer made from it may still be
+out| used: the memory is freed, or its `Drop` runs, under the pointer. If anything still uses the
+out| pointer (C code, a structure of raw pointers), keep the memory alive with `forget(x)`; if
+out| nothing does, say so with `drop(x)` before that point. For a temporary, keep the value in a
+out| variable and make the pointer from that.
+out|
+out|     let buf = format("q6");
+out|     keep(&buf[0] as *raw u8);       // a raw pointer made from `buf`
+out| }                                   // `buf` is dropped here, freeing that memory
+
+== lint-cli --explain recursive_fmt
+status 0
+out| lint `recursive_fmt` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A `Display` (or `Debug`) `fmt` that prints
+out| `self` with the trait it is writing calls this `fmt` again, without end. Write its fields
+out| (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`).
+out|
+out|     impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }
 
 == lint-cli --explain redundant_cast
 status 0
@@ -239,6 +342,17 @@ out|
 out|     f.close();                  // before
 out|     let _ = f.close();          // after (--fix), or handle the `Err`
 
+== lint-cli --explain unused_unsafe
+status 0
+out| lint `unused_unsafe` (unused, warn by default)
+out|
+out| klc's own warning (every command reports it). An `unsafe` block holds nothing that needs
+out| it: `unsafe` is for following raw pointers, converting them to views or owners, freeing them,
+out| and calling C functions. Remove it (the editor's quick fix does).
+out|
+out|     for x in unsafe { xs } { ... }  // before
+out|     for x in xs { ... }             // after
+
 == lint-cli --explain unused_varable
 status 2
 err| klc lint: unknown lint or group `unused_varable` (did you mean `unused_variable`?)
@@ -264,6 +378,28 @@ out|     let _from = self.diags.list.len;    // after (--fix)
 out|     Some(v) => {}                       // before
 out|     Some(_v) => {}                      // after: still moved out and dropped here
 
+== lint-cli --explain useless_critical
+status 0
+out| lint `useless_critical` (clarity, warn by default)
+out|
+out| klc's own warning (every command reports it). `critical` in an `interrupt` or `every`
+out| handler, which already runs with interrupts off (under Linux, with the timer signal blocked):
+out| it has no effect. A handler takes no attributes, so only `klc lint` (`-A useless_critical`, or
+out| a `.kllint`) can allow it.
+out|
+out|     interrupt Ctl.beat { critical { Board.leds = 1; } }
+
+== lint-cli --explain wait_without_timeout
+status 0
+out| lint `wait_without_timeout` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A `wait change` with no timeout inside
+out| `critical`, or in a handler, on a register the program can write: interrupts are off, so if
+out| only the program changes it, no handler can run to do so and the wait never ends. Add
+out| `within T ms else { ... }`, or wait outside.
+out|
+out|     let v = critical { wait change Board.leds from 0 };
+
 == lint-cli --explain while_true
 status 0
 out| lint `while_true` (style, warn by default; --fix applies its fix)
@@ -274,6 +410,19 @@ out| unreachable instead of needing a dummy tail. The fix writes `loop`.
 out|
 out|     while true { ... }          // before
 out|     loop { ... }                // after
+
+== lint-cli --explain writable_view_from_raw
+status 0
+out| lint `writable_view_from_raw` (correctness, warn by default)
+out|
+out| klc's own warning (every command reports it). A writable view (`*T`) made from a raw
+out| pointer, of a `T` that owns memory: an assignment through the view drops the old value, so
+out| the memory must already hold a valid `T`. Memory from C (`c.malloc`), or recycled, holds no
+out| value, only bytes. Write uninitialised memory through the raw pointer (`*r = v`,
+out| `(*r).f = v`), which drops nothing, and make the view after that.
+out|
+out|     let p: *Node = &*r;             // a writable view of what `r` points at
+out|     *p = Node { ... };              // drops the old `Node`: there must be one
 
 == lint-cli --frobnicate x.kl
 status 2
@@ -294,36 +443,50 @@ out| Levels, weakest first: each lint's default; the nearest `.kllint` (in the f
 out| else the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the
 out| attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or
 out| method (the innermost wins); then -D warnings, which denies the lints still at warn (not
-out| the compiler's own warnings).
+out| the compiler's own warnings too).
 out| .kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes
 out| no|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.
 out| --names lists every lint name klc accepts in an attribute (its own warnings' too): name,
-out| group, default level. Until L7, klc reads its own all_zero_drop only from a struct's or an
-out| enum's attributes: #[allow] (the name, its group or `all`) silences it and a later #[warn] or
-out| #[deny] undoes that, but it stays a warning; on any other item it is accepted and changes
-out| nothing.
+out| group, default level. klc's own warnings (all_zero_drop, raw_outlives_owner, ...: --list
+out| shows them last) are lints like the others here; `klc build` and `check` read only the
+out| attributes, and only to silence one: #[allow(NAME)] around it (or on the type, for
+out| all_zero_drop) silences it there, and #[warn] or #[deny] inside undoes that but leaves it a
+out| warning.
 
 == lint-cli --list
 status 0
-out| unused_result         correctness  warn  fix  a `Result` from a call is thrown away unread
-out| unreachable_code      correctness  warn       a statement after a `return`, `break`, `continue`, `panic` or endless `loop`
-out| absurd_compare        correctness  warn       `u >= 0` on an unsigned value, `xs.len < 0`: the types decide the answer
-out| unused_variable       unused       warn  fix  a `let`, `var`, `for` or pattern binding that is never read; fix: `_name`
-out| dead_code             unused       warn       a private function nothing calls or names
-out| redundant_cast        clarity      warn  fix  `x as T` where `x` is already a `T`
-out| while_true            style        warn  fix  `while true { ... }` is `loop { ... }`
-out| collapsible_else_if   style        warn  fix  `else { if c { .. } }` is `else if c { .. }`
-out| same_operands         correctness  warn       `x == x`, `a - a`, `c && c`: both sides are the same place
-out| self_assign           correctness  warn  fix  `x = x;`: an assignment of a place to itself
-out| if_same_then_else     correctness  warn       both branches of an `if` are the same code
-out| bool_compare          clarity      warn  fix  `x == true`, `done != false`: a `bool` compared with a literal
-out| redundant_format      perf         warn  fix  `format` inside `format`, or a call-free `format` inside `print`
-out| needless_return       style        warn  fix  `return x;` as a function's last statement
-out| let_and_return        style        warn  fix  `let x = e; x` at the end of a block
-out| match_bool            style        warn  fix  `match b { true => .., false => .. }` is an `if`
-out| single_match          style        warn       a `match` with one arm and `_ => {}` is an `if let`
-out| question_mark         style        warn  fix  `let Some(x) = e else { return None };` is `let x = e?;`
-out| needless_range_loop   style        allow      `for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`
+out| unused_result               correctness  warn  fix  a `Result` from a call is thrown away unread
+out| unreachable_code            correctness  warn       a statement after a `return`, `break`, `continue`, `panic` or endless `loop`
+out| absurd_compare              correctness  warn       `u >= 0` on an unsigned value, `xs.len < 0`: the types decide the answer
+out| unused_variable             unused       warn  fix  a `let`, `var`, `for` or pattern binding that is never read; fix: `_name`
+out| dead_code                   unused       warn       a private function nothing calls or names
+out| redundant_cast              clarity      warn  fix  `x as T` where `x` is already a `T`
+out| while_true                  style        warn  fix  `while true { ... }` is `loop { ... }`
+out| collapsible_else_if         style        warn  fix  `else { if c { .. } }` is `else if c { .. }`
+out| same_operands               correctness  warn       `x == x`, `a - a`, `c && c`: both sides are the same place
+out| self_assign                 correctness  warn  fix  `x = x;`: an assignment of a place to itself
+out| if_same_then_else           correctness  warn       both branches of an `if` are the same code
+out| bool_compare                clarity      warn  fix  `x == true`, `done != false`: a `bool` compared with a literal
+out| redundant_format            perf         warn  fix  `format` inside `format`, or a call-free `format` inside `print`
+out| needless_return             style        warn  fix  `return x;` as a function's last statement
+out| let_and_return              style        warn  fix  `let x = e; x` at the end of a block
+out| match_bool                  style        warn  fix  `match b { true => .., false => .. }` is an `if`
+out| single_match                style        warn       a `match` with one arm and `_ => {}` is an `if let`
+out| question_mark               style        warn  fix  `let Some(x) = e else { return None };` is `let x = e?;`
+out| needless_range_loop         style        allow      `for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`
+out| all_zero_drop               correctness  warn       klc: a value of a type with a `Drop` that can be all zero while live
+out| raw_outlives_owner          correctness  warn       klc: an owner dropped while a raw pointer made from it may be used
+out| free_box_not_content        correctness  warn       klc: `free` of a box of a `T` frees the box, not the `T`
+out| closure_never_called        correctness  warn       klc: a closure made as a statement and never called
+out| unused_unsafe               unused       warn       klc: an `unsafe` block with nothing in it that needs `unsafe`
+out| writable_view_from_raw      correctness  warn       klc: a writable view made from a raw pointer to a value that owns memory
+out| large_closure_copy          perf         warn       klc: a closure holding views, copied at each call, that is large
+out| noop_drop                   clarity      warn       klc: `drop` or `forget` of a value that owns nothing
+out| overlapping_range_endpoints correctness  warn       klc: two range patterns that share an endpoint
+out| recursive_fmt               correctness  warn       klc: a `fmt` that prints `self` the same way, calling itself
+out| wait_without_timeout        correctness  warn       klc: `wait change` with no timeout while interrupts are off
+out| consuming_read_twice        correctness  warn       klc: a `consuming` register read twice in one statement
+out| useless_critical            clarity      warn       klc: `critical` in a handler, where interrupts are off already
 
 == lint-cli --mmio none x.kl
 status 2
@@ -355,6 +518,18 @@ out| match_bool style warn
 out| single_match style warn
 out| question_mark style warn
 out| needless_range_loop style allow
+out| raw_outlives_owner correctness warn
+out| free_box_not_content correctness warn
+out| closure_never_called correctness warn
+out| unused_unsafe unused warn
+out| writable_view_from_raw correctness warn
+out| large_closure_copy perf warn
+out| noop_drop clarity warn
+out| overlapping_range_endpoints correctness warn
+out| recursive_fmt correctness warn
+out| wait_without_timeout correctness warn
+out| consuming_read_twice correctness warn
+out| useless_critical clarity warn
 
 == lint-cli --target z80 x.kl
 status 2

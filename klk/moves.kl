@@ -1361,11 +1361,11 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
         let name = b.p.funcs[b.f].locals[x.l].name.clone();
         let lt = b.lty(x.l);
         var d = if b.p.tys.owns_heap(lt) {
-            Diag.new_warning(x.at, format("`", name, "` is dropped here, freeing the memory a raw pointer was made from"))
+            Diag.lint_warning("raw_outlives_owner", x.at, format("`", name, "` is dropped here, freeing the memory a raw pointer was made from"))
                 .note(Some(x.made), format("the raw pointer is made here"))
                 .help(format("if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(", name, ")`; if nothing does, say so with `drop(", name, ")` before this point"))
         } else {
-            Diag.new_warning(x.at, format("`", name, "` is dropped here, running its `Drop`, and a raw pointer was made from it"))
+            Diag.lint_warning("raw_outlives_owner", x.at, format("`", name, "` is dropped here, running its `Drop`, and a raw pointer was made from it"))
                 .note(Some(x.made), format("the raw pointer is made here"))
                 .help(format("if anything still uses that pointer after this and needs `", name, "` not dropped, keep its `Drop` from running with `forget(", name, ")`; if nothing does, say so with `drop(", name, ")` before this point"))
         };
