@@ -1,0 +1,46 @@
+// klc lint's `redundant_format` (lint-design.md 3.15): a `format` inside `format`, or a calm one
+// inside `print`. Not where unwrapping would reorder the output: `print` prints argument by
+// argument, `format` evaluates all of its arguments first. lintfix runs the program before and
+// after `--fix`.
+// lint-run
+use os;
+
+struct Loud {
+    k: i64,
+}
+
+impl Display for Loud {
+    fn fmt(self, f: *Formatter) {
+        print("[loud]");
+        f.write("L");
+    }
+}
+
+fn side() -> i64 {
+    print("[side]");
+    7
+}
+
+#[allow(redundant_format)]
+fn allowed(a: i64) {
+    print(format("allowed ", a), "\n"); // ok: allowed on the function
+}
+
+fn main() {
+    let lo = 1;
+    let hi = 9;
+    let s = format("s");
+    let xs = [4, 5];
+    print(format("{", lo, "..", hi, "}"), "\n"); // lint: redundant_format
+    print("a", format(lo + hi * 2, s, s.len, -1..1), "\n"); // lint: redundant_format
+    let t = format("<", format(lo, side(), ","), hi, ">"); // lint: redundant_format
+    print(t, "\n");
+    let u = format("<", format(Loud { k: 1 }), side(), ">"); // lint: redundant_format
+    print(u, "\n");
+    print(format("a=", side()), "\n"); // ok: a call, which `print` would run after printing "a="
+    print(format("b=", lo / hi), "\n"); // ok: `/` can panic
+    print(format("c=", xs[1]), "\n"); // ok: an index can panic
+    print(format("d=", Loud { k: 2 }), "\n"); // ok: a user's formatting is code
+    os.eprint(format("e1 ", lo, "\n")); // ok: `os.eprint` writes once per argument
+    allowed(lo);
+}

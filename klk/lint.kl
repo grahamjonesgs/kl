@@ -1,4 +1,4 @@
-//! `klc lint`: the lint tool, first slice (SELF_HOSTING_PLAN §86, step L1a of the lint design,
+//! `klc lint`: the lint tool (SELF_HOSTING_PLAN §86, step L1a of the lint design,
 //! ~/.cache/kl-posth2-tmp/lint-design.md revision 1). Stage: tools (klc-tools only; main.kl
 //! `is_tool` hands `lint` over, and `klc` never loads this module, invariant 13).
 //!
@@ -48,7 +48,10 @@
 //!
 //! `KLK_LINT_TIMES` (hidden): each root's analysis and rules time on stderr. `KLK_LINT_SPOIL=NAME`
 //! (hidden, a test's): `--fix` spoils each file's first fix of lint NAME, so that tests/lint can
-//! show the fixes that fail refused and the others kept.
+//! show the fixes that fail refused and the others kept. `KLK_LINT_PROBE=1` (hidden, a test's):
+//! `--fix` also applies the fixes the editor offers only as probes, of these two lints only:
+//! `single_match`'s and `question_mark`'s `match` form (L4, §91), kept only if the program still
+//! checks, so that tests/lint can check their text and run the fixed program.
 //!
 //! Relies on: pipeline.kl (`analyze_text_m`, `LINT_HOOK`, `LINT_FRONT_HOOK`), lint_rules.kl,
 //! lint_scope.kl, lint_fix.kl, lintnames.kl, diag.kl, paths.kl, process (canonical paths). Used by
@@ -89,7 +92,18 @@ pub fn name(k: i64) -> str {
         4 => "dead_code",
         5 => "redundant_cast",
         6 => "while_true",
-        _ => "collapsible_else_if",
+        7 => "collapsible_else_if",
+        8 => "same_operands",
+        9 => "self_assign",
+        10 => "if_same_then_else",
+        11 => "bool_compare",
+        12 => "redundant_format",
+        13 => "needless_return",
+        14 => "let_and_return",
+        15 => "match_bool",
+        16 => "single_match",
+        17 => "question_mark",
+        _ => "needless_range_loop",
     }
 }
 
@@ -103,9 +117,9 @@ pub fn default_level(k: i64) -> i64 {
     lintnames.default_level(lintnames.find(name(k)))
 }
 
-/// Has the lint a machine-applicable fix (`--fix`)?
+/// Has the lint a machine-applicable fix (`--fix`), at least where its explanation says?
 pub fn auto_fix(k: i64) -> bool {
-    k == lint_rules.UNUSED_RESULT || k == lint_rules.UNUSED_VARIABLE || k == lint_rules.REDUNDANT_CAST || k == lint_rules.WHILE_TRUE || k == lint_rules.COLLAPSIBLE_ELSE_IF
+    k == lint_rules.UNUSED_RESULT || k == lint_rules.UNUSED_VARIABLE || k == lint_rules.REDUNDANT_CAST || k == lint_rules.WHILE_TRUE || k == lint_rules.COLLAPSIBLE_ELSE_IF || k == lint_rules.SELF_ASSIGN || k == lint_rules.BOOL_COMPARE || k == lint_rules.REDUNDANT_FORMAT || k == lint_rules.NEEDLESS_RETURN || k == lint_rules.LET_AND_RETURN || k == lint_rules.MATCH_BOOL || k == lint_rules.QUESTION_MARK
 }
 
 pub fn summary(k: i64) -> str {
@@ -117,7 +131,18 @@ pub fn summary(k: i64) -> str {
         4 => "a private function nothing calls or names",
         5 => "`x as T` where `x` is already a `T`",
         6 => "`while true { ... }` is `loop { ... }`",
-        _ => "`else { if c { .. } }` is `else if c { .. }`",
+        7 => "`else { if c { .. } }` is `else if c { .. }`",
+        8 => "`x == x`, `a - a`, `c && c`: both sides are the same place",
+        9 => "`x = x;`: an assignment of a place to itself",
+        10 => "both branches of an `if` are the same code",
+        11 => "`x == true`, `done != false`: a `bool` compared with a literal",
+        12 => "`format` inside `format`, or a call-free `format` inside `print`",
+        13 => "`return x;` as a function's last statement",
+        14 => "`let x = e; x` at the end of a block",
+        15 => "`match b { true => .., false => .. }` is an `if`",
+        16 => "a `match` with one arm and `_ => {}` is an `if let`",
+        17 => "`let Some(x) = e else { return None };` is `let x = e?;`",
+        _ => "`for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`",
     }
 }
 
@@ -130,7 +155,18 @@ pub fn explain(k: i64) -> str {
         4 => "A private function or method (not `pub`, `main`, a `test`, `export` or `extern`, a trait's\nmethod or an `impl`'s) that nothing reaches from those, transitively: one called only by\nanother unused function is reported too, each at its own definition. Calls from `test fn`s\ncount. No fix.\n\n    fn helper() -> i64 { 3 }    // never called: function `helper` is never used\n",
         5 => "`x as T` where the checker typed `x` as `T` already. An operand that takes its type from\nthe cast's expectation is not flagged (a number literal, `[]`, `None`, a generic call): without\nthe cast it would get another type. A character literal is a `u8` already, so `'.' as u8` is\njust `'.'`. The fix removes ` as T`.\n\n    if name[i] == '.' as u8 {   // before\n    if name[i] == '.' {         // after\n",
         6 => "`while true { ... }` is `loop { ... }`. With `loop` the checker knows the loop ends only by\n`break` or `return`: it can give a value (`break v`), and code after an endless one is seen as\nunreachable instead of needing a dummy tail. The fix writes `loop`.\n\n    while true { ... }          // before\n    loop { ... }                // after\n",
-        _ => "An `else` block that holds only an `if` (with its own `else`s), or an `if let`, is\n`else if`. The fix replaces the block with the `if`, one level less indented; it is not\noffered when the block holds a comment.\n\n    } else {                    // before\n        if c { a(); }\n    }\n    } else if c {               // after\n        a();\n    }\n",
+        7 => "An `else` block that holds only an `if` (with its own `else`s), or an `if let`, is\n`else if`. The fix replaces the block with the `if`, one level less indented; it is not\noffered when the block holds a comment.\n\n    } else {                    // before\n        if c { a(); }\n    }\n    } else if c {               // after\n        a();\n    }\n",
+        8 => "Both sides of `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `&`, `|`, `^`, `-` or `/` are the\nsame place (a local, a global, a field, an element, a `.len`), read with no effect. The answer\nis known (`x == x` is `true`, `n - n` is `0`), so one side was probably meant to differ:\n`a.lo == a.lo` for `a.lo == b.lo`. Only integers, `bool`s and strings: not an `f64`\n(`x != x` is the NaN test), not a type parameter (an instance may be an `f64`), not a struct\nor an enum (its `==` may be a user's `impl`), not a call (`f() == f()`). No fix.\n\n    if p.span.lo == p.span.lo { ... }      // before: always true\n    if p.span.lo == q.span.lo { ... }      // after: what was meant\n",
+        9 => "`x = x;` or `self.f = self.f;` does nothing, so the right-hand side was probably meant to\ndiffer. The fix deletes the statement, only when the place owns nothing (no `Drop`), reads no\nelement (an index can panic) and the statement is alone on its line.\n\n    self.lo = self.lo;          // before\n    self.lo = other.lo;         // after: what was meant\n",
+        10 => "The `if` block and the `else` block are the same code (the same tokens, comments and\nlayout aside), so the condition decides nothing: probably a copy-paste slip. Two empty blocks\nare not flagged, nor an `else if`'s branches. No fix.\n\n    if wide { pad(4) } else { pad(4) }      // one branch was meant to differ\n",
+        11 => "`x == true` is `x`, `x == false` is `!x`, `x != false` is `x` and `x != true` is `!x`: a\n`bool` is a condition already. The fix writes the value (or `!` before it, with brackets\nwhen it is more than a name, a call, a field or an index).\n\n    if done == false { ... }    // before\n    if !done { ... }            // after (--fix)\n",
+        12 => "A `format(...)` as an argument of another `format`, or of `print` when its own arguments call\nnothing and can't panic (literals, locals, fields, `.len`, ranges, arithmetic other than `/`\nand `%`) and are printed by klc itself (numbers, `bool`s, strings, ranges): the inner `String`\nis built on the heap only to be formatted again. The fix passes its arguments to the outer\ncall. Not `os.eprint` (one write per argument: the message would stop being one write), not\n`panic` (it takes one argument), not a `print` whose inner `format` calls anything (`print`\nprints argument by argument, `format` evaluates all first, so the output would reorder).\nInto an outer `format` the fix needs the outer arguments after the inner one to call nothing,\nor the inner arguments to be numbers, `bool`s or literals: the outer `format` reads its\narguments only once all are evaluated, so a later `grow(&s)` could change (or free) the `s`\nthe inner one had already copied.\n\n    print(format(\"{\", lo, \"..\", hi, \"}\"), \"\\n\");      // before\n    print(\"{\", lo, \"..\", hi, \"}\", \"\\n\");              // after (--fix)\n",
+        13 => "`return x;` (or `return;`) as the last statement of a function's body: the body's value is\nreturned anyway. Only the body's top level is flagged, not a `return` inside an `if`, and not\na closure's. The fix removes `return` and the `;`.\n\n    fn f(x: i64) -> i64 { let y = x + 1; return y; }    // before\n    fn f(x: i64) -> i64 { let y = x + 1; y }           // after (--fix)\n",
+        14 => "`let x = e; x` at the end of a block is just `e`. Not when the `let` writes a type (it may be\nwhat makes `e` check: `let e: [dyn]i64 = []; e`), nor a pattern or a let-else. The fix is\nexact: a block's tail ends its own temporaries before the block's locals are dropped, as the\n`let` does.\n\n    let n = self.items.len + 1;     // before\n    n\n    self.items.len + 1              // after (--fix)\n",
+        15 => "`match b { true => A, false => B }` (or `_` for the second arm) is `if b { A } else { B }`.\nThe fix is applied only when the condition makes no temporary that owns something: a `match`\nkeeps its scrutinee's temporaries until the end of the statement, while an `if` drops its\ncondition's at once, so a `Drop` would run earlier. Otherwise bind the condition first.\n\n    match n > 0 { true => a(), false => b() }     // before\n    if n > 0 { a() } else { b() }                 // after (--fix)\n",
+        16 => "A `match` with two arms, the second `_ => {}`, is an `if let` of the first arm's pattern.\nNot with a guard (Kl has no `if let ... && g`). The fix is offered by the editor when the\nedited program checks; `--fix` doesn't apply it.\n\n    match self.peek() {                       // before\n        Tok.Comma => { self.bump(); }\n        _ => {}\n    }\n    if let Tok.Comma = self.peek() {          // after\n        self.bump();\n    }\n",
+        17 => "`let Some(x) = e else { return None };` in a function returning an `Option` is\n`let x = e?;` (`var` stays `var`). `match e { Ok(v) => v, Err(err) => return Err(err) }` (or\nwith `Some` and `None`) is `e?`. Not in a closure, not in a deferred statement, and not when\n`x` is a view of an owner reached through a view, an index or a global (`?` would take it out,\nwhich klc refuses). The let-else fix is applied by --fix (the same drops in the same order);\nthe `match` one is offered by the editor when the edited program checks.\n\n    let Some(w) = word_at(info, k) else { return None };      // before\n    let w = word_at(info, k)?;                                 // after (--fix)\n",
+        _ => "`for i in 0..xs.len` where `i` is only used to read `xs[i]` (or view it, `&xs[i]`), and\nnothing in the loop writes `xs` (no assignment into it, no writable view of it, no `append`,\n`take` or `var self` method on it or on what holds it). `for x in xs` (or `xs.iter()`) says\nthe same with no index to get wrong and no bounds check. Off by default: turn it on with\n`-W needless_range_loop`. No fix yet (the editor's, which needs a fresh name and the borrows\nchecked, is L2's).\n\n    for i in 0..xs.len { total += xs[i]; }    // before\n    for x in xs { total += x; }               // after\n",
     }
 }
 
@@ -321,7 +357,10 @@ fn list() {
         diag.repeat(&out, " ", 22 - n.len);
         append(&out, g);
         diag.repeat(&out, " ", 13 - g.len);
-        append(&out, level_name(default_level(k)), if auto_fix(k) { "  fix  " } else { "       " }, summary(k), "\n");
+        let l = level_name(default_level(k));
+        append(&out, l);
+        diag.repeat(&out, " ", 5 - l.len);
+        append(&out, if auto_fix(k) { " fix  " } else { "      " }, summary(k), "\n");
     }
     print(out);
 }
@@ -933,12 +972,17 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collect
     let src = &r.a.src;
     var out: [dyn]FileFix = [];
     let spoil = os.getenv("KLK_LINT_SPOIL");
+    // (`KLK_LINT_PROBE=1`, hidden, for tests/lint: `--fix` also applies the fixes the editor
+    // offers only as probes, `single_match`'s and `question_mark`'s `match` form (those two
+    // lints' only: a later lint's editor-only fix doesn't join), so that their text is checked;
+    // `--fix` keeps a file's edits only if the program still checks.)
+    let probe = os.getenv("KLK_LINT_PROBE").is_some();
     for k in 0..src.files.len {
         var edits: [dyn]FileEdit = [];
         var spoiled = false;
         for j in 0..r.found.len {
             let f = &r.found[j];
-            if !f.auto || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
+            if !(f.auto || probe && (f.lint == lint_rules.SINGLE_MATCH || f.lint == lint_rules.QUESTION_MARK)) || f.d.fixes.len == 0 || src.file_at(f.d.span.lo) != k || !shown(r, f, cfg, lv, canon) {
                 continue;
             }
             var inside = true;

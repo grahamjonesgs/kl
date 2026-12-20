@@ -1,0 +1,35 @@
+// klc lint's `same_operands` and `self_assign` on a `shared` global (the L4 review's MINOR 2):
+// each read and write of one is a volatile access, and an interrupt handler may change it
+// between two reads, so `ticks - ticks` need not be `0`, and `--fix` must not delete `ticks =
+// ticks;`. A device's register and a call are not places either. lintfix runs the program
+// before and after `--fix`.
+// lint-args: --target x86_64-linux
+// lint-run
+shared var ticks: u32 = 0;
+var plain: u32 = 0;
+
+device Dev at 0xF009_0000 {
+    reg stat : R u64 @ 0x08 { lo: bits 3..0 }
+}
+
+fn f() -> i64 {
+    3
+}
+
+fn main() {
+    print(ticks - ticks, " ", ticks == ticks, "\n"); // ok: `shared`, two volatile reads
+    ticks = ticks; // ok: `shared`, a volatile read and write
+    plain = plain; // lint: self_assign
+    print(f() == f(), "\n"); // ok: calls
+    var xs: [dyn]i64 = [];
+    xs.push(1);
+    xs.push(2);
+    xs.push(3);
+    xs.push(4);
+    print(xs.pop().unwrap() - xs.pop().unwrap(), "\n"); // ok: calls
+    print(Dev.stat == Dev.stat, " ", Dev.stat.lo - Dev.stat.lo, "\n"); // ok: a device's registers
+    let q = xs.len;
+    print(q - q, " ", xs.len == xs.len, " ", xs[0] == xs[0], "\n"); // lint: same_operands
+    let fl = 0.0 / 0.0;
+    print(fl == fl, "\n"); // ok: an `f64` (NaN)
+}

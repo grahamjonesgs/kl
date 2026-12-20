@@ -4,6 +4,98 @@
 == lintfix tests/lint/absurd_compare.kl
 status 0
 
+== lintfix tests/lint/bool_compare.kl
+status 0
+klc lint: tests/lint/bool_compare.kl: fixed 5 (bool_compare 5)
+run status 0
+run| b
+run| not on
+run| false false true false false true
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -23 +23 @@
+diff| -    if b == true { // lint: bool_compare
+diff| +    if b { // lint: bool_compare
+diff| @@ -26 +26 @@
+diff| -    if s.on == false { // lint: bool_compare
+diff| +    if !s.on { // lint: bool_compare
+diff| @@ -29 +29 @@
+diff| -    if false != odd(4) { // lint: bool_compare
+diff| +    if odd(4) { // lint: bool_compare
+diff| @@ -32,2 +32,2 @@
+diff| -    let c = (2 < 3) != true; // lint: bool_compare
+diff| -    let d = b && odd(5) == false; // lint: bool_compare
+diff| +    let c = !(2 < 3); // lint: bool_compare
+diff| +    let d = b && !odd(5); // lint: bool_compare
+
+== lintfix tests/lint/bool_compare_brackets.kl
+status 0
+klc lint: tests/lint/bool_compare_brackets.kl: fixed 22 (bool_compare 22)
+run status 0
+run| true true
+run| true true
+run| true
+run| nf
+run| true false
+run| true
+run| true
+run| true
+run| true
+run| t true
+run| true true
+run| true
+run| truetrue
+run| false
+run| false
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -13 +13 @@
+diff| -    !(x || false) == false // lint: bool_compare
+diff| +    x || false // lint: bool_compare
+diff| @@ -20,3 +20,3 @@
+diff| -    print(!(a & b == true), " ", !(b | a == false), "\n"); // lint: bool_compare
+diff| -    print(!(b & a == true), " ", !(a | b == false), "\n"); // lint: bool_compare
+diff| -    let v = (a || b) == true; // lint: bool_compare
+diff| +    print(!(a & b), " ", !!(b | a), "\n"); // lint: bool_compare
+diff| +    print(!(b & a), " ", !!(a | b), "\n"); // lint: bool_compare
+diff| +    let v = a || b; // lint: bool_compare
+diff| @@ -24 +24 @@
+diff| -    if (a && b) == false { // lint: bool_compare
+diff| +    if !(a && b) { // lint: bool_compare
+diff| @@ -27 +27 @@
+diff| -    let w = !(a || c) == false; // lint: bool_compare
+diff| +    let w = a || c; // lint: bool_compare
+diff| @@ -29,6 +29,6 @@
+diff| -    print(c && ((a || b) == true), "\n"); // lint: bool_compare
+diff| -    print(((a || b) == true) && c, "\n"); // lint: bool_compare
+diff| -    print(c && (b || a) == true, "\n"); // lint: bool_compare
+diff| -    print(!((a ^ b) == false), "\n"); // lint: bool_compare
+diff| -    print((t() && b) != true, "\n"); // lint: bool_compare
+diff| -    print(c && (1 < 2) == true, " ", (-1 < 0) == true, "\n"); // lint: bool_compare
+diff| +    print(c && (a || b), "\n"); // lint: bool_compare
+diff| +    print((a || b) && c, "\n"); // lint: bool_compare
+diff| +    print(c && (b || a), "\n"); // lint: bool_compare
+diff| +    print(!!(a ^ b), "\n"); // lint: bool_compare
+diff| +    print(!(t() && b), "\n"); // lint: bool_compare
+diff| +    print(c && 1 < 2, " ", -1 < 0, "\n"); // lint: bool_compare
+diff| @@ -36,2 +36,2 @@
+diff| -    z = (a || b) == true; // lint: bool_compare
+diff| -    z |= (b && a) != false; // lint: bool_compare
+diff| +    z = a || b; // lint: bool_compare
+diff| +    z |= b && a; // lint: bool_compare
+diff| @@ -39 +39 @@
+diff| -    let xs = [(a || b) == true, (b) == false]; // lint: bool_compare
+diff| +    let xs = [a || b, !b]; // lint: bool_compare
+diff| @@ -41 +41 @@
+diff| -    while (b && c) == true { // lint: bool_compare
+diff| +    while b && c { // lint: bool_compare
+diff| @@ -44 +44 @@
+diff| -    print({ (a || b) == false }, "\n"); // lint: bool_compare
+diff| +    print({ !(a || b) }, "\n"); // lint: bool_compare
+diff| @@ -47 +47 @@
+diff| -        (b && c) == true; // lint: bool_compare
+diff| +        (b && c); // lint: bool_compare
+
 == lintfix tests/lint/collapsible_else_if.kl
 status 0
 klc lint: tests/lint/collapsible_else_if.kl: fixed 3 (collapsible_else_if 3)
@@ -81,6 +173,145 @@ diff| -    while true { // lint: while_true
 diff| +    let _b = 2; // lint: unused_variable
 diff| +    let _c = 3; // lint: unused_variable
 diff| +    loop { // lint: while_true
+
+== lintfix tests/lint/if_same_then_else.kl
+status 0
+
+== lintfix tests/lint/l4_crlf.kl
+status 0
+klc lint: tests/lint/l4_crlf.kl: fixed 5 (self_assign 1, needless_return 1, match_bool 1, single_match 1, question_mark 1)
+run status 0
+run| positive
+run| some 2
+run| last 1
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -13,3 +13 @@
+diff| -    let Some(h) = half(n) else { // lint: question_mark\r
+diff| -        return None;\r
+diff| -    };\r
+diff| +    let h = half(n)?; // lint: question_mark\r
+diff| @@ -20,7 +18,4 @@
+diff| -    match n > 0 { // lint: match_bool\r
+diff| -        true => {\r
+diff| -            print("positive\n");\r
+diff| -        }\r
+diff| -        false => {\r
+diff| -            print("not positive\n");\r
+diff| -        }\r
+diff| +    if n > 0 { // lint: match_bool\r
+diff| +        print("positive\n");\r
+diff| +    } else {\r
+diff| +        print("not positive\n");\r
+diff| @@ -31,5 +26,2 @@
+diff| -    match o { // lint: single_match\r
+diff| -        Some(v) => {\r
+diff| -            print("some ", v, "\n");\r
+diff| -        }\r
+diff| -        _ => {}\r
+diff| +    if let Some(v) = o { // lint: single_match\r
+diff| +        print("some ", v, "\n");\r
+diff| @@ -41 +33 @@
+diff| -    return; // lint: needless_return\r
+diff| +    // lint: needless_return\r
+diff| @@ -46 +38 @@
+diff| -    a = a; // lint: self_assign\r
+diff| +    // lint: self_assign\r
+CR LF: checked for a lone CR; fmt --check with LF line endings
+
+== lintfix tests/lint/l4_crlf_format.kl
+status 0
+klc lint: tests/lint/l4_crlf_format.kl: fixed 8 (self_assign 1, bool_compare 1, redundant_format 1, needless_return 1, let_and_return 1, match_bool 2, question_mark 1)
+run status 0
+run| 2 7 small
+run| 6 4
+run| ab12
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -13,3 +13,2 @@
+diff| -    let x = half(n)\r
+diff| -        .unwrap_or(7);\r
+diff| -    x // lint: let_and_return\r
+diff| +    half(n)\r
+diff| +        .unwrap_or(7) // lint: let_and_return\r
+diff| @@ -20,6 +19,5 @@
+diff| -    b = b; // lint: self_assign\r
+diff| -    if b == false { print("small\n"); } // lint: bool_compare\r
+diff| -    let m = match b { true => 1, false => 2 }; // lint: match_bool\r
+diff| -    let k = match b { // lint: match_bool\r
+diff| -        true => 3, false => 4 };\r
+diff| -    return m + k; // lint: needless_return\r
+diff| +    // lint: self_assign\r
+diff| +    if !b { print("small\n"); } // lint: bool_compare\r
+diff| +    let m = if b { 1 } else { 2 }; // lint: match_bool\r
+diff| +    let k = if b { 3 } else { 4 }; // lint: match_bool\r
+diff| +    m + k // lint: needless_return\r
+diff| @@ -29 +27 @@
+diff| -    let v = match o { Some(v) => v, None => return None }; // lint: question_mark\r
+diff| +    let v = o?; // lint: question_mark\r
+diff| @@ -35 +33 @@
+diff| -    print(format("a", format("b", 1)), qm(Some(2)).unwrap_or(0), "\n"); // lint: redundant_format\r
+diff| +    print("a", "b", 1, qm(Some(2)).unwrap_or(0), "\n"); // lint: redundant_format\r
+CR LF: checked for a lone CR; fmt --check with LF line endings
+
+== lintfix tests/lint/l4_text.kl
+status 0
+run status 0
+run| a
+run|                 b
+run| 2
+run| 3 4
+run| 5
+run: the same before and after --fix
+run-checked: the same before and after --fix
+
+== lintfix tests/lint/let_and_return.kl
+status 0
+klc lint: tests/lint/let_and_return.kl: fixed 6 (let_and_return 6)
+run status 0
+run| 2
+run| drop 12
+run| drop 2
+run| 14
+run| drop 3
+run| 4 yes no
+run| 0 4 6 21 8
+run| drop 20
+run| 20
+run| [40]
+run| drop 40
+run| [30]
+run| drop 30
+run| drop 41
+run| drop 4
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -24,2 +24 @@
+diff| -    let y = k + 1;
+diff| -    y // lint: let_and_return
+diff| +    k + 1 // lint: let_and_return
+diff| @@ -30,2 +29 @@
+diff| -    let n = mk(k + 10).k + local.k;
+diff| -    n // lint: let_and_return
+diff| +    mk(k + 10).k + local.k // lint: let_and_return
+diff| @@ -36,2 +34 @@
+diff| -    var d = mk(k + 1);
+diff| -    d // lint: let_and_return
+diff| +    mk(k + 1) // lint: let_and_return
+diff| @@ -41,3 +38,2 @@
+diff| -    let s = if c {
+diff| -        let t = format("yes");
+diff| -        t // lint: let_and_return
+diff| +    if c {
+diff| +        format("yes") // lint: let_and_return
+diff| @@ -46,2 +42 @@
+diff| -    };
+diff| -    s // lint: let_and_return
+diff| +    } // lint: let_and_return
+diff| @@ -94,2 +89 @@
+diff| -        let x = mk(20).k;
+diff| -        x // lint: let_and_return
+diff| +        mk(20).k // lint: let_and_return
 
 == lintfix tests/lint/levels/attrs.kl
 status 1
@@ -187,6 +418,162 @@ status 0
 == lintfix tests/lint/levels/skipped.kl
 status 0
 
+== lintfix tests/lint/match_bool.kl
+status 0
+klc lint: tests/lint/match_bool.kl: fixed 3 (match_bool 3)
+run status 0
+run| 1 2
+run| positive
+run| still
+run| not positive
+run| yes no
+run| true arm
+run| drop 51
+run| 1 1 0
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -22 +22 @@
+diff| -    match b { true => 1, false => 2 } // lint: match_bool
+diff| +    if b { 1 } else { 2 } // lint: match_bool
+diff| @@ -26,8 +26,5 @@
+diff| -    match n > 0 { // lint: match_bool
+diff| -        false => {
+diff| -            print("not positive\n");
+diff| -        }
+diff| -        true => {
+diff| -            print("positive\n");
+diff| -            print("still\n");
+diff| -        }
+diff| +    if n > 0 { // lint: match_bool
+diff| +        print("positive\n");
+diff| +        print("still\n");
+diff| +    } else {
+diff| +        print("not positive\n");
+diff| @@ -38 +35 @@
+diff| -    match !b { true => "no", _ => "yes" } // lint: match_bool
+diff| +    if !b { "no" } else { "yes" } // lint: match_bool
+
+== lintfix tests/lint/match_bool_else.kl
+status 0
+klc lint: tests/lint/match_bool_else.kl: fixed 5 (match_bool 5)
+run status 0
+run| t
+run| t2
+run| t3
+run| t4
+run| f
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -5,8 +5,5 @@
+diff| -    match c { true => print("t\n"), false => {} } // lint: match_bool
+diff| -    match c { false => {}, true => print("t2\n") } // lint: match_bool
+diff| -    match c { true => print("t3\n"), _ => {} } // lint: match_bool
+diff| -    match c { // lint: match_bool
+diff| -        true => {
+diff| -            print("t4\n");
+diff| -        }
+diff| -        false => {}
+diff| +    if c { print("t\n") } // lint: match_bool
+diff| +    if c { print("t2\n") } // lint: match_bool
+diff| +    if c { print("t3\n") } // lint: match_bool
+diff| +    if c { // lint: match_bool
+diff| +        print("t4\n");
+diff| @@ -14 +11 @@
+diff| -    match c { true => {}, false => print("f\n") } // lint: match_bool
+diff| +    if c {} else { print("f\n") } // lint: match_bool
+
+== lintfix tests/lint/needless_range_loop.kl
+status 0
+
+== lintfix tests/lint/needless_return.kl
+status 0
+klc lint: tests/lint/needless_return.kl: fixed 5 (needless_return 4, let_and_return 1)
+run status 0
+run| mk 1
+run| mk 2
+run| drop 2
+run| defer 1
+run| drop 1
+run| 3
+run| 4
+run| unit 3
+run| mk 4
+run| 3 5 4
+run| 2
+run| drop 4
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -24 +24 @@
+diff| -    return d.k + mk(k + 1).k; // lint: needless_return
+diff| +    d.k + mk(k + 1).k // lint: needless_return
+diff| @@ -28 +28 @@
+diff| -    return k * 2 // lint: needless_return
+diff| +    k * 2 // lint: needless_return
+diff| @@ -33 +33 @@
+diff| -    return; // lint: needless_return
+diff| +    // lint: needless_return
+diff| @@ -37,2 +37 @@
+diff| -    let a = mk(k);
+diff| -    return a; // lint: needless_return
+diff| +    mk(k) // lint: needless_return
+
+== lintfix tests/lint/question_mark.kl
+status 0
+klc lint: tests/lint/question_mark.kl: fixed 4 (question_mark 4)
+run status 0
+run| find 8
+run| drop 8
+run| drop 108
+run| 3
+run| find 6
+run| drop 6
+run| drop 106
+run| -1
+run| find 0
+run| drop 100
+run| -1
+run| 5
+run| 3 2 odd
+run| -1
+run| 2 2 2
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -31,5 +31,3 @@
+diff| -    let Some(d) = find(k) else { return None }; // lint: question_mark
+diff| -    let Some(h) = half(d.k) else { // lint: question_mark
+diff| -        return None;
+diff| -    };
+diff| -    var Some(m) = half(h) else { return None; }; // lint: question_mark
+diff| +    let d = find(k)?; // lint: question_mark
+diff| +    let h = half(d.k)?; // lint: question_mark
+diff| +    var m = half(h)?; // lint: question_mark
+diff| @@ -41 +39 @@
+diff| -    let Some(v) = *p else { return None }; // lint: question_mark
+diff| +    let v = (*p)?; // lint: question_mark
+
+== lintfix tests/lint/question_mark_match.kl
+status 0
+klc lint: tests/lint/question_mark_match.kl: fixed 4 (question_mark 4)
+run status 0
+run| 8 -1
+run| 2 -1
+run| wrapped: bad y
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -16,5 +16,2 @@
+diff| -    let v = match parse(s) { // lint: question_mark
+diff| -        Ok(v) => v,
+diff| -        Err(e) => return Err(e),
+diff| -    };
+diff| -    let w = match parse(s) { Err(e) => { return Err(e); } Ok(w) => w }; // lint: question_mark
+diff| +    let v = parse(s)?; // lint: question_mark
+diff| +    let w = parse(s)?; // lint: question_mark
+diff| @@ -25,2 +22,2 @@
+diff| -    let h = match half(n) { Some(h) => h, None => return None }; // lint: question_mark
+diff| -    let q = match half(h) { Some(q) => q, _ => return None }; // lint: question_mark
+diff| +    let h = half(n)?; // lint: question_mark
+diff| +    let q = half(h)?; // lint: question_mark
+
 == lintfix tests/lint/redundant_cast.kl
 status 0
 klc lint: tests/lint/redundant_cast.kl: fixed 5 (redundant_cast 5)
@@ -216,8 +603,197 @@ diff| +    let y = s - 1 + 2; // lint: redundant_cast
 diff| +    let z = pass(s + 1); // lint: redundant_cast
 diff| +    let w = (s + 1) * 2; // lint: redundant_cast
 
+== lintfix tests/lint/redundant_format.kl
+status 0
+klc lint: tests/lint/redundant_format.kl: fixed 3 (redundant_format 3)
+run status 0
+run| {1..9}
+run| a19s1-1..1
+run| [side]<17,9>
+run| [loud][side]<L7>
+run| [side]a=7
+run| b=0
+run| c=5
+run| [loud]d=L
+run| allowed 1
+run-err| e1 1
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -34,3 +34,3 @@
+diff| -    print(format("{", lo, "..", hi, "}"), "\n"); // lint: redundant_format
+diff| -    print("a", format(lo + hi * 2, s, s.len, -1..1), "\n"); // lint: redundant_format
+diff| -    let t = format("<", format(lo, side(), ","), hi, ">"); // lint: redundant_format
+diff| +    print("{", lo, "..", hi, "}", "\n"); // lint: redundant_format
+diff| +    print("a", lo + hi * 2, s, s.len, -1..1, "\n"); // lint: redundant_format
+diff| +    let t = format("<", lo, side(), ",", hi, ">"); // lint: redundant_format
+
+== lintfix tests/lint/redundant_format_later.kl
+status 0
+klc lint: tests/lint/redundant_format_later.kl: fixed 7 (redundant_format 7)
+run status 0
+run| old 7
+run| abc 8
+run| bee 1
+run| xyz!8
+run| reset 1
+run| 1 2
+run| lit 3
+run| new3|x
+run| abc+more+more 13
+run| new 7
+run| abc+more+more 18
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -39 +39 @@
+diff| -    format(format(*v), " ", n) // lint: redundant_format
+diff| +    format(*v, " ", n) // lint: redundant_format
+diff| @@ -64 +64 @@
+diff| -    let n = format(format(N), " ", inc_n()); // lint: redundant_format
+diff| +    let n = format(N, " ", inc_n()); // lint: redundant_format
+diff| @@ -66 +66 @@
+diff| -    let e = format(format("lit"), " ", inc_n()); // lint: redundant_format
+diff| +    let e = format("lit", " ", inc_n()); // lint: redundant_format
+diff| @@ -69 +69 @@
+diff| -    let w = format(format(G, N,), "|", format("x")); // lint: redundant_format
+diff| +    let w = format(G, N, "|", "x"); // lint: redundant_format
+diff| @@ -72,2 +72,2 @@
+diff| -    print(format(G), " ", set_g(), "\n"); // lint: redundant_format
+diff| -    print(format(s), " ", grow(&s), "\n"); // lint: redundant_format
+diff| +    print(G, " ", set_g(), "\n"); // lint: redundant_format
+diff| +    print(s, " ", grow(&s), "\n"); // lint: redundant_format
+
+== lintfix tests/lint/redundant_format_nested.kl
+status 0
+klc lint: tests/lint/redundant_format_nested.kl: fixed 9 (redundant_format 9)
+run status 0
+run| ab1
+run| ab1
+run| ab12
+run| x-y1
+run| z
+run| [side]cd3
+run| [side]e3
+run| fgh1
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -13,2 +13,2 @@
+diff| -    print(format("a", format("b", n)), "\n"); // lint: redundant_format
+diff| -    let s = format("a", format("b", 1)); // lint: redundant_format
+diff| +    print("a", "b", n, "\n"); // lint: redundant_format
+diff| +    let s = format("a", "b", 1); // lint: redundant_format
+diff| @@ -16,3 +16,3 @@
+diff| -    print(format("a", format("b", 1)), 2, "\n"); // lint: redundant_format
+diff| -    print(format(format("x"), "-", format("y", n)), "\n"); // lint: redundant_format
+diff| -    print(format(format("z")), "\n"); // lint: redundant_format
+diff| +    print("a", "b", 1, 2, "\n"); // lint: redundant_format
+diff| +    print("x", "-", "y", n, "\n"); // lint: redundant_format
+diff| +    print("z", "\n"); // lint: redundant_format
+diff| @@ -20,2 +20,2 @@
+diff| -    print(format("c", format("d", side())), "\n"); // lint: redundant_format
+diff| -    print(format(format("e"), side()), "\n"); // lint: redundant_format
+diff| +    print(format("c", "d", side()), "\n"); // lint: redundant_format
+diff| +    print(format("e", side()), "\n"); // lint: redundant_format
+diff| @@ -23 +23 @@
+diff| -    print(format("f", format("g", format("h", n))), "\n"); // lint: redundant_format
+diff| +    print("f", "g", "h", n, "\n"); // lint: redundant_format
+
+== lintfix tests/lint/same_operands.kl
+status 1
+
+== lintfix tests/lint/same_operands_shared.kl
+status 0
+klc lint: tests/lint/same_operands_shared.kl: fixed 1 (self_assign 1)
+run status 0
+run| 0 true
+run| true
+run| 1
+run| true 0
+run| 0 true true
+run| false
+run-err| mmio: read  Dev.stat @0xf0090008 -> 0x0
+run-err| mmio: read  Dev.stat @0xf0090008 -> 0x0
+run-err| mmio: read  Dev.stat @0xf0090008 -> 0x0
+run-err| mmio: read  Dev.stat @0xf0090008 -> 0x0
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -22 +22 @@
+diff| -    plain = plain; // lint: self_assign
+diff| +    // lint: self_assign
+
+== lintfix tests/lint/self_assign.kl
+status 0
+klc lint: tests/lint/self_assign.kl: fixed 4 (self_assign 4)
+run status 0
+run| 3 2 p 3 7 4
+run| drop 7
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -12 +12 @@
+diff| -        self.x = self.x; // lint: self_assign
+diff| +        // lint: self_assign
+diff| @@ -37 +37 @@
+diff| -    a = a; // lint: self_assign
+diff| +    // lint: self_assign
+diff| @@ -45 +45 @@
+diff| -    d.k = d.k; // lint: self_assign
+diff| +    // lint: self_assign
+diff| @@ -48 +48 @@
+diff| -        a = a; // lint: self_assign
+diff| +        // lint: self_assign
+
+== lintfix tests/lint/single_match.kl
+status 0
+klc lint: tests/lint/single_match.kl: fixed 4 (single_match 4)
+run status 0
+run| comma
+run| comma or num
+run| other
+run| allowed comma
+run| num 3
+run| comma or num
+run| big
+run| other
+run| word w
+run| got 5
+run| drop 5
+run| after 5
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -29,4 +29 @@
+diff| -    match *t { // lint: single_match
+diff| -        Tok.Comma => print("comma\n"),
+diff| -        _ => {}
+diff| -    }
+diff| +    if let Tok.Comma = *t { print("comma\n"); } // lint: single_match
+diff| @@ -36,5 +33,2 @@
+diff| -    match *t { // lint: single_match
+diff| -        Tok.Num(n) => {
+diff| -            print("num ", n, "\n");
+diff| -        }
+diff| -        _ => {}
+diff| +    if let Tok.Num(n) = *t { // lint: single_match
+diff| +        print("num ", n, "\n");
+diff| @@ -45,5 +39,2 @@
+diff| -    match *t { // lint: single_match
+diff| -        Tok.Comma | Tok.Num(_) => {
+diff| -            print("comma or num\n");
+diff| -        }
+diff| -        _ => {}
+diff| +    if let Tok.Comma | Tok.Num(_) = *t { // lint: single_match
+diff| +        print("comma or num\n");
+diff| @@ -54,4 +45 @@
+diff| -    match mk(k) { // lint: single_match
+diff| -        Some(d) => print("got ", d.k, "\n"),
+diff| -        _ => {}
+diff| -    }
+diff| +    if let Some(d) = mk(k) { print("got ", d.k, "\n"); } // lint: single_match
+
 == lintfix tests/lint/unreachable_code.kl
 status 0
+klc lint: tests/lint/unreachable_code.kl: fixed 1 (question_mark 1)
+diff| @@ -47 +47 @@
+diff| -    let Some(w) = o else { return None }; // ok: only the `else` returns // lint: question_mark
+diff| +    let w = o?; // ok: only the `else` returns // lint: question_mark
 
 == lintfix tests/lint/unused_result.kl
 status 0

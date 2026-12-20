@@ -1,0 +1,66 @@
+// klc lint's `same_operands` (lint-design.md 3.3): both sides of a comparison, `&&`, `||`, `&`,
+// `|`, `^`, `-` or `/` are the same place, read with no effect.
+struct P {
+    lo: i64,
+    hi: i64,
+    xs: [3]i64,
+}
+
+struct V {
+    x: i64,
+}
+
+impl PartialEq for V {
+    fn eq(self, o: *const V) -> bool {
+        print("eq called\n");
+        self.x == o.x
+    }
+}
+
+var G: i64 = 4;
+
+fn next(n: *i64) -> i64 {
+    *n += 1;
+    *n
+}
+
+fn generic<T: PartialEq>(a: T) -> bool {
+    a == a // ok: `T` may be an `f64` in some instance
+}
+
+#[allow(same_operands)]
+fn allowed(a: i64) -> bool {
+    a == a // ok: allowed on the function
+}
+
+#[deny(same_operands)]
+fn denied(a: i64) -> bool {
+    a <= a // lint: same_operands
+}
+
+fn main() {
+    let a = 3;
+    let p = P { lo: 1, hi: 2, xs: [1, 2, 3] };
+    let q = P { lo: 1, hi: 5, xs: [0, 0, 0] };
+    let s = format("s");
+    let b = true;
+    let f = 1.5;
+    var n = 0;
+    let i = 1;
+    print(a == a, "\n"); // lint: same_operands
+    print(p.lo < p.lo, " ", p.lo < q.lo, "\n"); // lint: same_operands
+    print(p.xs[1] >= p.xs[1], " ", p.xs[i] != p.xs[i], "\n"); // lint: same_operands
+    print(b && b, " ", b || !b, "\n"); // lint: same_operands
+    print(a - a, " ", a / a, " ", a ^ a, " ", a + a, " ", a * a, "\n"); // lint: same_operands
+    print(s == s, " ", s.len - s.len, " ", s >= s, "\n"); // lint: same_operands
+    print(G == G, "\n"); // lint: same_operands
+    print(p.xs == p.xs, "\n"); // lint: same_operands
+    print(f != f, " ", f == f, "\n"); // ok: `x != x` is the NaN test
+    print(next(&n) == next(&n), "\n"); // ok: two calls, two values
+    print(3 == 3, " ", "" == "", "\n"); // ok: no place at all
+    let v = V { x: 1 };
+    print(v == v, "\n"); // ok: a user's `impl PartialEq` is a call
+    print(p.lo == q.lo, " ", a == i, "\n"); // ok: different places
+    assert_eq(a, a); // ok: no `==` written (klc's own comparison)
+    print(generic(2), " ", allowed(a), " ", denied(a), "\n");
+}

@@ -1,0 +1,51 @@
+// klc lint's `self_assign` (lint-design.md 3.4): `x = x;` does nothing. The fix deletes the
+// statement when the place owns nothing and reads no element; lintfix runs the program before
+// and after `--fix`.
+// lint-run
+struct P {
+    x: i64,
+    name: String,
+}
+
+impl P {
+    fn touch(var self) {
+        self.x = self.x; // lint: self_assign
+        self.x += 1;
+    }
+}
+
+#[allow(all_zero_drop)]
+struct D {
+    k: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.k, "\n");
+    }
+}
+
+#[allow(self_assign)]
+fn allowed(k: i64) -> i64 {
+    var a = k;
+    a = a; // ok: allowed on the function
+    a
+}
+
+fn main() {
+    var a = 3;
+    a = a; // lint: self_assign
+    var p = P { x: 1, name: format("p") };
+    p.touch();
+    p.name = p.name; // lint: self_assign
+    var xs = [1, 2, 3];
+    let i = 2;
+    xs[i] = xs[i]; // lint: self_assign
+    var d = D { k: 7 };
+    d.k = d.k; // lint: self_assign
+    a = a + 0; // ok: not the same expression
+    if a > 0 {
+        a = a; // lint: self_assign
+    }
+    print(a, " ", p.x, " ", p.name, " ", xs[2], " ", d.k, " ", allowed(4), "\n");
+}

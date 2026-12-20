@@ -1,0 +1,24 @@
+// klc lint's `redundant_format`, a `format` in a `format` in a `print` (the L4 review's MINOR 3):
+// flattening the inner `format` alone made the outer one a new `print` hit, so `--fix` undid it.
+// The fix takes both levels at once when the outer `format`'s arguments, the inner one's in its
+// place, are calm. lintfix runs the program before and after `--fix`.
+// lint-run
+fn side() -> i64 {
+    print("[side]");
+    3
+}
+
+fn main() {
+    let n = 1;
+    print(format("a", format("b", n)), "\n"); // lint: redundant_format
+    let s = format("a", format("b", 1)); // lint: redundant_format
+    print(s, "\n");
+    print(format("a", format("b", 1)), 2, "\n"); // lint: redundant_format
+    print(format(format("x"), "-", format("y", n)), "\n"); // lint: redundant_format
+    print(format(format("z")), "\n"); // lint: redundant_format
+    // One level: `side()` keeps the outer `format` from being a `print` hit.
+    print(format("c", format("d", side())), "\n"); // lint: redundant_format
+    print(format(format("e"), side()), "\n"); // lint: redundant_format
+    // Three levels: two rounds.
+    print(format("f", format("g", format("h", n))), "\n"); // lint: redundant_format
+}

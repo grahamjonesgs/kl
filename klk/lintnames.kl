@@ -20,7 +20,7 @@ pub let WARN: i64 = 1;
 pub let DENY: i64 = 2;
 
 /// How many names the table holds.
-pub let COUNT: i64 = 9;
+pub let COUNT: i64 = 20;
 
 /// The `k`th name (0 <= k < COUNT).
 pub fn name(k: i64) -> str {
@@ -39,23 +39,37 @@ pub fn name(k: i64) -> str {
         5 => "dead_code",
         6 => "redundant_cast",
         7 => "while_true",
-        _ => "collapsible_else_if",
+        8 => "collapsible_else_if",
+        // L4's: the remaining rules on the tree and the source.
+        9 => "same_operands",
+        10 => "self_assign",
+        11 => "if_same_then_else",
+        12 => "bool_compare",
+        13 => "redundant_format",
+        14 => "needless_return",
+        15 => "let_and_return",
+        16 => "match_bool",
+        17 => "single_match",
+        18 => "question_mark",
+        _ => "needless_range_loop",
     }
 }
 
 /// The group of the `k`th name.
 pub fn group(k: i64) -> str {
     match k {
-        0 | 1 | 2 | 3 => "correctness",
+        0 | 1 | 2 | 3 | 9 | 10 | 11 => "correctness",
         4 | 5 => "unused",
-        6 => "clarity",
+        6 | 12 => "clarity",
+        13 => "perf",
         _ => "style",
     }
 }
 
 /// The level of the `k`th name when nothing sets it.
 pub fn default_level(k: i64) -> i64 {
-    if k < 0 || k >= COUNT {
+    // (`needless_range_loop` is off until L6 shows its fix rate: lint design 3.23.)
+    if k < 0 || k >= COUNT || k == 19 {
         return ALLOW;
     }
     WARN

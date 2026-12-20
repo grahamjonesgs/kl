@@ -1,0 +1,45 @@
+// klc lint's `question_mark` (lint-design.md 3.22), its `match` form: `match e { Ok(v) => v,
+// Err(x) => return Err(x) }` is `e?`. Its fix is a probe (the editor's, when the edited program
+// checks; plain `--fix` never applies it): `KLK_LINT_PROBE` (hidden) makes `--fix` apply it, so
+// that its text is checked, and lintfix runs the program before and after.
+// lint-env: KLK_LINT_PROBE=1
+// lint-run
+fn parse(s: str) -> Result<i64, String> {
+    if s.len > 0 && s[0] >= '0' && s[0] <= '9' { Ok((s[0] - '0') as i64) } else { Err(format("bad ", s)) }
+}
+
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn twice(s: str) -> Result<i64, String> {
+    let v = match parse(s) { // lint: question_mark
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    let w = match parse(s) { Err(e) => { return Err(e); } Ok(w) => w }; // lint: question_mark
+    Ok(v + w)
+}
+
+fn quarter(n: i64) -> Option<i64> {
+    let h = match half(n) { Some(h) => h, None => return None }; // lint: question_mark
+    let q = match half(h) { Some(q) => q, _ => return None }; // lint: question_mark
+    Some(q)
+}
+
+fn wrapped(s: str) -> Result<i64, String> {
+    let v = match parse(s) { // ok: the error is changed
+        Ok(v) => v,
+        Err(e) => return Err(format("wrapped: ", e)),
+    };
+    Ok(v)
+}
+
+fn main() {
+    print(twice("4").unwrap_or(-1), " ", twice("x").unwrap_or(-1), "\n");
+    print(quarter(8).unwrap_or(-1), " ", quarter(6).unwrap_or(-1), "\n");
+    match wrapped("y") {
+        Ok(v) => print(v, "\n"),
+        Err(e) => print(e, "\n"),
+    }
+}

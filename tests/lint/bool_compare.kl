@@ -1,0 +1,39 @@
+// klc lint's `bool_compare` (lint-design.md 3.14): a `bool` compared with `true` or `false`.
+// The fix writes the value, or `!` before it (with brackets when it is more than a name, a
+// call, a field or an index); lintfix runs the program before and after `--fix`.
+// lint-run
+let YES: bool = true;
+
+struct S {
+    on: bool,
+}
+
+fn odd(n: i64) -> bool {
+    n % 2 == 1
+}
+
+#[allow(bool_compare)]
+fn allowed(b: bool) -> bool {
+    b == true // ok: allowed on the function
+}
+
+fn main() {
+    let b = odd(3);
+    let s = S { on: false };
+    if b == true { // lint: bool_compare
+        print("b\n");
+    }
+    if s.on == false { // lint: bool_compare
+        print("not on\n");
+    }
+    if false != odd(4) { // lint: bool_compare
+        print("odd 4\n");
+    }
+    let c = (2 < 3) != true; // lint: bool_compare
+    let d = b && odd(5) == false; // lint: bool_compare
+    let e = b == YES; // ok: a constant, not a literal
+    let f = true == false; // ok: two literals
+    let g = b == s.on; // ok: two values
+    assert_eq(b, true); // ok: no `==` written (klc's own comparison)
+    print(c, " ", d, " ", e, " ", f, " ", g, " ", allowed(b), "\n");
+}

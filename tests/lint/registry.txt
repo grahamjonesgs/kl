@@ -10,3 +10,14 @@ dead_code unused warn
 redundant_cast clarity warn
 while_true style warn
 collapsible_else_if style warn
+same_operands correctness warn
+self_assign correctness warn
+if_same_then_else correctness warn
+bool_compare clarity warn
+redundant_format perf warn
+needless_return style warn
+let_and_return style warn
+match_bool style warn
+single_match style warn
+question_mark style warn
+needless_range_loop style allow

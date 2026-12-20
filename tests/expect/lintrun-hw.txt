@@ -5,7 +5,8 @@
 unchanged
 
 == lintrun tests/hw/consuming_no_warning.kl
-unchanged
+klc lint: tests/hw/consuming_no_warning.kl: fixed 1 (let_and_return 1)
+run as stored
 
 == lintrun tests/hw/consuming_warning.kl
 unchanged
@@ -80,7 +81,8 @@ unchanged
 unchanged
 
 == lintrun tests/hw/wait_change_precedence.kl
-unchanged
+klc lint: tests/hw/wait_change_precedence.kl: fixed 1 (bool_compare 1)
+run as stored
 
 == lintrun tests/hw/wait_option.kl
 unchanged

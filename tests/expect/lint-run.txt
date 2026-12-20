@@ -9,6 +9,11 @@ status 0
 
 == lint tests/run/array_sum.kl
 status 0
+err| tests/run/array_sum.kl:5:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 5 |     return total;
+err|   |     ^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/arrays.kl
 status 0
@@ -67,6 +72,11 @@ status 0
 
 == lint tests/run/at_patterns.kl
 status 0
+err| tests/run/at_patterns.kl:81:5: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 81 |     match m {
+err|    |     ^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
 
 == lint tests/run/atomic_bool.kl
 status 0
@@ -231,12 +241,489 @@ err| 54 |         let a = format("ret");
 err|    |             ^
 err|   = help: name it `_a` to keep it
 err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_block_values.kl:55:40: warning: `b` is returned right after it is bound
+err| 55 |         return { let b = format("rb"); b };
+err|    |                                        ^
+err| tests/run/autodrop_block_values.kl:55:22: note: bound here
+err| 55 |         return { let b = format("rb"); b };
+err|    |                      ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:57:29: warning: `a` is returned right after it is bound
+err| 57 |     { let a = format("rt"); a }
+err|    |                             ^
+err| tests/run/autodrop_block_values.kl:57:11: note: bound here
+err| 57 |     { let a = format("rt"); a }
+err|    |           ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:62:35: warning: `a` is returned right after it is bound
+err| 62 |     print({ let a = format("p1"); a }, "\n");
+err|    |                                   ^
+err| tests/run/autodrop_block_values.kl:62:17: note: bound here
+err| 62 |     print({ let a = format("p1"); a }, "\n");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:63:40: warning: `a` is returned right after it is bound
+err| 63 |     print(if c { let a = format("p2"); a } else { format("x") }, "\n");
+err|    |                                        ^
+err| tests/run/autodrop_block_values.kl:63:22: note: bound here
+err| 63 |     print(if c { let a = format("p2"); a } else { format("x") }, "\n");
+err|    |                      ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:65:44: warning: `a` is returned right after it is bound
+err| 65 |     let f = format({ let a = format("f1"); a }, "|", match c { true => { let a = format("f2"); a }, false => format("x") });
+err|    |                                            ^
+err| tests/run/autodrop_block_values.kl:65:26: note: bound here
+err| 65 |     let f = format({ let a = format("f1"); a }, "|", match c { true => { let a = format("f2"); a }, false => format("x") });
+err|    |                          ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:65:54: warning: `match` on a `bool` is an `if`
+err| 65 |     let f = format({ let a = format("f1"); a }, "|", match c { true => { let a = format("f2"); a }, false => format("x") });
+err|    |                                                      ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/run/autodrop_block_values.kl:65:96: warning: `a` is returned right after it is bound
+err| 65 |     let f = format({ let a = format("f1"); a }, "|", match c { true => { let a = format("f2"); a }, false => format("x") });
+err|    |                                                                                                ^
+err| tests/run/autodrop_block_values.kl:65:78: note: bound here
+err| 65 |     let f = format({ let a = format("f1"); a }, "|", match c { true => { let a = format("f2"); a }, false => format("x") });
+err|    |                                                                              ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:67:34: warning: `a` is returned right after it is bound
+err| 67 |     print({ let a = format("x"); a } == { let b = format("x"); b }, " ");
+err|    |                                  ^
+err| tests/run/autodrop_block_values.kl:67:17: note: bound here
+err| 67 |     print({ let a = format("x"); a } == { let b = format("x"); b }, " ");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:67:64: warning: `b` is returned right after it is bound
+err| 67 |     print({ let a = format("x"); a } == { let b = format("x"); b }, " ");
+err|    |                                                                ^
+err| tests/run/autodrop_block_values.kl:67:47: note: bound here
+err| 67 |     print({ let a = format("x"); a } == { let b = format("x"); b }, " ");
+err|    |                                               ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:68:34: warning: `a` is returned right after it is bound
+err| 68 |     print({ let a = format("a"); a } != format("b"), " ");
+err|    |                                  ^
+err| tests/run/autodrop_block_values.kl:68:17: note: bound here
+err| 68 |     print({ let a = format("a"); a } != format("b"), " ");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:69:34: warning: `a` is returned right after it is bound
+err| 69 |     print({ let a = format("a"); a } < { let b = format("b"); b }, "\n");
+err|    |                                  ^
+err| tests/run/autodrop_block_values.kl:69:17: note: bound here
+err| 69 |     print({ let a = format("a"); a } < { let b = format("b"); b }, "\n");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:69:63: warning: `b` is returned right after it is bound
+err| 69 |     print({ let a = format("a"); a } < { let b = format("b"); b }, "\n");
+err|    |                                                               ^
+err| tests/run/autodrop_block_values.kl:69:46: note: bound here
+err| 69 |     print({ let a = format("a"); a } < { let b = format("b"); b }, "\n");
+err|    |                                              ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:70:43: warning: `a` is returned right after it is bound
+err| 70 |     let k = clone({ let a = format("cl"); a });
+err|    |                                           ^
+err| tests/run/autodrop_block_values.kl:70:25: note: bound here
+err| 70 |     let k = clone({ let a = format("cl"); a });
+err|    |                         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:73:40: warning: `a` is returned right after it is bound
+err| 73 |     append(&s, { let a = format("ap"); a }, if c { mk("ap2").s } else { format("x") });
+err|    |                                        ^
+err| tests/run/autodrop_block_values.kl:73:22: note: bound here
+err| 73 |     append(&s, { let a = format("ap"); a }, if c { mk("ap2").s } else { format("x") });
+err|    |                      ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:76:40: warning: `a` is returned right after it is bound
+err| 76 |     append(&v, { let a = format("dv"); a });
+err|    |                                        ^
+err| tests/run/autodrop_block_values.kl:76:22: note: bound here
+err| 76 |     append(&v, { let a = format("dv"); a });
+err|    |                      ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:78:36: warning: `a` is returned right after it is bound
+err| 78 |     print({ let a = format("len"); a }.len, " ", { let a = format("ix"); a }[0], "\n");
+err|    |                                    ^
+err| tests/run/autodrop_block_values.kl:78:17: note: bound here
+err| 78 |     print({ let a = format("len"); a }.len, " ", { let a = format("ix"); a }[0], "\n");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:78:74: warning: `a` is returned right after it is bound
+err| 78 |     print({ let a = format("len"); a }.len, " ", { let a = format("ix"); a }[0], "\n");
+err|    |                                                                          ^
+err| tests/run/autodrop_block_values.kl:78:56: note: bound here
+err| 78 |     print({ let a = format("len"); a }.len, " ", { let a = format("ix"); a }[0], "\n");
+err|    |                                                        ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:79:40: warning: `a` is returned right after it is bound
+err| 79 |     match { let a = Some(format("m")); a } {
+err|    |                                        ^
+err| tests/run/autodrop_block_values.kl:79:17: note: bound here
+err| 79 |     match { let a = Some(format("m")); a } {
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:83:52: warning: `a` is returned right after it is bound
+err| 83 |     if let Some(x) = { let a = Some(format("il")); a } {
+err|    |                                                    ^
+err| tests/run/autodrop_block_values.kl:83:28: note: bound here
+err| 83 |     if let Some(x) = { let a = Some(format("il")); a } {
+err|    |                            ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:86:31: warning: `p` is returned right after it is bound
+err| 86 |     print({ let p = mk("pd"); p }, "\n");
+err|    |                               ^
+err| tests/run/autodrop_block_values.kl:86:17: note: bound here
+err| 86 |     print({ let p = mk("pd"); p }, "\n");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:87:43: warning: `q` is returned right after it is bound
+err| 87 |     print({ let q = Q { s: format("q") }; q } == Q { s: format("q") }, "\n");
+err|    |                                           ^
+err| tests/run/autodrop_block_values.kl:87:17: note: bound here
+err| 87 |     print({ let q = Q { s: format("q") }; q } == Q { s: format("q") }, "\n");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:88:44: warning: `q` is returned right after it is bound
+err| 88 |     print({ let q = Q { s: format("q2") }; q }, "\n");
+err|    |                                            ^
+err| tests/run/autodrop_block_values.kl:88:17: note: bound here
+err| 88 |     print({ let q = Q { s: format("q2") }; q }, "\n");
+err|    |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:89:47: warning: `a` is returned right after it is bound
+err| 89 |     let lit = P { s: { let a = format("lit"); a }, n: 1 };
+err|    |                                               ^
+err| tests/run/autodrop_block_values.kl:89:28: note: bound here
+err| 89 |     let lit = P { s: { let a = format("lit"); a }, n: 1 };
+err|    |                            ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:91:41: warning: `a` is returned right after it is bound
+err| 91 |     let arr = [{ let a = format("arr"); a }, format("b")];
+err|    |                                         ^
+err| tests/run/autodrop_block_values.kl:91:22: note: bound here
+err| 91 |     let arr = [{ let a = format("arr"); a }, format("b")];
+err|    |                      ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:93:44: warning: `a` is returned right after it is bound
+err| 93 |     print(by_value({ let a = format("bv"); a }), " ", by_view({ let a = format("bw"); a }), "\n");
+err|    |                                            ^
+err| tests/run/autodrop_block_values.kl:93:26: note: bound here
+err| 93 |     print(by_value({ let a = format("bv"); a }), " ", by_view({ let a = format("bw"); a }), "\n");
+err|    |                          ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:95:39: warning: `a` is returned right after it is bound
+err| 95 |     assert_eq({ let a = format("ae"); a }, format("ae"));
+err|    |                                       ^
+err| tests/run/autodrop_block_values.kl:95:21: note: bound here
+err| 95 |     assert_eq({ let a = format("ae"); a }, format("ae"));
+err|    |                     ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:100:34: warning: `a` is returned right after it is bound
+err| 100 |     drop({ let a = format("dr"); a });
+err|     |                                  ^
+err| tests/run/autodrop_block_values.kl:100:16: note: bound here
+err| 100 |     drop({ let a = format("dr"); a });
+err|     |                ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values.kl:101:33: warning: `w` is returned right after it is bound
+err| 101 |     print({ let w = mk("deep"); w }.s, "\n");
+err|     |                                 ^
+err| tests/run/autodrop_block_values.kl:101:17: note: bound here
+err| 101 |     print({ let w = mk("deep"); w }.s, "\n");
+err|     |                 ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/autodrop_block_values_os.kl
 status 0
+err| tests/run/autodrop_block_values_os.kl:8:41: warning: `a` is returned right after it is bound
+err| 8 |     os.eprint({ let a = format("dddd"); a }, "\n");
+err|   |                                         ^
+err| tests/run/autodrop_block_values_os.kl:8:21: note: bound here
+err| 8 |     os.eprint({ let a = format("dddd"); a }, "\n");
+err|   |                     ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_block_values_os.kl:10:46: warning: `b` is returned right after it is bound
+err| 10 |     os.eprint(if c { let b = format("eeee"); b } else { format("x") }, "\n");
+err|    |                                              ^
+err| tests/run/autodrop_block_values_os.kl:10:26: note: bound here
+err| 10 |     os.eprint(if c { let b = format("eeee"); b } else { format("x") }, "\n");
+err|    |                          ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/autodrop_cost.kl
 status 0
+err| tests/run/autodrop_cost.kl:17:5: warning: `r` is returned right after it is bound
+err| 17 |     r
+err|    |     ^
+err| tests/run/autodrop_cost.kl:16:9: note: bound here
+err| 16 |     let r = s.len + xs.len + *b;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:31:5: warning: `r` is returned right after it is bound
+err| 31 |     r
+err|    |     ^
+err| tests/run/autodrop_cost.kl:30:9: note: bound here
+err| 30 |     let r = s.len + xs.len + *b;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:45:5: warning: `r` is returned right after it is bound
+err| 45 |     r
+err|    |     ^
+err| tests/run/autodrop_cost.kl:44:9: note: bound here
+err| 44 |     let r = s.len + xs.len + *b;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:59:5: warning: `r` is returned right after it is bound
+err| 59 |     r
+err|    |     ^
+err| tests/run/autodrop_cost.kl:58:9: note: bound here
+err| 58 |     let r = s.len + xs.len + *b;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:73:5: warning: `r` is returned right after it is bound
+err| 73 |     r
+err|    |     ^
+err| tests/run/autodrop_cost.kl:72:9: note: bound here
+err| 72 |     let r = s.len + xs.len + *b;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:87:5: warning: `r` is returned right after it is bound
+err| 87 |     r
+err|    |     ^
+err| tests/run/autodrop_cost.kl:86:9: note: bound here
+err| 86 |     let r = s.len + xs.len + *b;
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:101:5: warning: `r` is returned right after it is bound
+err| 101 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:100:9: note: bound here
+err| 100 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:115:5: warning: `r` is returned right after it is bound
+err| 115 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:114:9: note: bound here
+err| 114 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:129:5: warning: `r` is returned right after it is bound
+err| 129 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:128:9: note: bound here
+err| 128 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:143:5: warning: `r` is returned right after it is bound
+err| 143 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:142:9: note: bound here
+err| 142 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:157:5: warning: `r` is returned right after it is bound
+err| 157 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:156:9: note: bound here
+err| 156 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:171:5: warning: `r` is returned right after it is bound
+err| 171 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:170:9: note: bound here
+err| 170 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:185:5: warning: `r` is returned right after it is bound
+err| 185 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:184:9: note: bound here
+err| 184 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:199:5: warning: `r` is returned right after it is bound
+err| 199 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:198:9: note: bound here
+err| 198 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:213:5: warning: `r` is returned right after it is bound
+err| 213 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:212:9: note: bound here
+err| 212 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:227:5: warning: `r` is returned right after it is bound
+err| 227 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:226:9: note: bound here
+err| 226 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:241:5: warning: `r` is returned right after it is bound
+err| 241 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:240:9: note: bound here
+err| 240 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:255:5: warning: `r` is returned right after it is bound
+err| 255 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:254:9: note: bound here
+err| 254 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:269:5: warning: `r` is returned right after it is bound
+err| 269 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:268:9: note: bound here
+err| 268 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:283:5: warning: `r` is returned right after it is bound
+err| 283 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:282:9: note: bound here
+err| 282 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:297:5: warning: `r` is returned right after it is bound
+err| 297 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:296:9: note: bound here
+err| 296 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:311:5: warning: `r` is returned right after it is bound
+err| 311 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:310:9: note: bound here
+err| 310 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:325:5: warning: `r` is returned right after it is bound
+err| 325 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:324:9: note: bound here
+err| 324 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:339:5: warning: `r` is returned right after it is bound
+err| 339 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:338:9: note: bound here
+err| 338 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:353:5: warning: `r` is returned right after it is bound
+err| 353 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:352:9: note: bound here
+err| 352 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:367:5: warning: `r` is returned right after it is bound
+err| 367 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:366:9: note: bound here
+err| 366 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:381:5: warning: `r` is returned right after it is bound
+err| 381 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:380:9: note: bound here
+err| 380 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:395:5: warning: `r` is returned right after it is bound
+err| 395 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:394:9: note: bound here
+err| 394 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:409:5: warning: `r` is returned right after it is bound
+err| 409 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:408:9: note: bound here
+err| 408 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/autodrop_cost.kl:423:5: warning: `r` is returned right after it is bound
+err| 423 |     r
+err|     |     ^
+err| tests/run/autodrop_cost.kl:422:9: note: bound here
+err| 422 |     let r = s.len + xs.len + *b;
+err|     |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/autodrop_escape_defer.kl
 status 0
@@ -269,6 +756,14 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/autodrop_generic_block_values.kl
 status 0
+err| tests/run/autodrop_generic_block_values.kl:33:5: warning: `r` is returned right after it is bound
+err| 33 |     r
+err|    |     ^
+err| tests/run/autodrop_generic_block_values.kl:32:9: note: bound here
+err| 32 |     let r = { let u = a; u } == { let v = b; v };
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/autodrop_handlers.kl
 status 0
@@ -295,6 +790,14 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/autodrop_hoist_live.kl
 status 0
+err| tests/run/autodrop_hoist_live.kl:31:64: warning: `k` is returned right after it is bound
+err| 31 |     print("[", if !c { P { x: 4 } } else { let k = P { x: 5 }; k }, "]\n");
+err|    |                                                                ^
+err| tests/run/autodrop_hoist_live.kl:31:48: note: bound here
+err| 31 |     print("[", if !c { P { x: 4 } } else { let k = P { x: 5 }; k }, "]\n");
+err|    |                                                ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/autodrop_iflet.kl
 status 0
@@ -349,6 +852,21 @@ err|   = note: lint `redundant_cast` (clarity)
 
 == lint tests/run/autodrop_lent_branches.kl
 status 0
+err| tests/run/autodrop_lent_branches.kl:52:10: warning: `match` on a `bool` is an `if`
+err| 52 |     show(match c { true => { { format("deep") } }, false => "no" });
+err|    |          ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/run/autodrop_lent_branches.kl:62:18: warning: `match` on a `bool` is an `if`
+err| 62 |     let k = peek(match c { true => nb(3), false => nb(4) }) + 1;
+err|    |                  ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
+err| tests/run/autodrop_lent_branches.kl:68:18: warning: `match` on a `bool` is an `if`
+err| 68 |     let b: str = match c { true => format("ext-match"), false => format("no") };
+err|    |                  ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
 
 == lint tests/run/autodrop_list_long.kl
 status 0
@@ -363,9 +881,22 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/autodrop_live_flags.kl
 status 0
+err| tests/run/autodrop_live_flags.kl:33:9: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 33 |         match x {
+err|    |         ^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
 
 == lint tests/run/autodrop_moves.kl
 status 0
+err| tests/run/autodrop_moves.kl:49:12: warning: this `else` block is the same as the `if` block: the condition decides nothing
+err| 49 |     } else {
+err|    |            ^
+err| tests/run/autodrop_moves.kl:47:10: note: the `if` block
+err| 47 |     if c {
+err|    |          ^
+err|   = help: one of them was probably meant to differ; if not, keep one block and drop the `if`
+err|   = note: lint `if_same_then_else` (correctness)
 err| tests/run/autodrop_moves.kl:79:9: warning: `a` is never read
 err| 79 |     let a = p.a;
 err|    |         ^
@@ -531,6 +1062,11 @@ status 0
 
 == lint tests/run/callback_table.kl
 status 0
+err| tests/run/callback_table.kl:12:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 12 |     return v;
+err|    |     ^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/chain_fuse.kl
 status 0
@@ -688,6 +1224,14 @@ status 0
 
 == lint tests/run/closures_result.kl
 status 0
+err| tests/run/closures_result.kl:41:5: warning: `r` is returned right after it is bound
+err| 41 |     r
+err|    |     ^
+err| tests/run/closures_result.kl:40:9: note: bound here
+err| 40 |     let r = if on { with_lock(f) } else { with_lock(g) };
+err|    |         ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/closures_shadow.kl
 status 0
@@ -829,11 +1373,24 @@ status 0
 
 == lint tests/run/defer.kl
 status 0
+err| tests/run/defer.kl:21:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 21 |     return x;
+err|    |     ^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 err| tests/run/defer.kl:32:5: warning: `while true` is `loop`
 err| 32 |     while true {
 err|    |     ^^^^^^^^^^
 err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
 err|   = note: lint `while_true` (style)
+err| tests/run/defer.kl:58:5: warning: `total` is returned right after it is bound
+err| 58 |     total
+err|    |     ^^^^^
+err| tests/run/defer.kl:50:9: note: bound here
+err| 50 |     let total = {
+err|    |         ^^^^^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/display_patterns.kl
 status 0
@@ -878,6 +1435,11 @@ err| tests/run/diverging.kl:41:5: note: any code after this never runs
 err| 41 |     let x = return 7;
 err|    |     ^^^^^^^^^^^^^^^^
 err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:55:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 55 |     return show(1, 2);
+err|    |     ^^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 err| tests/run/diverging.kl:68:5: warning: `while true` is `loop`
 err| 68 |     while true {
 err|    |     ^^^^^^^^^^
@@ -982,6 +1544,14 @@ status 0
 
 == lint tests/run/dyn_shadow.kl
 status 0
+err| tests/run/dyn_shadow.kl:29:27: warning: this `else` block is the same as the `if` block: the condition decides nothing
+err| 29 |     if dyn > 0 { f } else { f }
+err|    |                           ^^^^^
+err| tests/run/dyn_shadow.kl:29:16: note: the `if` block
+err| 29 |     if dyn > 0 { f } else { f }
+err|    |                ^^^^^
+err|   = help: one of them was probably meant to differ; if not, keep one block and drop the `if`
+err|   = note: lint `if_same_then_else` (correctness)
 
 == lint tests/run/dyn_shadow_where.kl
 status 0
@@ -1012,6 +1582,11 @@ status 0
 
 == lint tests/run/enums.kl
 status 0
+err| tests/run/enums.kl:77:13: warning: `match` on a `bool` is an `if`
+err| 77 |     let t = match b { true => "yes", false => "no" };
+err|    |             ^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
 
 == lint tests/run/equality.kl
 status 0
@@ -1042,12 +1617,22 @@ status 0
 
 == lint tests/run/exit_code.kl
 status 0
+err| tests/run/exit_code.kl:6:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 6 |     return code();
+err|   |     ^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/expect_message_first.kl
 status 0
 
 == lint tests/run/expr_tree.kl
 status 0
+err| tests/run/expr_tree.kl:18:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 18 |     return p;
+err|    |     ^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/extern_never.kl
 status 0
@@ -1154,6 +1739,11 @@ status 0
 
 == lint tests/run/float_eq_self.kl
 status 0
+err| tests/run/float_eq_self.kl:74:11: warning: both sides of `==` are the same: this is always `true`
+err| 74 |     print(ints == ints, " ", ints[..] == ints[..], "\n");
+err|    |           ^^^^^^^^^^^^
+err|   = help: one side was probably meant to be something else
+err|   = note: lint `same_operands` (correctness)
 
 == lint tests/run/float_every.kl
 status 0
@@ -1628,6 +2218,11 @@ status 0
 
 == lint tests/run/gtraits_ops.kl
 status 0
+err| tests/run/gtraits_ops.kl:308:19: warning: `match` on a `bool` is an `if`
+err| 308 |     let e4 = kk * match cnd { true => 1, false => 0 };
+err|     |                   ^^^^^^^^^
+err|   = help: write `if ... { .. } else { .. }`
+err|   = note: lint `match_bool` (style)
 
 == lint tests/run/gtraits_range_nth.kl
 status 0
@@ -1745,6 +2340,16 @@ err|   = note: lint `dead_code` (unused)
 
 == lint tests/run/handler_struct.kl
 status 0
+err| tests/run/handler_struct.kl:11:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 11 |     return true;
+err|    |     ^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
+err| tests/run/handler_struct.kl:16:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 16 |     return times > 1;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/hash_order_deterministic.kl
 status 0
@@ -1834,6 +2439,14 @@ err| 26 |             'inner: while true {
 err|    |                     ^^^^^^^^^^
 err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
 err|   = note: lint `while_true` (style)
+err| tests/run/labels.kl:54:5: warning: `found` is returned right after it is bound
+err| 54 |     found
+err|    |     ^^^^^
+err| tests/run/labels.kl:46:9: note: bound here
+err| 46 |     let found = 'search: loop {
+err|    |         ^^^^^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 err| tests/run/labels.kl:75:17: warning: `i` is never read
 err| 75 |     'outer: for i in 0..3 {
 err|    |                 ^
@@ -1993,6 +2606,11 @@ err| 18 |     fn same(var self) { self.x = self.x; }
 err|    |        ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:18:25: warning: this assigns `self.x` to itself: it does nothing
+err| 18 |     fn same(var self) { self.x = self.x; }
+err|    |                         ^^^^^^^^^^^^^^^
+err|   = help: the right-hand side was probably meant to be something else
+err|   = note: lint `self_assign` (correctness)
 err| tests/run/lifetimes_two_kl_only_callee_locals.kl:30:13: warning: `s2` is never read
 err| 30 |         let s2 = format("b");
 err|    |             ^^
@@ -2056,6 +2674,11 @@ err| 19 |     fn same(var self) { self.x = self.x; }
 err|    |        ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:19:25: warning: this assigns `self.x` to itself: it does nothing
+err| 19 |     fn same(var self) { self.x = self.x; }
+err|    |                         ^^^^^^^^^^^^^^^
+err|   = help: the right-hand side was probably meant to be something else
+err|   = note: lint `self_assign` (correctness)
 err| tests/run/lifetimes_two_kl_only_enum_flip.kl:22:4: warning: function `ta` is never used
 err| 22 | fn ta<'a, 'b>(t: Tok<'a, 'b>) -> str<'a> { match t { Tok.A(s) => s, Tok.B(_) => "-", Tok.C(s, _) => s } }
 err|    |    ^^
@@ -2272,6 +2895,19 @@ status 0
 
 == lint tests/run/loop_values.kl
 status 0
+err| tests/run/loop_values.kl:20:5: warning: `at` is returned right after it is bound
+err| 20 |     at
+err|    |     ^^
+err| tests/run/loop_values.kl:15:9: note: bound here
+err| 15 |     let at = loop {
+err|    |         ^^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/loop_values.kl:93:9: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 93 |         match m {
+err|    |         ^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
 
 == lint tests/run/lt1p_br_p42_slice_param_ok.kl
 status 0
@@ -3080,6 +3716,11 @@ status 0
 
 == lint tests/run/lt3b_two_lts_iter_mut_part.kl
 status 0
+err| tests/run/lt3b_two_lts_iter_mut_part.kl:4:30: warning: this assigns `self.r1` to itself: it does nothing
+err| 4 | impl S { fn perm(var self) { self.r1 = self.r1; } }
+err|   |                              ^^^^^^^^^^^^^^^^^
+err|   = help: the right-hand side was probably meant to be something else
+err|   = note: lint `self_assign` (correctness)
 
 == lint tests/run/lt3b_two_lts_struct_parts.kl
 status 0
@@ -3584,6 +4225,11 @@ status 0
 
 == lint tests/run/range_values.kl
 status 0
+err| tests/run/range_values.kl:161:11: warning: `format` inside `print`: `print` formats its arguments itself
+err| 161 |     print(format("{", -1..1, "}"), "\n");
+err|     |           ^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: pass the arguments to `print`: no `String` is built
+err|   = note: lint `redundant_format` (perf)
 
 == lint tests/run/ranges_step.kl
 status 0
@@ -3713,6 +4359,16 @@ status 0
 
 == lint tests/run/string_order.kl
 status 0
+err| tests/run/string_order.kl:20:26: warning: both sides of `>=` are the same: this is always `true`
+err| 20 |     print(hi > "z", " ", s >= s, " ", s > s, "\n");
+err|    |                          ^^^^^^
+err|   = help: one side was probably meant to be something else
+err|   = note: lint `same_operands` (correctness)
+err| tests/run/string_order.kl:20:39: warning: both sides of `>` are the same: this is always `false`
+err| 20 |     print(hi > "z", " ", s >= s, " ", s > s, "\n");
+err|    |                                       ^^^^^
+err|   = help: one side was probably meant to be something else
+err|   = note: lint `same_operands` (correctness)
 
 == lint tests/run/strings.kl
 status 0
@@ -3722,9 +4378,24 @@ status 0
 
 == lint tests/run/structs.kl
 status 0
+err| tests/run/structs.kl:46:5: warning: `return` at the end of a function: the body's value is returned anyway
+err| 46 |     return q;
+err|    |     ^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/tagged_unions.kl
 status 0
+err| tests/run/tagged_unions.kl:111:5: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 111 |     match m {
+err|     |     ^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
+err| tests/run/tagged_unions.kl:118:5: warning: a `match` with one arm and `_ => {}` is an `if let`
+err| 118 |     match m { Wrapper.Plain(v) => print("now ", v, "\n"), _ => {} }
+err|     |     ^^^^^^^
+err|   = help: write `if let PATTERN = ... { .. }`
+err|   = note: lint `single_match` (style)
 
 == lint tests/run/text_helpers.kl
 status 0
@@ -3861,6 +4532,14 @@ err|   = help: give `Named` a field that is non-zero in every value you make (`l
 
 == lint tests/run/traits_views.kl
 status 0
+err| tests/run/traits_views.kl:31:36: warning: this `else` block is the same as the `if` block: the condition decides nothing
+err| 31 |     if s.items.len == 0 { k } else { k }
+err|    |                                    ^^^^^
+err| tests/run/traits_views.kl:31:25: note: the `if` block
+err| 31 |     if s.items.len == 0 { k } else { k }
+err|    |                         ^^^^^
+err|   = help: one of them was probably meant to differ; if not, keep one block and drop the `if`
+err|   = note: lint `if_same_then_else` (correctness)
 
 == lint tests/run/traits_wd15.kl
 status 0
@@ -3917,6 +4596,14 @@ err| 77 | fn mk_q14_iflet_call_option(p: *Pair) -> (*i64, *i64) { (&p.x, &p.y) }
 err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:98:68: warning: `z` is returned right after it is bound
+err| 98 | fn re_q18_block_elem_rhs(t: (*i64, *i64)) { let x = { let z = t.0; z }; bump2((x, t.1)); }
+err|    |                                                                    ^
+err| tests/run/tuplehole_parts_ok.kl:98:59: note: bound here
+err| 98 | fn re_q18_block_elem_rhs(t: (*i64, *i64)) { let x = { let z = t.0; z }; bump2((x, t.1)); }
+err|    |                                                           ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 err| tests/run/tuplehole_parts_ok.kl:135:4: warning: function `swr_u04_ro_elem` is never used
 err| 135 | fn swr_u04_ro_elem(t: (*i64, str)) -> (str, *i64) { (t.1, t.0) }
 err|     |    ^^^^^^^^^^^^^^^
@@ -4284,6 +4971,14 @@ err| 11 | fn viewit<I: Iterator<Item = i64>>(w: *W<I>) -> Option<i64> { w.it.nex
 err|    |    ^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1.kl:20:65: warning: `a` is returned right after it is bound
+err| 20 |     let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
+err|    |                                                                 ^
+err| tests/run/vareview_core_tmp1.kl:20:19: note: bound here
+err| 20 |     let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
+err|    |                   ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/vareview_core_tmp1_1.kl
 status 0
@@ -4323,6 +5018,14 @@ err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
 err|   |        ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_3.kl:14:65: warning: `a` is returned right after it is bound
+err| 14 |     let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
+err|    |                                                                 ^
+err| tests/run/vareview_core_tmp1_3.kl:14:19: note: bound here
+err| 14 |     let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
+err|    |                   ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/vareview_core_va32d.kl
 status 0
@@ -4614,6 +5317,11 @@ status 0
 
 == lint tests/run/vbh_u_template_lend_plain.kl
 status 0
+err| tests/run/vbh_u_template_lend_plain.kl:2:48: warning: `return` at the end of a function: the body's value is returned anyway
+err| 2 | fn first<T>(b: *box T) -> *T { let w: *T = *b; return w; }
+err|   |                                                ^^^^^^^^
+err|   = help: write the value alone, as the body's last expression
+err|   = note: lint `needless_return` (style)
 
 == lint tests/run/viewadapters_basic.kl
 status 0

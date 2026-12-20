@@ -1,0 +1,94 @@
+// klc lint's `single_match` (lint-design.md 3.21): a `match` with one arm and `_ => {}` is an
+// `if let`. Its fix is a probe (the editor offers it when the edited program checks; plain
+// `--fix` never applies it): `KLK_LINT_PROBE` (hidden) makes `--fix` apply it here, so that its
+// text is checked, and lintfix runs the program before and after.
+// lint-env: KLK_LINT_PROBE=1
+// lint-run
+enum Tok {
+    Comma,
+    Num(i64),
+    Word(String),
+}
+
+#[allow(all_zero_drop)]
+struct D {
+    k: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.k, "\n");
+    }
+}
+
+fn mk(k: i64) -> Option<D> {
+    Some(D { k: k })
+}
+
+fn one(t: *const Tok) {
+    match *t { // lint: single_match
+        Tok.Comma => print("comma\n"),
+        _ => {}
+    }
+}
+
+fn block(t: *const Tok) {
+    match *t { // lint: single_match
+        Tok.Num(n) => {
+            print("num ", n, "\n");
+        }
+        _ => {}
+    }
+}
+
+fn either(t: *const Tok) {
+    match *t { // lint: single_match
+        Tok.Comma | Tok.Num(_) => {
+            print("comma or num\n");
+        }
+        _ => {}
+    }
+}
+
+fn moved(k: i64) {
+    match mk(k) { // lint: single_match
+        Some(d) => print("got ", d.k, "\n"),
+        _ => {}
+    }
+    print("after ", k, "\n");
+}
+
+fn guarded(t: *const Tok) {
+    match *t { // ok: a guard
+        Tok.Num(n) if n > 1 => print("big\n"),
+        _ => {}
+    }
+}
+
+fn wider(t: *const Tok) {
+    match *t { // ok: the other arm does something
+        Tok.Word(w) => print("word ", w, "\n"),
+        _ => print("other\n"),
+    }
+}
+
+#[allow(single_match)]
+fn allowed(t: *const Tok) {
+    match *t { // ok: allowed on the function
+        Tok.Comma => print("allowed comma\n"),
+        _ => {}
+    }
+}
+
+fn main() {
+    let ts = [Tok.Comma, Tok.Num(3), Tok.Word(format("w"))];
+    for t in ts.iter() {
+        one(t);
+        block(t);
+        either(t);
+        guarded(t);
+        wider(t);
+        allowed(t);
+    }
+    moved(5);
+}

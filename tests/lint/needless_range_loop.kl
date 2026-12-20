@@ -1,0 +1,58 @@
+// klc lint's `needless_range_loop` (lint-design.md 3.23): `for i in 0..xs.len` where `i` only
+// reads `xs[i]`. Off by default (`-W` turns it on); no fix yet.
+// lint-args: -W needless_range_loop
+struct Bag {
+    items: [dyn]i64,
+}
+
+impl Bag {
+    fn grow(var self) {
+        self.items.push(0);
+    }
+
+    fn total(self) -> i64 {
+        var t = 0;
+        for i in 0..self.items.len { // lint: needless_range_loop
+            t += self.items[i];
+        }
+        t
+    }
+
+    fn odd(var self) -> i64 {
+        var t = 0;
+        for i in 0..self.items.len { // ok: a `var self` method may grow the items
+            if t > 100 {
+                self.grow();
+            }
+            t += self.items[i];
+        }
+        t
+    }
+}
+
+fn main() {
+    var xs = [3, 1, 4];
+    var t = 0;
+    for i in 0..xs.len { // lint: needless_range_loop
+        t += xs[i];
+    }
+    for i in 0..xs.len { // ok: the index is printed
+        print(i, " ", xs[i], "\n");
+    }
+    for i in 0..xs.len { // ok: an element is written
+        xs[i] += 1;
+    }
+    for i in 0..xs.len { // ok: a writable view of `xs`
+        let p = &xs;
+        t += p[i];
+    }
+    for i in 1..xs.len { // ok: not from 0
+        t += xs[i];
+    }
+    for i in 0..xs.len { // ok: `i` indexes something else
+        t += xs[xs.len - 1 - i];
+    }
+    var b = Bag { items: [] };
+    b.items.push(2);
+    print(t, " ", b.total(), " ", b.odd(), "\n");
+}

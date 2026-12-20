@@ -1,0 +1,36 @@
+// The review's CR LF probe (crlf1.kl) as a test: L4's fixes on a file with CR LF line endings,
+// and a `format` in a `format` in a `print` (the L4 review's MINOR 3: its fix was undone, now
+// both levels go at once). `KLK_LINT_PROBE` (hidden) makes `--fix` apply `question_mark`'s
+// `match` form too. lintfix runs the program before and after `--fix`.
+// lint-crlf
+// lint-env: KLK_LINT_PROBE=1
+// lint-run
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn val(n: i64) -> i64 {
+    let x = half(n)
+        .unwrap_or(7);
+    x // lint: let_and_return
+}
+
+fn ret(n: i64) -> i64 {
+    var b = n > 2;
+    b = b; // lint: self_assign
+    if b == false { print("small\n"); } // lint: bool_compare
+    let m = match b { true => 1, false => 2 }; // lint: match_bool
+    let k = match b { // lint: match_bool
+        true => 3, false => 4 };
+    return m + k; // lint: needless_return
+}
+
+fn qm(o: Option<i64>) -> Option<i64> {
+    let v = match o { Some(v) => v, None => return None }; // lint: question_mark
+    Some(v)
+}
+
+fn main() {
+    print(val(4), " ", val(3), " ", ret(1), " ", ret(5), "\n");
+    print(format("a", format("b", 1)), qm(Some(2)).unwrap_or(0), "\n"); // lint: redundant_format
+}
