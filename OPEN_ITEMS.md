@@ -4419,7 +4419,7 @@ Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "k
   later argument may write (graph.kl `format_args`), and the loan checker refuses as for a user
   function's view argument. `print`, `os.eprint` and `f.write` print as they evaluate and are
   unchanged. No corpus, probe or guide program changed verdict; klk had five instances (hoisted
-  `show`s). Changes which programs are accepted, so it needs a **delta board run (pending)**.
+  `show`s). Changes which programs are accepted, so it needs a **delta board run** (done: 6/6 plain and checked, 2026-12-21).
 - **KF20 review fix-ups, done (§93.7):** the first version held only a place or a view, so a value
   that is a place without being one was let go: a block's, `if`'s, `match`'s or `unsafe`'s tail
   (`format({ s }, " ", grow(&s))`, `format({ G }, " ", set_g())`), in `format`, in `user_op`
