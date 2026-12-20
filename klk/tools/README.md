@@ -33,7 +33,7 @@ exit status; refactor_check.py refuses a summary that isn't a whole run of the t
 
 | gate | tool | what it judges |
 |---|---|---|
-| build-info | gates.sh | build/klc and klc-tools are from this tree's sources (BUILD-INFO) |
+| build-info | gates.sh | build/klc and klc-tools are from this tree's sources (BUILD-INFO), and not a fast developer build (`build fast`) |
 | corpus | frozen.py --ensure-corpus | the probe corpus is the archived one (tests/frozen) |
 | expect | expect.py | the repository's corpus: status, diagnostics, IR digests, run output, fmt, doc, the command line (tests/expect/*.txt, tests/ir.sums) |
 | lint | expect.py --only lint,lintfix | `klc lint` on tests/lint (its `// lint:` marks) and the corpus; tests/lint's `--fix` on copies (checks, formatted, a fixed point) (tests/expect/lint-*.txt, lintfix-*.txt) |
@@ -79,11 +79,11 @@ says how to read the records.
 | refactor_check.py | the refactor gate: gates.sh run under the corpus lock (taken unless a caller holds it), its summary checked (this tree, a whole run, its exit status; any new commit, even a docs-only one, invalidates a log: run the gates on the commit to be merged), its differences classified (only fmt records of edited files may change, as a formatted file's would; each tool's count line reconciled, so nothing else hides behind them), `--comments-only` (the tokens of every changed .kl file the same; other files listed for review; lib/ doc comments flagged user-visible), `--speed` (klc check, U, the self-build against the base's build) (§87) |
 | refactor_check_test.py | refactor_check.py's tests: the A1 review's repros (a stale or partial summary, an allowed difference hiding a property failure) and the summary, count and fmt rules (§87.6) |
 | treeid.py | the tree a gates run judges (head, dirty, worktree digest, sources): gates.sh records it, refactor_check.py compares it |
-| build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO |
+| build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO; `--fast`: the developer build at `-O0` (about 7 s a program against about 56 s, but several times slower to run), for edit-and-test only, refused by gates.sh and fixedpoint.sh (BUILD-INFO `build fast`; §96) |
 | fixedpoint.sh | the fixed point: klc builds klk, klk builds klk (`--quick`, `--dumps`, `--checked`, `--all`) |
 | expect.py, unitgold.py, lspgold.py, frozen.py, gold.py | stored answers, above |
 | stages.py | `selfcheck`; `fixedpoint-selftest` (fixedpoint.sh fails a perturbed klk); the corpus's programs (`corpus`, `jobs_of`, `probe_jobs`) for the other tools |
-| sh6.py | `props`, `onoff` (recording on against off), `applyfix`, `sites` (rescans sh6-sites.txt's klk column after edits that move klk's lines; `--count` for klk's reach), `sessions` (the session generator) |
+| sh6.py | `props`, `onoff` (recording on against off: `dump-ide` against `dump-ide --off`, `check --record --diag-keys` against `check --diag-keys`), `applyfix`, `sites` (rescans sh6-sites.txt's klk column after edits that move klk's lines; `--count` for klk's reach), `sessions` (the session generator) |
 | sh6_compl.py | the completion sessions lspgold.py stores |
 | ownmut.py | `gen`: the ownership mutants frozen.py stores |
 | oracle.sh, oracle.py | the front end (`dump-ast`, `dump-hir --sigs`, hook A) of a new klk against a klc's, on the whole corpus and mutants: a front-end change against the build before it |
@@ -97,4 +97,5 @@ says how to read the records.
 
 Data: applyfix-known.txt, peak-ceiling.txt, sh5-corpus.lst (the probe corpus's digests),
 sh6-sites.txt and sh6-unreached.txt (the ide and fix site map), compl-progs/, fail-probes/,
-stage-edge/.
+stage-edge/ (corpus programs: build-other, lsp-gen and lsp-live records; the `klc stage` runner they
+were written for went at P3, §96).

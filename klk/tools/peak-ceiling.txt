@@ -7,4 +7,7 @@
 # budget instead of a second memory step now. Raised to 128 MiB on
 # 2026-12-18 (§45.10): SH6h's embedded library crossed 118 MiB; Graham's
 # standing plan is to raise it when crossed (the board run is a one-off).
-131072
+# Lowered to 127 MiB on 2026-12-20 (§96, P3): deleting the comparison
+# forms took stage 2's larger peak from 121,016 to 119,812 KiB; the
+# ceiling keeps the headroom it had.
+130048

@@ -11,7 +11,7 @@
 //! `path_cmp`) and the sorted-set helpers (`s_has`, `s_insert`, `s_remove`,
 //! `s_same`, `s_union`, `s_add_all`) are shared with loans.kl and ownstage.kl.
 //!
-//! Callers: ownstage.kl (`pre_diags`, `check_with_xf`); loans.kl (the path
+//! Callers: ownstage.kl (`check_with_xf`); loans.kl (the path
 //! helpers); instcheck.kl (the sorted-set helpers).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`, `Place`), drops.kl (`FnDrops`),

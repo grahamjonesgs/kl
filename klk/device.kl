@@ -10,7 +10,7 @@
 //! (values are `Wide`), symtab.kl, diag.kl.
 //! Called from names.kl (`collect_devices`). The results (`Names.regs`,
 //! `Names.devices`) are read by check.kl and regcheck.kl (register accesses),
-//! hir.kl, hirio.kl, lower.kl (via the Hir) and the IDE modules.
+//! hir.kl, hirio.kl (the dump), lower.kl (via the Hir) and the IDE modules.
 
 use diag.{Diag, Diags, Span, push_byte};
 use ast.{Ast, DeviceDecl, RegDecl, Mode, Ident, TypeKind};

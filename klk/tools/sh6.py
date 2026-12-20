@@ -315,7 +315,8 @@ def form_onoff(a):
     """Recording on against off (invariant 15, the ide recorder only records): `dump-ide` against
     `dump-ide --off` (the server's mode, every library region loaded), everything but the index
     byte-identical; and `check --record --diag-keys` (the recorder without the sites kept) against
-    `check --diag-keys`: the keys line and every pass's diagnostics. One klc against itself."""
+    `check --diag-keys`: every diagnostic with its pass's `key` line, the rendered diagnostics and
+    the exit status. One klc against itself."""
     rep = Report('onoff', a)
 
     def one(job):

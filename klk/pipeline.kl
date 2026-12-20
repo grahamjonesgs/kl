@@ -121,7 +121,7 @@ pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT]
 
 /// klk's own commands and options (`klk --help-klk`), hidden from
 /// `USAGE` as klc's dumps are from klc's (KF9 listed them in `USAGE`).
-pub let KLK_USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n       klk dump-hir --raw ... | klk stage ...   (klc's raw dumps read back; `klk stage` says more)\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build\n  and test, and its hidden dumps, giving what klc gives. klc's run, -g\n  and --checked are klk's too (SH6c); fmt, doc, gen-board, lsp and test\n  --doc are klc-tools'.\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused\n  dump-ast   the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --modules, --merged: the modules loaded\n             and merged)\n  dump-hir   names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  write klc's raw dump of the program at hook B, C or D (as\n             `klc dump-hir --raw --at`) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   a library directory checked against the library klc embeds\n             (libtext.kl; with its ../runtime/klrt.c; also $KLK_LIB)\n  --pinned   kept for scripts: the library is always the embedded one\n  --keep-going  kept for scripts: nothing is left for a later step\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n";
+pub let KLK_USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build\n  and test, and its hidden dumps, giving what klc gives. klc's run, -g\n  and --checked are klk's too (SH6c); fmt, doc, gen-board, lsp and test\n  --doc are klc-tools'.\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused\n  dump-ast   the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --modules, --merged: the modules loaded\n             and merged)\n  dump-hir   names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  write klc's raw dump of the program at hook B, C or D (as\n             `klc dump-hir --raw --at`) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   a library directory checked against the library klc embeds\n             (libtext.kl; with its ../runtime/klrt.c; also $KLK_LIB)\n  --pinned   kept for scripts: the library is always the embedded one\n  --keep-going  kept for scripts: nothing is left for a later step\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -812,7 +812,7 @@ fn raw_dump(p: Program, src: *const Source, at: str, target: str, mmio: str, n_d
         files.push(hirio.FileRec { base: f.base, len: f.text.len, fnv: dump.fnv(f.text[..]), path: f.path.clone() });
     }
     let pc = p.tys.proj_seen;
-    hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: lib, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() }
+    hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: lib, files: files, reached: true, at_diags: n_diags, prog: p, f8_on: false, inst_regions: 0, proj_count: pc, tail: [] }
 }
 
 /// `--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §57): `klk build` and
@@ -949,10 +949,10 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
 /// Revision 1, R1 and R3): `klk build` stopped before lowering, the
 /// program judged. Exit 1: refused, an error klk found (rendered on stderr
 /// as klc renders it); exit 0: accepted (its warnings on stderr). With
-/// `--diag-keys` (hidden: sh5.py's verdict form) stdout has the skip
-/// tests' answers (R3), each diagnostic as klc's dumps list them with its key
-/// (R1: the pass, the function or `-`, the span, error or warning) and
-/// the verdict.
+/// `--diag-keys` (hidden; once sh5.py's verdict form, whose harness lines went at P3,
+/// SELF_HOSTING_PLAN §96) stdout has each diagnostic as klc's dumps list them, then its key
+/// (`key K PASS - LO HI error|warning`: the pass that made it, the span): which stage a message
+/// came from. `sh6.py onoff` compares it with the recorder on and off.
 pub fn check_cmd(args: []const str) {
     var target = "klausscpu-linux";
     var mmio: Option<str> = None;
@@ -1248,19 +1248,6 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     // klc's shared projection index.)
     var fin: [dyn]types.Tys = [];
     var out: String = [];
-    if keys {
-        append(&out, "klk-check\n");
-        // R3's skip tests on klk's data (the others' data comes with the
-        // steps that port their passes: `unknown`).
-        // (No `skip callonly`: klk runs callonly.rs and viewparams.rs since
-        // SH5b-1.)
-        append(&out, "skip r9_walk ", ck.admitted.closure_structs.len == 0, "\n");
-        append(&out, "skip f8walk ", !ck.g.f8, "\n");
-        // (No `skip lt2x`: klk runs LT2x's and LT2w's checks since SH5g.)
-        // (A debug klc's pass, its recheck, which klk doesn't run: the
-        // verdict form doesn't judge its diagnostics.)
-        append(&out, "pending-pass debug not-run\n");
-    }
     // check.rs between hooks A and C: R9's walk and F8's (SH5f1, as `klk
     // build` runs them), then (SH5a2) own.rs's run, the borrow check's
     // pass 1, `held_value_gates` and `hidden_names`, on a program the
@@ -1287,7 +1274,6 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     // (The walks' diagnostics' ends.)
     var walks: [2]i64 = [ds.list.len, ds.list.len];
     var cd = ownstage.Checked.new();
-    var fl_line: String = [];
     // (SH5h-2: hook C to hook D, as `klk build` runs it: where mono's
     // diagnostics start and its passes' ranges.)
     var mono_at = -1;
@@ -1334,15 +1320,6 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
         graph.REC = rec.on;
         var q = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
         graph_notes(&rec);
-        // (SH5f2: the final flowing set, where the borrow check ran, by
-        // each function's extent, for the verdict form.)
-        if cd.ran {
-            append(&fl_line, "final-flowing");
-            for f in cd.flowing.iter() {
-                append(&fl_line, " ", q.funcs[*f].span.lo, "-", q.funcs[*f].end.hi);
-            }
-            append(&fl_line, "\n");
-        }
         for d in cd.own.iter() {
             ds.push(d.clone());
         }
@@ -1410,20 +1387,12 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
     ide_end(run);
     let refused = ds.has_errors();
     if keys {
-        append(&out, fl_line);
-        append(&out, "marks");
-        for k in 0..10 {
-            append(&out, " ", marks[k]);
-        }
-        append(&out, "\n");
         dump.diagnostics(&out, &ds, &csrc);
         for k in 0..ds.list.len {
             let pass = if k < marks[9] { pass_at(&marks, k) } else if k < walks[0] { "r9_walk" } else if k < walks[1] { "f8walk" } else if k < post[0] { "own" } else if k < post[1] { "borrow" } else if k < post[2] { "held_value_gates" } else if mono_at < 0 || k < mono_at { "view_items" } else { mono_pass(mono_marks[..], k - mono_at) };
             let x = &ds.list[k];
             append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
         }
-        let judged = !refused && mono_at >= 0;
-        append(&out, "verdict ", if refused { "refuse" } else if judged { "accept" } else { "not-judged" }, "\n");
         print(out);
     }
     if mode.ide {
@@ -1681,7 +1650,7 @@ fn leaf_key_after(a: i64, b: i64) -> bool {
 
 /// `klk build --dump-at X --sh5` (hidden; SH5a0, the views form, SH5's
 /// design §2.2): klk's `sh5` section, before the dump (klc's is inside its
-/// raw dump; hirio reads klk's from SH5a1). klk has the diagnostics' count
+/// raw dump; unitgold.py stores klk's as `sh5|`, h2 review M1). klk has the diagnostics' count
 /// at hook A and the ranges of the passes between A and B it runs
 /// (`linux`, `expansion`, `recursive_views`, `contexts`, and after the
 /// bridge `r9_walk` and `f8walk`: SH5f1); `vrecs`: the obligations at hook

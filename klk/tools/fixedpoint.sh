@@ -89,6 +89,11 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+# (A developer build, `build-tools.sh --fast`, -O0: never the fixed point's klc, SELF_HOSTING_PLAN §96.)
+if grep -qx 'build fast' "$(dirname "$KLC")/BUILD-INFO" 2>/dev/null; then
+    echo "fixedpoint: $KLC is a fast developer build (its BUILD-INFO says \`build fast\`): build one with bootstrap/build.sh or klk/tools/build-tools.sh without --fast" >&2
+    exit 2
+fi
 MADE=0
 if [ -z "$OUT" ]; then
     mkdir -p "$HOME/.cache" && OUT=$(mktemp -d "$HOME/.cache/fixedpoint.XXXXXX") || exit 2

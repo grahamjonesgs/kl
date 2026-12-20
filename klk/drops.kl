@@ -8,26 +8,19 @@
 //! drop parts, none), merged over the exits by its private `decide`, and writes the
 //! plans into the tree, which mono.kl copies into instances and lower.kl reads
 //! when it emits drops. `number_exits` numbers a function's exits (return,
-//! break, continue, `?`, block ends); `run` is check's step from hook B to
-//! hook C: `hoist_lends`, `number_exits`, `fill_call_regions`' keys, the graphs,
-//! `apply` (used by `klk stage drops`; the pipeline's own sequence is
-//! ownstage.kl `run_checked`). `hover_texts` writes the language server's
+//! break, continue, `?`, block ends); check's step from hook B to hook C
+//! (`hoist_lends`, `number_exits`, `fill_call_regions`' keys, the graphs, `apply`) is
+//! ownstage.kl `run_checked`. `hover_texts` writes the language server's
 //! "dropped here" lines.
-//!
-//! In `run` (`klk stage drops` only), a function whose graph carries a
-//! builder error that refuses the program is named on stderr (`pending F<id>
-//! sh5-graph-error`, which stages.py's drops form reads); `klk build` and `klk
-//! check` report that error with the borrow check's (ownstage.kl).
 //!
 //! Callers: ownstage.kl (`analyse`, `apply`, `number_exits`; moves.kl's
 //! `escape_warnings` and loans.kl's live set read the `FnDrops`), instcheck.kl
-//! (`analyse`), pipeline.kl (`hover_texts`), main.kl (`run`).
+//! (`analyse`), pipeline.kl (`hover_texts`).
 //!
 //! Invariants: plans are written into the tree (`apply`) only when no error was
 //! found; mono.kl and lower.kl treat a missing plan as "no drop".
 //!
-//! Relies on: graph.kl (`Bd`, events, paths), hoist.kl, instreg.kl, hir.kl,
-//! types.kl.
+//! Relies on: graph.kl (`Bd`, events, paths), hir.kl, types.kl.
 
 use collections;
 use diag.{Span};
@@ -37,12 +30,9 @@ use types;
 use ast;
 use hir.{Program, Expr, ExprKind, Stmt, Pat, BindMode, IdPair, PLAN_NONE, PLAN_WHOLE};
 use hir;
-use hoist;
-use os;
 use text;
 use graph;
 use graph.{Bd, Ev, Paths, Place, MoveSite, Rest, TempRec, MS_BIND, MS_EXPR, MS_TEMP, O_ASSIGN, O_LOCAL, O_TEMP, P_DEREF, P_INDEX, P_UNION, R_LOCAL, R_TEMP, BF_WRITE, p_field, p_payload};
-use instreg;
 
 // ---- drops.rs: the analysis (plan §27.4) ----
 
@@ -1156,55 +1146,6 @@ pub fn number_exits(p: *Program) {
             }
         }
     }
-}
-
-/// Hook B to hook C (klc check.rs): `hoist_lends`, `number_exits`,
-/// `fill_call_regions`' keys, each function's graph and analysis, then the
-/// drops written into the tree. A function whose graph carries a builder's
-/// error is named on stderr (`pending F<id> sh5-graph-error`, stages.py's
-/// drops form). `regions`: the count of `inst_regions` (the keys added).
-
-/// Does the graph just built carry an error (`Cfg.errors`, not a
-/// warning)?
-fn graph_refuses(bd: *const Bd) -> bool {
-    for d in bd.errors.iter() {
-        if !d.warning {
-            return true;
-        }
-    }
-    false
-}
-
-pub fn run(p: Program, regions: *i64) -> Program {
-    var q = p;
-    hoist.hoist_lends(&q);
-    number_exits(&q);
-    // (lt2u.rs `fill_call_regions`: the regions of each call with an `Own`
-    // admission, SH5a1.)
-    *regions = *regions + instreg.fill_call_regions(&q);
-    var bd = Bd.new(q);
-    var all: [dyn]FnDrops = [];
-    let nf = bd.p.funcs.len;
-    for f in 0..nf {
-        if bd.p.funcs[f].bodiless() {
-            continue;
-        }
-        bd.build(f);
-        // (A builder's error: klc's `check_one_in` reports the graph's
-        // errors, then the moves' and the loans', deduplicated by
-        // `check_with`, and refuses. `klk build` and `klk check` give that
-        // list (ownstage.kl `run_checked`, SH5a2); this run, `klk stage
-        // drops`'s, names the function instead. A warning alone
-        // (`raw_of_temp`, `free`'s) refuses nothing.)
-        if graph_refuses(&bd) && !graph.GQUIET {
-            os.eprint(format("pending F", f, " sh5-graph-error\n"));
-        }
-        all.push(analyse(&bd));
-    }
-    for fd in all.iter() {
-        apply(&bd, fd);
-    }
-    take(&bd.p)
 }
 
 // ---- the language server's hover (plan §27.10, AD17; SH6e) ----------------

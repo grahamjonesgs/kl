@@ -15,7 +15,7 @@
 //! on by every diagnostic and span (they index the original file text).
 //!
 //! Relies on: lexer.kl, diag.kl, symtab.kl. Called from modules.kl, pipeline.kl, check.kl,
-//! doc.kl and hirio.kl.
+//! and doc.kl.
 use diag.{File, Span};
 use lexer.{Tok, Token};
 use symtab.{Syms};
