@@ -4467,6 +4467,37 @@ Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "k
     use and merging identical ones before comparing a `same`/`longer` rename would make the list
     unnecessary.
 
+## KF19 and D3 (2026-12-21; SELF_HOSTING_PLAN §98)
+
+Branch `kf19` from main (2693e13); phase D of the post-h2 plan (N15, N13; decision 7).
+- **KF19, done:** a `match` of many arms was quadratic in its arms (the Fable review's #10:
+  60,000 literal arms, 14.6 s there, 10.7 s here): each pattern's check scanned every arm above
+  it (cover.kl `or_head` and `specialize`), and a `match` without `_` specialized every row once
+  per piece of the integer type. cover.kl's `Top` keeps the arms above indexed by their head
+  (`_`, each constructor, wide ranges), and `useful_top`, `missing_top`, `spec_top` do the first
+  level of `useful`, `missing`, `spec` through it, step for step (the same ticks, sub-problems
+  and `tried` keys). The 60,000-arm case: 0.21 s; diagnostics byte-identical (the corpus, the
+  probes, 7,200 random programs, also at a step limit of 40). It changes no program's IR or
+  verdict, so its delta board run is empty by construction (the supervisor's to confirm).
+  klk/tools/matchbench.py times 11 shapes; tests/fail/match_many_arms.kl is the suite's form.
+- **D3, done:** a program's file that isn't UTF-8 says `FILE:LINE:COL: invalid UTF-8 (byte
+  0xNN)` (the first bad byte; COL in characters) in place of the Rust library's "stream did not
+  contain valid UTF-8", for `klc build`, `run`, `test` and `check`; the other readers of
+  `paths.read_to_string` (lint, doc's Markdown, gen-board, the dumps) give the same text after
+  their "can't read FILE: ". Five new cli records.
+- Open (KF19): **still quadratic,** where the work is below the first level or needs every range
+  end: a `match` of tuples or of a variant's values (`(i, b)`, `Some(i)`: the sub-problem of
+  every matching row is built per arm; 10,000 arms about 2 s, 30,000 about 20 s, as before),
+  and of wide ranges (`10 * i..=10 * i + 5`: `split_rows` reads every range end above; 10,000
+  arms 0.81 s, before 1.44; 30,000 8.1 s, before 14.0). An index per sub-problem kept as
+  the rows grow (the first column of `specialize(rows, c)` grows with `rows`), and range ends in
+  an ordered set, would take them too. matchbench.py's `tuple`, `option`, `ranges` cases (capped
+  at 10,000 arms by default).
+- Open (D3): a *module's* file that isn't UTF-8 still says ``can't read `X`: it isn't UTF-8 text
+  (a bad byte at offset N)`` at its `use` (klc's own wording, tests/fail/modules_unreadable), and
+  the language server's rename (lsp_rename.kl) and `klc fmt` ("standard input isn't UTF-8 text")
+  keep theirs; `utf8_error` could give them the position too.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
