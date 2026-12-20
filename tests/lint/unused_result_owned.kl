@@ -1,0 +1,65 @@
+// klc lint's `unused_result` (lint-design.md 3.1) for a `Result` that owns something: check.kl
+// lowers its `let _ = CALL;` to an expression statement, and the rule reads the source to see
+// the `let _` (the L1a review's MAJOR 2). The fixes of the other lints in the file go in too.
+struct Noisy {
+    n: i64,
+    live: bool,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+fn text(n: i64) -> Result<String, i64> {
+    if n > 0 {
+        Ok(format("x"))
+    } else {
+        Err(n)
+    }
+}
+
+fn list(n: i64) -> Result<[dyn]i64, String> {
+    if n > 0 {
+        Ok([])
+    } else {
+        Err(format("no"))
+    }
+}
+
+fn boxed(n: i64) -> Result<box i64, i64> {
+    if n > 0 {
+        Ok(box n)
+    } else {
+        Err(n)
+    }
+}
+
+fn noisy(n: i64) -> Result<Noisy, i64> {
+    if n > 0 {
+        Ok(Noisy { n: n, live: true })
+    } else {
+        Err(n)
+    }
+}
+
+fn main() {
+    text(1); // lint: unused_result
+    let _ = text(2); // ok: dropped on purpose
+    let _: Result<String, i64> = text(3); // ok: dropped on purpose, typed
+    list(1); // lint: unused_result
+    let _ = list(2); // ok: dropped on purpose
+    boxed(1); // lint: unused_result
+    let _ = boxed(2); // ok: dropped on purpose
+    noisy(1); // lint: unused_result
+    let _ = noisy(2); // ok: dropped on purpose
+    {
+        let _ = /* a comment */ noisy(3); // ok: dropped on purpose
+    }
+    let unused = 4; // lint: unused_variable
+    while true { // lint: while_true
+        break;
+    }
+    print("end\n");
+}

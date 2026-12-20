@@ -968,7 +968,7 @@ fn clone_strs(xs: []const String) -> [dyn]String {
 }
 
 fn empty_module() -> ast.Module {
-    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [] }
+    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [] }
 }
 
 fn empty_modules() -> merge.Modules {

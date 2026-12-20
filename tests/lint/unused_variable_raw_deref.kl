@@ -1,0 +1,12 @@
+// klc lint's `unused_variable` and a raw pointer's dereference (L1a's re-check NIT R5,
+// SELF_HOSTING_PLAN §90.3): reading through a `*raw` pointer may fault or read a device, so
+// the help doesn't say "remove it"; reading through a view does.
+// lint-args: --target x86_64-linux
+fn main() {
+    let x: i64 = 5;
+    let v = &x;
+    let p = 0x1000 as *raw i64;
+    let through_view = *v; // lint: unused_variable
+    let through_raw = unsafe { *p }; // lint: unused_variable
+    print(x, "\n");
+}

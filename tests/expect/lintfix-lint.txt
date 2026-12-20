@@ -1,0 +1,355 @@
+# Expected results (lintfix-lint): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lintfix tests/lint/absurd_compare.kl
+status 0
+
+== lintfix tests/lint/collapsible_else_if.kl
+status 0
+klc lint: tests/lint/collapsible_else_if.kl: fixed 3 (collapsible_else_if 3)
+diff| @@ -14,6 +14,4 @@
+diff| -    } else { // lint: collapsible_else_if
+diff| -        if n > 2 {
+diff| -            print("mid\n");
+diff| -        } else {
+diff| -            print("small\n");
+diff| -        }
+diff| +    } else if n > 2 { // lint: collapsible_else_if
+diff| +        print("mid\n");
+diff| +    } else {
+diff| +        print("small\n");
+diff| @@ -23,4 +21,2 @@
+diff| -    } else { // lint: collapsible_else_if
+diff| -        if let Some(x) = pick(n) {
+diff| -            print(x, "\n");
+diff| -        }
+diff| +    } else if let Some(x) = pick(n) { // lint: collapsible_else_if
+diff| +        print(x, "\n");
+diff| @@ -30,4 +26,2 @@
+diff| -    } else { // lint: collapsible_else_if
+diff| -        if n > 1 {
+diff| -            print("one\n");
+diff| -        }
+diff| +    } else if n > 1 { // lint: collapsible_else_if
+diff| +        print("one\n");
+
+== lintfix tests/lint/collapsible_else_if_crlf.kl
+status 0
+klc lint: tests/lint/collapsible_else_if_crlf.kl: fixed 1 (collapsible_else_if 1)
+diff| @@ -10,4 +10,2 @@
+diff| -    } else { // lint: collapsible_else_if\r
+diff| -        if c {\r
+diff| -            print("yes\n");\r
+diff| -        }\r
+diff| +    } else if c { // lint: collapsible_else_if\r
+diff| +        print("yes\n");\r
+CR LF: checked for a lone CR; fmt --check with LF line endings
+
+== lintfix tests/lint/collapsible_else_if_literal.kl
+status 0
+klc lint: tests/lint/collapsible_else_if_literal.kl: fixed 1 (collapsible_else_if 1)
+run status 0
+run| 34a
+run|         b34
+run| c
+run|         d
+run| 3412039
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -27,4 +27,2 @@
+diff| -    } else { // lint: collapsible_else_if
+diff| -        if c {
+diff| -            print('"', 'x', '\'', "\n"); // ok to fix: no string over lines
+diff| -        }
+diff| +    } else if c { // lint: collapsible_else_if
+diff| +        print('"', 'x', '\'', "\n"); // ok to fix: no string over lines
+
+== lintfix tests/lint/dead_code.kl
+status 0
+
+== lintfix tests/lint/dead_code_main_result.kl
+status 0
+
+== lintfix tests/lint/fix_fallback.kl
+status 0
+klc lint: tests/lint/fix_fallback.kl: fixed 3 (unused_variable 2, while_true 1)
+klc lint: tests/lint/fix_fallback.kl: 1 fix not applied (unused_variable 1)
+diff| @@ -8,3 +8,3 @@
+diff| -    let b = 2; // lint: unused_variable
+diff| -    let c = 3; // lint: unused_variable
+diff| -    while true { // lint: while_true
+diff| +    let _b = 2; // lint: unused_variable
+diff| +    let _c = 3; // lint: unused_variable
+diff| +    loop { // lint: while_true
+
+== lintfix tests/lint/levels/attrs.kl
+status 1
+klc lint: tests/lint/levels/attrs.kl: fixed 5 (unused_variable 3, while_true 2)
+diff| @@ -16 +16 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true
+diff| @@ -29 +29 @@
+diff| -        let b = 2; // lint: unused_variable
+diff| +        let _b = 2; // lint: unused_variable
+diff| @@ -49 +49 @@
+diff| -        while true { // lint: while_true
+diff| +        loop { // lint: while_true
+diff| @@ -60 +60 @@
+diff| -        let d = 4; // lint: unused_variable
+diff| +        let _d = 4; // lint: unused_variable
+diff| @@ -75 +75 @@
+diff| -        let e = 5; // lint: unused_variable
+diff| +        let _e = 5; // lint: unused_variable
+
+== lintfix tests/lint/levels/attrs_cli.kl
+status 1
+klc lint: tests/lint/levels/attrs_cli.kl: fixed 1 (unused_variable 1)
+diff| @@ -11 +11 @@
+diff| -    let a = 1; // lint: unused_variable
+diff| +    let _a = 1; // lint: unused_variable
+
+== lintfix tests/lint/levels/attrs_deny_warnings.kl
+status 0
+klc lint: tests/lint/levels/attrs_deny_warnings.kl: fixed 2 (unused_variable 1, while_true 1)
+diff| @@ -7 +7 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true
+diff| @@ -21 +21 @@
+diff| -    let b = 2; // lint: unused_variable
+diff| +    let _b = 2; // lint: unused_variable
+
+== lintfix tests/lint/levels/attrs_kllint/main.kl
+status 0
+klc lint: tests/lint/levels/attrs_kllint/main.kl: fixed 1 (while_true 1)
+diff| @@ -15 +15 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true
+
+== lintfix tests/lint/levels/attrs_refused/main.kl
+status 1
+klc lint: tests/lint/levels/attrs_refused/main.kl: fixed 1 (unused_variable 1)
+diff| @@ -12 +12 @@
+diff| -        let a = 1; // lint: unused_variable
+diff| +        let _a = 1; // lint: unused_variable
+
+== lintfix tests/lint/levels/attrs_unknown.kl
+status 1
+
+== lintfix tests/lint/levels/bad_directive/main.kl
+status 2
+
+== lintfix tests/lint/levels/bad_name/main.kl
+status 2
+
+== lintfix tests/lint/levels/cli.kl
+status 0
+klc lint: tests/lint/levels/cli.kl: fixed 2 (unused_variable 1, while_true 1)
+diff| @@ -4 +4 @@
+diff| -    let a = 1; // lint: unused_variable
+diff| +    let _a = 1; // lint: unused_variable
+diff| @@ -6 +6 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true
+
+== lintfix tests/lint/levels/cli_order.kl
+status 1
+
+== lintfix tests/lint/levels/cli_unknown.kl
+status 2
+
+== lintfix tests/lint/levels/config.kl
+status 0
+klc lint: tests/lint/levels/config.kl: fixed 2 (unused_variable 1, while_true 1)
+diff| @@ -3 +3 @@
+diff| -    let a = 1; // lint: unused_variable
+diff| +    let _a = 1; // lint: unused_variable
+diff| @@ -5 +5 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true
+
+== lintfix tests/lint/levels/nested/near.kl
+status 0
+klc lint: tests/lint/levels/nested/near.kl: fixed 2 (unused_variable 1, collapsible_else_if 1)
+diff| @@ -3 +3 @@
+diff| -    let a = 1; // lint: unused_variable
+diff| +    let _a = 1; // lint: unused_variable
+diff| @@ -7,4 +7,2 @@
+diff| -    } else { // lint: collapsible_else_if
+diff| -        if n > 0 {
+diff| -            print("b\n");
+diff| -        }
+diff| +    } else if n > 0 { // lint: collapsible_else_if
+diff| +        print("b\n");
+
+== lintfix tests/lint/levels/skip_missing/main.kl
+status 0
+
+== lintfix tests/lint/levels/skipped.kl
+status 0
+
+== lintfix tests/lint/redundant_cast.kl
+status 0
+klc lint: tests/lint/redundant_cast.kl: fixed 5 (redundant_cast 5)
+diff| @@ -8 +8 @@
+diff| -    let b = a as i64; // lint: redundant_cast
+diff| +    let b = a; // lint: redundant_cast
+diff| @@ -10 +10 @@
+diff| -    if name[1] == '.' as u8 { // lint: redundant_cast
+diff| +    if name[1] == '.' { // lint: redundant_cast
+diff| @@ -13,2 +13,2 @@
+diff| -    let n = (name.len as i64) + 1; // lint: redundant_cast
+diff| -    let d = (a + 1) as i64; // lint: redundant_cast
+diff| +    let n = (name.len) + 1; // lint: redundant_cast
+diff| +    let d = a + 1; // lint: redundant_cast
+diff| @@ -20 +20 @@
+diff| -    let k = (a + 2) as i64 as u8; // lint: redundant_cast
+diff| +    let k = (a + 2) as u8; // lint: redundant_cast
+
+== lintfix tests/lint/redundant_cast_parens.kl
+status 0
+klc lint: tests/lint/redundant_cast_parens.kl: fixed 3 (redundant_cast 3)
+diff| @@ -9,3 +9,3 @@
+diff| -    let y = (s - 1 + 2) as u8; // lint: redundant_cast
+diff| -    let z = pass((s + 1) as u8); // lint: redundant_cast
+diff| -    let w = (s + 1) as u8 * 2; // lint: redundant_cast
+diff| +    let y = s - 1 + 2; // lint: redundant_cast
+diff| +    let z = pass(s + 1); // lint: redundant_cast
+diff| +    let w = (s + 1) * 2; // lint: redundant_cast
+
+== lintfix tests/lint/unreachable_code.kl
+status 0
+
+== lintfix tests/lint/unused_result.kl
+status 0
+klc lint: tests/lint/unused_result.kl: fixed 2 (unused_result 2)
+diff| @@ -38 +38 @@
+diff| -    may(1); // lint: unused_result
+diff| +    let _ = may(1); // lint: unused_result
+diff| @@ -40 +40 @@
+diff| -    f.close(); // lint: unused_result
+diff| +    let _ = f.close(); // lint: unused_result
+
+== lintfix tests/lint/unused_result_block_comment.kl
+status 0
+klc lint: tests/lint/unused_result_block_comment.kl: fixed 1 (unused_result 1)
+diff| @@ -34 +34 @@
+diff| -    noisy(7); // lint: unused_result
+diff| +    let _ = noisy(7); // lint: unused_result
+
+== lintfix tests/lint/unused_result_line_comment.kl
+status 0
+klc lint: tests/lint/unused_result_line_comment.kl: fixed 2 (unused_result 2)
+diff| @@ -29,2 +29,2 @@
+diff| -    noisy(3); // lint: unused_result
+diff| -    let s = "// not a comment"; noisy(4); // lint: unused_result
+diff| +    let _ = noisy(3); // lint: unused_result
+diff| +    let s = "// not a comment"; let _ = noisy(4); // lint: unused_result
+
+== lintfix tests/lint/unused_result_owned.kl
+status 0
+klc lint: tests/lint/unused_result_owned.kl: fixed 6 (unused_result 4, unused_variable 1, while_true 1)
+diff| @@ -48 +48 @@
+diff| -    text(1); // lint: unused_result
+diff| +    let _ = text(1); // lint: unused_result
+diff| @@ -51 +51 @@
+diff| -    list(1); // lint: unused_result
+diff| +    let _ = list(1); // lint: unused_result
+diff| @@ -53 +53 @@
+diff| -    boxed(1); // lint: unused_result
+diff| +    let _ = boxed(1); // lint: unused_result
+diff| @@ -55 +55 @@
+diff| -    noisy(1); // lint: unused_result
+diff| +    let _ = noisy(1); // lint: unused_result
+diff| @@ -60,2 +60,2 @@
+diff| -    let unused = 4; // lint: unused_variable
+diff| -    while true { // lint: while_true
+diff| +    let _unused = 4; // lint: unused_variable
+diff| +    loop { // lint: while_true
+
+== lintfix tests/lint/unused_variable.kl
+status 0
+klc lint: tests/lint/unused_variable.kl: fixed 9 (unused_variable 9)
+diff| @@ -31,3 +31,3 @@
+diff| -    let a = 1; // lint: unused_variable
+diff| -    let b = pair(); // lint: unused_variable
+diff| -    var c = 3; // lint: unused_variable
+diff| +    let _a = 1; // lint: unused_variable
+diff| +    let _b = pair(); // lint: unused_variable
+diff| +    var _c = 3; // lint: unused_variable
+diff| @@ -39 +39 @@
+diff| -    for i in 0..2 { // lint: unused_variable
+diff| +    for _i in 0..2 { // lint: unused_variable
+diff| @@ -43 +43 @@
+diff| -    let P { x, y } = p; // lint: unused_variable
+diff| +    let P { x, y: _y } = p; // lint: unused_variable
+diff| @@ -47 +47 @@
+diff| -        Some(v) => print("some\n"), // lint: unused_variable
+diff| +        Some(_v) => print("some\n"), // lint: unused_variable
+diff| @@ -50 +50 @@
+diff| -    let (q, r) = pair(); // lint: unused_variable
+diff| +    let (_q, r) = pair(); // lint: unused_variable
+diff| @@ -52 +52 @@
+diff| -    if let Some(w) = pick(3) { // lint: unused_variable
+diff| +    if let Some(_w) = pick(3) { // lint: unused_variable
+diff| @@ -58 +58 @@
+diff| -        let inner = k; // lint: unused_variable
+diff| +        let _inner = k; // lint: unused_variable
+
+== lintfix tests/lint/unused_variable_effect.kl
+status 0
+klc lint: tests/lint/unused_variable_effect.kl: fixed 6 (unused_variable 6)
+diff| @@ -17,6 +17,6 @@
+diff| -    let plain = i + 1; // lint: unused_variable
+diff| -    let popped = Fifo.data; // lint: unused_variable
+diff| -    let probe = xs[i]; // lint: unused_variable
+diff| -    let part = 7 / d; // lint: unused_variable
+diff| -    let half = i / 2; // lint: unused_variable
+diff| -    let called = three(); // lint: unused_variable
+diff| +    let _plain = i + 1; // lint: unused_variable
+diff| +    let _popped = Fifo.data; // lint: unused_variable
+diff| +    let _probe = xs[i]; // lint: unused_variable
+diff| +    let _part = 7 / d; // lint: unused_variable
+diff| +    let _half = i / 2; // lint: unused_variable
+diff| +    let _called = three(); // lint: unused_variable
+
+== lintfix tests/lint/unused_variable_raw_deref.kl
+status 0
+klc lint: tests/lint/unused_variable_raw_deref.kl: fixed 2 (unused_variable 2)
+diff| @@ -9,2 +9,2 @@
+diff| -    let through_view = *v; // lint: unused_variable
+diff| -    let through_raw = unsafe { *p }; // lint: unused_variable
+diff| +    let _through_view = *v; // lint: unused_variable
+diff| +    let _through_raw = unsafe { *p }; // lint: unused_variable
+
+== lintfix tests/lint/unused_variable_taken.kl
+status 0
+klc lint: tests/lint/unused_variable_taken.kl: fixed 1 (unused_variable 1)
+run status 0
+run| 1
+run| 10
+run| 10
+run| 10
+run| 8
+run| end
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -20 +20 @@
+diff| -    let z = 9; // lint: unused_variable
+diff| +    let _z = 9; // lint: unused_variable
+
+== lintfix tests/lint/while_true.kl
+status 0
+klc lint: tests/lint/while_true.kl: fixed 2 (while_true 2)
+diff| @@ -4 +4 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true
+diff| @@ -10 +10 @@
+diff| -    'outer: while true { // lint: while_true
+diff| +    'outer: loop { // lint: while_true
+
+== lintfix tests/lint/while_true_comment.kl
+status 0
+klc lint: tests/lint/while_true_comment.kl: fixed 1 (while_true 1)
+diff| @@ -11 +11 @@
+diff| -    while true { // lint: while_true
+diff| +    loop { // lint: while_true

@@ -293,6 +293,24 @@ blk 8 9801b3ac3d3b d451f80968d9 a7a92d20823a 33ce3d8d63a9 393e13e89af1 6745ddc57
 blk 16 601973368367 b569d529e3ce 1c7ed4c7218a
 tree 4 f7d1cea41fd56ff6
 
+== live gen tests/fail/kf17_closure_chain_over_the_limit.kl
+status 0
+ran-to-end 1
+msgs 283 7097cf701d3f04ee
+blk 0 1f1ef808aa10 309a2d88b937 6cc163af06d4 7bf9a6da410a 17cb1074b0e3 d037b059d5ff 410d1c9d3043 aae2c274032b
+blk 8 9494196b064e c1329b55d93a 3b0eb34770b5 aca3a351d009 575160ec5669 c957352b38f1 e91ba4094c17 abf4d2a69251
+blk 16 51293e6de768 da4293ca1e25
+tree 4 f7d1cea41fd56ff6
+
+== live gen tests/fail/kf18_enum_payload_view_instance_dangling.kl
+status 0
+ran-to-end 1
+msgs 271 05f2a9fb3a77a0db
+blk 0 05e8c7889562 1e08e846de1a 169a8465725e 6641447c7c72 56fa2150b46f 6b954dab8b53 64e2d8570780 274bf1a3bc1c
+blk 8 56d2e8463939 c4c983f9437b 3b0eb34770b5 4f482cc71cde 577fb0df4e1b 48f0f8375bfc d62d90256bb5 fd16742e0153
+blk 16 30a5575f2ac6
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/fail/lifetimes_static_arg.kl
 status 0
 ran-to-end 1
@@ -1979,6 +1997,15 @@ blk 0 8132ef0cba47 7bf401a2ec79 812e45e10d03 81be48da5029 454f2fb1d6db 5d908ef4f
 blk 8 8ae2d47c69e4 7e9f63446a56 deef8c320a16 961957e6cc5f 77d02d0d74ab 0fb22d9b672f 090dd60c02be e11d9f9658d2
 blk 16 b61d586c4ad6 9c7105639a46
 tree 0 e3b0c44298fc1c14
+
+== live gen tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 0
+ran-to-end 1
+msgs 278 974865e291548ff1
+blk 0 747844821042 4857d0fe6f4c bd90f2fa74fe b54f40ea2ecb f49a78f15b26 e023346965f0 d573cbfd2341 b9dd43cee43a
+blk 8 e4bb4d674836 a9dcb6e4a926 924303ae5175 c38bdb7b961c 067bb4a7daab cd3ac6a0b172 6fcc3829dabe 850fd8912a13
+blk 16 2b658360d700 4986cf551e61
+tree 4 f7d1cea41fd56ff6
 
 == live gen tests/run/let_patterns.kl
 status 0

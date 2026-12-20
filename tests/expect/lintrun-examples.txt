@@ -1,0 +1,29 @@
+# Expected results (lintrun-examples): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lintrun examples/display_art.kl
+unchanged
+
+== lintrun examples/every_counter.kl
+unchanged
+
+== lintrun examples/fixed_vs_f64.kl
+unchanged
+
+== lintrun examples/leds_follow_switches.kl
+unchanged
+
+== lintrun examples/reaction.kl
+unchanged
+
+== lintrun examples/rgb_cycle.kl
+unchanged
+
+== lintrun examples/seg7_counter.kl
+unchanged
+
+== lintrun examples/sensor_maths.kl
+unchanged
+
+== lintrun examples/uart_hello.kl
+unchanged

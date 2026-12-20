@@ -1,0 +1,20 @@
+// L1b: under a `.kllint` that says `attributes no`, each lint attribute is an error of
+// `klc lint` (exit 1); `klc build` accepts it.
+#[allow(dead_code)]
+fn helper() {}
+
+struct P { x: i64 }
+
+#[allow(unused)] #[warn(style)]
+impl P {
+    #[deny(unused_variable)]
+    pub fn get(self) -> i64 {
+        let a = 1; // lint: unused_variable
+        self.x
+    }
+}
+
+fn main() {
+    let p = P { x: 1 };
+    print(p.get());
+}

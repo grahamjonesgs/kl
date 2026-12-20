@@ -1,0 +1,19 @@
+// L1b: an attribute beats the nearest `.kllint` (deny while_true, allow dead_code).
+fn helper() {} // ok: the .kllint allows dead_code
+
+#[warn(dead_code)]
+fn helper2() {} // lint: dead_code
+
+#[allow(style)]
+fn spins() {
+    while true { // ok: the attribute beats the .kllint's deny
+        break;
+    }
+}
+
+fn main() {
+    while true { // lint: while_true
+        break;
+    }
+    spins();
+}

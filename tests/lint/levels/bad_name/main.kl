@@ -1,0 +1,3 @@
+// A misspelt lint in .kllint is an error of klc lint (exit 2), with a suggestion.
+fn main() {
+}

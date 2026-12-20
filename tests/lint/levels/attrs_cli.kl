@@ -1,0 +1,18 @@
+// lint-args: -D dead_code -A unused_variable
+// L1b: an attribute beats the command line: `#[allow(dead_code)]` against `-D dead_code`, and
+// `#[warn(unused_variable)]` against `-A unused_variable`.
+fn helper() {} // lint: dead_code
+
+#[allow(dead_code)]
+fn quiet() {} // ok: the attribute beats -D
+
+#[warn(unused_variable)]
+fn noisy() -> i64 {
+    let a = 1; // lint: unused_variable
+    2
+}
+
+fn main() {
+    let b = 3; // ok: -A unused_variable
+    print(noisy());
+}

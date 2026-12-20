@@ -1,0 +1,2 @@
+# A `skip` of a file that doesn't exist is warned about (the L1a review's NIT 8).
+skip main.kl no_such_file.kl

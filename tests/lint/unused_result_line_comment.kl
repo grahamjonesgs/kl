@@ -1,0 +1,32 @@
+// klc lint's `unused_result` and `let _ =` with a line comment before the call on the next line
+// (L1a's re-check NIT R1, SELF_HOSTING_PLAN §90.3): still dropped on purpose. A `//` inside a
+// string or after a character literal on that line is no comment.
+struct Noisy {
+    n: i64,
+    live: bool,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.n, "\n");
+    }
+}
+
+fn noisy(n: i64) -> Result<Noisy, i64> {
+    if n > 0 {
+        Ok(Noisy { n: n, live: true })
+    } else {
+        Err(n)
+    }
+}
+
+fn main() {
+    let _ = // the second is dropped here
+        noisy(1); // ok: dropped on purpose, a line comment between
+    let _ = // one comment
+        // and another
+        noisy(2); // ok: dropped on purpose, two comment lines
+    noisy(3); // lint: unused_result
+    let s = "// not a comment"; noisy(4); // lint: unused_result
+    print(s, '/', "\n");
+}

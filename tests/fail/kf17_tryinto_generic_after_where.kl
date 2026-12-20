@@ -1,0 +1,19 @@
+// KF17 (SELF_HOSTING_PLAN §88, N2), the TryFrom form of
+// kf17_into_generic_impl_after_where.kl: `other`'s `b.try_into()` used to get
+// the stale "`Self.A` doesn't convert from a `Self.B`"; now the same message
+// as with the methods swapped. (The message's `TryInto` argument should be
+// `Self.A`: OPEN_ITEMS, review NIT 4.)
+struct C { d: i64 }
+impl TryFrom<i64> for C { type Error = i64; fn try_from(x: i64) -> Result<C, i64> { Ok(C { d: x }) } }
+trait K {
+    type A;
+    type B;
+    fn conv(self, b: Self.B) -> Result<Self.A, i64> where Self.A: TryFrom<Self.B, Error = i64> { b.try_into() }
+    fn other(self, b: Self.B) -> Result<Self.A, i64> { b.try_into() }
+}
+struct W {}
+impl K for W { type A = C; type B = i64; }
+fn main() { let w = W {}; match w.other(4) { Ok(c) => print(c.d, "\n"), Err(_) => {} } }
+
+// error: kf17_tryinto_generic_after_where.kl:12:58: error: the method `try_into` needs `Self.B: TryInto<Result<Self.A, i64>>`
+// error: 1 error found

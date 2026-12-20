@@ -1,0 +1,10 @@
+// .kllint skips this file: no lint is reported in it, and `--fix` never edits it.
+fn unused() {
+}
+
+fn main() {
+    let a = 1; // ok: skipped
+    while true { // ok: skipped
+        break;
+    }
+}

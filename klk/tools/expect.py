@@ -44,6 +44,23 @@ sorted by key; tests/expect/README says how to read them):
             -O, -g, --checked, --lib, -l, C files: logging stand-ins, no toolchain
             (§81.7: the IR doesn't depend on -O, so nothing else sees it reach clang)
 
+klc lint's (§86), only with --only (gates.sh's `lint` and `lintrun` gates):
+  lint      `klc lint FILE` on tests/lint (each file's `// lint:` marks must be what is
+            reported, its `// lint-args:` given) and on tests/run, tests/hw, examples,
+            tests/libtests and the guide's programs: the status and the whole of stderr;
+            the command's usage errors, --list and each --explain; --names, klc's registry
+            of lint names, whose stored lines tests/lint/registry.txt must begin (append-only,
+            §90); and no klk/*.kl line starting with a lint attribute (the seed can't read one)
+  lintfix   tests/lint: `klc lint --fix` on a copy, the fixes (and those not applied) and the
+            edited text (a diff); the copy must check and be formatted (a CR LF file: with
+            its line endings made LF, and no lone CR), and a second --fix change nothing; a
+            file with a `// lint-run` line is also run (x86_64-linux, plain and --checked)
+            before and after the fix, which must give the same; `// lint-env: NAME=VALUE`
+            sets --fix's environment; `// lint-crlf` gives the copy CR LF line endings first
+  lintrun   every program of the run family copied, `klc lint --fix -W all` on the copy,
+            then run as `run` runs it: its record must be the stored `run` record (this
+            record holds only the fixes applied)
+
 Times (`0.12 s`), temporary paths and this checkout's path are masked; the few
 outputs that vary from run to run are masked or left out by name below.
 
@@ -59,6 +76,7 @@ records, `--update-all` for the run's changes (new records only:
 a changed one, or past --max-changes, is refused unless --force); both print every change first (gold.py; SELF_HOSTING_PLAN §81.7).
 """
 import argparse
+import collections
 import concurrent.futures as cf
 import ctypes
 import difflib
@@ -87,6 +105,8 @@ IR_SUMS_HEAD = "# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir
 TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none']
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
 FAMILIES = ['build', 'run', 'test', 'fmt', 'doc', 'doctest', 'cli', 'driver']
+# klc lint's (§86): run with --only, and in gates.sh's `lint` and `lintrun` gates.
+LINT_FAMILIES = ['lint', 'lintfix', 'lintrun']
 
 # What a command may write (bytes): past this it is killed by SIGXFSZ. Of an output at
 # most OUT_READ bytes are read back, then its size and digest (sh6.py's limits).
@@ -1483,7 +1503,446 @@ def driver_jobs(ctx):
     return jobs
 
 
-JOBS = {'build': build_jobs, 'run': run_jobs, 'test': test_jobs, 'fmt': fmt_jobs, 'doc': doc_jobs, 'doctest': doctest_jobs, 'cli': cli_jobs, 'driver': driver_jobs}
+# ---- lint, lintfix, lintrun (klc lint, SELF_HOSTING_PLAN §86) ------------------------------------
+
+LINT_MARK = re.compile(r'//\s*lint:\s*([a-z_, ]+?)\s*$')
+LINT_ARGS = '// lint-args:'
+LINT_HEAD = re.compile(r'^(.*?):(\d+):\d+: (?:warning|error): ')
+LINT_NOTE = re.compile(r'^  = note: lint `([a-z_]+)` \(')
+LINT_FIXED = re.compile(r'^klc lint: (.*): fixed (\d+) \((.*)\)$')
+LINT_NOT_APPLIED = re.compile(r'^klc lint: (.*): (\d+) fix(?:es)? not applied \((.*)\)$')
+LINT_ENV = '// lint-env:'
+LINT_RUN = '// lint-run'
+LINT_CRLF = '// lint-crlf'
+
+
+def lint_target(e):
+    """The target a corpus program is linted at: the run family's, x86_64-linux, if the
+    program runs there, else its first."""
+    for t in ('x86', 'linux', 'baremetal'):
+        if e.on(t):
+            return TMAP[t]
+    return 'x86_64-linux'
+
+
+def lint_args(p):
+    """A tests/lint file's own `// lint-args:` (its first lines)."""
+    out = []
+    for ln in open(p, encoding='utf-8').read().split('\n'):
+        if ln.startswith(LINT_ARGS):
+            out += words(ln[len(LINT_ARGS):])
+    return out
+
+
+def lint_env(ctx, p):
+    """ctx.env with a tests/lint file's own `// lint-env: NAME=VALUE...` (e.g. lint.kl's hidden
+    KLK_LINT_SPOIL), or None for ctx.env."""
+    extra = []
+    for ln in open(p, encoding='utf-8').read().split('\n'):
+        if ln.startswith(LINT_ENV):
+            extra += [w.split('=', 1) for w in words(ln[len(LINT_ENV):]) if '=' in w]
+    if not extra:
+        return None
+    env = dict(ctx.env)
+    env.update(extra)
+    return env
+
+
+def lint_runs(p):
+    """Does the tests/lint file ask (`// lint-run`) for its program to be run before and after
+    --fix?"""
+    return any(ln.startswith(LINT_RUN) for ln in open(p, encoding='utf-8').read().split('\n'))
+
+
+def lint_reported(err, name):
+    """The (line, lint) of each lint diagnostic klc lint wrote for the file NAME."""
+    out, cur = set(), None
+    for ln in err.decode('utf-8', 'replace').split('\n'):
+        m = LINT_HEAD.match(ln)
+        if m:
+            cur = (m.group(1), int(m.group(2)))
+            continue
+        m = LINT_NOTE.match(ln)
+        if m and cur and cur[0] == name:
+            out.add((cur[1], m.group(1)))
+    return out
+
+
+def lint_marks(p):
+    """The (line, lint) of each `// lint: NAME[, NAME]` mark of P."""
+    out = set()
+    for i, ln in enumerate(open(p, encoding='utf-8').read().split('\n'), 1):
+        m = LINT_MARK.search(ln)
+        if m and not ln.lstrip().startswith('//'):
+            for n in m.group(1).split(','):
+                if n.strip():
+                    out.add((i, n.strip()))
+    return out
+
+
+def mark_problems(p, name, err):
+    """The checker of 5.1: the marks of a tests/lint file are what klc lint reports."""
+    want, got = lint_marks(p), lint_reported(err, name)
+    probs = []
+    for ln, n in sorted(want - got):
+        probs.append(f'{name}:{ln}: marked `// lint: {n}`, not reported')
+    for ln, n in sorted(got - want):
+        probs.append(f'{name}:{ln}: `{n}` reported, not marked')
+    return probs
+
+
+def lint_files():
+    """tests/lint's files (every .kl file under it: each is a root)."""
+    out = []
+    root = os.path.join(REPO, 'tests/lint')
+    for r, ds, fs in os.walk(root):
+        ds.sort()
+        out += [os.path.join(r, f) for f in sorted(fs) if f.endswith('.kl')]
+    return out
+
+
+def lint_jobs(ctx):
+    """`lint`: `klc lint` on tests/lint (its marks checked) and on the corpus, the status and
+    the whole of stderr stored; the command's usage, --list and --explain."""
+    jobs = []
+    for p in lint_files():
+        name = rel(p)
+
+        def fn(ctx, jd, p=p, name=name):
+            r = kl(ctx, ['lint'] + lint_args(p) + [name], REPO)
+            res = transcript(ctx, r)
+            if r[0] in (0, 1):
+                res.problems += mark_problems(p, name, r[2])
+            return res
+        jobs.append(Job('lint', 'lint-lint', f'lint {name}', fn))
+    progs = []
+    for d, shard in (('tests/run', 'lint-run'), ('tests/hw', 'lint-hw'), ('examples', 'lint-examples'), ('tests/libtests', 'lint-libtests')):
+        for p in kl_files(os.path.join(REPO, d)):
+            progs.append((p, REPO, rel(p), shard, f'lint {rel(p)}'))
+    for p in guide_files(ctx):
+        g = os.path.relpath(p, os.path.join(ctx.tmp, 'guide'))
+        progs.append((p, os.path.join(ctx.tmp, 'guide'), g, 'lint-guide', f'lint guide/{g}'))
+    for p, cwd, name, shard, key in progs:
+        e = expect_of(p)
+        if e.errors:
+            continue
+
+        def fn(ctx, jd, cwd=cwd, name=name, e=e):
+            return transcript(ctx, kl(ctx, ['lint', '--target', lint_target(e), name], cwd))
+        jobs.append(Job('lint', shard, key, fn))
+    cases = [['--list'], ['--help'], [], ['--frobnicate', 'x.kl'], ['--explain'], ['--explain', 'unused_varable'],
+             ['-W', 'warnings', 'x.kl'], ['--target', 'z80', 'x.kl'], ['--mmio', 'none', 'x.kl'], ['no_such_file.kl']]
+    cases += [['--explain', n] for n in LINT_NAMES]
+    for args in cases:
+        def fn(ctx, jd, args=args):
+            return transcript(ctx, kl(ctx, ['lint'] + args, jd), extra=[(jd, '{job}')])
+        jobs.append(Job('lint', 'lint-cli', 'lint-cli ' + ' '.join(args), fn))
+
+    def registry(ctx, jd):
+        r = kl(ctx, ['lint', '--names'], jd)
+        res = transcript(ctx, r, extra=[(jd, '{job}')])
+        res.problems += registry_problems(r[1].decode('utf-8', 'replace'))
+        return res
+    jobs.append(Job('lint', 'lint-cli', 'lint-cli --names', registry))
+
+    def seed_attrs(ctx, jd):
+        # (The seed can't read a lint attribute, so klk's modules carry none: ARCHITECTURE §7,
+        # lint design 2.3. Fails in seconds what bootstrap/build.sh would fail in minutes.)
+        found = klk_lint_attributes()
+        res = Result([f'klk lint attributes: {len(found)}'])
+        res.problems += [f'{where}: a lint attribute in klk (klk/.kllint sets klk\'s levels)' for where in found]
+        return res
+    jobs.append(Job('lint', 'lint-cli', 'lint klk attributes', seed_attrs))
+    return jobs
+
+
+LINT_ATTR = re.compile(r'#\[\s*(allow|warn|deny)\s*\(')
+
+
+def kl_code_lines(text):
+    """Each line of the Kl source `text` with its strings, character literals and comments blanked
+    out (block comments nest and may span lines, as may strings): what is left is code."""
+    out, cur = [], []
+    i, n, depth, in_str = 0, len(text), 0, False
+    while i < n:
+        c = text[i]
+        if c == '\n':
+            out.append(''.join(cur))
+            cur = []
+            i += 1
+        elif depth > 0:
+            if text.startswith('*/', i):
+                depth -= 1
+                i += 2
+            elif text.startswith('/*', i):
+                depth += 1
+                i += 2
+            else:
+                i += 1
+        elif in_str:
+            if c == '\\' and i + 1 < n and text[i + 1] != '\n':
+                i += 2
+            else:
+                in_str = c != '"'
+                i += 1
+        elif c == '"':
+            in_str = True
+            cur.append(' ')
+            i += 1
+        elif text.startswith('//', i):
+            while i < n and text[i] != '\n':
+                i += 1
+        elif text.startswith('/*', i):
+            depth = 1
+            i += 2
+        elif c == "'" and text.startswith('\\', i + 1):
+            j = text.find("'", i + 3)
+            i = n if j < 0 else j + 1
+            cur.append(' ')
+        elif c == "'" and i + 2 < n and text[i + 2] == "'":
+            i += 3
+            cur.append(' ')
+        else:
+            cur.append(c)
+            i += 1
+    out.append(''.join(cur))
+    return out
+
+
+def klk_lint_attributes():
+    """Each `FILE:LINE` of klk/*.kl with a lint attribute anywhere in its code (not in a comment
+    or a string; `#[derive(Clone)] #[allow(x)]` too, the L1b review's NIT 6)."""
+    out = []
+    d = os.path.join(REPO, 'klk')
+    for f in sorted(os.listdir(d)):
+        if f.endswith('.kl'):
+            for i, ln in enumerate(kl_code_lines(open(os.path.join(d, f), encoding='utf-8').read()), 1):
+                if LINT_ATTR.search(ln):
+                    out.append(f'klk/{f}:{i}')
+    return out
+
+
+# klc's registry of lint names (klk/lintnames.kl, L1b), as `klc lint --names` prints it.
+LINT_REGISTRY = os.path.join(REPO, 'tests/lint/registry.txt')
+
+
+def registry_problems(out):
+    """The registry is append-only (lint design 2.2): tests/lint/registry.txt's lines must be the
+    first lines of `klc lint --names`, in order (a name removed, renamed or moved fails), and the
+    file must hold them all (a new name is added to it in the same change)."""
+    have = [ln for ln in out.split('\n') if ln]
+    stored = [ln for ln in open(LINT_REGISTRY, encoding='utf-8').read().split('\n') if ln and not ln.startswith('#')]
+    probs = []
+    if have[:len(stored)] != stored:
+        for i, ln in enumerate(stored):
+            if i >= len(have) or have[i] != ln:
+                probs.append(f'tests/lint/registry.txt: `{ln}` is not the registry\'s line {i + 1} (the registry is append-only)')
+                break
+    elif len(have) > len(stored):
+        probs.append(f'tests/lint/registry.txt lacks the registry\'s new names: {", ".join(have[len(stored):])}')
+    return probs
+
+
+# klc lint --list's names (lint.kl's registry, append-only).
+LINT_NAMES = ['unused_result', 'unreachable_code', 'absurd_compare', 'unused_variable', 'dead_code', 'redundant_cast',
+              'while_true', 'collapsible_else_if']
+
+
+def lint_fix_lines(ctx, err, extra=(), pat=LINT_FIXED):
+    """klc lint --fix's `fixed` lines (masked); with pat=LINT_NOT_APPLIED its `not applied'."""
+    out = []
+    for ln in mask_times(subs_of(ctx, err, extra)).decode('utf-8', 'replace').split('\n'):
+        if pat.match(ln):
+            out.append(ln)
+    return out
+
+
+def lint_run_both(ctx, jd, name, before_dir, after_dir):
+    """`// lint-run` (the L1a review's fix-ups): the program run at x86_64-linux, plain and
+    --checked, as written (BEFORE_DIR) and fixed (AFTER_DIR): the record lines (the fixed
+    program's status and output) and the problems (a run that differs)."""
+    lines, probs = [], []
+    for flags in ([], ['--checked']):
+        got = []
+        for d in (before_dir, after_dir):
+            st, out, err = kl(ctx, ['run', '--target', 'x86_64-linux'] + flags + [name], d)
+            got.append((st, mask_times(subs_of(ctx, out, [(d, '{copy}')])), mask_times(subs_of(ctx, err, [(d, '{copy}')]))))
+        tag = 'run' + ('-checked' if flags else '')
+        if not flags:
+            lines += [f'{tag} status {got[1][0]}'] + text(tag, got[1][1]) + text(tag + '-err', got[1][2])
+        if got[0] != got[1]:
+            probs.append(f'the fixed program\'s `klc run {" ".join(flags + [name])}` differs from the original\'s\n'
+                         + udiff((got[0][1] + got[0][2]).decode('utf-8', 'replace'), (got[1][1] + got[1][2]).decode('utf-8', 'replace')))
+        lines.append(f'{tag}: ' + ('the same before and after --fix' if got[0] == got[1] else 'DIFFERS after --fix'))
+    return lines, probs
+
+
+def lintfix_jobs(ctx):
+    """`lintfix`: for tests/lint, `klc lint --fix` (with the file's `// lint-args:`) on a copy of
+    its directory: the fixes applied and the edited text as a diff; then the copy must check,
+    be formatted (`fmt --check`), and a second `--fix` must change nothing (the fixed point)."""
+    jobs = []
+    for p in lint_files():
+        name = rel(p)
+
+        def fn(ctx, jd, p=p, name=name):
+            src = os.path.join(jd, 'src')
+            copy_tree(os.path.join(REPO, 'tests/lint'), os.path.join(src, 'tests/lint'))
+            # (`// lint-crlf`: the copy is given CR LF line endings first; the repository's files
+            # stay LF, which the suite's `fmt --check` of the repository needs.)
+            orig_b = open(p, 'rb').read()
+            if any(ln.startswith(LINT_CRLF) for ln in orig_b.decode('utf-8', 'replace').split('\n')):
+                orig_b = orig_b.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+                open(os.path.join(src, name), 'wb').write(orig_b)
+            args = lint_args(p)
+            env = lint_env(ctx, p)
+            kw = {'env': env} if env else {}
+            r = kl(ctx, ['lint', '--fix'] + args + [name], src, **kw)
+            fixed = lint_fix_lines(ctx, r[2], [(src, '{copy}')])
+            res = Result([status(r[0])] + fixed + lint_fix_lines(ctx, r[2], [(src, '{copy}')], LINT_NOT_APPLIED))
+            if lint_runs(p):
+                orig = os.path.join(jd, 'orig')
+                copy_tree(os.path.join(REPO, 'tests/lint'), os.path.join(orig, 'tests/lint'))
+                ls, ps = lint_run_both(ctx, jd, name, orig, src)
+                res.lines += ls
+                res.problems += ps
+            if not fixed:
+                return res
+            before = orig_b.decode('utf-8').split('\n')
+            after = open(os.path.join(src, name), encoding='utf-8', newline='').read().split('\n')
+            res.lines += [('diff| ' + d if d else 'diff|').replace('\r', '\\r') for d in difflib.unified_diff(before, after, 'before', 'after', lineterm='', n=0)][2:]
+            # (Only the root's file may change: tests/lint's programs are one file each.)
+            for q in lint_files():
+                if q != p and open(q, 'rb').read() != open(os.path.join(src, rel(q)), 'rb').read():
+                    res.problems.append(f'--fix changed {rel(q)} too')
+            tgt = args[args.index('--target'):args.index('--target') + 2] if '--target' in args else []
+            c = kl(ctx, ['check'] + tgt + [name], src)
+            if c[0] != 0:
+                res.problems.append('the fixed program does not check:\n' + c[2].decode('utf-8', 'replace')[:2000])
+            # (CR LF: fmt writes LF, so a CR LF file is judged with its line endings made LF, and
+            # it must have no lone CR, which fmt refuses as a syntax error: the L1a review's MINOR 4.)
+            raw = open(os.path.join(src, name), 'rb').read()
+            fname = name
+            if b'\r\n' in orig_b:
+                if re.search(rb'\r(?!\n)', raw):
+                    res.problems.append('the fixed CR LF program has a lone CR')
+                fname = name[:-3] + '-lf.kl'
+                open(os.path.join(src, fname), 'wb').write(raw.replace(b'\r\n', b'\n'))
+                res.lines.append('CR LF: checked for a lone CR; fmt --check with LF line endings')
+            f = kl(ctx, ['fmt', '--check', fname], src)
+            if f[0] != 0:
+                res.problems.append('the fixed program is not formatted (fmt --check):\n' + (f[1] + f[2]).decode('utf-8', 'replace')[:2000])
+            if fname != name:
+                os.remove(os.path.join(src, fname))
+            again = kl(ctx, ['lint', '--fix'] + args + [name], src, **kw)
+            if lint_fix_lines(ctx, again[2]):
+                res.problems.append('a second --fix changed it again (no fixed point): ' + ' '.join(lint_fix_lines(ctx, again[2])))
+            return res
+        jobs.append(Job('lintfix', 'lintfix-lint', f'lintfix {name}', fn))
+    return jobs
+
+
+_RUN_STORED = {}
+LINTRUN_RENAMED = re.compile(r'\(dropping `_(\w+)`\)')
+_WORD_U = re.compile(r'(?<!\w)_(\w+)')
+
+
+def renamed_names(before_dir, after_dir):
+    """The names an `unused_variable` fix renamed: each `_x` written more often in the fixed
+    copy's .kl files than in the original's (the L1a review's NIT 11: only these are compared
+    as the old names)."""
+    out = set()
+    for r, _, fs in os.walk(after_dir):
+        for f in fs:
+            if not f.endswith('.kl'):
+                continue
+            a = os.path.join(r, f)
+            b = os.path.join(before_dir, os.path.relpath(a, after_dir))
+            if not os.path.isfile(b):
+                continue
+            old = collections.Counter(_WORD_U.findall(open(b, encoding='utf-8', errors='replace').read()))
+            new = collections.Counter(_WORD_U.findall(open(a, encoding='utf-8', errors='replace').read()))
+            out |= {w for w in new if new[w] > old[w]}
+    return out
+
+
+def stored_run(shard, key):
+    with _GUIDE_LOCK:
+        if shard not in _RUN_STORED:
+            _RUN_STORED[shard] = read_shard(shard)
+        return _RUN_STORED[shard].get(key)
+
+
+def lintrun_jobs(ctx):
+    """`lintrun` (lint-design.md 5.2): each program of the run family copied, `klc lint --fix
+    -W all` on the copy (at x86_64-linux, as it is run), then built and run as the run family
+    does: its record must be the stored `run` record. This record holds only the fixes applied
+    (`unchanged`: none, and nothing is run)."""
+    jobs = []
+    progs = []
+    for d, shard in (('tests/run', 'run'), ('tests/hw', 'hw'), ('examples', 'examples')):
+        for p in kl_files(os.path.join(REPO, d)):
+            progs.append((p, REPO, rel(p), shard))
+    gdir = os.path.join(ctx.tmp, 'guide')
+    for p in guide_files(ctx):
+        progs.append((p, gdir, os.path.relpath(p, gdir), 'guide'))
+    for p, cwd, name, group in progs:
+        e = expect_of(p)
+        if e.klc_test or e.errors or not e.on('x86'):
+            continue
+        run_key = f'run {name}' if cwd == REPO else f'run guide/{name}'
+        key = 'lint' + run_key
+
+        def fn(ctx, jd, p=p, cwd=cwd, name=name, group=group, e=e, run_key=run_key):
+            src = os.path.join(jd, 'src')
+            pdir = os.path.dirname(p)
+            dst = os.path.join(src, os.path.dirname(name))
+            if os.path.basename(p) == 'main.kl':
+                copy_tree(pdir, dst)
+            else:
+                os.makedirs(dst, exist_ok=True)
+                stem = os.path.basename(p)[:-3]
+                for f in [os.path.basename(p), stem + '.stdin'] + e.c_files + ([e.c_main] if e.c_main else []):
+                    if os.path.isfile(os.path.join(pdir, f)):
+                        os.makedirs(os.path.dirname(os.path.join(dst, f)), exist_ok=True)
+                        shutil.copyfile(os.path.join(pdir, f), os.path.join(dst, f))
+            r = kl(ctx, ['lint', '--fix', '-W', 'all', '--target', 'x86_64-linux', name], src)
+            fixed = lint_fix_lines(ctx, r[2], [(src, '{copy}')])
+            if r[0] not in (0, 1):
+                return Result([status(r[0])] + text('err', mask_times(subs_of(ctx, r[2], [(src, '{copy}')]))))
+            missed = lint_fix_lines(ctx, r[2], [(src, '{copy}')], LINT_NOT_APPLIED)
+            if not fixed:
+                return Result(['unchanged'] + missed)
+            res = Result(fixed + missed)
+            jr = os.path.join(jd, 'run')
+            os.makedirs(jr)
+            got = run_program(ctx, jr, os.path.join(src, name), src, name)
+            want = stored_run('run-' + group, run_key)
+            # (A binding renamed `_x` is named so in klc checked's drop messages: the one
+            # difference a rename may make, compared as the old name and said in the record.)
+            ren = renamed_names(pdir, os.path.dirname(os.path.join(src, name))) if any('unused_variable' in f for f in fixed) else set()
+            norm = (lambda ls: [LINTRUN_RENAMED.sub(lambda m: f'(dropping `{m.group(1)}`)' if m.group(1) in ren else m.group(0), ln) for ln in ls]) if ren else list
+            lines = norm(got.lines)
+            renamed = lines != got.lines
+            if want is not None:
+                want = norm(want)
+            err = '\n'.join(ln[5:] for ln in lines if ln.startswith('err| '))
+            own = [x for x in got.problems if not (x.startswith('stderr lacks `') and renamed
+                                                    and x[len('stderr lacks `'):x.rindex('` (its')] in err)]
+            if want is None:
+                res.problems.append(f'no stored record `{run_key}` to compare with')
+            elif lines != want:
+                res.problems.append(f'the fixed program\'s run differs from the stored `{run_key}`\n' + udiff('\n'.join(want), '\n'.join(lines)))
+            res.problems += ['the fixed program: ' + x for x in own]
+            ok = lines == want and not own
+            res.lines.append(('run as stored' if ok else 'run DIFFERS') + (' (with renamed bindings in drop messages)' if renamed else ''))
+            return res
+        jobs.append(Job('lintrun', 'lintrun-' + group, key, fn))
+    return jobs
+
+
+JOBS = {'build': build_jobs, 'run': run_jobs, 'test': test_jobs, 'fmt': fmt_jobs, 'doc': doc_jobs, 'doctest': doctest_jobs, 'cli': cli_jobs, 'driver': driver_jobs,
+        'lint': lint_jobs, 'lintfix': lintfix_jobs, 'lintrun': lintrun_jobs}
 
 
 # ---- the stored records -------------------------------------------------------------------------------
@@ -1571,7 +2030,7 @@ def run_full(a, compiler, j, tag):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--compiler', default=os.environ.get('KLC', default_klc()), help='the compiler judged (default $KLC, else build/klc)')
-    ap.add_argument('--only', default=','.join(FAMILIES), help=f'the families run, comma-separated (default all: {",".join(FAMILIES)})')
+    ap.add_argument('--only', default=','.join(FAMILIES), help=f'the families run, comma-separated (default {",".join(FAMILIES)}; also {",".join(LINT_FAMILIES)})')
     ap.add_argument('--match', action='append', default=[], help='only the records whose key contains TEXT (more than one: any)')
     ap.add_argument('--every', type=int, default=1, help='every Nth job (a sample)')
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
@@ -1593,7 +2052,7 @@ def main():
     fams = [f for f in a.only.split(',') if f]
     for f in fams:
         if f not in JOBS:
-            print(f'expect.py: no family `{f}` ({", ".join(FAMILIES)})', file=sys.stderr)
+            print(f'expect.py: no family `{f}` ({", ".join(FAMILIES + LINT_FAMILIES)})', file=sys.stderr)
             return 2
     own_tmp = a.tmp is None
     a.tmp = os.path.realpath(a.tmp or tempfile.mkdtemp(prefix='kl-expect-'))
@@ -1623,7 +2082,7 @@ def main():
     done = [0]
     lock = threading.Lock()
     # Long jobs first (the doc tests, the tests), so the end isn't one slow job.
-    order = {'doctest': 0, 'test': 1, 'run': 2, 'doc': 3, 'build': 4, 'fmt': 5, 'cli': 6, 'driver': 7}
+    order = {'doctest': 0, 'test': 1, 'lintrun': 1, 'run': 2, 'doc': 3, 'build': 4, 'lintfix': 4, 'lint': 4, 'fmt': 5, 'cli': 6, 'driver': 7}
     queue = sorted(range(len(jobs)), key=lambda i: order.get(jobs[i].family, 9))
 
     retried = []

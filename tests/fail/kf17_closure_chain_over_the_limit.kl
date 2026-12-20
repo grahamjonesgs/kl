@@ -1,0 +1,19 @@
+// KF17: 31 `filter`s, one past the limit: refused whatever the file's name
+// (kf17_closure_chain_over_the_limit*.kl, the same program).
+// mono refuses a type argument whose name, as messages show it, is over
+// 1,024 characters long. A closure's name holds its file's
+// (`{closure@main.kl:6:30}`), so the same chain of `filter`s compiled or not
+// by the name of its file. Since KF17 (SELF_HOSTING_PLAN §88, N4) each
+// closure counts as `{closure}`, 9 characters, wherever it is: the limit is
+// the type's own. The struct's 300-character name puts this chain at it.
+struct Saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa { v: i64 }
+fn main() {
+    var v: [dyn]Saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = [];
+    v.push(Saaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa { v: 1 });
+    var n = 0;
+    for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
+    print(n, "\n");
+}
+
+// error: kf17_closure_chain_over_the_limit.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply
+// error: 1 error found

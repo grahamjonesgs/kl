@@ -11056,6 +11056,105 @@ ir 3056d48acae4d2e3
 status 0
 ir 6c81d5f46597a8bc
 
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl klausscpu-linux
+status 0
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl klausscpu-linux --checked
+status 0
+ir b71d029f6c864c87
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl klausscpu-linux -g
+status 0
+ir 4301de15d83b8cff
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl klausscpu-none
+status 0
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl klausscpu-none -g
+status 0
+ir 336d4df9b7eeba9f
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl x86_64-linux
+status 0
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl x86_64-linux --checked
+status 0
+ir 4f53c8a8cf1f4801
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl x86_64-linux -g
+status 0
+ir 68b904280c774e4d
+
+== build tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl x86_64-linux -g --checked
+status 0
+ir 551f6dcc0d306f72
+
+== build tests/run/kf17_into_own_trait_after_where.kl klausscpu-linux
+status 0
+
+== build tests/run/kf17_into_own_trait_after_where.kl klausscpu-linux --checked
+status 0
+ir d07a3bc9db517804
+
+== build tests/run/kf17_into_own_trait_after_where.kl klausscpu-linux -g
+status 0
+ir 63b0402a3386dcbf
+
+== build tests/run/kf17_into_own_trait_after_where.kl klausscpu-none
+status 0
+
+== build tests/run/kf17_into_own_trait_after_where.kl klausscpu-none -g
+status 0
+ir 9e2da9ef5c10ab35
+
+== build tests/run/kf17_into_own_trait_after_where.kl x86_64-linux
+status 0
+
+== build tests/run/kf17_into_own_trait_after_where.kl x86_64-linux --checked
+status 0
+ir d9525796edec0ebe
+
+== build tests/run/kf17_into_own_trait_after_where.kl x86_64-linux -g
+status 0
+ir 52be4d58b7fc2821
+
+== build tests/run/kf17_into_own_trait_after_where.kl x86_64-linux -g --checked
+status 0
+ir 9c4a7a862d9432ee
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-linux
+status 0
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-linux --checked
+status 0
+ir 6e3174f81cea99be
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-linux -g
+status 0
+ir 7c79f88f2ad7fce8
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-none
+status 0
+
+== build tests/run/kf18_enum_payload_views.kl klausscpu-none -g
+status 0
+ir fd43fdd2967bf3b2
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux
+status 0
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux --checked
+status 0
+ir 7f83005d203e914c
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux -g
+status 0
+ir fa31cd6ae5f90366
+
+== build tests/run/kf18_enum_payload_views.kl x86_64-linux -g --checked
+status 0
+ir 4b5753dfd93a3f9e
+
 == build tests/run/kf7_held_class_source.kl klausscpu-linux
 status 0
 
@@ -13827,6 +13926,39 @@ ir deda56e9c4696ea8
 == build tests/run/linked_list.kl x86_64-linux -g --checked
 status 0
 ir 2ab088e5163c0ab2
+
+== build tests/run/lint_attributes.kl klausscpu-linux
+status 0
+
+== build tests/run/lint_attributes.kl klausscpu-linux --checked
+status 0
+ir ab03ed483c2ad512
+
+== build tests/run/lint_attributes.kl klausscpu-linux -g
+status 0
+ir f164e75c68a552da
+
+== build tests/run/lint_attributes.kl klausscpu-none
+status 0
+
+== build tests/run/lint_attributes.kl klausscpu-none -g
+status 0
+ir 6941040004f598e2
+
+== build tests/run/lint_attributes.kl x86_64-linux
+status 0
+
+== build tests/run/lint_attributes.kl x86_64-linux --checked
+status 0
+ir fbd753a775c6dfb0
+
+== build tests/run/lint_attributes.kl x86_64-linux -g
+status 0
+ir dc9c259cf43801c0
+
+== build tests/run/lint_attributes.kl x86_64-linux -g --checked
+status 0
+ir 953d97ad6d6efeb1
 
 == build tests/run/loanhole_cursor_ok.kl klausscpu-linux
 status 0
@@ -19437,6 +19569,39 @@ ir b4cbd1708542ac06
 == build tests/run/lt2w_fr1_g04_generic_box_T.kl x86_64-linux -g --checked
 status 0
 ir 6be21c8ec45a825f
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl klausscpu-linux
+status 0
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl klausscpu-linux --checked
+status 0
+ir fe865ead623d6ec0
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl klausscpu-linux -g
+status 0
+ir eecfbe9e2838b416
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl klausscpu-none
+status 0
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl klausscpu-none -g
+status 0
+ir 640dbc99c4de27ac
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl x86_64-linux
+status 0
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl x86_64-linux --checked
+status 0
+ir 7bb4527e9eafa8f6
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl x86_64-linux -g
+status 0
+ir 790d96b72bd2c7d8
+
+== build tests/run/lt2w_fr1_g07_deep_ro_filters.kl x86_64-linux -g --checked
+status 0
+ir 814f9980efd5eebb
 
 == build tests/run/lt2w_fr1_itermut_T_values.kl klausscpu-linux
 status 0

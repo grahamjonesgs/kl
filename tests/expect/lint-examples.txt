@@ -1,0 +1,52 @@
+# Expected results (lint-examples): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lint examples/atomic_ticks.kl
+status 0
+err| examples/atomic_ticks.kl:23:9: warning: `i` is never read
+err| 23 |     for i in 0..n {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint examples/display_art.kl
+status 0
+
+== lint examples/display_demo.kl
+status 0
+
+== lint examples/dyn_switches.kl
+status 0
+
+== lint examples/every_counter.kl
+status 0
+
+== lint examples/fixed_vs_f64.kl
+status 0
+
+== lint examples/irq_blink.kl
+status 0
+
+== lint examples/irq_register_stress.kl
+status 0
+
+== lint examples/leds_follow_switches.kl
+status 0
+
+== lint examples/reaction.kl
+status 0
+
+== lint examples/rgb_cycle.kl
+status 0
+
+== lint examples/seg7_counter.kl
+status 0
+
+== lint examples/sensor_maths.kl
+status 0
+
+== lint examples/switch_watch.kl
+status 0
+
+== lint examples/uart_hello.kl
+status 0

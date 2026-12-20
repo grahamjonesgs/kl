@@ -1,0 +1,5 @@
+# tests/lint/levels: the configuration of this directory's roots (lint-design.md 2.4).
+deny unused     # a group
+allow style
+warn while_true # later lines win: while_true is back at warn
+skip skipped.kl

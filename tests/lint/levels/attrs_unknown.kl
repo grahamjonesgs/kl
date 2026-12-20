@@ -1,0 +1,20 @@
+// L1b: an unknown lint in an attribute is the compiler's error (as in `klc build`), with a
+// did-you-mean: the program doesn't check, so no lint is shown (exit 1).
+#[allow(dead_cod)]
+fn helper() {}
+
+struct P { x: i64 }
+
+#[warn(stlye)]
+impl P {
+    #[deny(warnings)]
+    pub fn get(self) -> i64 {
+        let a = 1; // ok: no lint runs on a program that doesn't check
+        self.x
+    }
+}
+
+fn main() {
+    let p = P { x: 1 };
+    print(p.get());
+}

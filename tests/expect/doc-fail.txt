@@ -1673,6 +1673,72 @@ tree| frag.html file 644 n1 ba65cd479e488dde
 tree| prog dir 755
 tree| prog/kf15_owner_elem_two_fields.kl file 644 n1 c670399693a3685c
 
+== doc tests/fail/kf17_closure_chain_over_the_limit.kl --fragment
+status 0
+tree| frag.html file 644 n1 a093c101a6546c4e
+tree| prog dir 755
+tree| prog/kf17_closure_chain_over_the_limit.kl file 644 n1 bd51022b160b70bb
+
+== doc tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl --fragment
+status 0
+tree| frag.html file 644 n1 73b934b2a2181e32
+tree| prog dir 755
+tree| prog/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl file 644 n1 f59c732f1494b76e
+
+== doc tests/fail/kf17_into_generic_impl_after_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 d5d5b7decee1f95a
+tree| prog dir 755
+tree| prog/kf17_into_generic_impl_after_where.kl file 644 n1 be6fd70f2eb15991
+
+== doc tests/fail/kf17_into_generic_impl_before_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 e50487ac26eae884
+tree| prog dir 755
+tree| prog/kf17_into_generic_impl_before_where.kl file 644 n1 ab45b84e65d4b1f3
+
+== doc tests/fail/kf17_into_through_where_copy.kl --fragment
+status 0
+tree| frag.html file 644 n1 0793d29471e2aaf6
+tree| prog dir 755
+tree| prog/kf17_into_through_where_copy.kl file 644 n1 020e08b36273c0fe
+
+== doc tests/fail/kf17_into_through_where_copy_rev.kl --fragment
+status 0
+tree| frag.html file 644 n1 192bf9c82996ba29
+tree| prog dir 755
+tree| prog/kf17_into_through_where_copy_rev.kl file 644 n1 3d90da3617d3e850
+
+== doc tests/fail/kf17_tryinto_generic_after_where.kl --fragment
+status 0
+tree| frag.html file 644 n1 3ec21c1cb177169d
+tree| prog dir 755
+tree| prog/kf17_tryinto_generic_after_where.kl file 644 n1 84553b42aac000d2
+
+== doc tests/fail/kf18_enum_payload_struct_view_instance.kl --fragment
+status 0
+tree| frag.html file 644 n1 37cbcfabd5d2497e
+tree| prog dir 755
+tree| prog/kf18_enum_payload_struct_view_instance.kl file 644 n1 316774fa78657fb6
+
+== doc tests/fail/kf18_enum_payload_view_instance_dangling.kl --fragment
+status 0
+tree| frag.html file 644 n1 998836a1c0506408
+tree| prog dir 755
+tree| prog/kf18_enum_payload_view_instance_dangling.kl file 644 n1 85a076ed36201605
+
+== doc tests/fail/kf18_enum_payload_view_instance_first.kl --fragment
+status 0
+tree| frag.html file 644 n1 eb9ba8ac78b085db
+tree| prog dir 755
+tree| prog/kf18_enum_payload_view_instance_first.kl file 644 n1 8cab0b5cfc90da94
+
+== doc tests/fail/kf18_enum_payload_view_instance_later.kl --fragment
+status 0
+tree| frag.html file 644 n1 2bc91299939ce278
+tree| prog dir 755
+tree| prog/kf18_enum_payload_view_instance_later.kl file 644 n1 b2c994331a5886ef
+
 == doc tests/fail/kf7_held_class_source.kl --fragment
 status 0
 tree| frag.html file 644 n1 52926f26740b698c
@@ -2457,6 +2523,44 @@ status 0
 tree| frag.html file 644 n1 da65dba922fbf693
 tree| prog dir 755
 tree| prog/link_section.kl file 644 n1 269ce95ddfcdfe2a
+
+== doc tests/fail/lint_attributes.kl --fragment
+status 1
+err| prog/lint_attributes.kl:19:5: error: an attribute in an `impl` or a trait must come before a function
+err| 19 |     #[allow(unused)]
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes.kl:32:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 32 | #[allow(all)]
+err|    | ^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 2 errors found
+tree| prog dir 755
+tree| prog/lint_attributes.kl file 644 n1 20ca79b57c406504
+
+== doc tests/fail/lint_attributes_close.kl --fragment
+status 1
+err| prog/lint_attributes_close.kl:8:5: error: an attribute in an `impl` or a trait must come before a function
+err| 8 |     #[allow(dead_code)]
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes_close.kl:13:5: error: an attribute in an `impl` or a trait must come before a function
+err| 13 |     #[warn(unused)]
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes_close.kl:18:5: error: an attribute in an `impl` or a trait must come before a function
+err| 18 |     #[deny(all)]
+err|    |     ^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 3 errors found
+tree| prog dir 755
+tree| prog/lint_attributes_close.kl file 644 n1 666305eb2f22404a
+
+== doc tests/fail/lint_attributes_empty.kl --fragment
+status 0
+tree| frag.html file 644 n1 2cd1864a0f2e6724
+tree| prog dir 755
+tree| prog/lint_attributes_empty.kl file 644 n1 47da3031a9934a49
 
 == doc tests/fail/linux_lib_methods.kl --fragment
 status 0
@@ -4369,12 +4473,6 @@ status 0
 tree| frag.html file 644 n1 c316eb79f5ee9a16
 tree| prog dir 755
 tree| prog/lt2w_fr1_c20_boxdyn_elems_foreach.kl file 644 n1 4fb6c95c5fc6148a
-
-== doc tests/fail/lt2w_fr1_g07_deep_ro_filters.kl --fragment
-status 0
-tree| frag.html file 644 n1 ce3ccaeed63759cc
-tree| prog dir 755
-tree| prog/lt2w_fr1_g07_deep_ro_filters.kl file 644 n1 2d510a344f687923
 
 == doc tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl --fragment
 status 0

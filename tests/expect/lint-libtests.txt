@@ -1,0 +1,24 @@
+# Expected results (lint-libtests): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lint tests/libtests/child_tests.kl
+status 0
+err| tests/libtests/child_tests.kl:401:9: warning: `i` is never read
+err| 401 |     for i in 0..100 {
+err|     |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/libtests/collections_tests.kl
+status 0
+
+== lint tests/libtests/fs_tests.kl
+status 0
+err| tests/libtests/fs_tests.kl:29:4: warning: function `same` is never used
+err| 29 | fn same(a: str, b: str) -> bool {
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/libtests/process_tests.kl
+status 0

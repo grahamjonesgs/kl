@@ -1,0 +1,1492 @@
+//! `klc lint`'s rules (SELF_HOSTING_PLAN §86, step L1a of the lint design, revision 1, section
+//! 3). Stage: tools (klc-tools only: `klc` never loads it, invariant 13).
+//!
+//! `hook` is pipeline.kl's `LINT_HOOK`, which lint.kl installs: `analyze_text` calls it at hook B
+//! with the checked program, the ide index and the sources, each a read-only view, so a rule can
+//! only look (the design's invariant "lints only read"). It leaves what it found in `FOUND`, one
+//! `Found` per diagnostic, every rule's at its default text, whatever the levels: lint.kl applies
+//! the levels, `.kllint`'s `skip` and the command line afterwards.
+//!
+//! The eight rules of L1a, as the design's section 3 defines them:
+//!  - `unused_result` (3.1): a statement that is a call giving a `Result`, not under `defer`,
+//!    not written `let _ = CALL` (read from the source: the tree has an owner's as `CALL;`);
+//!    fix (machine-applicable): `let _ = ` before it.
+//!  - `unreachable_code` (3.2): a statement or tail after one of type `!`; no fix.
+//!  - `absurd_compare` (3.5): an unsigned value, or a `.len`, compared with a literal `0` so that
+//!    the types decide; no fix.
+//!  - `unused_variable` (3.7): a binding with no use but its declaration (the index); fix
+//!    (machine-applicable): rename to `_name` (`x: _x` in a struct pattern's shorthand), never `_`;
+//!    none when `_name` is already written in the function (or names a global or function).
+//!  - `dead_code` (3.9): a private function or method no root reaches, transitively; no fix.
+//!  - `redundant_cast` (3.13): `x as T` where `x` is a `T` already, unless the operand takes its
+//!    type from the cast's expectation (a literal, `[]`, `None`, a generic call); fix: remove
+//!    ` as T` (and the operand's parentheses where the cast is a whole value).
+//!  - `while_true` (3.18): `while true`; fix: `loop` (none with a comment between the words).
+//!  - `collapsible_else_if` (3.20): an `else` block holding only an `if` (or `if let`); fix: the
+//!    block replaced by the `if`, one level less indented.
+//!
+//! The typed tree hides some syntax (an `if let` is a `match`, `while let` a `loop`), so the
+//! rules that need the written form read the source at the node's span. Nothing here reads a
+//! library file's code for a report: `Found`s are only made in the program's own files.
+//!
+//! Relies on: hir.kl (`Program`, the tree), ide.kl (`Index`: locals, uses, signatures), diag.kl
+//! (`Source`, `Diag`, `Edit`), types.kl. Used by lint.kl.
+
+use os;
+use collections;
+use diag.{Diag, Span, Source};
+use diag;
+use ast.{BinOp, UnOp, FnAbi};
+use types.{Type};
+use types;
+use hir.{Program, ExprKind, Stmt, Pat};
+use hir;
+use ide.{Def};
+use ide;
+
+// The registry's ids (lint.kl names them, in this order).
+pub let UNUSED_RESULT: i64 = 0;
+pub let UNREACHABLE_CODE: i64 = 1;
+pub let ABSURD_COMPARE: i64 = 2;
+pub let UNUSED_VARIABLE: i64 = 3;
+pub let DEAD_CODE: i64 = 4;
+pub let REDUNDANT_CAST: i64 = 5;
+pub let WHILE_TRUE: i64 = 6;
+pub let COLLAPSIBLE_ELSE_IF: i64 = 7;
+pub let COUNT: i64 = 8;
+
+/// One diagnostic of a rule: the lint's id, the diagnostic (a warning, its fixes), and whether
+/// its fix is machine-applicable (`--fix` may apply it).
+pub struct Found {
+    lint: i64,
+    d: Diag,
+    auto: bool,
+}
+
+/// What the last `hook` found, in the order the rules ran.
+pub var FOUND: [dyn]Found = [];
+/// How long the last `hook` took (ms; `KLK_LINT_TIMES`).
+pub var TIME_MS: u64 = 0;
+
+/// The walk's state: which source files are the library's, what was found, the walk's scratch
+/// stacks, the function walked (-1: a global's initialiser), the call edges for `dead_code`
+/// (from -1: a root), and each `let`'s initialiser by its local's declaration.
+struct Cx {
+    lib: [dyn]bool,
+    out: [dyn]Found,
+    kids: [dyn]i64,
+    blk: [dyn]bool,
+    cur: i64,
+    quiet: bool,
+    from: [dyn]i64,
+    to: [dyn]i64,
+    inits: collections.HashMap<i64, i64>,
+}
+
+/// pipeline.kl's `LINT_HOOK`: every rule on the program at hook B.
+pub fn hook(p: *const Program, ix: *const ide.Index, src: *const Source) {
+    let t0 = os.now_ms();
+    var c = Cx { lib: [], out: [], kids: [], blk: [], cur: -1, quiet: false, from: [], to: [], inits: collections.HashMap.new() };
+    for k in 0..src.files.len {
+        c.lib.push(k < p.texts_lib.len && p.texts_lib[k]);
+    }
+    for f in 0..p.funcs.len {
+        if own_fn(&c, p, src, f) {
+            c.cur = f;
+            walk_block(&c, p, src, p.funcs[f].body);
+        } else if made(p, f) {
+            // (A function the compiler made, `main$`'s or `test$NAME`'s wrapper: walked for its
+            // calls only, which reach the user's `main` or test.)
+            c.cur = f;
+            c.quiet = true;
+            walk_block(&c, p, src, p.funcs[f].body);
+            c.quiet = false;
+        }
+    }
+    c.cur = -1;
+    for g in p.globals.iter() {
+        if g.init >= 0 && g.init < p.hir.exprs.len {
+            walk_expr(&c, p, src, g.init);
+        }
+    }
+    for a in p.assoc_values.iter() {
+        if let Some(x) = *a {
+            walk_expr(&c, p, src, x);
+        }
+    }
+    dead_code(&c, p, ix, src);
+    unused_variables(&c, p, ix, src);
+    FOUND = take(&c.out);
+    TIME_MS = os.now_ms() - t0;
+}
+
+// ---- helpers -----------------------------------------------------------------------------------
+
+fn is_space(b: u8) -> bool {
+    b == ' ' || b == '\n' || b == '\t' || b == '\r'
+}
+
+fn is_word(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// The text of `s`, which lies in one file ("" if it doesn't).
+fn text_of(src: *const Source, s: Span) -> str {
+    let k = src.file_at(s.lo);
+    let f = &src.files[k];
+    let lo = s.lo as i64 - f.base;
+    let hi = s.hi as i64 - f.base;
+    if lo < 0 || hi > f.text.len || hi < lo {
+        return "";
+    }
+    f.text[lo..hi]
+}
+
+/// Is the span in one of the program's own files (not the library's, not made up)?
+fn own_span(c: *const Cx, src: *const Source, s: Span) -> bool {
+    if s.hi <= s.lo {
+        return false;
+    }
+    let k = src.file_at(s.lo);
+    if k >= c.lib.len || c.lib[k] {
+        return false;
+    }
+    let f = &src.files[k];
+    s.hi as i64 - f.base <= f.text.len
+}
+
+/// Is `f` a function of the program's own files with a body (a template, not an instance, and
+/// not one the compiler made: `test$NAME`, the wrapper of a test returning a `Result`, has its
+/// test's span)?
+fn own_fn(c: *const Cx, p: *const Program, src: *const Source, f: i64) -> bool {
+    let g = &p.funcs[f];
+    if g.bodiless() || g.inst.is_some() || g.body < 0 || diag.contains(g.name[..], "$") {
+        return false;
+    }
+    own_span(c, src, g.span)
+}
+
+/// Is `f` a function the compiler made with a body (a `$` in its name)?
+fn made(p: *const Program, f: i64) -> bool {
+    let g = &p.funcs[f];
+    !g.bodiless() && g.inst.is_none() && g.body >= 0 && diag.contains(g.name[..], "$")
+}
+
+fn push(c: *Cx, src: *const Source, lint: i64, d: Diag, auto: bool) {
+    if c.quiet || !own_span(c, src, d.span) {
+        return;
+    }
+    c.out.push(Found { lint: lint, d: d, auto: auto });
+}
+
+fn is_never(p: *const Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Never => true,
+        _ => false,
+    }
+}
+
+fn is_result(p: *const Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Tagged(id) => match p.tys.enums[id].generic {
+            Some(g) => match g.b {
+                types.Builtin.Result => true,
+                _ => false,
+            },
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+/// Is `t` a raw pointer (`*raw T`, `[]raw T`), which may point anywhere?
+fn raw_ptr(p: *const Program, t: i64) -> bool {
+    if t < 0 {
+        return false;
+    }
+    match p.tys.ty(t) {
+        Type.Ptr(_, v) => v == types.View.Raw,
+        Type.Slice(_, v) => v == types.View.Raw,
+        _ => false,
+    }
+}
+
+/// Owns nothing and has no `Drop` (a scalar, a view, a function pointer, an array of those).
+fn owns_nothing(p: *const Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Int(_) | Type.F64 | Type.Bool | Type.Unit | Type.Never | Type.Str => true,
+        Type.Slice(_, _) | Type.Ptr(_, _) | Type.Fn(_, _) | Type.DynPtr(_, _) => true,
+        Type.Array(e, _) => owns_nothing(p, e),
+        _ => false,
+    }
+}
+
+/// May computing the expression have an effect: a call (a function, a method, `print`, an
+/// allocation), a register access (a `consuming` read pops a FIFO), or an operation that can
+/// panic or fault (indexing, slicing, `/` and `%` by anything but a non-zero literal, reading
+/// through a raw pointer)? Then "remove it" would change the program (the L1a review's MINOR 6,
+/// and its re-check's R5 for the raw pointer).
+fn has_effect(p: *const Program, e: i64) -> bool {
+    var order: [dyn]i64 = [];
+    p.hir.pre_expr(e, &order);
+    for x in order.iter() {
+        if *x < 0 {
+            continue;
+        }
+        match p.hir.exprs[*x].kind {
+            ExprKind.Call(_, _, _, _) | ExprKind.DynCall(_, _, _, _) | ExprKind.CallIndirect(_, _) => return true,
+            ExprKind.Print(_, _) | ExprKind.Alloc(_) | ExprKind.BoxNew(_) | ExprKind.Panic(_) => return true,
+            ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) | ExprKind.RegWait(_) => return true,
+            ExprKind.Index(_, _) | ExprKind.Slice(_, _, _, _) | ExprKind.Atomic(_, _, _, _) | ExprKind.Free(_) => return true,
+            ExprKind.IrqDisable | ExprKind.IrqRestore(_) | ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) => return true,
+            ExprKind.Deref(q) => {
+                if raw_ptr(p, p.hir.exprs[q].ty) {
+                    return true;
+                }
+            }
+            ExprKind.Binary(op, _, b) => {
+                match op {
+                    BinOp.Div | BinOp.Rem => {
+                        let nonzero = match p.hir.exprs[b].kind {
+                            ExprKind.Int(v) => v != 0,
+                            _ => false,
+                        };
+                        if !nonzero {
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+// ---- the walk ------------------------------------------------------------------------------------
+
+fn walk_block(c: *Cx, p: *const Program, src: *const Source, b: i64) {
+    let st = p.hir.blocks[b].stmts;
+    let tail = p.hir.blocks[b].tail;
+    // unreachable_code: the first statement (or the tail) after one that never finishes.
+    var i = 0;
+    while i < st.len {
+        let s = p.hir.ids[st.start + i];
+        if stmt_diverges(p, s) {
+            if i + 1 < st.len {
+                let next = p.hir.ids[st.start + i + 1];
+                unreachable(c, p, src, stmt_span(p, src, c.cur, s), stmt_span(p, src, c.cur, next), true);
+            } else if let Some(t) = tail {
+                unreachable(c, p, src, stmt_span(p, src, c.cur, s), p.hir.exprs[t].span, false);
+            }
+            break;
+        }
+        i += 1;
+    }
+    for k in 0..st.len {
+        walk_stmt(c, p, src, p.hir.ids[st.start + k], false);
+    }
+    if let Some(t) = tail {
+        walk_expr(c, p, src, t);
+    }
+}
+
+fn walk_stmt(c: *Cx, p: *const Program, src: *const Source, s: i64, deferred: bool) {
+    match p.hir.stmts[s] {
+        Stmt.Let(l, x) => {
+            if !c.quiet && c.cur >= 0 && l >= 0 && l < p.funcs[c.cur].locals.len {
+                c.inits.insert(p.funcs[c.cur].locals[l].span.lo as i64, x);
+            }
+            walk_expr(c, p, src, x);
+        }
+        Stmt.Expr(x) => {
+            if !deferred {
+                unused_result(c, p, src, x);
+            }
+            walk_expr(c, p, src, x);
+        }
+        Stmt.Assign(a, x, _) => {
+            walk_expr(c, p, src, a);
+            walk_expr(c, p, src, x);
+        }
+        Stmt.CompoundAssign(_, a, x) => {
+            walk_expr(c, p, src, a);
+            walk_expr(c, p, src, x);
+        }
+        Stmt.Defer(inner) => walk_stmt(c, p, src, inner, true),
+    }
+}
+
+fn walk_expr(c: *Cx, p: *const Program, src: *const Source, e: i64) {
+    match p.hir.exprs[e].kind {
+        ExprKind.Call(f, _, _, _) => edge(c, f),
+        ExprKind.FuncRef(f, _) => edge(c, f),
+        ExprKind.Cast(x) => redundant_cast(c, p, src, e, x),
+        ExprKind.Binary(op, a, b) => absurd_compare(c, p, src, e, op, a, b),
+        ExprKind.While(cond, _) => while_true(c, p, src, e, cond),
+        ExprKind.If(_, t, els) => {
+            if let Some(x) = els {
+                else_if(c, p, src, p.hir.blocks[t].end, x);
+            }
+        }
+        ExprKind.Match(_, arms) => {
+            // (An `if let`'s `else` is its last arm, a `_`.)
+            if arms.len == 2 && starts_if(text_of(src, p.hir.exprs[e].span)) {
+                let first = p.hir.ids[arms.start];
+                let last = p.hir.ids[arms.start + 1];
+                let ps = p.hir.arms[last].pats;
+                if ps.len == 1 && p.hir.arms[last].guard.is_none() {
+                    match p.hir.pats[p.hir.ids[ps.start]] {
+                        Pat.Wild => else_if(c, p, src, p.hir.exprs[p.hir.arms[first].body].span, p.hir.arms[last].body),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    let base = c.kids.len;
+    p.hir.children(e, &c.kids, &c.blk);
+    let end = c.kids.len;
+    for i in base..end {
+        let k = c.kids[i];
+        if c.blk[i] {
+            walk_block(c, p, src, k);
+        } else {
+            walk_expr(c, p, src, k);
+        }
+    }
+    c.kids.truncate(base);
+    c.blk.truncate(base);
+}
+
+fn edge(c: *Cx, f: i64) {
+    c.from.push(c.cur);
+    c.to.push(f);
+}
+
+fn starts_if(t: str) -> bool {
+    t.len > 3 && t[0] == 'i' && t[1] == 'f' && is_space(t[2])
+}
+
+// ---- unreachable_code (3.2) ------------------------------------------------------------------------
+
+fn stmt_diverges(p: *const Program, s: i64) -> bool {
+    match p.hir.stmts[s] {
+        Stmt.Expr(x) => is_never(p, p.hir.exprs[x].ty),
+        Stmt.Let(_, x) => is_never(p, p.hir.exprs[x].ty),
+        Stmt.Assign(_, x, _) => is_never(p, p.hir.exprs[x].ty),
+        Stmt.CompoundAssign(_, _, x) => is_never(p, p.hir.exprs[x].ty),
+        Stmt.Defer(_) => false,
+    }
+}
+
+/// Where statement `s` of function `f` is written (a `let` from its keyword).
+fn stmt_span(p: *const Program, src: *const Source, f: i64, s: i64) -> Span {
+    match p.hir.stmts[s] {
+        Stmt.Expr(x) => p.hir.exprs[x].span,
+        Stmt.Let(l, x) => {
+            let v = p.hir.exprs[x].span;
+            if f < 0 || l < 0 || l >= p.funcs[f].locals.len {
+                return v;
+            }
+            let at = p.funcs[f].locals[l].span;
+            if at.hi <= at.lo || at.lo > v.lo {
+                return v;
+            }
+            Span { lo: let_word(src, at.lo), hi: v.hi }
+        }
+        Stmt.Assign(a, x, _) => p.hir.exprs[a].span.to(p.hir.exprs[x].span),
+        Stmt.CompoundAssign(_, a, x) => p.hir.exprs[a].span.to(p.hir.exprs[x].span),
+        Stmt.Defer(inner) => stmt_span(p, src, f, inner),
+    }
+}
+
+/// The `let` or `var` before a declared name at `at` (on its line), else `at`.
+fn let_word(src: *const Source, at: u32) -> u32 {
+    let k = src.file_at(at);
+    let f = &src.files[k];
+    let t = f.text[..];
+    var i = at as i64 - f.base - 1;
+    while i >= 3 && t[i] != '\n' {
+        if (t[i - 3] == 'l' && t[i - 2] == 'e' && t[i - 1] == 't' || t[i - 3] == 'v' && t[i - 2] == 'a' && t[i - 1] == 'r') && is_space(t[i]) && (i == 3 || !is_word(t[i - 4])) {
+            return (i - 3 + f.base) as u32;
+        }
+        i -= 1;
+    }
+    at
+}
+
+fn unreachable(c: *Cx, p: *const Program, src: *const Source, why: Span, s: Span, stmt: bool) {
+    if s.lo == 0 && s.hi == 0 || why.hi <= why.lo || s.lo < why.hi {
+        return;
+    }
+    let what = if stmt { "statement" } else { "expression" };
+    let d = Diag.new_warning(s, format("unreachable ", what)).note(Some(why), format("any code after this never runs"));
+    push(c, src, UNREACHABLE_CODE, d, false);
+}
+
+// ---- unused_result (3.1) -----------------------------------------------------------------------------
+
+fn unused_result(c: *Cx, p: *const Program, src: *const Source, x: i64) {
+    match p.hir.exprs[x].kind {
+        ExprKind.Call(_, _, _, _) | ExprKind.DynCall(_, _, _, _) | ExprKind.CallIndirect(_, _) => {}
+        _ => return,
+    }
+    if !is_result(p, p.hir.exprs[x].ty) {
+        return;
+    }
+    let s = p.hir.exprs[x].span;
+    if !own_span(c, src, s) || dropped_on_purpose(src, s) {
+        return;
+    }
+    var d = Diag.new_warning(s, format("the `Result` of this call is never looked at")).help(format("an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose"));
+    // (The fix only where the call starts its statement: after a line's indentation, a `;`, `{` or `}`.)
+    let k = src.file_at(s.lo);
+    let f = &src.files[k];
+    var i = s.lo as i64 - f.base - 1;
+    while i >= 0 && (f.text[i] == ' ' || f.text[i] == '\t') {
+        i -= 1;
+    }
+    let auto = i < 0 || f.text[i] == '\n' || f.text[i] == ';' || f.text[i] == '{' || f.text[i] == '}';
+    if auto {
+        d = d.fix(format("drop it with `let _ =`"), diag.edit1(Span { lo: s.lo, hi: s.lo }, format("let _ = ")), "lint/unused_result#1");
+    }
+    push(c, src, UNUSED_RESULT, d, auto);
+}
+
+/// What the character at `t[i]` is part of, read from the start of its line as the lexer reads
+/// it: code (-1), a string or character literal (-2), a block comment opened on this line (-3),
+/// or a `//` comment: where it starts (0 or more). Block comments nest, and a `//` inside one is
+/// text (the L1b review's MINOR 1: `let _ = /* see http://x */ call();`). A block comment opened
+/// on an earlier line is not seen from here: its last line reads as code.
+fn line_part(t: str, i: i64) -> i64 {
+    if i < 0 {
+        return -1;
+    }
+    var ls = i;
+    while ls > 0 && t[ls - 1] != '\n' {
+        ls -= 1;
+    }
+    var q = ls;
+    var in_str = false;
+    var block = 0;
+    while q < i {
+        let ch = t[q];
+        if block > 0 {
+            // (A comment's `*/` counts only when it ends before `i`.)
+            if ch == '*' && q + 1 < i && t[q + 1] == '/' {
+                block -= 1;
+                q += 1;
+            } else if ch == '/' && q + 1 < i && t[q + 1] == '*' {
+                block += 1;
+                q += 1;
+            }
+        } else if in_str {
+            if ch == '\\' {
+                q += 1;
+            } else if ch == '"' {
+                in_str = false;
+            }
+        } else if ch == '"' {
+            in_str = true;
+        } else if ch == '\'' && q + 3 <= i && t[q + 1] == '\\' {
+            // `'\n'`, `'\''`, `'\u{41}'`: to the closing quote.
+            q += 3;
+            while q < i && t[q] != '\'' {
+                q += 1;
+            }
+            if q >= i {
+                return -2;
+            }
+        } else if ch == '\'' && q + 2 <= i && t[q + 2] == '\'' {
+            if q + 2 == i {
+                return -2;
+            }
+            q += 2;
+        } else if ch == '/' && q + 1 <= i && t[q + 1] == '/' {
+            return q;
+        } else if ch == '/' && q + 1 <= i && t[q + 1] == '*' {
+            block = 1;
+            q += 1;
+        }
+        q += 1;
+    }
+    if block > 0 {
+        return -3;
+    }
+    if in_str {
+        return -2;
+    }
+    -1
+}
+
+/// Where the `//` comment that the character at `i` is part of starts (on `i`'s line, outside a
+/// string, a character literal or a block comment), or -1.
+fn line_comment(t: str, i: i64) -> i64 {
+    let p = line_part(t, i);
+    if p >= 0 { p } else { -1 }
+}
+
+/// Where the block comment whose `*/` ends at `t[i]` starts (its `/*`, nesting counted), or -1
+/// when there is none before it.
+fn block_start(t: str, i: i64) -> i64 {
+    var depth = 1;
+    var j = i - 2;
+    while j >= 1 && depth > 0 {
+        if t[j] == '/' && t[j - 1] == '*' {
+            depth += 1;
+            j -= 2;
+        } else if t[j] == '*' && t[j - 1] == '/' {
+            depth -= 1;
+            j -= 2;
+        } else {
+            j -= 1;
+        }
+    }
+    if depth == 0 { j + 1 } else { -1 }
+}
+
+/// Is the call at `s` written as `let _ = CALL` (or `let _: T = CALL`)? check.kl lowers `let _ =`
+/// of an owner to an expression statement (the value is dropped at once), so the tree can't tell
+/// it from `CALL;`: the source says (the L1a review's MAJOR 2). The text from the statement's
+/// start (after the last `;`, `{` or `}` before the call, comments skipped) must be `let _`,
+/// then optionally `: TYPE`, then `=`.
+fn dropped_on_purpose(src: *const Source, s: Span) -> bool {
+    let k = src.file_at(s.lo);
+    let f = &src.files[k];
+    let t = f.text[..];
+    let at = s.lo as i64 - f.base;
+    var i = at - 1;
+    // Back over white space, `(` and comments to the `=`.
+    loop {
+        while i >= 0 && (is_space(t[i]) || t[i] == '(') {
+            i -= 1;
+        }
+        // (A block comment ending here: back to its `/*`, nesting counted, if that `/*` is in
+        // code. `/* see http://x */` is a block comment, the L1b review's MINOR 1; the `*/` of
+        // `let _ = // ends with */` is not, its `/*` being elsewhere or nowhere.)
+        if i >= 1 && t[i] == '/' && t[i - 1] == '*' {
+            let o = block_start(t, i);
+            if o >= 0 && line_part(t, o) == -1 {
+                i = o - 1;
+                continue;
+            }
+        }
+        // (A line comment ending the line before: `let _ = // why` with the call on the next
+        // line, the L1a review's re-check R1.)
+        let lc = line_comment(t, i);
+        if lc >= 0 {
+            i = lc - 1;
+            continue;
+        }
+        break;
+    }
+    if i < 1 || t[i] != '=' || t[i - 1] == '=' || t[i - 1] == '!' || t[i - 1] == '<' || t[i - 1] == '>' {
+        return false;
+    }
+    // The statement's start: after the last `;`, `{` or `}` (or the file's start), but not a `;`
+    // in brackets (`let _: [u8; 4] =`).
+    var j = i - 1;
+    var depth = 0;
+    while j >= 0 && (depth > 0 || t[j] != ';' && t[j] != '{' && t[j] != '}') {
+        if t[j] == ']' {
+            depth += 1;
+        } else if t[j] == '[' && depth > 0 {
+            depth -= 1;
+        }
+        j -= 1;
+    }
+    // (Then forward over white space and comments: `x(); // why` ends the line before.)
+    var a = j + 1;
+    loop {
+        while a < i && is_space(t[a]) {
+            a += 1;
+        }
+        if a + 1 < i && t[a] == '/' && t[a + 1] == '/' {
+            while a < i && t[a] != '\n' {
+                a += 1;
+            }
+            continue;
+        }
+        if a + 1 < i && t[a] == '/' && t[a + 1] == '*' {
+            var depth = 1;
+            a += 2;
+            while a < i && depth > 0 {
+                if a + 1 < i && t[a] == '/' && t[a + 1] == '*' {
+                    depth += 1;
+                    a += 2;
+                } else if a + 1 < i && t[a] == '*' && t[a + 1] == '/' {
+                    depth -= 1;
+                    a += 2;
+                } else {
+                    a += 1;
+                }
+            }
+            continue;
+        }
+        break;
+    }
+    // `let`, white space, `_`, then white space, `:` or `=`.
+    if a + 4 >= i || t[a] != 'l' || t[a + 1] != 'e' || t[a + 2] != 't' || !is_space(t[a + 3]) {
+        return false;
+    }
+    var b = a + 3;
+    while b < i && is_space(t[b]) {
+        b += 1;
+    }
+    b < i && t[b] == '_' && (b + 1 == i || is_space(t[b + 1]) || t[b + 1] == ':' || t[b + 1] == '=')
+}
+
+// ---- absurd_compare (3.5) ------------------------------------------------------------------------------
+
+fn absurd_compare(c: *Cx, p: *const Program, src: *const Source, e: i64, op: BinOp, a: i64, b: i64) {
+    var always = -1;
+    var why: Option<String> = None;
+    if is_zero(p, src, b) {
+        why = never_negative(p, a);
+        match op {
+            BinOp.Ge => always = 1,
+            BinOp.Lt => always = 0,
+            _ => {}
+        }
+    } else if is_zero(p, src, a) {
+        why = never_negative(p, b);
+        match op {
+            BinOp.Le => always = 1,
+            BinOp.Gt => always = 0,
+            _ => {}
+        }
+    }
+    let Some(w) = why else { return };
+    if always < 0 {
+        return;
+    }
+    let v = if always == 1 { "true" } else { "false" };
+    let d = Diag.new_warning(p.hir.exprs[e].span, format("this comparison is always `", v, "`: ", w));
+    push(c, src, ABSURD_COMPARE, d, false);
+}
+
+/// A literal `0` as written (not `'\0'`).
+fn is_zero(p: *const Program, src: *const Source, e: i64) -> bool {
+    match p.hir.exprs[e].kind {
+        ExprKind.Int(v) => v == 0 && text_of(src, p.hir.exprs[e].span) == "0",
+        _ => false,
+    }
+}
+
+/// Why `e` is never negative: a concrete unsigned type, or a length.
+fn never_negative(p: *const Program, e: i64) -> Option<String> {
+    match p.hir.exprs[e].kind {
+        ExprKind.Len(_) => return Some(format("a length is never negative")),
+        _ => {}
+    }
+    match p.tys.ty(p.hir.exprs[e].ty) {
+        Type.Int(it) => {
+            if it.signed() {
+                None
+            } else {
+                Some(format("`", it.name(), "` is never negative"))
+            }
+        }
+        _ => None,
+    }
+}
+
+// ---- redundant_cast (3.13) -------------------------------------------------------------------------------
+
+fn redundant_cast(c: *Cx, p: *const Program, src: *const Source, e: i64, x: i64) {
+    if p.hir.exprs[e].ty != p.hir.exprs[x].ty || by_expectation(p, src, x) {
+        return;
+    }
+    let es = p.hir.exprs[e].span;
+    let xs = p.hir.exprs[x].span;
+    if !own_span(c, src, es) || xs.lo < es.lo || xs.hi > es.hi || xs.hi <= xs.lo {
+        return;
+    }
+    let k = src.file_at(es.lo);
+    let f = &src.files[k];
+    let t = f.text[..];
+    let end = es.hi as i64 - f.base;
+    // `OPERAND [)...] as TYPE`: the operand's closing parentheses stay.
+    var i = xs.hi as i64 - f.base;
+    var cut = i;
+    while i < end && (is_space(t[i]) || t[i] == ')') {
+        if t[i] == ')' {
+            cut = i + 1;
+        }
+        i += 1;
+    }
+    if i + 2 >= end || t[i] != 'a' || t[i + 1] != 's' || !is_space(t[i + 2]) {
+        return;
+    }
+    var j = i + 2;
+    while j < end && is_space(t[j]) {
+        j += 1;
+    }
+    let ty_lo = j;
+    var depth = 0;
+    while j < end {
+        let ch = t[j];
+        if ch == '(' || ch == '[' || ch == '<' {
+            depth += 1;
+        } else if ch == ')' || ch == ']' || ch == '>' {
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        }
+        j += 1;
+    }
+    var ty_hi = j;
+    while ty_hi > ty_lo && is_space(t[ty_hi - 1]) {
+        ty_hi -= 1;
+    }
+    if ty_hi <= ty_lo {
+        return;
+    }
+    let ty = t[ty_lo..ty_hi];
+    let at = Span { lo: xs.lo, hi: (ty_hi + f.base) as u32 };
+    var edit = diag.edit1(Span { lo: (cut + f.base) as u32, hi: (ty_hi + f.base) as u32 }, format(""));
+    // `(OPERAND) as T` where the cast is a whole value (after `=`, `=>`, `(` or `,`, before `;`,
+    // `,` or `)`): the parentheses go too (the L1a review's NIT 10).
+    // (The operand's span holds its parentheses; were they outside it, `cut` keeps them.)
+    let xl = xs.lo as i64 - f.base;
+    let xh = xs.hi as i64 - f.base;
+    if cut == xh && one_group(t[xl..xh]) && whole_value(t, xl, ty_hi) {
+        var a = xl + 1;
+        var z = xh - 1;
+        while a < z && is_space(t[a]) {
+            a += 1;
+        }
+        while z > a && is_space(t[z - 1]) {
+            z -= 1;
+        }
+        edit = diag.edit1(Span { lo: xs.lo, hi: (ty_hi + f.base) as u32 }, format(t[a..z]));
+    }
+    let d = Diag.new_warning(at, format("this cast does nothing: the value's type is `", ty, "` already")).help(format("remove ` as ", ty, "`")).fix(format("remove ` as ", ty, "`"), edit, "lint/redundant_cast#1");
+    push(c, src, REDUNDANT_CAST, d, true);
+}
+
+/// Is `g` one parenthesised group, `(...)`, its first `(` closed by its last `)` (no string or
+/// character literal in it, nothing on more than one line)?
+fn one_group(g: str) -> bool {
+    if g.len < 3 || g[0] != '(' || g[g.len - 1] != ')' {
+        return false;
+    }
+    var depth = 0;
+    for i in 0..g.len {
+        let ch = g[i];
+        if ch == '"' || ch == '\'' || ch == '\n' || ch == '/' && i + 1 < g.len && (g[i + 1] == '/' || g[i + 1] == '*') {
+            return false;
+        }
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 && i + 1 < g.len {
+                return false;
+            }
+        }
+    }
+    depth == 0
+}
+
+/// Is the text `t[lo..hi]` a whole value where it stands, so that its outer parentheses can go:
+/// after `=` (not `==`, `!=`, `<=`, `>=`), `=>`, `(` or `,`, and before `;`, `,` or `)`?
+fn whole_value(t: str, lo: i64, hi: i64) -> bool {
+    var i = lo - 1;
+    while i >= 0 && is_space(t[i]) {
+        i -= 1;
+    }
+    if i < 1 {
+        return false;
+    }
+    let b = t[i];
+    let before = b == '(' || b == ',' || b == '=' && t[i - 1] != '=' && t[i - 1] != '!' && t[i - 1] != '<' && t[i - 1] != '>' || b == '>' && t[i - 1] == '=';
+    var j = hi;
+    while j < t.len && is_space(t[j]) {
+        j += 1;
+    }
+    before && j < t.len && (t[j] == ';' || t[j] == ',' || t[j] == ')')
+}
+
+/// Does `e` (or a part whose type comes from it) take its type from the expected type, so that
+/// without the cast it would have another (an integer or float literal, `[]`, `None`, a generic
+/// call)? A character literal is a `u8` whatever is expected. An arithmetic operation does when
+/// both operands do (`(1 + 2) as u8`; in `(a + 1) as i64` the type is `a`'s); a branch does when
+/// any of its values does.
+fn by_expectation(p: *const Program, src: *const Source, e: i64) -> bool {
+    match p.hir.exprs[e].kind {
+        ExprKind.Int(_) => {
+            let t = text_of(src, p.hir.exprs[e].span);
+            t.len == 0 || t[0] != '\''
+        }
+        ExprKind.Float(_) | ExprKind.EmptyGrowable | ExprKind.Null => true,
+        ExprKind.ArrayLit(xs) => xs.len == 0,
+        ExprKind.Variant(_, _, _) => {
+            match p.tys.ty(p.hir.exprs[e].ty) {
+                Type.Tagged(id) => p.tys.enums[id].generic.is_some(),
+                _ => false,
+            }
+        }
+        ExprKind.Call(_, targs, _, _) => p.tys.elems(targs).len > 0,
+        ExprKind.Binary(op, a, b) => {
+            match op {
+                BinOp.Add | BinOp.Sub | BinOp.Mul | BinOp.Div | BinOp.Rem | BinOp.And | BinOp.Or | BinOp.Xor | BinOp.Shl | BinOp.Shr => by_expectation(p, src, a) && by_expectation(p, src, b),
+                _ => false,
+            }
+        }
+        ExprKind.Unary(op, a) => {
+            match op {
+                UnOp.Neg => by_expectation(p, src, a),
+                _ => false,
+            }
+        }
+        ExprKind.Temp(x, _) => by_expectation(p, src, x),
+        ExprKind.Block(b) => tail_by_expectation(p, src, b),
+        ExprKind.If(_, t, els) => {
+            if tail_by_expectation(p, src, t) {
+                return true;
+            }
+            match els {
+                Some(x) => by_expectation(p, src, x),
+                None => false,
+            }
+        }
+        ExprKind.Match(_, arms) => {
+            for i in 0..arms.len {
+                if by_expectation(p, src, p.hir.arms[p.hir.ids[arms.start + i]].body) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn tail_by_expectation(p: *const Program, src: *const Source, b: i64) -> bool {
+    match p.hir.blocks[b].tail {
+        Some(t) => by_expectation(p, src, t),
+        None => false,
+    }
+}
+
+// ---- while_true (3.18) ------------------------------------------------------------------------------------
+
+fn while_true(c: *Cx, p: *const Program, src: *const Source, e: i64, cond: i64) {
+    match p.hir.exprs[cond].kind {
+        ExprKind.Bool(v) => {
+            if !v {
+                return;
+            }
+        }
+        _ => return,
+    }
+    let cs = p.hir.exprs[cond].span;
+    let es = p.hir.exprs[e].span;
+    if text_of(src, cs) != "true" || !own_span(c, src, es) || cs.lo < es.lo {
+        return;
+    }
+    // (`while` after a label, if any: the last `while` before the condition.)
+    let k = src.file_at(es.lo);
+    let f = &src.files[k];
+    let t = f.text[..];
+    var i = cs.lo as i64 - f.base - 5;
+    let lo = es.lo as i64 - f.base;
+    while i >= lo {
+        if t[i] == 'w' && t[i + 1] == 'h' && t[i + 2] == 'i' && t[i + 3] == 'l' && t[i + 4] == 'e' && (i == lo || !is_word(t[i - 1])) {
+            break;
+        }
+        i -= 1;
+    }
+    if i < lo {
+        return;
+    }
+    let at = Span { lo: (i + f.base) as u32, hi: cs.hi };
+    var d = Diag.new_warning(at, format("`while true` is `loop`")).help(format("write `loop`: then the checker knows the loop ends only by `break` or `return`"));
+    // (No fix when anything but white space, a comment, lies between `while` and `true`: the fix
+    // would delete it; the L1a review's NIT 9.)
+    var plain = true;
+    for j in i + 5..cs.lo as i64 - f.base {
+        if !is_space(t[j]) {
+            plain = false;
+        }
+    }
+    if plain {
+        d = d.fix(format("write `loop`"), diag.edit1(at, format("loop")), "lint/while_true#1");
+    }
+    push(c, src, WHILE_TRUE, d, plain);
+}
+
+// ---- collapsible_else_if (3.20) -----------------------------------------------------------------------------
+
+/// `then` is where the branch before the `else` ends; `x` is the `else`'s expression.
+fn else_if(c: *Cx, p: *const Program, src: *const Source, then: Span, x: i64) {
+    let xs = p.hir.exprs[x].span;
+    let b = match p.hir.exprs[x].kind {
+        ExprKind.Block(b) => b,
+        _ => return,
+    };
+    if !own_span(c, src, xs) {
+        return;
+    }
+    // The block holds one `if` (or `if let`) and nothing else.
+    let st = p.hir.blocks[b].stmts;
+    var inner = -1;
+    if st.len == 0 {
+        if let Some(t) = p.hir.blocks[b].tail {
+            inner = t;
+        }
+    } else if st.len == 1 && p.hir.blocks[b].tail.is_none() {
+        match p.hir.stmts[p.hir.ids[st.start]] {
+            Stmt.Expr(y) => inner = y,
+            _ => {}
+        }
+    }
+    if inner < 0 {
+        return;
+    }
+    let is = p.hir.exprs[inner].span;
+    match p.hir.exprs[inner].kind {
+        ExprKind.If(_, _, _) => {}
+        ExprKind.Match(_, _) => {
+            if !starts_if(text_of(src, is)) {
+                return;
+            }
+        }
+        _ => return,
+    }
+    let k = src.file_at(xs.lo);
+    let f = &src.files[k];
+    let t = f.text[..];
+    let xl = xs.lo as i64 - f.base;
+    let xh = xs.hi as i64 - f.base;
+    let il = is.lo as i64 - f.base;
+    let ih = is.hi as i64 - f.base;
+    if xh <= xl || t[xl] != '{' || t[xh - 1] != '}' || il <= xl || ih >= xh || !starts_if(t[il..ih]) {
+        return;
+    }
+    // The written `else` before the block.
+    var w = xl - 1;
+    while w >= 0 && is_space(t[w]) {
+        w -= 1;
+    }
+    if w < 3 || t[w - 3] != 'e' || t[w - 2] != 'l' || t[w - 1] != 's' || t[w] != 'e' {
+        return;
+    }
+    let at = Span { lo: (w - 3 + f.base) as u32, hi: (xl + 1 + f.base) as u32 };
+    var d = Diag.new_warning(at, format("`else { if .. }` can be `else if ..`"));
+    let fixed = collapsed(t, xl, xh, il, ih);
+    let auto = fixed.is_some();
+    if let Some(new) = fixed {
+        d = d.fix(format("write `else if`"), diag.edit1(Span { lo: xs.lo, hi: xs.hi }, new), "lint/collapsible_else_if#1");
+    }
+    push(c, src, COLLAPSIBLE_ELSE_IF, d, auto);
+}
+
+/// The block `t[xl..xh]` replaced by its `if`, `t[il..ih]`, one level (4 spaces) less indented;
+/// None where that would lose or change text: anything but white space around the `if` (but a
+/// comment ending the `else {` line, which moves), a line not indented by 4, a line break inside
+/// a string literal.
+fn collapsed(t: str, xl: i64, xh: i64, il: i64, ih: i64) -> Option<String> {
+    // A comment ending the `else {` line moves to the end of the `if`'s first line (`} else { //
+    // why` and `if c {` give `} else if c { // why`), when that line has none and isn't its last.
+    var a = xl + 1;
+    while a < il && (t[a] == ' ' || t[a] == '\t') {
+        a += 1;
+    }
+    var comment: str = "";
+    if a + 1 < il && t[a] == '/' && t[a + 1] == '/' {
+        var z = a;
+        while z < il && t[z] != '\n' {
+            z += 1;
+        }
+        comment = t[a..z];
+        a = z;
+    }
+    for i in a..il {
+        if !is_space(t[i]) {
+            return None;
+        }
+    }
+    for i in ih..xh - 1 {
+        if !is_space(t[i]) {
+            return None;
+        }
+    }
+    if broken_literal(t[il..ih]) {
+        return None;
+    }
+    var out: String = [];
+    var i = il;
+    if comment.len > 0 {
+        while i < ih && t[i] != '\n' {
+            if t[i] == '/' && i + 1 < ih && t[i + 1] == '/' {
+                return None;
+            }
+            i += 1;
+        }
+        if i >= ih {
+            return None;
+        }
+        // (CR LF line endings: the `if` line's CR goes after the comment, and the comment's own
+        // is dropped, so no lone CR is written; the L1a review's MINOR 4.)
+        var e = i;
+        var cr = "";
+        if e > il && t[e - 1] == '\r' {
+            e -= 1;
+            cr = "\r";
+        }
+        var cm = comment;
+        if cm.len > 0 && cm[cm.len - 1] == '\r' {
+            cm = cm[..cm.len - 1];
+        }
+        append(&out, t[il..e], " ", cm, cr);
+    }
+    var line_start = false;
+    while i < ih {
+        let ch = t[i];
+        if line_start {
+            // A line of the `if`: drop 4 spaces of indentation (an empty line stays empty).
+            if ch == '\n' {
+                diag.push_byte(&out, ch);
+                i += 1;
+                continue;
+            }
+            if i + 4 > ih || t[i] != ' ' || t[i + 1] != ' ' || t[i + 2] != ' ' || t[i + 3] != ' ' {
+                return None;
+            }
+            i += 4;
+            line_start = false;
+            continue;
+        }
+        diag.push_byte(&out, ch);
+        if ch == '\n' {
+            line_start = true;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Does a line break fall inside a string literal of `s` (`"..."` with `\` escapes)? Read as
+/// the lexer reads it: `//` comments, nestable `/* */` comments, character literals (`'"'`,
+/// `'\''`) and labels (`'outer`) skipped, so none of them can flip a `"`'s parity (the L1a
+/// review's MINOR 3).
+fn broken_literal(s: str) -> bool {
+    var i = 0;
+    while i < s.len {
+        let ch = s[i];
+        if ch == '/' && i + 1 < s.len && s[i + 1] == '/' {
+            while i < s.len && s[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == '/' && i + 1 < s.len && s[i + 1] == '*' {
+            var depth = 1;
+            i += 2;
+            while i < s.len && depth > 0 {
+                if s[i] == '/' && i + 1 < s.len && s[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if s[i] == '*' && i + 1 < s.len && s[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if ch == '\'' {
+            // A label (`'a` not followed by `'`), else a character literal (`'x'`, `'\n'`).
+            var j = i + 1;
+            if j < s.len && is_word(s[j]) && !(s[j] >= '0' && s[j] <= '9') {
+                while j < s.len && is_word(s[j]) {
+                    j += 1;
+                }
+                i = if j < s.len && s[j] == '\'' { j + 1 } else { j };
+                continue;
+            }
+            if j < s.len && s[j] == '\\' {
+                j += 2;
+            } else {
+                j += 1;
+            }
+            while j < s.len && s[j] != '\'' && s[j] != '\n' {
+                j += 1;
+            }
+            i = if j < s.len && s[j] == '\'' { j + 1 } else { j };
+            continue;
+        }
+        if ch == '"' {
+            i += 1;
+            while i < s.len && s[i] != '"' {
+                if s[i] == '\n' {
+                    return true;
+                }
+                if s[i] == '\\' {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+// ---- dead_code (3.9) -----------------------------------------------------------------------------------------
+
+/// A private function or method that nothing reaches from the roots: `main`, `pub` items, `test`
+/// functions, `export` and `extern` functions, trait methods and their `impl`s, interrupt and
+/// `every` handlers, global initialisers. Calls and function values in the tree and the index's
+/// uses of functions are the edges; a closure is reached with the function it is written in.
+fn dead_code(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const Source) {
+    let n = p.funcs.len;
+    var own: [dyn]bool = [];
+    var order: [dyn]i64 = [];
+    for f in 0..n {
+        let o = own_fn(c, p, src, f);
+        own.push(o);
+        if o {
+            order.push(f);
+        }
+    }
+    order.sort_by_key(|f| p.funcs[*f].span.lo);
+    // The index's uses of functions: an edge from the function the use is written in.
+    for u in ix.uses.iter() {
+        match u.def {
+            Def.Func(g) => {
+                if g >= 0 && g < n && (u.span.lo != p.funcs[g].span.lo || u.span.hi != p.funcs[g].span.hi) {
+                    c.from.push(container(p, order[..], u.span.lo, -1));
+                    c.to.push(g);
+                }
+            }
+            _ => {}
+        }
+    }
+    // A closure from the function it is written in.
+    for f in order.iter() {
+        if is_closure(p, *f) {
+            c.from.push(container(p, order[..], p.funcs[*f].span.lo, *f));
+            c.to.push(*f);
+        }
+    }
+    // The edges by their start (a stable sort), then a walk from the roots.
+    var ed: [dyn]i64 = [];
+    for i in 0..c.from.len {
+        ed.push(i);
+    }
+    ed.sort_by_key(|i| c.from[*i]);
+    var first: [dyn]i64 = [];
+    for _ in 0..n + 1 {
+        first.push(-1);
+    }
+    var at = ed.len - 1;
+    while at >= 0 {
+        let fr = c.from[ed[at]];
+        if fr >= 0 {
+            first[fr] = at;
+        }
+        at -= 1;
+    }
+    var reached: [dyn]bool = [];
+    for _ in 0..n {
+        reached.push(false);
+    }
+    var work: [dyn]i64 = [];
+    for i in 0..c.from.len {
+        if c.from[i] < 0 {
+            mark(&reached, &work, c.to[i]);
+        }
+    }
+    for f in order.iter() {
+        if root(p, ix, src, *f) {
+            mark(&reached, &work, *f);
+        }
+    }
+    for h in p.handlers.iter() {
+        mark(&reached, &work, h.func);
+    }
+    for t in p.tests.iter() {
+        mark(&reached, &work, t.func);
+    }
+    if p.main >= 0 {
+        mark(&reached, &work, p.main);
+    }
+    while work.len > 0 {
+        let f = work[work.len - 1];
+        work.truncate(work.len - 1);
+        var k = first[f];
+        if k < 0 {
+            continue;
+        }
+        while k < ed.len && c.from[ed[k]] == f {
+            mark(&reached, &work, c.to[ed[k]]);
+            k += 1;
+        }
+    }
+    for f in order.iter() {
+        if reached[*f] || is_closure(p, *f) {
+            continue;
+        }
+        let s = p.funcs[*f].span;
+        let name = text_of(src, s);
+        let what = if is_method(p, ix, *f) { "method" } else { "function" };
+        let d = Diag.new_warning(s, format(what, " `", name, "` is never used")).help(format("remove it, or call it"));
+        push(c, src, DEAD_CODE, d, false);
+    }
+}
+
+fn mark(reached: *[dyn]bool, work: *[dyn]i64, f: i64) {
+    if f < 0 || f >= reached.len || reached[f] {
+        return;
+    }
+    reached[f] = true;
+    work.push(f);
+}
+
+fn is_closure(p: *const Program, f: i64) -> bool {
+    diag.contains(p.funcs[f].name[..], "{closure")
+}
+
+fn is_method(p: *const Program, ix: *const ide.Index, f: i64) -> bool {
+    if f < ix.funcs.len && ix.funcs[f].method.is_some() {
+        return true;
+    }
+    diag.contains(p.funcs[f].name[..], "::")
+}
+
+/// The innermost of the program's own functions (`order`, by start) whose text holds `pos`, but
+/// `not`; -1 if none (a global's initialiser, a type).
+fn container(p: *const Program, order: []const i64, pos: u32, not: i64) -> i64 {
+    // The last function starting at or before `pos`, then back to one that holds it.
+    var lo = 0;
+    var hi = order.len;
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if p.funcs[order[mid]].span.lo <= pos {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    var i = lo - 1;
+    while i >= 0 {
+        let f = order[i];
+        if f != not && p.funcs[f].span.lo <= pos && pos < p.funcs[f].end.hi {
+            return f;
+        }
+        i -= 1;
+    }
+    -1
+}
+
+/// Is `f` reached by being what it is: `main`, `pub`, a test, `export`/`extern`, a trait's
+/// method or an `impl`'s?
+fn root(p: *const Program, ix: *const ide.Index, src: *const Source, f: i64) -> bool {
+    let g = &p.funcs[f];
+    if f == p.main || g.trait_decl.is_some() {
+        return true;
+    }
+    match g.abi {
+        FnAbi.Kl => {}
+        _ => return true,
+    }
+    if f < ix.funcs.len {
+        let s = &ix.funcs[f];
+        if s.test || s.trait_fn.is_some() {
+            return true;
+        }
+        if let Some(m) = s.method {
+            return m.public;
+        }
+    }
+    written_pub(src, g.span)
+}
+
+/// Is the function named at `s` written `pub` (`pub fn`, `pub unsafe fn`, ...)?
+fn written_pub(src: *const Source, s: Span) -> bool {
+    let k = src.file_at(s.lo);
+    let f = &src.files[k];
+    let t = f.text[..];
+    var i = s.lo as i64 - f.base;
+    var words = 0;
+    while words < 4 {
+        while i > 0 && is_space(t[i - 1]) {
+            i -= 1;
+        }
+        let end = i;
+        while i > 0 && is_word(t[i - 1]) {
+            i -= 1;
+        }
+        if i == end {
+            return false;
+        }
+        let w = t[i..end];
+        if w == "pub" {
+            return true;
+        }
+        if words == 0 && w != "fn" {
+            return false;
+        }
+        if words > 0 && w != "unsafe" && w != "export" && w != "test" {
+            return false;
+        }
+        words += 1;
+    }
+    false
+}
+
+// ---- unused_variable (3.7) ---------------------------------------------------------------------------------------
+
+fn unused_variables(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const Source) {
+    // A local is used if any use refers to it from elsewhere than its declaration.
+    var used: collections.HashSet<i64> = collections.HashSet.new();
+    for u in ix.uses.iter() {
+        match u.def {
+            Def.Local(d) => {
+                if u.span.lo != d.lo || u.span.hi != d.hi {
+                    used.insert(d.lo as i64);
+                }
+            }
+            _ => {}
+        }
+    }
+    var seen: collections.HashSet<i64> = collections.HashSet.new();
+    for l in ix.locals.iter() {
+        let key = l.decl.lo as i64;
+        if l.kind == "param" || used.contains(&key) || !seen.insert(key) {
+            continue;
+        }
+        let name = l.name[..];
+        if name.len == 0 || name[0] == '_' || diag.contains(name, "$") || name == "self" {
+            continue;
+        }
+        if !own_span(c, src, l.decl) || text_of(src, l.decl) != name {
+            continue;
+        }
+        // "Remove it" only for a `let` or `var` whose value has no effect and owns nothing.
+        var removable = false;
+        if l.kind == "let" || l.kind == "var" {
+            if let Some(x) = c.inits.get(&key) {
+                removable = !has_effect(p, *x) && owns_nothing(p, l.ty);
+            }
+        }
+        let under = format("_", name);
+        // `_name` already written in the function (or a global or function of that name): the
+        // rename could capture its uses (`let _n = 10; for n in ..` read `_n`, then the loop's),
+        // so no fix (the L1a review's MAJOR 1).
+        if taken(c, p, src, l.decl, under[..]) {
+            let help = if removable { format("remove it, or rename it to a name starting with `_` (`", under, "` is taken here)") } else { format("rename it to a name starting with `_` to keep it (`", under, "` is taken here)") };
+            let d = Diag.new_warning(l.decl, format("`", name, "` is never read")).help(help);
+            push(c, src, UNUSED_VARIABLE, d, false);
+            continue;
+        }
+        let help = if removable { format("remove it, or name it `_", name, "` to keep it") } else { format("name it `_", name, "` to keep it") };
+        let k = src.file_at(l.decl.lo);
+        let f = &src.files[k];
+        let lo = l.decl.lo as i64 - f.base;
+        let hi = l.decl.hi as i64 - f.base;
+        let edit = if shorthand(f.text[..], lo, hi) { diag.edit1(l.decl, format(name, ": _", name)) } else { diag.edit1(Span { lo: l.decl.lo, hi: l.decl.lo }, format("_")) };
+        let d = Diag.new_warning(l.decl, format("`", name, "` is never read")).help(help).fix(format("name it `_", name, "`"), edit, "lint/unused_variable#1");
+        push(c, src, UNUSED_VARIABLE, d, true);
+    }
+}
+
+/// Is the name `under` (`_name`) written as a word in the outermost function holding `decl`
+/// (its closures included; the whole file outside a function), or the name of a global or
+/// function of the program's own files? Then renaming the binding to it isn't safe.
+fn taken(c: *const Cx, p: *const Program, src: *const Source, decl: Span, under: str) -> bool {
+    for g in p.globals.iter() {
+        if own_span(c, src, g.span) && (g.name == under || ends_with(g.name[..], under)) {
+            return true;
+        }
+    }
+    let k = src.file_at(decl.lo);
+    var lo: i64 = src.files[k].base;
+    var hi: i64 = lo + src.files[k].text.len;
+    var best = -1;
+    for f in 0..p.funcs.len {
+        let g = &p.funcs[f];
+        if !own_span(c, src, g.span) {
+            continue;
+        }
+        if g.name == under || ends_with(g.name[..], under) {
+            return true;
+        }
+        if g.bodiless() || g.inst.is_some() || g.end.hi <= g.span.lo || src.file_at(g.span.lo) != k {
+            continue;
+        }
+        if g.span.lo <= decl.lo && decl.lo < g.end.hi && (best < 0 || g.span.lo < p.funcs[best].span.lo) {
+            best = f;
+        }
+    }
+    if best >= 0 {
+        lo = p.funcs[best].span.lo as i64;
+        hi = p.funcs[best].end.hi as i64;
+    }
+    has_word(text_of(src, Span { lo: lo as u32, hi: hi as u32 }), under)
+}
+
+/// Does the qualified name `q` end in `.w` or `::w`?
+fn ends_with(q: str, w: str) -> bool {
+    q.len > w.len + 1 && q[q.len - w.len..] == w && (q[q.len - w.len - 1] == '.' || q[q.len - w.len - 1] == ':')
+}
+
+/// Does `w` occur in `t` as a whole word?
+fn has_word(t: str, w: str) -> bool {
+    if w.len == 0 || t.len < w.len {
+        return false;
+    }
+    var i = 0;
+    while i + w.len <= t.len {
+        if t[i] == w[0] && t[i..i + w.len] == w && (i == 0 || !is_word(t[i - 1])) && (i + w.len == t.len || !is_word(t[i + w.len])) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Is the name at `t[lo..hi]` a struct pattern's shorthand field (`P { x, y }`), which a rename
+/// must write out (`P { x: _x, y }`)? Its neighbours are `{` or `,` before and `,` or `}` after,
+/// and the nearest open bracket before it is a brace.
+fn shorthand(t: str, lo: i64, hi: i64) -> bool {
+    var i = lo - 1;
+    while i >= 0 && is_space(t[i]) {
+        i -= 1;
+    }
+    if i < 0 || (t[i] != '{' && t[i] != ',') {
+        return false;
+    }
+    var j = hi;
+    while j < t.len && is_space(t[j]) {
+        j += 1;
+    }
+    if j >= t.len || (t[j] != ',' && t[j] != '}') {
+        return false;
+    }
+    var depth = 0;
+    var k = lo - 1;
+    while k >= 0 && k > lo - 4000 {
+        let ch = t[k];
+        if ch == ')' || ch == ']' || ch == '}' {
+            depth += 1;
+        } else if ch == '(' || ch == '[' || ch == '{' {
+            if depth == 0 {
+                return ch == '{';
+            }
+            depth -= 1;
+        }
+        k -= 1;
+    }
+    false
+}

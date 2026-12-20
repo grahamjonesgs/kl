@@ -1,0 +1,32 @@
+// klc lint's `collapsible_else_if` (lint-design.md 3.20) where the `if` holds a string literal
+// broken over lines: re-indenting would change the string, so no fix. A `'"'` or a `/* " */`
+// before it must not hide the string (the L1a review's MINOR 3). lintfix runs the program
+// before and after `--fix` (`// lint-run`).
+// lint-run
+fn main() {
+    let c = true;
+    if !c {
+        print("no\n");
+    } else { // lint: collapsible_else_if
+        if c {
+            print('"', "a
+        b", '"', "\n");
+        }
+    }
+    if !c {
+        print("no\n");
+    } else { // lint: collapsible_else_if
+        if c {
+            /* a quote: " */
+            print("c
+        d\n");
+        }
+    }
+    if !c {
+        print("no\n");
+    } else { // lint: collapsible_else_if
+        if c {
+            print('"', 'x', '\'', "\n"); // ok to fix: no string over lines
+        }
+    }
+}

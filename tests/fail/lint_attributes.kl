@@ -1,0 +1,57 @@
+// L1b (SELF_HOSTING_PLAN §90): the lint attributes `#[allow]`, `#[warn]` and `#[deny]` go on
+// every item, on an `impl` or a trait and on a method; their names are lintnames.kl's lints, its
+// groups or `all`. What `klc build` refuses (`klc lint` reports the same, then no lint).
+#[allow(dead_cod)]
+fn helper() {}
+
+struct P { x: i64 }
+
+#[warn(stlye)]
+impl P {
+    #[deny(unused_variabl)]
+    pub fn get(self) -> i64 { self.x }
+    #[inline]
+    pub fn put(self) -> i64 { self.x }
+    #[warn]
+    pub fn a(self) -> i64 { self.x }
+    #[deny(3)]
+    pub fn b(self) -> i64 { self.x }
+    #[allow(unused)]
+    pub let K: i64 = 3;
+}
+
+#[repr(C)]
+trait T {
+    #[deny(warnings)]
+    fn t(self) -> i64;
+}
+
+#[allow = "x"]
+enum E { A }
+
+#[allow(all)]
+use os;
+
+#[inlin]
+fn g() {}
+
+fn main() {}
+
+// error: lint_attributes.kl:4:9: error: unknown lint `dead_cod`
+// error: = help: did you mean `dead_code`?
+// error: lint_attributes.kl:9:8: error: unknown lint `stlye`
+// error: = help: did you mean `style`?
+// error: lint_attributes.kl:11:12: error: unknown lint `unused_variabl`
+// error: = help: did you mean `unused_variable`?
+// error: lint_attributes.kl:13:7: error: unknown attribute `inline` on a method
+// error: = note: a method takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+// error: lint_attributes.kl:15:5: error: `#[warn]` needs the lint to warn: `#[warn(unused_variable)]`
+// error: lint_attributes.kl:17:12: error: `#[deny(...)]` takes the name of a lint: `#[deny(unused_variable)]`
+// error: lint_attributes.kl:19:5: error: an attribute in an `impl` or a trait must come before a function
+// error: lint_attributes.kl:23:3: error: unknown attribute `repr` on a trait
+// error: lint_attributes.kl:25:12: error: unknown lint `warnings`
+// error: = help: `warnings` is the command line's: `klc lint -D warnings` denies every lint still at warn
+// error: lint_attributes.kl:29:1: error: `#[allow]` needs the lint to allow: `#[allow(all_zero_drop)]`
+// error: lint_attributes.kl:32:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+// error: lint_attributes.kl:35:3: error: unknown attribute `inlin` on a function
+// error: = note: a function takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]

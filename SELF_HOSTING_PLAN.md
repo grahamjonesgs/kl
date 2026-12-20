@@ -13210,6 +13210,279 @@ this plan), `~/.cargo/bin` off PATH but for the suite's cargo:
 | editors/vscode-test (gjs), in the same clone | 100 + 13 + 61 passed |
 | `--verify-seed` (throwaway clone, local tag) | holds; `--rust-klc` of a Kl klc refused (m1) |
 
+## 86. L1a: klc lint, first slice (2026-12-19)
+
+The first step of the lint tool (~/.cache/kl-posth2-tmp/lint-design.md, revision 1, reviewed in
+lint-design-review.md): `klc lint` in klc-tools, eight rules, and the stored answers that judge
+it. Branch `lint1a`, from `h2` (5d91fea, then 64aa979 merged).
+
+### 86.1 The framework
+
+- **The hook.** pipeline.kl `LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const
+  Source)>`, called by `analyze_text_m` at hook B (after the walks of views, before
+  `ownstage.run_checked` consumes the program) when the front end refused nothing. None in `klc`,
+  so `build`, `check`, `run` and `test` don't change (ARCHITECTURE invariant 37: lints only read).
+  `analyze_text_m` is `analyze_text` with `--mmio` and a `hover` switch: `klc lint` records
+  nothing the editor alone shows after hook B (graph notes, held and dropped values), which took
+  it from 2.0x to 1.24x `klc check` (86.5); the language server passes `true`, as before.
+- **The command** (lint.kl): `klc lint [-A|-W|-D NAME|GROUP]... [-D warnings] [--fix] [--config
+  FILE] [--target T] [--mmio linux|mock] FILE.kl...`, `--list`, `--explain NAME`; `lint` is in
+  main.kl `is_tool` and tools.kl's dispatch. Each FILE is a root, analysed as the editor
+  analyses a document; a compile error prints the errors and no lint. Output is klc's format on
+  stderr, the compiler's own diagnostics and the lints sorted by offset, each lint ending
+  `= note: lint `NAME` (GROUP)`; a lint at deny is an `error:` and counts in `N errors found`.
+  Exit 0, 1 (a compile error, a lint at deny, an unreadable file), 2 (usage, a bad .kllint).
+  A lint reported for one root is not reported again for another (canonical file, offset, lint).
+  Default target klausscpu-linux, as `klc check`.
+- **Levels** (2.3): the default, then the nearest `.kllint` (the root's directory, then its
+  parents; not merged; `--config FILE` instead), then `-A/-W/-D` left to right, then `-D
+  warnings` on what is still at warn: the lints at warn, not yet the compiler's own warnings
+  (klc's all-zero `Drop`, ...), which L7 names (86.7). Groups `correctness`, `unused`, `clarity`, `perf`,
+  `style` and `all`.
+- **.kllint** (2.4): `allow|warn|deny NAMES`, `skip FILES` (relative to the file: no lint shown
+  there, no fix made there), `attributes no|yes` (read and kept for L1b), `#` comments. An
+  unknown directive, lint or group is `klc lint`'s error (exit 2, with a did-you-mean).
+- **--fix** (lint.kl `fix_root`, lint_fix.kl): the machine-applicable fixes of the lints shown
+  (never at allow, never in a skipped file), non-overlapping, all of a root's files at once;
+  kept only if the program then checks and each fixed (file, lint) count dropped by at least the
+  number fixed, else each file alone; up to 4 rounds, to a fixed point. It prints `klc lint:
+  FILE: fixed N (NAME K, ...)` per file changed, then the report of what is left.
+- **The registry** is lint.kl's alone (name, group, default level, fix, one line, explanation),
+  append-only. `KLK_LINT_TIMES=1` prints each root's analysis and rules time.
+- Not in L1a: attributes (L1b), `--lib` (with the library's helper exemptions of 3.9), the
+  editor's lint diagnostics (L2).
+
+### 86.2 The rules (lint_rules.kl)
+
+All eight as revision 1 defines them, on the typed tree, reading the source where the tree hides
+the syntax; only the program's own files (`texts_lib`), only templates (no instances), never a
+function the compiler made (`test$NAME`, which carries its test's span: found by the corpus, a
+`Result` test reported as dead).
+
+| lint | group | fix | notes |
+|---|---|---|---|
+| `unused_result` | correctness | `let _ = ` (where the call starts its statement) | a call statement giving a `Result`; not `defer`, not `Option`, not a block's value |
+| `unreachable_code` | correctness | none | the first statement or tail after one of type `!`, with a note at it; desugared nodes (span 0) skipped |
+| `absurd_compare` | correctness | none | unsigned `>= 0`, `< 0`, `0 <= u`, `0 > u`, and `.len`; a literal `0` as written; not a type parameter |
+| `unused_variable` | unused | `_name` (`x: _x` in a struct pattern's shorthand), never `_` | no use but the declaration (the index; a write is a use); `_` names, parameters exempt; "remove it" only when the value calls nothing and owns nothing |
+| `dead_code` | unused | none | transitive from main, `pub`, tests, export/extern, trait methods and `impl`s, handlers; edges from the tree's calls and function values and the index's uses; closures go with their function |
+| `redundant_cast` | clarity | remove ` as T` | not when the operand takes its type from the cast (a literal, `[]`, `None`, a generic call; an arithmetic operation when both sides do); `'.' as u8` is reported |
+| `while_true` | style | `loop` | the literal `true`, labels kept |
+| `collapsible_else_if` | style | the block replaced by its `if`, one level less indented | an `else` block (or an `if let`'s) holding only an `if` or `if let`; no fix when other text or a comment line is in the block; a comment ending the `else {` line moves to the end of the `if`'s first line |
+
+### 86.3 Hit counts
+
+Per rule, by default levels; every hit below was read: none is a false positive. tests/run counts
+include tests/run/gtraits_drop_cycle_main.kl's 111 `unused_variable` (its record is a digest).
+klk is `klc lint klk/main.kl klk/tools.kl` (not a stored record); the prototype's counts (design
+section 1) in brackets, for klk.
+
+| lint | tests/run | guide | tests/hw | examples | tests/libtests | klk |
+|---|---|---|---|---|---|---|
+| `unused_result` | 2 | 0 | 0 | 0 | 0 | 0 (0) |
+| `unreachable_code` | 9 | 0 | 0 | 0 | 0 | 1 (1) |
+| `absurd_compare` | 0 | 1 | 0 | 0 | 0 | 0 (0) |
+| `unused_variable` | 236 | 11 | 3 | 1 | 1 | 17 (17) |
+| `dead_code` | 129 | 0 | 0 | 0 | 1 | 19 (1) |
+| `redundant_cast` | 8 | 0 | 0 | 0 | 0 | 7 (5) |
+| `while_true` | 6 | 0 | 0 | 0 | 0 | 18 (18) |
+| `collapsible_else_if` | 1 | 0 | 0 | 0 | 0 | 6 (6) |
+
+- `dead_code` in klk: 19, not the prototype's 1. Each was checked by hand: the name is never
+  called. Most are methods whose name another type's method uses (`owner_value`, `bools`, `x`,
+  `is_none`, which a name-based count sees as used), plus free functions such as loans.kl
+  `is_ptr_like`, viewparams.kl `of_func` and dumpide.kl `bools_text`. tests/run's are the
+  deliberate fan-outs (tuplehole_*, gtraits_adapter_far, lifetimes_two_kl_only_*) and left-over
+  helpers.
+- `redundant_cast` in klk: 7, not 5: super.kl:933 has two, and check.kl:2397 and 5832 are `.len
+  as i64`.
+- The corpus found one false positive while this was built, now fixed and covered by
+  tests/lint/dead_code.kl and dead_code_main_result.kl: a `test fn` (or `main`) returning a
+  `Result` runs through a wrapper the compiler makes (`test$NAME`, `main$`), which carries the
+  user function's span. tests/libtests' 34 `Result` tests and the guide's 2 were reported dead,
+  and `main`'s callees were lost.
+
+### 86.4 Verification
+
+- **tests/lint**: one file per rule, positives marked `// lint: NAME` and a near miss marked `//
+  ok: why` for every exclusion; tests/lint/levels: .kllint (a group at deny, a group at allow, a
+  later line winning, `skip`), the command line over it (`// lint-args:`), `-A all -W dead_code
+  -D warnings` left to right, the nearest .kllint not merged, an unknown name and directive in
+  .kllint and on the command line.
+- **expect.py**, three families run only with `--only` (the default set is unchanged):
+  - `lint`: `klc lint` on tests/lint (the marks checked against the reported lines: a mark not
+    reported, or a lint reported unmarked, fails) and on tests/run, tests/hw, examples,
+    tests/libtests and the guide's programs (each at its run target), the status and the whole
+    of stderr; the usage errors, `--list` and every `--explain` (shards lint-*);
+  - `lintfix`: tests/lint's `--fix` on a copy: the fixes and the diff; the copy must check, pass
+    `fmt --check`, and a second `--fix` must change nothing (lintfix-lint);
+  - `lintrun` (5.2): every program of the run family copied, `--fix -W all` at x86_64-linux,
+    built and run as `run` runs it: the run must be the stored `run` record; the record holds the
+    fixes (`unchanged` when none). One normalisation: a binding renamed `_x` is named so in
+    `klc checked`'s drop messages (tests/run/autodrop_zero.kl: "dropping `_n`"), so after an
+    `unused_variable` fix those names are compared as the old ones, and the record says so.
+- **gates.sh**: gates `lint` (`--only lint,lintfix`) and `lintrun`, after `expect`.
+
+Results (build/klc at a1b287c5, bootstrap/build.sh's):
+- tests/lint: 17 files, every mark reported and nothing unmarked; lintfix: 17 records (the
+  per-rule files' fixes check, are formatted, and a second `--fix` changes nothing; the comment
+  case of `collapsible_else_if` is reported unfixed).
+- lint: 2,884 records across the three families (lint 1,469 with the 18 lint-cli ones, lintfix
+  17, lintrun 1,398).
+- lintrun: 1,398 programs; `--fix -W all` changed 66, all of which run as stored (one through
+  the rename normalisation). Fixes applied: `unused_variable` 247, `redundant_cast` 8,
+  `while_true` 6, `unused_result` 2, `collapsible_else_if` 1. 1,332 are `unchanged`.
+- Stored with `--update-all` (new records only): the 14 new shards, tests/lint's 17 `fmt`
+  records (fmt-repo, all `same`) and 17 fmtmut records (frozen). No stored record changed.
+
+### 86.5 Speed
+
+`klc lint klk/main.kl` against `klc check klk/main.kl` (build/klc, -O2 klc-tools; median of 5;
+the machine shared with other sessions' runs, so two measurements):
+
+| | `check` | `lint` | ratio | the design's bound (5.4) |
+|---|---|---|---|---|
+| alone, before the last commit's tiny dead_code change | 2.32 s | 2.87 s | 1.24x | 1.6x (3.6 s) |
+| interleaved, under load 12 of 24 | 2.75 s | 2.63 s | 0.96x | |
+| peak (RSS, klc-tools) | 114 MB | 156-158 MB | | `check --record`, about 160 MB |
+
+- The rules take 30-42 ms of it (`KLK_LINT_TIMES=1`: analysis about 2.2-3.5 s), 1-1.5%, under the
+  design's 10%.
+- The first build ran the editor's whole analysis and took 4.64 s (2.0x, over the bound): after
+  hook B it recorded the graph's notes and every function's held and dropped values for hovers.
+  `analyze_text_m`'s `hover` switch leaves them out for `klc lint` (86.1); the diagnostics are the
+  same (the lint records didn't change).
+
+### 86.6 Gates
+
+At 53bb1fbe (h2 5c3a712 merged), on the branch's worktree (build/ from bootstrap/build.sh, the
+machine shared with other sessions' runs):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools; 3 min 9 s |
+| `klk/tools/gates.sh`, full | **PASS**, every gate, 45 min 49 s |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,531 jobs, 0 differ, 0 stale (h2's 25,511 plus tests/lint's 17 `fmt` and klk/lint*.kl's 3) |
+| lint (lint, lintfix) | 1,486 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,398 jobs, 0 differ: 66 fixed programs run as stored |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 27 passed, klk/tools.kl 36 passed (`lint_fix.choose_and_apply` new) |
+| lspgold | 4,982 jobs, 0 differ, 0 stale |
+| frozen | 52,380 jobs (tests/lint's 17 fmtmut new), 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,052 jobs, 0 differ |
+| applyfix | 3,624 files (tests/lint among them), 493 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`, stage 3) | holds |
+| suite | 16,464 passed, 0 failed; 0 categories skipped |
+
+The same full gates passed before the merge (at 5bc7f6ee; its expect gate first failed only on
+the three new `fmt klk/lint*.kl` records, stored by name, then passed). No stored record changed:
+every record L1a stores is new.
+
+### 86.7 Review fix-ups
+
+The L1a review (~/.cache/kl-lint1a-review/review.md, at 42e76f9: approve after the two MAJORs)
+and its probes (p/orig, p/w2, p/w3). Each finding, what changed, and its test (new tests/lint
+files; their records are new):
+
+- **MAJOR 1, `unused_variable --fix` captured an existing `_name`** (`let _n = 10; for n in 0..3
+  { print(_n) }` printed 0 1 2 after the fix). lint_rules.kl `taken`: when `_name` is written as a
+  word anywhere in the outermost function holding the binding (closures included; the file
+  outside a function), or names a global or function of the program's own files, the lint is
+  reported with no fix, and the help says `_name` is taken. tests/lint/unused_variable_taken.kl
+  (the review's two probes, a closure's capture, a global): a new `// lint-run` line makes
+  lintfix run the program before and after `--fix`, plain and `--checked`, and store the run
+  (it must be the same); with the old build the record says `run: DIFFERS` (2 0 1 2 for 1 10 10
+  10).
+- **MAJOR 2, `unused_result` on `let _ = CALL;` when the `Result` owns something.** check.kl's
+  lowering (an owner's `let _ =` is an expression statement) is unchanged; the rule reads the
+  source (`dropped_on_purpose`): back from the call over white space, `(` and comments to an `=`,
+  and the statement (after the last `;`, `{` or `}` outside brackets, comments skipped) starts
+  `let _` then ` `, `:` or `=`. tests/lint/unused_result_owned.kl: `Result`s holding a `String`,
+  a `[dyn]i64`, a `box i64` and a `Drop` type, each bare (reported, fixed) and as `let _ =`
+  (`let _: T =`, `let _ = /* c */ ...`: not reported); its lintfix record shows the 4 `let _ =`
+  fixes go in with the file's `unused_variable` and `while_true` fixes.
+- **MINOR 3, `collapsible_else_if` and a `'"'`.** `broken_literal` reads as the lexer does:
+  character literals (`'"'`, `'\''`), labels (`'outer`), nestable `/* */` and `//` comments are
+  skipped, so a line break in a string is always seen and the fix refused.
+  tests/lint/collapsible_else_if_literal.kl (`// lint-run`): the review's probe, a `/* " */`
+  before a broken string (both reported, unfixed), and a fixable one with `'"'` and `'\''`; the
+  run is the same (the old build's record: `run: DIFFERS`).
+- **MINOR 4, CR LF and the moved comment.** `collapsed` drops the comment's CR and writes the
+  `if` line's CR after the comment: `} else if c { // why\r\n`. tests/lint/
+  collapsible_else_if_crlf.kl: the file is LF (the suite's "every .kl file is formatted" refuses
+  a CR LF file in the repository: the first full gates run failed there), and its `// lint-crlf`
+  line (new in expect.py) makes lintfix give the copy CR LF line endings before `--fix`. `klc
+  fmt` writes LF, so `fmt --check` of any CR LF file fails (the review's crlf.kl too, before any
+  fix): lintfix checks a CR LF result for a lone CR and runs `fmt --check` on it with LF line
+  endings (the old build: "the fixed CR LF program has a lone CR", and fmt's syntax error).
+- **MINOR 5, `--fix` all or nothing per file.** lint.kl `fix_file`: when a file's fixes fail
+  together, its fixes are tried lint by lint, then (a lint with at most 8) fix by fix, each step
+  keeping what passed; `klc lint: FILE: N fixes not applied (NAME K, ...)` follows the `fixed`
+  line (the last round's refusals per file). lintfix and lintrun store those lines. Hidden
+  `KLK_LINT_SPOIL=NAME` (a test's) spoils a file's first fix of NAME; tests/lint/fix_fallback.kl
+  (`// lint-env: KLK_LINT_SPOIL=unused_variable`, new in expect.py): "fixed 3 (unused_variable
+  2, while_true 1)", "1 fix not applied (unused_variable 1)".
+- **MINOR 6, "remove it" for initialisers with effects.** `has_call` became `has_effect`: also a
+  register access, indexing, slicing, an atomic, a wait, `free`, IRQ control, `/` or `%` by
+  anything but a non-zero literal. tests/lint/unused_variable_effect.kl (x86_64-linux: a
+  `consuming` register read, an index, `7 / d`, a call: no "remove it"; `i + 1`, `i / 2`: "remove
+  it").
+- **NIT 7**: `-D warnings` covers the lints at warn, not yet klc's own warnings: said in lint.kl's
+  header, `klc lint --help` and 86.1.
+- **NIT 8**: `--help` and lint.kl's header say a child `.kllint` replaces its parent's (not
+  merged) and that the search climbs to `/`; a `skip` of a missing file warns once (`klc lint:
+  .kllint:LINE: warning: `skip F`: no such file`; tests/lint/levels/skip_missing).
+- **NIT 9**: `while /* c */ true` is reported with no fix (tests/lint/while_true_comment.kl).
+- **NIT 10**: `redundant_cast`'s fix drops the operand's parentheses when the cast is a whole value
+  (after `=`, `=>`, `(` or `,`, before `;`, `,` or `)`; the group one line, no literal or comment
+  in it): `let y = (s - 4 + 2) as u8;` gives `let y = s - 4 + 2;`; `(s + 1) as u8 * 2` keeps
+  them (tests/lint/redundant_cast_parens.kl).
+- **NIT 11**: lintrun maps back only the names the fix renamed (an `_x` written more often in the
+  fixed copy than in the original), not every `(dropping `_x`)`.
+
+**Records changed** (each named with `--update KEY`), all from these fixes:
+- `lint-cli --help` (the levels and `.kllint` paragraph, NITs 7 and 8);
+- `lint-cli --explain unused_variable` (MAJOR 1's no-fix case, MINOR 6's wording);
+- `lintfix tests/lint/redundant_cast.kl`: `let d = (a + 1);` is now `let d = a + 1;` (NIT 10).
+
+New records (`--update-all`, new only): lint-lint 9, lintfix-lint 9, fmt-repo 9 (all `same`) and
+frozen-fmtmut 9 for the 9 new tests/lint files (the CR LF file's four stored again by name when it
+became LF with `// lint-crlf`).
+No corpus record changed: across tests/run, tests/hw, examples, tests/libtests and the guide no
+`lint` or `lintrun` record moved (no `_name` capture, no owning `let _ =`, no parenthesised
+whole-value cast and no "remove it" with an effect occur there).
+
+**The review's probes** (probe.sh's steps over p/orig, p/w2 and p/w3 as a two-file program, the
+klc-tools of this commit): every plain and `--checked` run is the same before and after `--fix`,
+but p/w2/reg.kl's, where `let probe = xs[i];` becomes `let _probe = xs[i];` and the
+out-of-bounds panic's column moves from 10:17 to 10:18 (as in the review's own run; the rename is
+on the panicking line). Now fixed that weren't: letstr (the bare `rd(2);`), letunder, blockfix
+(all three), w3's m.kl (its rename and `rd(1);`). No longer fixed: shadow1, shadow2 (MAJOR 1),
+elseq (MINOR 3), whileparen's commented `while` (NIT 9). crlfelse: no lone CR, and fmt-clean with
+LF endings; castshift: the parentheses go.
+
+**Gates** (build/ from `bootstrap/build.sh` at 9e1a4937: c0, c1, c2, the fixed point holds at
+both targets; klc unchanged, 3a19f90f7d7c6688; its sources are 2b942f2e's). The first full
+`gates.sh` run failed only the suite's "every .kl file is formatted" (the committed CR LF file);
+after 2b942f2e, full `gates.sh`: **PASS**, every gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current; the archived probe corpus |
+| expect | 25,540 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,504 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,398 jobs, 0 differ |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 27 passed, klk/tools.kl 36 passed |
+| lspgold | 4,982 jobs, 0 differ |
+| frozen | 52,389 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,102 jobs, 10,084 clean, 18 skipped |
+| props | 20,061 jobs, 0 differ |
+| applyfix | 3,633 files, 493 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,464 passed, 0 failed; 0 categories skipped |
 
 ## 87. Phase A1: benchmark, refactor gate, cancel (2026-12-19)
 
@@ -13603,6 +13876,174 @@ lock was held for 40 min by another run): `--explain: PASS`, 132 records differ,
 fault records "show the base's change and nothing else" (exit 1 is lspgold's usual status for
 records that differ).
 
+## 88. KF17 and KF18: three small language fixes (2026-12-19)
+
+Graham's decisions 2, 3 and 4 on the post-h2 design (~/.cache/kl-posth2-tmp/posth2-design.md,
+N2 to N4; its review, design-review.md, found them sound). Branch `kf17` from `h2` at 5c3a712.
+Built by Opus. klk is the only klc since h2, so each fix is made once, in klk. All three change
+what programs compile to or which are refused, so each is listed here and the batch needs a delta
+board run (**pending: the supervisor's**, not run here).
+
+- **KF17 = N2 + N4** (klk/names.kl, klk/mono.kl);
+- **KF18 = N3** (klk/types.kl).
+
+### 88.1 N2: the stale "doesn't convert" message (KF17)
+
+§82.2 found the cause and left it unfixed. `local_param_copies` gives a method with its own
+`where Self.A: From<Self.B>` copies of `Self.A` and `Self.B` for its body, and those copies carry
+the bound. `index_bound_args` indexed every parameter added since its last call, so at the next
+function it indexed the copies' (From, `Self.B`) for good. A later sibling's `b.into()` on
+`Self.B` then found `Into` through that entry:
+
+- with `fn other(self, b: Self.B) -> Self.A { b.into() }` (probe b4), the conversion check
+  refused it with the wrong message, "`Self.A` doesn't convert from a `Self.B`";
+- with a written `impl<T> From<T> for S<T>` and `fn other(self, b: Self.B) -> S<Self.B> {
+  b.into() }` (probe v2), it was **accepted**, printing `3 4`.
+
+With the two methods swapped (b4r, v2r), both were refused with "the method `into` needs
+`Self.B: Into<..>`", as a plain `fn f<T>(b: T) -> S<T> { b.into() }` is.
+
+**The fix** is §82.2's line: `index_bound_args` skips parameters with `copy_of`, which are a
+body's own, as `proj_roots` already skips them. b4 now gets b4r's message, and v2 is refused
+like v2r. So the program accepted only because of method order is refused in both orders. Kl's
+rule for `x.into()` on a type parameter is: some declared bound, of this function or of another
+(`index_bound_args` is global), says `X: From<st>`; another method's own type parameter
+`U: From<Self.B>` still lets a sibling's `b.into()` through (review MINOR 1; sound, and Rust
+accepts it). Rust accepts v2 itself through its blanket `Into`, which design option (b) could add
+later. b8/b8r, where the sibling's `into` is its own trait's
+method, stay accepted.
+
+### 88.2 N4: the type-argument length limit counted the file's name (KF17)
+
+mono refuses an instance whose type argument nests more than 32 levels deep or whose name, as
+messages show it, is over 1,024 characters (`MAX_NAME`). A closure's name is
+`{closure@FILE:LINE:COL}`, with the file's base name in it. So a chain of adapters over closures
+compiled or not by the name of its file: 12 `filter`s were accepted in `n4_f12.kl` and refused in
+a file with a 200-character name, and tests/fail/lt2w_fr1_g07_deep_ro_filters.kl (18 filters) was
+refused only because its own name is 31 characters long.
+
+**The fix**, recommendation (b): the limit measures the name with each closure counted as a
+fixed-length stand-in, `{closure}` (9 characters), whatever its file, line and column
+(mono.kl `measured_len`). The stand-in covers the whole closure name, not only its file: a
+blank line or a moved closure can't change the verdict either, and the measure is then the
+type's own. The message still shows the real name (its first 80 characters).
+
+How: the name is the shown name, and `measured_len` replaces each `{closure@...:LINE:COL}` in it
+(up to the first `:LINE:COL}` after the `{closure@`) by the stand-in's length. A first try made
+`type_name` write the stand-in, but a shown instance's name is stored when the instance is made
+(`structs[id].name`), with the closures' real names in it, so only the string is reliable. A name
+with no closure measures as before, byte for byte, so only types holding closures can change
+verdict. A file name that itself holds `:LINE:COL}` would end the closure's name early: still
+deterministic, and the test fn says so.
+
+What it changes: closures used to count 20 to 50 characters each in typical tests, now 9, so
+chains of closure adapters reach the 32-level depth limit before the length limit unless their
+other names are long. Programs refused only by the length of closure names are now accepted.
+
+### 88.3 N3: enum payloads in `holds_view_instance` (KF18)
+
+LD62 keeps view instances out of owners, and KF15 made it hold for structs: `[dyn]*const S`, with
+`S` holding `W<*const i64>`, is refused in either declaration order. A non-generic enum's variants
+were not looked at, so `[dyn]*const F`, with `F`'s variant `X(W<*const i64>)`, was accepted (the
+KF15 re-check's r3, r3t). The dangling form r3b was refused at the drop because the loans of the
+views pushed were followed, so nothing unsound was found. But LT-S's soundness argument leans on
+LD62, so the design chose to make it true rather than prove the enum path safe.
+
+**The fix**, recommendation (a): `hvi_go`'s `Type.Tagged` arm, for an enum with no builtin
+generic arguments (a user's enum), walks every variant's payloads (`all_vfields`), as the
+`Type.Struct` arm walks fields and as `held_closures_go` already walked variants. An owner of
+views of such an enum is then refused by the existing checks: a field or payload at declaration
+or at KF15's recheck after `fill_instances`, and a local as with a struct. It is the same
+message, "a [dyn] array's elements can't be a view (*const F)". Generic enums (`G<i64>`, an
+instance) were already refused (`view_instance`, review probe g1). An enum holding only plain
+views, or an instance with no view in it (`W<i64>`), is still a rule 1 owner.
+
+`holds_view_instance` has three other users: graph.kl's `per_loan` and "loans by type", and
+selfcheck's admission check. For an enum holding a view instance they now answer as for a
+struct holding one. No corpus program reaches them with such an enum (below: no IR changed).
+
+### 88.4 Tests
+
+N2 (tests/fail, each refused with "the method `into` needs `Self.B: Into<..>`"):
+- kf17_into_through_where_copy.kl (b4, `no-error: doesn't convert`) and its swapped twin
+  kf17_into_through_where_copy_rev.kl (b4r);
+- kf17_into_generic_impl_after_where.kl (v2, accepted before) and its swapped twin
+  kf17_into_generic_impl_before_where.kl (v2r);
+- tests/run/kf17_into_own_trait_after_where.kl (b8 with a second sibling): still accepted,
+  `3 5 7`.
+
+N4:
+- tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_x....kl: 30 `filter`s
+  over a struct with a 300-character name, in a file with a 128-character name. At the limit
+  (its longest type argument measures 1,007 characters) and accepted; refused before KF17.
+- tests/fail/kf17_closure_chain_over_the_limit.kl and its long-named twin: 31 filters, one past
+  the limit (1,031), refused at the same call in both files. That makes the limit deterministic:
+  the boundary is the same whatever the file is called.
+- klk/mono.kl `test fn closure_names_measured_as_stand_ins`: two file names measure the same; two
+  closures in one name; a file name holding `:L:C}`; text that only looks like a closure's name.
+- tests/fail/lt2w_fr1_g07_deep_ro_filters.kl **moved to tests/run** (text kept, comment updated,
+  `// out: 1`). Its 18 filters reached 1,024 characters only through its closures' names (now
+  446). tests/suite.rs's comment on FAIL_TIMEOUT names its new place.
+
+N3:
+- tests/fail: kf18_enum_payload_view_instance_later.kl (r3, an enum payload) and
+  kf18_enum_payload_view_instance_first.kl (`F` first, a struct field), one error each;
+  kf18_enum_payload_struct_view_instance.kl (the instance in a struct inside a variant, and an
+  enum inside an enum's variant: two errors); kf18_enum_payload_view_instance_dangling.kl (r3b:
+  three errors at the owners, `no-error: is dropped here`).
+- tests/run/kf18_enum_payload_views.kl: plain-view payloads and a `W<i64>` payload are still
+  rule 1 owners (`3 y 7 4 |`).
+
+The probes (~/.cache/kl-kf17-tmp/probes, `runprobes.sh` against the base build): b4, v2, r3,
+r3t, r3b, n3_local, n3_struct_in_variant, n3_enum_in_enum and the long-named n4 change as above,
+and nothing else changes: b4r, b8, b8r, g1, v1, v1r, v2r, v3, n3_ok_*, n4_f12, n4_f17 and n4_f18
+are as before.
+
+### 88.5 Stored answers changed
+
+Each was named with `--update KEY` after reading its record, and the corpus was run whole
+first with the KF17-only klc and with KF17 + KF18 (expect, frozen, lspgold, unitgold;
+`--against` the base build at 5c3a712; logs in ~/.cache/kl-kf17-tmp):
+
+- **The new tests' records** (all new; nothing else of theirs): expect 86 (build at each target
+  and `--checked`/`-g`, run, fmt, doc fragments and pages) and the 12 new tests/ir.sums lines;
+  frozen fmtmut 14 and ownmut 43 (fmt's mutant of each new file, SH5m's mutants of the new
+  tests/run programs); lspgold 18 (gen, and the compl/live sessions the generators now sample
+  from the new files).
+- **The moved lt2w_fr1_g07_deep_ro_filters.kl** (N4): its tests/fail records removed (build-fail,
+  fmt-repo, doc-fail, frozen fmtmut, lsp-gen) and its tests/run records added (counted above).
+- **Two of SH5's probes** (frozen probes, N4): p-00edce985fb6359c (kl-jb-review/core/longn.kl,
+  an alternating `map`/`filter` chain) was refused by the length limit through its closures'
+  names and is now accepted; p-20ca339544966a43 (long1.kl, a `map`/`filter`/`inspect` chain) is
+  still refused, but at a later call (`Iterator.map` in place of `Iterator.inspect`), since each
+  level now measures shorter.
+
+**The corpus:** besides these, no record changed verdict, diagnostics or IR: 25,594 expect jobs,
+52,419 frozen jobs, 4,999 lspgold jobs and unitgold's 777 programs. N2 and N3 change no existing
+program, and N4 changes the three above. klk's own source is unaffected: base's klc and KF18's
+klc build klk/main.kl and klk/tools.kl to byte-identical IR.
+
+### 88.6 Gates
+
+At 4285403 (tree clean; logs in ~/.cache/kl-kf17-tmp/gates):
+
+| gate | result |
+|---|---|
+| `bootstrap/build.sh` | c0, c1, c2; the fixed point holds (IR_b == IR_c at both targets); klc-tools |
+| `klk/tools/gates.sh`, full | **PASS**, every gate |
+| build-info, corpus | current; the probe corpus is the archived one |
+| expect | 25,594 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 28 passed (the new mono test fn), klk/tools.kl 36 passed |
+| lspgold | 4,999 jobs, 0 differ, 0 stale |
+| frozen | 52,419 jobs, 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,123 jobs, 10,105 clean, 18 skipped |
+| props | 20,100 jobs, 0 differ |
+| applyfix | 3,620 jobs, 0 differ (497 fixes; the known exceptions met) |
+| fixedpoint (`--dumps`, stage 3) | holds; peaks 120,900 / 120,120 KiB (ceiling 131,072) |
+| suite | 16,517 passed, 0 failed, 0 categories skipped |
+| the delta board run | **pending** (the supervisor's) |
+
 ## 89. Phase A2: R2, exact invalidation (2026-12-19)
 
 Branch `lspA2` from lspA1 3061c40 (§87; §88 is KF17/KF18's, on another branch): step R2 of the
@@ -13901,6 +14342,244 @@ Not rerun: the full gates.sh (no klk/*.kl logic changed; a comment only, so klc-
 the first build by its line numbers). A first props run took 15 minutes before starting because the
 list was built with a quadratic `set()` in a comprehension; fixed before the run above.
 
+## 90. L1b: lint attributes and the registry (2026-12-19)
+
+The second step of the lint tool (~/.cache/kl-posth2-tmp/lint-design.md, revision 1: section 0's
+L1b, 2.2, 2.3, 2.6's scopes, 5.1): `#[allow(NAME)]`, `#[warn(NAME)]` and `#[deny(NAME)]` on items,
+methods, `impl`s and traits, checked by `klc` against a registry of names, and read by `klc lint`.
+Branch `lint1b`, from `lint1a` (0176b9b).
+
+### 90.1 What `klc` accepts
+
+- **The registry**, klk/lintnames.kl (new, in `klc`; a leaf, no `use`): `name`, `group`,
+  `default_level` by index, `find`, `is_group`, `covers`, `words`, `level_of_attr`. Nine names:
+  `all_zero_drop` (klc's own warning; correctness) first, then L1a's eight, with their groups and
+  default warn. Append-only (ARCHITECTURE invariant 38): tests/lint/registry.txt holds the table
+  as `klc lint --names` prints it, and expect.py's `lint-cli --names` job fails if a stored line
+  is gone or moved, or if a new name isn't added to the file.
+- **The parser** (parser.kl): attributes before an `impl` (with or without `pub`), a `trait`
+  (`pub` too), and a method of an inherent `impl`, a trait or a trait's `impl` (`method_attrs`).
+  A method's attributes are taken by looking past their brackets to `fn` (`pub`, `unsafe`,
+  `extern`/`export` allowed): a lint attribute before anything else in the block (a constant, an
+  associated type, `}`) is refused with "an attribute in an `impl` or a trait must come before a
+  function", any other attribute there is left to the block's own "expected `fn` ... found
+  `#`", as before. Likewise a misplaced lint attribute at the top level gets "an attribute must
+  come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a
+  `trait`" (its note names the lint attributes' places), while a misplaced `#[repr]` or
+  `#[derive]` there (before `use`, at the end of the file) keeps the old message and note, word
+  for word: the first full gates run, with the new messages for every attribute, changed 4
+  `fmt`, 1 `doc`, 1 `build` and 50 lspgold records outside the design's list (fail probes, fmt
+  mutants, LSP fault and live sessions), so the messages were narrowed to the new attributes.
+  **Only there, though** (corrected after the review's MINOR 3, 90.7): since the parser now
+  takes every attribute before an `impl`, a trait or a method `fn`, a non-lint one there
+  (`#[repr]`, `#[cfg]`, `#[derive]`, `#[intrinsic]`, `#[inline]`) is refused by names.kl
+  (attrs.kl `block_attrs`, `method_attrs`) with "unknown attribute `repr` on an `impl` block"
+  (or "on a trait", "on a method") and a note listing the lint attributes, instead of the
+  parser's "an attribute must come before a struct, a top-level variable or a function" or
+  "expected `fn` ... found `#`". The parser's cascading second error ("expected `fn`, `struct`,
+  ... found `trait`" or "found `pub`") goes with it, and an `#[allow]` before an `impl` whose
+  body has a syntax error is no longer refused as misplaced. None of these programs built before
+  or builds now, and no stored record holds one (the gates showed it); tests/fail/
+  lint_attributes.kl pins `#[inline]` on a method and `#[repr(C)]` on a trait. Each attributed item,
+  method, `impl` and trait is recorded with its span, from its first token after the attributes
+  to its last, in the new `Module.attributed` (ast.kl `Attributed`, `ON_ITEM`/`ON_METHOD`/
+  `ON_IMPL`/`ON_TRAIT`; merge.kl concatenates them). A method's attributes are its `FnDecl.attrs`
+  (always empty before). An enum takes `derive`
+  and the three lint attributes (its refusal of others keeps the old message).
+- **The checks** (attrs.kl): `allow_zero` became `lint_attrs`: each `allow`/`warn`/`deny` needs
+  a list of names, each a registry name, a group or `all`, else "unknown lint `X`" with a
+  did-you-mean over the registry and the groups (`warnings` gets a help: it is the command
+  line's). It returns whether the list leaves `all_zero_drop` at allow, left to right, groups
+  included (so `#[allow(correctness)]` on a type silences mono.kl's all-zero warning, as the
+  design's L7 will for all 13 names). Functions (`fn_attrs`) and top-level variables
+  (`global_attrs`) accept the lint attributes (a user function's unknown attribute now lists them,
+  with a did-you-mean, instead of "Kl's functions take no attributes"); methods
+  (`method_attrs`), `impl`s and traits (`block_attrs`, from names.kl over `Module.attributed`)
+  take only them. No IR changes: the attributes are read only for `all_zero_drop`, as before.
+
+### 90.2 What `klc lint` does with them
+
+- **The scopes** (lint_scope.kl, new, tools-only): `front` is pipeline.kl's new
+  `LINT_FRONT_HOOK` (None in `klc`; called beside `LSP_FRONT_HOOK` after merge), reading
+  `Module.attributed` (the program's own modules, not the embedded library) into a table of
+  scopes: span and the names in order, each with its level and attribute. lint.kl installs it
+  with `LINT_HOOK` and takes `SCOPES` with `FOUND`.
+- **Levels** (lint.kl `level_of`, lint_scope.kl `level`): default, nearest `.kllint`, the
+  command line, then the attributes of the scopes holding the diagnostic's offset, widest
+  first (the innermost wins: method over `impl`; within one item, its attributes and names left
+  to right), then `-D warnings` on what is still warn. A `--fix` round uses the levels of its own
+  analysis.
+- **`attributes no`** in the root's `.kllint`: each lint attribute of the program is an error
+  ("a lint attribute under a `.kllint` that says `attributes no`", once per attribute), so the
+  run exits 1. For klk/.kllint (L5).
+- **`--names`** prints the registry; `--help` says where the attributes stand among the levels.
+  `--list` still shows only klc-tools' rules (all_zero_drop is klc's, named in L7). The rules'
+  group and default level now come from lintnames.kl (lint.kl's own table keeps the rule names,
+  fixes and texts; a `test fn` checks each rule is in the registry).
+
+### 90.3 L1a's NITs R1 and R5
+
+- **R1** (lint_rules.kl `dropped_on_purpose`, `line_comment`): the walk back from a call to its
+  `let _ =` skips a `//` comment ending the previous line (string and character literals read
+  as the lexer does, so a `//` inside `"..."` is no comment): `let _ = // why\n rd(1);` is not
+  reported. Before, it was reported as an `unused_result`.
+- **R5** (lint_rules.kl `has_effect`): a dereference of a raw pointer (`*p` with `p` a `*raw T`
+  or a raw slice) is an effect (it may fault, or read a device), so `unused_variable` offers no
+  "remove it" for `let v = *p;`. A view's dereference stays effect-free.
+- Tests (new files, so new records; L1a's own files keep theirs): tests/lint/
+  unused_result_line_comment.kl (one and two comment lines between `let _ =` and the call: not
+  reported; a bare call, and one after `"// ..."` on its line: reported; L1a's build reports all
+  four) and tests/lint/unused_variable_raw_deref.kl (`*v` of a view: "remove it"; `*p` of a
+  `*raw i64`: only "name it `_through_raw`"; L1a's build says "remove it" for both).
+
+### 90.4 Verification
+
+- **tests/lint/registry.txt** and expect.py's `lint-cli --names` (90.1).
+- **tests/lint/levels**: `attrs.kl` (each level at each nesting: an item, an `impl`, a method in
+  it, a trait and its method, a struct, an enum, a global; the innermost wins; one item's
+  attributes left to right; a group and a name), `attrs_cli.kl` (`// lint-args: -D dead_code -A
+  unused_variable`: the attributes over the command line), `attrs_deny_warnings.kl` (`-A style
+  -D warnings`: what an attribute leaves at warn is denied, what it allows is not),
+  `attrs_kllint/` (a `.kllint` under the attributes), `attrs_refused/` (`attributes no`),
+  `attrs_unknown.kl` (an unknown name: an error, so no lint runs).
+- **tests/fail/lint_attributes.kl**: every new message (unknown lint with its did-you-mean and
+  the `warnings` help, no list, a non-name, `=`, an unknown attribute on a method, an `impl` and
+  a trait, a lint attribute before a constant in an `impl` and before `use`).
+- **tests/run/lint_attributes.kl**: attributes in every place compile and run as without them;
+  `#[allow(correctness)]` silences `all_zero_drop` (a group); `klc checked` drops as before.
+- **tests/fmtunit.rs** `lint_attributes`: `klc fmt` keeps the attributes on methods, `impl`s and
+  traits in place.
+- **lint.kl** `test fn registry_and_scopes`: each rule is in the registry with its group;
+  `level` over nested scopes.
+- **`lint klk attributes`** (expect.py, lint-cli): no line of klk/*.kl starts with a lint
+  attribute (the seed can't read them; klk's levels go in klk/.kllint, L5).
+
+### 90.5 Records
+
+The design (section 0) lets L1b change only the attribute messages' records. What changed, each
+stored by name (`--update KEY`); everything else L1b stores is new (`--update-all`):
+
+| record | why |
+|---|---|
+| build-other `build tests/lsp/sites/attrs.kl x86_64-linux`, `... fields.kl ...` | the unknown-lint note now names the registry (`klc lint --names`), the groups and `all`; attrs.kl's `#[inlin]` on a function lists the lint attributes instead of "Kl's functions take no attributes" |
+| lspgold `gen` and `columns` of tests/lsp/sites/attrs.kl and fields.kl | the same two notes, as the language server publishes them (the same text as `klc build`) |
+| frozen-probes `probes p-2e62c766d5e29bbc` | a probe's `#[cfg(test)]` on a function: the same function-attribute note |
+| lint-cli `lint-cli --help` | the attributes among the levels, and `--names` |
+| tests/ir.sums, tests/run/lint_attributes.kl at its three targets | new digests (the file is new; expect.py names a missing digest a DIFF) |
+
+The design's list also allowed build-fail tests/fail/layout_errors.kl:42 and its `doc
+--fragment` record: they did not change, because a misplaced `#[repr]` keeps its message (90.1).
+No IR digest of an existing program changed. (The refusals that moved from the parser to
+names.kl, 90.1's correction, are in no stored record: no record changed for them.)
+
+New records: tests/lint/levels' 6 cases and the 2 R1/R5 files (lint, lintfix, fmt-repo,
+fmtmut), `lint-cli --names`, `lint klk attributes`, tests/fail/lint_attributes.kl (build-fail,
+doc-fail, lsp-gen, fmt), tests/run/lint_attributes.kl (build-run, run-run, doc, lint-run,
+lintrun-run, lsp-gen, fmt, fmtmut and 6 ownmut mutants), klk/lintnames.kl and klk/lint_scope.kl
+(fmt-repo).
+
+
+### 90.6 Gates
+
+build/ from `bootstrap/build.sh` at 5f76364e (the compiler's last change; 733ca099 adds tests,
+records and this section): c0, c1, c2, the fixed point holds at both targets (IR_b == IR_c,
+92.8 MB each), klc-tools built. klk's own source carries no lint attribute (the seed builds it;
+expect.py's `lint klk attributes` checks it). The first full `gates.sh` run (stopped at
+selfcheck) showed the wider message change of 90.1 (4 fmt-repo, 1 doc, 1 build, 50 lspgold
+and 10 frozen records outside the design's list); after the narrowing only the records of 90.5
+differed, stored by name, then full `gates.sh` (flock'd, through kl-heavy.sh): **PASS**, every
+gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current; the archived probe corpus |
+| expect | 25,567 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,523 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,399 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 37 passed (`lint.registry_and_scopes` new) |
+| lspgold | 4,984 jobs, 0 differ, 0 stale |
+| frozen | 52,405 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,106 jobs, 10,088 clean, 18 skipped |
+| props | 19,971 jobs, 0 differ |
+| applyfix | 3,643 files, 498 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,477 passed, 0 failed; 0 categories skipped |
+
+### 90.7 Review fix-ups
+
+The review (~/.cache/kl-lint1b-review/review.md) approved L1b after two small fixes (MINOR 1
+and 2), with no BLOCKER or MAJOR. Every finding is dealt with:
+
+- **MINOR 1, R1's regression** (lint_rules.kl): `line_comment` read a `//` inside a block
+  comment as a line comment, so `let _ = /* see http://x */ call();` and `let _ = /* a // b */
+  call();` were `unused_result` false positives (L1a was silent). The line is now read by
+  `line_part` (strings, character literals and nested block comments, as the lexer does), and
+  `dropped_on_purpose` takes a `*/` as the end of a block comment only when its `/*` (found
+  back, nesting counted, by `block_start`) is in code. Otherwise, as in `let _ = // ends with */`
+  with the call on the next line, the `//` comment is skipped as before. The order of the two
+  checks alone wasn't the fix: the `*/` test first would break that second case. A block comment
+  over two lines, with a URL on its last, and a `/*` inside a string are handled too. New
+  tests/lint/unused_result_block_comment.kl holds the review's r1b.kl and those cases (13 calls,
+  2 reported, as marked). The old lint1b build reports 4 of the silent ones.
+- **MINOR 2, a lint attribute before `}`** (parser.kl): after `method_attrs` has taken and
+  refused one before an `impl`'s, a trait's or a trait `impl`'s `}`, the three block loops test
+  for `}` and the end of the file again, so there is no second "expected `fn` ... found `}`".
+  New tests/fail/lint_attributes_close.kl has the three cases, with `// no-error: found `}``.
+  No stored record held such a program, so none changed.
+- **MINOR 3**: 90.1 is corrected, and the handover with it. Non-lint attributes keep their old
+  messages only at the top level. Before an `impl`, a trait or a method `fn` they now get
+  names.kl's "unknown attribute" message.
+- **MINOR 4, `all_zero_drop`'s levels**: unchanged in `klc`, which reads it only from a
+  struct's or an enum's attributes, to silence it. `klc lint --help` and lintnames.kl's note now
+  say so, and OPEN_ITEMS §4 puts it on L7's list.
+- **NIT 5**: the registry guard's strength (registry.txt can be edited in the same change),
+  the format a change of group, level or "retired" will need, and the props gate's
+  index-stride rename sample are recorded in OPEN_ITEMS §4.
+- **NIT 6**: expect.py's `lint klk attributes` finds a lint attribute anywhere in a line's code
+  (`kl_code_lines` blanks strings, character literals and comments, block comments across
+  lines), so `#[derive(Clone)] #[allow(dead_code)]` is caught. klk still has none.
+- **NIT 7**:
+  - `#[allow()]`, `#[warn()]` and `#[deny()]` are now refused (attrs.kl `lint_attrs`: "`#[allow()]`
+    names no lint: `#[allow(all_zero_drop)]`"), so `attributes no` never meets an attribute it
+    can't see. No program in the repository or the corpus had one. New
+    tests/fail/lint_attributes_empty.kl covers it.
+  - attrs.kl's struct note, and `derives`' enum note (unreachable), list `#[allow(LINT)]`,
+    `#[warn(LINT)]` and `#[deny(LINT)]` instead of `#[allow(all_zero_drop)]`.
+  - lint.kl `group`'s doc comment names its own `test fn registry_and_scopes`, not tools.kl.
+  - The language server's `#[allow(` completion is L2's (OPEN_ITEMS §4).
+
+**Changed records**, each read and then stored by name (`--update KEY`). Everything else stored
+is new (`--update-all`): the three new files' build-fail, doc-fail, fmt-repo, lint, lintfix,
+lsp-gen and fmtmut records.
+
+| record | why |
+|---|---|
+| build-fail `build tests/fail/layout_errors.kl` | its `#[reprr(C)]` on a struct: the struct note now lists the three lint attributes (NIT 7) |
+| lsp-gen `gen tests/fail/layout_errors.kl` | the same note, as the language server publishes it |
+| lint-cli `lint-cli --help` | `all_zero_drop`'s limits until L7 (MINOR 4) |
+
+**Gates.** build/ from `bootstrap/build.sh` with the fix-ups: c0, c1 and c2 built, and the fixed
+point holds at both targets (IR_b == IR_c: 92,823,251 bytes at x86_64-linux and 92,823,960 at
+klausscpu-linux). klc-tools built. Then the full `gates.sh` (flock'd, through kl-heavy.sh):
+**PASS**, every gate:
+
+| gate | result |
+|---|---|
+| build-info, corpus | current; the archived probe corpus |
+| expect | 25,574 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,525 jobs, 0 differ, every tests/lint mark met |
+| lintrun | 1,399 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 37 passed |
+| lspgold | 4,986 jobs, 0 differ, 0 stale |
+| frozen | 52,408 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,108 jobs, 10,090 clean, 18 skipped |
+| props | 19,933 jobs, 0 differ (the rename sample's stride moved again with the new files: NIT 5's note) |
+| applyfix | 3,646 files, 498 fixes, 0 differ; the known 6 met |
+| fixedpoint | holds |
+| suite | 16,479 passed, 0 failed; 0 categories skipped |
+
 ## 92. Phase A3: R3, lazy publish (2026-12-19)
 
 Branch `lspA3` from lspA2 2f5a3e5 (§89; §90 and §91 are other branches'): step R3 of the post-h2
@@ -14121,3 +14800,83 @@ corpus lock held by its caller outside the timeout (refactor_check saw it held).
 | refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
 
 This section is a docs-only commit after the run, so the log is of dff5d8c2, not of the head.
+
+## 94. int5: merging lint1b, lspA2, kf17 (2026-12-20)
+
+Branch `int5` from main (h2, 5c3a712), in ~/Documents/src/kl-int5: the three approved branches.
+
+### 94.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| fast-forward to `lint1b` (9f72b64, holding `lint1a`) | 9f72b64 | none |
+| merge `lspA2` (2f5a3e5, holding `lspA1`) | 4f44b0f | SELF_HOSTING_PLAN.md: each side appended its sections after §85; all kept, in number order (§86, §87, §89, §90). klk/tools/gates.sh: the `--quick` comment line names both sides' gates (lint, lintrun; lspnocache) |
+| merge `kf17` (27853e5) | ebb9155 | SELF_HOSTING_PLAN.md: §88 placed between §87 and §89 |
+
+No klk source conflicted. klk/lsp_base.kl (lint1b's `attributed: []` in `empty_module`, lspA2's R2)
+and klk/names.kl (lint1b, kf17) merged on different lines; OPEN_ITEMS.md, klk/ARCHITECTURE.md and
+klk/tools/README.md too. The stored records merged without a conflict, and no record was changed by
+two branches: each shard of tests/expect and tests/ir.sums, split into records (`== KEY` blocks,
+or a line's key), compared main against each branch.
+
+The kf17 merge commit also adds to OPEN_ITEMS §4 the reviews' merge notes: the L1a review's NITs
+R1 to R5, and L1b's one accepted-to-refused change (`#[allow()]` on a type).
+
+### 94.2 The interaction fixed (c0f8aa8)
+
+lint1b added the gates `lint` and `lintrun` to gates.sh. lspA2 added gates.sh's summary (its
+`GATES` list, §87.6) and refactor_check.py, which reads it, both from h2's list of gates. Merged,
+the summary named neither lint gate, and refactor_check neither required them nor classified
+them: a FAILed `lint` gate left the refactor gate's verdict PASS. Now gates.sh's `GATES` and
+refactor_check.py's `GATES` and `STORED` name both; their logs are expect.py's, so they are read
+with expect's record and count-line patterns. refactor_check_test.py: their clean count lines,
+and `test_lint_gates_are_classified` (a lint or lintrun DIFF fails the refactor gate; a summary
+without them is partial), which fails on the tools before the fix. 31 tests pass.
+
+### 94.3 The records (d454cbe)
+
+lint1b's lint gates lint every tests/run program, and kf17 added three
+(kf17_into_own_trait_after_where.kl, kf18_enum_payload_views.kl, the long-named
+kf17_closure_chain_at_the_limit_...kl) and moved lt2w_fr1_g07_deep_ro_filters.kl from tests/fail
+to tests/run. Their 8 records, each read and then stored by name (`expect.py --update KEY`), are
+new: `lint tests/run/F` is `status 0` (no lint fires), `lintrun tests/run/F` is `unchanged`
+(`--fix -W all` changes nothing). No stored record changed.
+
+The interaction checks, besides the gates:
+- **The new lints on klk:** `klc lint klk/main.kl klk/tools.kl` gives the same 68 warnings on int5
+  as on lint1b's tree (§86.3's counts); the diff is three line shifts (types.kl, mono.kl,
+  super.kl). kf17's and lspA2's klk code (mono, names, types; lsp, lsp_base, lsp_server, super)
+  adds none.
+- **lint1b's lints on the other branches' tests:** lspA2 added no .kl test; kf17's new tests/fail
+  files are not linted (refused programs), and its tests/run files are the 8 records above.
+  `klc lint klk attributes` (no lint attribute in klk) passes.
+- **lspA2's records with the merged klc:** lspgold's sessions, multidoc, batch, live and stress
+  (1,257 jobs) and gen, compl, columns, fault of the branches' new files (21) gave 0 differ
+  before the full run.
+
+### 94.4 Gates
+
+`bootstrap/build.sh`: the fixed point holds (x86_64-linux 92,840,767 bytes, klausscpu-linux
+92,841,476, identical). Full `klk/tools/gates.sh` on d454cbe (a clean tree), under the corpus lock
+and kl-heavy.sh: **PASS**, every gate; `refactor_check.py --from-log` of the run accepts its
+summary (this tree, a whole run) and classifies all 15 gates, lint and lintrun with them.
+
+| gate | result |
+|---|---|
+| build-info | current |
+| corpus | the stored one |
+| expect | 25,660 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,529 jobs, 0 differ (L1b's 1,525 plus kf17's 4) |
+| lintrun | 1,403 jobs, 0 differ (1,399 plus 4) |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 28 passed, klk/tools.kl 38 passed |
+| lspgold | 5,197 jobs, 0 differ, 0 stale |
+| lspnocache | 860 jobs (sampled), 0 differ |
+| frozen | 52,465 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,130 jobs, 10,112 clean, 18 skipped |
+| props | 20,969 jobs, 0 differ |
+| applyfix | 3,660 jobs, 503 fixes, 0 differ |
+| fixedpoint (`--dumps`) | holds |
+| suite | 16,533 passed, 0 failed; 0 categories skipped |
+
+Pending after the merge: kf17's delta board run (OPEN_ITEMS, KF17 and KF18).

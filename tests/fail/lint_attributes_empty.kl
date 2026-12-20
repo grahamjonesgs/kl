@@ -1,0 +1,18 @@
+// L1b (the review's NIT 7, SELF_HOSTING_PLAN §90.7): a lint attribute with an empty list names no
+// lint, and is refused (so `attributes no` in a `.kllint` never meets an attribute it can't see).
+#[allow()]
+struct D { live: bool }
+
+#[warn()]
+fn helper() -> i64 { 3 }
+
+#[deny()]
+let G: i64 = 1;
+
+fn main() {
+    print(helper() + G, "\n");
+}
+
+// error: lint_attributes_empty.kl:3:1: error: `#[allow()]` names no lint: `#[allow(all_zero_drop)]`
+// error: lint_attributes_empty.kl:6:1: error: `#[warn()]` names no lint: `#[warn(unused_variable)]`
+// error: lint_attributes_empty.kl:9:1: error: `#[deny()]` names no lint: `#[deny(unused_variable)]`

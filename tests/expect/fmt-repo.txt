@@ -1403,6 +1403,21 @@ same
 == fmt klk/libtext.kl
 same
 
+== fmt klk/lint.kl
+same
+
+== fmt klk/lint_fix.kl
+same
+
+== fmt klk/lint_rules.kl
+same
+
+== fmt klk/lint_scope.kl
+same
+
+== fmt klk/lintnames.kl
+same
+
 == fmt klk/loans.kl
 same
 
@@ -3256,6 +3271,39 @@ same
 == fmt tests/fail/kf15_owner_elem_two_fields.kl
 same
 
+== fmt tests/fail/kf17_closure_chain_over_the_limit.kl
+same
+
+== fmt tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+same
+
+== fmt tests/fail/kf17_into_generic_impl_after_where.kl
+same
+
+== fmt tests/fail/kf17_into_generic_impl_before_where.kl
+same
+
+== fmt tests/fail/kf17_into_through_where_copy.kl
+same
+
+== fmt tests/fail/kf17_into_through_where_copy_rev.kl
+same
+
+== fmt tests/fail/kf17_tryinto_generic_after_where.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_struct_view_instance.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_dangling.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_first.kl
+same
+
+== fmt tests/fail/kf18_enum_payload_view_instance_later.kl
+same
+
 == fmt tests/fail/kf7_held_class_source.kl
 same
 
@@ -3672,6 +3720,39 @@ same
 same
 
 == fmt tests/fail/link_section.kl
+same
+
+== fmt tests/fail/lint_attributes.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:19:5: error: an attribute in an `impl` or a trait must come before a function
+err| 19 |     #[allow(unused)]
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:32:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 32 | #[allow(all)]
+err|    | ^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 2 errors found
+
+== fmt tests/fail/lint_attributes_close.kl
+status 1
+err| klc fmt: <stdin> has syntax errors; it is left as it is
+err| <stdin>:8:5: error: an attribute in an `impl` or a trait must come before a function
+err| 8 |     #[allow(dead_code)]
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:13:5: error: an attribute in an `impl` or a trait must come before a function
+err| 13 |     #[warn(unused)]
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| <stdin>:18:5: error: an attribute in an `impl` or a trait must come before a function
+err| 18 |     #[deny(all)]
+err|    |     ^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 3 errors found
+
+== fmt tests/fail/lint_attributes_empty.kl
 same
 
 == fmt tests/fail/linux_lib_methods.kl
@@ -4637,9 +4718,6 @@ same
 same
 
 == fmt tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl
-same
-
-== fmt tests/fail/lt2w_fr1_g07_deep_ro_filters.kl
 same
 
 == fmt tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl
@@ -8061,6 +8139,111 @@ same
 == fmt tests/libtests/process_tests.kl
 same
 
+== fmt tests/lint/absurd_compare.kl
+same
+
+== fmt tests/lint/collapsible_else_if.kl
+same
+
+== fmt tests/lint/collapsible_else_if_crlf.kl
+same
+
+== fmt tests/lint/collapsible_else_if_literal.kl
+same
+
+== fmt tests/lint/dead_code.kl
+same
+
+== fmt tests/lint/dead_code_main_result.kl
+same
+
+== fmt tests/lint/fix_fallback.kl
+same
+
+== fmt tests/lint/levels/attrs.kl
+same
+
+== fmt tests/lint/levels/attrs_cli.kl
+same
+
+== fmt tests/lint/levels/attrs_deny_warnings.kl
+same
+
+== fmt tests/lint/levels/attrs_kllint/main.kl
+same
+
+== fmt tests/lint/levels/attrs_refused/main.kl
+same
+
+== fmt tests/lint/levels/attrs_unknown.kl
+same
+
+== fmt tests/lint/levels/bad_directive/main.kl
+same
+
+== fmt tests/lint/levels/bad_name/main.kl
+same
+
+== fmt tests/lint/levels/cli.kl
+same
+
+== fmt tests/lint/levels/cli_order.kl
+same
+
+== fmt tests/lint/levels/cli_unknown.kl
+same
+
+== fmt tests/lint/levels/config.kl
+same
+
+== fmt tests/lint/levels/nested/near.kl
+same
+
+== fmt tests/lint/levels/skip_missing/main.kl
+same
+
+== fmt tests/lint/levels/skipped.kl
+same
+
+== fmt tests/lint/redundant_cast.kl
+same
+
+== fmt tests/lint/redundant_cast_parens.kl
+same
+
+== fmt tests/lint/unreachable_code.kl
+same
+
+== fmt tests/lint/unused_result.kl
+same
+
+== fmt tests/lint/unused_result_block_comment.kl
+same
+
+== fmt tests/lint/unused_result_line_comment.kl
+same
+
+== fmt tests/lint/unused_result_owned.kl
+same
+
+== fmt tests/lint/unused_variable.kl
+same
+
+== fmt tests/lint/unused_variable_effect.kl
+same
+
+== fmt tests/lint/unused_variable_raw_deref.kl
+same
+
+== fmt tests/lint/unused_variable_taken.kl
+same
+
+== fmt tests/lint/while_true.kl
+same
+
+== fmt tests/lint/while_true_comment.kl
+same
+
 == fmt tests/lsp/closures/fixes.kl
 same
 
@@ -9305,6 +9488,15 @@ same
 == fmt tests/run/kf15_view_struct_owns_views_of_itself.kl
 same
 
+== fmt tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+same
+
+== fmt tests/run/kf17_into_own_trait_after_where.kl
+same
+
+== fmt tests/run/kf18_enum_payload_views.kl
+same
+
 == fmt tests/run/kf7_held_class_source.kl
 same
 
@@ -9555,6 +9747,9 @@ same
 same
 
 == fmt tests/run/linked_list.kl
+same
+
+== fmt tests/run/lint_attributes.kl
 same
 
 == fmt tests/run/loanhole_cursor_ok.kl
@@ -10065,6 +10260,9 @@ same
 same
 
 == fmt tests/run/lt2w_fr1_g04_generic_box_T.kl
+same
+
+== fmt tests/run/lt2w_fr1_g07_deep_ro_filters.kl
 same
 
 == fmt tests/run/lt2w_fr1_itermut_T_values.kl

@@ -14,6 +14,11 @@
 #               different corpus FAILS (§81.7), unless --no-probes, which leaves the probes out of
 #               frozen, selfcheck and props and says so in the summary
 #   expect      klk/tools/expect.py --compiler K: the corpus's stored results (§70, §81)
+#   lint        expect.py --only lint,lintfix: `klc lint` on tests/lint (the `// lint:` marks
+#               checked) and the corpus, the usage; tests/lint's fixes on copies (checked,
+#               formatted, a fixed point) (§86)
+#   lintrun     expect.py --only lintrun: every run program with `klc lint --fix -W all`
+#               applied must still give its stored `run` record (§86; lint-design.md 5.2)
 #   unitgold    klk/tools/unitgold.py --compiler K: the checker unit tests' golden dumps (§75)
 #   unittests   K test klk/main.kl and K test klk/tools.kl: klk's own `test fn`s (§81; the Fable
 #               review found no gate ran them)
@@ -37,7 +42,7 @@
 #               toolchain checkouts beside this one, or KLAUSSCPU_LLVM_BIN, KLC_KLAUSSCPU_RUNTIME,
 #               KLC_KLAUSSCC, are missing) are counted, and any FAILS the gate unless --allow-skips
 #               (§81.7: after h2 the suite is the only judge of them)
-# --quick: expect, lspgold, lspnocache and frozen every 10th job, props every 4th, fixedpoint --quick.
+# --quick: expect, lint, lintrun, lspgold, lspnocache and frozen every 10th job, props every 4th, fixedpoint --quick.
 # Environment: GATES_CARGO (default `cargo`): the cargo command, e.g. a slot wrapper
 # (`~/.cache/kl-cargo-slot.sh cargo`); CARGO_TARGET_DIR defaults to <repo>/target.
 # Whole-corpus gates take long (on 24 cores, a busy machine: expect 3-5 min, unittests 2, lspgold
@@ -80,7 +85,7 @@ want() {
     { [ -z "$ONLY" ] || [[ $ONLY == *",$1,"* ]]; } && [[ $SKIP != *",$1,"* ]]
 }
 
-GATES=(build-info corpus expect unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
+GATES=(build-info corpus expect lint lintrun unitgold unittests lspgold lspnocache frozen selfcheck props applyfix fixedpoint suite)
 RESULTS=()
 NOTES=()
 FLAGS=()
@@ -246,6 +251,8 @@ elif want frozen || want selfcheck || want props || want corpus; then
     fi
 fi
 gate expect python3 klk/tools/expect.py --compiler "$K" --every $EVERY --tmp "$WORK/expect"
+gate lint python3 klk/tools/expect.py --compiler "$K" --only lint,lintfix --every $EVERY --tmp "$WORK/lint"
+gate lintrun python3 klk/tools/expect.py --compiler "$K" --only lintrun --every $EVERY --tmp "$WORK/lintrun"
 gate unitgold python3 klk/tools/unitgold.py --compiler "$K" --tmp "$WORK/unitgold"
 gate unittests unittests
 gate lspgold python3 klk/tools/lspgold.py --compiler "$K" --every $EVERY --tmp "$WORK/lspgold"

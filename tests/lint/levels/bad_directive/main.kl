@@ -1,0 +1,3 @@
+// An unknown directive in .kllint is an error of klc lint (exit 2).
+fn main() {
+}

@@ -1,0 +1,107 @@
+//! The lint names `klc` knows (lint design 2.2, SELF_HOSTING_PLAN §90, step L1b): one table of
+//! name, group and default level. Stage: names (attrs.kl `lint_attrs` checks `#[allow(NAME)]`,
+//! `#[warn(NAME)]` and `#[deny(NAME)]` against it in every command, so a program that `klc lint`
+//! reads builds with `klc build` too). The rules, their explanations and their fixes are
+//! klc-tools' (lint.kl, lint_rules.kl); this table holds only what `klc` needs to accept a name.
+//!
+//! Append-only: a shipped name is never removed or renamed, since `klc build` refuses an unknown
+//! lint name and a program naming it would stop building. A lint that goes stays here as retired
+//! (accepted, never reported); a rename keeps the old name as an alias. tests/lint/registry.txt
+//! holds the table as `klc lint --names` prints it, and expect.py's `lint` gate fails if a stored
+//! line is gone or moved.
+//!
+//! Groups: `correctness`, `unused`, `clarity`, `perf`, `style`; `all` names every lint. Levels:
+//! `ALLOW`, `WARN`, `DENY`.
+//!
+//! A leaf module (no `use`): attrs.kl and klc-tools' lint.kl read it.
+
+pub let ALLOW: i64 = 0;
+pub let WARN: i64 = 1;
+pub let DENY: i64 = 2;
+
+/// How many names the table holds.
+pub let COUNT: i64 = 9;
+
+/// The `k`th name (0 <= k < COUNT).
+pub fn name(k: i64) -> str {
+    match k {
+        // klc's own warning: an all-zero value of a type with a `Drop` (mono.kl). Until L7, klc
+        // reads it only from a struct's or an enum's attributes: `#[allow]` (this name, its group
+        // or `all`) silences it and a later `#[warn]` or `#[deny]` undoes that, but it is never
+        // an error; on a function, a method, an `impl` or a trait it is accepted and changes
+        // nothing (the L1b review's MINOR 4; OPEN_ITEMS, L7).
+        0 => "all_zero_drop",
+        // klc lint's first rules (L1a).
+        1 => "unused_result",
+        2 => "unreachable_code",
+        3 => "absurd_compare",
+        4 => "unused_variable",
+        5 => "dead_code",
+        6 => "redundant_cast",
+        7 => "while_true",
+        _ => "collapsible_else_if",
+    }
+}
+
+/// The group of the `k`th name.
+pub fn group(k: i64) -> str {
+    match k {
+        0 | 1 | 2 | 3 => "correctness",
+        4 | 5 => "unused",
+        6 => "clarity",
+        _ => "style",
+    }
+}
+
+/// The level of the `k`th name when nothing sets it.
+pub fn default_level(k: i64) -> i64 {
+    if k < 0 || k >= COUNT {
+        return ALLOW;
+    }
+    WARN
+}
+
+/// The table's index of the lint `w`, or -1.
+pub fn find(w: str) -> i64 {
+    for k in 0..COUNT {
+        if name(k) == w {
+            return k;
+        }
+    }
+    -1
+}
+
+/// Is `w` a group's name (`all` included)?
+pub fn is_group(w: str) -> bool {
+    w == "all" || w == "correctness" || w == "unused" || w == "clarity" || w == "perf" || w == "style"
+}
+
+/// Does the word `w` (a lint, a group or `all`) name the `k`th lint?
+pub fn covers(w: str, k: i64) -> bool {
+    w == "all" || w == name(k) || w == group(k)
+}
+
+/// The names an attribute or a `.kllint` may give: every lint, then the groups.
+pub fn words() -> [dyn]String {
+    var out: [dyn]String = [];
+    for k in 0..COUNT {
+        out.push(format(name(k)));
+    }
+    for g in ["all", "correctness", "unused", "clarity", "perf", "style"] {
+        out.push(format(g));
+    }
+    out
+}
+
+/// The level a lint attribute's name sets: `allow`, `warn` or `deny`; -1 for another name.
+pub fn level_of_attr(n: str) -> i64 {
+    if n == "allow" {
+        ALLOW
+    } else if n == "warn" {
+        WARN
+    } else if n == "deny" {
+        DENY
+    } else {
+        -1
+    }
+}

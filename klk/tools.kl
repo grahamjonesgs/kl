@@ -2,10 +2,11 @@
 //! (main.kl) never loads a tool's module. Stage: tools (it shares klk's front end).
 //!
 //! klk's main.kl `run_tools` starts it beside klk's executable for `fmt`, `doc`, `lsp`,
-//! `gen-board`, `test --doc` and any command given `--self-check`; `tools_main` dispatches:
+//! `gen-board`, `lint`, `test --doc` and any command given `--self-check`; `tools_main` dispatches:
 //! `klfmt.run` (klfmt.kl), `docmain.run` (docmain.kl), `lsp.run` for the hidden `lsp --replay`
 //! and `lsp --worker` and `super.run` (the supervisor, super.kl) for plain `lsp`,
-//! `doctest.test_doc_main` (doctest.kl), `genboard.run` (genboard.kl), and `selfcheck.compiler`
+//! `doctest.test_doc_main` (doctest.kl), `genboard.run` (genboard.kl), `lint.run` (lint.kl, `klc
+//! lint`, SELF_HOSTING_PLAN §86), and `selfcheck.compiler`
 //! for any other command (selfcheck.kl: the compiler's own command run with the debug checks
 //! installed). The module unicode.kl (Rust's char tables, for the tools' Unicode sites) is
 //! tested by `klc test klk/tools.kl`.
@@ -35,6 +36,7 @@ use lsp;
 use super;
 use selfcheck;
 use modules;
+use lint;
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS | klc-tools gen-board ARGS | klc-tools lsp\n";
 
@@ -127,6 +129,9 @@ fn tools_main() {
     }
     if a[1] == "gen-board" {
         os.exit(genboard.run(rest[..]) as i64);
+    }
+    if a[1] == "lint" {
+        os.exit(lint.run(rest[..]));
     }
     if selfcheck.compiler(a[..], STACK0) {
         return;

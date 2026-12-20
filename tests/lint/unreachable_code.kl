@@ -1,0 +1,66 @@
+// klc lint's `unreachable_code` (lint-design.md 3.2): a statement or tail after one that never
+// finishes.
+fn early(n: i64) -> i64 {
+    return n;
+    print("never\n"); // lint: unreachable_code
+}
+
+fn done(k: i64) -> bool {
+    k > 2
+}
+
+fn spin() -> bool {
+    var k = 0;
+    loop {
+        k += 1;
+        if done(k) {
+            return true;
+        }
+    }
+    false // lint: unreachable_code
+}
+
+fn after_break() {
+    for i in 0..3 {
+        if i == 1 {
+            break;
+            print("x\n"); // lint: unreachable_code
+        }
+    }
+}
+
+fn stop() -> ! {
+    panic("stop")
+}
+
+fn after_call(n: i64) -> i64 {
+    if n < 0 {
+        stop();
+        let m = n + 1; // lint: unreachable_code
+        return m;
+    }
+    n
+}
+
+fn ok_returns(o: Option<i64>) -> Option<i64> {
+    let v = o?; // ok: `?` may return, but needn't
+    let Some(w) = o else { return None }; // ok: only the `else` returns
+    while let Some(x) = o { // ok: a `while let` is a desugared loop
+        print(x, "\n");
+        break;
+    }
+    Some(v + w)
+}
+
+fn ok_last(n: i64) -> i64 {
+    if n > 0 {
+        return 1; // ok: the last statement of its block
+    }
+    0
+}
+
+fn main() {
+    print(early(1), spin(), ok_last(2), after_call(3), "\n");
+    after_break();
+    print(ok_returns(Some(1)).unwrap(), "\n");
+}

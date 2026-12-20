@@ -23,7 +23,8 @@ Three checks, each optional but the first:
      every gate PASS or FAIL, no flags (`--quick`, `--only`, `--skip`, `--no-probes`,
      `--allow-skips`), no warning. `--allow-partial` accepts a partial run, reported loudly:
      its PASS is not the gate's verdict.
-   - **Every record** the stored-answer gates (expect, unitgold, lspgold, frozen) report as
+   - **Every record** the stored-answer gates (expect, lint, lintrun, unitgold, lspgold, frozen;
+     lint and lintrun are expect.py runs, read as expect's, SELF_HOSTING_PLAN §94) report as
      differing, new or stale is classified against REV (default: the merge base with main).
      Allowed, and nothing else: an edited file's frozen `fmtmut` record (DIFF of an edited file,
      NEW of an added one, STALE of a deleted one), and a `fmt-repo` record as a formatted file's
@@ -78,7 +79,7 @@ def TREE():
     """The tree under test (treeid.tree_id of this checkout)."""
     return treeid.tree_id(REPO)
 
-STORED = ['expect', 'unitgold', 'lspgold', 'frozen']
+STORED = ['expect', 'lint', 'lintrun', 'unitgold', 'lspgold', 'frozen']
 BENCH = os.path.join(REPO, 'tests/lsp/bench/bench.py')
 
 
@@ -109,8 +110,8 @@ def changed_files(base):
 # ---- 1. the gates, classified ----------------------------------------------------------------
 
 # gates.sh's gates (a summary must list each PASS or FAIL: a partial run is no verdict).
-GATES = ['build-info', 'corpus', 'expect', 'unitgold', 'unittests', 'lspgold', 'lspnocache', 'frozen', 'selfcheck', 'props', 'applyfix',
-         'fixedpoint', 'suite']
+GATES = ['build-info', 'corpus', 'expect', 'lint', 'lintrun', 'unitgold', 'unittests', 'lspgold', 'lspnocache', 'frozen', 'selfcheck',
+         'props', 'applyfix', 'fixedpoint', 'suite']
 LOCK = os.path.expanduser('~/.cache/kl-oracle-full.lock')
 
 # The lines the stored-answer tools print for a record that differs, is new or is stale:
@@ -139,6 +140,11 @@ COUNTS = {
     'unitgold': (re.compile(r'^unitgold: (\d+) programs \([^)]*\), (\d+) differ, (\d+) stored'),
                  ['jobs', 'differ', 'stored']),
 }
+# gates.sh's lint and lintrun gates are expect.py runs (`--only lint,lintfix`, `--only lintrun`):
+# their records and count line are expect's (SELF_HOSTING_PLAN §94: lint1b's gates, lspA2's tool).
+for _g in ('lint', 'lintrun'):
+    PATTERNS[_g] = PATTERNS['expect']
+    COUNTS[_g] = COUNTS['expect']
 # The counts that must be 0 (what they are, for the report).
 ZERO = {'own': 'fail their own lines', 'unstable': 'unstable', 'property': 'property failures', 'harness': 'harness failures'}
 

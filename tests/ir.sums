@@ -879,6 +879,15 @@ b01763c9c2a28aff klausscpu-none tests/run/kf15_view_struct_between_owner.kl
 fa168c9d1126e0ac x86_64-linux tests/run/kf15_view_struct_owns_views_of_itself.kl
 84b6958b7e577cee klausscpu-linux tests/run/kf15_view_struct_owns_views_of_itself.kl
 9f04fd34d22e8dd6 klausscpu-none tests/run/kf15_view_struct_owns_views_of_itself.kl
+b77e2e848452324e x86_64-linux tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+73e9cb53edaf9fec klausscpu-linux tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+8c1afa7e4b6faae4 klausscpu-none tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+a740b11bc913b624 x86_64-linux tests/run/kf17_into_own_trait_after_where.kl
+9e79b50714d1e6e2 klausscpu-linux tests/run/kf17_into_own_trait_after_where.kl
+4c33fbc19969442e klausscpu-none tests/run/kf17_into_own_trait_after_where.kl
+e762c4342be90308 x86_64-linux tests/run/kf18_enum_payload_views.kl
+7b94bd1b50c30232 klausscpu-linux tests/run/kf18_enum_payload_views.kl
+1bf94be5b958053a klausscpu-none tests/run/kf18_enum_payload_views.kl
 834fef03bb8cd7fc x86_64-linux tests/run/kf7_held_class_source.kl
 92685ad2a6af3ada klausscpu-linux tests/run/kf7_held_class_source.kl
 fd697988214b9be6 klausscpu-none tests/run/kf7_held_class_source.kl
@@ -1131,6 +1140,9 @@ cff1abecb57a76f2 klausscpu-none tests/run/link_section.kl
 44464c1d00fd6d8f x86_64-linux tests/run/linked_list.kl
 4f4b39ba73cbf0cd klausscpu-linux tests/run/linked_list.kl
 d0544a4d7e860dff klausscpu-none tests/run/linked_list.kl
+36528beec630846a x86_64-linux tests/run/lint_attributes.kl
+2028c26d901de1b4 klausscpu-linux tests/run/lint_attributes.kl
+3d96c208bba33bf8 klausscpu-none tests/run/lint_attributes.kl
 518171b175d24934 x86_64-linux tests/run/loanhole_cursor_ok.kl
 f2f4d6071b49afc2 klausscpu-linux tests/run/loanhole_cursor_ok.kl
 f01f3429b9e7dbc6 klausscpu-none tests/run/loanhole_cursor_ok.kl
@@ -1641,6 +1653,9 @@ cb09b4e3bf616d23 x86_64-linux tests/run/lt2w_fr1_g03_generic_collect_simple.kl
 dfab83c0cd1d80d2 x86_64-linux tests/run/lt2w_fr1_g04_generic_box_T.kl
 8e29926ce3afb770 klausscpu-linux tests/run/lt2w_fr1_g04_generic_box_T.kl
 88aab2e03dd64ec8 klausscpu-none tests/run/lt2w_fr1_g04_generic_box_T.kl
+159cf225a2185821 x86_64-linux tests/run/lt2w_fr1_g07_deep_ro_filters.kl
+35a7f0bdbe26ed43 klausscpu-linux tests/run/lt2w_fr1_g07_deep_ro_filters.kl
+0d68aaef2dbbf585 klausscpu-none tests/run/lt2w_fr1_g07_deep_ro_filters.kl
 df9cefe67076498e x86_64-linux tests/run/lt2w_fr1_itermut_T_values.kl
 d8e5ffec6ceb9a5c klausscpu-linux tests/run/lt2w_fr1_itermut_T_values.kl
 d7cc922ce2f679f4 klausscpu-none tests/run/lt2w_fr1_itermut_T_values.kl

@@ -1,0 +1,4878 @@
+# Expected results (lint-run): klk/tools/expect.py writes this file (--update) and checks
+# it; SELF_HOSTING_PLAN.md §70 and tests/expect/README say what each record holds.
+
+== lint tests/run/address_expr.kl
+status 0
+
+== lint tests/run/alloc_len_panic.kl
+status 0
+
+== lint tests/run/array_sum.kl
+status 0
+
+== lint tests/run/arrays.kl
+status 0
+
+== lint tests/run/as_enum.kl
+status 0
+
+== lint tests/run/as_enum_panic.kl
+status 0
+
+== lint tests/run/as_enum_range.kl
+status 0
+
+== lint tests/run/assert_eq_fail.kl
+status 0
+
+== lint tests/run/assert_eq_never.kl
+status 0
+err| tests/run/assert_eq_never.kl:10:26: warning: unreachable statement
+err| 10 |     assert_eq(give_up(), 1);
+err|    |                          ^
+err| tests/run/assert_eq_never.kl:10:15: note: any code after this never runs
+err| 10 |     assert_eq(give_up(), 1);
+err|    |               ^^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+
+== lint tests/run/assert_eq_order.kl
+status 0
+
+== lint tests/run/assert_eq_str.kl
+status 0
+
+== lint tests/run/assert_fail.kl
+status 0
+
+== lint tests/run/assert_fail_msg.kl
+status 0
+
+== lint tests/run/assert_ne_fail.kl
+status 0
+
+== lint tests/run/assert_pass.kl
+status 0
+
+== lint tests/run/assert_text.kl
+status 0
+
+== lint tests/run/assign_order.kl
+status 0
+
+== lint tests/run/assoc_bound_default_self.kl
+status 0
+
+== lint tests/run/at_guard_views.kl
+status 0
+
+== lint tests/run/at_patterns.kl
+status 0
+
+== lint tests/run/atomic_bool.kl
+status 0
+
+== lint tests/run/atomic_every.kl
+status 0
+
+== lint tests/run/atomic_minmax.kl
+status 0
+
+== lint tests/run/atomic_orderings.kl
+status 0
+
+== lint tests/run/atomic_own_module/main.kl
+status 0
+
+== lint tests/run/autodrop_assign.kl
+status 0
+err| tests/run/autodrop_assign.kl:65:9: warning: `gone` is never read
+err| 65 |     let gone = m;
+err|    |         ^^^^
+err|   = help: name it `_gone` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_assign.kl:68:9: warning: `old` is never read
+err| 68 |     let old = take(&t);
+err|    |         ^^^
+err|   = help: name it `_old` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_assign.kl:75:9: warning: `last` is never read
+err| 75 |     let last = take(&SLOT);
+err|    |         ^^^^
+err|   = help: name it `_last` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_basic.kl
+status 0
+err| tests/run/autodrop_basic.kl:24:9: warning: `a` is never read
+err| 24 |     let a = d(1);
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:26:13: warning: `b` is never read
+err| 26 |         let b = d(2);
+err|    |             ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:27:13: warning: `c` is never read
+err| 27 |         let c = d(3);
+err|    |             ^
+err|   = help: name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:30:9: warning: `e` is never read
+err| 30 |     let e = d(4);
+err|    |         ^
+err|   = help: name it `_e` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:36:9: warning: `a` is never read
+err| 36 |     let a = d(10);
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:38:13: warning: `b` is never read
+err| 38 |         let b = d(11);
+err|    |             ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:40:17: warning: `c` is never read
+err| 40 |             let c = d(12);
+err|    |                 ^
+err|   = help: name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:44:9: warning: `e` is never read
+err| 44 |     let e = d(13);
+err|    |         ^
+err|   = help: name it `_e` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:51:13: warning: `x` is never read
+err| 51 |         let x = d(20 + i);
+err|    |             ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:61:13: warning: `o` is never read
+err| 61 |         let o = d(30 + i);
+err|    |             ^
+err|   = help: name it `_o` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:63:17: warning: `inner` is never read
+err| 63 |             let inner = d(40 + j);
+err|    |                 ^^^^^
+err|   = help: name it `_inner` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:70:13: warning: `l` is never read
+err| 70 |         let l = d(50);
+err|    |             ^
+err|   = help: name it `_l` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:81:9: warning: `s` is never read
+err| 81 |     let s = d(60);
+err|    |         ^
+err|   = help: name it `_s` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:88:9: warning: `local` is never read
+err| 88 |     let local = d(72);
+err|    |         ^^^^^
+err|   = help: name it `_local` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:93:9: warning: `a` is never read
+err| 93 |     let a = d(80);
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:95:9: warning: `b` is never read
+err| 95 |     let b = d(81);
+err|    |         ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:104:9: warning: `g` is never read
+err| 104 |     let g = d(90);
+err|     |         ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:106:9: warning: `k` is never read
+err| 106 |     let k = d(91);
+err|     |         ^
+err|   = help: name it `_k` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:111:9: warning: `g` is never read
+err| 111 |     let g = d(100);
+err|     |         ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_basic.kl:124:13: warning: `w` is never read
+err| 124 |         let w = d(110 + x);
+err|     |             ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_block_values.kl
+status 0
+err| tests/run/autodrop_block_values.kl:30:8: warning: method `show` is never used
+err| 30 |     fn show(self) -> i64 {
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/autodrop_block_values.kl:35:8: warning: method `eat` is never used
+err| 35 |     fn eat(self) -> i64 {
+err|    |        ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/autodrop_block_values.kl:45:5: warning: this cast does nothing: the value's type is `i64` already
+err| 45 |     s.len as i64
+err|    |     ^^^^^^^^^^^^
+err|   = help: remove ` as i64`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/run/autodrop_block_values.kl:49:5: warning: this cast does nothing: the value's type is `i64` already
+err| 49 |     s.len as i64
+err|    |     ^^^^^^^^^^^^
+err|   = help: remove ` as i64`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/run/autodrop_block_values.kl:54:13: warning: `a` is never read
+err| 54 |         let a = format("ret");
+err|    |             ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_block_values_os.kl
+status 0
+
+== lint tests/run/autodrop_cost.kl
+status 0
+
+== lint tests/run/autodrop_escape_defer.kl
+status 0
+err| tests/run/autodrop_escape_defer.kl:13:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+err| 13 | }
+err|    | ^
+err| tests/run/autodrop_escape_defer.kl:12:20: note: the raw pointer is made here
+err| 12 |     print(keep_ptr(&buf[0] as *raw u8), "\n");
+err|    |                    ^^^^^^^^^^^^^^^^^^
+err| tests/run/autodrop_escape_defer.kl:11:11: note: after this deferred statement, which runs first
+err| 11 |     defer print(buf.len, "\n");
+err|    |           ^^^^^^^^^^^^^^^^^^^^
+err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+
+== lint tests/run/autodrop_forget.kl
+status 0
+
+== lint tests/run/autodrop_generic.kl
+status 0
+err| tests/run/autodrop_generic.kl:78:13: warning: `k` is never read
+err| 78 |         let k = keep(format("held"));
+err|    |             ^
+err|   = help: name it `_k` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_generic.kl:79:13: warning: `n` is never read
+err| 79 |         let n = keep(5);
+err|    |             ^
+err|   = help: name it `_n` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_generic_block_values.kl
+status 0
+
+== lint tests/run/autodrop_handlers.kl
+status 0
+err| tests/run/autodrop_handlers.kl:19:4: warning: function `spare` is never used
+err| 19 | fn spare() -> Option<String> {
+err|    |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/autodrop_handlers.kl:29:9: warning: `t` is never read
+err| 29 |     let t = Tok { id: 1 };
+err|    |         ^
+err|   = help: name it `_t` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_handlers.kl:35:13: warning: `s` is never read
+err| 35 |         let s = format("main ", ticks);
+err|    |             ^
+err|   = help: name it `_s` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_handlers.kl:39:9: warning: `t` is never read
+err| 39 |     let t = Tok { id: 2 };
+err|    |         ^
+err|   = help: name it `_t` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_hoist_live.kl
+status 0
+
+== lint tests/run/autodrop_iflet.kl
+status 0
+err| tests/run/autodrop_iflet.kl:24:4: warning: function `take_d` is never used
+err| 24 | fn take_d(x: D) {
+err|    |    ^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/autodrop_iflet.kl:29:8: warning: method `get` is never used
+err| 29 |     fn get(self) -> i64 {
+err|    |        ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/autodrop_iflet.kl:44:9: warning: `l` is never read
+err| 44 |     let l = d(100);
+err|    |         ^
+err|   = help: name it `_l` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_iflet.kl:47:17: warning: `inner` is never read
+err| 47 |             let inner = d(101);
+err|    |                 ^^^^^
+err|   = help: name it `_inner` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_iflet.kl:68:13: warning: `a` is never read
+err| 68 |         let a = d(2);
+err|    |             ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_iflet.kl:76:13: warning: `b` is never read
+err| 76 |         let b = d(4);
+err|    |             ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_iflet.kl:82:17: warning: `c` is never read
+err| 82 |             let c = d(6);
+err|    |                 ^
+err|   = help: name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_in_flight.kl
+status 0
+err| tests/run/autodrop_in_flight.kl:76:10: warning: this cast does nothing: the value's type is `i64` already
+err| 76 |     Some(v.len as i64)
+err|    |          ^^^^^^^^^^^^
+err|   = help: remove ` as i64`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/run/autodrop_in_flight.kl:132:10: warning: this cast does nothing: the value's type is `i64` already
+err| 132 |     Some(v[0].len as i64)
+err|     |          ^^^^^^^^^^^^^^^
+err|   = help: remove ` as i64`
+err|   = note: lint `redundant_cast` (clarity)
+
+== lint tests/run/autodrop_lent_branches.kl
+status 0
+
+== lint tests/run/autodrop_list_long.kl
+status 0
+
+== lint tests/run/autodrop_list_order.kl
+status 0
+err| tests/run/autodrop_list_order.kl:112:13: warning: `h` is never read
+err| 112 |         let h = ns(3);
+err|     |             ^
+err|   = help: name it `_h` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_live_flags.kl
+status 0
+
+== lint tests/run/autodrop_moves.kl
+status 0
+err| tests/run/autodrop_moves.kl:79:9: warning: `a` is never read
+err| 79 |     let a = p.a;
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_moves.kl:108:23: warning: `b` is never read
+err| 108 |         Shape.Line(a, b) => {
+err|     |                       ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_raw_store.kl
+status 0
+err| tests/run/autodrop_raw_store.kl:60:24: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `Node`
+err| 60 |         let p: *Node = &*r;
+err|    |                        ^^^
+err|   = note: `Node` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
+err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+
+== lint tests/run/autodrop_raw_temp.kl
+status 0
+
+== lint tests/run/autodrop_raw_view.kl
+status 0
+err| tests/run/autodrop_raw_view.kl:43:17: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `Node`
+err| 43 |         let v = r as *Node;
+err|    |                 ^^^^^^^^^^
+err|   = note: `Node` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
+err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err| tests/run/autodrop_raw_view.kl:45:17: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `String`
+err| 45 |         let n = &(*r).name;
+err|    |                 ^^^^^^^^^^
+err|   = note: `String` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
+err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+err| tests/run/autodrop_raw_view.kl:47:9: warning: a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `Node`
+err| 47 |         (*r).rename(format("fourth"));
+err|    |         ^^^^
+err|   = note: `Node` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes
+err|   = help: write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that
+
+== lint tests/run/autodrop_review.kl
+status 0
+err| tests/run/autodrop_review.kl:81:9: warning: `w` is never read
+err| 81 |     let w = Wrap { v: format("w") };
+err|    |         ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_temps.kl
+status 0
+err| tests/run/autodrop_temps.kl:103:9: warning: `c` is never read
+err| 103 |     let c = CBuf { p: alloc(u8) as *raw u8 };
+err|     |         ^
+err|   = help: name it `_c` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/autodrop_zero.kl
+status 0
+err| tests/run/autodrop_zero.kl:14:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 14 |     let g = Indent { prev: DEPTH };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/autodrop_zero.kl:19:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
+err| 19 | impl Drop for Indent {
+err|    | ^
+err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err| tests/run/autodrop_zero.kl:62:9: warning: `n` is never read
+err| 62 |     let n = Wrap { v: 0 };
+err|    |         ^
+err|   = help: name it `_n` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_zero.kl:62:13: warning: this `Wrap<i64>` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 62 |     let n = Wrap { v: 0 };
+err|    |             ^^^^^^^^^^^^^
+err| tests/run/autodrop_zero.kl:54:1: note: `Wrap<i64>` has a `Drop`, which then wouldn't run
+err| 54 | impl<T> Drop for Wrap<T> {
+err|    | ^
+err|   = help: give `Wrap<i64>` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Wrap<i64>` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err| tests/run/autodrop_zero.kl:63:9: warning: `a` is never read
+err| 63 |     let a = enter();
+err|    |         ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_zero.kl:68:9: warning: `g` is never read
+err| 68 |     let g = Guard { live: true, v: 0 };
+err|    |         ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_zero.kl:69:9: warning: `s` is never read
+err| 69 |     let s = Slot.Empty;
+err|    |         ^
+err|   = help: name it `_s` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_zero.kl:70:9: warning: `t` is never read
+err| 70 |     let t = Slot.Full(1);
+err|    |         ^
+err|   = help: name it `_t` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/autodrop_zero.kl:71:9: warning: `w` is never read
+err| 71 |     let w = Wrap { v: Guard { live: true, v: 1 } };
+err|    |         ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/base_first_bl1.kl
+status 0
+
+== lint tests/run/base_first_bl2.kl
+status 0
+
+== lint tests/run/base_first_bl3.kl
+status 0
+
+== lint tests/run/base_first_mt2.kl
+status 0
+
+== lint tests/run/base_first_sl1.kl
+status 0
+
+== lint tests/run/base_first_sl2.kl
+status 0
+
+== lint tests/run/block_value_ap1.kl
+status 0
+
+== lint tests/run/block_value_fb2.kl
+status 0
+
+== lint tests/run/block_value_fb3.kl
+status 0
+err| tests/run/block_value_fb3.kl:7:14: warning: this `unsafe` block does nothing that needs it
+err| 7 |     for x in unsafe { xs } {
+err|   |              ^^^^^^^^^^^^^
+err|   = note: `unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it
+
+== lint tests/run/block_value_fb4.kl
+status 0
+
+== lint tests/run/bools.kl
+status 0
+
+== lint tests/run/bytes_str.kl
+status 0
+
+== lint tests/run/bytes_str_loans.kl
+status 0
+
+== lint tests/run/c_library/main.kl
+status 0
+err| tests/run/c_library/main.kl:64:5: warning: this cast does nothing: the value's type is `i64` already
+err| 64 |     os.args().len as i64
+err|    |     ^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove ` as i64`
+err|   = note: lint `redundant_cast` (clarity)
+
+== lint tests/run/c_library_cpp/main.kl
+status 0
+
+== lint tests/run/c_library_header/main.kl
+status 0
+
+== lint tests/run/c_library_panic/main.kl
+status 0
+
+== lint tests/run/callback_table.kl
+status 0
+
+== lint tests/run/chain_fuse.kl
+status 0
+
+== lint tests/run/checked_dead_frame.kl
+status 0
+
+== lint tests/run/checked_double_free.kl
+status 0
+
+== lint tests/run/checked_each_shrink.kl
+status 0
+
+== lint tests/run/checked_every.kl
+status 0
+
+== lint tests/run/checked_free_middle.kl
+status 0
+
+== lint tests/run/checked_free_stack.kl
+status 0
+
+== lint tests/run/checked_print_freed.kl
+status 0
+
+== lint tests/run/checked_print_nested_str.kl
+status 0
+
+== lint tests/run/checked_print_seq.kl
+status 0
+
+== lint tests/run/checked_print_top_string.kl
+status 0
+
+== lint tests/run/checked_stale_slice.kl
+status 0
+
+== lint tests/run/checked_stale_str.kl
+status 0
+
+== lint tests/run/checked_use_after_free.kl
+status 0
+
+== lint tests/run/closures_atomic.kl
+status 0
+
+== lint tests/run/closures_basic.kl
+status 0
+err| tests/run/closures_basic.kl:109:5: warning: this closure is never called
+err| 109 |     |x: i64| x + 1;
+err|     |     ^^^^^^^^
+err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
+
+== lint tests/run/closures_body_views.kl
+status 0
+
+== lint tests/run/closures_call_once_drop.kl
+status 0
+
+== lint tests/run/closures_call_owner.kl
+status 0
+
+== lint tests/run/closures_call_state.kl
+status 0
+
+== lint tests/run/closures_capture.kl
+status 0
+
+== lint tests/run/closures_capture_apart.kl
+status 0
+
+== lint tests/run/closures_capture_pair.kl
+status 0
+
+== lint tests/run/closures_capture_workarounds.kl
+status 0
+
+== lint tests/run/closures_drop.kl
+status 0
+
+== lint tests/run/closures_every.kl
+status 0
+
+== lint tests/run/closures_fn.kl
+status 0
+
+== lint tests/run/closures_forward.kl
+status 0
+
+== lint tests/run/closures_forward_capture.kl
+status 0
+
+== lint tests/run/closures_generic.kl
+status 0
+
+== lint tests/run/closures_generic_body.kl
+status 0
+
+== lint tests/run/closures_infer.kl
+status 0
+
+== lint tests/run/closures_iter.kl
+status 0
+
+== lint tests/run/closures_iter_fuse.kl
+status 0
+
+== lint tests/run/closures_kinds.kl
+status 0
+
+== lint tests/run/closures_kinds_reads.kl
+status 0
+
+== lint tests/run/closures_lib_rewrites.kl
+status 0
+
+== lint tests/run/closures_many.kl
+status 0
+
+== lint tests/run/closures_modules/main.kl
+status 0
+
+== lint tests/run/closures_move_through.kl
+status 0
+
+== lint tests/run/closures_names/main.kl
+status 0
+
+== lint tests/run/closures_nested_template.kl
+status 0
+
+== lint tests/run/closures_option.kl
+status 0
+err| tests/run/closures_option.kl:11:29: warning: this cast does nothing: the value's type is `u8` already
+err| 11 |     if s.len > 0 && s[0] >= '0' as u8 && s[0] <= '9' as u8 { Ok((s[0] - '0' as u8) as i64) } else { Err(format("not a digit: ", s)) }
+err|    |                             ^^^^^^^^^
+err|   = help: remove ` as u8`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/run/closures_option.kl:11:50: warning: this cast does nothing: the value's type is `u8` already
+err| 11 |     if s.len > 0 && s[0] >= '0' as u8 && s[0] <= '9' as u8 { Ok((s[0] - '0' as u8) as i64) } else { Err(format("not a digit: ", s)) }
+err|    |                                                  ^^^^^^^^^
+err|   = help: remove ` as u8`
+err|   = note: lint `redundant_cast` (clarity)
+err| tests/run/closures_option.kl:11:73: warning: this cast does nothing: the value's type is `u8` already
+err| 11 |     if s.len > 0 && s[0] >= '0' as u8 && s[0] <= '9' as u8 { Ok((s[0] - '0' as u8) as i64) } else { Err(format("not a digit: ", s)) }
+err|    |                                                                         ^^^^^^^^^
+err|   = help: remove ` as u8`
+err|   = note: lint `redundant_cast` (clarity)
+
+== lint tests/run/closures_option_infer.kl
+status 0
+
+== lint tests/run/closures_option_unit.kl
+status 0
+
+== lint tests/run/closures_result.kl
+status 0
+
+== lint tests/run/closures_shadow.kl
+status 0
+err| tests/run/closures_shadow.kl:30:9: warning: `v` is never read
+err| 30 |     let v = loop {
+err|    |         ^
+err|   = help: remove it, or name it `_v` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/closures_shadow_bool.kl
+status 0
+
+== lint tests/run/closures_shadow_lib.kl
+status 0
+
+== lint tests/run/closures_shadow_methods.kl
+status 0
+
+== lint tests/run/closures_shadow_move.kl
+status 0
+
+== lint tests/run/closures_sort.kl
+status 0
+
+== lint tests/run/closures_views.kl
+status 0
+err| tests/run/closures_views.kl:59:17: warning: this closure is 80 bytes and is copied at each call: bind the part of `t` it needs to a `let` first
+err| 59 |     let heavy = |i: i64| *t.0 += t.1[i];
+err|    |                 ^^^^^^^^
+err|   = note: it holds views, so it is passed to its body by copy; its largest capture is `t`
+
+== lint tests/run/collect_basic.kl
+status 0
+
+== lint tests/run/collect_option_result.kl
+status 0
+
+== lint tests/run/collect_views.kl
+status 0
+
+== lint tests/run/command_dispatch.kl
+status 0
+
+== lint tests/run/compound_assign.kl
+status 0
+
+== lint tests/run/const_chain.kl
+status 0
+
+== lint tests/run/const_lengths.kl
+status 0
+
+== lint tests/run/const_views.kl
+status 0
+
+== lint tests/run/consuming_shapes.kl
+status 0
+err| tests/run/consuming_shapes.kl:26:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err|    |                                ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:26:18: note: the first read
+err| 26 |     let a = pair(Uart.rx_data, Uart.rx_data);
+err|    |                  ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:27:37: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|    |                                     ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:27:20: note: the first read
+err| 27 |     let p = P { a: Uart.rx_data, b: Uart.rx_data };
+err|    |                    ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:28:33: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|    |                                 ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:28:19: note: the first read
+err| 28 |     let s = p.sum(Uart.rx_data, Uart.rx_data);
+err|    |                   ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:29:30: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|    |                              ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:29:16: note: the first read
+err| 29 |     let arr = [Uart.rx_data, Uart.rx_data];
+err|    |                ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:30:28: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|    |                            ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:30:14: note: the first read
+err| 30 |     let t = (Uart.rx_data, Uart.rx_data);
+err|    |              ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:31:41: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|    |                                         ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:31:19: note: the first read
+err| 31 |     Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+err|    |                   ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:32:46: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|    |                                              ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:32:18: note: the first read
+err| 32 |     let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+err|    |                  ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err| tests/run/consuming_shapes.kl:34:14: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 34 |         x if Uart.rx_data == x => Uart.rx_data,
+err|    |              ^^^^^^^^^^^^
+err| tests/run/consuming_shapes.kl:33:19: note: the first read
+err| 33 |     let m = match Uart.rx_data {
+err|    |                   ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+
+== lint tests/run/contextual_words.kl
+status 0
+
+== lint tests/run/control_flow.kl
+status 0
+err| tests/run/control_flow.kl:61:5: warning: unreachable statement
+err| 61 |     print("unreachable\n");
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/control_flow.kl:60:5: note: any code after this never runs
+err| 60 |     return 0;
+err|    |     ^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+
+== lint tests/run/cpu_atomic_names/main.kl
+status 0
+
+== lint tests/run/cpu_syscall.kl
+status 0
+
+== lint tests/run/cpu_syscall_extern.kl
+status 0
+
+== lint tests/run/cpu_user.kl
+status 0
+
+== lint tests/run/defer.kl
+status 0
+err| tests/run/defer.kl:32:5: warning: `while true` is `loop`
+err| 32 |     while true {
+err|    |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+
+== lint tests/run/display_patterns.kl
+status 0
+
+== lint tests/run/div_zero_panic.kl
+status 0
+
+== lint tests/run/diverging.kl
+status 0
+err| tests/run/diverging.kl:11:9: warning: unreachable statement
+err| 11 |         print("unreachable\n");
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/diverging.kl:10:9: note: any code after this never runs
+err| 10 |         return 1;
+err|    |         ^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:14:9: warning: unreachable expression
+err| 14 |         g()
+err|    |         ^^^
+err| tests/run/diverging.kl:13:9: note: any code after this never runs
+err| 13 |         return 2;
+err|    |         ^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:20:5: warning: unreachable expression
+err| 20 |     x
+err|    |     ^
+err| tests/run/diverging.kl:19:5: note: any code after this never runs
+err| 19 |     let x: i64 = (return n * 10) + g();
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:25:5: warning: unreachable expression
+err| 25 |     0
+err|    |     ^
+err| tests/run/diverging.kl:24:5: note: any code after this never runs
+err| 24 |     show(v, return v + 1);
+err|    |     ^^^^^^^^^^^^^^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:42:5: warning: unreachable statement
+err| 42 |     print(x);
+err|    |     ^^^^^^^^
+err| tests/run/diverging.kl:41:5: note: any code after this never runs
+err| 41 |     let x = return 7;
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:68:5: warning: `while true` is `loop`
+err| 68 |     while true {
+err|    |     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/run/diverging.kl:70:30: warning: unreachable statement
+err| 70 |         if n < 3 { continue; print("no"); }
+err|    |                              ^^^^^^^^^^^
+err| tests/run/diverging.kl:70:20: note: any code after this never runs
+err| 70 |         if n < 3 { continue; print("no"); }
+err|    |                    ^^^^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+err| tests/run/diverging.kl:72:9: warning: unreachable statement
+err| 72 |         print("no");
+err|    |         ^^^^^^^^^^^
+err| tests/run/diverging.kl:71:9: note: any code after this never runs
+err| 71 |         break;
+err|    |         ^^^^^
+err|   = note: lint `unreachable_code` (correctness)
+
+== lint tests/run/dyn_align8.kl
+status 0
+
+== lint tests/run/dyn_arrays.kl
+status 0
+
+== lint tests/run/dyn_basic.kl
+status 0
+
+== lint tests/run/dyn_callonly.kl
+status 0
+
+== lint tests/run/dyn_closures.kl
+status 0
+
+== lint tests/run/dyn_coerce.kl
+status 0
+
+== lint tests/run/dyn_drop.kl
+status 0
+
+== lint tests/run/dyn_every.kl
+status 0
+
+== lint tests/run/dyn_generic.kl
+status 0
+
+== lint tests/run/dyn_handler.kl
+status 0
+
+== lint tests/run/dyn_index_panic.kl
+status 0
+
+== lint tests/run/dyn_iter.kl
+status 0
+
+== lint tests/run/dyn_many.kl
+status 0
+
+== lint tests/run/dyn_many_enum.kl
+status 0
+
+== lint tests/run/dyn_methods.kl
+status 0
+
+== lint tests/run/dyn_modules/main.kl
+status 0
+
+== lint tests/run/dyn_obj_methods.kl
+status 0
+
+== lint tests/run/dyn_panic_insert.kl
+status 0
+
+== lint tests/run/dyn_panic_negative.kl
+status 0
+err| tests/run/dyn_panic_negative.kl:6:4: warning: function `noisy` is never used
+err| 6 | fn noisy(x: i64) -> i64 {
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/dyn_panic_remove.kl
+status 0
+err| tests/run/dyn_panic_remove.kl:6:4: warning: function `noisy` is never used
+err| 6 | fn noisy(x: i64) -> i64 {
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/dyn_panic_swap_remove.kl
+status 0
+
+== lint tests/run/dyn_print.kl
+status 0
+
+== lint tests/run/dyn_print_nested.kl
+status 0
+
+== lint tests/run/dyn_reserve.kl
+status 0
+
+== lint tests/run/dyn_shadow.kl
+status 0
+
+== lint tests/run/dyn_shadow_where.kl
+status 0
+
+== lint tests/run/dyn_sort.kl
+status 0
+
+== lint tests/run/dyn_state.kl
+status 0
+
+== lint tests/run/dyn_str.kl
+status 0
+
+== lint tests/run/dyn_str_insert_fail.kl
+status 0
+
+== lint tests/run/dyn_two_phase.kl
+status 0
+
+== lint tests/run/e_names.kl
+status 0
+
+== lint tests/run/e_names_hide.kl
+status 0
+
+== lint tests/run/enum_tag_panic.kl
+status 0
+
+== lint tests/run/enums.kl
+status 0
+
+== lint tests/run/equality.kl
+status 0
+
+== lint tests/run/equality_shared.kl
+status 0
+
+== lint tests/run/every_critical.kl
+status 0
+
+== lint tests/run/every_fast_tick.kl
+status 0
+
+== lint tests/run/every_panic.kl
+status 0
+
+== lint tests/run/every_panic_leak.kl
+status 0
+
+== lint tests/run/every_print.kl
+status 0
+
+== lint tests/run/every_seconds.kl
+status 0
+
+== lint tests/run/every_several.kl
+status 0
+
+== lint tests/run/exit_code.kl
+status 0
+
+== lint tests/run/expect_message_first.kl
+status 0
+
+== lint tests/run/expr_tree.kl
+status 0
+
+== lint tests/run/extern_never.kl
+status 0
+
+== lint tests/run/extern_never_returns/main.kl
+status 0
+err| tests/run/extern_never_returns/main.kl:9:4: warning: function `after` is never used
+err| 9 | fn after() {
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/ffi_abi/main.kl
+status 0
+
+== lint tests/run/ffi_abi_fit/main.kl
+status 0
+
+== lint tests/run/ffi_atomic/main.kl
+status 0
+
+== lint tests/run/ffi_checked/main.kl
+status 0
+
+== lint tests/run/ffi_checked_frame/main.kl
+status 0
+
+== lint tests/run/ffi_checked_free_c/main.kl
+status 0
+
+== lint tests/run/ffi_checked_freed/main.kl
+status 0
+
+== lint tests/run/ffi_ext/main.kl
+status 0
+
+== lint tests/run/ffi_float/main.kl
+status 0
+
+== lint tests/run/ffi_globals/main.kl
+status 0
+
+== lint tests/run/ffi_layout/main.kl
+status 0
+
+== lint tests/run/ffi_memory/main.kl
+status 0
+
+== lint tests/run/ffi_packed_n/main.kl
+status 0
+
+== lint tests/run/ffi_repr/main.kl
+status 0
+
+== lint tests/run/ffi_same_c/main.kl
+status 0
+
+== lint tests/run/ffi_unions/main.kl
+status 0
+
+== lint tests/run/ffi_varargs/main.kl
+status 0
+
+== lint tests/run/ffi_varargs_exprs/main.kl
+status 0
+
+== lint tests/run/ffi_wait_c_global/main.kl
+status 0
+
+== lint tests/run/fibonacci.kl
+status 0
+err| tests/run/fibonacci.kl:9:9: warning: `i` is never read
+err| 9 |     for i in 0..n {
+err|   |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/fixed_basic.kl
+status 0
+
+== lint tests/run/fixed_print_ties.kl
+status 0
+
+== lint tests/run/fixes_review_formatter_pass.kl
+status 0
+
+== lint tests/run/fixes_review_trait_fns.kl
+status 0
+
+== lint tests/run/float_basics.kl
+status 0
+
+== lint tests/run/float_clamp_nan.kl
+status 0
+
+== lint tests/run/float_consts.kl
+status 0
+
+== lint tests/run/float_display.kl
+status 0
+
+== lint tests/run/float_edges.kl
+status 0
+
+== lint tests/run/float_eq_self.kl
+status 0
+
+== lint tests/run/float_every.kl
+status 0
+
+== lint tests/run/float_exact.kl
+status 0
+
+== lint tests/run/float_extern_libm.kl
+status 0
+
+== lint tests/run/float_fixed_places.kl
+status 0
+
+== lint tests/run/float_fold.kl
+status 0
+
+== lint tests/run/float_methods.kl
+status 0
+
+== lint tests/run/float_sci.kl
+status 0
+
+== lint tests/run/float_sci_places.kl
+status 0
+
+== lint tests/run/float_text.kl
+status 0
+
+== lint tests/run/float_text_many.kl
+status 0
+
+== lint tests/run/fmt_numbers.kl
+status 0
+
+== lint tests/run/fn_values.kl
+status 0
+
+== lint tests/run/for_loops.kl
+status 0
+err| tests/run/for_loops.kl:18:9: warning: `x` is never read
+err| 18 |     for x in lo..127 { c += 1; }
+err|    |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/format_early_return.kl
+status 0
+
+== lint tests/run/generics_basic.kl
+status 0
+
+== lint tests/run/generics_bind.kl
+status 0
+
+== lint tests/run/generics_bounds.kl
+status 0
+
+== lint tests/run/generics_drop.kl
+status 0
+err| tests/run/generics_drop.kl:39:14: warning: `v` is never read
+err| 39 |         Some(v) => true,
+err|    |              ^
+err|   = help: name it `_v` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/generics_enums.kl
+status 0
+
+== lint tests/run/generics_every.kl
+status 0
+
+== lint tests/run/generics_globals.kl
+status 0
+
+== lint tests/run/generics_layout.kl
+status 0
+
+== lint tests/run/generics_many.kl
+status 0
+
+== lint tests/run/generics_modules/main.kl
+status 0
+
+== lint tests/run/generics_nested.kl
+status 0
+err| tests/run/generics_nested.kl:19:9: warning: `f` is never read
+err| 19 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:24:9: warning: `f` is never read
+err| 24 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:29:9: warning: `f` is never read
+err| 29 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:34:9: warning: `f` is never read
+err| 34 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:39:9: warning: `f` is never read
+err| 39 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:44:9: warning: `f` is never read
+err| 44 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:49:9: warning: `f` is never read
+err| 49 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:54:9: warning: `f` is never read
+err| 54 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:59:9: warning: `f` is never read
+err| 59 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:64:9: warning: `f` is never read
+err| 64 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:69:9: warning: `f` is never read
+err| 69 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:74:9: warning: `f` is never read
+err| 74 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:79:9: warning: `f` is never read
+err| 79 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:84:9: warning: `f` is never read
+err| 84 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:89:9: warning: `f` is never read
+err| 89 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:94:9: warning: `f` is never read
+err| 94 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:99:9: warning: `f` is never read
+err| 99 |     let f: fn(*const T, *const T) -> bool = same;
+err|    |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:104:9: warning: `f` is never read
+err| 104 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:109:9: warning: `f` is never read
+err| 109 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:114:9: warning: `f` is never read
+err| 114 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:119:9: warning: `f` is never read
+err| 119 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:124:9: warning: `f` is never read
+err| 124 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:129:9: warning: `f` is never read
+err| 129 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:134:9: warning: `f` is never read
+err| 134 |     let f: fn(*const T, *const T) -> bool = same;
+err|     |         ^
+err|   = help: remove it, or name it `_f` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/generics_nested.kl:291:4: warning: function `eq_h` is never used
+err| 291 | fn eq_h(x: *const H24, y: *const H24) -> bool {
+err|     |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/generics_option.kl
+status 0
+
+== lint tests/run/generics_owners.kl
+status 0
+
+== lint tests/run/generics_structs.kl
+status 0
+
+== lint tests/run/generics_views.kl
+status 0
+
+== lint tests/run/globals.kl
+status 0
+
+== lint tests/run/growth.kl
+status 0
+err| tests/run/growth.kl:5:4: warning: function `grow` is never used
+err| 5 | fn grow(a: *[dyn]i64) -> i64 {
+err|   |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/gtraits_adapter_chain.kl
+status 0
+
+== lint tests/run/gtraits_adapter_chain20.kl
+status 0
+err| tests/run/gtraits_adapter_chain20.kl:10:42: warning: `while true` is `loop`
+err| 10 |     fn sum(var self) -> i64 { var s = 0; while true { match self.next() { Some(v) => { s += v; } None => { return s; } } } s }
+err|    |                                          ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+
+== lint tests/run/gtraits_adapter_far.kl
+status 0
+err| tests/run/gtraits_adapter_far.kl:12:4: warning: function `g0` is never used
+err| 12 | fn g0<T: Copy>(t: T) -> i64 { g1(W { x: t }) + g1(V { x: t }) + g1(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:13:4: warning: function `g1` is never used
+err| 13 | fn g1<T: Copy>(t: T) -> i64 { g2(W { x: t }) + g2(V { x: t }) + g2(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:14:4: warning: function `g2` is never used
+err| 14 | fn g2<T: Copy>(t: T) -> i64 { g3(W { x: t }) + g3(V { x: t }) + g3(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:15:4: warning: function `g3` is never used
+err| 15 | fn g3<T: Copy>(t: T) -> i64 { g4(W { x: t }) + g4(V { x: t }) + g4(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:16:4: warning: function `g4` is never used
+err| 16 | fn g4<T: Copy>(t: T) -> i64 { g5(W { x: t }) + g5(V { x: t }) + g5(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:17:4: warning: function `g5` is never used
+err| 17 | fn g5<T: Copy>(t: T) -> i64 { g6(W { x: t }) + g6(V { x: t }) + g6(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:18:4: warning: function `g6` is never used
+err| 18 | fn g6<T: Copy>(t: T) -> i64 { g7(W { x: t }) + g7(V { x: t }) + g7(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:19:4: warning: function `g7` is never used
+err| 19 | fn g7<T: Copy>(t: T) -> i64 { g8(W { x: t }) + g8(V { x: t }) + g8(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:20:4: warning: function `g8` is never used
+err| 20 | fn g8<T: Copy>(t: T) -> i64 { g9(W { x: t }) + g9(V { x: t }) + g9(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:21:4: warning: function `g9` is never used
+err| 21 | fn g9<T: Copy>(t: T) -> i64 { g10(W { x: t }) + g10(V { x: t }) + g10(U { x: t }) }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:22:4: warning: function `g10` is never used
+err| 22 | fn g10<T: Copy>(t: T) -> i64 { g11(W { x: t }) + g11(V { x: t }) + g11(U { x: t }) }
+err|    |    ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:23:4: warning: function `g11` is never used
+err| 23 | fn g11<T: Copy>(t: T) -> i64 { 1 }
+err|    |    ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:29:42: warning: `while true` is `loop`
+err| 29 |     fn sum(var self) -> i64 { var s = 0; while true { match self.next() { Some(v) => { s += v; } None => { return s; } } } s }
+err|    |                                          ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/run/gtraits_adapter_far.kl:50:4: warning: function `id` is never used
+err| 50 | fn id<Y>(y: Y) -> Y { y }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:51:4: warning: function `deep` is never used
+err| 51 | fn deep<X: Copy>(x: X) -> i64 { let z = id(W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: x } } } } } } } } } } } } } } }); 1 }
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_adapter_far.kl:51:37: warning: `z` is never read
+err| 51 | fn deep<X: Copy>(x: X) -> i64 { let z = id(W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: W { x: x } } } } } } } } } } } } } } }); 1 }
+err|    |                                     ^
+err|   = help: name it `_z` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_basic.kl
+status 0
+
+== lint tests/run/gtraits_builtin_fn_values.kl
+status 0
+
+== lint tests/run/gtraits_compose.kl
+status 0
+
+== lint tests/run/gtraits_compose_deep.kl
+status 0
+
+== lint tests/run/gtraits_compose_iter.kl
+status 0
+
+== lint tests/run/gtraits_compose_provided.kl
+status 0
+
+== lint tests/run/gtraits_convert.kl
+status 0
+
+== lint tests/run/gtraits_convert_pairs.kl
+status 0
+err| tests/run/gtraits_convert_pairs.kl:11:13: warning: `e` is never read
+err| 11 |         Err(e) => print("err,"),
+err|    |             ^
+err|   = help: name it `_e` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_drop_cycle_main.kl
+status 0
+err# 36769 bytes sha256 41f9c275019f7b6f
+
+== lint tests/run/gtraits_drop_gap.kl
+status 0
+err| tests/run/gtraits_drop_gap.kl:10:13: warning: `a` is never read
+err| 10 |         let a: W<W<Self>> = W { x: [], live: false };
+err|    |             ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_drop_gap.kl:28:9: warning: `w` is never read
+err| 28 |     let w: W<i64> = W { x: [], live: true };
+err|    |         ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_drop_moved.kl
+status 0
+err| tests/run/gtraits_drop_moved.kl:33:9: warning: `w` is never read
+err| 33 |     let w: W<i64> = W { x: [], live: true };
+err|    |         ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_drop_moved.kl:34:9: warning: `x` is never read
+err| 34 |     let x: X<i64> = X { x: [], live: true };
+err|    |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_drop_unreached.kl
+status 0
+err| tests/run/gtraits_drop_unreached.kl:11:13: warning: `a` is never read
+err| 11 |         let a: W<W<T>> = W { x: [], live: false };
+err|    |             ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_drop_unreached.kl:20:13: warning: `a` is never read
+err| 20 |         let a: V<V<T>> = V { x: [], live: false };
+err|    |             ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_drop_unreached_cycle.kl
+status 0
+err| tests/run/gtraits_drop_unreached_cycle.kl:18:4: warning: function `grab` is never used
+err| 18 | fn grab<U>(u: U) -> bool { forget(u); true }
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_drop_unreached_cycle.kl:21:202: warning: `z2` is never read
+err| 21 | impl<T> Drop for V<T> { fn drop(var self) { var n = 0; if self.live { let pa0: V<W<T>> = V { x: [], live: false }; let p0: P<V<W<T>>, T> = P { a: pa0, b: mk2.<T>(), n: 1 }; forget(p0.b); mk.<T>(); let z2 = mk.<T>().live; } n = n + 0; } }
+err|    |                                                                                                                                                                                                          ^^
+err|   = help: name it `_z2` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_drop_unreached_cycle.kl:22:17: warning: `m0` is never read
+err| 22 | fn main() { let m0: W<i64> = W { x: [], live: true }; print(1, "\n"); }
+err|    |                 ^^
+err|   = help: name it `_m0` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_every/main.kl
+status 0
+
+== lint tests/run/gtraits_impl_bound_self_proj.kl
+status 0
+
+== lint tests/run/gtraits_index_append.kl
+status 0
+
+== lint tests/run/gtraits_index_box.kl
+status 0
+
+== lint tests/run/gtraits_index_nested.kl
+status 0
+
+== lint tests/run/gtraits_into_rule.kl
+status 0
+
+== lint tests/run/gtraits_iter.kl
+status 0
+
+== lint tests/run/gtraits_iter_copy.kl
+status 0
+
+== lint tests/run/gtraits_iter_override.kl
+status 0
+
+== lint tests/run/gtraits_iter_shadow/main.kl
+status 0
+
+== lint tests/run/gtraits_iter_sum.kl
+status 0
+
+== lint tests/run/gtraits_iter_symbols/main.kl
+status 0
+
+== lint tests/run/gtraits_iter_symbols_own/main.kl
+status 0
+
+== lint tests/run/gtraits_iter_types/main.kl
+status 0
+
+== lint tests/run/gtraits_many.kl
+status 0
+
+== lint tests/run/gtraits_many_instances.kl
+status 0
+
+== lint tests/run/gtraits_modules/main.kl
+status 0
+
+== lint tests/run/gtraits_num_types/main.kl
+status 0
+
+== lint tests/run/gtraits_ops.kl
+status 0
+
+== lint tests/run/gtraits_range_nth.kl
+status 0
+
+== lint tests/run/gtraits_recursion_cycle120.kl
+status 0
+
+== lint tests/run/gtraits_recursion_finite.kl
+status 0
+
+== lint tests/run/gtraits_recursion_mutual.kl
+status 0
+
+== lint tests/run/gtraits_shadow/main.kl
+status 0
+
+== lint tests/run/gtraits_where_assoc.kl
+status 0
+err| tests/run/gtraits_where_assoc.kl:40:24: warning: `x` is never read
+err| 40 |         while let Some(x) = it.nx() {
+err|    |                        ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_assoc.kl:92:17: warning: `x` is never read
+err| 92 |             for x in inner {
+err|    |                 ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_where_assume.kl
+status 0
+
+== lint tests/run/gtraits_where_chain.kl
+status 0
+err| tests/run/gtraits_where_chain.kl:35:21: warning: `w` is never read
+err| 35 |                 let w = v;
+err|    |                     ^
+err|   = help: name it `_w` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_chain.kl:36:21: warning: `z` is never read
+err| 36 |                 let z = v;
+err|    |                     ^
+err|   = help: name it `_z` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_chain.kl:108:21: warning: `y` is never read
+err| 108 |                 let y = x;
+err|     |                     ^
+err|   = help: name it `_y` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_chain.kl:109:21: warning: `z` is never read
+err| 109 |                 let z = x;
+err|     |                     ^
+err|   = help: name it `_z` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_chain.kl:129:25: warning: `x` is never read
+err| 129 |             if let Some(x) = inner.next() {
+err|     |                         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_where_chain_assume.kl
+status 0
+
+== lint tests/run/gtraits_where_deep.kl
+status 0
+
+== lint tests/run/gtraits_where_implied.kl
+status 0
+err| tests/run/gtraits_where_implied.kl:112:13: warning: `b` is never read
+err| 112 |         let b = a;
+err|     |             ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/gtraits_where_local.kl
+status 0
+
+== lint tests/run/gtraits_where_review3.kl
+status 0
+err| tests/run/gtraits_where_review3.kl:72:21: warning: `a` is never read
+err| 72 |                 let a = v;
+err|    |                     ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_review3.kl:73:21: warning: `b` is never read
+err| 73 |                 let b = v;
+err|    |                     ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_review3.kl:105:21: warning: `a` is never read
+err| 105 |                 let a = v;
+err|     |                     ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_review3.kl:106:21: warning: `b` is never read
+err| 106 |                 let b = v;
+err|     |                     ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_review3.kl:125:21: warning: `a` is never read
+err| 125 |                 let a = v;
+err|     |                     ^
+err|   = help: name it `_a` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_review3.kl:126:21: warning: `b` is never read
+err| 126 |                 let b = v;
+err|     |                     ^
+err|   = help: name it `_b` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/gtraits_where_review3.kl:188:4: warning: function `never` is never used
+err| 188 | fn never<T: Nest>(t: T) -> i64 {
+err|     |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/handler_struct.kl
+status 0
+
+== lint tests/run/hash_order_deterministic.kl
+status 0
+
+== lint tests/run/hashmap_basic.kl
+status 0
+
+== lint tests/run/hashmap_string_keys.kl
+status 0
+
+== lint tests/run/hashset_basic.kl
+status 0
+
+== lint tests/run/heap.kl
+status 0
+
+== lint tests/run/heap_aligned.kl
+status 0
+
+== lint tests/run/hello.kl
+status 0
+
+== lint tests/run/if_expr.kl
+status 0
+
+== lint tests/run/implicit_borrows.kl
+status 0
+
+== lint tests/run/inclusive_ranges.kl
+status 0
+err| tests/run/inclusive_ranges.kl:30:9: warning: `x` is never read
+err| 30 |     for x in imax - 1..=imax { seen += 1; }
+err|    |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/inclusive_ranges.kl:34:9: warning: `x` is never read
+err| 34 |     for x in 5..=4 { seen += 1; }            // empty
+err|    |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/inclusive_ranges.kl:35:9: warning: `x` is never read
+err| 35 |     for x in 7..=7 { seen += 10; }           // once
+err|    |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/integers.kl
+status 0
+
+== lint tests/run/kf14_into_after_local_assumptions.kl
+status 0
+
+== lint tests/run/kf14_into_default_method_assumption.kl
+status 0
+
+== lint tests/run/kf14_into_local_projection_bound.kl
+status 0
+
+== lint tests/run/kf14_into_other_impl.kl
+status 0
+
+== lint tests/run/kf15_view_struct_between_owner.kl
+status 0
+
+== lint tests/run/kf15_view_struct_owns_views_of_itself.kl
+status 0
+
+== lint tests/run/kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 0
+
+== lint tests/run/kf17_into_own_trait_after_where.kl
+status 0
+
+== lint tests/run/kf18_enum_payload_views.kl
+status 0
+
+== lint tests/run/kf7_held_class_source.kl
+status 0
+
+== lint tests/run/labeled_blocks.kl
+status 0
+
+== lint tests/run/labels.kl
+status 0
+err| tests/run/labels.kl:26:21: warning: `while true` is `loop`
+err| 26 |             'inner: while true {
+err|    |                     ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+err| tests/run/labels.kl:75:17: warning: `i` is never read
+err| 75 |     'outer: for i in 0..3 {
+err|    |                 ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/labels_critical.kl
+status 0
+err| tests/run/labels_critical.kl:19:17: warning: `i` is never read
+err| 19 |     'outer: for i in 0..4 {
+err|    |                 ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/labels_critical.kl:30:12: warning: `while true` is `loop`
+err| 30 |     'done: while true {
+err|    |            ^^^^^^^^^^
+err|   = help: write `loop`: then the checker knows the loop ends only by `break` or `return`
+err|   = note: lint `while_true` (style)
+
+== lint tests/run/layout.kl
+status 0
+
+== lint tests/run/layout_explicit.kl
+status 0
+
+== lint tests/run/leak_report.kl
+status 0
+
+== lint tests/run/let_patterns.kl
+status 0
+
+== lint tests/run/library_methods.kl
+status 0
+
+== lint tests/run/lifetimes_impl.kl
+status 0
+
+== lint tests/run/lifetimes_label_namespace.kl
+status 0
+
+== lint tests/run/lifetimes_longest.kl
+status 0
+
+== lint tests/run/lifetimes_named_result.kl
+status 0
+
+== lint tests/run/lifetimes_outlives.kl
+status 0
+
+== lint tests/run/lifetimes_owners.kl
+status 0
+
+== lint tests/run/lifetimes_projection.kl
+status 0
+
+== lint tests/run/lifetimes_projection_m1.kl
+status 0
+
+== lint tests/run/lifetimes_receiver_e5.kl
+status 0
+
+== lint tests/run/lifetimes_setter.kl
+status 0
+
+== lint tests/run/lifetimes_static.kl
+status 0
+
+== lint tests/run/lifetimes_static_implied.kl
+status 0
+err| tests/run/lifetimes_static_implied.kl:7:4: warning: function `f` is never used
+err| 7 | fn f<'a>(l: *'static const L<'a>) -> str<'static> {
+err|   |    ^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_static_implied.kl:11:4: warning: function `outer` is never used
+err| 11 | fn outer<'b>(l: *'static const L<'b>) -> str<'static> {
+err|    |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lifetimes_two_c08_n1_same_lifetime.kl
+status 0
+
+== lint tests/run/lifetimes_two_dup_method.kl
+status 0
+
+== lint tests/run/lifetimes_two_e02_e5_self.kl
+status 0
+
+== lint tests/run/lifetimes_two_e05_ctor_one_candidate.kl
+status 0
+
+== lint tests/run/lifetimes_two_e09_trait_impl.kl
+status 0
+
+== lint tests/run/lifetimes_two_e10_header_permuted.kl
+status 0
+
+== lint tests/run/lifetimes_two_flip_enum.kl
+status 0
+
+== lint tests/run/lifetimes_two_flip_method.kl
+status 0
+
+== lint tests/run/lifetimes_two_k01_field_reassigned.kl
+status 0
+
+== lint tests/run/lifetimes_two_kl_only_callee_locals.kl
+status 0
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:7:4: warning: function `mk` is never used
+err| 7 | fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:8:4: warning: function `sw` is never used
+err| 8 | fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:9:4: warning: function `cp` is never used
+err| 9 | fn cp<'a, 'b>(t: *const Two<'a, 'b>) -> Two<'a, 'b> { *t }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:10:4: warning: function `gx` is never used
+err| 10 | fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:12:4: warning: function `vx` is never used
+err| 12 | fn vx<'a, 'b>(t: Two<'a, 'b>) -> str<'a> { t.x }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:13:4: warning: function `mix` is never used
+err| 13 | fn mix<'a, 'b>(t: *const Two<'a, 'b>, u: *const Two<'b, 'a>) -> Two<'a, 'b> { Two { x: u.y, y: t.y } }
+err|    |    ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:14:4: warning: function `both` is never used
+err| 14 | fn both<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> Two<'a, 'a> { Two { x: t.y, y: t.x } }
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:16:8: warning: method `getx` is never used
+err| 16 |     fn getx(self) -> str<'a> { self.x }
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:17:8: warning: method `gety` is never used
+err| 17 |     fn gety(self) -> str<'b> { self.y }
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:18:8: warning: method `same` is never used
+err| 18 |     fn same(var self) { self.x = self.x; }
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:30:13: warning: `s2` is never read
+err| 30 |         let s2 = format("b");
+err|    |             ^^
+err|   = help: name it `_s2` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lifetimes_two_kl_only_enum_flip.kl
+status 0
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:8:4: warning: function `mk` is never used
+err| 8 | fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:9:4: warning: function `sw` is never used
+err| 9 | fn sw<'a, 'b>(t: Two<'a, 'b>) -> Two<'b, 'a> { Two { x: t.y, y: t.x } }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:10:4: warning: function `cp` is never used
+err| 10 | fn cp<'a, 'b>(t: *const Two<'a, 'b>) -> Two<'a, 'b> { *t }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:11:4: warning: function `gx` is never used
+err| 11 | fn gx<'a, 'b>(t: *const Two<'a, 'b>) -> str<'a> { t.x }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:12:4: warning: function `gy` is never used
+err| 12 | fn gy<'a, 'b>(t: *const Two<'a, 'b>) -> str<'b> { t.y }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:13:4: warning: function `vx` is never used
+err| 13 | fn vx<'a, 'b>(t: Two<'a, 'b>) -> str<'a> { t.x }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:14:4: warning: function `mix` is never used
+err| 14 | fn mix<'a, 'b>(t: *const Two<'a, 'b>, u: *const Two<'b, 'a>) -> Two<'a, 'b> { Two { x: u.y, y: t.y } }
+err|    |    ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:15:4: warning: function `both` is never used
+err| 15 | fn both<'a, 'b: 'a>(t: *const Two<'a, 'b>) -> Two<'a, 'a> { Two { x: t.y, y: t.x } }
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:17:8: warning: method `getx` is never used
+err| 17 |     fn getx(self) -> str<'a> { self.x }
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:18:8: warning: method `gety` is never used
+err| 18 |     fn gety(self) -> str<'b> { self.y }
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:19:8: warning: method `same` is never used
+err| 19 |     fn same(var self) { self.x = self.x; }
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:22:4: warning: function `ta` is never used
+err| 22 | fn ta<'a, 'b>(t: Tok<'a, 'b>) -> str<'a> { match t { Tok.A(s) => s, Tok.B(_) => "-", Tok.C(s, _) => s } }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:23:4: warning: function `tb` is never used
+err| 23 | fn tb<'a, 'b>(t: *const Tok<'a, 'b>) -> str<'b> { match *t { Tok.A(_) => "-", Tok.B(s) => s, Tok.C(_, s) => s } }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_two_kl_only_enum_flip.kl:34:31: warning: `q` is never read
+err| 34 |         r = match s.k { Tok.A(q) => "-", Tok.B(q) => q, Tok.C(_, q) => q };
+err|    |                               ^
+err|   = help: name it `_q` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lifetimes_two_kl_only_sw.kl
+status 0
+
+== lint tests/run/lifetimes_two_kl_only_swap.kl
+status 0
+
+== lint tests/run/lifetimes_two_s05_cross_store_ro.kl
+status 0
+
+== lint tests/run/lifetimes_two_trait_view.kl
+status 0
+
+== lint tests/run/lifetimes_two_w01_u05_getter.kl
+status 0
+
+== lint tests/run/lifetimes_two_w02_w04_named.kl
+status 0
+
+== lint tests/run/lifetimes_two_w03_method.kl
+status 0
+
+== lint tests/run/lifetimes_two_w04_impl_bare_header.kl
+status 0
+
+== lint tests/run/lifetimes_two_w05_local_read.kl
+status 0
+
+== lint tests/run/lifetimes_two_w06_byvalue_param.kl
+status 0
+
+== lint tests/run/lifetimes_two_w07_ctor_fn.kl
+status 0
+
+== lint tests/run/lifetimes_two_w08_ctor_assoc.kl
+status 0
+
+== lint tests/run/lifetimes_two_w09_enum.kl
+status 0
+
+== lint tests/run/lifetimes_two_w10_q95_writable_out.kl
+status 0
+
+== lint tests/run/lifetimes_two_w11_nested_by_value.kl
+status 0
+
+== lint tests/run/lifetimes_two_w12_static_lt.kl
+status 0
+
+== lint tests/run/lifetimes_two_w13_outlives_bound.kl
+status 0
+
+== lint tests/run/lifetimes_two_w14_swap_lifetimes.kl
+status 0
+
+== lint tests/run/lifetimes_two_w15_c07_q12b.kl
+status 0
+
+== lint tests/run/lifetimes_two_w16_two_words_while_pushing.kl
+status 0
+
+== lint tests/run/lifetimes_two_w17_lt1x_whole_after_merge.kl
+status 0
+
+== lint tests/run/lifetimes_two_w18_m3_peek_in_parser.kl
+status 0
+
+== lint tests/run/lifetimes_two_w19_v01_nested_in_one.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_c01_local_view.kl
+status 0
+err| tests/run/lifetimes_xpart_c01_local_view.kl:8:8: warning: method `next_word` is never used
+err| 8 |     fn next_word(var self) -> Option<str> {
+err|   |        ^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_xpart_c01_local_view.kl:14:8: warning: method `peek` is never used
+err| 14 |     fn peek(var self) -> Option<str> {
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/lifetimes_xpart_c01_local_view.kl:18:8: warning: method `next` is never used
+err| 18 |     fn next(var self) -> Option<str> {
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lifetimes_xpart_c11_value_via_view_field.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g01_a6_k7w.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g02_a7_nested.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g03_a8_fnvalue.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g04_a10_chain.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g05_a11_drop.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g06_vb1_storeback.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g07_q1_static_storeback.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g09_c06_control.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g11_take_peeked.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_g12_static_into_held.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_q12b.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_q49.kl
+status 0
+err| tests/run/lifetimes_xpart_q49.kl:17:8: warning: method `next` is never used
+err| 17 |     fn next(var self) -> Option<str> {
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lifetimes_xpart_w03_w06.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w04_peek_loop.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w05_ro_take_cross.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w06_nested_parser.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w07_parser_writable_sibling.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w08_view_enum_field.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w09_swap_fields.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w10_free_fn_param.kl
+status 0
+err| tests/run/lifetimes_xpart_w10_free_fn_param.kl:13:8: warning: method `peek` is never used
+err| 13 |     fn peek(var self) -> Option<str> {
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lifetimes_xpart_w11_storeback_after_xpart.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w13_recursive_xpart.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w14_unrelated_tuple.kl
+status 0
+
+== lint tests/run/lifetimes_xpart_w15_param_copy.kl
+status 0
+err| tests/run/lifetimes_xpart_w15_param_copy.kl:13:8: warning: method `peek` is never used
+err| 13 |     fn peek(var self) -> Option<str> {
+err|    |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lifetimes_xpart_x01_generic_callee.kl
+status 0
+
+== lint tests/run/link_section.kl
+status 0
+
+== lint tests/run/linked_list.kl
+status 0
+
+== lint tests/run/lint_attributes.kl
+status 0
+
+== lint tests/run/loanhole_cursor_ok.kl
+status 0
+
+== lint tests/run/loanhole_two_phase_ok.kl
+status 0
+
+== lint tests/run/loop_value_types.kl
+status 0
+
+== lint tests/run/loop_values.kl
+status 0
+
+== lint tests/run/lt1p_br_p42_slice_param_ok.kl
+status 0
+
+== lint tests/run/lt1p_fv_b11_split_param_x_set.kl
+status 0
+err| tests/run/lt1p_fv_b11_split_param_x_set.kl:3:13: warning: method `set` is never used
+err| 3 | impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+err|   |             ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt1p_fv_m04_split_param_writable_reseed_read.kl
+status 0
+
+== lint tests/run/lt1p_k01_writable_copy_cross_param.kl
+status 0
+
+== lint tests/run/lt1p_s23_deep_holder_selfloan.kl
+status 0
+
+== lint tests/run/lt1p_w01_setter.kl
+status 0
+
+== lint tests/run/lt1p_w02_lexer_reset.kl
+status 0
+
+== lint tests/run/lt1p_w03_free_fn_setter.kl
+status 0
+
+== lint tests/run/lt1p_w04_setter_chain.kl
+status 0
+
+== lint tests/run/lt1p_w05_c11_via_view_field.kl
+status 0
+
+== lint tests/run/lt1p_w06_u11_across_lifetimes.kl
+status 0
+
+== lint tests/run/lt1p_w07_swap_through_views.kl
+status 0
+
+== lint tests/run/lt1p_w07b_swap_whole_views.kl
+status 0
+
+== lint tests/run/lt1p_w08_c01_local_view.kl
+status 0
+err| tests/run/lt1p_w08_c01_local_view.kl:4:8: warning: method `word` is never used
+err| 4 |     fn word(var self) -> Option<str> {
+err|   |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt1p_w09_ptr_to_str_local.kl
+status 0
+
+== lint tests/run/lt1p_w10_bump_str_param.kl
+status 0
+
+== lint tests/run/lt1p_w11_vb7_field_ptr.kl
+status 0
+
+== lint tests/run/lt1p_w12_writable_setter.kl
+status 0
+
+== lint tests/run/lt1p_w13_push_through_view.kl
+status 0
+
+== lint tests/run/lt1p_w14_elem_store_through_view.kl
+status 0
+
+== lint tests/run/lt1p_w15_ptr_to_option_field.kl
+status 0
+err| tests/run/lt1p_w15_ptr_to_option_field.kl:4:8: warning: method `word` is never used
+err| 4 |     fn word(var self) -> Option<str> {
+err|   |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt1p_w17_nested_holder.kl
+status 0
+
+== lint tests/run/lt1p_w19_linked_writing_view.kl
+status 0
+
+== lint tests/run/lt1p_w20_option_local_ptr.kl
+status 0
+
+== lint tests/run/lt1p_w21_tuple_elem_ptr.kl
+status 0
+
+== lint tests/run/lt1p_w22_swap_param_fields_ro.kl
+status 0
+
+== lint tests/run/lt1p_w23_setter_in_loop.kl
+status 0
+
+== lint tests/run/lt1p_w24_recursive_setter.kl
+status 0
+
+== lint tests/run/lt1pc_br_g02_generic_put_ok.kl
+status 0
+
+== lint tests/run/lt1pc_br_l04_ld721_static_param.kl
+status 0
+
+== lint tests/run/lt1pc_br_l05_ld722_plain_field.kl
+status 0
+
+== lint tests/run/lt1pc_br_l06_for_ref_f8prog.kl
+status 0
+
+== lint tests/run/lt1pc_br_l06c_for_ref_dead_f8.kl
+status 0
+err| tests/run/lt1pc_br_l06c_for_ref_dead_f8.kl:9:4: warning: function `zz` is never used
+err| 9 | fn zz<'a>(p: *str<'a>) {}
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt1pc_br_l07_ld722_global.kl
+status 0
+
+== lint tests/run/lt1pc_br_l10_for_ref_param_dead_f8.kl
+status 0
+err| tests/run/lt1pc_br_l10_for_ref_param_dead_f8.kl:8:4: warning: function `zz` is never used
+err| 8 | fn zz<'a>(p: *str<'a>) {}
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt1pc_br_m3_dead_f8_fn.kl
+status 0
+err| tests/run/lt1pc_br_m3_dead_f8_fn.kl:29:4: warning: function `zz_f8_dead` is never used
+err| 29 | fn zz_f8_dead<'a>(p: *str<'a>) {
+err|    |    ^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt1pc_br_r07_f8_result.kl
+status 0
+
+== lint tests/run/lt1pc_c11_direct_f8elsewhere.kl
+status 0
+
+== lint tests/run/lt1pc_c11_direct_f8prog.kl
+status 0
+
+== lint tests/run/lt1pc_c11_direct_nof8.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_box_str.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_discard.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_elem_f8prog.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_elem_nof8.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_let.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_other_fn.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_read.kl
+status 0
+
+== lint tests/run/lt1pc_c11_dyn_to_f8fn.kl
+status 0
+
+== lint tests/run/lt1pc_c11_fnvalue_f8prog.kl
+status 0
+
+== lint tests/run/lt1pc_c11_fnvalue_nof8.kl
+status 0
+
+== lint tests/run/lt1pc_c11_method_value_f8prog.kl
+status 0
+
+== lint tests/run/lt1pc_c11_method_value_nof8.kl
+status 0
+
+== lint tests/run/lt1pc_c11_typeparam_value_f8prog.kl
+status 0
+
+== lint tests/run/lt1pc_c11_typeparam_value_nof8.kl
+status 0
+
+== lint tests/run/lt1pc_c7_b1_reborrow_ok.kl
+status 0
+
+== lint tests/run/lt1pc_c7_b1_reborrow_storage_ok.kl
+status 0
+
+== lint tests/run/lt1pc_c7_b2_swap_locals_ok.kl
+status 0
+
+== lint tests/run/lt1pc_c7_m3_for_ref_static_then_push.kl
+status 0
+
+== lint tests/run/lt1pc_c8_written_storage_ok.kl
+status 0
+
+== lint tests/run/lt2_c02_iter_mut_through_map.kl
+status 0
+
+== lint tests/run/lt2_c03_collect_strs.kl
+status 0
+
+== lint tests/run/lt2_c06_box_dyn_lt.kl
+status 0
+
+== lint tests/run/lt2_c07_static_bound_literal.kl
+status 0
+
+== lint tests/run/lt2_c08_swap_views.kl
+status 0
+
+== lint tests/run/lt2_c10_feed_bound_channel.kl
+status 0
+
+== lint tests/run/lt2_c14_user_sum.kl
+status 0
+
+== lint tests/run/lt2_c16_collect_static_strs.kl
+status 0
+
+== lint tests/run/lt2_f_v08_copied_prog_impl.kl
+status 0
+
+== lint tests/run/lt2_g01_id_int.kl
+status 0
+
+== lint tests/run/lt2_g03_closure_held_map.kl
+status 0
+
+== lint tests/run/lt2_g04_own_iter_method.kl
+status 0
+
+== lint tests/run/lt2_g05_own_trait_iter_on_dyn.kl
+status 0
+
+== lint tests/run/lt2_g06_own_copied.kl
+status 0
+
+== lint tests/run/lt2_g09_any_ref_closure.kl
+status 0
+
+== lint tests/run/lt2_w01_iter_map_sum.kl
+status 0
+
+== lint tests/run/lt2_w02_iter_sum_refs.kl
+status 0
+
+== lint tests/run/lt2_w03_for_iter.kl
+status 0
+
+== lint tests/run/lt2_w04_copied_filter_count.kl
+status 0
+
+== lint tests/run/lt2_w05_filter_view_items.kl
+status 0
+
+== lint tests/run/lt2_w06_enumerate.kl
+status 0
+
+== lint tests/run/lt2_w07_zip_dot.kl
+status 0
+
+== lint tests/run/lt2_w08_collect_views.kl
+status 0
+
+== lint tests/run/lt2_w09_bytes_count.kl
+status 0
+
+== lint tests/run/lt2_w10_largest_str.kl
+status 0
+
+== lint tests/run/lt2_w11_id_str.kl
+status 0
+
+== lint tests/run/lt2_w12_count_generic.kl
+status 0
+
+== lint tests/run/lt2_w13_view_struct_arg.kl
+status 0
+
+== lint tests/run/lt2_w14_owner_of_views_id.kl
+status 0
+
+== lint tests/run/lt2_w15_two_items_coexist.kl
+status 0
+
+== lint tests/run/lt2_w16_rev_take_skip_chain.kl
+status 0
+
+== lint tests/run/lt2_w17_position_any_fold.kl
+status 0
+
+== lint tests/run/lt2_w18_generic_pair.kl
+status 0
+
+== lint tests/run/lt2_w19_iter_mut_concrete.kl
+status 0
+
+== lint tests/run/lt2_w20_copied_static_strs.kl
+status 0
+
+== lint tests/run/lt2_w21_dyn_view_in_template.kl
+status 0
+
+== lint tests/run/lt2_w22_words_count.kl
+status 0
+
+== lint tests/run/lt2_w23_sum_own_iter.kl
+status 0
+
+== lint tests/run/lt2_w24_iter_view_structs.kl
+status 0
+
+== lint tests/run/lt2_w25_copied_max.kl
+status 0
+
+== lint tests/run/lt2_w26_template_iter_capture.kl
+status 0
+err| tests/run/lt2_w26_template_iter_capture.kl:7:9: warning: `x` is never read
+err| 7 |     for x in v.iter().filter(|x| **x == k) { n += 1; }
+err|   |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lt2_w27_ne_ord_max_viewstruct.kl
+status 0
+
+== lint tests/run/lt2_w28_r3_closure_capture.kl
+status 0
+
+== lint tests/run/lt2u_a07_first_item_cost.kl
+status 0
+err| tests/run/lt2u_a07_first_item_cost.kl:9:9: warning: `s` is never read
+err| 9 |     let s = format("hello");
+err|   |         ^
+err|   = help: name it `_s` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lt2u_b1_ok02_toplevel_alive.kl
+status 0
+
+== lint tests/run/lt2u_b1_ok05_tuple_i64.kl
+status 0
+
+== lint tests/run/lt2u_f8a08_template_with_f8_position.kl
+status 0
+
+== lint tests/run/lt2u_f8a19_generic_impl_f8_method_alive.kl
+status 0
+
+== lint tests/run/lt2u_fr1_recursive_kept.kl
+status 0
+
+== lint tests/run/lt2u_fr3_g01_option300_i64.kl
+status 0
+
+== lint tests/run/lt2u_fr3_g08_option300_struct.kl
+status 0
+
+== lint tests/run/lt2u_fr3_g10_option300_string.kl
+status 0
+
+== lint tests/run/lt2u_r1_w07_nested_literal.kl
+status 0
+
+== lint tests/run/lt2u_r1_w07c_nested_enum.kl
+status 0
+
+== lint tests/run/lt2u_v02_flat_set_child.kl
+status 0
+
+== lint tests/run/lt2u_w01_written_pair.kl
+status 0
+
+== lint tests/run/lt2u_w02_concrete_sig_instance.kl
+status 0
+
+== lint tests/run/lt2u_w04_generic_enum.kl
+status 0
+
+== lint tests/run/lt2u_w05_two_params_apart.kl
+status 0
+
+== lint tests/run/lt2u_w06_bound_linked_classes.kl
+status 0
+
+== lint tests/run/lt2u_w08_put_view_struct.kl
+status 0
+
+== lint tests/run/lt2u_w10_fn_value.kl
+status 0
+
+== lint tests/run/lt2u_w11_wrap_drop_alive.kl
+status 0
+
+== lint tests/run/lt2u_w12_owner_of_ptrs.kl
+status 0
+
+== lint tests/run/lt2u_w13_temp_into_dyn_vec.kl
+status 0
+
+== lint tests/run/lt2u_w14_written_iter_str.kl
+status 0
+
+== lint tests/run/lt2u_w15_program_impl_via_bound.kl
+status 0
+
+== lint tests/run/lt2u_w16_recursion.kl
+status 0
+
+== lint tests/run/lt2u_w17_autoref_receiver.kl
+status 0
+
+== lint tests/run/lt2w_a01_map_count.kl
+status 0
+
+== lint tests/run/lt2w_a02_enumerate_for.kl
+status 0
+
+== lint tests/run/lt2w_a03_for_each_capture.kl
+status 0
+
+== lint tests/run/lt2w_a04_filter_for.kl
+status 0
+
+== lint tests/run/lt2w_a05_skip_take.kl
+status 0
+
+== lint tests/run/lt2w_a06_zip_iter.kl
+status 0
+
+== lint tests/run/lt2w_a07_chain_two.kl
+status 0
+
+== lint tests/run/lt2w_a08_last_write.kl
+status 0
+
+== lint tests/run/lt2w_a09_max_by_key.kl
+status 0
+
+== lint tests/run/lt2w_a10_position_writes.kl
+status 0
+
+== lint tests/run/lt2w_a11_find_write.kl
+status 0
+
+== lint tests/run/lt2w_a12_step_by.kl
+status 0
+
+== lint tests/run/lt2w_a13_any_all.kl
+status 0
+
+== lint tests/run/lt2w_a14_fold.kl
+status 0
+
+== lint tests/run/lt2w_a15_count.kl
+status 0
+
+== lint tests/run/lt2w_a16_nth.kl
+status 0
+
+== lint tests/run/lt2w_a17_slice_param.kl
+status 0
+
+== lint tests/run/lt2w_a18_nested_push.kl
+status 0
+
+== lint tests/run/lt2w_a19_strings_assign.kl
+status 0
+
+== lint tests/run/lt2w_a20_peekable_for.kl
+status 0
+
+== lint tests/run/lt2w_a21_while_adapters.kl
+status 0
+
+== lint tests/run/lt2w_a22_scan.kl
+status 0
+
+== lint tests/run/lt2w_a24_viewstruct_for.kl
+status 0
+
+== lint tests/run/lt2w_a25_viewstruct_enum_static.kl
+status 0
+
+== lint tests/run/lt2w_a26_array_map.kl
+status 0
+
+== lint tests/run/lt2w_a27_zip_two_mut.kl
+status 0
+
+== lint tests/run/lt2w_a28_template_itermut.kl
+status 0
+
+== lint tests/run/lt2w_a29_collect_sum_unzip_values.kl
+status 0
+
+== lint tests/run/lt2w_a30_min_by_max_by_m04.kl
+status 0
+
+== lint tests/run/lt2w_c18_zip_read_other.kl
+status 0
+
+== lint tests/run/lt2w_fr1_c09_zip_write_while_w_view.kl
+status 0
+
+== lint tests/run/lt2w_fr1_c10_zip_write_while_w_view_in.kl
+status 0
+
+== lint tests/run/lt2w_fr1_c12_w2_write_item_t_view_live.kl
+status 0
+
+== lint tests/run/lt2w_fr1_c13_w2_concrete_for_t_view_live.kl
+status 0
+
+== lint tests/run/lt2w_fr1_g01_generic_collect_T.kl
+status 0
+
+== lint tests/run/lt2w_fr1_g02_generic_partition_T.kl
+status 0
+
+== lint tests/run/lt2w_fr1_g03_generic_collect_simple.kl
+status 0
+
+== lint tests/run/lt2w_fr1_g04_generic_box_T.kl
+status 0
+
+== lint tests/run/lt2w_fr1_g07_deep_ro_filters.kl
+status 0
+
+== lint tests/run/lt2w_fr1_itermut_T_values.kl
+status 0
+
+== lint tests/run/lt2w_g01_for_iter_mut.kl
+status 0
+
+== lint tests/run/lt2w_g02_while_next.kl
+status 0
+
+== lint tests/run/lt2w_g03_iter_map_sum.kl
+status 0
+
+== lint tests/run/lt2w_g04_slice_param_loop.kl
+status 0
+
+== lint tests/run/lt2w_g05_vs_writable_held.kl
+status 0
+
+== lint tests/run/lt2w_g06_closure_held_map.kl
+status 0
+
+== lint tests/run/lt2w_gov_chain_collect_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_collect_map.kl
+status 0
+
+== lint tests/run/lt2w_gov_collect_opt.kl
+status 0
+
+== lint tests/run/lt2w_gov_enumerate_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_filter_count_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_fold_vec_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_max_by_key_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_partition_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_skip_take_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_unzip_T.kl
+status 0
+
+== lint tests/run/lt2w_gov_zip_T.kl
+status 0
+
+== lint tests/run/lt2w_r9h_writable_reads.kl
+status 0
+
+== lint tests/run/lt2w_template_itermut_dyn_for.kl
+status 0
+err| tests/run/lt2w_template_itermut_dyn_for.kl:20:9: warning: `x` is never read
+err| 20 |     for x in xs.iter_mut() {
+err|    |         ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lt2x_a01_body_fnmut_inferred.kl
+status 0
+
+== lint tests/run/lt2x_a02_body_fnmut_underscore.kl
+status 0
+
+== lint tests/run/lt2x_a03_sig_result_plus_a.kl
+status 0
+
+== lint tests/run/lt2x_a04_body_let_view_struct.kl
+status 0
+
+== lint tests/run/lt2x_a05_param_plus_a.kl
+status 0
+
+== lint tests/run/lt2x_a06_lend_const_dyn.kl
+status 0
+
+== lint tests/run/lt2x_a07_move_to_local.kl
+status 0
+
+== lint tests/run/lt2x_a08_reassign_var.kl
+status 0
+
+== lint tests/run/lt2x_a09_dyn_str_push.kl
+status 0
+
+== lint tests/run/lt2x_a10_array_str_literal.kl
+status 0
+
+== lint tests/run/lt2x_a11_collect_words.kl
+status 0
+
+== lint tests/run/lt2x_a12_collect_static_strs.kl
+status 0
+
+== lint tests/run/lt2x_a13_for_by_value.kl
+status 0
+
+== lint tests/run/lt2x_a14_for_array.kl
+status 0
+
+== lint tests/run/lt2x_a15_insert_truncate_clear.kl
+status 0
+
+== lint tests/run/lt2x_a17_dyn_call_view_result.kl
+status 0
+
+== lint tests/run/lt2x_a18_inherent_method_plus_a.kl
+status 0
+
+== lint tests/run/lt2x_a19_value_test_static.kl
+status 0
+
+== lint tests/run/lt2x_a20_two_params_one_lifetime.kl
+status 0
+
+== lint tests/run/lt2x_a21_drop_in_scope.kl
+status 0
+err| tests/run/lt2x_a21_drop_in_scope.kl:11:13: warning: `g` is never read
+err| 11 |         let g: box dyn Tag = box Guard { s: a[..] };
+err|    |             ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/lt2x_a21_drop_in_scope.kl:11:34: warning: this `Guard` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 11 |         let g: box dyn Tag = box Guard { s: a[..] };
+err|    |                                  ^^^^^^^^^^^^^^^^^^
+err| tests/run/lt2x_a21_drop_in_scope.kl:5:1: note: `Guard` has a `Drop`, which then wouldn't run (when its `s` is 0)
+err| 5 | impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: give `Guard` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/lt2x_a22_elem_assign.kl
+status 0
+
+== lint tests/run/lt2x_a23_fnmut_to_param.kl
+status 0
+
+== lint tests/run/lt2x_a24_lend_mut_dyn.kl
+status 0
+
+== lint tests/run/lt2x_a25_cast_in_body.kl
+status 0
+
+== lint tests/run/lt2x_a26_return_param_box.kl
+status 0
+
+== lint tests/run/lt2x_a27_array_copy.kl
+status 0
+
+== lint tests/run/lt2x_a28_str_read_out_and_kept.kl
+status 0
+
+== lint tests/run/lt2x_fr1_b02_fnonce_plus_a.kl
+status 0
+
+== lint tests/run/lt2x_fr1_b04_byvalue_slot_static_viewstruct.kl
+status 0
+
+== lint tests/run/lt2x_fr1_c01_static_params_in_active.kl
+status 0
+
+== lint tests/run/lt2x_fr1_c06_static_param_beside_plus_a.kl
+status 0
+
+== lint tests/run/lt2x_fr1_c07_static_ws_param_active.kl
+status 0
+
+== lint tests/run/lt2x_fr1_e01_field_ws_read.kl
+status 0
+
+== lint tests/run/lt2x_fr1_e02_global_arr_read.kl
+status 0
+
+== lint tests/run/lt2x_fr1_e03_ptr_ws_read.kl
+status 0
+err| tests/run/lt2x_fr1_e03_ptr_ws_read.kl:11:4: warning: function `rd` is never used
+err| 11 | fn rd(p: *const [dyn]str) -> str { p[0] }
+err|    |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt2x_fr1_e07_field_ws_once.kl
+status 0
+
+== lint tests/run/lt2x_fr1_z08_boxed_fnonce_moved_call.kl
+status 0
+err| tests/run/lt2x_fr1_z08_boxed_fnonce_moved_call.kl:10:4: warning: function `keep` is never used
+err| 10 | fn keep(b: box dyn Show) { G.push(b); }
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/lt2x_g01_underscore_param_global.kl
+status 0
+
+== lint tests/run/lt2x_g02_underscore_result.kl
+status 0
+
+== lint tests/run/lt2x_g03_static_dyn_str_from_static_local.kl
+status 0
+
+== lint tests/run/lt2x_g04_static_box_global.kl
+status 0
+
+== lint tests/run/lt2x_g05_static_array_global.kl
+status 0
+
+== lint tests/run/lt2x_g06_static_plus_static.kl
+status 0
+
+== lint tests/run/lt2x_g07_dyn_str_param_static.kl
+status 0
+
+== lint tests/run/lt2x_g08_closure_box_move.kl
+status 0
+
+== lint tests/run/lt2x_gv01_body_underscore_static_global.kl
+status 0
+
+== lint tests/run/lt2x_gv02_closure_static_store.kl
+status 0
+
+== lint tests/run/lt2x_gv03_shadow_global_name.kl
+status 0
+
+== lint tests/run/lt2x_gv04_elem_ptr_static.kl
+status 0
+
+== lint tests/run/lt2x_r04_kl_only_reassign.kl
+status 0
+
+== lint tests/run/lt2x_r05_break_value.kl
+status 0
+
+== lint tests/run/lt2x_r06_box_then_coerce.kl
+status 0
+
+== lint tests/run/lt2x_r9_str_push_closure.kl
+status 0
+
+== lint tests/run/lt3b_fresh_lifetime_one.kl
+status 0
+
+== lint tests/run/lt3b_fresh_lifetime_two.kl
+status 0
+
+== lint tests/run/lt3b_g02_into_iter_strs.kl
+status 0
+
+== lint tests/run/lt3b_m2_adapter_help.kl
+status 0
+
+== lint tests/run/lt3b_swap_bytes_parts.kl
+status 0
+
+== lint tests/run/lt3b_swap_iter_parts.kl
+status 0
+
+== lint tests/run/lt3b_two_lts_iter_mut_part.kl
+status 0
+
+== lint tests/run/lt3b_two_lts_struct_parts.kl
+status 0
+
+== lint tests/run/lts_append_via_copy_none.kl
+status 0
+
+== lint tests/run/lts_arr2_pass_none.kl
+status 0
+
+== lint tests/run/lts_boxdyn_local_none.kl
+status 0
+
+== lint tests/run/lts_byval_writable_apart_none.kl
+status 0
+err| tests/run/lts_byval_writable_apart_none.kl:10:9: warning: `src` is never read
+err| 10 |     let src = format("hello src");
+err|    |         ^^^
+err|   = help: name it `_src` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lts_dyn_in_vec_none.kl
+status 0
+
+== lint tests/run/lts_dyn_param_none.kl
+status 0
+
+== lint tests/run/lts_dyn_ptrs_none.kl
+status 0
+
+== lint tests/run/lts_dyn_view_result_none.kl
+status 0
+
+== lint tests/run/lts_field_of_marked_none.kl
+status 0
+
+== lint tests/run/lts_fix_i13_ro_views_push.kl
+status 0
+
+== lint tests/run/lts_fix_l01_ret_tuple_elem.kl
+status 0
+
+== lint tests/run/lts_fix_l02_ret_opt_elem.kl
+status 0
+
+== lint tests/run/lts_fix_l04_ret_ptr_elem.kl
+status 0
+
+== lint tests/run/lts_fix_s03d_arr_slice_call.kl
+status 0
+
+== lint tests/run/lts_for_ref_none.kl
+status 0
+
+== lint tests/run/lts_fu5_slice_binding_read.kl
+status 0
+
+== lint tests/run/lts_fu7_closure_capture_read.kl
+status 0
+
+== lint tests/run/lts_fu7_closure_in_loop.kl
+status 0
+err| tests/run/lts_fu7_closure_in_loop.kl:11:21: warning: `k` is never read
+err| 11 |             W { vs, k } => {
+err|    |                     ^
+err|   = help: name it `_k` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/lts_fu9_pass_addr.kl
+status 0
+
+== lint tests/run/lts_fu_for_held_enum.kl
+status 0
+
+== lint tests/run/lts_fu_for_held_local.kl
+status 0
+
+== lint tests/run/lts_fu_for_held_owners.kl
+status 0
+
+== lint tests/run/lts_fu_for_held_param.kl
+status 0
+
+== lint tests/run/lts_fu_kl_only_copy.kl
+status 0
+
+== lint tests/run/lts_fu_ro_match.kl
+status 0
+
+== lint tests/run/lts_fu_ro_match_vb1.kl
+status 0
+
+== lint tests/run/lts_insert_elem_none.kl
+status 0
+
+== lint tests/run/lts_nested_owner_none.kl
+status 0
+
+== lint tests/run/lts_option_ret_none.kl
+status 0
+
+== lint tests/run/lts_pass_ref_held_none.kl
+status 0
+
+== lint tests/run/lts_push_static_param_none.kl
+status 0
+
+== lint tests/run/lts_r4_dy3_dyn_map_noescape.kl
+status 0
+
+== lint tests/run/lts_r4_sp1_swap_two_parts.kl
+status 0
+
+== lint tests/run/lts_r4_sw5_swap_whole_stale2.kl
+status 0
+
+== lint tests/run/lts_r5_gr1_raw_dynstr_main.kl
+status 0
+
+== lint tests/run/lts_r5_ns1ok_swap_nested_sound.kl
+status 0
+
+== lint tests/run/lts_r5_twoleaves_swap.kl
+status 0
+
+== lint tests/run/lts_r6_og3b_noswap_storeback.kl
+status 0
+
+== lint tests/run/lts_r6_sf1b_noswap.kl
+status 0
+
+== lint tests/run/lts_r8_g1_twophase_tuplepart.kl
+status 0
+
+== lint tests/run/lts_r8_g2_twophase_vsfield.kl
+status 0
+
+== lint tests/run/lts_r8_g3_storeback_inexact.kl
+status 0
+
+== lint tests/run/lts_r8_w4_swap_via_view_storeback.kl
+status 0
+
+== lint tests/run/lts_recursive_list.kl
+status 0
+
+== lint tests/run/lts_ret_box_none.kl
+status 0
+
+== lint tests/run/lts_ret_dyn_none.kl
+status 0
+
+== lint tests/run/lts_rev_v1_byval_plain_owner.kl
+status 0
+
+== lint tests/run/lts_slice_pass_none.kl
+status 0
+
+== lint tests/run/lts_swap_locals_none.kl
+status 0
+
+== lint tests/run/lts_take_owner_none.kl
+status 0
+
+== lint tests/run/lts_template_id_none.kl
+status 0
+
+== lint tests/run/lts_w09_dyn_of_view_structs.kl
+status 0
+
+== lint tests/run/lts_w10_box_of_view_struct.kl
+status 0
+
+== lint tests/run/lts_w11_ptr_dyn_view_struct.kl
+status 0
+
+== lint tests/run/lts_w14_option_owning.kl
+status 0
+
+== lint tests/run/lts_w15_tuple_owning.kl
+status 0
+
+== lint tests/run/main_result_enum.kl
+status 0
+
+== lint tests/run/main_result_errno.kl
+status 0
+
+== lint tests/run/main_result_ok.kl
+status 0
+
+== lint tests/run/main_result_str.kl
+status 0
+
+== lint tests/run/main_result_string.kl
+status 0
+
+== lint tests/run/main_result_struct.kl
+status 0
+
+== lint tests/run/match_catchall.kl
+status 0
+
+== lint tests/run/match_review.kl
+status 0
+
+== lint tests/run/match_wide_alternatives.kl
+status 0
+
+== lint tests/run/match_zeroed_inner.kl
+status 0
+
+== lint tests/run/methods.kl
+status 0
+
+== lint tests/run/methods_borrow_ok.kl
+status 0
+
+== lint tests/run/methods_deref_receiver.kl
+status 0
+
+== lint tests/run/methods_modules/main.kl
+status 0
+
+== lint tests/run/methods_owners.kl
+status 0
+
+== lint tests/run/methods_receiver_forms.kl
+status 0
+
+== lint tests/run/methods_register.kl
+status 0
+
+== lint tests/run/methods_self_read_loan.kl
+status 0
+
+== lint tests/run/methods_value_in_global.kl
+status 0
+
+== lint tests/run/methods_value_only.kl
+status 0
+
+== lint tests/run/modules/main.kl
+status 0
+
+== lint tests/run/modules_checked/main.kl
+status 0
+
+== lint tests/run/modules_every/main.kl
+status 0
+
+== lint tests/run/moves.kl
+status 0
+
+== lint tests/run/negative_index_panic.kl
+status 0
+
+== lint tests/run/nest_match_arm_500.kl
+status 0
+
+== lint tests/run/nest_match_arm_blocks_509.kl
+status 0
+
+== lint tests/run/nest_match_arm_ifs_509.kl
+status 0
+
+== lint tests/run/nest_match_arm_loops_170.kl
+status 0
+
+== lint tests/run/nested_loops.kl
+status 0
+err| tests/run/nested_loops.kl:37:11: warning: `else { if .. }` can be `else if ..`
+err| 37 |         } else {
+err|    |           ^^^^^^
+err|   = note: lint `collapsible_else_if` (style)
+
+== lint tests/run/nested_owners.kl
+status 0
+
+== lint tests/run/nested_patterns.kl
+status 0
+
+== lint tests/run/null_deref_panic.kl
+status 0
+
+== lint tests/run/null_fn_panic.kl
+status 0
+
+== lint tests/run/one_input.kl
+status 0
+
+== lint tests/run/oob_panic.kl
+status 0
+
+== lint tests/run/oom_panic.kl
+status 0
+
+== lint tests/run/op_values.kl
+status 0
+
+== lint tests/run/option.kl
+status 0
+
+== lint tests/run/option_expect.kl
+status 0
+
+== lint tests/run/option_modules/main.kl
+status 0
+
+== lint tests/run/option_owners.kl
+status 0
+
+== lint tests/run/option_review.kl
+status 0
+
+== lint tests/run/option_unwrap_none.kl
+status 0
+
+== lint tests/run/option_views.kl
+status 0
+
+== lint tests/run/os_args.kl
+status 0
+
+== lint tests/run/os_command_bad_fields.kl
+status 0
+
+== lint tests/run/os_command_output.kl
+status 0
+
+== lint tests/run/os_command_status.kl
+status 0
+
+== lint tests/run/os_eprint.kl
+status 0
+
+== lint tests/run/os_exit.kl
+status 0
+
+== lint tests/run/os_exit_range.kl
+status 0
+
+== lint tests/run/os_file_empty.kl
+status 0
+err| tests/run/os_file_empty.kl:30:5: warning: the `Result` of this call is never looked at
+err| 30 |     a.close();
+err|    |     ^^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/run/os_file_empty.kl:32:5: warning: the `Result` of this call is never looked at
+err| 32 |     b.close();
+err|    |     ^^^^^^^^^
+err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
+err|   = note: lint `unused_result` (correctness)
+err| tests/run/os_file_empty.kl:38:9: warning: `left` is never read
+err| 38 |     let left = os.open(p)?;
+err|    |         ^^^^
+err|   = help: name it `_left` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/os_files.kl
+status 0
+err| tests/run/os_files.kl:83:9: warning: `i` is never read
+err| 83 |     for i in 0..65 {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/os_files.kl:89:9: warning: `i` is never read
+err| 89 |     for i in 0..65 {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/os_leak_file.kl
+status 0
+
+== lint tests/run/os_path_nul.kl
+status 0
+
+== lint tests/run/os_permission.kl
+status 0
+
+== lint tests/run/os_pipe.kl
+status 0
+err| tests/run/os_pipe.kl:70:9: warning: `k` is never read
+err| 70 |     for k in 0..ROUNDS {
+err|    |         ^
+err|   = help: name it `_k` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/os_prompt.kl
+status 0
+
+== lint tests/run/os_spawn_export_own/main.kl
+status 0
+
+== lint tests/run/os_spawn_extern_own/main.kl
+status 0
+
+== lint tests/run/os_spawn_in_string/main.kl
+status 0
+
+== lint tests/run/os_stdin.kl
+status 0
+
+== lint tests/run/os_stdin_big.kl
+status 0
+
+== lint tests/run/os_stdin_empty.kl
+status 0
+
+== lint tests/run/os_stdin_end.kl
+status 0
+
+== lint tests/run/os_tempfile.kl
+status 0
+
+== lint tests/run/os_tempfile_relative_tmpdir.kl
+status 0
+
+== lint tests/run/os_time.kl
+status 0
+
+== lint tests/run/ownfix_cost_local_dyn.kl
+status 0
+
+== lint tests/run/ownfix_cost_local_lit.kl
+status 0
+
+== lint tests/run/ownfix_ok_iter_items.kl
+status 0
+
+== lint tests/run/ownfix_ok_local_use.kl
+status 0
+
+== lint tests/run/ownfix_ok_static_text.kl
+status 0
+
+== lint tests/run/ownfix_ok_with_instance.kl
+status 0
+
+== lint tests/run/packed_agg.kl
+status 0
+
+== lint tests/run/packed_n.kl
+status 0
+
+== lint tests/run/panic_builtin.kl
+status 0
+
+== lint tests/run/partition_unzip.kl
+status 0
+
+== lint tests/run/pointers.kl
+status 0
+
+== lint tests/run/print_eprint.kl
+status 0
+
+== lint tests/run/print_format.kl
+status 0
+
+== lint tests/run/print_handler.kl
+status 0
+
+== lint tests/run/print_os_error.kl
+status 0
+
+== lint tests/run/print_raw_keys/main.kl
+status 0
+
+== lint tests/run/print_values.kl
+status 0
+
+== lint tests/run/r9h_reads_ok.kl
+status 0
+
+== lint tests/run/random_no_trng.kl
+status 0
+
+== lint tests/run/random_rng.kl
+status 0
+
+== lint tests/run/range_len_panic.kl
+status 0
+
+== lint tests/run/range_overlap.kl
+status 0
+err| tests/run/range_overlap.kl:8:9: warning: multiple patterns overlap on their endpoints: this range and one above both match `50`
+err| 8 |         50..=100 => "mid",
+err|   |         ^^^^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+err| tests/run/range_overlap.kl:9:9: warning: multiple patterns overlap on their endpoints: this range and one above both match `100`
+err| 9 |         100..=u8.MAX => "high",
+err|   |         ^^^^^^^^^^^^
+err|   = note: the value goes to the arm above
+err|   = help: if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)
+
+== lint tests/run/range_patterns.kl
+status 0
+
+== lint tests/run/range_values.kl
+status 0
+
+== lint tests/run/ranges_step.kl
+status 0
+
+== lint tests/run/raw_slice_bounds.kl
+status 0
+
+== lint tests/run/raw_slice_null.kl
+status 0
+
+== lint tests/run/reborrow.kl
+status 0
+
+== lint tests/run/recursion.kl
+status 0
+
+== lint tests/run/rest_patterns.kl
+status 0
+
+== lint tests/run/result.kl
+status 0
+
+== lint tests/run/result_unwrap_err.kl
+status 0
+
+== lint tests/run/result_unwrap_ok.kl
+status 0
+
+== lint tests/run/rev_adapters.kl
+status 0
+
+== lint tests/run/rev_ranges.kl
+status 0
+
+== lint tests/run/rev_user.kl
+status 0
+
+== lint tests/run/review2_fp_guard.kl
+status 0
+
+== lint tests/run/review2_fp_guard2.kl
+status 0
+
+== lint tests/run/review2_tm4b.kl
+status 0
+
+== lint tests/run/review3_guard_loop.kl
+status 0
+
+== lint tests/run/review3_jn1.kl
+status 0
+
+== lint tests/run/review5_fp2.kl
+status 0
+
+== lint tests/run/review5_g1.kl
+status 0
+
+== lint tests/run/review5_g2.kl
+status 0
+
+== lint tests/run/review5_g3.kl
+status 0
+
+== lint tests/run/review5_nested_null.kl
+status 0
+
+== lint tests/run/scopes.kl
+status 0
+
+== lint tests/run/sh2d3_try_into_generic.kl
+status 0
+
+== lint tests/run/sh5f1_f8_return.kl
+status 0
+
+== lint tests/run/sh5f1_r9_str_holders.kl
+status 0
+
+== lint tests/run/sh5f2_flow_case_param_labels.kl
+status 0
+
+== lint tests/run/sh5f2_flow_case_self_flow.kl
+status 0
+
+== lint tests/run/sh5g_static_placeholder.kl
+status 0
+
+== lint tests/run/sh5g_static_placeholder_beside.kl
+status 0
+
+== lint tests/run/sh6s3_len_const_type.kl
+status 0
+
+== lint tests/run/sh6s3_qualified_len.kl
+status 0
+
+== lint tests/run/sieve.kl
+status 0
+
+== lint tests/run/slice_inclusive_max_panic.kl
+status 0
+
+== lint tests/run/slice_inclusive_panic.kl
+status 0
+
+== lint tests/run/slice_inclusive_start_panic.kl
+status 0
+
+== lint tests/run/slice_panic.kl
+status 0
+
+== lint tests/run/slices.kl
+status 0
+
+== lint tests/run/sort.kl
+status 0
+
+== lint tests/run/state_machine.kl
+status 0
+
+== lint tests/run/step_by_zero.kl
+status 0
+
+== lint tests/run/string_builder.kl
+status 0
+
+== lint tests/run/string_order.kl
+status 0
+
+== lint tests/run/strings.kl
+status 0
+
+== lint tests/run/strmap_wordcount.kl
+status 0
+
+== lint tests/run/structs.kl
+status 0
+
+== lint tests/run/tagged_unions.kl
+status 0
+
+== lint tests/run/text_helpers.kl
+status 0
+
+== lint tests/run/traits_bare_fn_value.kl
+status 0
+
+== lint tests/run/traits_basic.kl
+status 0
+
+== lint tests/run/traits_derive.kl
+status 0
+
+== lint tests/run/traits_drop.kl
+status 0
+err| tests/run/traits_drop.kl:45:5: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 45 |     Token { id: id }
+err|    |     ^^^^^^^^^^^^^^^^
+err| tests/run/traits_drop.kl:36:1: note: `Token` has a `Drop`, which then wouldn't run (when its `id` is 0)
+err| 36 | impl Drop for Token {
+err|    | ^
+err|   = help: give `Token` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Token` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/traits_drop_padding.kl
+status 0
+
+== lint tests/run/traits_every.kl
+status 0
+
+== lint tests/run/traits_many.kl
+status 0
+
+== lint tests/run/traits_modules/main.kl
+status 0
+
+== lint tests/run/traits_names/main.kl
+status 0
+
+== lint tests/run/traits_panic.kl
+status 0
+
+== lint tests/run/traits_panic_fmt.kl
+status 0
+
+== lint tests/run/traits_prelude.kl
+status 0
+
+== lint tests/run/traits_review_a_clone_drop.kl
+status 0
+err| tests/run/traits_review_a_clone_drop.kl:20:9: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 20 |         Token { n: self.n + 100 }
+err|    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/traits_review_a_clone_drop.kl:10:1: note: `Token` has a `Drop`, which then wouldn't run (when its `n` is 0)
+err| 10 | impl Drop for Token {
+err|    | ^
+err|   = help: give `Token` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Token` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err| tests/run/traits_review_a_clone_drop.kl:26:5: warning: this `Token` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 26 |     Token { n: n }
+err|    |     ^^^^^^^^^^^^^^
+err| tests/run/traits_review_a_clone_drop.kl:10:1: note: `Token` has a `Drop`, which then wouldn't run (when its `n` is 0)
+err| 10 | impl Drop for Token {
+err|    | ^
+err|   = help: give `Token` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Token` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/traits_review_a_handler_drop.kl
+status 0
+
+== lint tests/run/traits_review_a_nested_drop.kl
+status 0
+err| tests/run/traits_review_a_nested_drop.kl:62:13: warning: this `Slot` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 62 |     let s = Slot.Empty;
+err|    |             ^^^^^^^^^^
+err| tests/run/traits_review_a_nested_drop.kl:35:1: note: `Slot` has a `Drop`, which then wouldn't run
+err| 35 | impl Drop for Slot {
+err|    | ^
+err|   = help: give `Slot` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Slot` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/traits_review_a_zero_padding.kl
+status 0
+err| tests/run/traits_review_a_zero_padding.kl:41:5: warning: this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 41 |     T { arr: [Pad { a: 0, b: 0 }, Pad { a: 0, b: 0 }], grid: [[Pad { a: 0, b: 0 }, Pad { a: 0, b: 0 }], [Pad { a: 0, b: 0 }, Pad { a: 0, b: 0 }]], tup: (0, 0), p: P4 { a: 0, b: 0 }, q: Bits { a: 0, b: 0 }, es: [E.Z(0, 0), E.Z(0, 0)], id: 0 }
+err|    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/traits_review_a_zero_padding.kl:22:1: note: `T` has a `Drop`, which then wouldn't run (when its `arr`, `grid`, `tup`, `p`, `q`, `es` are all 0)
+err| 22 | impl Drop for T {
+err|    | ^
+err|   = help: give `T` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `T` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/traits_review_b_append.kl
+status 0
+
+== lint tests/run/traits_review_b_calls.kl
+status 0
+
+== lint tests/run/traits_review_b_checked_panic.kl
+status 0
+
+== lint tests/run/traits_review_b_checked_unwrap.kl
+status 0
+
+== lint tests/run/traits_review_b_clone_copy.kl
+status 0
+
+== lint tests/run/traits_review_b_cmp.kl
+status 0
+
+== lint tests/run/traits_review_b_formatter.kl
+status 0
+
+== lint tests/run/traits_review_b_names.kl
+status 0
+
+== lint tests/run/traits_review_b_print_view.kl
+status 0
+err| tests/run/traits_review_b_print_view.kl:32:63: warning: this prints `self` with the `Display` being written, which calls this `fmt` again, without end
+err| 32 | impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }
+err|    |                                                               ^^^^
+err|   = help: write its fields (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`)
+
+== lint tests/run/traits_shadow/main.kl
+status 0
+
+== lint tests/run/traits_shadow_device.kl
+status 0
+
+== lint tests/run/traits_tour.kl
+status 0
+err| tests/run/traits_tour.kl:68:13: warning: this `Named` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 68 |     var n = Named { name: format("n"), tags: [] };
+err|    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err| tests/run/traits_tour.kl:48:1: note: `Named` has a `Drop`, which then wouldn't run (when its `name` is 0)
+err| 48 | impl Drop for Named {
+err|    | ^
+err|   = help: give `Named` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Named` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/traits_views.kl
+status 0
+
+== lint tests/run/traits_wd15.kl
+status 0
+
+== lint tests/run/tree.kl
+status 0
+err| tests/run/tree.kl:45:9: warning: `i` is never read
+err| 45 |     for i in 0..50 {
+err|    |         ^
+err|   = help: name it `_i` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/tuple_owners.kl
+status 0
+
+== lint tests/run/tuplehole_caps_ok.kl
+status 0
+
+== lint tests/run/tuplehole_loops_ok.kl
+status 0
+
+== lint tests/run/tuplehole_ok.kl
+status 0
+
+== lint tests/run/tuplehole_parts_ok.kl
+status 0
+err| tests/run/tuplehole_parts_ok.kl:13:4: warning: function `get_x` is never used
+err| 13 | fn get_x(p: *Pair) -> *i64 { &p.x }
+err|    |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:14:4: warning: function `get_mut` is never used
+err| 14 | fn get_mut(a: *[dyn]i64, i: i64) -> *i64 { &a[i] }
+err|    |    ^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:15:4: warning: function `peek` is never used
+err| 15 | fn peek(a: *const [dyn]i64) -> i64 { a[0] }
+err|    |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:16:4: warning: function `add_to` is never used
+err| 16 | fn add_to(p: *i64, v: i64) { *p += v; }
+err|    |    ^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:72:4: warning: function `mko_q13_match_call` is never used
+err| 72 | fn mko_q13_match_call(p: *Pair) -> Option<(*i64, *i64)> { Some((&p.x, &p.y)) }
+err|    |    ^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:77:4: warning: function `mk_q14_iflet_call_option` is never used
+err| 77 | fn mk_q14_iflet_call_option(p: *Pair) -> (*i64, *i64) { (&p.x, &p.y) }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:135:4: warning: function `swr_u04_ro_elem` is never used
+err| 135 | fn swr_u04_ro_elem(t: (*i64, str)) -> (str, *i64) { (t.1, t.0) }
+err|     |    ^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:136:4: warning: function `wr2_u04_ro_elem` is never used
+err| 136 | fn wr2_u04_ro_elem(t: (*i64, str)) { *t.0 += 1; print(t.1, "\n"); }
+err|     |    ^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:141:4: warning: function `gw_u05_ro_str_elem` is never used
+err| 141 | fn gw_u05_ro_str_elem(t: (*const i64, *i64)) -> *i64 { t.1 }
+err|     |    ^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:142:4: warning: function `wr_u05_ro_str_elem` is never used
+err| 142 | fn wr_u05_ro_str_elem(t: (*i64, *const i64)) { *t.0 += 1; print(*t.1, "\n"); }
+err|     |    ^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/tuplehole_verify2_ok.kl
+status 0
+err| tests/run/tuplehole_verify2_ok.kl:11:4: warning: function `each0` is never used
+err| 11 | fn each0<F: FnMut()>(f: F) { var f = f; f(); }
+err|    |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:14:4: warning: function `bad3_q01_nested_rot` is never used
+err| 14 | fn bad3_q01_nested_rot(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:21:4: warning: function `bad3_q02_nested_inner_swap` is never used
+err| 21 | fn bad3_q02_nested_inner_swap(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:27:4: warning: function `badn_q03_triple_rot` is never used
+err| 27 | fn badn_q03_triple_rot(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:34:4: warning: function `badn_q04_triple_swap_read2` is never used
+err| 34 | fn badn_q04_triple_swap_read2(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:41:4: warning: function `badn_q05_triple_swap02` is never used
+err| 41 | fn badn_q05_triple_swap02(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:48:4: warning: function `bump3_n02_nested_mine` is never used
+err| 48 | fn bump3_n02_nested_mine(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:49:4: warning: function `bad3_n02_nested_mine` is never used
+err| 49 | fn bad3_n02_nested_mine(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:51:4: warning: function `bado_n02_nested_mine` is never used
+err| 51 | fn bado_n02_nested_mine(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+err|    |    ^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:52:4: warning: function `badc_n02_nested_mine` is never used
+err| 52 | fn badc_n02_nested_mine(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:58:4: warning: function `bump3_n03_nested_swap_inner` is never used
+err| 58 | fn bump3_n03_nested_swap_inner(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:59:4: warning: function `bad3_n03_nested_swap_inner` is never used
+err| 59 | fn bad3_n03_nested_swap_inner(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:60:4: warning: function `badn_n03_nested_swap_inner` is never used
+err| 60 | fn badn_n03_nested_swap_inner(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:61:4: warning: function `bado_n03_nested_swap_inner` is never used
+err| 61 | fn bado_n03_nested_swap_inner(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:62:4: warning: function `badc_n03_nested_swap_inner` is never used
+err| 62 | fn badc_n03_nested_swap_inner(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:68:4: warning: function `bump3_n10_triple_rot` is never used
+err| 68 | fn bump3_n10_triple_rot(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+err|    |    ^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:70:4: warning: function `badn_n10_triple_rot` is never used
+err| 70 | fn badn_n10_triple_rot(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:71:4: warning: function `bado_n10_triple_rot` is never used
+err| 71 | fn bado_n10_triple_rot(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+err|    |    ^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:72:4: warning: function `badc_n10_triple_rot` is never used
+err| 72 | fn badc_n10_triple_rot(t: (*const String, *String)) { let s: str = *t.0; bad((s, t.1)); }
+err|    |    ^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:114:4: warning: function `bump3_r02_const_elem_mine` is never used
+err| 114 | fn bump3_r02_const_elem_mine(t: ((*i64, *i64), *i64)) { let u = t.0.0; *t.0.1 += 1; *t.1 += 1; print(*u, "\n"); }
+err|     |    ^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:115:4: warning: function `bad3_r02_const_elem_mine` is never used
+err| 115 | fn bad3_r02_const_elem_mine(t: (*String, *String, *String)) { bad2((t.0, t.2)); bad2((t.1, t.2)); bad2((t.0, t.1)); }
+err|     |    ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:116:4: warning: function `badn_r02_const_elem_mine` is never used
+err| 116 | fn badn_r02_const_elem_mine(t: ((*String, *String), *String)) { bad2(t.0); bad2((t.0.0, t.1)); bad2((t.0.1, t.1)); }
+err|     |    ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_verify2_ok.kl:117:4: warning: function `bado_r02_const_elem_mine` is never used
+err| 117 | fn bado_r02_const_elem_mine(t: (Option<str>, *String)) { let u = t.0; *t.1 = format("replacement text that is long enough"); if let Some(s) = u { print(s, "\n"); } }
+err|     |    ^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/tuplehole_verify3_ok.kl
+status 0
+
+== lint tests/run/tuples.kl
+status 0
+
+== lint tests/run/uart_poll.kl
+status 0
+
+== lint tests/run/uart_shell.kl
+status 0
+
+== lint tests/run/unions_bitfields.kl
+status 0
+
+== lint tests/run/unit.kl
+status 0
+
+== lint tests/run/unsafe_fn/main.kl
+status 0
+
+== lint tests/run/unsafe_list.kl
+status 0
+
+== lint tests/run/unwrap_err_ok_value.kl
+status 0
+
+== lint tests/run/unwrap_err_value.kl
+status 0
+
+== lint tests/run/unwrap_through_view.kl
+status 0
+err| tests/run/unwrap_through_view.kl:4:4: warning: function `mk` is never used
+err| 4 | fn mk() -> String { var s: String = []; append(&s, "e"); s }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_b34c.kl
+status 0
+
+== lint tests/run/vareview_core_b34d.kl
+status 0
+
+== lint tests/run/vareview_core_blk1.kl
+status 0
+
+== lint tests/run/vareview_core_blk2.kl
+status 0
+
+== lint tests/run/vareview_core_blk3.kl
+status 0
+
+== lint tests/run/vareview_core_blk4.kl
+status 0
+
+== lint tests/run/vareview_core_cc2.kl
+status 0
+err| tests/run/vareview_core_cc2.kl:9:4: warning: function `grow` is never used
+err| 9 | fn grow<I: Iterator<Item = i64>, F: Fn(i64) -> i64>(it: I, f: F) -> i64 {
+err|   |    ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_df1.kl
+status 0
+
+== lint tests/run/vareview_core_df3.kl
+status 0
+
+== lint tests/run/vareview_core_df4.kl
+status 0
+err| tests/run/vareview_core_df4.kl:13:60: warning: `it` is never read
+err| 13 |     let r3 = match mk(zs.into_iter().map(|x| x + k)) { E.A(it) => 8, E.B => 0 };
+err|    |                                                            ^^
+err|   = help: name it `_it` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vareview_core_df5.kl
+status 0
+
+== lint tests/run/vareview_core_df6.kl
+status 0
+
+== lint tests/run/vareview_core_df7.kl
+status 0
+
+== lint tests/run/vareview_core_en1.kl
+status 0
+
+== lint tests/run/vareview_core_en10.kl
+status 0
+
+== lint tests/run/vareview_core_en11.kl
+status 0
+
+== lint tests/run/vareview_core_en12.kl
+status 0
+
+== lint tests/run/vareview_core_en13.kl
+status 0
+
+== lint tests/run/vareview_core_en14.kl
+status 0
+
+== lint tests/run/vareview_core_en15.kl
+status 0
+
+== lint tests/run/vareview_core_en16.kl
+status 0
+err| tests/run/vareview_core_en16.kl:14:60: warning: `it` is never read
+err| 14 |     let r2 = match mk(ys.into_iter().map(|x| x + k)) { E.A(it) => 7, E.B => 0 };
+err|    |                                                            ^^
+err|   = help: name it `_it` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vareview_core_en2.kl
+status 0
+
+== lint tests/run/vareview_core_en3.kl
+status 0
+
+== lint tests/run/vareview_core_en4.kl
+status 0
+
+== lint tests/run/vareview_core_en5.kl
+status 0
+
+== lint tests/run/vareview_core_en6.kl
+status 0
+
+== lint tests/run/vareview_core_en7.kl
+status 0
+
+== lint tests/run/vareview_core_en9.kl
+status 0
+
+== lint tests/run/vareview_core_ex1.kl
+status 0
+err| tests/run/vareview_core_ex1.kl:35:9: warning: `first` is never read
+err| 35 |     let first = m.next();
+err|    |         ^^^^^
+err|   = help: name it `_first` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vareview_core_fa1.kl
+status 0
+
+== lint tests/run/vareview_core_fa2.kl
+status 0
+
+== lint tests/run/vareview_core_fa2m.kl
+status 0
+
+== lint tests/run/vareview_core_fa3.kl
+status 0
+err| tests/run/vareview_core_fa3.kl:6:4: warning: function `total` is never used
+err| 6 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_fa4.kl
+status 0
+
+== lint tests/run/vareview_core_fa5.kl
+status 0
+
+== lint tests/run/vareview_core_fa6.kl
+status 0
+
+== lint tests/run/vareview_core_fr1.kl
+status 0
+
+== lint tests/run/vareview_core_gov4.kl
+status 0
+
+== lint tests/run/vareview_core_lh1.kl
+status 0
+
+== lint tests/run/vareview_core_own1.kl
+status 0
+
+== lint tests/run/vareview_core_own2.kl
+status 0
+
+== lint tests/run/vareview_core_own3.kl
+status 0
+
+== lint tests/run/vareview_core_pan1.kl
+status 0
+
+== lint tests/run/vareview_core_pan2.kl
+status 0
+
+== lint tests/run/vareview_core_pan3.kl
+status 0
+
+== lint tests/run/vareview_core_pan4.kl
+status 0
+
+== lint tests/run/vareview_core_pan5.kl
+status 0
+
+== lint tests/run/vareview_core_pan6.kl
+status 0
+
+== lint tests/run/vareview_core_pan7.kl
+status 0
+
+== lint tests/run/vareview_core_pm1.kl
+status 0
+
+== lint tests/run/vareview_core_rcv.kl
+status 0
+
+== lint tests/run/vareview_core_tmp1.kl
+status 0
+err| tests/run/vareview_core_tmp1.kl:7:8: warning: method `peek` is never used
+err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
+err|   |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1.kl:11:4: warning: function `viewit` is never used
+err| 11 | fn viewit<I: Iterator<Item = i64>>(w: *W<I>) -> Option<i64> { w.it.next() }
+err|    |    ^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_tmp1_1.kl
+status 0
+err| tests/run/vareview_core_tmp1_1.kl:6:8: warning: method `run` is never used
+err| 6 |     fn run(self: Self) -> i64 { var s = self.n; for v in self.it { s += v; } s }
+err|   |        ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_1.kl:7:8: warning: method `peek` is never used
+err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
+err|   |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_tmp1_2.kl
+status 0
+err| tests/run/vareview_core_tmp1_2.kl:7:8: warning: method `peek` is never used
+err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
+err|   |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_2.kl:9:4: warning: function `total` is never used
+err| 9 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_tmp1_3.kl
+status 0
+err| tests/run/vareview_core_tmp1_3.kl:6:8: warning: method `run` is never used
+err| 6 |     fn run(self: Self) -> i64 { var s = self.n; for v in self.it { s += v; } s }
+err|   |        ^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_3.kl:7:8: warning: method `peek` is never used
+err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
+err|   |        ^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_core_va32d.kl
+status 0
+
+== lint tests/run/vareview_core_va34b.kl
+status 0
+
+== lint tests/run/vareview_core_va34c.kl
+status 0
+
+== lint tests/run/vareview_esc_d03.kl
+status 0
+
+== lint tests/run/vareview_esc_e07.kl
+status 0
+err| tests/run/vareview_esc_e07.kl:4:4: warning: function `total` is never used
+err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_e12.kl
+status 0
+err| tests/run/vareview_esc_e12.kl:4:4: warning: function `total` is never used
+err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_e14.kl
+status 0
+err| tests/run/vareview_esc_e14.kl:4:4: warning: function `total` is never used
+err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_e15.kl
+status 0
+err| tests/run/vareview_esc_e15.kl:4:4: warning: function `total` is never used
+err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_e20.kl
+status 0
+err| tests/run/vareview_esc_e20.kl:4:4: warning: function `total` is never used
+err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_k06.kl
+status 0
+err| tests/run/vareview_esc_k06.kl:4:28: warning: `x` is never read
+err| 4 | fn h<T>(t: T) -> i64 { let x: Option<T> = None; 0 }
+err|   |                            ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vareview_esc_m05.kl
+status 0
+err| tests/run/vareview_esc_m05.kl:5:4: warning: function `total` is never used
+err| 5 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_m08.kl
+status 0
+err| tests/run/vareview_esc_m08.kl:5:4: warning: function `total` is never used
+err| 5 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_m09.kl
+status 0
+err| tests/run/vareview_esc_m09.kl:5:4: warning: function `total` is never used
+err| 5 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_m10.kl
+status 0
+
+== lint tests/run/vareview_esc_t02.kl
+status 0
+err| tests/run/vareview_esc_t02.kl:4:4: warning: function `pr` is never used
+err| 4 | fn pr<A, B>(a: A, b: B) -> P<A, B> { P { a: a, b: b } }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vareview_esc_t03.kl
+status 0
+err| tests/run/vareview_esc_t03.kl:4:4: warning: function `pr` is never used
+err| 4 | fn pr<A, B>(a: A, b: B) -> P<A, B> { P { a: a, b: b } }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_t03.kl:5:47: warning: `p` is never read
+err| 5 | fn main() { var n = 0; let c = || n += 1; var p = P { a: c, b: 0 }; var q = P { a: c, b: 1 }; print(n, "\n"); }
+err|   |                                               ^
+err|   = help: name it `_p` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/vareview_esc_t03.kl:5:73: warning: `q` is never read
+err| 5 | fn main() { var n = 0; let c = || n += 1; var p = P { a: c, b: 0 }; var q = P { a: c, b: 1 }; print(n, "\n"); }
+err|   |                                                                         ^
+err|   = help: name it `_q` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vareview_esc_t06.kl
+status 0
+
+== lint tests/run/vareview_esc_t07.kl
+status 0
+
+== lint tests/run/vareview_esc_t08.kl
+status 0
+
+== lint tests/run/vareview_esc_t09.kl
+status 0
+
+== lint tests/run/vareview_esc_t10.kl
+status 0
+
+== lint tests/run/vareview_esc_t11.kl
+status 0
+
+== lint tests/run/vareview_tools_a1_fnbounds.kl
+status 0
+
+== lint tests/run/vareview_tools_a2_both.kl
+status 0
+
+== lint tests/run/vareview_tools_a3_userstructs.kl
+status 0
+
+== lint tests/run/vareview_tools_a4_opimpls.kl
+status 0
+
+== lint tests/run/vareview_tools_a5_nest.kl
+status 0
+
+== lint tests/run/vareview_tools_a5_nest_alone.kl
+status 0
+
+== lint tests/run/vareview_tools_a6_nest_plus.kl
+status 0
+
+== lint tests/run/vareview_tools_d1.kl
+status 0
+
+== lint tests/run/vareview_tools_g6.kl
+status 0
+
+== lint tests/run/vareview_tools_h1.kl
+status 0
+err| tests/run/vareview_tools_h1.kl:13:9: warning: `r` is never read
+err| 13 |     let r = &m;
+err|    |         ^
+err|   = help: remove it, or name it `_r` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vareview_tools_va34.kl
+status 0
+
+== lint tests/run/vareview_tools_va34b.kl
+status 0
+
+== lint tests/run/vaverify_u1a.kl
+status 0
+err| tests/run/vaverify_u1a.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u1b.kl
+status 0
+err| tests/run/vaverify_u1b.kl:7:4: warning: function `total` is never used
+err| 7 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in it { s += v; } s }
+err|   |    ^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u1b.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u2a.kl
+status 0
+err| tests/run/vaverify_u2a.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u2b.kl
+status 0
+err| tests/run/vaverify_u2b.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u2g.kl
+status 0
+err| tests/run/vaverify_u2g.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u3a.kl
+status 0
+err| tests/run/vaverify_u3a.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u3c.kl
+status 0
+err| tests/run/vaverify_u3c.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_u4.kl
+status 0
+err| tests/run/vaverify_u4.kl:9:4: warning: function `id` is never used
+err| 9 | fn id<T>(x: T) -> T { x }
+err|   |    ^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+
+== lint tests/run/vaverify_w3.kl
+status 0
+err| tests/run/vaverify_w3.kl:4:48: warning: `x` is never read
+err| 4 | fn tk<T>(o: Option<T>) -> i64 { var o = o; let x = take(&o); 1 }
+err|   |                                                ^
+err|   = help: name it `_x` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/vbh_call_ok.kl
+status 0
+
+== lint tests/run/vbh_f8_bump_ok.kl
+status 0
+
+== lint tests/run/vbh_f8_put_long_ok.kl
+status 0
+
+== lint tests/run/vbh_f8_q_twice_ok.kl
+status 0
+
+== lint tests/run/vbh_f8_read_text_then_bump_ok.kl
+status 0
+
+== lint tests/run/vbh_f8_static_ok.kl
+status 0
+
+== lint tests/run/vbh_hoist_block_call_ok.kl
+status 0
+
+== lint tests/run/vbh_lend_const.kl
+status 0
+
+== lint tests/run/vbh_lend_twice.kl
+status 0
+
+== lint tests/run/vbh_let_ok.kl
+status 0
+
+== lint tests/run/vbh_return_lend.kl
+status 0
+
+== lint tests/run/vbh_store_then_read.kl
+status 0
+
+== lint tests/run/vbh_temp_call_ro_ok.kl
+status 0
+
+== lint tests/run/vbh_u_template_lend_plain.kl
+status 0
+
+== lint tests/run/viewadapters_basic.kl
+status 0
+
+== lint tests/run/viewadapters_bytype.kl
+status 0
+
+== lint tests/run/viewadapters_derive.kl
+status 0
+
+== lint tests/run/viewadapters_for.kl
+status 0
+
+== lint tests/run/viewadapters_impls.kl
+status 0
+
+== lint tests/run/viewadapters_jb_rows.kl
+status 0
+
+== lint tests/run/viewadapters_jkind.kl
+status 0
+
+== lint tests/run/viewadapters_library.kl
+status 0
+
+== lint tests/run/viewadapters_modules/main.kl
+status 0
+
+== lint tests/run/viewadapters_nested.kl
+status 0
+
+== lint tests/run/viewadapters_op_template.kl
+status 0
+
+== lint tests/run/viewadapters_owning.kl
+status 0
+
+== lint tests/run/viewadapters_results.kl
+status 0
+
+== lint tests/run/viewadapters_state.kl
+status 0
+
+== lint tests/run/viewadapters_user.kl
+status 0
+
+== lint tests/run/viewadapters_writes.kl
+status 0
+
+== lint tests/run/views.kl
+status 0
+
+== lint tests/run/viewstructs_caller_write_q96.kl
+status 0
+
+== lint tests/run/viewstructs_closures_q17.kl
+status 0
+
+== lint tests/run/viewstructs_drop_q22b.kl
+status 0
+err| tests/run/viewstructs_drop_q22b.kl:9:13: warning: `g` is never read
+err| 9 |         let g = Guard { s: a };
+err|   |             ^
+err|   = help: name it `_g` to keep it
+err|   = note: lint `unused_variable` (unused)
+err| tests/run/viewstructs_drop_q22b.kl:9:17: warning: this `Guard` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 9 |         let g = Guard { s: a };
+err|   |                 ^^^^^^^^^^^^^^
+err| tests/run/viewstructs_drop_q22b.kl:5:1: note: `Guard` has a `Drop`, which then wouldn't run (when its `s` is 0)
+err| 5 | impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = help: give `Guard` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Guard` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+
+== lint tests/run/viewstructs_dyn_q19.kl
+status 0
+
+== lint tests/run/viewstructs_enums.kl
+status 0
+
+== lint tests/run/viewstructs_fields_q09.kl
+status 0
+
+== lint tests/run/viewstructs_fields_q10.kl
+status 0
+
+== lint tests/run/viewstructs_fields_q16.kl
+status 0
+
+== lint tests/run/viewstructs_fields_q21.kl
+status 0
+
+== lint tests/run/viewstructs_fields_q25.kl
+status 0
+
+== lint tests/run/viewstructs_fix_array_field_marked.kl
+status 0
+
+== lint tests/run/viewstructs_fix_byvalue_item.kl
+status 0
+
+== lint tests/run/viewstructs_fix_drop_moved.kl
+status 0
+
+== lint tests/run/viewstructs_fix_generic_impl_method.kl
+status 0
+
+== lint tests/run/viewstructs_fix_print_owning.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_cross_parts.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_part_ok.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_sw6.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_sw7.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_two_parts.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_whole_exact.kl
+status 0
+
+== lint tests/run/viewstructs_fix_swap_whole_stale2.kl
+status 0
+
+== lint tests/run/viewstructs_fix_token_items.kl
+status 0
+
+== lint tests/run/viewstructs_for_ref_forms.kl
+status 0
+
+== lint tests/run/viewstructs_for_ref_q42.kl
+status 0
+
+== lint tests/run/viewstructs_for_ref_q73.kl
+status 0
+
+== lint tests/run/viewstructs_for_ref_r02.kl
+status 0
+
+== lint tests/run/viewstructs_items.kl
+status 0
+
+== lint tests/run/viewstructs_join_q78.kl
+status 0
+
+== lint tests/run/viewstructs_join_q90.kl
+status 0
+
+== lint tests/run/viewstructs_join_q92.kl
+status 0
+
+== lint tests/run/viewstructs_lexer_q01.kl
+status 0
+
+== lint tests/run/viewstructs_lexer_q02.kl
+status 0
+
+== lint tests/run/viewstructs_mark_q48.kl
+status 0
+
+== lint tests/run/viewstructs_mixed_iter.kl
+status 0
+
+== lint tests/run/viewstructs_mixed_q15.kl
+status 0
+
+== lint tests/run/viewstructs_nested_q41.kl
+status 0
+
+== lint tests/run/viewstructs_owning_byvalue.kl
+status 0
+
+== lint tests/run/viewstructs_owning_q14.kl
+status 0
+
+== lint tests/run/viewstructs_parser_q83.kl
+status 0
+
+== lint tests/run/viewstructs_parser_q84.kl
+status 0
+
+== lint tests/run/viewstructs_parser_q85.kl
+status 0
+
+== lint tests/run/viewstructs_parser_q86.kl
+status 0
+
+== lint tests/run/viewstructs_parser_q87.kl
+status 0
+
+== lint tests/run/viewstructs_ref_field.kl
+status 0
+
+== lint tests/run/viewstructs_results.kl
+status 0
+
+== lint tests/run/viewstructs_sh5c_literal_class.kl
+status 0
+
+== lint tests/run/viewstructs_skip_pair.kl
+status 0
+
+== lint tests/run/viewstructs_static_inside_q47.kl
+status 0
+
+== lint tests/run/viewstructs_static_q08.kl
+status 0
+
+== lint tests/run/viewstructs_storage_q07.kl
+status 0
+
+== lint tests/run/viewstructs_storage_q18.kl
+status 0
+
+== lint tests/run/viewstructs_storage_q20.kl
+status 0
+
+== lint tests/run/viewstructs_take_field.kl
+status 0
+err| tests/run/viewstructs_take_field.kl:12:8: warning: method `peek_ptr` is never used
+err| 12 |     fn peek_ptr(var self) -> i64 {
+err|    |        ^^^^^^^^
+err|   = help: remove it, or call it
+err|   = note: lint `dead_code` (unused)
+err| tests/run/viewstructs_take_field.kl:13:13: warning: `p` is never read
+err| 13 |         let p = &self.peeked;
+err|    |             ^
+err|   = help: remove it, or name it `_p` to keep it
+err|   = note: lint `unused_variable` (unused)
+
+== lint tests/run/viewstructs_u1_lexer_q72.kl
+status 0
+
+== lint tests/run/viewstructs_u3_calc_q88.kl
+status 0
+
+== lint tests/run/viewstructs_u4b_ini_q98.kl
+status 0
+
+== lint tests/run/viewstructs_writes_q05.kl
+status 0
+
+== lint tests/run/viewstructs_writes_q30.kl
+status 0
+
+== lint tests/run/viewstructs_writes_q40.kl
+status 0
+
+== lint tests/run/viewstructs_writes_whole.kl
+status 0
+
+== lint tests/run/wait_until_views.kl
+status 0
+
+== lint tests/run/word_count.kl
+status 0

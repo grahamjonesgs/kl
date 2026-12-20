@@ -1,0 +1,20 @@
+// klc lint's `dead_code` when `main` returns a `Result`: the compiler runs it through a wrapper
+// of its own, which is walked for its calls (so `main` and what it calls are reached) but never
+// reported.
+fn parse(s: str) -> Result<i64, str> { // ok: `main` calls it
+    if s.len > 0 {
+        Ok(s.len)
+    } else {
+        Err("empty")
+    }
+}
+
+fn unused_helper() -> i64 { // lint: dead_code
+    1
+}
+
+fn main() -> Result<(), str> { // ok: `main`, through the wrapper
+    let n = parse("abc")?;
+    print(n, "\n");
+    Ok(())
+}

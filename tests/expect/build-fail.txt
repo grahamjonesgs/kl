@@ -7489,6 +7489,126 @@ err|   |                                                                        
 err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
 err| 2 errors found
 
+== build tests/fail/kf17_closure_chain_over_the_limit.kl
+status 1
+err| tests/fail/kf17_closure_chain_over_the_limit.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
+err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl
+status 1
+err| tests/fail/kf17_closure_chain_over_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.kl:14:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
+err| 14 |     for s in v.iter().filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0).filter(|s| (*s).v > 0) { n += s.v; }
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
+err| 1 error found
+
+== build tests/fail/kf17_into_generic_impl_after_where.kl
+status 1
+err| tests/fail/kf17_into_generic_impl_after_where.kl:17:48: error: the method `into` needs `Self.B: Into<S<Self.B>>`
+err| 17 |     fn other(self, b: Self.B) -> S<Self.B> { b.into() }
+err|    |                                                ^^^^
+err| tests/fail/kf17_into_generic_impl_after_where.kl:13:7: note: `Self.B` is declared here, with no bounds
+err| 13 | trait K {
+err|    |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<S<Self.B>>`
+err| 1 error found
+
+== build tests/fail/kf17_into_generic_impl_before_where.kl
+status 1
+err| tests/fail/kf17_into_generic_impl_before_where.kl:10:48: error: the method `into` needs `Self.B: Into<S<Self.B>>`
+err| 10 |     fn other(self, b: Self.B) -> S<Self.B> { b.into() }
+err|    |                                                ^^^^
+err| tests/fail/kf17_into_generic_impl_before_where.kl:7:7: note: `Self.B` is declared here, with no bounds
+err| 7 | trait K {
+err|   |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<S<Self.B>>`
+err| 1 error found
+
+== build tests/fail/kf17_into_through_where_copy.kl
+status 1
+err| tests/fail/kf17_into_through_where_copy.kl:14:45: error: the method `into` needs `Self.B: Into<Self.A>`
+err| 14 |     fn other(self, b: Self.B) -> Self.A { b.into() }
+err|    |                                             ^^^^
+err| tests/fail/kf17_into_through_where_copy.kl:10:7: note: `Self.B` is declared here, with no bounds
+err| 10 | trait K {
+err|    |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<Self.A>`
+err| 1 error found
+
+== build tests/fail/kf17_into_through_where_copy_rev.kl
+status 1
+err| tests/fail/kf17_into_through_where_copy_rev.kl:8:45: error: the method `into` needs `Self.B: Into<Self.A>`
+err| 8 |     fn other(self, b: Self.B) -> Self.A { b.into() }
+err|   |                                             ^^^^
+err| tests/fail/kf17_into_through_where_copy_rev.kl:5:7: note: `Self.B` is declared here, with no bounds
+err| 5 | trait K {
+err|   |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: Into<Self.A>`
+err| 1 error found
+
+== build tests/fail/kf17_tryinto_generic_after_where.kl
+status 1
+err| tests/fail/kf17_tryinto_generic_after_where.kl:12:58: error: the method `try_into` needs `Self.B: TryInto<Result<Self.A, i64>>`
+err| 12 |     fn other(self, b: Self.B) -> Result<Self.A, i64> { b.try_into() }
+err|    |                                                          ^^^^^^^^
+err| tests/fail/kf17_tryinto_generic_after_where.kl:8:7: note: `Self.B` is declared here, with no bounds
+err| 8 | trait K {
+err|   |       ^
+err|   = note: a generic function may do with a `Self.B` only what its bounds allow, so that every type its callers give works
+err|   = help: add `where Self.B: TryInto<Result<Self.A, i64>>`
+err| 1 error found
+
+== build tests/fail/kf18_enum_payload_struct_view_instance.kl
+status 1
+err| tests/fail/kf18_enum_payload_struct_view_instance.kl:8:25: error: a [dyn] array's elements can't be a view (*const F)
+err| 8 | struct R<'a> { fs: [dyn]*const F, gs: Option<[dyn]*const G> }
+err|   |                         ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf18_enum_payload_struct_view_instance.kl:8:51: error: a [dyn] array's elements can't be a view (*const G)
+err| 8 | struct R<'a> { fs: [dyn]*const F, gs: Option<[dyn]*const G> }
+err|   |                                                   ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 2 errors found
+
+== build tests/fail/kf18_enum_payload_view_instance_dangling.kl
+status 1
+err| tests/fail/kf18_enum_payload_view_instance_dangling.kl:7:21: error: a [dyn] array's elements can't be a view (*const F)
+err| 7 | enum E<'a> { A([dyn]*const F), B }
+err|   |                     ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf18_enum_payload_view_instance_dangling.kl:12:18: error: a [dyn] array's elements can't be a view (*const F)
+err| 12 |     var fs: [dyn]*const F = [];
+err|    |                  ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| tests/fail/kf18_enum_payload_view_instance_dangling.kl:18:22: error: a [dyn] array's elements can't be a view (*const F)
+err| 18 |         var gs: [dyn]*const F = [];
+err|    |                      ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 3 errors found
+
+== build tests/fail/kf18_enum_payload_view_instance_first.kl
+status 1
+err| tests/fail/kf18_enum_payload_view_instance_first.kl:5:25: error: a [dyn] array's elements can't be a view (*const F)
+err| 5 | struct R<'a> { fs: [dyn]*const F }
+err|   |                         ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
+== build tests/fail/kf18_enum_payload_view_instance_later.kl
+status 1
+err| tests/fail/kf18_enum_payload_view_instance_later.kl:9:21: error: a [dyn] array's elements can't be a view (*const F)
+err| 9 | enum E<'a> { A([dyn]*const F), B }
+err|   |                     ^^^^^^^^
+err|   = note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+err| 1 error found
+
 == build tests/fail/kf7_held_class_source.kl
 status 1
 err| tests/fail/kf7_held_class_source.kl:22:5: error: cannot append to `xs` while a read-only view of `xs` is in use
@@ -7660,7 +7780,7 @@ err|   = note: a `#[repr(packed)]` struct holds plain data: integers, bools, C-l
 err| tests/fail/layout_errors.kl:20:3: error: unknown attribute `reprr` on a struct
 err| 20 | #[reprr(C)]
 err|    |   ^^^^^
-err|   = note: a struct takes #[repr(C)], #[repr(packed)], #[repr(align(N))], #[allow(all_zero_drop)]
+err|   = note: a struct takes #[repr(C)], #[repr(packed)], #[repr(align(N))], #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
 err|   = help: did you mean `repr`?
 err| tests/fail/layout_errors.kl:24:1: error: a struct takes one `#[repr(...)]`
 err| 24 | #[repr(packed)]
@@ -9574,6 +9694,88 @@ err|    |   ^^^^^^
 err|   = note: only `link_section` is written `#[unsafe(...)]`
 err|   = help: write it without `unsafe(...)`: `#[align...]`
 err| 20 errors found
+
+== build tests/fail/lint_attributes.kl
+status 1
+err| tests/fail/lint_attributes.kl:4:9: error: unknown lint `dead_cod`
+err| 4 | #[allow(dead_cod)]
+err|   |         ^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `dead_code`?
+err| tests/fail/lint_attributes.kl:9:8: error: unknown lint `stlye`
+err| 9 | #[warn(stlye)]
+err|   |        ^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `style`?
+err| tests/fail/lint_attributes.kl:11:12: error: unknown lint `unused_variabl`
+err| 11 |     #[deny(unused_variabl)]
+err|    |            ^^^^^^^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: did you mean `unused_variable`?
+err| tests/fail/lint_attributes.kl:13:7: error: unknown attribute `inline` on a method
+err| 13 |     #[inline]
+err|    |       ^^^^^^
+err|   = note: a method takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+err| tests/fail/lint_attributes.kl:15:5: error: `#[warn]` needs the lint to warn: `#[warn(unused_variable)]`
+err| 15 |     #[warn]
+err|    |     ^^^^^^^
+err| tests/fail/lint_attributes.kl:17:12: error: `#[deny(...)]` takes the name of a lint: `#[deny(unused_variable)]`
+err| 17 |     #[deny(3)]
+err|    |            ^
+err| tests/fail/lint_attributes.kl:19:5: error: an attribute in an `impl` or a trait must come before a function
+err| 19 |     #[allow(unused)]
+err|    |     ^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes.kl:23:3: error: unknown attribute `repr` on a trait
+err| 23 | #[repr(C)]
+err|    |   ^^^^
+err|   = note: a trait takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+err| tests/fail/lint_attributes.kl:25:12: error: unknown lint `warnings`
+err| 25 |     #[deny(warnings)]
+err|    |            ^^^^^^^^
+err|   = note: `#[allow]`, `#[warn]` and `#[deny]` take the names of lints (`klc lint --names` lists them), of their groups (`correctness`, `unused`, `clarity`, `perf`, `style`) or `all`
+err|   = help: `warnings` is the command line's: `klc lint -D warnings` denies every lint still at warn
+err| tests/fail/lint_attributes.kl:29:1: error: `#[allow]` needs the lint to allow: `#[allow(all_zero_drop)]`
+err| 29 | #[allow = "x"]
+err|    | ^^^^^^^^^^^^^^
+err| tests/fail/lint_attributes.kl:32:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 32 | #[allow(all)]
+err|    | ^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes.kl:35:3: error: unknown attribute `inlin` on a function
+err| 35 | #[inlin]
+err|    |   ^^^^^
+err|   = note: a function takes #[allow(LINT)], #[warn(LINT)], #[deny(LINT)]
+err| 12 errors found
+
+== build tests/fail/lint_attributes_close.kl
+status 1
+err| tests/fail/lint_attributes_close.kl:8:5: error: an attribute in an `impl` or a trait must come before a function
+err| 8 |     #[allow(dead_code)]
+err|   |     ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes_close.kl:13:5: error: an attribute in an `impl` or a trait must come before a function
+err| 13 |     #[warn(unused)]
+err|    |     ^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes_close.kl:18:5: error: an attribute in an `impl` or a trait must come before a function
+err| 18 |     #[deny(all)]
+err|    |     ^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 3 errors found
+
+== build tests/fail/lint_attributes_empty.kl
+status 1
+err| tests/fail/lint_attributes_empty.kl:3:1: error: `#[allow()]` names no lint: `#[allow(all_zero_drop)]`
+err| 3 | #[allow()]
+err|   | ^^^^^^^^^^
+err| tests/fail/lint_attributes_empty.kl:6:1: error: `#[warn()]` names no lint: `#[warn(unused_variable)]`
+err| 6 | #[warn()]
+err|   | ^^^^^^^^^
+err| tests/fail/lint_attributes_empty.kl:9:1: error: `#[deny()]` names no lint: `#[deny(unused_variable)]`
+err| 9 | #[deny()]
+err|   | ^^^^^^^^^
+err| 3 errors found
 
 == build tests/fail/linux_lib_methods.kl
 status 1
@@ -14206,14 +14408,6 @@ err| 9 |     bs.iter_mut().for_each(|b| b.bump());
 err|   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: klc's adapters take writable views only from `iter_mut()`, with no trait object beside them (plan §38.38, W1, LD671): what a trait object holds can't be judged from its type
 err|   = help: use the view in concrete code here (`while let Some(x) = it.next()`), or copy the values out
-err| 1 error found
-
-== build tests/fail/lt2w_fr1_g07_deep_ro_filters.kl
-status 1
-err| tests/fail/lt2w_fr1_g07_deep_ro_filters.kl:9:14: error: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Filter<iter.Fil...`)
-err| 9 |     for x in v.iter().filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0).filter(|x| **x > 0) { s += *x; }
-err|   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-err|   = note: type arguments may nest 32 levels deep and be 1024 characters long: a chain of generic calls that makes each type bigger never ends
 err| 1 error found
 
 == build tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl

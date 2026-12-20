@@ -1,0 +1,39 @@
+// klc lint's `absurd_compare` (lint-design.md 3.5): a comparison whose answer the types decide.
+fn above<T: PartialOrd>(a: T, b: T) -> bool {
+    a > b // ok: a type parameter may be signed in an instance
+}
+
+fn main() {
+    let u: u32 = 5;
+    let xs = [1, 2, 3];
+    let v: [dyn]i64 = [];
+    if u >= 0 { // lint: absurd_compare
+        print("a\n");
+    }
+    if u < 0 { // lint: absurd_compare
+        print("b\n");
+    }
+    if 0 <= u { // lint: absurd_compare
+        print("c\n");
+    }
+    if 0 > u { // lint: absurd_compare
+        print("d\n");
+    }
+    if v.len < 0 { // lint: absurd_compare
+        print("e\n");
+    }
+    let i: i64 = -1;
+    if i >= 0 { // ok: signed
+        print("f\n");
+    }
+    if u > 0 { // ok: can go either way
+        print("g\n");
+    }
+    if u >= 1 { // ok: not zero
+        print("h\n");
+    }
+    if xs.len > 0 { // ok: can go either way
+        print("i\n");
+    }
+    print(above(1, 2), "\n");
+}

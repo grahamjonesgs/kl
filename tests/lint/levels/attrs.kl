@@ -1,0 +1,100 @@
+// L1b: `#[allow]`, `#[warn]` and `#[deny]` at each level of nesting: a function, a type's `impl`
+// and its methods, a trait and its default methods, a trait's `impl` and its methods, and
+// top-level variables. The innermost attribute wins; in one item, its names left to right.
+struct P { x: i64 }
+
+#[allow(dead_code)]
+fn quiet() {} // ok: allowed on the function
+
+#[deny(dead_code)]
+fn loud() {} // lint: dead_code
+
+#[allow(unused_variable)]
+fn helper() {
+    let a = 1; // ok: allowed on the function
+    // (Not named by the function's attribute: at warn.)
+    while true { // lint: while_true
+        break;
+    }
+}
+
+#[allow(unused)]
+impl P {
+    fn never(self) -> i64 { self.x } // ok: the `impl` allows `unused`
+    // (The method's attribute wins over its `impl`'s.)
+    #[warn(dead_code)]
+    fn never2(self) -> i64 { self.x } // lint: dead_code
+    #[deny(unused_variable)]
+    pub fn get(self) -> i64 {
+        let b = 2; // lint: unused_variable
+        self.x
+    }
+    pub fn set(var self) {
+        let c = 3; // ok: the `impl` allows `unused`
+        self.x = 1;
+    }
+}
+
+#[deny(style)]
+trait Shape {
+    #[allow(while_true)]
+    fn spin(self) -> i64 {
+        while true { // ok: the method allows it
+            return 1;
+        }
+        0
+    }
+    // (The trait's `deny(style)`.)
+    fn turn(self) -> i64 {
+        while true { // lint: while_true
+            return 2;
+        }
+        0
+    }
+}
+
+#[allow(all)] #[warn(unused_variable)]
+impl Shape for P {
+    // (Left to right: `warn(unused_variable)` after `allow(all)`.)
+    fn turn(self) -> i64 {
+        let d = 4; // lint: unused_variable
+        while true { // ok: `allow(all)`
+            return 3;
+        }
+        0
+    }
+}
+
+struct Q { y: u32 }
+
+#[warn(unused_variable)]
+impl Q {
+    // (`correctness` doesn't name `unused_variable`: the `impl`'s warn stands.)
+    #[deny(correctness)]
+    pub fn check(self) -> i64 {
+        let e = 5; // lint: unused_variable
+        if self.y >= 0 { // lint: absurd_compare
+            return 4;
+        }
+        0
+    }
+}
+
+// (Top-level variables, structs and enums take the lint attributes too; no rule reports in them
+// yet.)
+#[allow(redundant_cast)]
+let L: u8 = 'b' as u8;
+#[deny(all)]
+var M: u8 = 3;
+#[warn(dead_code)] #[derive(PartialOrd)]
+struct R { z: i64 }
+#[allow(unused)]
+enum E { A, B }
+
+fn main() {
+    let p = P { x: 1 };
+    let q = Q { y: 2 };
+    let r = R { z: 3 };
+    print(p.get(), p.spin(), p.turn(), q.check(), L, M, r.z, E.B as i64);
+    helper();
+}

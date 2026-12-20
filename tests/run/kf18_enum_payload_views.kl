@@ -1,0 +1,30 @@
+// KF18 (SELF_HOSTING_PLAN §88, N3): what the variant arm leaves accepted. An
+// owner of views of a non-generic view enum whose payloads are plain views,
+// or an instance that holds no view (`W<i64>`), is a rule 1 owner, as for a
+// struct with such fields.
+struct W<T> { x: T }
+enum F<'a> { X(*const i64), Y(str), Z }
+enum G<'a> { P(W<i64>), Q(*const i64) }
+struct R<'a> { fs: [dyn]*const F, gs: [dyn]*const G }
+fn main() {
+    let n = 3;
+    let m = 4;
+    let f = F.X(&n);
+    let f2 = F.Y("y");
+    let g = G.P(W { x: 7 });
+    let g2 = G.Q(&m);
+    var r = R { fs: [], gs: [] };
+    r.fs.push(&f);
+    r.fs.push(&f2);
+    r.gs.push(&g);
+    r.gs.push(&g2);
+    for i in 0..r.fs.len {
+        match *r.fs[i] { F.X(p) => print(*p, " "), F.Y(s) => print(s, " "), F.Z => {} }
+    }
+    for i in 0..r.gs.len {
+        match *r.gs[i] { G.P(w) => print(w.x, " "), G.Q(q) => print(*q, " ") }
+    }
+    print("|\n");
+}
+
+// out: 3 y 7 4 |
