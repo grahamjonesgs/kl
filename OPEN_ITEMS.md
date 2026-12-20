@@ -4377,7 +4377,7 @@ Open:
 ## KF17 and KF18 (2026-12-19; SELF_HOSTING_PLAN §88)
 
 Branch `kf17` from h2 (5c3a712); Graham's post-h2 decisions 2, 3 and 4. Each changes which
-programs are accepted, so the batch needs a **delta board run (pending)**.
+programs are accepted, so the batch needs a **delta board run** (done: clean, 2026-12-19).
 - **KF17, N2:** `index_bound_args` skips a body's own parameter copies: the stale "doesn't
   convert" message is gone, and the sibling `b.into()` accepted only after a method with `where
   Self.A: From<Self.B>` is refused in both orders (§88.1).
