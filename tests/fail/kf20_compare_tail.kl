@@ -1,0 +1,31 @@
+// The KF20 review's BLOCKER 3 (SELF_HOSTING_PLAN §93.7): a comparison holds
+// its left side while the right one runs (`s == growr(&s)` is refused), a
+// block's value that is a place too: `{ s } == growr(&s)` compared freed
+// memory.
+
+var G: String = [];
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+fn growr(v: *String) -> String {
+    append(v, "+more");
+    format("abc")
+}
+
+fn main() {
+    let c = true;
+    var s = format("abc");
+    let e = { s } == growr(&s);
+    var t = format("abc");
+    let f = if c { t } else { format("x") } < growr(&t);
+    G = format("old");
+    let g = { G } == { set_g(); format("x") };
+    print(e, f, g, "\n");
+}
+
+// error: kf20_compare_tail.kl:21:22: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+// error: kf20_compare_tail.kl:23:47: error: cannot lend a writable view of `t` to this call while a read-only view of `t` is in use
+// error: kf20_compare_tail.kl:25:24: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `set_g`

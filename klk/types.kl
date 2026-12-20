@@ -3110,7 +3110,7 @@ impl Tys {
             return None;
         }
         var seen: [dyn]i64 = [];
-        self.runs_user_go(trs, t, &seen)
+        self.runs_user_go(trs, t, &seen, false)
     }
 
     fn any_user_impl(self, trs: []const i64) -> bool {
@@ -3126,7 +3126,9 @@ impl Tys {
         false
     }
 
-    fn runs_user_go(var self, trs: []const i64, t: i64, seen: *[dyn]i64) -> Option<String> {
+    /// (`inside`: `t` is a part of the value, which a printing formats with
+    /// its `Debug`: lower.kl `gen_put`, `print_dyn`.)
+    fn runs_user_go(var self, trs: []const i64, t: i64, seen: *[dyn]i64, inside: bool) -> Option<String> {
         for s in seen.iter() {
             if *s == t {
                 return None;
@@ -3163,7 +3165,7 @@ impl Tys {
                 match self.ty(t) {
                     Type.Struct(id) => {
                         for f in self.sfields(id) {
-                            if let Some(x) = self.runs_user_go(trs, f, seen) {
+                            if let Some(x) = self.runs_user_go(trs, f, seen, true) {
                                 return Some(x);
                             }
                         }
@@ -3171,7 +3173,7 @@ impl Tys {
                     }
                     Type.Tagged(id) => {
                         for f in self.all_vfields(id) {
-                            if let Some(x) = self.runs_user_go(trs, f, seen) {
+                            if let Some(x) = self.runs_user_go(trs, f, seen, true) {
                                 return Some(x);
                             }
                         }
@@ -3180,13 +3182,35 @@ impl Tys {
                     _ => None,
                 }
             }
-            Type.Array(_, _) | Type.Dyn(_) => {
+            Type.Array(_, _) | Type.Dyn(_) | Type.Slice(_, View.Mut | View.Const | View.Own) => {
                 let e = self.inner(t).unwrap();
-                self.runs_user_go(trs, e, seen)
+                self.runs_user_go(trs, e, seen, true)
             }
-            Type.Slice(_, View.Mut | View.Const | View.Own) | Type.Ptr(_, View.Mut | View.Const | View.Own) => {
+            Type.Ptr(_, View.Mut | View.Const | View.Own) => {
                 let e = self.inner(t).unwrap();
-                self.runs_user_go(trs, e, seen)
+                self.runs_user_go(trs, e, seen, inside)
+            }
+            // A trait object runs the `impl` behind it through its vtable: a
+            // printing calls its `Display` (at the top) or `Debug` `fmt`
+            // (lower.kl `print_dyn`; the KF20 review's BLOCKER 2), and
+            // dropping a `box dyn` its value's `Drop`, whatever the trait.
+            Type.DynPtr(dt, v) => {
+                if v == View.Own && seen_has(trs, DROP) {
+                    let s = self.show(t);
+                    return Some(format("the `impl Drop` behind the `", s, "`"));
+                }
+                for i in self.dyn_insts(dt) {
+                    let it = self.inst_trait(i);
+                    for tr in trs {
+                        if (inside && tr == DISPLAY) || !self.trait_implies(it, tr) {
+                            continue;
+                        }
+                        let n = self.trait_name(tr);
+                        let s = self.show(t);
+                        return Some(format("the `impl ", n, "` behind the `", s, "`"));
+                    }
+                }
+                None
             }
             _ => None,
         }

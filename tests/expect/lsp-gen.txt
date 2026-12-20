@@ -1456,9 +1456,9 @@ tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/dyn_notes_move.kl
 status 0
-msgs 156 8521f30d1e5fce81
-blk 0 1c633796e756 f72ad96a642d c2f1c3f6653e 5cd2008a4331 68c2caef243f 5fc20ab4f30d c2b54362c969 6be4ccf1e27a
-blk 8 0e6d77f03752 911071b4f013
+msgs 156 b14be673471cafe0
+blk 0 6fc84af2d1da f72ad96a642d c2f1c3f6653e 5cd2008a4331 68c2caef243f 5fc20ab4f30d c2b54362c969 e3c5e5099c47
+blk 8 f277ffe439f3 3ba874b25efa
 tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/dyn_ops.kl
@@ -2548,6 +2548,80 @@ tree 0 e3b0c44298fc1c14
 status 0
 msgs 124 e08fad6a8497145f
 blk 0 e9aaa809a33b d1dd14f81e9c 02ccee12b28e adbe0a91ab35 b416f41085cd 009e198e6800 fb139c297165 3e3b8869f74e
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_compare_tail.kl
+status 0
+msgs 139 6424668b533a9de6
+blk 0 36c992dff8af 681e923aa3c2 8f3fc380e4d0 168b239fd122 a41625e0da9d e7b0207ecac3 074ef08e5458 942b6ca0a819
+blk 8 4f25f2d12619
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_dyn_drop.kl
+status 0
+msgs 137 4e484c9d47ba3c20
+blk 0 4e77494820ec 846db84beb7e bdd6bcfdb5ae 9ec0f051ed63 3b7b98e48689 0d9901491e92 5d0211c3e1e9 eef9b3782a52
+blk 8 f37c402c3d90
+tree 4 f7d1cea41fd56ff6
+
+== gen tests/fail/kf20_format_dyn.kl
+status 0
+msgs 127 2359522ac41ae184
+blk 0 f33309f26e99 e1d9ff40bf73 d5a9dd9a5f1c fd7e9abb7990 40653fbeb455 a8ab929a7713 3de644a07549 3b9d625fa2af
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_tail_global.kl
+status 0
+msgs 155 e3957f02dd029c79
+blk 0 4895edf1ae2f 342ff3a5e050 6c75e6276876 916fc4323364 ca35e792ecb6 5c090e19ee7e c70cc32f328a 67437ed176fd
+blk 8 8d1f83a3d27a f5ce558c093f
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_tail_local.kl
+status 1
+msgs 135 55bfcb091ddcb109
+blk 0 a9e66000ac21 1ef760c0020e a13c05c16a43 03b3314f64ff 1f50adaecf61 52825e742740 f0f5fa89dea2 e49be4fa06b1
+blk 8 2e284e6bb934
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_view_field.kl
+status 1
+msgs 168 5816a69a82531431
+blk 0 f58ac0cabb3d a65e494d663b 9f24d5d926e7 4afa048a2f81 68a4d5b8d8dc 6043ec8237ad 0410f2a3b2be f2736a537c42
+blk 8 e39c153d7d79 f6f4e8120d72 512cd240e7c8
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_view_global.kl
+status 0
+msgs 123 c5c008c2fb0ed98a
+blk 0 773269ab8590 fc4e7618649d a2521391aa5a 02979454163b 91b2745d5104 8b04f0a85f28 2050f0d6c413 59364e7d4132
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_view_in_print.kl
+status 0
+msgs 142 74d45dc736f17969
+blk 0 7a8b4dc61e0c 4e8c974f46b8 1fb5d6e526b7 1154adefd58f 9e2072b3e982 5976f9b3b9b4 98b6cab7308e 58f0a022b287
+blk 8 f1bef4e827a0
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_view_local.kl
+status 0
+msgs 126 b91ca14493d52f42
+blk 0 96a4c32e3de4 7794b324bff9 227c71ce2fe1 ede086b9a8b4 6855e08393f3 8a2c13556a2e bcc36a6aebe0 b4bf6da7277a
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_format_view_moved.kl
+status 0
+msgs 137 a78d7e34eacf607a
+blk 0 daee1caa47d8 5368a8359b12 3e0e53ba552d 23001497d4ae 2b49dcfcd908 7ec747294132 62d91d1b8afe e4c27a6bd9e9
+blk 8 4bd5d1c9af62
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/kf20_user_op_tail.kl
+status 0
+msgs 134 3d01cd1d6f741038
+blk 0 d1c2066179a8 8cde2f1de202 fc40fbd92d75 8b6bb331e42b 28cfda616e0b 22a19ecbf202 e710b3f61463 e62c556bf4c8
+blk 8 396bb5ac2a89
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/kf7_held_class_source.kl
@@ -9310,9 +9384,9 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/sh5m_move_loop_drop_dyn_print.kl
 status 0
-msgs 135 e55f219177f9ac2d
-blk 0 838cf6057bef 530a0a553644 eebd17821e6f c875d7b34cc7 f1f78a5602cb 0323d3998691 32f186371133 ba98eda028a1
-blk 8 f6bb3f799cbe
+msgs 135 29d073eed2fce727
+blk 0 cb2ae8fa1c11 530a0a553644 eebd17821e6f c875d7b34cc7 f1f78a5602cb 0323d3998691 9e154de20e4d 08189768ffa5
+blk 8 9d6daa0179fb
 tree 4 f7d1cea41fd56ff6
 
 == gen tests/fail/sh5m_move_loop_drop_lts_fu_for_held_owners.kl
@@ -14870,6 +14944,20 @@ status 0
 msgs 145 44966897f741d64a
 blk 0 b5c284ea0b39 55c904f17433 e3cd9643f5fd 8324de455c8e e13816960453 70c81a876ff0 7727d8f20281 21fc20c58e35
 blk 8 299da3974071 3219dd130290
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/kf20_format_tails_kept.kl
+status 0
+msgs 132 4b10541f08427470
+blk 0 292dff1d01e9 b85d8d781c49 5f63cd1827be f551fa27ae99 9e3e0f7e1fee 891a28af0579 e4a794a984f5 10db34e43b79
+blk 8 d6b896859de2
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/kf20_format_views_kept.kl
+status 0
+msgs 142 8db5739e0a177047
+blk 0 f16654351555 8f356d51ab56 7730648c47ae 882c386ece9a 1b9b8f53fafe 77ddaa96e1b6 c67c00ab7a99 2207756a8ebd
+blk 8 58e3d1ce92f5
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/kf7_held_class_source.kl

@@ -4409,6 +4409,42 @@ programs are accepted, so the batch needs a **delta board run (pending)**.
   TryInto<Result<Self.A, i64>>`" where the argument should be `Self.A` (older; the `Into` form
   is right). Covered by tests/fail/kf17_tryinto_generic_after_where.kl as it is today.
 
+## KF20 (2026-12-19; SELF_HOSTING_PLAN §93)
+
+Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "klc bug too").
+- **KF20, done:** `format` (and klc's own panics) evaluate every argument before formatting any,
+  and graph.kl let each argument go when evaluated, so `format(s, " ", grow(&s))` and
+  `format(G, " ", set_g())` were accepted and formatted freed memory. Each argument that is a
+  view or a place owning memory is now held as a read-only view until the formatting, when a
+  later argument may write (graph.kl `format_args`), and the loan checker refuses as for a user
+  function's view argument. `print`, `os.eprint` and `f.write` print as they evaluate and are
+  unchanged. No corpus, probe or guide program changed verdict; klk had five instances (hoisted
+  `show`s). Changes which programs are accepted, so it needs a **delta board run (pending)**.
+- **KF20 review fix-ups, done (§93.7):** the first version held only a place or a view, so a value
+  that is a place without being one was let go: a block's, `if`'s, `match`'s or `unsafe`'s tail
+  (`format({ s }, " ", grow(&s))`, `format({ G }, " ", set_g())`), in `format`, in `user_op`
+  (WD15/M4, `format(W { .. }, " ", { G })`) and in comparisons (`{ s } == growr(&s)`, older than
+  KF20); graph.kl `read_holding` holds each tail place in its branch. And a trait object's code
+  wasn't seen as the program's (types.kl `runs_user_go`, older): printing a `box dyn Display` or
+  `*const dyn Display` runs its `fmt` (`format(d, " ", G)`), dropping a `box dyn` its value's
+  `Drop` (`format(G, " ", { drop(d); 1 })`); both now count as user code. So the holes §93.1
+  names are closed for every form the review and the sweep tried. One change of meaning:
+  `append(&s, b)` of a `box dyn Display` now reads `b` (as for a struct with a user `Display`)
+  instead of moving it. Corpus: one probe newly refused (`print(b, " ", Some(b))`, the open item
+  below), two diagnostics gain the duplicate error structs already get. Needs the **delta board
+  run (pending)** with KF20's.
+- Open (not a hole): a printing that may run user code holds every value across the whole
+  printing (WD15/M4), so `print(W { .. }, " ", G)`, now `print(d, " ", G)` with a `box dyn
+  Display` too, and `format(G, " ", d)` are refused though their order makes them safe at run
+  time (`print` formats each value before the next is evaluated; `format` formats `G` before `d`
+  runs). Holding each value only across the `fmt`s that run before it is formatted (and its own) would
+  accept them.
+- **Closed by the merge with `lint4` (int6, SELF_HOSTING_PLAN §95):** the lint's
+  `redundant_format` fix on an outer `format` (the L4 review's BLOCKER 1) was refused by
+  `fixed_ok` rather than miscompiled, but still offered. L4's fix-up gives the lint its own
+  condition (lint_rules.kl `calm`/`copied_value`, §91.7): into a `format` only when the later
+  outer arguments are calm or the inner ones copied; otherwise a warning without a fix.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

@@ -576,6 +576,10 @@ pub struct Bd {
     clamp_next: bool,
     r9: [dyn]i64,
     r9_held: collections.HashMap<i64, i64>,
+    /// `read_holding`: the tail places to hold where they are read, and
+    /// the loans held there (KF20 review).
+    tail_at: [dyn]i64,
+    tail_held: [dyn]i64,
     active: bool,
     hold_ok: bool,
     trans_ok: bool,
@@ -675,6 +679,8 @@ impl Bd {
             clamp_next: false,
             r9: [],
             r9_held: collections.HashMap.new(),
+            tail_at: [],
+            tail_held: [],
             active: false,
             hold_ok: false,
             trans_ok: false,
@@ -760,6 +766,8 @@ impl Bd {
         self.clamp_next = false;
         self.r9 = [];
         self.r9_held = collections.HashMap.new();
+        self.tail_at = [];
+        self.tail_held = [];
         self.active = false;
         self.hold_ok = false;
         self.trans_ok = false;
@@ -4180,6 +4188,7 @@ impl Bd {
         let v = self.local_var[q];
         if v >= 0 {
             let pl = self.vp(v);
+            self.tail_hold(e, pl, self.espan(e));
             self.read(pl, self.espan(e), true);
         }
         if !is_view {
@@ -5096,6 +5105,107 @@ impl Bd {
         self.view(e)
     }
 
+    /// Read `a`, neither a view nor a place, for its value without moving
+    /// it (`expr` in `rd`), and keep what the value is a shallow copy of
+    /// from changing until the loans pushed to `out` are used: the places a
+    /// block's, `if`'s or `match`'s value is (`aliases`: `{ s }`, `if c { G
+    /// } else { t }`, `match i { _ => xs[1] }`), each held where its branch
+    /// reads it (`tail_hold`). A tail place whose root is a local of `a`
+    /// itself, or a temporary, is not held, as before. The KF20 review's
+    /// BLOCKERs 1 and 3: `format_args`, `user_op`, `plain_compare`.
+    fn read_holding(var self, a: i64, out: *[dyn]i64) {
+        if !self.aliases(a) {
+            self.expr(a, true);
+            return;
+        }
+        var at: [dyn]i64 = [];
+        self.tail_places(a, self.espan(a), &at);
+        let saved_at = self.tail_at.clone();
+        let saved_held = self.tail_held.clone();
+        self.tail_at = at;
+        self.tail_held = [];
+        self.expr(a, true);
+        for g in self.tail_held.iter() {
+            out.push(*g);
+        }
+        self.tail_at = saved_at;
+        self.tail_held = saved_held;
+    }
+
+    /// The places that are the value of `e` (`aliases`), whose root is
+    /// neither a local declared in `span` nor a temporary (`read_holding`).
+    fn tail_places(var self, e: i64, span: Span, out: *[dyn]i64) {
+        let x = self.strip(e);
+        if self.is_place(x) {
+            if self.outer_root(x, span) {
+                out.push(x);
+            }
+            return;
+        }
+        match self.kind(x) {
+            ExprKind.Block(b) => {
+                if let Some(t) = self.p.hir.blocks[b].tail {
+                    self.tail_places(t, span, out);
+                }
+            }
+            ExprKind.If(_, t, els) => {
+                if let Some(y) = self.p.hir.blocks[t].tail {
+                    self.tail_places(y, span, out);
+                }
+                if let Some(y) = els {
+                    self.tail_places(y, span, out);
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.items(arms) {
+                    let body = self.p.hir.arms[a].body;
+                    self.tail_places(body, span, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Is place `e`'s root a global, a local declared outside `span`, or
+    /// reached through a view (`tail_places`)?
+    fn outer_root(var self, e: i64, span: Span) -> bool {
+        var x = self.strip(e);
+        loop {
+            match self.kind(x) {
+                ExprKind.Global(_) => return true,
+                ExprKind.Local(id) => {
+                    let ls = self.p.funcs[self.f].locals[id].span;
+                    return !(span.lo <= ls.lo && ls.hi <= span.hi);
+                }
+                ExprKind.Field(b, _) => x = self.strip(b),
+                ExprKind.Index(b, _) => {
+                    let bt = self.ety(b);
+                    if !self.is_array(bt) && !self.p.tys.is_owner(bt) {
+                        return true;
+                    }
+                    x = self.strip(b);
+                }
+                ExprKind.Deref(b) => {
+                    if !self.own_ptr(self.ety(b)) {
+                        return true;
+                    }
+                    x = self.strip(b);
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// `read_holding`'s tail place `e`, read at `p`: held from here.
+    fn tail_hold(var self, e: i64, p: Place, span: Span) {
+        if self.tail_at.len > 0 && contains(self.tail_at[..], e) {
+            let g = self.hold(p, span);
+            if g >= 0 {
+                self.tail_held.push(g);
+            }
+        }
+    }
+
     /// Read `e` without moving it (`print`, `==`, `clone`).
     fn read_expr(var self, e: i64) {
         let et = self.ety(e);
@@ -5242,7 +5352,7 @@ impl Bd {
                 }
                 self.read(p, self.espan(a), true);
             } else {
-                self.expr(a, true);
+                self.read_holding(a, &held);
             }
         }
         if tv >= 0 {
@@ -5257,6 +5367,84 @@ impl Bd {
         }
         if tv >= 0 {
             self.emit(Ev.Use(tv, span));
+        }
+    }
+
+    /// The arguments of a printing that evaluates them all before it formats
+    /// any (`format`, the panic's printing; KF20). An argument's value is a
+    /// shallow copy, so an argument that is a view, or a place whose value
+    /// owns memory (a `String`, a `[dyn]`, a box, a struct or enum holding
+    /// one), is a view of what it holds until the formatting, as a call's
+    /// view argument is until the call: it is held across the arguments
+    /// after it, which may not write, move or free it (`format(s, " ",
+    /// grow(&s))`, a call that assigns a top-level `String` read before it).
+    /// Plain data (integers, floats, flat structs) is copied whole. Only an
+    /// argument with a later one that may write (not `calm`) is held, so a
+    /// `format` whose later arguments are literals and places reads as before.
+    fn format_args(var self, vals: []const i64, span: Span) {
+        var last = -1;
+        for i in 0..vals.len {
+            if !self.calm(vals[i]) {
+                last = i;
+            }
+        }
+        var held: [dyn]i64 = [];
+        for i in 0..vals.len {
+            let a = vals[i];
+            let at = self.ety(a);
+            let hold = i < last;
+            if self.view_like(at) {
+                self.read_next = self.is_lend_form(a);
+                let v = self.view_read(a);
+                self.read(self.vp(v), self.espan(a), true);
+                if hold {
+                    held.push(v);
+                }
+            } else if self.is_place(a) {
+                let p = self.place(a);
+                if hold && self.p.tys.owns_heap(at) {
+                    let g = self.hold(p, self.espan(a));
+                    if g >= 0 {
+                        held.push(g);
+                    }
+                }
+                self.read(p, self.espan(a), true);
+            } else if hold && self.p.tys.owns_heap(at) {
+                self.read_holding(a, &held);
+            } else {
+                self.expr(a, true);
+            }
+        }
+        for v in held.iter() {
+            let v = *v;
+            self.emit(Ev.Use(v, span));
+        }
+    }
+
+    /// An expression that writes nothing and runs no code when evaluated: a
+    /// literal, or a place, its length or a slice of it, with calm indices
+    /// (`format_args`).
+    fn calm(self, e: i64) -> bool {
+        match self.kind(e) {
+            ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Null => true,
+            ExprKind.Local(_) | ExprKind.Global(_) => true,
+            ExprKind.Field(b, _) => self.calm(b),
+            ExprKind.Deref(b) => self.calm(b),
+            ExprKind.Len(b) => self.calm(b),
+            ExprKind.Cap(b) => self.calm(b),
+            ExprKind.Index(b, i) => self.calm(b) && self.calm(i),
+            ExprKind.Slice(b, lo, hi, _) => {
+                let lo_ok = match lo {
+                    Some(x) => self.calm(x),
+                    None => true,
+                };
+                let hi_ok = match hi {
+                    Some(x) => self.calm(x),
+                    None => true,
+                };
+                self.calm(b) && lo_ok && hi_ok
+            }
+            _ => false,
         }
     }
 
@@ -6163,8 +6351,12 @@ impl Bd {
             self.read(p, ls, true);
             self.release(g, ls);
         } else {
-            self.expr(l, true);
+            var gs: [dyn]i64 = [];
+            self.read_holding(l, &gs);
             self.read_expr(r);
+            for g in gs.iter() {
+                self.release(*g, ls);
+            }
         }
         NONE
     }
@@ -6181,6 +6373,17 @@ fn ek_compare(b: *Bd, e: i64, fl: i64) -> i64 {
             b.compare(e, l, r, types.PARTIAL_ORD, "`<`")
         }
         _ => FALL,
+    }
+}
+
+/// Does this printing evaluate every argument before it formats any (lower.kl
+/// `print_values`: `format` and the panic's printing, through `eval_all`)?
+/// `print`, `os.eprint` and `f.write` format each argument as it is evaluated
+/// (KF20).
+fn formats_after(to: hir.PrintTo) -> bool {
+    match to {
+        hir.PrintTo.Format | hir.PrintTo.Panic(_) => true,
+        _ => false,
     }
 }
 
@@ -6204,6 +6407,8 @@ fn ek_print(b: *Bd, e: i64, fl: i64) -> i64 {
             trs.push(types.DISPLAY);
             if let Some(name) = b.runs_user(trs[..], vals[..], what) {
                 b.user_op(vals[..], -1, b.espan(e), name);
+            } else if formats_after(to) {
+                b.format_args(vals[..], b.espan(e));
             } else {
                 for a in vals.iter() {
                     let a = *a;
@@ -8978,6 +9183,7 @@ impl Bd {
                 self.in_flight(e);
             }
         } else {
+            self.tail_hold(e, p, span);
             self.read(p, span, true);
         }
         -1

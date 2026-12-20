@@ -428,9 +428,9 @@ a594adff71ac2b35 klausscpu-none tests/run/dyn_panic_remove.kl
 28075ed0a7bc0e2b x86_64-linux tests/run/dyn_panic_swap_remove.kl
 f97be2b83ea51721 klausscpu-linux tests/run/dyn_panic_swap_remove.kl
 34e98357373d6af3 klausscpu-none tests/run/dyn_panic_swap_remove.kl
-7b9ec7aa46f1ced6 x86_64-linux tests/run/dyn_print.kl
-12500e05cb22b05c klausscpu-linux tests/run/dyn_print.kl
-c5e1a8465ac62b2c klausscpu-none tests/run/dyn_print.kl
+f886c6decb56dd0a x86_64-linux tests/run/dyn_print.kl
+0c59da5536ac4840 klausscpu-linux tests/run/dyn_print.kl
+b0860a69e8820018 klausscpu-none tests/run/dyn_print.kl
 89536a9baacb5035 x86_64-linux tests/run/dyn_print_nested.kl
 93ee32ac182669f7 klausscpu-linux tests/run/dyn_print_nested.kl
 c01578373eab07a1 klausscpu-none tests/run/dyn_print_nested.kl
@@ -888,6 +888,12 @@ a740b11bc913b624 x86_64-linux tests/run/kf17_into_own_trait_after_where.kl
 e762c4342be90308 x86_64-linux tests/run/kf18_enum_payload_views.kl
 7b94bd1b50c30232 klausscpu-linux tests/run/kf18_enum_payload_views.kl
 1bf94be5b958053a klausscpu-none tests/run/kf18_enum_payload_views.kl
+750ecde611334af7 x86_64-linux tests/run/kf20_format_tails_kept.kl
+d05b6709038d2409 klausscpu-linux tests/run/kf20_format_tails_kept.kl
+6321f31df2e2d76f klausscpu-none tests/run/kf20_format_tails_kept.kl
+c3eba1822bc1af30 x86_64-linux tests/run/kf20_format_views_kept.kl
+165668c5b8605cce klausscpu-linux tests/run/kf20_format_views_kept.kl
+a1d6790f55c182e2 klausscpu-none tests/run/kf20_format_views_kept.kl
 834fef03bb8cd7fc x86_64-linux tests/run/kf7_held_class_source.kl
 92685ad2a6af3ada klausscpu-linux tests/run/kf7_held_class_source.kl
 fd697988214b9be6 klausscpu-none tests/run/kf7_held_class_source.kl

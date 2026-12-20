@@ -1,0 +1,62 @@
+// The KF20 review's BLOCKER 1 (SELF_HOSTING_PLAN §93.7): a `format` argument
+// that is a block, `if`, `match` or `unsafe` whose value is a place reads the
+// place, as the place itself would be read: it is held until the `format`
+// formats it, so a later argument may not grow, reset or pop what it is
+// (`format({ s }, " ", grow(&s))`). They formatted freed memory.
+
+struct B {
+    s: String,
+}
+
+fn grow(v: *String) -> i64 {
+    append(v, "+more");
+    v.len
+}
+
+fn reset(b: *B) -> i64 {
+    b.s = format("reset");
+    1
+}
+
+fn popx(v: *[dyn]String) -> i64 {
+    let _ = v.pop();
+    v.len
+}
+
+fn main() {
+    let c = true;
+    let i = 1;
+    var s1 = format("abc");
+    let a1 = format({ s1 }, " ", grow(&s1));
+    var s2 = format("abc");
+    let a2 = format(if c { s2 } else { format("x") }, " ", grow(&s2));
+    var s3 = format("abc");
+    let a3 = format(match i { _ => s3 }, " ", grow(&s3));
+    var s4 = format("abc");
+    let a4 = format(unsafe { s4 }, " ", grow(&s4));
+    var s5 = format("abc");
+    let a5 = format({ { s5 } }, " ", grow(&s5));
+    var b = B { s: format("bee") };
+    let a6 = format({ b.s }, " ", reset(&b));
+    var xs: [dyn]String = [];
+    xs.push(format("x0"));
+    xs.push(format("x1"));
+    let a7 = format({ xs[1] }, " ", popx(&xs));
+    var s8 = format("abc");
+    let a8 = format({ s8 }, " ", { s8 = format("new"); 1 });
+    var s9 = format("abc");
+    var t9 = format("def");
+    let a9 = format(if c { s9 } else { t9 }, " ", grow(&t9));
+    print(a1, a2, a3, a4, a5, a6, a7, a8, a9, "\n");
+}
+
+// error: kf20_format_tail_local.kl:30:34: error: cannot lend a writable view of `s1` to this call while a read-only view of `s1` is in use
+// error: kf20_format_tail_local.kl:32:60: error: cannot lend a writable view of `s2` to this call while a read-only view of `s2` is in use
+// error: kf20_format_tail_local.kl:34:47: error: cannot lend a writable view of `s3` to this call while a read-only view of `s3` is in use
+// error: kf20_format_tail_local.kl:36:21: warning: this `unsafe` block does nothing that needs it
+// error: kf20_format_tail_local.kl:36:41: error: cannot lend a writable view of `s4` to this call while a read-only view of `s4` is in use
+// error: kf20_format_tail_local.kl:38:38: error: cannot lend a writable view of `s5` to this call while a read-only view of `s5` is in use
+// error: kf20_format_tail_local.kl:40:35: error: cannot lend a writable view of `b` to this call while a read-only view of `b.s` is in use
+// error: kf20_format_tail_local.kl:44:37: error: cannot lend a writable view of `xs` to this call while a read-only view of `xs[..]` is in use
+// error: kf20_format_tail_local.kl:46:36: error: cannot assign to `s8` while a read-only view of `s8` is in use
+// error: kf20_format_tail_local.kl:49:51: error: cannot lend a writable view of `t9` to this call while a read-only view of `t9` is in use

@@ -1,0 +1,33 @@
+// The KF20 review's BLOCKER 1, in `user_op` (SELF_HOSTING_PLAN §93.7): a
+// printing that may run a user `fmt` holds every value across it (WD15/M4),
+// a block's or `if`'s value that is a place too. `W`'s `fmt` assigns `G`,
+// so `format(W { .. }, " ", { G })` formatted freed memory.
+
+var G: String = [];
+
+fn set_g() -> i64 {
+    G = format("new");
+    7
+}
+
+struct W {
+    k: i64,
+}
+
+impl Display for W {
+    fn fmt(self, f: *Formatter) {
+        set_g();
+        f.write("W");
+    }
+}
+
+fn main() {
+    let c = true;
+    G = format("old");
+    let a = format(W { k: 1 }, " ", { G });
+    let b = format(W { k: 2 }, " ", if c { G } else { G });
+    print(a, b, "\n");
+}
+
+// error: kf20_user_op_tail.kl:27:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display for W` that `format` may run
+// error: kf20_user_op_tail.kl:28:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display for W` that `format` may run

@@ -2471,10 +2471,24 @@ def rename_prop(a, rep, k, p, tmp):
             back, base = re.sub(rb'\d+', b'N', back), re.sub(rb'\d+', b'N', base_ir)
         else:
             base = base_ir
-        if back != base:
+        if back != base and (os.path.relpath(p, REPO), old) in RENAME_IR_KNOWN:
+            rep.count(f'rename {kind} known (IR)')
+        elif back != base:
             rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', first_difference(base, back))
         else:
             rep.count(f'rename {kind} kept')
+
+
+# Renames whose IR, read back, differs from the original's though the rename
+# is right (program, name): the property's reading back can't tell them.
+RENAME_IR_KNOWN = {
+    # Two structs have a field `b` (`Pk.b`, `Pad.b`), and the derived `Debug`
+    # of each prints ", b: ": one string constant, interned once. Renaming one
+    # field splits it in two, so the constants after it are numbered anew
+    # (found when KF20's review fix-ups moved `--every`'s sample onto it;
+    # SELF_HOSTING_PLAN §93.7).
+    ('klk/tools/stage-edge/d2_helpers2.kl', 'b'),
+}
 
 
 # Where klc's rename and references disagree (klc's, found by the m4

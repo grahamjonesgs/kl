@@ -10665,6 +10665,62 @@ tree| out/kf18_enum_payload_views.html file 644 n1 502ea23e32b90630
 tree| out/kf18_enum_payload_views.kl.html file 644 n1 89cae04ece4f2252
 tree| prog/kf18_enum_payload_views.kl file 644 n1 9eec53c441fd5155
 
+== doc tests/run/kf20_format_tails_kept.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 9d5ddfc2b9772027
+tree| out/index.html file 644 n1 3d993ee3d6c452ec
+tree| out/kf20_format_tails_kept.html file 644 n1 a888122c2203aab1
+tree| out/kf20_format_tails_kept.kl.html file 644 n1 e4040ccde4c620d9
+tree| prog/kf20_format_tails_kept.kl file 644 n1 c4787150fe5e149d
+
+== doc tests/run/kf20_format_tails_kept.kl --fragment
+status 0
+tree| frag.html file 644 n1 96b379a613a3507e
+tree| prog dir 755
+tree| prog/kf20_format_tails_kept.kl file 644 n1 c4787150fe5e149d
+
+== doc tests/run/kf20_format_tails_kept.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 8 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 a940d76de4221e99
+tree| out/index.html file 644 n1 00d613847e435307
+tree| out/kf20_format_tails_kept.html file 644 n1 a3b603bbc1801380
+tree| out/kf20_format_tails_kept.kl.html file 644 n1 dbcdd9adc03c9062
+tree| prog/kf20_format_tails_kept.kl file 644 n1 c4787150fe5e149d
+
+== doc tests/run/kf20_format_views_kept.kl
+status 0
+out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 5b9e11504dd9170b
+tree| out/index.html file 644 n1 d9dfcbd54d852e86
+tree| out/kf20_format_views_kept.html file 644 n1 a7adde2e2d92b786
+tree| out/kf20_format_views_kept.kl.html file 644 n1 8e8050606bd13f5c
+tree| prog/kf20_format_views_kept.kl file 644 n1 72f09654330d46b4
+
+== doc tests/run/kf20_format_views_kept.kl --fragment
+status 0
+tree| frag.html file 644 n1 e4ca65886eacca2c
+tree| prog dir 755
+tree| prog/kf20_format_views_kept.kl file 644 n1 72f09654330d46b4
+
+== doc tests/run/kf20_format_views_kept.kl --private
+status 0
+out| klc doc: wrote out (1 modules, 6 items, 4 files); open out/index.html
+tree| out dir 755
+tree| prog dir 755
+tree| out/builtins.html file 644 n1 775dc7977d4fe011
+tree| out/index.html file 644 n1 415eab9d697b903c
+tree| out/kf20_format_views_kept.html file 644 n1 38b1ac56b077b960
+tree| out/kf20_format_views_kept.kl.html file 644 n1 5b62c89644ebb019
+tree| prog/kf20_format_views_kept.kl file 644 n1 72f09654330d46b4
+
 == doc tests/run/kf7_held_class_source.kl
 status 0
 out| klc doc: wrote out (1 modules, 0 items, 4 files); open out/index.html

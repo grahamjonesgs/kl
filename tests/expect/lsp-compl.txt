@@ -1358,6 +1358,12 @@ msgs 24 79a8d5564b804024
 blk 0 90170c449a2b 3a487e72ef24
 tree 0 e3b0c44298fc1c14
 
+== compl unicrlf_tests_fail_kf20_compare_tail.kl
+status 0
+msgs 19 aa4f214d1e36ce42
+blk 0 9398c13af552 90f959b3ed72
+tree 0 e3b0c44298fc1c14
+
 == compl unicrlf_tests_fail_library_clash.kl
 status 0
 msgs 20 e327a0661bf2410b
