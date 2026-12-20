@@ -6328,6 +6328,12 @@ tree| frag.html file 644 n1 1407a3e77ccfefbc
 tree| prog dir 755
 tree| prog/match_errors.kl file 644 n1 de0cf26bf38f6b26
 
+== doc tests/fail/match_many_arms.kl --fragment
+status 0
+tree| frag.html file 644 n1 03092c6d85408f6f
+tree| prog dir 755
+tree| prog/match_many_arms.kl file 644 n1 b7b7051b06fc7a70
+
 == doc tests/fail/match_too_complex.kl --fragment
 status 0
 tree| frag.html file 644 n1 bb8c411f7cbb7710

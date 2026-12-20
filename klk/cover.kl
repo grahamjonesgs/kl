@@ -10,7 +10,11 @@
 //! `covers` and `int_value`. The patterns the algorithm sees are nodes in
 //! `Cov.nodes`, so two equal patterns are one node and sub-problems compare
 //! node ids. check.kl builds the nodes from its HIR patterns (`p_of`) and words
-//! the messages.
+//! the messages. A `match`'s rows (the arms above each pattern) are a `Top`,
+//! indexed by their heads (`Ix`): `useful_top`, `missing_top` and `spec_top`
+//! are `useful`, `missing` and `spec` on them, step for step, without a scan of
+//! every row at the first level (KF19: linear in the arms of a `match` of
+//! literals, strings or variants, where it was quadratic).
 //!
 //! Relies on: types.kl, wide (128-bit integers for ranges), ovf, collections.
 //! Used by: check.kl only (`Ck.cov`).
@@ -18,6 +22,8 @@
 //! Invariants:
 //! - Nodes are interned: callers must build patterns through `Cov` only, so
 //!   equality of nodes is equality of patterns.
+//! - `Top`'s `ex` is `expand(rows)`, and its index lists ascend: rows are
+//!   pushed and popped at the end only (`Top.push`, `pop`, `truncate`).
 
 use collections;
 use types.{Tys, Type, IntTy};
@@ -139,6 +145,104 @@ pub struct Cov {
     strs: collections.StrSet,
     texts: [dyn]String,
     steps: i64,
+}
+
+/// KF19: where the rows headed by each kind of pattern are (positions in a
+/// list of expanded rows, ascending in each list): `_`; a constructor other
+/// than a range of more than one value (`at`, by its `ct_key`); a range of
+/// more than one value (`rng`). So the rows whose head can be a constructor
+/// are found without a scan of them all, which in a `match` of many
+/// literals, strings or variants made each arm's check linear in the arms
+/// above it.
+pub struct Ix {
+    wild: [dyn]i64,
+    keys: collections.StrSet,
+    at: [dyn][dyn]i64,
+    rng: [dyn]i64,
+    /// How many rows have a constructor at their head.
+    nc: i64,
+}
+
+/// KF19: the rows above a pattern of a `match` (check.kl's `rows`, one
+/// column), with their expansion (`Cov.expand`, row by row) indexed by head.
+/// Rows are pushed and popped at the end only, as check.kl does.
+pub struct Top {
+    rows: [dyn]Row,
+    ex: [dyn]Row,
+    /// Per row: `ex.len` after it.
+    ends: [dyn]i64,
+    /// Per expanded row: where `ix` has it (`Cov.ix_add`).
+    slots: [dyn]i64,
+    ix: Ix,
+    /// Per row: how many of the rows up to it match every value.
+    totals: [dyn]i64,
+}
+
+/// A constructor's text, unique to it (as `Cov.node`'s keys).
+fn ct_key(c: Ct) -> String {
+    var key: String = [];
+    append(&key, c.k, ":", c.a, ":", c.lo.hi, ":", c.lo.lo, ":", c.hi.hi, ":", c.hi.lo, ":", c.s);
+    key
+}
+
+/// Is `c` a range of more than one value (or of none)? Only those can cover
+/// a constructor other than themselves.
+fn wide_range(c: Ct) -> bool {
+    c.k == C_RANGE && !ovf.same(c.lo, c.hi)
+}
+
+impl Top {
+    pub fn new() -> Top {
+        Top { rows: [], ex: [], ends: [], slots: [], ix: Ix { wild: [], keys: collections.StrSet.new(), at: [], rng: [], nc: 0 }, totals: [] }
+    }
+
+    /// Does a row above match every value (`Cov.total` of a row's head)?
+    pub fn any_total(self) -> bool {
+        self.totals.len > 0 && self.totals[self.totals.len - 1] > 0
+    }
+
+    pub fn push(var self, cov: *const Cov, r: Row) {
+        var one: [dyn]Row = [];
+        one.push(row_of(r.ps[..]));
+        let ex = cov.expand(one[..]);
+        for x in ex.iter() {
+            let s = cov.ix_add(&self.ix, self.ex.len, x.ps[0]);
+            self.slots.push(s);
+            self.ex.push(row_of(x.ps[..]));
+        }
+        self.ends.push(self.ex.len);
+        let before = if self.totals.len == 0 { 0 } else { self.totals[self.totals.len - 1] };
+        let t = if cov.total(r.ps[0]) { 1 } else { 0 };
+        self.totals.push(before + t);
+        self.rows.push(r);
+    }
+
+    pub fn pop(var self) {
+        self.rows.pop();
+        self.ends.pop();
+        self.totals.pop();
+        let keep = if self.ends.len == 0 { 0 } else { self.ends[self.ends.len - 1] };
+        while self.ex.len > keep {
+            self.ex.pop();
+            let s = self.slots[self.slots.len - 1];
+            self.slots.pop();
+            if s == -1 {
+                self.ix.wild.pop();
+            } else if s == -2 {
+                self.ix.rng.pop();
+                self.ix.nc -= 1;
+            } else {
+                self.ix.at[s].pop();
+                self.ix.nc -= 1;
+            }
+        }
+    }
+
+    pub fn truncate(var self, n: i64) {
+        while self.rows.len > n {
+            self.pop();
+        }
+    }
 }
 
 impl Cov {
@@ -679,6 +783,377 @@ impl Cov {
         self.specialize(rows, c, n)
     }
 
+    // ---- KF19: the rows of a `match`, indexed (`Top`) ----
+    //
+    // `useful_top`, `missing_top` and `spec_top` are `useful`, `missing` and
+    // `spec` on `top.rows`, step for step (the same answers, the same ticks,
+    // the same sub-problems in the same order), but the first level finds
+    // the rows whose head can be a constructor through `top.ix`. The
+    // sub-problems below it are `useful`'s and `missing`'s own.
+
+    /// Puts the expanded row at `pos`, headed by node `h`, in `ix`: where
+    /// (-1 `_`, -2 a wide range, else the key's number).
+    pub fn ix_add(self, ix: *Ix, pos: i64, h: i64) -> i64 {
+        let n = &self.nodes[h];
+        if n.tag == P_WILD {
+            ix.wild.push(pos);
+            return -1;
+        }
+        // (Expanded rows have no alternatives at their head.)
+        ix.nc += 1;
+        if wide_range(n.c) {
+            ix.rng.push(pos);
+            return -2;
+        }
+        let key = ct_key(n.c);
+        let k = ix.keys.intern(key[..]);
+        if k == ix.at.len {
+            ix.at.push([]);
+        }
+        ix.at[k].push(pos);
+        k
+    }
+
+    /// The constructor rows of `ex` (indexed by `ix`) whose head covers `c`,
+    /// in order. `c` is not an empty range.
+    fn ix_ctor_rows(self, ix: *const Ix, ex: []const Row, c: Ct) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        let key = ct_key(c);
+        // (A one-value range or another constructor is covered by its own
+        // kind only: `covers` is `ct_eq` but for two ranges. A wide `c` has
+        // no entry in `at`.)
+        var same: [dyn]i64 = [];
+        if let Some(k) = ix.keys.get_index_of(key[..]) {
+            same = ix.at[k].clone();
+        }
+        if c.k != C_RANGE || ix.rng.len == 0 {
+            return same;
+        }
+        var i = 0;
+        for p in ix.rng.iter() {
+            if covers(self.nodes[ex[*p].ps[0]].c, c) {
+                while i < same.len && same[i] < *p {
+                    out.push(same[i]);
+                    i += 1;
+                }
+                out.push(*p);
+            }
+        }
+        while i < same.len {
+            out.push(same[i]);
+            i += 1;
+        }
+        out
+    }
+
+    /// Does a row's head cover `c` (`any_covers` of the heads)?
+    fn ix_covered(self, ix: *const Ix, ex: []const Row, c: Ct) -> bool {
+        let key = ct_key(c);
+        if let Some(k) = ix.keys.get_index_of(key[..]) {
+            if ix.at[k].len > 0 {
+                return true;
+            }
+        }
+        if c.k == C_RANGE {
+            for p in ix.rng.iter() {
+                if covers(self.nodes[ex[*p].ps[0]].c, c) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn ix_all_covered(self, top: *const Top, all: []const Ct) -> bool {
+        for c in all {
+            if !self.ix_covered(&top.ix, top.ex[..], c) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `specialize(top.ex, c, n)`: the rows headed by `_` and by a
+    /// constructor covering `c`, in order.
+    fn ix_specialize(self, top: *const Top, c: Ct, n: i64) -> [dyn]Row {
+        let cs = self.ix_ctor_rows(&top.ix, top.ex[..], c);
+        let ws = &top.ix.wild;
+        var out: [dyn]Row = [];
+        var i = 0;
+        var j = 0;
+        while i < ws.len || j < cs.len {
+            var p = 0;
+            if j >= cs.len || (i < ws.len && ws[i] < cs[j]) {
+                p = ws[i];
+                i += 1;
+            } else {
+                p = cs[j];
+                j += 1;
+            }
+            let r = &top.ex[p];
+            let h = &self.nodes[r.ps[0]];
+            var v: [dyn]i64 = [];
+            if h.tag == P_WILD {
+                for _ in 0..n {
+                    v.push(0);
+                }
+            } else {
+                v = copy(h.kids[..]);
+                while v.len > n {
+                    v.pop();
+                }
+                while v.len < n {
+                    v.push(0);
+                }
+            }
+            for k in 1..r.ps.len {
+                v.push(r.ps[k]);
+            }
+            out.push(Row { ps: v });
+        }
+        out
+    }
+
+    /// `specialized(top.ex, ...)`.
+    fn ix_specialized(self, ts: *const Tys, top: *const Top, c: Ct, ps: []const i64, q: []const i64, tys: []const i64) -> Sub {
+        var cts = self.ctor_tys(ts, tys[0], c);
+        let n = if cts.len > ps.len { cts.len } else { ps.len };
+        while cts.len < n {
+            cts.push(types.ERROR);
+        }
+        for i in 1..tys.len {
+            cts.push(tys[i]);
+        }
+        var q2 = copy(ps);
+        while q2.len < n {
+            q2.push(0);
+        }
+        for i in 1..q.len {
+            q2.push(q[i]);
+        }
+        Sub { rows: self.ix_specialize(top, c, n), q: q2, tys: cts }
+    }
+
+    /// `useful(top.rows, q, tys)`.
+    pub fn useful_top(var self, ts: *const Tys, top: *const Top, q: []const i64, tys: []const i64) -> bool {
+        if q.len != 1 || tys.len != 1 {
+            return self.useful(ts, top.rows[..], q, tys);
+        }
+        self.ix_useful(ts, top, q[0], tys[0], true)
+    }
+
+    /// `useful(rows, [head], [t])` with `rows` `top.rows` (`first`) or
+    /// `top.ex` (the rows `useful` hands on once expanded: the same but
+    /// for their number).
+    fn ix_useful(var self, ts: *const Tys, top: *const Top, head: i64, t: i64, first: bool) -> bool {
+        let n0 = if first { top.rows.len } else { top.ex.len };
+        if n0 == 0 {
+            return true;
+        }
+        let tag = self.nodes[head].tag;
+        let c = self.nodes[head].c;
+        var q: [dyn]i64 = [];
+        q.push(head);
+        var tys: [dyn]i64 = [];
+        tys.push(t);
+        if tag == P_C && wide_range(c) {
+            // (Split at the rows' range ends: `useful`'s own scan.)
+            if first {
+                return self.useful(ts, top.rows[..], q[..], tys[..]);
+            }
+            return self.useful(ts, top.ex[..], q[..], tys[..]);
+        }
+        if self.tick() {
+            return false;
+        }
+        let none: [dyn]i64 = [];
+        if tag == P_C && c.k == C_RANGE {
+            // One value: `split_rows` gives one piece, itself.
+            let sub = self.ix_specialized(ts, top, ct_range(c.lo, c.hi), none[..], q[..], tys[..]);
+            return self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]);
+        }
+        if tag == P_C {
+            let kids = copy(self.nodes[head].kids[..]);
+            let sub = self.ix_specialized(ts, top, c, kids[..], q[..], tys[..]);
+            return self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]);
+        }
+        if tag == P_OR {
+            var alts: [dyn]i64 = [];
+            let ks = copy(self.nodes[head].kids[..]);
+            self.alternatives(ks[..], &alts);
+            // The sub-problems tried, by `sub_key`; one of all the rows
+            // (`useful`'s `rows_copy`) as `*|q|tys`, without the rows.
+            var tried = collections.StrSet.new();
+            for a in alts.iter() {
+                let an = &self.nodes[*a];
+                var key: String = [];
+                var u = false;
+                if an.tag == P_C && an.c.k != C_RANGE {
+                    let kids = copy(an.kids[..]);
+                    let sub = self.ix_specialized(ts, top, an.c, kids[..], q[..], tys[..]);
+                    key = self.ix_sub_key(top, &sub);
+                    if tried.get_index_of(key[..]).is_some() {
+                        continue;
+                    }
+                    u = self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]);
+                } else {
+                    let h = if an.tag == P_C { *a } else { 0 };
+                    append(&key, "*|", h, ",|", t, ",");
+                    if tried.get_index_of(key[..]).is_some() {
+                        continue;
+                    }
+                    u = self.ix_useful(ts, top, h, t, false);
+                }
+                if u {
+                    return true;
+                }
+                if self.gave_up() {
+                    return false;
+                }
+                let _ = tried.insert(key[..]);
+            }
+            return false;
+        }
+        // `_`: a complete signature tries each constructor.
+        if let Some(all) = self.pieces_or_ctors(ts, t, top.ex[..]) {
+            if all.len > 0 && self.ix_all_covered(top, all[..]) {
+                var tried = collections.StrSet.new();
+                for c in all.iter() {
+                    let sub = self.ix_specialized(ts, top, *c, none[..], q[..], tys[..]);
+                    let key = self.sub_key(&sub, true);
+                    if tried.get_index_of(key[..]).is_some() {
+                        continue;
+                    }
+                    if self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]) {
+                        return true;
+                    }
+                    if self.gave_up() {
+                        return false;
+                    }
+                    let _ = tried.insert(key[..]);
+                }
+                return false;
+            }
+        }
+        let d = self.ix_default(top);
+        self.useful(ts, d[..], q[1..], tys[1..])
+    }
+
+    /// `sub_key(s, true)`, or `*|q|tys` when its rows are `top.ex`'s.
+    fn ix_sub_key(self, top: *const Top, s: *const Sub) -> String {
+        var all = s.rows.len == top.ex.len;
+        if all {
+            for i in 0..s.rows.len {
+                if !same_ids(s.rows[i].ps[..], top.ex[i].ps[..]) {
+                    all = false;
+                    break;
+                }
+            }
+        }
+        if !all {
+            return self.sub_key(s, true);
+        }
+        var k: String = [];
+        append(&k, "*|");
+        for p in s.q.iter() {
+            append(&k, *p, ",");
+        }
+        append(&k, "|");
+        for t in s.tys.iter() {
+            append(&k, *t, ",");
+        }
+        k
+    }
+
+    /// `default_rows(top.ex)`.
+    fn ix_default(self, top: *const Top) -> [dyn]Row {
+        var out: [dyn]Row = [];
+        for p in top.ix.wild.iter() {
+            out.push(row_of(top.ex[*p].ps[1..]));
+        }
+        out
+    }
+
+    /// `missing(top.rows, tys)`.
+    pub fn missing_top(var self, ts: *const Tys, top: *const Top, tys: []const i64) -> Option<[dyn]i64> {
+        if top.rows.len == 0 || tys.len != 1 {
+            return self.missing(ts, top.rows[..], tys);
+        }
+        if self.tick() {
+            return None;
+        }
+        let t = tys[0];
+        var all: Option<[dyn]Ct> = None;
+        if let Some(a) = self.pieces_or_ctors(ts, t, top.ex[..]) {
+            if a.len > 0 {
+                all = Some(a);
+            }
+        }
+        if let Some(a) = all {
+            if self.ix_all_covered(top, a[..]) {
+                var tried = collections.StrSet.new();
+                for c in a.iter() {
+                    var cts = self.ctor_tys(ts, t, *c);
+                    let n = cts.len;
+                    let sub = Sub { rows: self.ix_specialize(top, *c, n), q: [], tys: cts };
+                    let key = self.sub_key(&sub, false);
+                    if tried.get_index_of(key[..]).is_some() {
+                        continue;
+                    }
+                    if let Some(w) = self.missing(ts, sub.rows[..], sub.tys[..]) {
+                        let head = self.ctor(*c, w[..n]);
+                        var out: [dyn]i64 = [];
+                        out.push(head);
+                        for i in n..w.len {
+                            out.push(w[i]);
+                        }
+                        return Some(out);
+                    }
+                    if self.gave_up() {
+                        return None;
+                    }
+                    let _ = tried.insert(key[..]);
+                }
+                return None;
+            }
+            let d = self.ix_default(top);
+            let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+            var head = 0;
+            if top.ix.nc > 0 {
+                for c in a.iter() {
+                    if !self.ix_covered(&top.ix, top.ex[..], *c) {
+                        let n = self.ctor_tys(ts, t, *c).len;
+                        var ws: [dyn]i64 = [];
+                        for _ in 0..n {
+                            ws.push(0);
+                        }
+                        head = self.ctor(*c, ws[..]);
+                        break;
+                    }
+                }
+            }
+            var out: [dyn]i64 = [];
+            out.push(head);
+            for x in w.iter() {
+                out.push(*x);
+            }
+            return Some(out);
+        }
+        let d = self.ix_default(top);
+        let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+        var out: [dyn]i64 = [];
+        out.push(0);
+        for x in w.iter() {
+            out.push(*x);
+        }
+        Some(out)
+    }
+
+    /// `spec(top.rows, c, n)`.
+    pub fn spec_top(self, top: *const Top, c: Ct, n: i64) -> [dyn]Row {
+        self.ix_specialize(top, c, n)
+    }
+
     /// `at`: the pattern at `path` in `p`.
     pub fn at(self, p: i64, path: []const i64) -> Option<i64> {
         if path.len == 0 {
@@ -721,6 +1196,18 @@ impl Cov {
         }
         0
     }
+}
+
+fn same_ids(a: []const i64, b: []const i64) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
 }
 
 fn all_covered(all: []const Ct, heads: []const Ct) -> bool {
