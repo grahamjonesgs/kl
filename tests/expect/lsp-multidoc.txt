@@ -268,8 +268,8 @@ blk 0 b1d14c1fc11a 684500c3b324 2b011cf75fab 6aba187a8d06
 
 == multidoc corpus tests/fail/modules_same_file/main.kl program-first
 status 0
-msgs 45 85e28d23fa4f0042
-blk 0 1c277a5086a0 6a0ec5914b0c ba022490ea0a
+msgs 45 ca7062b302372e51
+blk 0 1c277a5086a0 e7073d99b7c2 ba022490ea0a
 
 == multidoc corpus tests/fail/modules_shared/main.kl modules-first
 status 0
@@ -686,10 +686,25 @@ status 0
 msgs 26 716aaa708b19b0ba
 blk 0 23c6ae30f123 0fe758fde680
 
+== multidoc fixture fallback
+status 0
+msgs 50 4e7b7dc7f634eb14
+blk 0 e3862a5bf858 71f8728bcb8c c1df50ae700f 9623351411c0
+
+== multidoc fixture fallback-alone
+status 0
+msgs 30 01af859376947d24
+blk 0 b5c2d7db40b6 6a56bc4f5675
+
 == multidoc fixture module-of-one
 status 0
 msgs 38 dc9c9726f1fefe71
 blk 0 d4cc837558ff b1c1e836af12 d40c3d697068
+
+== multidoc fixture program-first
+status 0
+msgs 16 f692ff3bdb54a1ec
+blk 0 f692ff3bdb54
 
 == multidoc fixture two-programs
 status 0
