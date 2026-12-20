@@ -4433,6 +4433,7 @@ Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "k
   instead of moving it. Corpus: one probe newly refused (`print(b, " ", Some(b))`, the open item
   below), two diagnostics gain the duplicate error structs already get. Needs the **delta board
   run (pending)** with KF20's.
+- **KF20 delta board run, done (2026-12-21, main 4c044713, klc built by bootstrap/build.sh):** `dyn_print`, `kf20_format_tails_kept`, `kf20_format_views_kept` (-O2 and -O0) pass on the board, Linux plain 6/6 and checked 6/6, 0 failed; the tests/fail/kf20_* are refusals (no board run).
 - Open (not a hole): a printing that may run user code holds every value across the whole
   printing (WD15/M4), so `print(W { .. }, " ", G)`, now `print(d, " ", G)` with a `box dyn
   Display` too, and `format(G, " ", d)` are refused though their order makes them safe at run
