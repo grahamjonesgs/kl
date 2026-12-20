@@ -108,8 +108,7 @@ source text
   v  executable / library / .ll
 ```
 
-Hooks A to D are the points where the hidden `--dump-at` form and the stage runner can stop and
-print the program. They are not extension points: there is nothing to register.
+Hooks A to D are the points where the hidden `--dump-at` form can stop and print the program. They are not extension points: there is nothing to register.
 
 ### 2.1 Front end
 
@@ -368,7 +367,7 @@ iterate in insertion order, so their order is such a function: invariant 12).
    load and branch. A few one-line checks are inline under `diag.SELF_CHECK` (invariant 14).
    `KLK_SELFCHECK_TRACE` reports which checks ran, so a check that never meets its case shows.
 3. `klc test klk/main.kl` and `klc test klk/tools.kl` run the unit tests written in the klk modules
-   themselves (`test fn`s in hirio, hir, types, wide, paths, pipeline, diag, instcheck, ovf, device,
+   themselves (`test fn`s in hirio, hir, types, wide, paths, pipeline, diag, ovf, device,
    dump, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, klfmt, json,
    docfs, dochtml, doctest, unicode).
 4. The fixed point and `--dumps` (section 7).

@@ -3918,7 +3918,7 @@ impl Mono {
     fn lt2u_checks(var self, first: i64) {
         var n0 = self.diags.list.len;
         recviews.recursive_views_in(&self.p.tys, self.p.struct_spans[..], self.p.enum_spans[..], &self.diags);
-        self.range("recursive_views_inst", n0);
+        self.range(n0); // recursive_views_inst
         let flagged = self.admitted_instances();
         let n_flagged = flagged.len();
         var admitted = self.lt2u_admitted(flagged);
@@ -3936,21 +3936,21 @@ impl Mono {
         if admitted.len() > 0 && !self.diags.has_errors() {
             self.backstop(&admitted, lt2u);
         }
-        self.range("backstop", n0);
+        self.range(n0); // backstop
         n0 = self.diags.list.len;
         if !self.diags.has_errors() {
             self.unaccounted(&admitted, own[..]);
         }
-        self.range("unaccounted", n0);
+        self.range(n0); // unaccounted
         n0 = self.diags.list.len;
         if own.len > 0 && !self.diags.has_errors() {
             self.check_instances(own[..], first);
         }
-        self.range("check_instances", n0);
+        self.range(n0); // check_instances
         // The mixed rule on the instances' types (milestone V-a, VA29).
         n0 = self.diags.list.len;
         self.mixed_in_instances(first);
-        self.range("mixed_inst", n0);
+        self.range(n0); // mixed_inst
         // (`--self-check`, SH6i: mono.rs's debug recheck and `recheck_drops`.)
         if let Some(h) = SC_MONO {
             if !self.diags.has_errors() {
@@ -3959,10 +3959,9 @@ impl Mono {
         }
     }
 
-    /// A pass's diagnostics' range in `marks` (`from, to`, indexes into mono's list; `name`, klc's
-    /// name of the pass, says which).
-    fn range(var self, name: str, n0: i64) {
-        let _ = name;
+    /// A pass's diagnostics' range in `marks` (`from, to`, indexes into mono's list), in the order
+    /// of pipeline.kl's `MONO_PASSES`.
+    fn range(var self, n0: i64) {
         self.marks.push(n0);
         self.marks.push(self.diags.list.len);
     }

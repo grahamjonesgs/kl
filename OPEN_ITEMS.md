@@ -4436,6 +4436,11 @@ Open:
   ever ratcheted (§96.3).
 - frames.py's comment on `klk stage drops`' least stack (12-15) is history; stackmin.sh measures
   with `build`.
+- The invariant that no stage depends on arena or interner order (hir.kl, hirio.kl, types.kl) has
+  no check now: hirio's `--scramble` round trip, which read a dump back with its arenas and
+  interners in a seeded order, went with the reader (P3 review, NIT-2). A check would need a
+  seeded permutation inside klc itself (a hidden flag that shuffles the interners' first ids,
+  say), compared by the fixed point or unitgold's dumps.
 
 ## 2. Open: the language
 

@@ -14790,6 +14790,31 @@ first part) never chose such a name in klk/main.kl; P3's 8 fewer `use` lines mov
 `use pipeline.{USAGE}`. `build_ir` now reads the whole IR (OUT_MAX); the property on klk/main.kl
 alone then keeps both renames (1 same, 1 longer kept, 0 differ; 260 s).
 
-**The second full run**, on the commit with that fix and this text (the judged tree is the head):
-its result is in the step's hand-off report, as is P3's check that only the expected difference
-is there (none: the stale fmt-repo record of klk/cfgdump.kl was removed by key).
+The second full run (on 0fc52614) was stopped at its lspgold gate, every gate before it passing,
+for the review's fix-ups below, which change klk sources.
+
+### 96.5 Review fix-ups
+
+The review (~/.cache/kl-phB1-review/review.md: approve, two MINORs, six NITs):
+- **MINOR-1:** ARCHITECTURE §2 no longer says the stage runner stops at the hooks.
+- **MINOR-2:** ARCHITECTURE §8's list of modules with `test fn`s drops instcheck (its one test,
+  `seed_of`'s, went).
+- **NIT-1:** `--help-klk`'s `--dump-at` line says the raw dump is in the Rust klc's `dump-hir
+  --raw` format, not "as `klc dump-hir --raw --at`", which no klc takes.
+- **NIT-2:** OPEN_ITEMS says the arena and interner order invariant is unchecked since
+  `--scramble` went.
+- **NIT-3** (the writer's round-trip unit tests went with the reader; unitgold's hook D digests
+  and `fixedpoint.sh --dumps` still cover the writer): noted, nothing to do.
+- **NIT-4:** mono.kl `range` takes no pass name (it was unused since the `sh5` record went); each
+  call names its pass in a comment, in `MONO_PASSES`' order.
+- **NIT-5:** fixedpoint.sh refuses a fast klc before it makes `--out DIR` (it made the directory
+  while reading the arguments): checked, the directory isn't made.
+- **NIT-6** (the lowered peak ceiling on the merged tree): for the integration.
+
+`bootstrap/build.sh` on the fixed-up sources: the fixed point holds (x86_64-linux 89,926,399
+bytes, klausscpu-linux 89,927,108: NIT-4 dropped the pass names' strings), 3 min 16 s.
+
+**The final full run**, on the commit with these fix-ups and this text (the judged tree is the
+head): its result is in the step's hand-off report, as is P3's check that
+only the expected difference is there (none: the stale fmt-repo record of klk/cfgdump.kl was
+removed by key).
