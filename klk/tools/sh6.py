@@ -2525,7 +2525,10 @@ def rename_vs_references(changes, refs, old, new):
 
 
 def build_ir(k, p, texts, tmp):
-    """The program's IR, with some of its files' texts replaced."""
+    """The program's IR, with some of its files' texts replaced: read whole (OUT_MAX), since the
+    rename property compares it after replacing the name back. With OUT_READ's head and a digest
+    of the rest, a name that occurs past the first 16 MiB (klk/main.kl's IR is 90 MB) made the
+    digests differ and a longer name moved the head's cut (SELF_HOSTING_PLAN §96.4)."""
     d = os.path.dirname(p)
     work = os.path.join(tmp, 'ren-' + digest((p + repr(sorted((texts or {}).items()))).encode()))
     if os.path.basename(p) == 'main.kl':
@@ -2536,7 +2539,7 @@ def build_ir(k, p, texts, tmp):
     for path, t in (texts or {}).items():
         if os.path.dirname(path) == d or path.startswith(d + os.sep):
             open(os.path.join(work, os.path.relpath(path, d)), 'w').write(t)
-    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work)
+    r = run([k, 'build', '--emit-ll', '-o', '-', '--target', 'x86_64-linux', os.path.basename(p)], work, read=OUT_MAX)
     shutil.rmtree(work, ignore_errors=True)
     return r[1] if r[0] == 0 else None
 

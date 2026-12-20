@@ -14778,7 +14778,18 @@ x86_64-linux 89,928,147 bytes, klausscpu-linux 89,928,856); klc-tools; 4 min 4 s
 MB at peak, 704 MB at the base). `klc test klk/main.kl`: 23 passed. `sh6.py onoff --every 300`
 (the changed `--diag-keys`): 24 jobs, 0 differ.
 
-Full `klk/tools/gates.sh` through `refactor_check.py --base 190aca65`, under the corpus lock and
-kl-heavy.sh, on this commit (the write-up committed first, so the judged tree is the head): the
-result is in the step's hand-off report, as is P3's verification that only the expected
-difference (the stale fmt-repo record of klk/cfgdump.kl, removed by key) is there.
+**The first full run** (`refactor_check.py --base 190aca65` on 6d30f38b, under the corpus lock
+and kl-heavy.sh): every gate passed but `props`, 2 of 20,968 jobs: the rename property on
+klk/main.kl, `USAGE` to a fresh name as long (`qbgaa`) and to a longer one. The IR is the same:
+renamed by hand in main.kl and pipeline.kl, klk/main.kl's 89,883,367 bytes of IR with the name
+replaced back are the original's, byte for byte. The property was wrong: `build_ir` read the IR
+through `run`'s default OUT_READ, the first 16 MiB and a digest of the rest, so a name that occurs
+past 16 MiB (`USAGE` does: `@kl.g.pipeline.USAGE`'s loads) can't be replaced back in the digested
+part, and a longer name moves the head's cut. Before P3 the sample (every 7th token of the file's
+first part) never chose such a name in klk/main.kl; P3's 8 fewer `use` lines moved the sample onto
+`use pipeline.{USAGE}`. `build_ir` now reads the whole IR (OUT_MAX); the property on klk/main.kl
+alone then keeps both renames (1 same, 1 longer kept, 0 differ; 260 s).
+
+**The second full run**, on the commit with that fix and this text (the judged tree is the head):
+its result is in the step's hand-off report, as is P3's check that only the expected difference
+is there (none: the stale fmt-repo record of klk/cfgdump.kl was removed by key).
