@@ -13676,3 +13676,23 @@ The first full gates run (~/.cache/kl-kf20-tmp/gates3) failed only on these reco
 whose IR read back differs with KF20's klc as well (two fields `b`, one interned ", b: "
 string, split by the rename). It is listed in sh6.py's new `RENAME_IR_KNOWN`, with its reason.
 
+
+`bootstrap/build.sh` at cc611c3 (the fix): the fixed point holds (IR_b == IR_c, 92,776,721 and
+92,777,430 bytes); klc-tools built. `klk/tools/gates.sh`, full, through kl-heavy.sh under the
+corpus lock, at 97eeb84 (build cc611c3, whose sources are 97eeb84's; logs in
+~/.cache/kl-kf20-tmp/gates4):
+
+| gate | result |
+|---|---|
+| `klk/tools/gates.sh`, full | **PASS**, all 12 gates |
+| expect | 25,658 jobs, 0 differ, 0 stale |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 28 passed, klk/tools.kl 36 passed |
+| lspgold | 5,014 jobs, 0 differ, 0 stale |
+| frozen | 52,460 jobs, 0 differ, 0 stale, 0 property failures |
+| selfcheck | 10,141 jobs, 10,123 clean, 18 skipped |
+| props | 19,958 jobs, 0 differ (2 known, d2_helpers2's `b`) |
+| applyfix | 3,634 jobs, 0 differ (499 fixes; the known exceptions met) |
+| fixedpoint (`--dumps`, stage 3) | holds; peaks 121,096 / 119,792 KiB (ceiling 131,072) |
+| suite | 16,551 passed, 0 failed, 0 categories skipped |
+| the delta board run | **pending** (the supervisor's) |
