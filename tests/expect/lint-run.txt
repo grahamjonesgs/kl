@@ -2426,6 +2426,38 @@ status 0
 == lint tests/run/kf18_enum_payload_views.kl
 status 0
 
+== lint tests/run/kf20_format_tails_kept.kl
+status 0
+err| tests/run/kf20_format_tails_kept.kl:54:41: warning: `t` is returned right after it is bound
+err| 54 |     print(format({ let t = format("x"); t }, " ", grow(&s)), "\n");
+err|    |                                         ^
+err| tests/run/kf20_format_tails_kept.kl:54:24: note: bound here
+err| 54 |     print(format({ let t = format("x"); t }, " ", grow(&s)), "\n");
+err|    |                        ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+err| tests/run/kf20_format_tails_kept.kl:63:96: warning: `t` is returned right after it is bound
+err| 63 |     print({ s } == s.clone(), " ", { s } < format("abd"), " ", { s } == { let t = format("x"); t }, "\n");
+err|    |                                                                                                ^
+err| tests/run/kf20_format_tails_kept.kl:63:79: note: bound here
+err| 63 |     print({ s } == s.clone(), " ", { s } < format("abd"), " ", { s } == { let t = format("x"); t }, "\n");
+err|    |                                                                               ^
+err|   = help: write its value as the block's last expression
+err|   = note: lint `let_and_return` (style)
+
+== lint tests/run/kf20_format_views_kept.kl
+status 0
+err| tests/run/kf20_format_views_kept.kl:34:18: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 34 |     print(format(format(s), " ", grow(&s)), "\n");
+err|    |                  ^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+err| tests/run/kf20_format_views_kept.kl:39:18: warning: `format` inside `format`: its arguments can go straight into the outer one
+err| 39 |     print(format(format(G), " ", set_g()), "\n");
+err|    |                  ^^^^^^^^^
+err|   = help: the inner `format` copies its arguments before the outer one's later arguments run; passed to the outer `format`, they would be read only after those ran (which may change them): compute the later arguments first, then pass the inner arguments on
+err|   = note: lint `redundant_format` (perf)
+
 == lint tests/run/kf7_held_class_source.kl
 status 0
 

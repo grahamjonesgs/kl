@@ -1002,6 +1002,13 @@ unchanged
 == lintrun tests/run/kf18_enum_payload_views.kl
 unchanged
 
+== lintrun tests/run/kf20_format_tails_kept.kl
+klc lint: tests/run/kf20_format_tails_kept.kl: fixed 2 (let_and_return 2)
+run as stored
+
+== lintrun tests/run/kf20_format_views_kept.kl
+unchanged
+
 == lintrun tests/run/kf7_held_class_source.kl
 unchanged
 
