@@ -1062,13 +1062,17 @@ def lsp_fixtures(tmp):
     # H's analysis (it is failed at that text, through the later changes of other documents,
     # until H's own change), HM's in a request (the request given again), a request and a
     # didChange; each run with the watchdog at HANG_BUDGET seconds.
+    # (Its files in a directory of its own, TMP/fx/h: a rename's probes in the other fixtures read
+    # every .kl file beside their documents, so files added to TMP/fx/p would renumber them.)
     st[0] = 0
-    H, HP, HM = u('hang.kl'), u('hangp.kl'), u('hangm.kl')
+    hd = os.path.join(tmp, 'fx', 'h')
+    os.makedirs(hd, exist_ok=True)
+    H, HP, HM = ('file://' + os.path.join(hd, x) for x in ('hang.kl', 'hangp.kl', 'hangm.kl'))
     h_text = 'fn helper(x: i64) -> i64 {\n    x + 1\n}\n\nfn main() {\n    let h = nope_h;\n    print(helper(2));\n}\n'
     hm_text = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
     hp_text = 'use hangm;\n\nfn main() {\n    print(hangm.twice(3));\n    let p = nope_p;\n}\n'
-    open(os.path.join(p, 'hangm.kl'), 'w').write(hm_text)
-    open(os.path.join(p, 'hangp.kl'), 'w').write(hp_text)
+    open(os.path.join(hd, 'hangm.kl'), 'w').write(hm_text)
+    open(os.path.join(hd, 'hangp.kl'), 'w').write(hp_text)
     hover_h = {**fx_td(H), 'position': {'line': 6, 'character': 11}}
     ms = [R('initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(H, h_text),
           R('textDocument/documentSymbol', fx_td(H)), R('textDocument/hover', hover_h),
