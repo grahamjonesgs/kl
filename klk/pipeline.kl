@@ -29,8 +29,8 @@
 //! no error explains, a plain-view admission without its record, a missing test): `bridge_bugs`,
 //! `error: internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's
 //! own (`klk check` at once; the editor's analysis as a failed one, lsp_base.kl `FAILED`;
-//! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is gone (only the
-//! message `trust_gone`); `--keep-going` is accepted and does nothing.
+//! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is refused with a
+//! message that says so (`trust_gone`); `--keep-going` is accepted and does nothing.
 //!
 //! Invariants:
 //!  - The AST is gone after `front_rec`'s `phase "ast"`: every later pass reads the HIR, or takes
@@ -871,12 +871,12 @@ fn sh5_section(marks: *const [10]i64, recs: str, r9: Option<Range2>, f8: Option<
     print(h(marks, recs, r9, f8));
 }
 
-/// `--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §57): `klk build` and `klk test` check every
-/// program, so the flag (SH4's S4: "the Rust klc accepted this program") has nothing left to say.
-/// Refused with this line, exit 2 (the exit for an option the command doesn't take), in every
-/// form, so that a caller still passing it learns so rather than believing it waives a check.
+/// `--trust` was removed (SELF_HOSTING_PLAN §57): `klc build`, `run` and `test` check every
+/// program in full, and no option waives a check. A caller still passing it is refused with this
+/// line, exit 2 (the exit for an option the command doesn't take), so that it learns the flag does
+/// nothing rather than believing it waives a check.
 pub fn trust_gone(cmd: str) -> String {
-    format(cmd, ": --trust is gone (SH5h-3): klc checks ownership, borrowing and lifetimes always; drop the flag\n")
+    format(cmd, ": --trust was removed: klc always checks ownership, borrowing and lifetimes, and no option waives them; drop the flag\n")
 }
 
 /// The front end and the checker (`front_rec`, recording nothing), then the whole-program passes
@@ -2177,10 +2177,10 @@ test fn admitting_finds_plain_view_type_arguments() {
 }
 
 test fn trust_gone_names_the_command_and_the_flag() {
-    let b = trust_gone("klk build");
-    assert(b[..10] == "klk build:");
-    let t = trust_gone("klk test");
-    assert(t[..9] == "klk test:");
+    let b = trust_gone("klc build");
+    assert(b[..10] == "klc build:");
+    let t = trust_gone("klc test");
+    assert(t[..9] == "klc test:");
     assert(t[t.len - 1] == '\n');
     var has = false;
     for k in 0..b.len - 7 {
