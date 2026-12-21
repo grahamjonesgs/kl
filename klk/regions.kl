@@ -861,7 +861,7 @@ fn decl(g: *Names, dl: *const DeclLts, key: Option<i64>, ty: str, lts: List, fie
                 bad = true;
             } else if lts.len < 2 {
                 let d = if has_one && one_s != "_" {
-                    Diag.error(l.span, format("`'", ln, "` isn't declared: this declaration's lifetime is `'", one_s, "`")).fix(format("use `'", one_s, "`"), diag.edit1(l.span, format("'", one_s)), "fix/names/regions.rs:decl#1")
+                    Diag.error(l.span, format("`'", ln, "` isn't declared: this declaration's lifetime is `'", one_s, "`")).fix(format("use `'", one_s, "`"), diag.edit1(l.span, format("'", one_s)), "fix/regions:decl#1")
                 } else {
                     Diag.error(l.span, format("`'", ln, "` isn't declared: declare it, `<'", ln, ">`"))
                 };
@@ -900,7 +900,7 @@ fn decl(g: *Names, dl: *const DeclLts, key: Option<i64>, ty: str, lts: List, fie
             if nones == 1 && ps[first_none].fix {
                 for n in lnames.iter() {
                     let text = if ps[first_none].after { format("<'", n, ">") } else { format("'", n, " ") };
-                    d = d.fix(format("write `'", n, "`"), diag.edit1(ps[first_none].at, text), "fix/names/regions.rs:decl#2");
+                    d = d.fix(format("write `'", n, "`"), diag.edit1(ps[first_none].at, text), "fix/regions:decl#2");
                 }
             }
             out.push(d);
@@ -1144,8 +1144,8 @@ impl Walk {
                         self.diags.push(
                             Diag.error(x.span, format("`'", xn, "` isn't declared: add it to the function's generics, `fn ", fname, "<'", xn, ">`"))
                             .note(None, format("every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)"))
-                            .fix(format("declare `'", xn, "`"), diag.edit1(self.declare_at, text), "fix/names/regions.rs:pos#1")
-                            .fix(format("delete the lifetime"), diag.edit1(g.lt_cut(x.span), format("")), "fix/names/regions.rs:pos#2"),
+                            .fix(format("declare `'", xn, "`"), diag.edit1(self.declare_at, text), "fix/regions:pos#1")
+                            .fix(format("delete the lifetime"), diag.edit1(g.lt_cut(x.span), format("")), "fix/regions:pos#2"),
                         );
                         return -1;
                     }
@@ -1328,7 +1328,7 @@ impl Walk {
                 let l = ident_at(&g.tree, x.lts, i);
                 let ln = g.sy.text(l.name);
                 if ln != "_" {
-                    self.diags.push(Diag.error(l.span, format("a raw pointer has no lifetime (`'", ln, "`): the compiler doesn't check what it points at")).fix(format("delete the lifetime"), diag.edit1(l.span, format("")), "fix/names/regions.rs:walk#1"));
+                    self.diags.push(Diag.error(l.span, format("a raw pointer has no lifetime (`'", ln, "`): the compiler doesn't check what it points at")).fix(format("delete the lifetime"), diag.edit1(l.span, format("")), "fix/regions:walk_view#1"));
                 }
             }
             return;
@@ -1640,7 +1640,7 @@ pub fn of_fn(g: *Names, dl: *const DeclLts, f: FnDecl, id: i64, params: []const 
             let b = ident_at(&g.tree, lp.bounds, j);
             let bn = g.sy.text(b.name);
             if bn == "static" {
-                w.diags.push(not_yet(b.span, "static", "as a lifetime's bound").note(None, format("a lifetime that outlives `'static` is `'static`: write `'static` in its place")).fix(format("write `'static` for `'", ln, "`"), static_for(g, f, lp), "fix/names/regions.rs:of_fn#1"));
+                w.diags.push(not_yet(b.span, "static", "as a lifetime's bound").note(None, format("a lifetime that outlives `'static` is `'static`: write `'static` in its place")).fix(format("write `'static` for `'", ln, "`"), static_for(g, f, lp), "fix/regions:of_fn#1"));
             } else {
                 let bl = w.env_find(bn);
                 if bl >= 0 {

@@ -7,7 +7,7 @@
 //!
 //! Main items: `Span`, `Source`, `Loc`, `Diag` (error/warning builders, `note`),
 //! `Diags` (the list; `error`, `push`), `Note`, `Fix` and `Edit` (the language
-//! server's quick fixes, never rendered; each fix names its site `KIND/FILE:FUNCTION#K`,
+//! server's quick fixes, never rendered; each fix names its site `KIND/MODULE:FUNCTION#K`,
 //! the key of klk/tools/sh6-sites.txt), and the string helpers the other modules
 //! share (`starts_with`, `contains`, `find_from`, `replace`, `repeat`, `push_byte`,
 //! `suggest`, `char_count`).
@@ -175,7 +175,7 @@ pub struct Edit {
 pub struct Fix {
     title: String,
     edits: [dyn]Edit,
-    /// Where klc makes it: the site map's key (`fix/FILE:FUNCTION#K` or
+    /// Where klc makes it: the site map's key (`fix/MODULE:FUNCTION#K` or
     /// `did_you_mean/...`), which `--fixes` prints. Never shown to users.
     site: String,
 }
@@ -240,7 +240,7 @@ impl Diag {
 
     /// `= help: did you mean `x`?` and its fix (change `name`, written at
     /// `at`, to it), when one of `candidates` is close to `name`. `site`:
-    /// klc's caller (`did_you_mean/FILE:FUNCTION#K`).
+    /// klc's caller (`did_you_mean/MODULE:FUNCTION#K`).
     pub fn did_you_mean(self: Self, name: str, at: Span, candidates: []const String, site: str) -> Diag {
         match suggest(name, candidates) {
             Some(s) => self.help(format("did you mean `", s, "`?")).fix(format("change `", name, "` to `", s, "`"), edit1(at, s), site),

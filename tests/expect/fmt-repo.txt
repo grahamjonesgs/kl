@@ -1295,6 +1295,9 @@ same
 == fmt klk/collect.kl
 same
 
+== fmt klk/constfold.kl
+same
+
 == fmt klk/contexts.kl
 same
 
@@ -2097,6 +2100,9 @@ same
 same
 
 == fmt klk/traits.kl
+same
+
+== fmt klk/trimtext.kl
 same
 
 == fmt klk/types.kl

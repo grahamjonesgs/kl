@@ -5,8 +5,8 @@
 //!
 //! `index_lines(o, ix, fin)` writes the tables by id (raw), then each list in
 //! recorded order, each record with its site, then the calls that set or edit
-//! records. Each site is the site map's key (klk/tools/sh6-sites.txt), where
-//! klc prints its FILE:LINE.
+//! records. Each site is the site map's key, `KIND/MODULE:FUNCTION#K`
+//! (klk/tools/sh6-sites.txt).
 //!
 //! Caller: pipeline.kl (`ide_cmd`, via `klk dump-ide`). Relies on: ide.kl
 //! (`Index` and its debug writers), dumphir.kl, hirio.kl (type writers),

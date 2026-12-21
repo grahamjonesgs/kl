@@ -167,11 +167,11 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
         var ix = take(&ck.g.rec);
         if co.vv.is_some() {
             let v = take(&co.vv).unwrap();
-            ide.view_verdicts(&ix, &v, &ck.g.src, "ide.view_verdicts/check.rs:check#1");
+            ide.view_verdicts(&ix, &v, &ck.g.src, "ide.view_verdicts/pipeline:checked_parts#1");
             co.vv = Some(v);
         } else {
             let v = viewparams.verdicts_of(&ck.g, &ck.hir, ck.funcs[..], &out.vd);
-            ide.view_verdicts(&ix, &v, &ck.g.src, "ide.view_verdicts/check.rs:check#1");
+            ide.view_verdicts(&ix, &v, &ck.g.src, "ide.view_verdicts/pipeline:checked_parts#2");
         }
         ck.g.rec = ix;
     }
@@ -190,8 +190,8 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     }
     marks[5] = ck.diags.list.len;
     if ck.g.rec.on {
-        ide.verdicts(&ck.g.rec, &out.vd, "ide.verdicts/check.rs:check#1");
-        check.ide_enums(&ck.g, "ide.enums/check.rs:check#1");
+        ide.verdicts(&ck.g.rec, &out.vd, "ide.verdicts/pipeline:checked_parts#1");
+        check.ide_enums(&ck.g, "ide.enums/pipeline:checked_parts#1");
     }
     out
 }
@@ -435,7 +435,7 @@ fn bridge(ck: check.Ck) -> Bridged {
             for l in ls.iter() {
                 if *l < p.funcs[body].locals.len {
                     let x = &p.funcs[body].locals[*l];
-                    ide.note(&out.rec, x.span, format("`", x.name, "` is a view of an item that is itself a view (plan §38.29, R9): read it in place here (`*", x.name, "`, a field, an element); it can't be passed on, kept or borrowed from"), "ide.note/check.rs:check#1");
+                    ide.note(&out.rec, x.span, format("`", x.name, "` is a view of an item that is itself a view (plan §38.29, R9): read it in place here (`*", x.name, "`, a field, an element); it can't be passed on, kept or borrowed from"), "ide.note/pipeline:bridge#1");
                 }
             }
         }
@@ -1156,7 +1156,7 @@ pub fn ide_end(r: IdeRun) {
 pub fn graph_notes(rec: *ide.Index) {
     let ns = take(&graph.NOTES);
     for n in ns.iter() {
-        ide.note(rec, n.span, n.text.clone(), "ide.note/borrow.rs:build#1");
+        ide.note(rec, n.span, n.text.clone(), "ide.note/pipeline:graph_notes#1");
     }
 }
 
@@ -1211,7 +1211,7 @@ fn f8_notes(p: *Program, rec: *ide.Index) {
         }
         last = key;
         let text = if ro[*i] { "a read-only view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is" } else { "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store" };
-        ide.note(rec, sp[*i], format(text), "ide.note/check.rs:check#2");
+        ide.note(rec, sp[*i], format(text), "ide.note/pipeline:f8_notes#1");
     }
 }
 
@@ -1352,7 +1352,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
             var hl: [dyn]ownstage.HeldText = [];
             ownstage.held_texts(&q, &cd, &hl);
             for h in hl.iter() {
-                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/check.rs:check#1");
+                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/pipeline:check_file#1");
             }
         }
         if rec.on && cd.ran && !ds.has_errors() {
@@ -1363,7 +1363,7 @@ fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, pinne
                 }
             }
             for h in hv.iter() {
-                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/drops.rs:hover_texts#1");
+                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/pipeline:check_file#1");
             }
         }
         if !ds.has_errors() {
@@ -2633,7 +2633,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
             var hl: [dyn]ownstage.HeldText = [];
             ownstage.held_texts(&q, &cd, &hl);
             for h in hl.iter() {
-                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/check.rs:check#1");
+                ide.held(&rec, h.span, h.text.clone(), "ide.held_results/pipeline:analyze_text_m#1");
             }
         }
         if rec.on && hover && cd.ran && !ds.has_errors() {
@@ -2644,7 +2644,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
                 }
             }
             for h in hv.iter() {
-                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/drops.rs:hover_texts#1");
+                ide.dropped(&rec, h.span, h.text.clone(), "ide.dropped/pipeline:analyze_text_m#1");
             }
         }
         if !ds.has_errors() {

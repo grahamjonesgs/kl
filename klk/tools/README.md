@@ -83,7 +83,7 @@ says how to read the records.
 | fixedpoint.sh | the fixed point: klc builds klk, klk builds klk (`--quick`, `--dumps`, `--checked`, `--all`) |
 | expect.py, unitgold.py, lspgold.py, frozen.py, gold.py | stored answers, above |
 | stages.py | `selfcheck`; `fixedpoint-selftest` (fixedpoint.sh fails a perturbed klk); the corpus's programs (`corpus`, `jobs_of`, `probe_jobs`) for the other tools |
-| sh6.py | `props`, `onoff` (recording on against off: `dump-ide` against `dump-ide --off`, `check --record --diag-keys` against `check --diag-keys`), `applyfix`, `sites` (rescans sh6-sites.txt's klk column after edits that move klk's lines; `--count` for klk's reach), `sessions` (the session generator) |
+| sh6.py | `props`, `onoff` (recording on against off: `dump-ide` against `dump-ide --off`, `check --record --diag-keys` against `check --diag-keys`), `applyfix`, `sites` (regenerates sh6-sites.txt from klk's sources after edits that move klk's lines, and checks each key is at one place, its own: ARCHITECTURE invariant 15; `--count` for klk's reach), `sessions` (the session generator) |
 | sh6_compl.py | the completion sessions lspgold.py stores |
 | ownmut.py | `gen`: the ownership mutants frozen.py stores |
 | oracle.sh, oracle.py | the front end (`dump-ast`, `dump-hir --sigs`, hook A) of a new klk against a klc's, on the whole corpus and mutants: a front-end change against the build before it |

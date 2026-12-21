@@ -15,12 +15,12 @@
 //! helpers); instcheck.kl (the sorted-set helpers).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`, `Place`), drops.kl (`FnDrops`),
-//! hir.kl, types.kl, markdown.kl (fix texts).
+//! hir.kl, types.kl, trimtext.kl (fix texts).
 
 use collections;
 use diag.{Span, Diag};
 use diag;
-use markdown;
+use trimtext;
 use types.{Type, View, CaptureMode};
 use types;
 use hir.{Program, ExprKind, Stmt};
@@ -927,7 +927,7 @@ impl Moves {
                     if b.p.tys.params[pp].proj.is_none() {
                         let after = b.p.text_after(b.p.tys.params[pp].decl.hi as i64);
                         let be = types.bound_edit(&b.p.tys.params[pp], &b.p.tys.traits, after, types.prelude_name(bd));
-                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/borrow.rs:check_use#1");
+                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/moves:check_use#1");
                     }
                     out.push(d2);
                     return;
@@ -1392,7 +1392,7 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
             let at = x.at.lo as i64;
             let before = b.p.text_before(at);
             let after = b.p.text_after(at);
-            let prev = markdown.trim_end(before);
+            let prev = trimtext.trim_end(before);
             let ends_ok = text.ends_with(prev, ";") || text.ends_with(prev, "{") || text.ends_with(prev, "}");
             var fixes: [dyn]DropFix = [];
             if text.starts_with(after, "}") {
@@ -1425,7 +1425,7 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
                 }
             }
             for f in fixes.iter() {
-                d = d.fix(f.title.clone(), diag.edit1(f.span, f.text.clone()), "fix/borrow.rs:escape_warnings#1");
+                d = d.fix(f.title.clone(), diag.edit1(f.span, f.text.clone()), "fix/moves:escape_warnings#1");
             }
         }
         out.push(d);
@@ -1487,7 +1487,7 @@ fn call_before(b: *Bd, verb: str, name: str, at: u32) -> DropFix {
     let before = b.p.text_before(at as i64);
     let nl = last_nl(before);
     let prefix = if nl < 0 { before } else { before[nl + 1..] };
-    let t = if markdown.trim(prefix).len == 0 { format(verb, "(", name, ");\n", prefix) } else { format(verb, "(", name, "); ") };
+    let t = if trimtext.trim(prefix).len == 0 { format(verb, "(", name, ");\n", prefix) } else { format(verb, "(", name, "); ") };
     DropFix { title: format("insert `", verb, "(", name, ");`"), span: Span { lo: at, hi: at }, text: t }
 }
 
@@ -1502,10 +1502,10 @@ fn call_at_end(b: *Bd, verb: str, name: str, close: u32) -> DropFix {
         ni += 1;
     }
     let indent = prefix[..ni];
-    let pt = markdown.trim_end(prefix);
+    let pt = trimtext.trim_end(prefix);
     var span = Span { lo: close, hi: close };
     var t = format("");
-    if markdown.trim(prefix).len == 0 {
+    if trimtext.trim(prefix).len == 0 {
         // The brace on a line of its own.
         let lo = close - prefix.len as u32;
         span = Span { lo: lo, hi: lo };

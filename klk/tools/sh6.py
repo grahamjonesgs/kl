@@ -23,12 +23,11 @@ fails, 1 on a failure or a harness failure.
                     no new syntax error, no new "isn't declared" or "unknown
                     name", the diagnostic fixed gone; known exceptions in
                     applyfix-known.txt, a reason each (KF16, KF16b)
-  sh6.py sites      rewrites klk/tools/sh6-sites.txt's klk column (each fix and record site's
-                    key, as the Rust klc had it, and klk's places of it: run it after edits that
-                    move klk's lines); with --count, klk's own reach by place: each key literal
-                    tagged with its klk/F.kl:LINE in a build of this tree's klk by --klc, run over
-                    the corpus and the sessions; unreached places fail unless allowed in
-                    sh6-unreached.txt
+  sh6.py sites      rewrites klk/tools/sh6-sites.txt from klk's sources (each fix and record
+                    site's key, KIND/MODULE:FUNCTION#K, and its place: run it after edits
+                    that move klk's lines); fails on a key at two places or not at its place;
+                    with --count, klk's own reach by site: --klc run over the corpus and the
+                    sessions; unreached sites fail unless allowed in sh6-unreached.txt
   sh6.py sessions   the session generator: logs into --sessions (default
                     ~/.cache/kl-sh6-corpus/sessions)
 """
@@ -1670,24 +1669,45 @@ def form_sessions(a):
 # ---- sites ---------------------------------------------------------------------------------------
 
 
-# The quick fixes only the language server makes (the Rust klc's lsp_fix.rs `offers`,
-# lsp_lifetimes.rs, lsp_iter.rs): their site's key, and the title's pattern (how a session's
-# code action reaches the site).
+# The quick fixes only the language server makes (lsp_fix.kl `offers`, lsp_qfix.kl): their site's
+# key, and the title's pattern (how a session's code action reaches the site).
 LSPFIX = [
-    ('lspfix/lsp_fix.rs:offers#1', 'add `use [^`]*;`'),
-    ('lspfix/lsp_fix.rs:offers#2', 'make `[^`]*` `pub`'),
-    ('lspfix/lsp_lifetimes.rs:name_it_fixes#1', 'name the lifetime the result lives for \\(`[^`]*`\\), on what the view structs hold'),
-    ('lspfix/lsp_lifetimes.rs:name_it_fixes#2', 'name the lifetime the result lives for \\(`[^`]*`\\), on the views of the structs too'),
-    ('lspfix/lsp_lifetimes.rs:name_it_fixes#3', 'name the lifetime the result lives for \\(`[^`]*`\\)'),
-    ('lspfix/lsp_lifetimes.rs:setter_fixes#1', "name `[^`]*`'s lifetime `[^`]*`: the function stores it \\(a setter\\)"),
-    ('lspfix/lsp_iter.rs:collect_strings#1', 'collect `String`s \\(`\\.map\\(\\|s\\| format\\(s\\)\\)`\\)'),
-    ('lspfix/lsp_iter.rs:deref_twice#1', 'read through both views: `.*`'),
-    ('lspfix/lsp_iter.rs:holder_param#1', "write `\\+ '[^`]*` on `[^`]*`'s parameter `[^`]*`"),
-    ('lspfix/lsp_iter.rs:holder_result#1', "return `box dyn \\.\\. \\+ '[^`]*`, with `'[^`]*` on the parameter it holds views of"),
+    ('lspfix/lsp_fix:offers#1', 'add `use [^`]*;`'),
+    ('lspfix/lsp_fix:offers#2', 'make `[^`]*` `pub`'),
+    ('lspfix/lsp_qfix:name_it_fixes#1', 'name the lifetime the result lives for \\(`[^`]*`\\), on what the view structs hold'),
+    ('lspfix/lsp_qfix:name_it_fixes#2', 'name the lifetime the result lives for \\(`[^`]*`\\), on the views of the structs too'),
+    ('lspfix/lsp_qfix:name_it_fixes#3', 'name the lifetime the result lives for \\(`[^`]*`\\)'),
+    ('lspfix/lsp_qfix:setter_fixes#1', "name `[^`]*`'s lifetime `[^`]*`: the function stores it \\(a setter\\)"),
+    ('lspfix/lsp_qfix:collect_strings#1', 'collect `String`s \\(`\\.map\\(\\|s\\| format\\(s\\)\\)`\\)'),
+    ('lspfix/lsp_qfix:deref_twice#1', 'read through both views: `.*`'),
+    ('lspfix/lsp_qfix:holder_param#1', "write `\\+ '[^`]*` on `[^`]*`'s parameter `[^`]*`"),
+    ('lspfix/lsp_qfix:holder_result#1', "return `box dyn \\.\\. \\+ '[^`]*`, with `'[^`]*` on the parameter it holds views of"),
 ]
 
 
-KLK_KEY = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/[\w/]+\.rs:\w+#\d+)"')
+# A site key (P2, the post-h2 design §3.4): KIND/MODULE:FUNCTION#K, the klk module and the Kl
+# function the site is in, and K telling the function's sites of that KIND apart.
+KLK_KEY = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/\w+:\w+#\d+)"')
+KEY_IN_OUTPUT = re.compile(rb'(?:ide\.\w+|fix|did_you_mean|lspfix)/\w+:\w+#\d+')
+
+
+KEY_LIKE = re.compile(r'"((?:ide\.\w+|fix|did_you_mean|lspfix)/[^"\s]*)"')
+
+
+def klk_malformed(root=REPO):
+    """Each string literal in klk's sources (outside comments) that looks
+    like a site key (KIND/...) but isn't KIND/MODULE:FUNCTION#K: an old-style
+    `.rs:` key, a key without its #K. (key, klk/F.kl, LINE)."""
+    out = []
+    d = os.path.join(root, 'klk')
+    for f in sorted(os.listdir(d)):
+        if not f.endswith('.kl'):
+            continue
+        for i, ln in enumerate(open(os.path.join(d, f), errors='replace').read().split('\n'), 1):
+            for k in KEY_LIKE.findall(kl_code(ln)):
+                if not KLK_KEY.fullmatch('"' + k + '"'):
+                    out.append((k, f'klk/{f}', i))
+    return out
 
 
 def kl_code(ln):
@@ -1716,7 +1736,8 @@ def kl_code(ln):
 
 def klk_places(root=REPO):
     """Each key literal klk's sources pass to a report or a fix, outside
-    comments: (key, klk/F.kl, LINE), in file and line order."""
+    comments: (key, klk/F.kl, LINE), in file and line order (a key twice on
+    one line is one place)."""
     out = []
     d = os.path.join(root, 'klk')
     for f in sorted(os.listdir(d)):
@@ -1726,17 +1747,6 @@ def klk_places(root=REPO):
             for k in KLK_KEY.findall(kl_code(ln)):
                 if (k, f'klk/{f}', i) not in out[-2:]:
                     out.append((k, f'klk/{f}', i))
-    return out
-
-
-def klk_sites(root=REPO):
-    """klk's sites (SH6e; plan §61.5's M5): each key literal
-    `"KIND/FILE:FUNCTION#K"` klk's sources pass to a report or a fix, by
-    key: its places (`klk/F.kl:LINE`, in file and line order). klk prints
-    the key itself where klc prints its FILE:LINE."""
-    out = {}
-    for k, f, i in klk_places(root):
-        out.setdefault(k, []).append(f'{f}:{i}')
     return out
 
 
@@ -1754,149 +1764,105 @@ def kl_fn_at(path, line, memo={}):
     return name
 
 
-def klk_reach(a, allowed_keys, lsp_hit=frozenset()):
-    """`sites --count` (SH6e's review, MINOR 3): klk's own reach, by place. This tree's
-    klk/*.kl copied with each key literal as `KEY~F.kl:LINE` (outside comments), built by --klc, and
-    run over the corpus as the forms run klk: dump-ide on the ide jobs, check --fixes on the programs,
-    dump-ast --fixes on every file. A place counts as reached when its record or fix was printed.
-    Returns the number of places unreached and not allowed (or allowed but reached)."""
-    tmp = tmpdir(a, 'sites-klk')
-    src = os.path.join(tmp, 'tree')
-    fresh(src)
-    os.makedirs(os.path.join(src, 'klk'))
-    for d in ('lib', 'runtime'):
-        os.symlink(os.path.join(REPO, d), os.path.join(src, d))
-    places = klk_places()
-    by_file = {}
+def site_problems(places, root=REPO):
+    """What is wrong with klk's keys (P2): a key at more than one place, or a
+    key whose MODULE:FUNCTION isn't where it is. Lines to print."""
+    out = []
+    at = {}
     for k, f, i in places:
-        by_file.setdefault(f, set()).add(i)
-    for f in sorted(os.listdir(os.path.join(REPO, 'klk'))):
-        p = os.path.join(REPO, 'klk', f)
-        if not os.path.isfile(p):
-            continue
-        rel = f'klk/{f}'
-        lines = open(p, errors='replace').read().split('\n')
-        for i in by_file.get(rel, ()):
-            code = kl_code(lines[i - 1])
-            lines[i - 1] = KLK_KEY.sub(lambda m: f'"{m.group(1)}~{f}:{i}"', code) + lines[i - 1][len(code):]
-        open(os.path.join(src, 'klk', f), 'w').write('\n'.join(lines))
-    k = os.path.join(tmp, 'klk-places')
-    r = run([a.klc, 'build', '--target', 'x86_64-linux', 'klk/main.kl', '-o', k], src, timeout=1800)
-    if r[0] != 0:
-        print('KLK PLACES BUILD FAILED', r[0], r[2][-2000:].decode('utf-8', 'replace'))
-        return 1
-    pl = re.compile(rb'(?:ide\.\w+|fix|did_you_mean|lspfix)/[\w/]+\.rs:\w+#\d+~(\w+\.kl:\d+)')
+        at.setdefault(k, []).append(f'{f}:{i}')
+    for k, ps in at.items():
+        if len(ps) > 1:
+            out.append(f'KEY AT {len(ps)} PLACES {k} {" ".join(ps)} (give each place its own K)')
+    for k, f, i in places:
+        want = f'{os.path.basename(f)[:-3]}:{kl_fn_at(os.path.join(root, f), i)}'
+        have = k.split('/', 1)[1].split('#')[0]
+        if have != want:
+            out.append(f'KEY NOT AT ITS PLACE {k} {f}:{i} (it is in {want}: the key must be KIND/{want}#K)')
+    return out
+
+
+def klk_reach(a, allowed, lsp_hit=frozenset()):
+    """`sites --count` (SH6e's review, MINOR 3): klk's own reach, by site. --klc
+    run over the corpus as the forms run it: dump-ide on the ide jobs, check
+    --fixes on the programs, dump-ast --fixes on every file. A site counts as
+    reached when its record or fix was printed (each key is one place: P2), or
+    for an lspfix site, when a session was offered its title. Returns the
+    number of sites unreached and not allowed (or allowed but reached)."""
+    tmp = tmpdir(a, 'sites-klk')
+    places = klk_places()
     hit = {}
 
     def go(cmd_of, jobs):
         def one(job):
             p, opts = job
-            r = run([k] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
-            return set(pl.findall(r[1]))
+            r = run([a.klc] + cmd_of(opts) + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+            return set(KEY_IN_OUTPUT.findall(r[1]))
         for xs in pool(a, jobs, one):
             for x in xs:
-                hit['klk/' + x.decode()] = hit.get('klk/' + x.decode(), 0) + 1
+                hit[x.decode()] = hit.get(x.decode(), 0) + 1
     go(lambda o: ['dump-ide'] + o, ide_jobs(a))
     go(lambda o: ['check', '--fixes'] + o, prog_jobs(a))
     go(lambda o: ['dump-ast', '--fixes'], [(p, []) for p in kl_files(a)])
-    # (The places allowed unreached: every place of a key klc may leave
-    # unreached, and sh6-unreached.txt's `place KEY klk/F.kl FUNCTION#N`, the
-    # key's Nth place in the function.)
-    allowed_places = {}
-    if os.path.exists(UNREACHED):
-        for ln in open(UNREACHED):
-            if ln.startswith('place '):
-                what, _, why = ln.rstrip('\n').partition('  ')
-                allowed_places[tuple(what.split()[1:4])] = why.strip()
-    for key, f, i in places:
-        if key in lsp_hit:
-            hit[f'{f}:{i}'] = hit.get(f'{f}:{i}', 0) + 1
+    for key in lsp_hit:
+        hit[key] = hit.get(key, 0) + 1
     bad = 0
-    seen = set()
     n_hit = 0
-    by_key = {}
+    keys = {k for k, _, _ in places}
     for key, f, i in places:
-        by_key.setdefault(key, []).append(f'{f}:{i}')
-    nth = {}
-    for key, f, i in places:
-        at = f'{f}:{i}'
-        fn = kl_fn_at(os.path.join(REPO, f), i)
-        nth[(key, f, fn)] = nth.get((key, f, fn), 0) + 1
-        fn = f'{fn}#{nth[(key, f, fn)]}'
-        name = (key, f, fn)
-        seen.add(name)
-        klc_key = key.replace('/', '\t', 1)
-        if at in hit:
+        name = key.replace('/', '\t', 1)
+        if key in hit:
             n_hit += 1
-            if name in allowed_places:
-                print('PLACE ALLOWED BUT REACHED', key, at, fn, '(drop it from sh6-unreached.txt)')
+            if name in allowed:
+                print('SITE ALLOWED BUT REACHED', key, f'{f}:{i}', '(drop it from sh6-unreached.txt)')
                 bad += 1
             continue
-        others = [x for x in by_key[key] if x != at and x in hit]
-        if klc_key in allowed_keys:
-            print('klk place unreached (its key allowed)', key, at, fn)
-        elif name in allowed_places:
-            print('klk place unreached (allowed)', key, at, fn, f'({allowed_places[name]})')
-        elif key.startswith('lspfix/'):
-            print('klk place unreached (lspfix)', key, at, fn)
-            bad += 1
+        if name in allowed:
+            print('site unreached (allowed)', key, f'{f}:{i}', f'({allowed[name]})')
         else:
-            print('KLK PLACE UNREACHED', key, at, fn, 'other places of the key reached: ' + (' '.join(others) or 'none'))
+            print('SITE UNREACHED', key, f'{f}:{i}')
             bad += 1
-    for name in sorted(set(allowed_places) - seen):
-        print('ALLOWED PLACE NOT IN KLK', ' '.join(name), '(drop it from sh6-unreached.txt)')
+    for name in sorted(set(allowed) - {k.replace('/', '\t', 1) for k in keys}):
+        print('ALLOWED SITE NOT IN KLK', name.replace('\t', ' '), '(drop it from sh6-unreached.txt)')
         bad += 1
-    split = sum(1 for v in by_key.values() if len(v) > 1)
-    print(f'klk: {len(places)} places of {len(by_key)} keys ({split} keys with several places), '
-          f'{n_hit} reached, {len(places) - n_hit} unreached; {bad} not allowed')
+    print(f'klk: {len(places)} sites, {n_hit} reached, {len(places) - n_hit} unreached; {bad} not allowed')
     open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{x}\t{v}\n' for x, v in sorted(hit.items())))
     return bad
 
 
-def frozen_keys():
-    """The map's keys and the Rust klc's FILE:LINE as sh6-sites.txt holds them, its master copy
-    since h2 (SELF_HOSTING_PLAN §81, §85: the Rust klc's sites are fixed; its files' paths are
-    given without their `src/`)."""
-    out = []
-    for ln in open(SITES):
-        if ln.startswith('#') or not ln.strip():
-            continue
-        parts = ln.rstrip('\n').split('\t')
-        out.append(('\t'.join(parts[:2]), parts[2].removeprefix('src/')))
-    return out
-
-
 def form_sites(a):
-    """klk/tools/sh6-sites.txt: the map's keys (the Rust klc's fix and record sites, fixed since h2)
-    with klk's places of each rescanned; with --count, klk's own reach by place (klk_reach)."""
-    keyed = frozen_keys()
-    # klk's column (SH6e): its places of each key, from its sources.
-    ks = klk_sites()
-    keys = {k.replace('\t', '/', 1) for k, _ in keyed}
-    stale = sorted(k for k in ks if k not in keys)
-    for k in stale:
-        print('KLK KEY NOT IN THE MAP', k, ' '.join(ks[k]))
-    col = {k: ','.join(ks.get(k.replace('\t', '/', 1), ['-'])) for k, _ in keyed}
+    """klk/tools/sh6-sites.txt, from klk's sources only (P2): each site's key
+    and its place; it fails on a key at two places or not at its place. With
+    --count, klk's own reach by site (klk_reach)."""
+    places = klk_places()
+    bad = site_problems(places)
+    for k, f, i in klk_malformed():
+        bad.append(f'MALFORMED KEY {k} {f}:{i} (a site key is KIND/MODULE:FUNCTION#K)')
+    ours = {k for k, _, _ in places}
+    for k, _ in LSPFIX:
+        if k not in ours:
+            bad.append(f'LSPFIX SITE NOT IN KLK {k} (drop it from LSPFIX, or klk lost the site)')
+    for x in bad:
+        print(x)
     if not a.count:
         with open(SITES, 'w') as f:
             f.write(SITES_HEAD)
-            for key, at in keyed:
-                f.write(f'{key}\t{at}\t{col.get(key, "-")}\n')
+            for key, p, i in places:
+                f.write(f'{key.replace("/", chr(9), 1)}\t{p}:{i}\n')
         kinds = {}
-        for key, _ in keyed:
-            kind = key.split('\t')[0]
-            kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
-        print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))}); '
-              f'klk has {sum(1 for v in col.values() if v != "-")}')
-        return 1 if stale else 0
-    # --count: klk's own reach, by place (each key literal tagged with its place in a build of this
-    # tree's klk), over the corpus and the sessions' code actions (the lspfix places). The keys
-    # sh6-unreached.txt allows unreached (KIND KEY lines) allow each of their places.
-    allowed = set()
+        for key, _, _ in places:
+            kind = key.split('/')[0].split('.')[0]
+            kinds[kind] = kinds.get(kind, 0) + 1
+        print(f'sites: {len(places)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))})')
+        return 1 if bad else 0
+    # --count: klk's reach, by site, over the corpus and the sessions' code actions (the lspfix
+    # sites). sh6-unreached.txt lists the sites allowed unreached.
+    allowed = {}
     if os.path.exists(UNREACHED):
         for ln in open(UNREACHED):
-            if ln.strip() and not ln.startswith('#') and not ln.startswith('place '):
-                allowed.add(ln.split('  ', 1)[0].replace(' ', '\t', 1))
+            if ln.strip() and not ln.startswith('#'):
+                what, _, why = ln.rstrip('\n').partition('  ')
+                allowed[what.replace(' ', '\t', 1)] = why.strip()
     tmp = tmpdir(a, 'sites')
     files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
 
@@ -1921,17 +1887,17 @@ def form_sites(a):
     klk_titles = set()
     for ts in pool(a, files, titles):
         klk_titles.update(ts)
-    # (An lspfix place is reached when klk's server offered a title of its key's kind: the key
-    # literal isn't in a code action.)
+    # (An lspfix site is reached when klk's server offered a title of its key's kind: the key
+    # isn't in a code action.)
     lsp_hit = {key for key, pat in LSPFIX if any(re.fullmatch(pat, x) for x in klk_titles)}
-    return 1 if klk_reach(a, allowed, lsp_hit) or stale else 0
+    return 1 if klk_reach(a, allowed, lsp_hit) or bad else 0
 
 
-SITES_HEAD = ("# SH6's site map (SH6a0; SH6's design §2.5): each fix site (`.fix(`, `did_you_mean`) and record\n"
-              '# site (an `ide::` report) of the Rust klc, by KIND, FILE:FUNCTION#K (the Kth in the function), the\n'
-              "# Rust klc's FILE:LINE (its src/ at the git tag seed-1; fixed since h2), and klk's places of the key\n"
-              '# (klk/F.kl:LINE, comma-separated: klk passes the key literal where the Rust klc printed\n'
-              "# FILE:LINE). `sh6.py sites` rescans klk's column; it fails on a klk key not in the map.\n")
+SITES_HEAD = ("# klk's site map (SH6a0; P2): each fix site (`.fix(`, `did_you_mean`, a language-server\n"
+              '# offer) and record site (an ide.kl report) by KIND and key MODULE:FUNCTION#K (the klk module,\n'
+              "# the Kl function the site is in, K telling that function's sites of one KIND apart), and its\n"
+              "# place klk/F.kl:LINE. Generated from klk's sources by `sh6.py sites`, which fails on a key at\n"
+              '# two places or not at its place (invariant 15).\n')
 
 
 # ---- props ---------------------------------------------------------------------------------------

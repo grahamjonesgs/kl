@@ -23,7 +23,7 @@
 //! is copied with an explicit stack (an expression's depth is klc's chain limit,
 //! 16,384).
 //!
-//! Relies on: hir.kl, types.kl, check.kl, dynobj, instreg, instcheck, contexts,
+//! Relies on: hir.kl, types.kl, check.kl, constfold.kl, dynobj, instreg, instcheck, contexts,
 //! viewparams, recviews, lower, text, wide. Used by: pipeline.kl (`run_handled`
 //! from `check_file`/`compile_link`), main.kl, selfcheck.kl.
 //!
@@ -48,6 +48,7 @@ use lower;
 use text;
 use os;
 use check;
+use constfold;
 use viewparams;
 use dynobj;
 use recviews;
@@ -2747,16 +2748,36 @@ impl Mono {
     }
 }
 
-impl Mono {
-    fn cint(self, t: i64) -> Option<IntTy> {
-        match self.p.tys.ty(t) {
-            Type.Int(i) => Some(i),
-            _ => None,
-        }
+/// The program as constant folding's environment (constfold.kl, check.rs's `ConstEnv` for
+/// `hir::Program`): its `Hir` and types after the checker, and a `let` constant by its
+/// initial value.
+impl constfold.ConstEnv for Mono {
+    fn cexpr(self, e: i64) -> Expr {
+        self.p.hir.exprs[e]
     }
 
-    fn cty(self, x: i64) -> i64 {
-        self.p.hir.exprs[x].ty
+    fn cid(self, i: i64) -> i64 {
+        self.p.hir.ids[i]
+    }
+
+    fn clist(var self, xs: []const i64) -> List {
+        self.p.hir.list(xs)
+    }
+
+    fn cstr_len(self, s: i64) -> i64 {
+        self.p.hir.strs[s].len
+    }
+
+    fn cstr_byte(self, s: i64, at: i64) -> u8 {
+        self.p.hir.strs[s][at]
+    }
+
+    fn ctype(self, t: i64) -> Type {
+        self.p.tys.ty(t)
+    }
+
+    fn cvariant(self, id: i64, vi: i64) -> u64 {
+        self.p.tys.enums[id].variants[vi].value.lo
     }
 
     fn cmk(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
@@ -2779,257 +2800,9 @@ impl Mono {
         let x = self.p.hir.exprs[gl.init];
         Ok(self.cmk(x.kind, x.ty, span))
     }
+}
 
-    /// check.kl `fold_const` (SH2b2), over the program (klc's `ConstEnv`
-    /// for `hir::Program`): a constant tree folded, or why not.
-    fn fold_const(var self, e: i64) -> Result<i64, (Span, String)> {
-        let x = self.p.hir.exprs[e];
-        let span = x.span;
-        let ty = x.ty;
-        match x.kind {
-            hir.ExprKind.Int(_) | hir.ExprKind.Float(_) | hir.ExprKind.Bool(_) | hir.ExprKind.Str(_) | hir.ExprKind.Null | hir.ExprKind.EmptyGrowable | hir.ExprKind.FuncRef(_, _) => Ok(e),
-            hir.ExprKind.Variant(id, vi, vals) => {
-                if vals.len > 0 {
-                    return Err((span, format(" (a variant holding values isn't one; only one without, such as `None`)")));
-                }
-                Ok(self.cmk(hir.ExprKind.Variant(id, vi, vals), ty, span))
-            }
-            hir.ExprKind.ArrayLit(xs) => {
-                var out: [dyn]i64 = [];
-                for i in 0..xs.len {
-                    out.push(self.fold_const(self.p.hir.ids[xs.start + i])?);
-                }
-                let l = self.p.hir.list(out[..]);
-                Ok(self.cmk(hir.ExprKind.ArrayLit(l), ty, span))
-            }
-            hir.ExprKind.ArrayRepeat(y, n) => {
-                let f = self.fold_const(y)?;
-                Ok(self.cmk(hir.ExprKind.ArrayRepeat(f, n), ty, span))
-            }
-            hir.ExprKind.StructLit(is, xs) => {
-                var out: [dyn]i64 = [];
-                for i in 0..xs.len {
-                    out.push(self.fold_const(self.p.hir.ids[xs.start + i])?);
-                }
-                let l = self.p.hir.list(out[..]);
-                Ok(self.cmk(hir.ExprKind.StructLit(is, l), ty, span))
-            }
-            hir.ExprKind.Cast(y) => {
-                let from = self.cty(y);
-                let fy = self.fold_const(y)?;
-                let fk = self.p.hir.exprs[fy].kind;
-                match fk {
-                    hir.ExprKind.Float(b) => {
-                        if ty == types.F64 {
-                            return Ok(self.cmk(hir.ExprKind.Float(b), ty, span));
-                        }
-                        if let Some(t) = self.cint(ty) {
-                            return Ok(self.cmk(hir.ExprKind.Int(check.f64_to_int(f64.from_bits(b), t)), ty, span));
-                        }
-                    }
-                    hir.ExprKind.Int(v) => {
-                        if ty == types.F64 {
-                            if let Some(f) = self.cint(from) {
-                                let fv = if f.signed() { v as i64 as f64 } else { v as f64 };
-                                return Ok(self.cmk(hir.ExprKind.Float(fv.to_bits()), ty, span));
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                let v: u64 = match fk {
-                    hir.ExprKind.Int(v) => v,
-                    hir.ExprKind.Bool(b) => if b { 1 } else { 0 },
-                    hir.ExprKind.Variant(id, vi, _) => self.p.tys.enums[id].variants[vi].value.lo,
-                    _ => return Err((span, [])),
-                };
-                match self.p.tys.ty(ty) {
-                    Type.Int(t) => Ok(self.cmk(hir.ExprKind.Int(check.norm(v, t)), ty, span)),
-                    Type.Bool => Ok(self.cmk(hir.ExprKind.Bool(v != 0), ty, span)),
-                    Type.Ptr(_, View.Raw) => Ok(self.cmk(hir.ExprKind.Cast(fy), ty, span)),
-                    _ => Err((span, [])),
-                }
-            }
-            hir.ExprKind.Unary(op, y) => {
-                let fy = self.fold_const(y)?;
-                let fk = self.p.hir.exprs[fy].kind;
-                match op {
-                    ast.UnOp.Not => match fk {
-                        hir.ExprKind.Bool(b) => return Ok(self.cmk(hir.ExprKind.Bool(!b), ty, span)),
-                        hir.ExprKind.Int(v) => if let Some(t) = self.cint(ty) {
-                            return Ok(self.cmk(hir.ExprKind.Int(check.norm(!v, t)), ty, span));
-                        },
-                        _ => {}
-                    },
-                    ast.UnOp.Neg => match fk {
-                        hir.ExprKind.Int(v) => if let Some(t) = self.cint(ty) {
-                            let z: u64 = 0;
-                            return Ok(self.cmk(hir.ExprKind.Int(check.norm(z - v, t)), ty, span));
-                        },
-                        hir.ExprKind.Float(b) => if ty == types.F64 {
-                            return Ok(self.cmk(hir.ExprKind.Float(b ^ (1 << 63)), ty, span));
-                        },
-                        _ => {}
-                    },
-                }
-                Err((span, []))
-            }
-            hir.ExprKind.Binary(op, l, r) => {
-                let lt = self.cty(l);
-                let fl = self.fold_const(l)?;
-                let fr = self.fold_const(r)?;
-                let lk = self.p.hir.exprs[fl].kind;
-                let rk = self.p.hir.exprs[fr].kind;
-                if let hir.ExprKind.Float(a) = lk {
-                    if let hir.ExprKind.Float(b) = rk {
-                        let Some(k) = check.fold_f64(op, f64.from_bits(a), f64.from_bits(b)) else { return Err((span, [])) };
-                        return Ok(self.cmk(k, ty, span));
-                    }
-                }
-                let Some(a) = check.const_int(lk) else { return Err((span, [])) };
-                let Some(b) = check.const_int(rk) else { return Err((span, [])) };
-                if lt == types.BOOL {
-                    let v = match op {
-                        ast.BinOp.LogAnd | ast.BinOp.And => a & b,
-                        ast.BinOp.LogOr | ast.BinOp.Or => a | b,
-                        ast.BinOp.Xor | ast.BinOp.Ne => a ^ b,
-                        ast.BinOp.Eq => !(a ^ b) & 1,
-                        _ => return Err((span, [])),
-                    };
-                    return Ok(self.cmk(hir.ExprKind.Bool(v != 0), ty, span));
-                }
-                let Some(t) = self.cint(lt) else { return Err((span, [])) };
-                let bits = t.bits() as u64;
-                let sa = a as i64;
-                let sb = b as i64;
-                let sh = b & (bits - 1);
-                var c: Option<bool> = None;
-                var v: u64 = 0;
-                match op {
-                    ast.BinOp.Add => v = a + b,
-                    ast.BinOp.Sub => v = a - b,
-                    ast.BinOp.Mul => v = a * b,
-                    ast.BinOp.And => v = a & b,
-                    ast.BinOp.Or => v = a | b,
-                    ast.BinOp.Xor => v = a ^ b,
-                    ast.BinOp.Shl => v = a << sh,
-                    ast.BinOp.Shr => v = if t.signed() { (sa >> sh) as u64 } else { a >> sh },
-                    ast.BinOp.Div | ast.BinOp.Rem => {
-                        if b == 0 {
-                            return Err((span, format(" (it divides by zero)")));
-                        }
-                        let div = match op {
-                            ast.BinOp.Div => true,
-                            _ => false,
-                        };
-                        if t.signed() {
-                            // (Rust's wrapping_div/rem: MIN / -1 is MIN, MIN % -1 is 0.)
-                            if sb == -1 {
-                                let z: u64 = 0;
-                                v = if div { z - a } else { 0 };
-                            } else {
-                                v = if div { (sa / sb) as u64 } else { (sa % sb) as u64 };
-                            }
-                        } else {
-                            v = if div { a / b } else { a % b };
-                        }
-                    }
-                    ast.BinOp.Eq => c = Some(a == b),
-                    ast.BinOp.Ne => c = Some(a != b),
-                    ast.BinOp.Lt => c = Some(if t.signed() { sa < sb } else { a < b }),
-                    ast.BinOp.Le => c = Some(if t.signed() { sa <= sb } else { a <= b }),
-                    ast.BinOp.Gt => c = Some(if t.signed() { sa > sb } else { a > b }),
-                    ast.BinOp.Ge => c = Some(if t.signed() { sa >= sb } else { a >= b }),
-                    ast.BinOp.LogAnd | ast.BinOp.LogOr => return Err((span, [])),
-                }
-                if let Some(cv) = c {
-                    return Ok(self.cmk(hir.ExprKind.Bool(cv), ty, span));
-                }
-                Ok(self.cmk(hir.ExprKind.Int(check.norm(v, t)), ty, span))
-            }
-            // A `let` constant (evaluated when it was named).
-            hir.ExprKind.Global(k) => self.cconst(k, span),
-            hir.ExprKind.AssocConst(_, _, _) => Err((span, format(" (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)"))),
-            hir.ExprKind.Len(y) => {
-                let n = match self.p.tys.ty(self.cty(y)) {
-                    Type.Array(_, n) => Some(n),
-                    _ => None,
-                };
-                let fy = self.fold_const(y)?;
-                if let Some(m) = n {
-                    return Ok(self.cmk(hir.ExprKind.Int(m), ty, span));
-                }
-                if let hir.ExprKind.Str(s) = self.p.hir.exprs[fy].kind {
-                    let len = self.p.hir.strs[s].len as u64;
-                    return Ok(self.cmk(hir.ExprKind.Int(len), ty, span));
-                }
-                Err((span, []))
-            }
-            hir.ExprKind.Field(y, i) => {
-                let fy = self.fold_const(y)?;
-                if let hir.ExprKind.StructLit(is, xs) = self.p.hir.exprs[fy].kind {
-                    for j in 0..is.len {
-                        if self.p.hir.ids[is.start + j] == i {
-                            return Ok(self.p.hir.ids[xs.start + j]);
-                        }
-                    }
-                }
-                Err((span, []))
-            }
-            hir.ExprKind.Index(b, i) => {
-                let signed = match self.cint(self.cty(i)) {
-                    Some(t) => t.signed(),
-                    None => false,
-                };
-                let fb = self.fold_const(b)?;
-                let fi = self.fold_const(i)?;
-                let hir.ExprKind.Int(raw) = self.p.hir.exprs[fi].kind else { return Err((span, [])) };
-                // A negative index is out of bounds.
-                let at: u64 = if signed && (raw as i64) < 0 { u64.MAX } else { raw };
-                var len: u64 = 0;
-                var item: Option<i64> = None;
-                match self.p.hir.exprs[fb].kind {
-                    hir.ExprKind.ArrayLit(xs) => {
-                        len = xs.len as u64;
-                        if at < len {
-                            item = Some(self.p.hir.ids[xs.start + at as i64]);
-                        }
-                    }
-                    hir.ExprKind.ArrayRepeat(y, n) => {
-                        len = n;
-                        if at < n {
-                            item = Some(y);
-                        }
-                    }
-                    hir.ExprKind.Str(s) => {
-                        len = self.p.hir.strs[s].len as u64;
-                        if at < len {
-                            let c = self.p.hir.strs[s][at as i64] as u64;
-                            item = Some(self.cmk(hir.ExprKind.Int(c), ty, span));
-                        }
-                    }
-                    _ => return Err((span, [])),
-                }
-                match item {
-                    Some(it) => {
-                        let ix = self.p.hir.exprs[it];
-                        Ok(self.cmk(ix.kind, ix.ty, span))
-                    }
-                    None => {
-                        var shown: String = [];
-                        if signed {
-                            append(&shown, raw as i64);
-                        } else {
-                            append(&shown, raw);
-                        }
-                        Err((span, format(" (index out of bounds: the len is ", len, " but the index is ", shown, ")")))
-                    }
-                }
-            }
-            _ => Err((span, [])),
-        }
-    }
-
+impl Mono {
     /// check.rs `const_panic`: the first part of a constant's value (in
     /// own.rs's walk order) that would panic when worked out: a division by
     /// zero or an index out of bounds, with `fold_const`'s reason and, for

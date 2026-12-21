@@ -1014,7 +1014,7 @@ pub fn contexts(ck: *check.Ck) {
             };
             if share {
                 if let Some(v) = ck.g.word_before(gspan.lo, "var") {
-                    d = d.fix(format("declare `", decl, "` `shared var`"), diag.edit1(Span { lo: v.lo, hi: v.lo }, format("shared ")), "fix/check.rs:contexts#1");
+                    d = d.fix(format("declare `", decl, "` `shared var`"), diag.edit1(Span { lo: v.lo, hi: v.lo }, format("shared ")), "fix/contexts:contexts#1");
                 }
             }
             ck.diags.push(d);

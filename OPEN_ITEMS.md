@@ -4531,6 +4531,44 @@ Branch `kf19` from main (2693e13); phase D of the post-h2 plan (N15, N13; decisi
   the language server's rename (lsp_rename.kl) and `klc fmt` ("standard input isn't UTF-8 text")
   keep theirs; `utf8_error` could give them the position too.
 
+## Phase B2: P2, P5, P7 (2026-12-21; SELF_HOSTING_PLAN §99)
+
+Branch `phB2` from int7 9c8c1cb1; the post-h2 plan's P2, P5 and P7.
+- **P2:** the 303 ide and fix site keys rewritten by a script into klk's terms,
+  `KIND/MODULE:FUNCTION#K`, one key per place; `sh6.py sites` reads klk only (fails on a key at
+  two places or not at its place), `--count` runs the klc itself; invariant 15 rewritten. No
+  stored answer holds a key; `dump-ide` and `--fixes` differ from the base only by the key map
+  (16,960 jobs).
+- **P5:** one `fold_const`, in constfold.kl, a provided method of the trait `ConstEnv` that `Ck`
+  and `Mono` implement (static dispatch). `klc check klk/main.kl` 1.85 s → 1.83 s (median of 5).
+- **P7:** `trim`, `trim_start`, `trim_end`, `ws_at`, `ws_before` in trimtext.kl (a leaf);
+  markdown.kl and lib's ascii leave `klc`; invariant 33 deleted (number kept).
+
+Open:
+- Four sites stay unreached by the corpus and are allowed in sh6-unreached.txt (phB2 review, fixed up):
+  - attrs `fn_attrs#2` and `block_attrs#1` are reachable but untested. The reviewer's probe reaches
+    both (new records, so not in a refactor; a test would need its answers stored):
+    ```
+    #[alow(unused)]
+    fn f() {}
+    struct P { x: i64 }
+    #[alow(unused)]
+    impl P {
+        #[alow(unused)]
+        fn g(self) -> i64 { self.x }
+    }
+    fn main() { f(); }
+    ```
+  - check `inherent_const#3` can never print: `inherent_const#1`'s `unuse` (same span, same
+    `Def.Global`) takes its record back.
+  - **klk slip found during self-hosting:** check `type_base#3` is dead code, already so at the
+    base (`expr_inner#3`): in the `ast.ExprKind.TypeArgs(_, _)` arm, `self.trait_name_expr(base)`
+    always returns None (it needs a `Name`). Was the inner name meant? Behaviour left unchanged.
+- `const_panic` (mono.kl) and `assoc_panic` (check.kl) are near twins over `fold_const` (mono's
+  also gives the divisor's place); they could join constfold.kl as provided methods.
+- The design's "klc's module count 64 to 63" for P7: klk's modules in `klc` are 65 after P5 and
+  P7 (constfold in, markdown out, trimtext in); lib's ascii also left (§99.3).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

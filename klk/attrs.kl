@@ -216,7 +216,7 @@ pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Dia
         }
         not_unsafe(syms, &a, diags);
         if n != "repr" {
-            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:struct_repr#1");
+            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs:struct_repr#1");
             continue;
         }
         if let Some(prev) = seen_repr {
@@ -389,7 +389,7 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
             diags.push(Diag.error(a.span, format("`#[repr(...)]` goes on a struct, not on a variable")).help(format("to align a variable, write `#[align(N)]`")));
         } else {
             not_unsafe(syms, &a, diags);
-            unknown(syms, &a, "a top-level variable", ["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"][..], diags, "did_you_mean/attrs.rs:global_attrs#1");
+            unknown(syms, &a, "a top-level variable", ["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"][..], diags, "did_you_mean/attrs:global_attrs#1");
         }
     }
     let _ = lint_attrs(tree, syms, attrs, diags);
@@ -417,9 +417,9 @@ pub fn fn_attrs(tree: *const Ast, syms: *const Syms, attrs: List, library: bool,
         } else if n == "repr" || n == "link_section" || n == "align" {
             diags.push(Diag.error(a.span, format("`#[", n, "]` doesn't go on a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[link_section]` and `#[align]` on a top-level variable")));
         } else if library {
-            unknown(syms, &a, "a function", ["#[intrinsic]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
+            unknown(syms, &a, "a function", ["#[intrinsic]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs:fn_attrs#1");
         } else {
-            unknown(syms, &a, "a function", ["#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
+            unknown(syms, &a, "a function", ["#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs:fn_attrs#2");
         }
     }
     let _ = lint_attrs(tree, syms, attrs, diags);
@@ -440,7 +440,7 @@ pub fn block_attrs(tree: *const Ast, syms: *const Syms, attrs: List, on: str, di
             continue;
         }
         not_unsafe(syms, &a, diags);
-        unknown(syms, &a, on, ["#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:fn_attrs#1");
+        unknown(syms, &a, on, ["#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs:block_attrs#1");
     }
     let _ = lint_attrs(tree, syms, attrs, diags);
 }
@@ -494,7 +494,7 @@ pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags:
         if n != "derive" {
             if on == "an enum" && !is_lint(n) {
                 not_unsafe(syms, &a, diags);
-                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs.rs:derives#1");
+                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(LINT)]", "#[warn(LINT)]", "#[deny(LINT)]"][..], diags, "did_you_mean/attrs:derives#1");
             }
             continue;
         }
@@ -578,7 +578,7 @@ pub fn lint_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diag
                             d = d.help(format("`warnings` is the command line's: `klc lint -D warnings` denies every lint still at warn"));
                         }
                         let cands = lintnames.words();
-                        diags.push(d.did_you_mean(wn, w.span, cands[..], "did_you_mean/attrs.rs:allow_zero#1"));
+                        diags.push(d.did_you_mean(wn, w.span, cands[..], "did_you_mean/attrs:lint_attrs#1"));
                     }
                 }
                 AttrArg.Int(_, sp) => diags.push(Diag.error(sp, format("`#[", n, "(...)]` takes the name of a lint: `#[", n, "(", example, ")]`"))),

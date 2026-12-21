@@ -5512,7 +5512,7 @@ impl Bd {
         let n = format(self.p.tys.params[p].name);
         let span = self.p.tys.params[p].span;
         let be = types.bound_edit(&self.p.tys.params[p], &self.p.tys.traits, self.p.text_after(self.p.tys.params[p].decl.hi as i64), "Copy");
-        var d = d.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/borrow.rs:drop_warning#1");
+        var d = d.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/graph:drop_warning#1");
         d = d.note(Some(span), format("`", n, "` isn't `Copy`, so for ", types.a_code(n), " that owns memory (a String, a `[dyn]` array) this leaks"))
             .help(format("return or store it, give it back to the caller, or require `", n, ": Copy`"));
         if !self.p.drop_is_prelude(d.span.lo as i64) {
@@ -5520,7 +5520,7 @@ impl Bd {
         }
         d = d.help(format("`drop(x)` frees a value and everything it owns"));
         if let Some(lo) = free_at {
-            d = d.fix(format("use `drop`, which frees the box and what it holds"), diag.edit1(Span { lo: lo, hi: lo + 4 }, format("drop")), "fix/borrow.rs:drop_warning#2");
+            d = d.fix(format("use `drop`, which frees the box and what it holds"), diag.edit1(Span { lo: lo, hi: lo + 4 }, format("drop")), "fix/graph:drop_warning#2");
         }
         d
     }
