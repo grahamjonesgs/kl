@@ -9,7 +9,11 @@
 # The gates, in this order (each its log in DIR, default a new ~/.cache/kl-gates.XXXXXX):
 #   build-info  K's BUILD-INFO `sources` are this tree's (bootstrap/sources_digest.py): a stale
 #               klc fails here, before anything is judged, and so does a fast developer build
-#               (BUILD-INFO `build fast`: build-tools.sh --fast, -O0)
+#               (BUILD-INFO `build fast`: build-tools.sh --fast, -O0); K and its klc-tools are
+#               the binaries BUILD-INFO records (`klc`, `klc-tools`: sha256), and both carry
+#               the sources' digest as their build ID (klk/buildid.kl, D2); and `klc` loads no
+#               tool module nor dump printer (`K dump-ast --modules klk/main.kl`, ARCHITECTURE
+#               invariant 13) (P4's review, MINOR 1 and 2; SELF_HOSTING_PLAN §101)
 #   corpus      SH5's probe corpus is the one tests/expect/frozen-probes.source describes
 #               (frozen.py --ensure-corpus: checked, or unpacked from its archive): a missing or
 #               different corpus FAILS (§81.7), unless --no-probes, which leaves the probes out of
@@ -171,6 +175,32 @@ build_info() {
         echo "a fast developer build (BUILD-INFO: build fast, -O0): the gates need bootstrap/build.sh's klc or build-tools.sh's without --fast"
         return 1
     fi
+    # (The pair is the one BUILD-INFO records: neither half rebuilt or copied in since.)
+    local d b sha rec
+    d=$(dirname "$K")
+    for b in klc klc-tools; do
+        rec=$(sed -n "s/^$b \([0-9a-f]\{16\}\)\$/\1/p" "$d/BUILD-INFO")
+        sha=$(sha256sum < "$d/$b" | cut -c1-16)
+        if [ "$rec" != "$sha" ]; then
+            echo "$d/$b isn't the one BUILD-INFO records (sha256 $sha, BUILD-INFO ${rec:-none}): rebuild the pair with bootstrap/build.sh"
+            return 1
+        fi
+        # (Its build ID, D2: klc-tools refuses a klc whose ID isn't its own.)
+        if ! LC_ALL=C grep -aqF "$want" "$d/$b"; then
+            echo "$d/$b doesn't carry the sources' digest as its build ID (klk/buildid.kl): built without --build-id"
+            return 1
+        fi
+    done
+    echo "klc and klc-tools: the binaries BUILD-INFO records (sha256), each with the build ID $want"
+    # (Invariant 13: no tool module and no dump printer in klc's modules.)
+    local bad
+    "$K" dump-ast --modules klk/main.kl > "$WORK/modules.txt" || { echo "$K dump-ast --modules klk/main.kl fails"; return 1; }
+    bad=$(grep -oE 'path: "klk/(dump|dumphir|dumpide|dumpcmd|hirio|klfmt|lsp|lsp_[a-z_]+|super|lint|lint_[a-z_]+|selfcheck|doc[a-z_]*|markdown|genboard|unicode|json)\.kl"' "$WORK/modules.txt" | sort -u | tr '\n' ' ')
+    if [ -n "$bad" ]; then
+        echo "klc loads tool modules or dump printers (ARCHITECTURE invariant 13): $bad"
+        return 1
+    fi
+    echo "klc's klk modules: $(grep -c '^module .* path: "klk/' "$WORK/modules.txt"), no tool module or dump printer (invariant 13)"
     echo "current"
 }
 

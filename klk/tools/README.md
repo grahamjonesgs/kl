@@ -33,7 +33,7 @@ exit status; refactor_check.py refuses a summary that isn't a whole run of the t
 
 | gate | tool | what it judges |
 |---|---|---|
-| build-info | gates.sh | build/klc and klc-tools are from this tree's sources (BUILD-INFO), and not a fast developer build (`build fast`) |
+| build-info | gates.sh | build/klc and klc-tools are from this tree's sources (BUILD-INFO), not a fast developer build (`build fast`), the binaries BUILD-INFO records (sha256) with the sources' digest as their build ID (D2); and `klc` loads no tool module or dump printer (`dump-ast --modules klk/main.kl`, ARCHITECTURE invariant 13) |
 | corpus | frozen.py --ensure-corpus | the probe corpus is the archived one (tests/frozen) |
 | expect | expect.py | the repository's corpus: status, diagnostics, IR digests, run output, fmt, doc, the command line (tests/expect/*.txt, tests/ir.sums) |
 | lint | expect.py --only lint,lintfix | `klc lint` on tests/lint (its `// lint:` marks) and the corpus; tests/lint's `--fix` on copies (checks, formatted, a fixed point) (tests/expect/lint-*.txt, lintfix-*.txt) |
@@ -79,7 +79,7 @@ says how to read the records.
 | refactor_check.py | the refactor gate: gates.sh run under the corpus lock (taken unless a caller holds it), its summary checked (this tree, a whole run, its exit status; any new commit, even a docs-only one, invalidates a log: run the gates on the commit to be merged), its differences classified (only fmt records of edited files may change, as a formatted file's would; each tool's count line reconciled, so nothing else hides behind them), `--comments-only` (the tokens of every changed .kl file the same; other files listed for review; lib/ doc comments flagged user-visible), `--speed` (klc check, U, the self-build against the base's build) (§87) |
 | refactor_check_test.py | refactor_check.py's tests: the A1 review's repros (a stale or partial summary, an allowed difference hiding a property failure) and the summary, count and fmt rules (§87.6) |
 | treeid.py | the tree a gates run judges (head, dirty, worktree digest, sources): gates.sh records it, refactor_check.py compares it |
-| build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO; `--fast`: the developer build at `-O0` (about 7 s a program against about 56 s, but several times slower to run), for edit-and-test only, refused by gates.sh and fixedpoint.sh (BUILD-INFO `build fast`; §96) |
+| build-tools.sh | a `klc` and `klc-tools` pair built from this tree with a BUILD-INFO (the sources' digest, each binary's sha256) and the sources' digest as the pair's build ID (`--build-id`: klc-tools refuses a klc from other sources, D2, SELF_HOSTING_PLAN §101); `--fast`: the developer build at `-O0` (about 7 s a program against about 56 s, but several times slower to run), for edit-and-test only, refused by gates.sh and fixedpoint.sh (BUILD-INFO `build fast`; §96) |
 | fixedpoint.sh | the fixed point: klc builds klk, klk builds klk (`--quick`, `--dumps`, `--checked`, `--all`) |
 | expect.py, unitgold.py, lspgold.py, frozen.py, gold.py | stored answers, above |
 | stages.py | `selfcheck`; `fixedpoint-selftest` (fixedpoint.sh fails a perturbed klk); the corpus's programs (`corpus`, `jobs_of`, `probe_jobs`) for the other tools |
@@ -95,7 +95,7 @@ says how to read the records.
 | matchfuzz.py | random `match`es (the KF19 review's generators), two compilers' `klc check` compared byte for byte; with step-trace, limit and low-`IX_MIN` builds of klk (its docstring), the evidence of §98.5 and §98.9; not a gate |
 | frames.py, stackmin.sh, spilltest.sh | klk's stack frames, its least stack per input, the spill file's hygiene |
 | board-run.sh, board-stage3.sh | the fixed point on the KlaussCPU board |
-| klpaths.py | the repository and the default klc, for every tool |
+| klpaths.py | the repository and the default klc, for every tool; `pair_problem`: a klc's klc-tools is beside it and the pair is its BUILD-INFO's (and this tree's, if asked), checked by unitgold.py, oracle.py, tags.py and sh6.py, whose dumps are klc-tools' (§101) |
 
 Data: applyfix-known.txt, peak-ceiling.txt, sh5-corpus.lst (the probe corpus's digests),
 sh6-sites.txt and sh6-unreached.txt (the ide and fix site map), compl-progs/, fail-probes/,

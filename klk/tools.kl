@@ -16,12 +16,14 @@
 //! Process setup, as Rust's runtime does for klc before `main` (`startup`): a closed descriptor
 //! 0, 1 or 2 is opened on /dev/null, and SIGPIPE is ignored (a write to a closed pipe is the
 //! error EPIPE, not a death). Run by klk (`KLC_TOOLS_PARENT`, klk's pid), it dies with klk
-//! (`tie_to_klk`); `same_version` refuses a klk built with another library
-//! (`KLC_TOOLS_VERSION`).
+//! (`tie_to_klk`); `same_version` refuses a klk built with another library, or from other sources
+//! (`KLC_TOOLS_VERSION`: the library digest and klk's build ID, buildid.kl; D2).
 //!
 //! Invariants:
-//!  - klk and klc-tools are built together: the library digest `modules.version()` must be equal
-//!    (set in main.kl `run_tools`, checked in `same_version`).
+//!  - klk and klc-tools are built together: the library digest `modules.version()` must be equal,
+//!    and so must the build ID (buildid.kl `ID`) when klk's isn't "" (set in main.kl `run_tools`,
+//!    checked in `same_version`; bootstrap/build.sh and build-tools.sh give both halves the
+//!    sources' digest, D2, SELF_HOSTING_PLAN §101).
 //!  - `tools_main`'s commands equal main.kl `is_tool`'s (see main.kl).
 use os;
 use c;
@@ -38,6 +40,7 @@ use lsp;
 use super;
 use selfcheck;
 use modules;
+use buildid;
 use lint;
 use dumpcmd;
 
@@ -165,19 +168,38 @@ fn startup() {
 }
 
 /// Run by klc (main.kl `run_tools` sets `KLC_TOOLS_VERSION` to its library's digest,
-/// libtext.kl's `VERSION`), klc-tools refuses a klc built with another library or runtime: the
-/// two must be built together (bootstrap/build.sh, klk/tools/build-tools.sh). Run directly, or as
-/// the language server's worker, nothing is checked.
+/// libtext.kl's `VERSION`, then a space and its build ID if that isn't ""), klc-tools refuses a
+/// klc built with another library or runtime, or (D2, SELF_HOSTING_PLAN §101) one whose build ID
+/// isn't "" and isn't klc-tools' own: the two must be built together (bootstrap/build.sh,
+/// klk/tools/build-tools.sh, which give both the sources' digest). A klc built without
+/// `--build-id` (ID "": fixedpoint.sh's klk1, oracle.sh's klk) is checked by its library alone.
+/// Run directly, or as the language server's worker, nothing is checked.
 fn same_version() {
     let Some(v) = os.getenv("KLC_TOOLS_VERSION") else { return };
     let mine = modules.version();
-    let same = v == mine[..];
-    let (shown, _) = textfmt.lossy(v);
+    var lib = v;
+    var id = "";
+    for i in 0..v.len {
+        if v[i] == ' ' {
+            lib = v[..i];
+            id = v[i + 1..];
+            break;
+        }
+    }
+    let same = lib == mine[..];
+    let same_build = id == "" || id == buildid.ID;
+    let (shown, _) = textfmt.lossy(lib);
+    let (shown_id, _) = textfmt.lossy(id);
     let name = c.string("KLC_TOOLS_VERSION");
     let _ = unsafe { unsetenv(c.ptr(name)) };
     free(name);
     if !same {
         os.eprint("klc: klc-tools (beside klc) was built with another library than klc (", shown, ", klc-tools' ", mine, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
+        os.exit(2);
+    }
+    if !same_build {
+        let theirs = if buildid.ID == "" { "none" } else { buildid.ID };
+        os.eprint("klc: klc-tools (beside klc) was built from other sources than klc (klc's build ", shown_id, ", klc-tools' ", theirs, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
         os.exit(2);
     }
 }

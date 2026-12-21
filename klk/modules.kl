@@ -117,6 +117,13 @@ pub var READ_HOOK: Option<fn(str) -> Option<String>> = None;
 pub var BOARD_GIVEN: bool = false;
 pub var BOARD_TEXT: String = [];
 
+/// The hidden `klc build --build-id TEXT` (D2, SELF_HOSTING_PLAN §101): while `BUILD_ID_GIVEN`,
+/// the program's module `buildid` is `pub let ID: str = "TEXT";`, whatever its file holds
+/// (klk/buildid.kl, `ID` "" without the flag). pipeline.kl `run_cmd3` sets them; TEXT is checked
+/// there (letters, digits and `.`, `_`, `+`, `-` only: it goes into a string literal as it is).
+pub var BUILD_ID_GIVEN: bool = false;
+pub var BUILD_ID: String = [];
+
 /// The library directory a developer named: the option's value if given, else KLK_LIB, else ""
 /// (none: the embedded library alone).
 pub fn lib_dir(given: Option<str>) -> String {
@@ -579,15 +586,20 @@ impl Loader {
         } else {
             let local = paths.join(self.dir_of(from)[..], format(name, ".kl")[..]);
             var local_text: Option<String> = None;
-            match self.env.read_disk(local[..]) {
-                Read.Text(t) => local_text = Some(t),
-                // A file that is there but can't be read is an error, not a
-                // reason to take a built-in library of the same name.
-                Read.Failed(why) => {
-                    self.diags.push(Diag.error(u.name.span, format("can't read `", local, "`: ", why)).note(None, format("`use ", name, ";` names module `", name, "`, the file `", local, "`")));
-                    return None;
+            if BUILD_ID_GIVEN && name == "buildid" {
+                // (`--build-id`'s module, in place of the file's text.)
+                local_text = Some(format("pub let ID: str = \"", BUILD_ID[..], "\";\n"));
+            } else {
+                match self.env.read_disk(local[..]) {
+                    Read.Text(t) => local_text = Some(t),
+                    // A file that is there but can't be read is an error, not a
+                    // reason to take a built-in library of the same name.
+                    Read.Failed(why) => {
+                        self.diags.push(Diag.error(u.name.span, format("can't read `", local, "`: ", why)).note(None, format("`use ", name, ";` names module `", name, "`, the file `", local, "`")));
+                        return None;
+                    }
+                    Read.Missing => {}
                 }
-                Read.Missing => {}
             }
             match local_text {
                 Some(t) => {

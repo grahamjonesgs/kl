@@ -7,14 +7,16 @@
 #
 # Builds, from the repository root (relative paths, as fixedpoint.sh), with
 # `ulimit -v 8000000`:
-#   KLC build --target T klk/main.kl  -o DIR/klc
-#   KLC build --target T klk/tools.kl -o DIR/klc-tools
-# KLC defaults to build/klc (bootstrap/build.sh's), T to x86_64-linux. Then writes
-# DIR/BUILD-INFO: the commit, whether the tree was clean, KLC's sha256, and
-# the sources' digest (`sources_digest` below: every klk/*.kl, lib/*.kl and
-# runtime/klrt.c, by name and contents), which sh6.py checks against the tree
-# before it judges `--klc DIR/klc` (a stale klc-tools is refused). Exit 0 iff
-# both built.
+#   KLC build --target T --build-id SOURCES klk/main.kl  -o DIR/klc
+#   KLC build --target T --build-id SOURCES klk/tools.kl -o DIR/klc-tools
+# KLC defaults to build/klc (bootstrap/build.sh's), T to x86_64-linux. SOURCES is the
+# sources' digest (`sources_digest` below: every klk/*.kl, lib/*.kl and runtime/klrt.c, by
+# name and contents): the pair's build ID (klk/buildid.kl), so that klc-tools refuses a klc
+# built from other sources (D2, SELF_HOSTING_PLAN §101; KLC must know `--build-id`). Then
+# writes DIR/BUILD-INFO: the commit, whether the tree was clean, the sha256 of klc and
+# klc-tools (as bootstrap/build.sh's), KLC's (`builder`), and the sources' digest, which
+# sh6.py, unitgold.py and gates.sh check against the tree before they judge `--klc DIR/klc`
+# (a stale klc-tools is refused). Exit 0 iff both built.
 #
 # --fast (the developer build, SELF_HOSTING_PLAN §96): both built at `-O0`, about 7 s for klc
 # against about 56 s at the default -O2 (`-O1` is slower to build than -O2). The pair runs several
@@ -49,7 +51,7 @@ ok=1
 for pair in "main.kl klc" "tools.kl klc-tools"; do
     set -- $pair
     start=$(date +%s)
-    if ! (ulimit -v 8000000; "$KLC" build --target "$TARGET" ${OPT[@]+"${OPT[@]}"} "klk/$1" -o "$OUT/$2"); then
+    if ! (ulimit -v 8000000; "$KLC" build --target "$TARGET" ${OPT[@]+"${OPT[@]}"} --build-id "$before" "klk/$1" -o "$OUT/$2"); then
         echo "build-tools.sh: $KLC build klk/$1 failed" >&2
         ok=0
     else
@@ -66,7 +68,9 @@ fi
 {
     echo "commit $(git rev-parse HEAD)"
     if [ -z "$(git status --porcelain -- klk lib runtime)" ]; then echo "tree clean"; else echo "tree dirty"; fi
-    echo "klc $(sha256sum < "$KLC" | cut -c1-16) $KLC"
+    echo "klc $(sha256sum < "$OUT/klc" | cut -c1-16)"
+    echo "klc-tools $(sha256sum < "$OUT/klc-tools" | cut -c1-16)"
+    echo "builder $(sha256sum < "$KLC" | cut -c1-16) $KLC"
     echo "target $TARGET"
     # (A -O0 pair: gates.sh and fixedpoint.sh refuse it.)
     [ ${#OPT[@]} = 0 ] || echo "build fast"

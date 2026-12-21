@@ -44,9 +44,12 @@ KLC=$(realpath "$KLC")  # (it runs from $ROOT: a relative KLC is the caller's)
 mkdir -p "$OUT"
 rm -f "$OUT/klc" "$OUT/klc-tools" "$OUT/klc-baremetal-kit.tar.gz"
 # (From the repository root: the IR's source_filename is the relative path, as the PC's.)
+# (Both with the sources' digest as their build ID, klk/buildid.kl: the board's klc-tools refuses
+# a klc from other sources, D2, SELF_HOSTING_PLAN §101.)
+ID=$(cd "$ROOT" && python3 bootstrap/sources_digest.py .)
 for pair in "main.kl klc" "tools.kl klc-tools"; do
 	set -- $pair
-	(cd "$ROOT" && ulimit -v 8000000 && "$KLC" build --target klausscpu-linux "klk/$1" -o "$OUT/$2")
+	(cd "$ROOT" && ulimit -v 8000000 && "$KLC" build --target klausscpu-linux --build-id "$ID" "klk/$1" -o "$OUT/$2")
 	chmod 755 "$OUT/$2"
 	echo "built $OUT/$2 ($(wc -c < "$OUT/$2") bytes)"
 done

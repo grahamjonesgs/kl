@@ -18,7 +18,9 @@ of a change to the front end against the build before it.
 - the loader forms run on the programs cmp.py builds, and on a slice of them
   under KLC_NO_I_LIBS=1 and KLC_NO_J_LIBS=1.
 
-Exit 0 iff no input differs. (The coverage report of the Rust klc's message sites, and the
+Each of K0 and K must have its klc-tools beside it, the pair its BUILD-INFO records if it has one
+(klpaths.py `pair_problem`): since P4 a klc's dumps are its klc-tools' (SELF_HOSTING_PLAN §100,
+§101). Exit 0 iff no input differs. (The coverage report of the Rust klc's message sites, and the
 inputs taken from its unit tests' string literals, went with src/ at h2.)
 """
 import argparse, concurrent.futures as cf, glob, os, random, re, resource, subprocess, sys, time
@@ -26,7 +28,7 @@ import argparse, concurrent.futures as cf, glob, os, random, re, resource, subpr
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 SEED = 20261208
 
 
@@ -271,6 +273,12 @@ def main():
     ap.add_argument('--max-show', type=int, default=40)
     ap.add_argument('--stop-after', type=int, default=0, help='stop after this many differences (0: never)')
     a = ap.parse_args()
+    # (Each compiler's dumps are the klc-tools' beside it since P4: each pair is checked, the P4
+    # review's MINOR 1.)
+    for k in (a.klc, a.klk):
+        why = pair_problem(k)
+        if why:
+            sys.exit(f'oracle.py: {why}')
     out = a.out
     os.makedirs(out, exist_ok=True)
     rng = random.Random(SEED)

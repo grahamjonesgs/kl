@@ -43,9 +43,18 @@
 # First `klk/tools/libpin.py --check` (design §1.4: klk/libtext.kl is the
 # library's). Then `--klc` must embed the tree's library (the design
 # review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
-# and by klk1 (which reads lib/) must be equal; a stale klc fails there,
-# before stage 2 (not before stage 1: only a klk reads lib/, and klk1 is
-# the first; with --klk it comes before anything else is built).
+# and by klk1 must succeed and be equal; a stale klc fails there, before
+# stage 2 (not before stage 1: klk1, built from the tree, is the first
+# program known to embed the tree's library; with --klk it comes before
+# anything else is built). Since P4 both dumps are klc-tools', and a
+# klc-tools refuses a klc built with another library (`KLC_TOOLS_VERSION`,
+# tools.kl `same_version`). With --dumps, klk1's klc-tools is built from the
+# tree too, so the comparison is klc's library against the tree's; without,
+# klk1's klc-tools is klc's (a link), the two dumps are one binary's and
+# equal by construction, and the refusals are the check: klc-tools refuses
+# klk1 unless its library is the tree's, and klc unless it is klc's. A
+# missing or stale klc-tools (pre-P4, another library) fails here too (the
+# P4 review's NIT 2).
 # Each stage prints its time and peak RSS (/usr/bin/time); a stage that
 # exits non-zero fails the run, with its stderr's last lines.
 # The peak ratchet (SHM1's review, MINOR 1), every run: stage 2's peak RSS
@@ -196,7 +205,11 @@ library() {
     if ! "$KLC" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klc.txt" 2>&1 \
         || ! "$OUT/klk1" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klk.txt" 2>&1 \
         || ! cmp -s "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"; then
-        echo "fixedpoint: FAILS: $KLC doesn't embed this tree's library (dump-ast --modules --digest-builtin differs from klk's, which reads lib/, or fails): rebuild klc from the tree"
+        echo "fixedpoint: FAILS: $KLC doesn't embed this tree's library, or the klc-tools beside it or klk1 is missing or stale (dump-ast --modules --digest-builtin differs from klk1's, or fails): rebuild klc and klc-tools from the tree (bootstrap/build.sh)"
+        local f
+        for f in lib-klc lib-klk; do
+            [ -s "$OUT/$f.txt" ] && ! grep -q '^file ' "$OUT/$f.txt" && echo "  $f: $(head -n 1 "$OUT/$f.txt" | cut -c1-300)"
+        done
         exit 1
     fi
     rm -f "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"

@@ -54,7 +54,7 @@ import stages  # noqa: E402
 REPO = stages.REPO
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 HOME = os.path.expanduser('~')
 SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
 SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
@@ -2874,6 +2874,11 @@ def known_build(a):
     got = dict(l.split(' ', 1) for l in open(info).read().splitlines() if ' ' in l)
     if got.get('sources') != sources_digest():
         return f'{d}/klc-tools was built from other sources ({info}): rebuild with klk/tools/build-tools.sh (or --any-build)'
+    # (And the binaries are the ones BUILD-INFO records: neither half rebuilt by hand since, the
+    # P4 review's MINOR 1.)
+    why = pair_problem(a.klc)
+    if why:
+        return f'{why} (or --any-build)'
     sys.stderr.write(f'sh6.py: {d}: ' + '; '.join(open(info).read().splitlines()) + '\n')
     return None
 

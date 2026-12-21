@@ -1,0 +1,13 @@
+//! The build's identity: `ID`, the text `klc build --build-id TEXT` gave the program (D2 of the
+//! post-h2 plan, SELF_HOSTING_PLAN §101). Stage: driver (a constant, no code).
+//!
+//! bootstrap/build.sh and klk/tools/build-tools.sh build `klc` (main.kl) and `klc-tools`
+//! (tools.kl) with `--build-id` the sources' digest (bootstrap/sources_digest.py, BUILD-INFO's
+//! `sources`). The flag gives the module `buildid` a text of its own (modules.kl `BUILD_ID`), so
+//! this file's text is what a build without the flag reads: `ID` is "".
+//!
+//! Callers: main.kl `run_tools` (it gives its ID to klc-tools in `KLC_TOOLS_VERSION`), tools.kl
+//! `same_version` (klc-tools refuses a klc whose non-empty ID isn't its own). Relies on nothing.
+
+/// The build's identity: "" unless built with `--build-id`.
+pub let ID: str = "";

@@ -17,7 +17,8 @@
 //!    way.
 //!
 //! Relies on: pipeline.kl (everything that builds or checks, and `is_dump`), modules.kl `version`
-//! (`KLC_TOOLS_VERSION`, which klc-tools compares with its own library digest).
+//! and buildid.kl `ID` (`KLC_TOOLS_VERSION`, which klc-tools compares with its own library digest
+//! and build ID: D2, SELF_HOSTING_PLAN §101).
 //!
 //! Invariants:
 //!  - `is_tool` and tools.kl `tools_main` must name the same commands: a command `is_tool` sends
@@ -43,6 +44,7 @@ use device;
 use regions;
 use pipeline;
 use stacklimit;
+use buildid;
 
 use pipeline.{USAGE};
 
@@ -140,8 +142,13 @@ fn run_tools(args: []const str) -> ! {
     }
     let me = unsafe { getpid() };
     cmd = cmd.env("KLC_TOOLS_PARENT", format(me)[..]);
-    // (klc-tools refuses to run for a klc with another library: SH6's design §3.1.)
-    cmd = cmd.env("KLC_TOOLS_VERSION", modules.version()[..]);
+    // (klc-tools refuses to run for a klc with another library, SH6's design §3.1, or with
+    // another non-empty build ID, D2: `VERSION` or `VERSION ID`.)
+    var v = modules.version();
+    if buildid.ID != "" {
+        v = format(v[..], " ", buildid.ID);
+    }
+    cmd = cmd.env("KLC_TOOLS_VERSION", v[..]);
     var ch = match cmd.spawn() {
         Ok(x) => x,
         Err(e) => {

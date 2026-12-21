@@ -40,7 +40,7 @@ import oracle  # noqa: E402
 REPO = oracle.REPO
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 STEPS = ['a1', 'a2', 'const', 'b1', 'b2', 'c', 'd', 'SH4b']
 
 
@@ -670,6 +670,10 @@ def main():
     ap.add_argument('--show', type=int, default=0, help='print the tags of the first N files')
     ap.add_argument('files', nargs='*')
     a = ap.parse_args()
+    # (The dumps are the klc-tools' beside KLC since P4: the pair is checked, the P4 review's MINOR 1.)
+    why = pair_problem(a.klc)
+    if why:
+        sys.exit(f'tags.py: {why}')
     forms = a.forms.split(',')
     files = a.files or oracle.program_files([oracle.rel(p) for p in oracle.guide_blocks(os.path.expanduser('~/.cache/kl-sh2-tmp/tags/guide'))])
     if a.only:
