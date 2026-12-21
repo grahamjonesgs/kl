@@ -3,7 +3,7 @@
 # (SELF_HOSTING_PLAN §66.4, the SH6b review's m8.1), so that every SH6 gate runs a
 # known pair: klk's `klc` runs `klc-tools` from its own directory.
 #
-#   klk/tools/build-tools.sh --out DIR [--klc KLC] [--target T]
+#   klk/tools/build-tools.sh --out DIR [--klc KLC] [--target T] [--fast]
 #
 # Builds, from the repository root (relative paths, as fixedpoint.sh), with
 # `ulimit -v 8000000`:
@@ -15,18 +15,26 @@
 # runtime/klrt.c, by name and contents), which sh6.py checks against the tree
 # before it judges `--klc DIR/klc` (a stale klc-tools is refused). Exit 0 iff
 # both built.
+#
+# --fast (the developer build, SELF_HOSTING_PLAN §96): both built at `-O0`, about 7 s for klc
+# against about 56 s at the default -O2 (`-O1` is slower to build than -O2). The pair runs several
+# times slower (`klc check klk/main.kl` about 7 s against about 2 s), so it is for edit-and-test
+# only: small programs, tests/run, `expect.py --match`. BUILD-INFO says `build fast`, and
+# gates.sh and fixedpoint.sh refuse such a klc: never use it for the gates or the fixed point.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
 KLC=$REPO/build/klc
 OUT=
 TARGET=x86_64-linux
+OPT=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) mkdir -p "$2" && OUT=$(realpath "$2") || exit 2; shift ;;
         --klc) KLC=$(realpath "$2"); shift ;;
         --target) TARGET=$2; shift ;;
-        *) echo "usage: klk/tools/build-tools.sh --out DIR [--klc KLC] [--target T]" >&2; exit 2 ;;
+        --fast) OPT=(-O0); shift; continue ;;
+        *) echo "usage: klk/tools/build-tools.sh --out DIR [--klc KLC] [--target T] [--fast]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -41,7 +49,7 @@ ok=1
 for pair in "main.kl klc" "tools.kl klc-tools"; do
     set -- $pair
     start=$(date +%s)
-    if ! (ulimit -v 8000000; "$KLC" build --target "$TARGET" "klk/$1" -o "$OUT/$2"); then
+    if ! (ulimit -v 8000000; "$KLC" build --target "$TARGET" ${OPT[@]+"${OPT[@]}"} "klk/$1" -o "$OUT/$2"); then
         echo "build-tools.sh: $KLC build klk/$1 failed" >&2
         ok=0
     else
@@ -60,6 +68,8 @@ fi
     if [ -z "$(git status --porcelain -- klk lib runtime)" ]; then echo "tree clean"; else echo "tree dirty"; fi
     echo "klc $(sha256sum < "$KLC" | cut -c1-16) $KLC"
     echo "target $TARGET"
+    # (A -O0 pair: gates.sh and fixedpoint.sh refuse it.)
+    [ ${#OPT[@]} = 0 ] || echo "build fast"
     echo "sources $after"
 } > "$OUT/BUILD-INFO"
 cat "$OUT/BUILD-INFO"

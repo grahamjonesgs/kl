@@ -15341,3 +15341,162 @@ gates. The judged run is on this section's commit, the head (gates2, the same fl
 | suite | 16,566 passed, 0 failed; 0 categories skipped |
 
 Pending after the merge: KF20's delta board run (OPEN_ITEMS, KF20), and kf17's (§94).
+
+## 96. Phase B1: P3 and D1 (2026-12-20)
+
+Branch `phB1` from main 190aca65, in ~/Documents/src/kl-phB1: the post-h2 plan's phase B, step 1
+(~/.cache/kl-posth2-tmp/posth2-design.md §3.4, the rows P3 and D1). P3 deletes what only the
+retired comparison forms used; D1 adds a fast developer build. No stored answer changed but the
+fmt-repo record of the deleted file.
+
+### 96.1 P3: what went
+
+| where | what | lines |
+|---|---|---|
+| klk/hirio.kl | the reader of klc's raw dumps (`read`, `load_texts`, the cursor, `Rd`, `--scramble`'s placement and `Rng`), `sh5_records` (the reader of klc's `--sh5` records), `digest` (`KLK_HIRIO_DIGEST`), `write` (main.kl's in-memory form; `write_to` stays), `Dump`'s `texts`, `late` and `src`, `TextRec`, 4 reader tests; the imports only the reader used. The writer stays: `build --dump-at` (unitgold's hook D, `fixedpoint.sh --dumps`), and `wty`/`wplan`/`wtraits`/`wmarks` for pipeline.kl and dumpide.kl | 6,554 → 2,193 |
+| klk/cfgdump.kl | the whole file: the graphs' text, read only by ownstage's replay | 717 → 0 |
+| klk/ownstage.kl | the replay of klc's runs (`Run`, `Cur`, `read_classes`, `runs_of`, `cfg_runs`, `cfg_runs_x`, `own_run1`, `own_runs`), and what only they called: `check_one`, `pre_diags`, `classes_text`, `check_with`, `check_with_x` (`check_with_xf` is the one the pipeline runs) | 1,877 → 1,274 |
+| klk/main.kl | `klk stage drops\|mono\|lower\|own`, `dump-hir --raw --from-dump` (`USAGE_RAW`, `from_dump`, `dump_raw`, `b_errors`, `stage_c`, `stage`), their dispatch and 8 `use`s | 792 → 448 |
+| klk/instcheck.kl | `seed_of` (klc's `final xpart` line, `stage mono --xpart`) and its test | −117 net |
+| klk/drops.kl | `run` (`stage drops`' hook B to C, with its `sh5-graph-error` line) and `graph_refuses` | −59 net |
+| klk/mono.kl | `run` and `run_seeded` (`run_handled` is the pipeline's), the `sh5` record (`mono-pass`, `pending-pass check_instances`) only `stage mono` printed | −21 net |
+| klk/pipeline.kl | `--diag-keys`' harness lines: `klk-check`, `skip r9_walk`, `skip f8walk`, `pending-pass debug`, `final-flowing`, `marks`, `verdict`; its diagnostics and `key` lines stay; `--help-klk`'s `dump-hir --raw ... \| klk stage` line | −31 net |
+| klk/lower.kl | `lower` (`stage lower`'s whole-text form; `lower_ir` is the pipeline's) | −10 net |
+| comments | dump.kl, dumphir.kl, device.kl, jlib.kl, hir.kl, types.kl, moves.kl, loans.kl: what named the deleted parts | ±1 to 2 each |
+
+In all, klk/*.kl: 129 lines added, 6,392 deleted (the design estimated about 5,300; it counted
+neither cfgdump.kl nor the functions only the deleted ones called). klc has 64 modules (65 before),
+klc-tools 99 (100). klk's own unit tests: klk/main.kl 23 (28: the 4 reader tests and `seed_of`'s
+went).
+
+**Kept, as the design says:** `build --dump-at D --sh5`'s section writer (pipeline.kl
+`views_section`, `verdict_records`, `graph_records`, `records_a`: unitgold's `sh5|`, §85.8), hirio's
+writer, `dump-ast`, `dump-hir --sigs/--layouts`, `dump-ide`, `--fixes`, `check --record` (P4 moves
+the dumps to klc-tools), and klk/tools/stage-edge/ (corpus programs: build-other, lsp-gen and
+lsp-live records).
+
+**Found by the search for what only the deleted code used:** a script listing klk's top-level
+`pub` items no other file names, before and after (only `ownstage.cfg_runs` left the list and
+`spill.none` joined it), the same for the methods the deleted code called (none left without a
+caller), and `klc lint klk/main.kl klk/tools.kl`'s `dead_code` before and after (68 warnings
+before, 67 after: hirio's unused `Cur.bools` went with the reader; no new one).
+
+**Left, on purpose:**
+- `spill.none()` (lower.kl's unspilled IR, `Ir.funcs`) has no caller now (lower.kl's `lower` was the
+  last). It is four lines, and the unspilled branch of `lower_ir` it selects would go with it: a
+  change to the lowering, not to the comparison tooling (OPEN_ITEMS).
+- instcheck's unseeded path (`Seed.given` false, `Inner.unseeded`): no caller makes such a seed now
+  (`stage mono` without `--xpart` did), but `--self-check` fails a recheck that ran unseeded
+  (selfcheck.kl), so it stays as a guard; its comments say so.
+- graph.kl's header and one doc comment still name cfgdump.kl and `klk stage own`: graph.kl belongs
+  to the lint branch running beside this one (the brief: deletions only), so P1 rewrites them.
+
+**Behaviour:** `klc stage ...` is now an unknown command and `klc dump-hir --raw` an unknown option
+(exit 2, with the usage), as any hidden command that went. No stored answer, test, tool, guide
+chapter or the editor extension called them: `grep -rn` over klk/tools, tests (suite.rs and the
+other Rust tests have no dump test left: the Rust-only dump tests went at h2), tools/, docs/,
+editors/, bootstrap/ and README.md finds only frozen copies (tests/fmtmut/klk-sources.txt), history
+(frames.py's 12-15 measurement) and expect.py's note on fmtmut's quoted strings.
+
+**`sh6.py onoff`:** the design says it moves to `check --record` against `check`. `--diag-keys`
+keeps its diagnostics and `key` lines, so onoff keeps `check --record --diag-keys` against `check
+--diag-keys`: a superset (each diagnostic, the pass that made it, the rendered text and the exit
+status), and only the harness lines left its output.
+
+**The peak ceiling** (klk/tools/peak-ceiling.txt): stage 2's larger peak went from 121,016 KiB
+(x86_64-linux; klausscpu-linux 120,172) to 119,812 KiB (klausscpu-linux; x86_64-linux 118,408), so
+the ceiling is lowered by 1 MiB, from 128 to 127 MiB (130,048 KiB), keeping the headroom it had.
+
+### 96.2 D1: the fast developer build
+
+`klk/tools/build-tools.sh --out DIR --fast` builds `klc` and `klc-tools` at `-O0` and writes `build
+fast` into DIR/BUILD-INFO. gates.sh's build-info gate fails such a klc ("a fast developer build
+... the gates need bootstrap/build.sh's klc or build-tools.sh's without --fast"; gates.sh then stops,
+as for a stale one), and fixedpoint.sh refuses it (exit 2). README ("Tests", after its last program
+block, so no `readme_LINE` key moves), klk/ARCHITECTURE.md §7 and klk/tools/README.md say it is for
+edit-and-test only.
+
+Measured on this tree (load 8 to 11 from other sessions):
+
+| | default pair (-O2) | fast pair (-O0) |
+|---|---|---|
+| build: klc, klc-tools | about 56 s, 75 s (the design's) | 7 s, 8 s |
+| size: klc, klc-tools | 7,951,192, 9,683,480 bytes | 15,875,600, 19,847,272 bytes |
+| `klc check klk/main.kl` | 1.9 to 2.2 s, 118 MB | 7.2 to 7.5 s, 123 MB |
+
+The design measured 13 to 20 s for the -O0 check (at another load); the docs say "several times
+slower".
+
+**Verified:** the fast pair (sources the tree's) passes `expect.py --compiler DIR/klc --every 50`:
+514 jobs (build, run, test, fmt, doc, doctest, cli, driver), 0 differ, 0 stale, in 8 s; `gates.sh
+--klc DIR/klc --only build-info` fails it ("a fast developer build ...", "gates: FAIL (a stale or
+fast klc judges nothing)"); `fixedpoint.sh --klc DIR/klc --quick` refuses it, exit 2.
+
+### 96.3 Measurements: P3 against its base
+
+The base: main 190aca65 bootstrapped into ~/.cache/kl-phB1-tmp/base, run on that tree; P3: this
+branch's build/, on this tree. Interleaved, at load 8 to 11 (other sessions' gates):
+
+| | base | P3 | |
+|---|---|---|---|
+| klc's size | 8,219,592 bytes | 7,951,192 bytes | −268,400 (−3.3%) |
+| klc-tools' size | 9,687,584 | 9,683,480 | −4,104 |
+| klk's IR (`--emit-ll`, x86_64-linux) | 92,840,767 bytes | 89,928,147 | −2,912,620 (−3.1%) |
+| `klc check klk/main.kl`, 5 runs | 2.19 to 3.02 s, median 2.38 | 1.89 to 2.96 s, median 2.09 | within the load's noise |
+| its peak | 115,660 to 116,740 KiB | 117,976 to 118,416 KiB | +1.6 MiB |
+| stage 2 (`build --emit-ll`), peak, x86_64 / klausscpu | 121,016 / 120,172 KiB | 118,408 / 119,812 KiB | −2.5 / −0.4 MiB |
+| the self-build (`build klk/main.kl`), peak | 719,320 KiB (60.2 s) | 703,576 KiB (61.6 s) | −15 MiB |
+| bootstrap's c1 and c2, peak | 704 MB, 704 MB | 688 MB, 688 MB | −16 MB |
+
+**The checker's peak rose by about 1.6 MiB.** It follows the input, not the binary: the P3 klc
+checking the base tree peaks at 116.6 to 116.9 MB, the base klc checking the P3 tree at 118.2 to
+118.4 MB. So a smaller klk/main.kl peaks higher when checked, which I read as an arena's growth
+step (the arenas double) landing differently. Not a gate; noted in OPEN_ITEMS.
+
+### 96.4 Gates
+
+`bootstrap/build.sh` on the final sources: c0, c1, c2; the fixed point holds (IR_b == IR_c:
+x86_64-linux 89,928,147 bytes, klausscpu-linux 89,928,856); klc-tools; 4 min 4 s (c1 and c2 687
+MB at peak, 704 MB at the base). `klc test klk/main.kl`: 23 passed. `sh6.py onoff --every 300`
+(the changed `--diag-keys`): 24 jobs, 0 differ.
+
+**The first full run** (`refactor_check.py --base 190aca65` on 6d30f38b, under the corpus lock
+and kl-heavy.sh): every gate passed but `props`, 2 of 20,968 jobs: the rename property on
+klk/main.kl, `USAGE` to a fresh name as long (`qbgaa`) and to a longer one. The IR is the same:
+renamed by hand in main.kl and pipeline.kl, klk/main.kl's 89,883,367 bytes of IR with the name
+replaced back are the original's, byte for byte. The property was wrong: `build_ir` read the IR
+through `run`'s default OUT_READ, the first 16 MiB and a digest of the rest, so a name that occurs
+past 16 MiB (`USAGE` does: `@kl.g.pipeline.USAGE`'s loads) can't be replaced back in the digested
+part, and a longer name moves the head's cut. Before P3 the sample (every 7th token of the file's
+first part) never chose such a name in klk/main.kl; P3's 8 fewer `use` lines moved the sample onto
+`use pipeline.{USAGE}`. `build_ir` now reads the whole IR (OUT_MAX); the property on klk/main.kl
+alone then keeps both renames (1 same, 1 longer kept, 0 differ; 260 s).
+
+The second full run (on 0fc52614) was stopped at its lspgold gate, every gate before it passing,
+for the review's fix-ups below, which change klk sources.
+
+### 96.5 Review fix-ups
+
+The review (~/.cache/kl-phB1-review/review.md: approve, two MINORs, six NITs):
+- **MINOR-1:** ARCHITECTURE §2 no longer says the stage runner stops at the hooks.
+- **MINOR-2:** ARCHITECTURE §8's list of modules with `test fn`s drops instcheck (its one test,
+  `seed_of`'s, went).
+- **NIT-1:** `--help-klk`'s `--dump-at` line says the raw dump is in the Rust klc's `dump-hir
+  --raw` format, not "as `klc dump-hir --raw --at`", which no klc takes.
+- **NIT-2:** OPEN_ITEMS says the arena and interner order invariant is unchecked since
+  `--scramble` went.
+- **NIT-3** (the writer's round-trip unit tests went with the reader; unitgold's hook D digests
+  and `fixedpoint.sh --dumps` still cover the writer): noted, nothing to do.
+- **NIT-4:** mono.kl `range` takes no pass name (it was unused since the `sh5` record went); each
+  call names its pass in a comment, in `MONO_PASSES`' order.
+- **NIT-5:** fixedpoint.sh refuses a fast klc before it makes `--out DIR` (it made the directory
+  while reading the arguments): checked, the directory isn't made.
+- **NIT-6** (the lowered peak ceiling on the merged tree): for the integration.
+
+`bootstrap/build.sh` on the fixed-up sources: the fixed point holds (x86_64-linux 89,926,399
+bytes, klausscpu-linux 89,927,108: NIT-4 dropped the pass names' strings), 3 min 16 s.
+
+**The final full run**, on the commit with these fix-ups and this text (the judged tree is the
+head): its result is in the step's hand-off report, as is P3's check that
+only the expected difference is there (none: the stale fmt-repo record of klk/cfgdump.kl was
+removed by key).

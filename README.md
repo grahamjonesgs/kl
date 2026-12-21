@@ -3837,6 +3837,16 @@ which end with a `leak check:` line.
 `tests/board-native.sh [DIR]` tests klc running on the board (see "klc
 on the board").
 
+**A fast developer build** (SELF_HOSTING_PLAN §96). `klk/tools/build-tools.sh
+--out DIR --fast` builds `klc` and `klc-tools` from this tree at `-O0`: about
+7 s for klc against about 56 s at the default -O2. They run several times
+slower (`klc check klk/main.kl` takes about 7 s against about 2 s), so the
+pair is for edit-and-test only: small programs, tests/run, `expect.py
+--compiler DIR/klc --match NAME`. Its BUILD-INFO says `build fast`, and
+`klk/tools/gates.sh` and `fixedpoint.sh` refuse it: the gates and the fixed
+point always take a klc built at -O2 (`bootstrap/build.sh`, or build-tools.sh
+without `--fast`).
+
 ## Editor support
 
 [editors/](editors/README.md): a VS Code extension (editors/vscode, plain

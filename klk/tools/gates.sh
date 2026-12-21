@@ -8,7 +8,8 @@
 #
 # The gates, in this order (each its log in DIR, default a new ~/.cache/kl-gates.XXXXXX):
 #   build-info  K's BUILD-INFO `sources` are this tree's (bootstrap/sources_digest.py): a stale
-#               klc fails here, before anything is judged
+#               klc fails here, before anything is judged, and so does a fast developer build
+#               (BUILD-INFO `build fast`: build-tools.sh --fast, -O0)
 #   corpus      SH5's probe corpus is the one tests/expect/frozen-probes.source describes
 #               (frozen.py --ensure-corpus: checked, or unpacked from its archive): a missing or
 #               different corpus FAILS (§81.7), unless --no-probes, which leaves the probes out of
@@ -165,6 +166,11 @@ build_info() {
     got=$(sed -n 's/^sources //p' "$(dirname "$K")/BUILD-INFO" 2>/dev/null)
     echo "the tree's sources $want; $(dirname "$K")/BUILD-INFO's ${got:-none}"
     [ "$want" = "$got" ] || { echo "stale: rebuild with bootstrap/build.sh"; return 1; }
+    # (build-tools.sh --fast's -O0 pair is for edit-and-test only, SELF_HOSTING_PLAN §96.)
+    if grep -qx 'build fast' "$(dirname "$K")/BUILD-INFO"; then
+        echo "a fast developer build (BUILD-INFO: build fast, -O0): the gates need bootstrap/build.sh's klc or build-tools.sh's without --fast"
+        return 1
+    fi
     echo "current"
 }
 
@@ -238,7 +244,7 @@ echo "gates: klc $K, logs $LOG$([ $QUICK = 1 ] && echo ', quick')"
 gate build-info build_info
 if want build-info && [ $FAIL != 0 ]; then
     printf '%s\n' "${RESULTS[@]}"
-    echo "gates: FAIL (a stale klc judges nothing)"
+    echo "gates: FAIL (a stale or fast klc judges nothing)"
     exit 1
 fi
 if [ $NO_PROBES = 1 ]; then

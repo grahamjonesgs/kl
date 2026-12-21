@@ -78,7 +78,7 @@ while [ $# -gt 0 ]; do
         --quick) QUICK=1 ;;
         --klc) KLC=$(realpath "$2"); shift ;;
         --klk) KLK1=$(realpath "$2"); shift ;;
-        --out) mkdir -p "$2" && OUT=$(realpath "$2") || exit 2; shift ;;
+        --out) OUT=$2; shift ;;
         --keep) KEEP=1 ;;
         --checked) CHECKED=1 ;;
         --O0) O0=1 ;;
@@ -89,6 +89,14 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+# (A developer build, `build-tools.sh --fast`, -O0: never the fixed point's klc, SELF_HOSTING_PLAN §96.)
+if grep -qx 'build fast' "$(dirname "$KLC")/BUILD-INFO" 2>/dev/null; then
+    echo "fixedpoint: $KLC is a fast developer build (its BUILD-INFO says \`build fast\`): build one with bootstrap/build.sh or klk/tools/build-tools.sh without --fast" >&2
+    exit 2
+fi
+if [ -n "$OUT" ]; then
+    mkdir -p "$OUT" && OUT=$(realpath "$OUT") || exit 2
+fi
 MADE=0
 if [ -z "$OUT" ]; then
     mkdir -p "$HOME/.cache" && OUT=$(mktemp -d "$HOME/.cache/fixedpoint.XXXXXX") || exit 2

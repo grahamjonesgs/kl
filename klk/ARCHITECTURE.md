@@ -29,7 +29,7 @@ Contents
 
 | program | main file | commands | built as |
 |---|---|---|---|
-| `klc` | klk/main.kl | `build`, `run`, `test`, `check`, hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `stage`), the usage | `klc build klk/main.kl` |
+| `klc` | klk/main.kl | `build`, `run`, `test`, `check`, hidden dumps (`dump-ast`, `dump-hir`, `dump-ide`, `build --dump-at`), the usage | `klc build klk/main.kl` |
 | `klc-tools` | klk/tools.kl | `fmt`, `doc`, `test --doc`, `gen-board`, `lsp`, `lint`, and any command given `--self-check` | `klc build klk/tools.kl` |
 
 The split exists to keep the compiler small. `klc` is what runs on the board (the memory ceiling of
@@ -45,10 +45,10 @@ by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 65 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 64 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
   cheader, testrun, pipeline and the hidden dumps.
-- `klc-tools` (klk/tools.kl, 100 modules): every module of `klc` but main.kl (it reaches them by
+- `klc-tools` (klk/tools.kl, 99 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: klfmt (the
   formatter), doc, docb, dochtml, dochtml_data, docfs, docmain, doctest (`klc doc`, `klc test
   --doc`), genboard (`gen-board`), lsp, the lsp_* family and super (the language server and its
@@ -60,11 +60,15 @@ What lives where:
   fixes and messages in names.kl, check.kl and moves.kl), and `doc` renders with it (invariant
   33).
 
-Hidden commands (`dump-ast`, `dump-hir`, `dump-ide`, `stage`, the `hirio` readers, `cfgdump`) were
-built as comparison tooling against the Rust compiler. Since h2 the stored expected results
-(section 8) are the reference, and some of those records and tools (unitgold.py's hook D,
-`fixedpoint.sh --dumps`, `sh6.py onoff`) still use the dumps, so they stay in main.kl until
-nothing needs them (the post-h2 plan).
+Hidden commands (`dump-ast`, `dump-hir`, `dump-ide`, `build --dump-at` and its `--sh5` section,
+`check --diag-keys`, `--fixes`, `--record`) were built as comparison tooling against the Rust
+compiler. Since h2 the stored expected results (section 8) are the reference. P3 (SELF_HOSTING_PLAN
+§96) deleted what only the retired comparison forms used: `klc stage drops|mono|lower|own`,
+`dump-hir --raw --from-dump` and `--scramble` (hirio.kl's reader of klc's dumps), ownstage.kl's
+replay of klc's runs (`cfg_runs`) with cfgdump.kl, and `--diag-keys`' harness lines (its `key`
+lines stay). What is left is used by stored records and tools (unitgold.py's hook D dump and
+`sh5|` section, `fixedpoint.sh --dumps`, `sh6.py onoff`, oracle.py's front-end dumps); P4 of the
+post-h2 plan moves those dumps into klc-tools.
 
 ## 2. The pipeline, from source to executable
 
@@ -104,8 +108,7 @@ source text
   v  executable / library / .ll
 ```
 
-Hooks A to D are the points where the hidden `--dump-at` form and the stage runner can stop and
-print the program. They are not extension points: there is nothing to register.
+Hooks A to D are the points where the hidden `--dump-at` form can stop and print the program. They are not extension points: there is nothing to register.
 
 ### 2.1 Front end
 
@@ -189,8 +192,8 @@ it.)
   `rec`.
 - `hir.Hir` / `hir.Program` (hir.kl): the typed tree in arenas (expression, statement, pattern,
   arm ids), functions (`Func`), verdicts of the whole-program checks, the admitted calls, and
-  interned drop plans. hirio.kl reads and writes a textual form of it (the stage runner and the
-  dumps use it).
+  interned drop plans. hirio.kl writes a textual form of it (`build --dump-at`'s raw dump; its
+  reader went at P3).
 - `graph.Bd` (graph.kl): per-function control-flow graph with events (moves, uses, borrows) that
   drops.kl, moves.kl and loans.kl each read.
 - `mono.MonoOut` (mono.kl): the program with all instances made, and `prog.reached`, a flag per
@@ -325,6 +328,11 @@ checker would otherwise end a session that should survive it.
   gate if the self build needs more than the recorded ceiling.
 - build-tools.sh builds a matching `klc` and `klc-tools` pair with a `BUILD-INFO` (the sources'
   digest), because `klc` runs `klc-tools` from its own directory.
+- **The fast developer build** (D1, SELF_HOSTING_PLAN §96): `build-tools.sh --out DIR --fast`
+  builds the pair at `-O0` (klc in about 7 s against about 56 s at -O2). It runs several times
+  slower (`klc check klk/main.kl` about 7 s against about 2 s), so it is for edit-and-test of
+  small programs and tests/run only, never for the gates or the fixed point: its BUILD-INFO says
+  `build fast`, and gates.sh (the build-info gate) and fixedpoint.sh refuse it.
 
 - klk's own modules never carry a lint attribute (`#[allow(NAME)]`, `#[warn]`, `#[deny]`;
   SELF_HOSTING_PLAN §90): seed 1 refuses every one but `#[allow(all_zero_drop)]` on a type, and
@@ -359,7 +367,7 @@ iterate in insertion order, so their order is such a function: invariant 12).
    load and branch. A few one-line checks are inline under `diag.SELF_CHECK` (invariant 14).
    `KLK_SELFCHECK_TRACE` reports which checks ran, so a check that never meets its case shows.
 3. `klc test klk/main.kl` and `klc test klk/tools.kl` run the unit tests written in the klk modules
-   themselves (`test fn`s in hirio, hir, types, wide, paths, pipeline, diag, instcheck, ovf, device,
+   themselves (`test fn`s in hirio, hir, types, wide, paths, pipeline, diag, ovf, device,
    dump, symtab, lower, machine, ownstage, regcheck, debugesc, and, in klc-tools only, klfmt, json,
    docfs, dochtml, doctest, unicode).
 4. The fixed point and `--dumps` (section 7).
@@ -764,4 +772,5 @@ violation looks like. The references name klk modules; the plans' wording is in 
   cover.kl for matches; loans.kl and moves.kl for borrow errors; drops.kl for moves).
 - Where an expression kind is handled: `grep -n 'ExprKind.Name'` over check.kl, graph.kl, mono.kl,
   lower.kl, dump.kl, hirio.kl, holders.kl; every one is a stage that needs a case.
-- Which stage a message came from: `klc check --diag-keys` names each diagnostic's stage.
+- Which stage a message came from: `klc check --diag-keys` lists each diagnostic, then a `key`
+  line naming the pass that made it.

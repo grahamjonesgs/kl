@@ -25,8 +25,7 @@
 //!
 //! IR is written by variadic `append` (never `format` then `append`).
 //!
-//! Callers: pipeline.kl (`lower_ir`, `plain`), main.kl (`klk stage
-//! lower`), mono.kl (`func_symbol`). Relies on: hir.kl `Program`, types.kl,
+//! Callers: pipeline.kl (`lower_ir`, `plain`), mono.kl (`func_symbol`). Relies on: hir.kl `Program`, types.kl,
 //! cabi.kl (`in_list`, `f64_libm`; the classifier itself is here, `c_sig`), machine.kl, dynobj.kl, wide.kl (128-bit ints),
 //! debuginfo.kl, spill.kl, names.kl, dump.kl.
 //!
@@ -1415,15 +1414,6 @@ fn cmp_key3(a: [3]i64, b: [3]i64) -> cmp.Ordering {
         }
     }
     cmp.Ordering.Equal
-}
-
-/// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
-/// loaded) to LLVM IR: klc's text.
-pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, cg: Codegen) -> String {
-    let ir = lower_ir(p, src, target, mmio, test, spill.none(), cg);
-    var out: String = [];
-    append(&out, ir.head, ir.mid, ir.funcs, ir.tail);
-    out
 }
 
 /// The module's IR (SH4-4, the SH4 design's S3): with `file` a spill file

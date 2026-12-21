@@ -9,9 +9,9 @@
 //! the diagnostics and their fixes (`diagnostics`, `fixes`). The small writers
 //! (`dstr`, `dbytes`, `dspan`, `escaped`, `lossy`, `fnv`, `hex16`, `binop_name`)
 //! mimic Rust's `Debug` output and are shared by dumphir.kl, dumpide.kl,
-//! cfgdump.kl, hirio.kl and the other dump forms.
+//! hirio.kl and the other dump forms.
 //!
-//! Callers: main.kl (`dump-ast`), dumphir.kl, dumpide.kl, cfgdump.kl, hirio.kl
+//! Callers: main.kl (`dump-ast`), dumphir.kl, dumpide.kl, hirio.kl
 //! and other dump modules; lower.kl, debuginfo.kl and build.kl (`lossy`).
 //! Relies on: ast.kl, lexer.kl, parser.kl (`Role`), modules.kl, merge.kl,
 //! symtab.kl, diag.kl, debugesc.kl (generated tables for Rust's escaping).

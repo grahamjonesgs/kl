@@ -24,7 +24,7 @@
 //!
 //! Invariants:
 //! - No stage may depend on arena or interner order: ids are only names.
-//!   Checked by hirio.kl's `--scramble` round trip.
+//!   (hirio.kl's `--scramble` round trip checked it until P3, SELF_HOSTING_PLAN §96.)
 //! - A node that hoist.kl moves goes to a new id and its old id holds what
 //!   replaced it; tables keyed by id keep meaning (ARCHITECTURE.md, invariant 26).
 

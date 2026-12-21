@@ -4467,6 +4467,39 @@ Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "k
     use and merging identical ones before comparing a `same`/`longer` rename would make the list
     unnecessary.
 
+## Phase B1: P3 and D1 (2026-12-20; SELF_HOSTING_PLAN §96)
+
+Branch `phB1` from main 190aca65; the post-h2 plan's P3 and D1.
+- **P3:** the retired comparison forms deleted with what only they used: `klc stage
+  drops|mono|lower|own`, `dump-hir --raw --from-dump` and `--scramble` (hirio.kl's reader,
+  `sh5_records`, `digest`), cfgdump.kl, ownstage.kl's replay (`cfg_runs*`) and the entry points only
+  it called, drops.kl `run`, mono.kl `run`/`run_seeded` and its `sh5` record, instcheck.kl
+  `seed_of`, lower.kl `lower`, `--diag-keys`' harness lines (its diagnostics and `key` lines kept).
+  klk/*.kl: 6,392 lines deleted, 129 added; klc 8,219,592 → 7,951,192 bytes; klk's IR 92.8 → 89.9
+  MB; the peak ceiling lowered to 127 MiB. Kept: `build --dump-at` with its `--sh5` section
+  (unitgold's hook D and `sh5|`), the other dumps (P4 moves them to klc-tools), stage-edge/.
+- **D1:** `klk/tools/build-tools.sh --out DIR --fast`: the pair at -O0 (klc 7 s, klc-tools 8 s),
+  BUILD-INFO `build fast`, refused by gates.sh and fixedpoint.sh; edit-and-test only.
+
+Open:
+- `spill.none()` has no caller since lower.kl's `lower` went; it selects `lower_ir`'s unspilled
+  IR (`Ir.funcs`), which no build uses now. Delete both together, as a lowering change (§96.1).
+- instcheck's unseeded path (`Seed.given` false, `Inner.unseeded`) has no caller since `stage
+  mono` went; kept as a guard `--self-check` checks (§96.1).
+- graph.kl's header and the doc comment of `Bd`'s fields still name cfgdump.kl and `klk stage
+  own`: left for P1 (graph.kl was another branch's while P3 was built).
+- `klc check klk/main.kl`'s peak rose 1.6 MiB with P3 (116 to 118 MB) although klk shrank: it
+  follows the input (the P3 klc on the base tree peaks at the base's figure), most likely an
+  arena's doubling step landing differently. Not gated; worth a look if the checker's peak is
+  ever ratcheted (§96.3).
+- frames.py's comment on `klk stage drops`' least stack (12-15) is history; stackmin.sh measures
+  with `build`.
+- The invariant that no stage depends on arena or interner order (hir.kl, hirio.kl, types.kl) has
+  no check now: hirio's `--scramble` round trip, which read a dump back with its arenas and
+  interners in a seeded order, went with the reader (P3 review, NIT-2). A check would need a
+  seeded permutation inside klc itself (a hidden flag that shuffles the interners' first ids,
+  say), compared by the fixed point or unitgold's dumps.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

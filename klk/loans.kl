@@ -1138,7 +1138,7 @@ impl Loans {
             }
         }
         // (Sized by `local_var`, a field of the `Cfg`: the SH5a1 review's
-        // MINOR 2, SH5a2 reads only what cfgdump prints.)
+        // MINOR 2, SH5a2 read only what cfgdump.kl printed, gone at P3.)
         var nv = 0;
         for v in b.local_var.iter() {
             if *v + 1 > nv {

@@ -1,7 +1,7 @@
 //! Monomorphization: the instances of generic code (hook C to hook D).
 //!
-//! Stage: mono (after the ownership stages, before instcheck and lower). `run`
-//! (and `run_seeded`, `run_handled`) takes the program at hook C and returns a
+//! Stage: mono (after the ownership stages, before instcheck and lower). `run_handled`
+//! takes the program at hook C and returns a
 //! `MonoOut`: the instances, each a copy of its template's tree with its types
 //! substituted and the nodes that depend on them chosen again, trait calls
 //! resolved, the program's `impl`s that the lowering's helpers call, associated
@@ -124,9 +124,6 @@ pub struct Mono {
     cur_admitted: bool,
     /// `inst_regions`' keys `check_instances` added.
     regions: i64,
-    /// `klk stage mono`'s instance check not run without `--xpart` (a
-    /// `pending-pass check_instances` line), else empty.
-    sh5: String,
     /// The whole program's xpart and flowing sets, which the instance
     /// check is seeded with (SH5d, SH5h-2).
     xseed: instcheck.Seed,
@@ -277,7 +274,6 @@ impl Mono {
             reach: [],
             cur_admitted: false,
             regions: 0,
-            sh5: [],
             xseed: instcheck.Seed.none(),
             marks: [],
         }
@@ -3873,17 +3869,14 @@ impl Mono {
     }
 }
 
-/// What `run` gives back: the program, whether hook D is reached, the
-/// diagnostics it pushed, a later step's feature met (else empty).
+/// What `run_handled` gives back: the program, whether hook D is reached, the
+/// diagnostics it pushed, mono's passes' ranges.
 pub struct MonoOut {
     prog: Program,
     reached: bool,
     diags: Diags,
     /// `inst_regions`' keys added (`check_instances`, SH5h-1).
     regions: i64,
-    /// The instance check not run (`klk stage mono` without `--xpart`;
-    /// SH5h-1).
-    sh5: String,
     /// mono's five passes' ranges, as `Mono`'s (`klk check`, SH5h-2).
     marks: [dyn]i64,
 }
@@ -3925,7 +3918,7 @@ impl Mono {
     fn lt2u_checks(var self, first: i64) {
         var n0 = self.diags.list.len;
         recviews.recursive_views_in(&self.p.tys, self.p.struct_spans[..], self.p.enum_spans[..], &self.diags);
-        self.range("recursive_views_inst", n0);
+        self.range(n0); // recursive_views_inst
         let flagged = self.admitted_instances();
         let n_flagged = flagged.len();
         var admitted = self.lt2u_admitted(flagged);
@@ -3943,21 +3936,21 @@ impl Mono {
         if admitted.len() > 0 && !self.diags.has_errors() {
             self.backstop(&admitted, lt2u);
         }
-        self.range("backstop", n0);
+        self.range(n0); // backstop
         n0 = self.diags.list.len;
         if !self.diags.has_errors() {
             self.unaccounted(&admitted, own[..]);
         }
-        self.range("unaccounted", n0);
+        self.range(n0); // unaccounted
         n0 = self.diags.list.len;
         if own.len > 0 && !self.diags.has_errors() {
             self.check_instances(own[..], first);
         }
-        self.range("check_instances", n0);
+        self.range(n0); // check_instances
         // The mixed rule on the instances' types (milestone V-a, VA29).
         n0 = self.diags.list.len;
         self.mixed_in_instances(first);
-        self.range("mixed_inst", n0);
+        self.range(n0); // mixed_inst
         // (`--self-check`, SH6i: mono.rs's debug recheck and `recheck_drops`.)
         if let Some(h) = SC_MONO {
             if !self.diags.has_errors() {
@@ -3966,12 +3959,11 @@ impl Mono {
         }
     }
 
-    /// `klk stage mono`'s record of a pass's diagnostics, as klc's `--sh5`
-    /// ranges (`mono-pass NAME FROM TO`, indexes into mono's list).
-    fn range(var self, name: str, n0: i64) {
+    /// A pass's diagnostics' range in `marks` (`from, to`, indexes into mono's list), in the order
+    /// of pipeline.kl's `MONO_PASSES`.
+    fn range(var self, n0: i64) {
         self.marks.push(n0);
         self.marks.push(self.diags.list.len);
-        append(&self.sh5, "mono-pass ", name, " ", n0, " ", self.diags.list.len, "\n");
     }
 
     fn any_pva(var self, args: i64) -> bool {
@@ -4364,25 +4356,11 @@ impl Mono {
                 self.diags.push(d.clone());
             }
         }
-        if inner.unseeded.len > 0 {
-            append(&self.sh5, "pending-pass check_instances ", inner.unseeded, "\n");
-        }
     }
 }
 
-/// check.rs from hook C to hook D.
-pub fn run(p: Program, test: bool) -> MonoOut {
-    run_seeded(p, test, instcheck.Seed.none())
-}
-
-/// `run`, the instance check seeded with the whole program's xpart set
-/// (`seed`, SH5d).
-pub fn run_seeded(p: Program, test: bool, seed: instcheck.Seed) -> MonoOut {
-    let none: [dyn]contexts.HInfo = [];
-    run_handled(p, test, seed, false, none[..])
-}
-
-/// `run_seeded`, with the handlers' rules (`contexts.handler_checks`, given
+/// check.rs from hook C to hook D, the instance check seeded with the whole program's xpart set
+/// (`seed`, SH5d), with the handlers' rules (`contexts.handler_checks`, given
 /// `hinfo`) where `handlers`: klc runs them after `parts_too_large`, before
 /// `reached`, the lost types and `all_zero_warnings`, each step returning on
 /// errors (check.rs 640-655; `klk check` and `klk build`: the SH5h-2
@@ -4407,21 +4385,21 @@ pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool,
         m.parts_too_large();
     }
     if m.diags.has_errors() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) };
     }
     if handlers {
         contexts.handler_checks(&m.p, hinfo, &m.diags);
         if m.diags.has_errors() {
-            return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) };
+            return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) };
         }
     }
     m.p.reached = m.reached(test);
     if m.lost_types() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) };
     }
     m.unique_symbols();
     m.all_zero_warnings();
-    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks) }
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) }
 }
 
 impl Mono {

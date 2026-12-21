@@ -10,9 +10,9 @@
 //! layouts. `Canon` makes the canonical type names; `regions_text`,
 //! `device_debug`, `reg_debug`, `head_debug`, `opt_debug`, `view_name`,
 //! `kind_name` and others write Rust-`Debug`-shaped text and are shared with
-//! hirio.kl, ownstage.kl and dumpide.kl.
+//! hirio.kl and dumpide.kl.
 //!
-//! Callers: main.kl (`dump-hir`), collect.kl, check.kl, hirio.kl, ownstage.kl,
+//! Callers: main.kl (`dump-hir`), collect.kl, check.kl, hirio.kl,
 //! dumpide.kl. Relies
 //! on: collect.kl (`Collected`), check.kl (`Ck`), names.kl, types.kl, hir.kl,
 //! device.kl, dump.kl.
