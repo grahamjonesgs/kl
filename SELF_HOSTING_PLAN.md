@@ -18762,3 +18762,188 @@ parts programs and guide section). lspgold's `stress close after 67108864 bytes`
 both runs (0 unstable). The stage-2 peaks are about 2.4 / 1.8 MB above int8's (111,856 / 113,676
 KiB; the first run 114,436 / 115,376): L3's facts, C2 and P8b add code, and L5's module order
 costs checking klk about 3 MB (§111.7); the larger is 8,472 KiB under the ceiling.
+
+## 114. P1d: check.kl comments (2026-12-21)
+
+P1, family 4: the comments of klk/check.kl, the checker (30,141 lines, 2,359 comment lines at the
+base), rewritten in klk's own terms (branch `p1d`, from int9 bff539de), by §106's and §109's
+method. Each comment that pointed to the retired Rust sources (check.rs and check/*.rs,
+names/traits.rs, plainargs.rs, `Mod::name`, `Type::Variant`, "klc's `X`" meaning the Rust
+compiler's item, Rust types such as `ast::Expr { .. }` and `FnChecker`) was paired with the Rust
+doc at `seed-1` (p1b's pairing scripts). What still holds is ported in klk's terms, what doesn't is
+corrected, and each statement was checked against the klk code. Comments only, in check.kl only.
+The file was split by line range across five forks (1-5660 with the header, 5661-11250,
+11251-16681, 16682-23730, 23731-end); every hunk of the five diffs was then read and about 45 of
+their claims checked again against the code, which found 8 more errors (below).
+
+**Counts:** 704 changed regions (565 hunks with context), 1,665 lines in, 1,170 out. 58 items that
+had no doc have one; 402 item docs are rewritten (fields of `Ck`, `Fs`, `DynOutlined` and
+`MachOutlined` aside). A historical note stays only where it explains a choice, phrased "the
+retired Rust klc": `text_of_chars` (`str::get`'s None at a split character), `closure_ret_probe`
+(only `obligations` truncated, not `view_obligations`), `clone`'s unmet bound instance (not
+refused), `inherent_const`'s editor records, `hint_fill`'s unreachable float case (NIT 3),
+`resolve_bound_ck`'s lengths (worked out only as names reaches them). The frame measurements
+that explain `CkOutlined` and `DynOutlined` (SH2c2a MAJOR 1, SH2d1-fix-2, SH4b's design §2.3)
+stay.
+
+**The header and the section headers.** The header now says what `check` runs, in order (the
+top-level variables, the item-level passes `private_in_public`, `missing_methods`, `into_fixes`,
+`impl_method_wheres`, `impl_rules`, then the functions, the handlers, the associated constants,
+the closures' bodies, `views_wrote` while recording, `move_notes` last), what it outputs
+(`Ck.funcs` in that order, `globals_out`, `assoc_out`, `handlers_out`, the obligations that
+pipeline.kl `checked_parts` checks, the expansive-cycle edges, the editor's records), what
+`front_rec` and its callers run after it, and complete "Relies on" and "Used by" lists. It gains a
+map of P8c's domains. Each `// ---- ... ----` header now says what its section holds and starts
+with its domain's word (items, exprs, places, calls, traits, infer, closures, iter, patterns,
+consts; `machine` for registers, atomics, `wait`, `critical` and handlers, which the design's table
+has no part for); Rust file names and bare porting tags (`SH2c2b:`, `SH2d:`) are gone, the empty
+"not ported yet" header is removed, and 8 headers are added where a run of one domain began
+without one (tuples and labelled blocks, `Option`/`Result`, ranges, variants as values, a trait's
+function only other instances have, the admissions, bounds, instances). The trait-object
+section has no domain word: it spans exprs, calls and closures. No code moved.
+
+**Docs ported** (about 330, from the Rust at `seed-1`, checked against klk): the state types
+(`Fs`, `Frame`, `Partial`, `ClosureHint`, `CallArgs`, `TraitHint`, `ItemRange`, the read-only
+places' `RoKind`, `ReadOnly`, `Access`) and about 30 `Ck` fields; the conversions (`coerces`,
+`lendable`, `lend`, `fit`, `compatible`, `const_for_mut`); places (`place_access`'s rules,
+`const_origin`, `ro_through_vs`, `ro_type`, `declared_type`, the F8 forms `is_f8_addr`,
+`is_static_place`, `f8_form`); literals and ranks (`literal_like`, `needs_context`,
+`context_rank`); statements (`extend_temps`, AD6); operators (`binary`, `equality`, `seq_elem`,
+`order_seqs`); associated constants (`assoc_values`, `const_value_ok`, `assoc_panic`) and the
+top-level variables (`check_globals`, `const_global` and its cycle and dependency order,
+`array_len_ck`, `give_lens`); the item-level passes (`missing_methods`, `into_fixes`,
+`impl_rules`, `impl_method_wheres`, `normalized`, `private_in_public`); closures
+(`closure_bodies`, `renumber_locals`); iterators and combinators (`seq_method`, `into_iter_call`,
+`collect_untyped`, `collect_target_ok`, `not_double_ended`, `fetch_update`); `assert` (its
+desugaring and `hold`'s rules), `layout`, `intrinsic_ok` and its user-mode rules, `drop_call`,
+`path_call`, `path_call_on`'s order, `method_call`, `dyn_method`; patterns and coverage
+(`rest_slots`, `sub_pattern`, `range_pattern`, `p_of`, `nested_ors`, `scrutinee`, `match_expr`,
+`check_coverage`, `let_else`), `Option`/`Result` (`try_expr`, `builtin_method`,
+`from_writable`), ranges (`range_field`, `range_method`, `not_in_j`); inference (`unify`,
+`infer`, `settle`, `generic_head`, `needs_context_generic`); the admissions (`targs_ok`'s order,
+`pending_arg`, `view_pending`, `admit_param`, `admit_checked`, `r9_args`, `lt2_identity`,
+`admitted_result_ok`, `admit_vs_self`, `admit_own`) and LT2's helpers (`lt2_set`, `lt2_r9`,
+`lt2_w_set`, the `pa_*` functions, with their LD references); traits (`traits_visible`,
+`has_trait`, `candidates`, `receiver_levels`, `trait_call_on`, `collect_obligation`,
+`resolved_fn`, `require`, `missing_bound`, `bound_edits`, `own_where_copies`, `retype`,
+`qualified_parts`, `resolve_bound_ck`, `bare_generic_trait*`); the machine (`atomic`,
+`wait_option`, `EVERY_MAX_MS`, `handler_items`); `call_edges`, `trait_edges`.
+
+**Corrected**, where the comment was wrong or stale:
+- Stale since phase B or SH5: "pended", "J's library bodies pended: SH4-2's B dump" (`functions`),
+  "sorts.rs: still pending" (`targs_ok`), "a dyn call pended SH4b" (`dyn_first_arg`), "klk
+  build's `bridge sh5-admitted` scan" (it is the bridge's admission scan, pipeline.kl
+  `admitting`, reason `sh5-admitted`; `--self-check` gets the calls as `Program.admitted.exempt`),
+  "checked between hooks A and B" (named: pipeline.kl `checked_parts`, viewparams.kl
+  `check_views`, callonly.kl `check_obligations`).
+- Wrong item or caller: `dyn_callee` carried `call_dyn`'s doc; `formatter_operand_error`
+  carried `formatter_operand`'s question; `method_value` had a first paragraph that described no
+  function; two `Ck` docs described no field, and an orphan `///` (LD723) sat after `f8_form`;
+  `closure_bound` is called by `equality`, `printable` and `formatter_call`, not
+  `missing_bound`; `eq_error` calls `require`, not `missing_bound`; `last_call` is set by
+  `generic_args_own` and `targs_ok_lib`, `q_callee` by `qualified_expr`; `MachOutlined.f8_form`
+  is called by `addr_of` only; `linux_call`'s MMIO guard is at its callers, and the list is
+  `Ck.linux_calls`; `type_fn_value`, `admit_impl_args`, `renumber`, `shared_root`,
+  `misaligned`, `w_admits`, `no_temp_receiver`, `targs_ok_at`, `W_SET` were Rust names (now
+  `method_value_of`, `admit_vs_self`, `closure_bodies`, ... or described).
+- Wrong condition or scope: `admitted_after` does R3′ only (R9 is `r9_args`, after the
+  arguments are fitted), here and at `generic_args_own`'s call; `variant_enum` and `variant`
+  handle generic enums ("not generic"); `method_call` handles generic types' methods;
+  `struct_lit`'s note said a non-generic `impl`'s `Self { ... }` is an error (it is accepted;
+  only a trait's `Self` names no struct); `slice_str` covers the sorts and `retain` as well as
+  `truncate` and `rotate_in`; `only_name` serves any `let` pattern with several names, not only a
+  let-else; `in_internal` is any `$` module, not the prelude; `stepped_range` is also used with
+  no adapters (a pattern); `for_loop` takes ranges, range values, iterators and views, not "later
+  steps' (b2, b2, d)"; `seq_method` also does `copied` and `cloned`; `DYN_METHODS` is the
+  vector's method list, not lib/slice.kl's helpers; `index_calls` is read by graph.kl to mark a
+  hidden call site (there are no "two-phase calls"); `extern_needs_unsafe`'s `site` is the quick
+  fix's site key; `resolved_fn` handles generic and built-in traits.
+- From the review of the forks' diffs: the header left out `into_fixes` and `views_wrote`;
+  `const_value_ok` left out `size_of`, `align_of` and `offset_of`; `owner_of` also reaches through
+  a box; `ops_hidden`'s note said merge.kl's `local_shadow` calls it (it asks the same question
+  of one module's directory); `f64_const_bits` claimed Kl's constants are Rust's bit for bit
+  (unverified; now: read from Kl's own `f64` constants); `at_pattern` called `only_name`
+  let-else's; two docs said `W_SET` (`lt2_w_set`); two docs were separated from their items by a
+  blank line (`RootKind`, `coerces`).
+
+**Left:**
+- A code finding, not changed: `unmet_value` is never called (`CkOutlined.unmet_value` holds it,
+  nothing calls it; `method_value_of` does the check), and `written_instance` is used only by it.
+  Both are deletion candidates; their docs say so.
+- String literals, which are output. Naming Rust's files: the self-check message in
+  `call_args` ("closures.rs `call_args`"). "klc's library" and the like: `slice_method` and
+  `dyn_method` ("klc's library moves elements as a type parameter ..."), `admit_param`'s and
+  `admit_checked`'s messages ("klc's library would put ...", "klc's generic code", "klc's
+  adapters ..."), `ops_hidden_help` and `op_trait`'s errors ("klc's `ops.`", "hides klc's
+  library"), `atomic` ("klc's `atomic.Ordering`", "klc's library `atomic`"), `collect_builder`
+  ("klc's rule"), `const_value_ok`'s note ("arithmetic on klc's numbers"). They mean the compiler
+  that runs, so they read true; P9's "klk" to "klc" pass is the place to reword them if wanted.
+  Rust comparisons in messages (E0276, `Try`, `AtomicBool`, "as in Rust", "Rust's rule",
+  rustc's pattern complexity limit, `{:?}`) state Kl's rules against Rust's, kept.
+- Comparisons with Rust that describe Kl's rules stay in comments (`Rust's choice` of a literal's
+  type, Rust's blanket `Into` rule, autoderef order, `std::f64::consts`).
+- `type_path_expr` doesn't take a struct's or enum's name (`Fixed.Item`), which the Rust did; the
+  doc says "not yet". `dyn_source`'s "or reported for `*dyn`" names an error raised elsewhere.
+  `LoopCtx`'s fields have no docs.
+- Outside the file: merge.kl `local_shadow` still says "modules.rs's", pipeline.kl's `front_rec`
+  comments still say "check.rs's parts" and "lt2u.rs's".
+- The short `//` comments inside bodies without a Rust pointer were read with their code but not
+  each re-derived.
+
+Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
+~/Documents/src/kl-int9/build/klc`: PASS (284,405 tokens, the same); `klc fmt --check
+klk/check.kl` clean; `klc lint -D warnings klk/main.kl klk/tools.kl` (int9) clean. No gates run
+(comment-only).
+
+### 114.1 Spot review
+
+A spot review of P1d (b914b555) checked the header against `check` and the module's users, every
+section header against the items under it and P8c's parts (the post-h2 design's table), every
+correction listed above against the code, and about 100 other changed comments, 20 per fork's
+range. Verdict: sound; the comments are right, the section headers needed more work. Each
+correction holds; the "wrong condition" ones were rerun where cheap (int9's klc accepts a
+non-generic `impl`'s `Self { .. }`, `T.<i64>.Nil`, `Self.Leaf(a)` and an inferred `T.Leaf(4)`).
+The dead-code claim holds: nothing calls `unmet_value` (only `CkOutlined`'s initialiser names it)
+and only it calls `written_instance`. The header's order of `check`, its outputs, `front_rec`'s
+passes and the Relies-on list match the code; nothing useful was lost and no sentence was broken.
+
+Comments: two errors in the 100 (range 1: 1 of 20; range 2: 1 of 20; ranges 3, 4 and 5: 0),
+and one Rust name the forks missed, all fixed:
+- `join` said "when they differ only in the outermost `const`"; `coerces` also takes a `str` to
+  `[]const u8`.
+- `fetch_update` kept the Rust's "Kl's atomics' one ordering (SeqCst)"; Kl's atomics take
+  orderings now (`atomic_orders`), and `fetch_update` takes none: SeqCst throughout.
+- Two comments in `dyn_helper` and `indexed_dyn_method` still named the Rust's `str_ok`: now
+  `slice_str`.
+- `slice_method`'s doc, shortened at its first line, is reflowed.
+
+Headers (fixed, comments only; no code moved), since P8c splits by them:
+- The domain map in the header disagreed with the section headers: it put the top-level
+  variables in items (their section is consts), the program's operators in traits (their
+  sections are exprs), and ranges in iter while the range sections said exprs; it listed a
+  fixes domain that no section has. Rewritten: consts has the top-level variables, exprs the
+  `ops` operators, iter a range's methods (the section "a range's fields and methods, and `for`
+  over a range value" is now `iter:`, which is the design's table), and the header says the
+  quick fixes and the trait-object sections have no section word of their own.
+- Runs with no header or the wrong one: `// ---- locals ----` had no word and covered the entry
+  (`check`, `top_level`, `new_ck`, `len_hook`, `clear_pre`, `Dest`); now `items: locals` and a
+  new `items:` header for the entry. LT2's sets (`lt2_set` to `lt2_w_params`) sat under
+  `machine: interrupt and every handlers`: a new `infer:` header. `DynOutlined`, `DynPos`,
+  `var_local` and `arg_callee` sat under `items: handlers ...`: a `trait objects:` header. The
+  `ConstEnv` impl and the free helpers after `calls: x.m(...)` (the ranges' struct error,
+  `vararg`'s 128-bit arithmetic, f64's tables, `assert`'s condition text) get `consts:`,
+  `calls:`, `exprs:` and `calls:` headers. `DYN_METHODS` and `D_METHODS` (under `exprs: box e`)
+  get a `calls:` header. `PubItem` sat under an `infer:` header: `items: private types ...` now
+  starts above it. The machine's four sub-headers get the `machine:` word.
+- "Used by" said dumpcmd.kl, doc.kl and genboard.kl use `check` "as names' `len_hook`": they run
+  `check` too.
+
+Left for P8c: small structs used by the next section sit at the end of the one before (`Cap`,
+`Compound`, `NamePair` under the same or a wordless domain); `owner_of` sits in the trait
+objects' calls section but serves every method lookup; `const_value_ok` and `assoc_panic` sit
+in items with `assoc_values`.
+
+Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
+~/Documents/src/kl-int9/build/klc` PASS (284,405 tokens, the same); `klc fmt --check
+klk/check.kl` clean.
+
