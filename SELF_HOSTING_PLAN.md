@@ -17322,3 +17322,84 @@ the name; mono.kl `reached`, `unique_symbols`, `all_zero_warnings`, `scalar`, `n
 `copy_block` (klk has no `walk_block_mut`); machine.kl `trampoline`'s why, from the retired
 lower.rs; small fixes in device, build, debuginfo, dynobj, instreg and regions. Checks then:
 `refactor_check --comments-only` PASS, `klc fmt --check` clean.
+
+## 108. int8: merging phB4, p1a, lspC1 (2026-12-21)
+
+Branch `int8` from main (e1a4dc4f, §103's int7), in ~/Documents/src/kl-int8: phase B4's D2 and
+the P4 follow-ups with their review fix-ups (§101), P1a's back-end comments and ported docs
+(§105), and C1, the lost edit, with its review fix-ups (§102).
+
+### 108.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `phB4` (8627fec1, from int7 149fe823) | 5fa3350f | SELF_HOSTING_PLAN.md: §101 placed between §100 and §103; klk/tools/sh6-sites.txt: main's copy taken, regenerated below |
+| merge `p1a` (5f857b84, from main e1a4dc4f) | 997cc3e3 | none |
+| merge `lspC1` (f643acac, from int7 a49ee039) | 3d478fe9 | SELF_HOSTING_PLAN.md: §102 placed between §101 and §103; OPEN_ITEMS.md: phB4's Phase B4 entry first, lspC1's Phase A (C1) entry after |
+
+No other file conflicted. Each merge's result differs from git's automatic merge only in
+SELF_HOSTING_PLAN.md, OPEN_ITEMS.md and (phB4's) sh6-sites.txt (`git merge-tree` of each merge's
+parents against the merge commit), and each branch's plan section is byte for byte the branch's
+(§101, §102, §105; only the blank line after §102 is new). No branch adds a gate: gates.sh's
+`GATES` and refactor_check.py's are unchanged (phB4 adds only the build-info gate's pair checks:
+sha256s, build IDs, invariant 13 and `KLC_MODULES=63`).
+
+**sh6-sites.txt (1b3e831a).** `sh6.py sites`, run on the merged tree: exit 0, 303 sites
+(did_you_mean 37, fix 92, ide 164, lspfix 10), the same keys as main's; 2 places moved
+(`pipeline:analyze_text_m#1`'s `ide.held_results` and `ide.dropped`, 2426/2437 → 2453/2464,
+phB4's pipeline.kl lines). P1a's comment edits moved no site, and lspC1's sh6.py changes add none.
+
+### 108.2 The records
+
+The record files compared three ways, as in §103.2 (~/.cache/kl-int8-tmp/reccheck.py, int7's
+script with int8's branches): each branch's changed records against its merge base with main;
+the merged tree against main with every branch's changes applied. **No key changed on two
+branches, no duplicate key, no record lost or unexpected** (0 problems): the merged tree's 137
+changed records are exactly the branches', and all are new keys (none of main's changed):
+phB4's `fmt klk/buildid.kl` (`same`, fmt-repo) and C1's 136 language-server records (lsp-batch
+66, lsp-fault 66, lsp-specs 4). No frozen record or IR digest changed.
+
+The compositions looked for: P1a is comments only (its `refactor_check --comments-only` PASS on
+the branch), so no record whose input is a klk source changes (fmt-repo's records for its 20
+files stay `same`); C1's new records are of
+its own fixtures, not klk's sources, so phB4's and P1a's edits to klk can't reach them; phB4's
+build ID is not used by expect, unitgold or the other stored-answer tools (§101.1). The record
+gates in the full run confirm it: every one 0 differ, 0 stale. lspgold's `stress close after
+67108864 bytes` (unstable once in C1's runs, §102) was stable here: 0 unstable. **No record was
+stored at the merge.**
+
+### 108.3 Gates
+
+`bootstrap/build.sh` at 3d478fe9 (the merged code; the sites commit after it touches no source,
+BUILD-INFO's `sources` fef3d106... is the tree's): the fixed point holds (IR_b == IR_c:
+x86_64-linux 83,769,724 bytes, klausscpu-linux 83,770,433, identical); klc-tools built, c2 and
+klc-tools with `--build-id` the sources' digest. The build-info gate's new pair checks pass: klc
+and klc-tools are the binaries BUILD-INFO records (sha256 0f4a7889155be11f, a37959f6c1fea0fd),
+each carries the build ID; klc's klk modules 63, no tool module or dump printer.
+
+Full `klk/tools/gates.sh` at 1b3e831a (a clean tree), under the corpus lock and kl-heavy.sh, the
+cargo slot (logs ~/.cache/kl-int8-tmp/gates): **PASS**, all 15 gates; `refactor_check.py
+--from-log` accepts it. Since the gate log is per tree, this section's commit comes after the
+run; it changes only this file.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current (the pair checks above), the stored corpus |
+| expect | 25,776 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,599 jobs, 0 differ |
+| lintrun | 1,407 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 22 passed, klk/tools.kl 33 passed |
+| lspgold | 5,354 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 962 jobs (sampled), 0 differ |
+| frozen | 52,568 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,153 jobs, 10,135 clean, 18 skipped |
+| props | 21,189 jobs, 0 differ |
+| applyfix | 3,698 jobs, 512 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`) | holds; peaks 111,856 / 113,676 KiB (x86_64 / klausscpu-linux; ceiling 123,904, 121 MiB) |
+| suite | 16,585 passed, 0 failed; 0 categories skipped |
+
+expect's one new job is `fmt klk/buildid.kl`; lspgold's 132 new jobs are C1's fixtures'. The stage-2 peaks are
+int7's (111,840 / 113,844 KiB) within noise: D2's buildid module and check add little and P1a
+adds no code (phB4's NIT 3, the combined tree's peak); the larger is 10,228 KiB under the
+ceiling.
