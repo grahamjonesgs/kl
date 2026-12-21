@@ -4,7 +4,8 @@
 #   - klk/main.kl and klk/tools.kl, one run (klk/.kllint: L6's style lints allowed, the generated
 #     files skipped, `attributes no`);
 #   - examples/ and tests/libtests/, each program at its target (expect.py's `lint_target`: the
-#     run family's x86_64-linux where it runs, else its first);
+#     run family's x86_64-linux where it runs, else its first), with `--config` the nearest
+#     `.kllint` within the repository, else an empty one (so none above the repository applies);
 #   - the guide's programs (expect.py's extraction, as the `lint` records' `guide/...`), with
 #     `--config docs/guide/.kllint` (they are linted in a temporary directory);
 # and no klk/*.kl line carries a lint attribute (expect.py's `klk_lint_attributes`): the seed
@@ -16,13 +17,15 @@
 #   klk/tools/lint-repo.sh [--klc K] [--tmp DIR] [--jobs N]
 #
 # K defaults to build/klc; DIR (the guide's programs) to a new directory under ~/.cache, removed
-# at the end. Exit 0 iff every run is clean. gates.sh's `lintrepo` gate runs it.
+# at the end. Exit 0 iff every run is clean and there are at least MIN_PROGRAMS programs (297 in
+# L5: an extraction that finds none must not pass). gates.sh's `lintrepo` gate runs it.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
 K=$REPO/build/klc
 TMP=
 JOBS=$(nproc)
+MIN_PROGRAMS=250
 while [ $# -gt 0 ]; do
     case "$1" in
         --klc) K=$(realpath "$2"); shift ;;
@@ -56,16 +59,27 @@ sys.exit(1 if found else 0)
 echo "== klc lint -D warnings klk/main.kl klk/tools.kl"
 "$K" lint -D warnings klk/main.kl klk/tools.kl || FAIL=1
 
-# One line per program: DIR<TAB>TARGET<TAB>FILE<TAB>CONFIG (FILE relative to DIR, CONFIG "" or
-# a .kllint), from expect.py's own lists, so this judges what the `lint` records cover.
+# One line per program: DIR<TAB>TARGET<TAB>FILE<TAB>CONFIG (FILE relative to DIR, CONFIG a
+# .kllint), from expect.py's own lists, so this judges what the `lint` records cover.
+: > "$TMP/empty.kllint" || exit 2
 python3 -c '
 import os, sys
 sys.path.insert(0, "klk/tools")
 import expect
 repo, tmp = expect.REPO, sys.argv[1]
+def config(p):
+    # klc lint'"'"'s search (the nearest `.kllint`, file directory first), stopped at the repository.
+    d = os.path.dirname(os.path.abspath(p))
+    while True:
+        c = os.path.join(d, ".kllint")
+        if os.path.isfile(c):
+            return c
+        if d == repo or os.path.dirname(d) == d:
+            return os.path.join(tmp, "empty.kllint")
+        d = os.path.dirname(d)
 progs = []
 for d in ("examples", "tests/libtests"):
-    progs += [(repo, p, "") for p in expect.kl_files(os.path.join(repo, d))]
+    progs += [(repo, p, config(p)) for p in expect.kl_files(os.path.join(repo, d))]
 gdir = os.path.join(tmp, "guide")
 progs += [(gdir, p, os.path.join(repo, "docs/guide/.kllint")) for p in expect.guide_extract(gdir)]
 for cwd, p, cfg in progs:
@@ -77,8 +91,7 @@ for cwd, p, cfg in progs:
 
 one() {
     local dir=$1 target=$2 file=$3 cfg=$4 out rc
-    local args=(lint -D warnings --target "$target")
-    [ -n "$cfg" ] && args+=(--config "$cfg")
+    local args=(lint -D warnings --target "$target" --config "$cfg")
     out=$(cd "$dir" && "$K" "${args[@]}" "$file" 2>&1)
     rc=$?
     if [ $rc != 0 ] || [ -n "$out" ]; then
@@ -91,6 +104,10 @@ export -f one
 export K
 N=$(wc -l < "$TMP/programs.tsv")
 echo "== klc lint -D warnings: $N programs (examples, tests/libtests, the guide's)"
+if [ "$N" -lt "$MIN_PROGRAMS" ]; then
+    echo "lint-repo: only $N programs, fewer than $MIN_PROGRAMS: the program list is broken"
+    FAIL=1
+fi
 if ! tr '\t\n' '\0\0' < "$TMP/programs.tsv" | xargs -0 -n 4 -P "$JOBS" bash -c 'one "$@"' _; then
     FAIL=1
 fi

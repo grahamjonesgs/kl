@@ -593,9 +593,9 @@ fn first_of<A, B>(a: A, b: B) -> A {
 }
 
 fn main() {
-    let off = 1;
+    let off = format("a");
     var q = 2;
-    let m = first_of((0..5).map(|x| x + off), (0..3).map(|x| x + q));
+    let m = first_of((0..5).map(|x| x + off.len), (0..3).map(|x| x + q));
     q = 5;                      // the result holds `a`'s loans only
     print(count_big(m, 2), " ", q, "\n");
 }

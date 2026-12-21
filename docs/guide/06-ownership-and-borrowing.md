@@ -545,9 +545,9 @@ drop 2
 drop 1
 ```
 
-(`Noisy` has a `Drop` only to show when a drop happens; its `id` is never
-zero, for a reason chapter 11 explains.) A function with several ways out
-drops what is live at each:
+(`Noisy` has a `Drop` only to show drops; its `id` is never zero, for a
+reason chapter 11 explains. The `_` of `_a` only tells `klc lint` that the
+name is unread on purpose.) A function drops what is live at each way out:
 
 ```kl
 struct Noisy { id: i64 }
@@ -582,8 +582,8 @@ drop 1
 2
 ```
 
-The `_item` of each pass is dropped at the end of the pass, at the `continue`,
-and at the `return`, where `_guard` follows it. (A leading `_` says a name is held for its drop.)
+The `_item` of each pass is dropped at the end of the pass, at `continue`
+and at `return`, where `_guard` follows (`let _ =` would drop it at once).
 
 ### Moves cancel the drop
 
@@ -2923,7 +2923,7 @@ How it works, and what it costs:
   follows many pointers.
 - It also reports a **live all-zero value** of a type with a `Drop` at its
   automatic drop, where the `Drop` is skipped (chapter 11): ``klc checked:
-  a live `Indent` is all zero (dropping `a`) at f.kl:12:1, so its `drop`
+  a live `Indent` is all zero (dropping `_a`) at f.kl:12:1, so its `drop`
   doesn't run``.
 
 Use it for tests and while developing, as with `--leak-check`. An owner

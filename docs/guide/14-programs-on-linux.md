@@ -511,8 +511,8 @@ fn main() -> Result<(), Problem> {
 demo: speed 40, level 3
 ```
 
-`load` passes a `Problem` on with `?` (`number(value)?`), and turns an
-`os.Error` into one with a `match` where `?` couldn't.
+`load` passes a `Problem` on with `?` and turns an `os.Error` into one with
+a `match` on its kind (a `From<os.Error> for Problem` would let `?` do it).
 
 ## Time
 

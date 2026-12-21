@@ -10760,6 +10760,8 @@ impl Ck {
         Some(self.err(span))
     }
 
+    /// Does any trait declare a constant or function `n` (which `T.n`
+    /// may name: c's)?
     fn trait_named_const(self, n: str) -> bool {
         for d in self.g.tys.traits.defs.iter() {
             for m in d.methods.iter() {
@@ -15227,10 +15229,6 @@ impl Ck {
                 }
             }
         }
-        let _tuple = match self.g.tys.ty(dt) {
-            Type.Struct(id) => self.g.tys.structs[id].tuple && self.g.tys.structs[id].inst.is_none(),
-            _ => false,
-        };
         // (A receiver under a name already refused, `m.T` of a module
         // that failed to load, has no trait's method: klc's
         // `trait_method_call` finds none for `{error}`.)

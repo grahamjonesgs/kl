@@ -1073,7 +1073,7 @@ free when the write replaced a String the other viewed): chapter 6's
 | `` a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `T` `` (at `r as *T`, `&*r`, `&(*r).f`, `r as []T`, a `var self` method called on `*r`, when `T` owns something) (`writable_view_from_raw`) | write uninitialised memory through the raw pointer (`*r = v` drops nothing), and make the view after that; `take(&*r)` and `swap` get no warning |
 
 A checked build also reports a live all-zero value at its drop (``klc
-checked: a live `T` is all zero (dropping `a`) at f.kl:12:1, so its `drop`
+checked: a live `T` is all zero (dropping `_a`) at f.kl:12:1, so its `drop`
 doesn't run``), and names what a drop was dropping in its panics (`double
 free (dropping `b`)`).
 
@@ -1353,7 +1353,7 @@ klc doc   --lib [-o DIR] [--private]           (klc's libraries and the built-in
 klc test  --doc (FILE.kl | --lib) [--filter TEXT [--exact]] [--timeout SECONDS] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 klc lsp                                        (a language server on stdin/stdout; chapter 22)
-klc lint  [-A|-W|-D NAME]... [--fix] [--config FILE] [--target T] FILE.kl...   (lints; chapter 22)
+klc lint  [-A|-W|-D NAME]... [--fix] [--config FILE] [--target T] [--mmio linux|mock] FILE.kl...   (lints; chapter 22)
 klc lint  --list | --explain NAME | --names
 ```
 

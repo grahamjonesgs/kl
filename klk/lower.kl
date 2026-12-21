@@ -4088,7 +4088,6 @@ impl Lw {
     }
 
     fn ex_layout_of(var self, id: i64) -> Val {
-        let _e = self.x(id);
         os.eprint("klk: lower: a layout or associated constant reached lowering\n");
         os.exit(70)
     }

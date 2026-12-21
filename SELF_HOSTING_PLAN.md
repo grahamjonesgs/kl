@@ -17970,7 +17970,7 @@ allowances listed in two `.kllint` files, and a gate that keeps it so. Branch `l
 | `unused_import` | `--fix` | 161 (L3 counted 162 at its base, 160 here; one more after the dead code went) |
 | `needless_var` | `--fix` | 58 |
 | `while_true` | `--fix` | 18 |
-| `unused_variable` | `--fix` (`_name`) | 11 (8 pattern bindings, a `for`, `let tuple`, `let e`) |
+| `unused_variable` | `--fix` (`_name`) | 11 (8 pattern bindings, a `for`, `let tuple`, `let e`; the last two then deleted by hand, 111.8) |
 | `unused_variable` | by hand: the plain `let`s whose help says "remove it" | 5 (check.kl `from` x2, `n_closures`, `it`; contexts.kl `nf`) |
 | `redundant_cast` | `--fix` | 7 |
 | `collapsible_else_if` | `--fix` | 6 |
@@ -17994,8 +17994,8 @@ that no guide program's key (`guide-CHAPTER-LFENCE`) moves, but 21-reference's (
 
 | rule | where |
 |---|---|
-| `needless_var` 6 | ch2 `let d` (the division by zero still panics at run time), ch5 `let i`, ch6 `let p`, ch10 `let t`, `let off`, ch18 `let i` |
-| `unused_variable` 11 | the drop demos named `_a`, `_b`, `_c` (ch6 L523), `_guard`, `_item` (ch6 L552; the prose says what a leading `_` means), `_b` (ch6 L2933), `_first` (ch11 L956), `_a` (ch11 L1021, and the prose's "(dropping `_a`)"); `for _` (ch3, ch19), `Some(_)` (ch14 L145) |
+| `needless_var` 6 | ch2 `let d` (the division by zero still panics at run time), ch5 `let i`, ch6 `let p`, ch10 `let t`, `let off` (L580's `off` then an owner, 111.8), ch18 `let i` |
+| `unused_variable` 11 | the drop demos named `_a`, `_b`, `_c` (ch6 L523), `_guard`, `_item` (ch6 L552; the prose at L523 says what a leading `_` means, 111.8), `_b` (ch6 L2933), `_first` (ch11 L956), `_a` (ch11 L1021, and the prose's "(dropping `_a`)"); `for _` (ch3, ch19), `Some(_)` (ch14 L145) |
 | `unused_import` 1 | ch5's `use cmp;` gone; a sentence after the program says a method such as `b.cmp(a)` needs no `use` |
 | `single_match` 1 | ch12 L341: `if let Err(Bad.Range(e)) = byte(300)`; the paragraph after it says `main` finds the error inside |
 | `question_mark` 1 | ch14 L447: `let n = number(value)?;`; a sentence after the program says where `?` passes a `Problem` on and where a `match` converts an `os.Error` |
@@ -18076,7 +18076,12 @@ The mechanical part is one command; the hand edits are few and listed:
    `build/klc lint --fix klk/main.kl klk/tools.kl` (b255dca9 is exactly its output on 7bfbe834).
    Run it again: it must change nothing.
 3. Remove the two tails it exposes (8997ece9: markdown.kl's `None` and `false` after `loop`),
-   or whatever `unreachable_code` then reports.
+   or whatever `unreachable_code` then reports. Then the review's fix-ups (111.8):
+   `python3 ~/.cache/kl-lint5-tmp/fixups.py` from the repository root puts back
+   `trait_named_const`'s `///` comment (rm_dead.py takes it with `trait_named_seen`'s) and
+   deletes the two dead `_name` computations `--fix` keeps (lower.kl `ex_layout_of`'s `let _e =
+   self.x(id);`, check.kl `path_call_on`'s `let _tuple = match ... ;`); each edit must match
+   once or be done already, so a second run changes nothing.
 4. Check: `build/klc lint -D warnings klk/main.kl klk/tools.kl` silent, then
    klk/tools/lint-repo.sh.
 
@@ -18142,3 +18147,55 @@ klk/tools.kl` 10.60 s against 10.53 s. The peaks are real and small: checking L5
 takes about 3 MB more (110 to 113 MB) whichever klc checks it (int9's klc on L5's tree 113 MB,
 L5's klc on int9's tree 110 MB), so it is the input's, most likely the new module order; `klc
 lint` of both roots 210 to 221 MB.
+
+### 111.8 Review fix-ups
+
+The L5 review (~/.cache/kl-lint5-review/review.md: one MAJOR, two MINOR, six NITs; nothing else
+in it needed a change):
+
+- **M1, ch10 L580.** `var off` -> `let off` made the first closure copy `off` instead of viewing
+  it (chapter 7: a `let` of a small `Copy` type is copied, a `var` viewed), so `a`, and the `m`
+  that `count_big` takes, held no loan, and the comment "the result holds `a`'s loans only" said
+  nothing; that is why L580 was the one `needless_var` edit whose IR moved (111.6). The closure
+  now reads an owner, which it views whether `let` or `var`: `let off = format("a");` and `|x| x
+  + off.len`. The output is the same (`3 5`), the program lint-clean, the line count kept. The
+  loan is real: with `var off`, `off = format("b");` after `let m = ...` is refused ("cannot
+  assign to `off` while a read-only view of `off` is in use", the view taken at `off.len`, used
+  at `count_big(m, 2)`), and so is `let t = off;` ("cannot move `off` ..."). Its 6 build-guide
+  IR digests (both targets, plain, `-g`, `--checked`) re-stored by key; its run, fmt, lint and
+  lintrun records are unchanged.
+- **m1, ch6's drop demos.** The paragraph after the first one (L523) now says that the `_` of
+  `_a` only tells `klc lint` the name is unread on purpose; the one after the second (L552)
+  says `let _ =` would drop `_guard` at once, in place of the 97-column "(A leading `_` says a
+  name is held for its drop.)". Prose only, lines kept: no record moves.
+- **m2, ch14 L511.** Now: `load` turns an `os.Error` into a `Problem` "with a `match` on its kind
+  (a `From<os.Error> for Problem` would let `?` do it)".
+- **NITs.** `trait_named_const`'s `///` comment is back (int9's first paragraph above
+  `trait_named_seen`, which described it). The two dead computations `--fix` kept as `_name`
+  are deleted: lower.kl `ex_layout_of`'s `let _e = self.x(id);` (`Lw.x` is
+  `self.p.hir.exprs[id]`, a copy) and check.kl `path_call_on`'s `let _tuple = match
+  self.g.tys.ty(dt) { ... }` (`Tys.ty` reads a node; the arm reads two fields), neither with an
+  effect but a bounds check on indices already used. Chapter 22: a lint name in a `.kllint`
+  "doesn't fail `klc build`" (it is `klc lint`'s usage error, as the chapter says six lines
+  later). Chapter 21's synopsis has `[--mmio linux|mock]` (`klc lint` takes it). Chapter 6's
+  `--checked` bullet and chapter 21's warnings note quote "(dropping `_a`)", as chapter 11 does.
+  lint-repo.sh lints examples and tests/libtests with `--config`: the nearest `.kllint` up to
+  the repository root, else an empty one, so none above the repository applies (on a copy with
+  `allow unused_variable` in its parent and a planted `for i`, the old script passed, the new
+  one fails); and it fails under 250 programs (297 now).
+- **The replay** (111.5) gained step 3's ~/.cache/kl-lint5-tmp/fixups.py, the klk edits above:
+  run on 3acbd73e's check.kl and lower.kl it gives this commit's, and run twice it changes
+  nothing.
+
+Checks, build/ from `bootstrap/build.sh` (the fixed point holds at both targets):
+- **klk's IR** moves only by the two `let`s. With one klc, klk/main.kl and klk/tools.kl at
+  x86_64-linux and klausscpu-linux, before and after: with the panic locations' line numbers
+  and the `@.loc.N` numbering set aside (check.kl's lines moved by +2 and -4, lower.kl's by -1;
+  three locations gone), the diff is `ex_layout_of`'s `Lw.x` call and copy and `path_call_on`'s
+  match (its 3 locations, 2 allocas, the blocks), the rest of those two functions renumbered
+  only. The new klc and the old one give byte-identical IR for the new klk (all four).
+- `klc lint -D warnings klk/main.kl klk/tools.kl` silent; lint-repo.sh clean (297 programs).
+- In the corpus lock: expect `--match` the five chapters (708 jobs) 6 differ, the L580
+  digests above, stored by key, then 0; `--only lint,lintfix` (1,663 jobs) and `--only lintrun`
+  of the five chapters (76) 0 differ.
+- `sh6.py sites`: 308 sites, the same keys, check.kl's places moved.

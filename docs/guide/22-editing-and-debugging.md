@@ -890,8 +890,8 @@ own warnings (the second table below), and only to silence one:
 name klc doesn't know is an error with a did-you-mean, in `klc build` as
 in `klc lint`. Names are never removed once a klc has shipped them, so a
 program that names a lint keeps building; a newer lint's name in an
-attribute fails on an older klc, though, and a `.kllint` doesn't (only
-`klc lint` reads it).
+attribute fails on an older klc, though; one in a `.kllint` doesn't fail
+`klc build` (only `klc lint` reads it).
 
 **`.kllint`.** A file named `.kllint` in a program's directory, or the
 nearest parent that has one, sets levels for every file under it. A
