@@ -15407,5 +15407,13 @@ mark met; lintrun 1,407, 0 differ; unitgold 777 programs, 0 differ; unittests pa
 lspnocache 862, 0 differ; selfcheck clean; props 21,198 jobs, 0 differ; applyfix 3,696 jobs,
 512 fixes, 0 differ; fixedpoint holds; the suite 16,574 passed, 9 failed (that one file), 0
 categories skipped. After the fix-ups the record gates (expect, lint, lintrun, unitgold,
-lspgold, frozen) differed only in 97.6's records, stored as listed. The final full run, on the
-commit of this section, is the handover's.
+lspgold, frozen) differed only in 97.6's records, stored as listed.
+
+A second full run, at 1e6dec93 (the fix-ups and this section), passed every gate but the suite:
+expect 25,764 jobs, lint 1,599, lintrun 1,407, lspgold 5,215, lspnocache 861, frozen 52,567,
+each 0 differ and 0 stale; unitgold 777 programs, 0 differ; unittests, selfcheck passed; props
+21,188 jobs, 0 differ; applyfix and fixedpoint passed. The suite: 16,583 passed, 1 failed,
+`fmt unit: repository_formats_idempotently`, whose sanity bound "fewer than 60 files of
+tests/fail and the guide refused by `klc fmt`" (they have syntax errors) the new
+tests/fail/lint_attributes_refused_place.kl reached: 60. tests/fmtunit.rs's bound is now 70.
+The final full run, on the commit of this paragraph, is the handover's.
