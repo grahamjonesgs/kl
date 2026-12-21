@@ -2,10 +2,10 @@
 # spaces, the reason. Every other site must be reached by the corpus, the probes or tests/lsp/sites; a site listed
 # here and reached fails the count too (drop it from this list). Keys are klk's (P2): MODULE:FUNCTION#K.
 did_you_mean attrs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.kl, `on_enum`), so no other attribute reaches `derives`; checked by reading only
+did_you_mean attrs:fn_attrs#2  an attribute on a function, close to a lint attribute's name (`#[alow(...)]`; the fix is offered only for a close name): no program of the corpus has one; before P2 a place of the Rust klc's key attrs.rs:fn_attrs#1, allowed with it
+did_you_mean attrs:block_attrs#1  as fn_attrs#2, on a method, an `impl` block or a trait: no program of the corpus has one; before P2 a place of attrs.rs:fn_attrs#1, allowed with it
 did_you_mean attrs:fn_attrs#1  the library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text); checked by reading only
 ide.use_ check:inherent_const#3  a global named through a type (`T.G` where `G` is a global, `inherent_const`'s Global branch): no program of the corpus or the probes reaches it; check:record_expr#2 records the same use and is reached
-ide.use_ check:type_base#4  a trait's associated item through a `Trait.<A>` base: not reached by the corpus or a quick probe; check:type_base#3 is reached
-ide.verdicts pipeline:checked_parts#1  where a function pends; since SH5 nothing pends (probably dead); the checked branch's place is reached
-ide.enums pipeline:checked_parts#1  as the verdicts' place above: where a function pends
+ide.use_ check:type_base#3  a trait's associated item through a `Trait.<A>` base: not reached by the corpus or a quick probe; check:type_base#4 is reached
 ide.held_results pipeline:analyze_text_m#1  the language server's analysis path (SH6f1): the forms run klk as dump-ide, check --fixes and dump-ast, never as the server, so this copy runs only in a session; the server's hovers over held results are compared by lspgold; pipeline:check_file#1 is reached
 ide.dropped pipeline:analyze_text_m#1  as the held results' place above: the server's analysis path, run only in a session (hovers over dropped values); pipeline:check_file#1 is reached
