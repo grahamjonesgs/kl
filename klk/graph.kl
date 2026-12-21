@@ -43,10 +43,9 @@ use diag;
 use types.{Type, View};
 use types;
 use ast;
-use hir.{Program, Expr, ExprKind, Stmt, Pat, BindMode, IdPair, PLAN_NONE, PLAN_WHOLE};
+use hir.{Program, ExprKind, Stmt, Pat, IdPair, PLAN_NONE, PLAN_WHOLE};
 use hir;
 use holders;
-use hoist;
 use os;
 use text;
 use check;
@@ -128,7 +127,7 @@ impl Paths {
     }
 
     pub fn root(var self, rk: i64, rid: i64) -> i64 {
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         self.intern(rk, rid, none[..])
     }
 
@@ -1377,7 +1376,7 @@ pub struct PathEx {
 
 impl Bd {
     fn new_block(var self) -> i64 {
-        var evs: [dyn]Ev = [];
+        let evs: [dyn]Ev = [];
         self.blocks.push(BBlock { evs: evs, succ: [] });
         self.blocks.len - 1
     }
@@ -1654,7 +1653,7 @@ impl Bd {
         self.set_base(n, base);
         self.copy1(n, base);
         let nv = self.vll(paths[..]);
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         self.part(n, base, none[..], true, nv);
         n
     }
@@ -2071,7 +2070,7 @@ impl Bd {
     }
 
     fn push_frame(var self, kind: i64) {
-        var items: [dyn]Item = [];
+        let items: [dyn]Item = [];
         self.frames.push(Frame { items: items, kind: kind });
     }
 
@@ -2944,7 +2943,7 @@ impl Bd {
             return 2;
         }
         var n = 0;
-        var tl = self.p.tys.tuple_like(t);
+        let tl = self.p.tys.tuple_like(t);
         match self.ty(t) {
             Type.Struct(sid) => {
                 if !tl {
@@ -2980,7 +2979,7 @@ impl Bd {
     /// somewhere within a part (an inexact origin) is a store-back only when
     /// that part is within this leaf's place.
     fn single_leaf(var self, t: i64) -> Option<[dyn]i64> {
-        var ls = self.leaf_paths(t);
+        let ls = self.leaf_paths(t);
         if ls.len != 1 {
             return None;
         }
@@ -3528,7 +3527,7 @@ impl Bd {
             if v >= 0 {
                 self.copy1(lv, v);
             } else {
-                var none: [dyn]i64 = [];
+                let none: [dyn]i64 = [];
                 self.copyn(lv, none[..]);
             }
             self.vs_assign(id, v);
@@ -3635,7 +3634,7 @@ impl Bd {
             if v >= 0 {
                 self.copy1(lv, v);
             } else {
-                var none: [dyn]i64 = [];
+                let none: [dyn]i64 = [];
                 self.copyn(lv, none[..]);
             }
             self.vs_assign(id, v);
@@ -7154,7 +7153,7 @@ impl Bd {
             let h0 = self.held_or_fail(sv0, ss, st);
             let ht = self.temp();
             self.copy1(ht, h0);
-            var none: [dyn]i64 = [];
+            let none: [dyn]i64 = [];
             self.part(ht, h0, none[..], false, none_vl());
             let site = self.site(ss, 5);
             self.elem_sites.insert(site);
@@ -7695,7 +7694,7 @@ impl Bd {
     /// rule). `sources`: the parameters the result may view (the one-input
     /// rule).
     fn call(var self, params: []const i64, ret: i64, args: []const i64, name: str, span: Span, sources: []const i64) -> i64 {
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         self.call_shared(params, ret, args, name, span, sources, none[..], -1)
     }
 
@@ -7889,17 +7888,17 @@ impl Bd {
         var ca = ca;
         let r5 = ca.r5;
         let own_targs = ca.own_targs;
-        var creg = take(&ca.creg);
+        let creg = take(&ca.creg);
         let clamp = ca.clamp;
-        var views = take(&ca.views);
-        var from = take(&ca.from);
-        var held_from = take(&ca.held_from);
-        var aw_v = take(&ca.aw_v);
-        var aw_w = take(&ca.aw_w);
-        var hl_v = take(&ca.hl_v);
-        var hl_h = take(&ca.hl_h);
-        var av_i = take(&ca.av_i);
-        var av_v = take(&ca.av_v);
+        let views = take(&ca.views);
+        let from = take(&ca.from);
+        let held_from = take(&ca.held_from);
+        let aw_v = take(&ca.aw_v);
+        let aw_w = take(&ca.aw_w);
+        let hl_v = take(&ca.hl_v);
+        let hl_h = take(&ca.hl_h);
+        let av_i = take(&ca.av_i);
+        let av_v = take(&ca.av_v);
         // Milestone LT1b-2 (R3): the split arguments.
         var lt_r: Option<hir.FnRegions> = None;
         if let Some(rg) = creg.clone() {
@@ -8320,7 +8319,7 @@ fn ek_calls(b: *Bd, e: i64, fl: i64) -> i64 {
             b.r5_next = b.p.admitted.call(cid);
             b.clamp_next = b.p.admitted.w_call(cid);
             let xs = b.items(args);
-            var none: [dyn]i64 = [];
+            let none: [dyn]i64 = [];
             let r = b.call_shared(params[..], b.ety(e), xs[..], name, b.espan(e), sources[..], none[..], -1);
             if b.is_never(b.p.funcs[f].ret) {
                 b.cur = -1;
@@ -8640,7 +8639,7 @@ impl Bd {
                 self.roots_of(let_xs[n], calls, &r);
                 let key = id * 2 + c;
                 if self.rb.roots.get(&key).is_none() {
-                    var none: [dyn]i64 = [];
+                    let none: [dyn]i64 = [];
                     self.rb.roots.insert(key, none);
                 }
                 for l in r.iter() {
@@ -9469,7 +9468,7 @@ impl Bd {
                         let qs = self.items(ps);
                         var ks: [dyn]i64 = [];
                         var plans: [dyn]i64 = [];
-                        var none: [dyn]bool = [];
+                        let none: [dyn]bool = [];
                         var k = 0;
                         while k < qs.len && k < fs.len {
                             let sub = self.rest_of(qs[k], fs[k], none[..], 0);
@@ -9498,7 +9497,7 @@ impl Bd {
                         let qs = self.items(ps);
                         var ks: [dyn]i64 = [];
                         var plans: [dyn]i64 = [];
-                        var none: [dyn]bool = [];
+                        let none: [dyn]bool = [];
                         var k = 0;
                         while k < qs.len && k < fs.len {
                             let sub = self.rest_of(qs[k], fs[k], none[..], 0);

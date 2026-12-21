@@ -46,7 +46,6 @@ use collections;
 use types.{Tys, Type, IntTy};
 use types;
 use wide.{Wide};
-use wide;
 use ovf;
 
 /// The step limit of one check (as rustc's pattern complexity limit).

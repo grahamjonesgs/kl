@@ -19,13 +19,11 @@
 //! lsp_complete_traits.kl (`tokens`, `probe`), lsp_iter.kl, docb.kl (built-ins), ide.kl, names.kl.
 use diag;
 use diag.{Span};
-use lexer;
 use lexer.{Tok, Token};
 use ast;
-use ide;
 use ide.{Def, Sig, Use};
 use types;
-use types.{Tys, Type, Sub};
+use types.{Type, Sub};
 use names;
 use docb;
 use text;
@@ -36,7 +34,6 @@ use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common;
 use lsp_common.{show, doc_comment, builtin_doc, generics_text, recv_written, join};
-use lsp_complete_traits;
 use lsp_complete_traits.{Toks, tokens, probe};
 use lsp_iter;
 

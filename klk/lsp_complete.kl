@@ -15,9 +15,7 @@
 //! check and ide for what the index recorded.
 use diag;
 use textfmt;
-use lexer;
 use lexer.{Tok};
-use ide;
 use types;
 use types.{Tys, Type, View, IntTy, BuiltinStruct, Builtin};
 use hir;
@@ -31,7 +29,7 @@ use fs;
 use text;
 use unicode;
 use json;
-use json.{Json, Obj};
+use json.{Json};
 use lsp_base;
 use lsp_base.{Analysis};
 use lsp_common;
@@ -873,7 +871,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
     // from a probe with the call closed, so the closure is checked against the callee's bound.
     match closure_probe(t, start, off, "kl__complete") {
         Some(pt) => {
-            var p = probe(a, uri, pt, target);
+            let p = probe(a, uri, pt, target);
             let xs12 = visible_locals(&p, start);
             for k in xs12.iter() {
                 // (klc shows the probe's type by this analysis' tables: its ids, `{closure@..}`

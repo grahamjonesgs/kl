@@ -14,7 +14,6 @@
 
 use collections;
 use diag.{Span, Diag};
-use diag;
 use hir.{Program, ExprKind};
 
 /// F6 (`flowing_gates`, milestone LT1+, plan §38.35, LD533): a flowing

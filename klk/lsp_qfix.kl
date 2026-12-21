@@ -15,14 +15,11 @@
 use unicode;
 use diag;
 use diag.{Span, Diag, Edit};
-use ast;
 use ast.{Item, FnDecl, TypeKind};
 use hir;
-use types;
 use types.{Type, View};
 use lsp_base;
 use lsp_base.{Analysis};
-use lsp_common;
 use lsp_lifetimes;
 use lsp_lifetimes.{Pos};
 

@@ -13,11 +13,9 @@
 //! Relies on: lsp_base.kl, lsp_common.kl (`show`, `md_code`), types.kl.
 use diag;
 use diag.{Span};
-use types;
 use types.{Type};
 use lsp_base;
 use lsp_base.{Analysis};
-use lsp_common;
 use lsp_common.{md_code, show};
 
 /// The borrowing iterators' built-in methods (milestone LT2).

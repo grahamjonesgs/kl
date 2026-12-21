@@ -992,7 +992,7 @@ fn document(title: str, sub: str, nav: str, content: str, index: str) -> String 
     var out: String = [];
     let page = dochtml_data.PAGE;
     var pos = 0;
-    while true {
+    loop {
         let k = diag.find_from(page, "{{", pos);
         if k < 0 {
             break;

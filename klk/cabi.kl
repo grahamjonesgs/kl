@@ -68,7 +68,7 @@ fn problem_in(tys: *Tys, t: i64, pos: Pos, seen: *[dyn]i64) -> Option<Problem> {
         Type.Param(_) => no(format("a type parameter has no C type"), format("write a function for each type")),
         Type.Formatter => no(format("a `Formatter` has no C type: it is Kl's printing sink"), format("print into a String with `format` and pass the text")),
         Type.Ptr(_, View.Raw) => None,
-        Type.Ptr(e, View.Own) => {
+        Type.Ptr(_e, View.Own) => {
             let s = tys.show(t);
             no(format("a box (", s, ") can't cross to C: C doesn't follow Kl's ownership"), format("pass a view of what it holds (`*T`, which a box lends), or a raw pointer (`b as *raw T`)"))
         }

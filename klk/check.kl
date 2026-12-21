@@ -2597,7 +2597,7 @@ impl Ck {
         }
         var tail: Option<i64> = None;
         if let Some(t) = bl.tail {
-            self.f.tail_los.push(types.Pair { a: self.f.stmt_los.len as i64, b: self.ast_span(t).lo as i64 });
+            self.f.tail_los.push(types.Pair { a: self.f.stmt_los.len, b: self.ast_span(t).lo as i64 });
             let x = self.expr(t, expected);
             self.f.tail_los.pop();
             let w = self.mo.warn_tail;
@@ -4291,7 +4291,7 @@ impl Ck {
             }
             return self.mk(hir.ExprKind.If(c, t, Some(x)), ty, span);
         }
-        var t = self.block(then, expected);
+        let t = self.block(then, expected);
         if let Some(w) = expected {
             if lendable(&self.g.tys, self.hir.blocks[t].ty, w) {
                 self.lend_block(t, w, dest(DestKind.Other));
@@ -6008,7 +6008,7 @@ impl Ck {
         var stmt = self.stmt_lo_now();
         if self.f.tail_los.len > 0 {
             let tl = self.f.tail_los[self.f.tail_los.len - 1];
-            if tl.a == self.f.stmt_los.len as i64 {
+            if tl.a == self.f.stmt_los.len {
                 stmt = Some(tl.b as u32);
             }
         }
@@ -6910,7 +6910,7 @@ impl Ck {
         let cty = self.g.tys.struct_ty(sid);
         // The body function: the receiver (by the kind; a view closure's
         // always by value), the parameters, the locals the body declared.
-        var has_recv = caps.len > 0;
+        let has_recv = caps.len > 0;
         var rt = cty;
         if has_recv && !holds_view {
             rt = match kind {
@@ -7813,7 +7813,7 @@ impl Ck {
         }
         // What a view of the receiver reaches (`v.iter()` on a `*[dyn]T`).
         var ct = bt;
-        while true {
+        loop {
             match self.g.tys.ty(ct) {
                 Type.Ptr(x, View.Mut) => ct = x,
                 Type.Ptr(x, View.Const) => ct = x,
@@ -7848,7 +7848,7 @@ impl Ck {
         let elem = match self.g.tys.ty(ct) {
             Type.Dyn(e) => e,
             Type.Array(e, _) => e,
-            Type.Slice(e, View.Raw) => return None,
+            Type.Slice(_e, View.Raw) => return None,
             Type.Slice(e, vk) => {
                 ro_slice = match vk {
                     View.Const => true,
@@ -8014,7 +8014,7 @@ impl Ck {
         let elem = match self.g.tys.ty(xt) {
             Type.Dyn(t) => t,
             Type.Array(t, _) => if m == "retain" { return None } else { t },
-            Type.Slice(t, View.Raw) => return None,
+            Type.Slice(_t, View.Raw) => return None,
             Type.Slice(t, _) => if m == "retain" { return None } else { t },
             _ => return None,
         };
@@ -8168,7 +8168,7 @@ impl Ck {
     /// Each view around `x` read through (`*` until a value).
     fn deref_all(var self, x: i64, bspan: Span) -> i64 {
         var r = x;
-        while true {
+        loop {
             match self.g.tys.ty(self.ty_of(r)) {
                 Type.Ptr(t, View.Mut) => r = self.mk(hir.ExprKind.Deref(r), t, bspan),
                 Type.Ptr(t, View.Const) => r = self.mk(hir.ExprKind.Deref(r), t, bspan),
@@ -13817,7 +13817,7 @@ impl Ck {
         let Some(it) = self.g.tys.traits.lang.iterator else { return false };
         let inner = match self.g.tys.ty(t) {
             Type.Ptr(i, View.Own) => i,
-            Type.Ptr(i, View.Raw) => return false,
+            Type.Ptr(_i, View.Raw) => return false,
             Type.Ptr(i, _) => match self.g.tys.ty(i) {
                 Type.Ptr(x, View.Own) => x,
                 _ => i,
@@ -13858,7 +13858,7 @@ impl Ck {
             _ => st,
         };
         let own = match self.g.tys.ty(target) {
-            Type.Struct(id) => self.g.tys.range_of(target).is_none() && !self.g.tys.is_tuple(target) && !self.g.tys.is_closure(target),
+            Type.Struct(_id) => self.g.tys.range_of(target).is_none() && !self.g.tys.is_tuple(target) && !self.g.tys.is_closure(target),
             Type.Enum(_) => true,
             Type.Tagged(id) => self.g.tys.enums[id].generic.is_none(),
             _ => false,
@@ -13971,9 +13971,9 @@ impl Ck {
     /// `raw_from`: the raw pointer of the same type as view or owner `t`.
     fn raw_from(var self, t: i64) -> Option<i64> {
         match self.g.tys.ty(t) {
-            Type.Ptr(e, View.Raw) => None,
+            Type.Ptr(_e, View.Raw) => None,
             Type.Ptr(e, _) => Some(self.g.tys.mk(Type.Ptr(e, View.Raw))),
-            Type.Slice(e, View.Raw) => None,
+            Type.Slice(_e, View.Raw) => None,
             Type.Slice(e, _) => Some(self.g.tys.mk(Type.Slice(e, View.Raw))),
             Type.Dyn(e) => Some(self.g.tys.mk(Type.Slice(e, View.Raw))),
             Type.Str | Type.String => Some(self.g.tys.mk(Type.Slice(types.U8, View.Raw))),
@@ -15227,7 +15227,7 @@ impl Ck {
                 }
             }
         }
-        let tuple = match self.g.tys.ty(dt) {
+        let _tuple = match self.g.tys.ty(dt) {
             Type.Struct(id) => self.g.tys.structs[id].tuple && self.g.tys.structs[id].inst.is_none(),
             _ => false,
         };
@@ -18882,7 +18882,7 @@ impl Ck {
             let outer_mark = ide.mark(&self.g.rec);
             let id = self.declare(name.name, ty, mutable, name.span);
             if self.g.rec.on {
-                let kind = if els.is_some() { if mutable { "var-else" } else { "let-else" } } else { if mutable { "var" } else { "let" } };
+                let kind = if els.is_some() { if mutable { "var-else" } else { "let-else" } } else if mutable { "var" } else { "let" };
                 ide.rekind(&self.g.rec, outer_mark, kind, "ide.rekind/check:let_else#1");
             }
             stmts.push(hir.Stmt.Let(id, mx));

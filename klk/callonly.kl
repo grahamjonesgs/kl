@@ -32,7 +32,7 @@
 //! left pending since SH5h-2); pipeline.kl `checked_parts` runs it there, and it is
 //! relied on here (a missing body could change a verdict).
 
-use diag.{Span, Diag, Diags, Note};
+use diag.{Span, Diag, Diags};
 use diag;
 use hir.{Hir, ExprKind, Stmt, IdPair, Reason, Verdicts};
 use hir;
@@ -40,7 +40,6 @@ use ast;
 use types.{Type, View, CaptureMode};
 use types;
 use names.{Names, TraitFn};
-use names;
 use check;
 use collections;
 use expand;

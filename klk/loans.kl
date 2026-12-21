@@ -47,12 +47,11 @@ use diag.{Span, Diag};
 use diag;
 use types.{Type, View};
 use types;
-use hir.{Program};
 use hir;
 use ast;
 use text;
 use check;
-use graph.{Bd, Ev, Paths, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_APPEND, WK_TAKE, WK_SWAP, WK_LEND, WK_LENDHELD, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP, DA_BLOCK, DA_RETURN, DA_BREAK, DA_CONTINUE, DA_ARM, DA_STMT, DA_TAIL, DA_COND, DA_GUARD, DA_ARMBODY, BF_WRITE, BF_RESERVED, BF_OPAQUE, BF_CLAMP};
+use graph.{Bd, Ev, Paths, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_APPEND, WK_TAKE, WK_SWAP, WK_LEND, WK_LENDHELD, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP, DA_BLOCK, DA_RETURN, DA_BREAK, DA_CONTINUE, DA_ARM, DA_STMT, DA_TAIL, DA_COND, DA_ARMBODY, BF_WRITE, BF_RESERVED, BF_OPAQUE, BF_CLAMP};
 use graph;
 use moves.{s_has, s_insert, s_remove, s_same, s_union, s_add_all, path_text};
 use moves;
@@ -1193,7 +1192,7 @@ impl Loans {
         if held_drop {
             liveness(b, drops_live, &lv);
         } else {
-            var none: [dyn]i64 = [];
+            let none: [dyn]i64 = [];
             liveness(b, none[..], &lv);
         }
         lv.live_drops = to_dyn(drops_live);
@@ -1578,7 +1577,7 @@ impl Loans {
         }
         let lrk = b.paths.recs[self.loans[l].path].rk;
         let lrid = b.paths.recs[self.loans[l].path].rid;
-        var noproj: [dyn]i64 = [];
+        let noproj: [dyn]i64 = [];
         let rootp = b.paths.intern(lrk, lrid, noproj[..]);
         let root_text = path_text(b, rootp);
         let oname = b.p.funcs[b.f].locals[o].name.clone();
@@ -1732,7 +1731,7 @@ impl Loans {
     /// `view_writes`). (The first is V-b1's site.)
     fn split_loans(var self, b: *Bd, id: i64, target: i64, leaves: []const hir.Leaf, writes: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         for k in 0..2 {
             var write = false;
             for j in 0..leaves.len {
@@ -1834,7 +1833,7 @@ impl Loans {
         // (The entries in the order made: they go into a map.)
         var keys: [dyn][dyn]i64 = [];
         var vals: [dyn][dyn]i64 = [];
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         seed_add(&keys, &vals, none[..], none[..]);
         for j in 0..leaves.len {
             let per = if leaves[j].j == 0 { p0 } else { p1 };
@@ -2010,7 +2009,7 @@ impl Loans {
             s_add_all(&above, a[..]);
         }
         var gone = marked;
-        var nv = st.vars.len;
+        let nv = st.vars.len;
         for j in 0..nv {
             let v = st.vars[j].v;
             let ls = st.vars[j].ls.clone();
@@ -2034,7 +2033,7 @@ impl Loans {
                 s_insert(&gone, v);
             }
         }
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         for v in gone.iter() {
             self.kill_holders(st, *v, true, none[..]);
             self.reseed(b, st, *v);
@@ -4030,7 +4029,7 @@ impl Loans {
                     site = U32MAX - 1000000 - id * 1024 - field;
                 }
                 let path = b.paths.intern(R_HELD, id * 256, proj[..]);
-                var none: [dyn]i64 = [];
+                let none: [dyn]i64 = [];
                 let l = self.loan(b, site, path, false, write, none[..], id);
                 var ls: [dyn]i64 = [];
                 ls.push(l);
@@ -4081,7 +4080,7 @@ impl Loans {
                     }
                 }
                 let write = b.p.tys.view_writes(b.lty(id));
-                var none: [dyn]i64 = [];
+                let none: [dyn]i64 = [];
                 let p = b.paths.root(R_PARAM, id);
                 let l = self.loan(b, U32MAX - id, p, false, write, none[..], id);
                 var ls: [dyn]i64 = [];
@@ -4103,7 +4102,7 @@ impl Loans {
                 var proj: [dyn]i64 = [];
                 proj.push(graph.p_field(fk));
                 let path = b.paths.intern(R_PARAM, id, proj[..]);
-                var none: [dyn]i64 = [];
+                let none: [dyn]i64 = [];
                 let l = self.loan(b, U32MAX - 1000000 - id * 1024 - fk, path, false, write, none[..], id);
                 var ls: [dyn]i64 = [];
                 ls.push(l);
@@ -4301,7 +4300,7 @@ impl Loans {
         queued[order[0]] = true;
         var low = order[0];
         var none: [dyn]Found = [];
-        while true {
+        loop {
             while low < n && !queued[low] {
                 low += 1;
             }
@@ -5247,7 +5246,7 @@ impl Loans {
 
     /// `kill_var`: forget all about `v` (it is set here).
     fn kill_var(self, st: *LState, v: i64) {
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         self.kill_holders(st, v, true, none[..]);
         st.ta_del(v);
         s_remove(&st.inh, v);
@@ -5388,7 +5387,7 @@ impl Loans {
     /// elements), else all its variable's (a view taken out of a tuple holds
     /// all that tuple's).
     fn own(self, st: *const LState, v: i64) -> [dyn]i64 {
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         let k = st.el_at(self.hd_get(v, none[..]));
         if k >= 0 {
             return st.eloans[k].ls.clone();
@@ -5526,7 +5525,7 @@ impl Loans {
             if diag.SELF_CHECK && out.len > 0 {
                 diag.sc_fail("milestone TH: an incomplete family of element loans");
             }
-            var none: [dyn]HdT = [];
+            let none: [dyn]HdT = [];
             return none;
         }
         out
@@ -5639,7 +5638,7 @@ impl Loans {
         if new < 0 {
             return none;
         }
-        var empty: [dyn]i64 = [];
+        let empty: [dyn]i64 = [];
         let nh = self.hd(new, empty[..]);
         if st.at(new) < 0 || self.proven(st, nh, old, q, leaves) {
             return none;
@@ -5820,7 +5819,7 @@ impl Loans {
                 // (Its Copy set `dst` as a copy of `src`: it is the part.)
                 self.kill_var(st, dst);
                 let path = b.lv(pathl);
-                var none: [dyn]i64 = [];
+                let none: [dyn]i64 = [];
                 var imgs: [dyn]IM = [];
                 let hs = self.holders_in(st, src);
                 for h in hs.iter() {
@@ -5856,7 +5855,7 @@ impl Loans {
                 self.kill_var(st, dst);
                 let v = view_var(b, pl);
                 if v >= 0 {
-                    var none: [dyn]i64 = [];
+                    let none: [dyn]i64 = [];
                     var imgs: [dyn]IM = [];
                     let hs = self.holders_in(st, v);
                     for h in hs.iter() {
@@ -5884,7 +5883,7 @@ impl Loans {
     fn made_step(var self, b: *Bd, st: *LState, d: i64, fl: VL, dead: []const i64) {
         // (Its Copy set `dst`; its elements' copies fire there.)
         self.kill_var(st, d);
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         let dh = self.hd(d, none[..]);
         let ids = b.lv(fl);
         var paths: [dyn][dyn]i64 = [];
@@ -6517,7 +6516,7 @@ impl Loans {
     fn apart_elems(var self, b: *Bd, st: *const LState, elems: VL, span: Span, errs: *[dyn]Found) {
         let ids = b.list(elems);
         let sk = Skip { kind: SK_ELEMS, span: span, per_loan: false };
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         for i in 0..ids.len {
             for j in i + 1..ids.len {
                 let ei = b.elems[ids[i]];
@@ -6943,7 +6942,7 @@ impl Loans {
         // parameter's seeded again: `reseed` at both sites, `merge`'s and
         // here; SH5d's merge with SH5f-2.)
         self.merge(b, st, b.flows[x].lent);
-        var none: [dyn]i64 = [];
+        let none: [dyn]i64 = [];
         for v in u2.iter() {
             self.kill_holders(st, *v, true, none[..]);
             self.reseed(b, st, *v);

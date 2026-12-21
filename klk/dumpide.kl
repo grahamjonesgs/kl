@@ -14,14 +14,11 @@
 
 use diag.{Span};
 use types.{Tys, ParamOf, BuiltinStruct, Builtin, CaptureMode, FnKind};
-use types;
-use ast.{FnAbi};
 use names;
-use ide.{Index, type_debug, types_debug, types_list_debug, inst_debug, insts_debug, str_debug, int_debug, view_debug, def_debug};
-use ide;
+use ide.{Index, type_debug, types_list_debug, inst_debug, insts_debug, str_debug, int_debug, view_debug, def_debug};
 use textfmt.{escaped};
 use dumphir;
-use hirio.{wty, wtys, winst};
+use hirio.{wty, winst};
 use hirio;
 
 fn span_d(o: *String, s: Span) {

@@ -35,7 +35,6 @@
 //!    e.g. `mono_recheck` runs for the instances from `first`).
 use os;
 use text;
-use collections;
 use diag;
 use diag.{Span};
 use hir;

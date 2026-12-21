@@ -28,7 +28,6 @@
 use collections;
 use types.{Type, View};
 use hir.{Program, Expr, ExprKind, Stmt, Local, PLAN_NONE};
-use hir;
 
 /// Where the value of a construct's branch comes from, by its root.
 enum Root {

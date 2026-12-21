@@ -25,12 +25,12 @@
 //!    `collect_set` returns (established there, relied on in dochtml.kl to make hrefs): a `Set`
 //!    must not be reordered after it is built.
 use os;
-use diag.{Span};
+use diag;
 use wide.{Wide};
 use collections;
 use merge.{Modules};
 use symtab.{Syms};
-use ast.{Ast, Module, List, Ident, TypeKind, ViewKw, FnDecl, GenericParam, BoundRef, LifetimeParam, WherePred, FnAbi, Recv};
+use ast.{Ast, Module, List, Ident, TypeKind, ViewKw, FnDecl, GenericParam, BoundRef, FnAbi, Recv};
 use lexer;
 use parser;
 use diag.{Diags, Source};

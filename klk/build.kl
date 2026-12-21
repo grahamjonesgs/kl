@@ -19,7 +19,6 @@
 //! needed), process.kl and fs.kl, paths.kl, textfmt.kl.
 use os;
 use process;
-use paths;
 use lower;
 use textfmt;
 use fs;

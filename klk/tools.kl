@@ -30,7 +30,6 @@ use c;
 use child;
 use textfmt;
 use klfmt;
-use unicode;
 use docmain;
 use genboard;
 use doctest;

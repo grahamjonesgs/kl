@@ -814,7 +814,7 @@ impl Layout {
         // the body's `{` stays on a line of its own.
         var in_where = false;
         for li in 0..lines.len {
-            var l = take(&lines[li]);
+            let l = take(&lines[li]);
             let fk = l.items[0];
             if self.pieces[fk].is_where() {
                 in_where = true;

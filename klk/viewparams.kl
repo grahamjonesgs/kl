@@ -29,8 +29,7 @@
 //! call-only verdicts, `jv`), check.kl's `Done` records, names.kl, types.kl,
 //! expand.kl.
 
-use diag.{Span, Diag, Diags, Note};
-use diag;
+use diag.{Span, Diag, Diags};
 use hir.{Hir, ExprKind, Stmt, IdPair, Reason, Verdicts, ViewVerdicts};
 use hir;
 use ast;
@@ -965,7 +964,7 @@ fn builtin_body(g: *Names, t: i64) -> Option<i64> {
     let name = g.trait_name(t);
     var last = 0;
     for i in 0..name.len {
-        if name[i] == '.' as u8 {
+        if name[i] == '.' {
             last = i + 1;
         }
     }

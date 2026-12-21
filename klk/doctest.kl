@@ -1045,10 +1045,8 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
         if !say(format(passed, " passed, ", failed, " failed, ", skipped, " skipped\n")) {
             return 1;
         }
-    } else {
-        if !say(format(passed, " passed, ", failed, " failed\n")) {
-            return 1;
-        }
+    } else if !say(format(passed, " passed, ", failed, " failed\n")) {
+        return 1;
     }
     if failed == 0 { 0 } else { 1 }
 }

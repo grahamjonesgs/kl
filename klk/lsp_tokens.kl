@@ -2,9 +2,7 @@
 //! `semantic_tokens`; the work is lsp_lifetimes.kl's). Stage: tools (lsp). Entry point:
 //! `semantic_tokens` (called by lsp.kl). The legend is klc's (`initialize` advertises it, lsp.kl
 //! `capabilities`). Relies on: lsp_base.kl (`Analysis`), lsp_lifetimes.kl, json.kl.
-use json;
-use json.{Json, Obj};
-use lsp_base;
+use json.{Json};
 use lsp_base.{Analysis};
 use lsp_lifetimes;
 

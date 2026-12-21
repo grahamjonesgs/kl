@@ -29,7 +29,7 @@
 //!
 //! Relies on: lexer.kl, ast.kl, symtab.kl, diag.kl, wide.kl.
 //! Called from modules.kl (`load_files`); also the tools and regions.kl.
-use ast.{Ack, Arm, Ast, AttrArg, Attr, Attributed, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
+use ast.{Ack, Arm, Ast, AttrArg, Attr, Attributed, AssocTypeDecl, Binding, BinOp, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
 use diag.{Diag, Diags, Span, edit1, edit2};
 use lexer.{Tok, Token};
 use symtab;

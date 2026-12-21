@@ -19,17 +19,16 @@
 //! on: collect.kl (`Collected`), check.kl (`Ck`), names.kl, types.kl, hir.kl,
 //! device.kl, dump.kl, textfmt.kl.
 
-use collections;
 use diag.{Span};
 use diag;
 use ast.{FnAbi, Recv};
-use types.{Tys, Type, View, IntTy, ParamOf, Builtin};
+use types.{Tys, Type, View, IntTy, ParamOf};
 use types;
 use wide.{Wide};
 use hir.{MainErr, FnRegions};
 use hir;
 use device.{DeviceDef, RegDef, Side};
-use names.{Names, owner_is_enum, owner_id};
+use names.{owner_is_enum, owner_id};
 use collect.{Collected};
 use check;
 use ast;
@@ -502,13 +501,13 @@ fn sorted_lines(o: *String, xs: *[dyn]String) {
 /// `sigs` (`dump-hir --sigs`): what collect.kl gathered, each declaration on lines of its own,
 /// then the tables, each sorted; with `layouts` (and the layouts made) `layout_lines`.
 pub fn sigs(o: *String, c: *Collected, layouts: bool) {
-    var g = &c.g;
+    let g = &c.g;
     var fns: [dyn]String = [];
     for f in g.funcs.iter() {
         fns.push(f.key.clone());
     }
     let cn = Canon { fns: fns };
-    var t = &g.tys;
+    let t = &g.tys;
     for id in 0..t.structs.len {
         let name = t.structs[id].name.clone();
         append(o, "struct ", cn.struct_name(t, id), " name ");

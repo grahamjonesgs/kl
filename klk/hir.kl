@@ -32,7 +32,7 @@ use hash;
 use diag.{Span};
 use diag;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
-use types.{Tys, Type, View, Form, Sub, Pair, ERROR};
+use types.{Tys, Type, View, Form, Sub};
 use types;
 use device.{RegDef};
 

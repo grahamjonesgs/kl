@@ -40,13 +40,12 @@ use types.{Type, View, Form, Sub, Pair, Tg, IntTy, FnKind, Dispatch};
 use types;
 use ast.{BinOp, UnOp, LayoutOp, List};
 use ast;
-use hir.{Program, Expr, ExprKind, Stmt, Block, Arm, Func, Local, FnInst, FnSym, IdPair, ImplFnKey, GrowEdge};
+use hir.{Program, Expr, ExprKind, Stmt, Block, Func, Local, FnInst, FnSym, IdPair, ImplFnKey, GrowEdge};
 use hir;
 use wide.{Wide};
 use wide;
 use lower;
 use text;
-use os;
 use check;
 use constfold;
 use viewparams;
@@ -2804,7 +2803,7 @@ impl Mono {
             if starts(what, "(") {
                 what = what[1..];
             }
-            if what.len > 0 && what[what.len - 1] == ')' as u8 {
+            if what.len > 0 && what[what.len - 1] == ')' {
                 what = what[..what.len - 1];
             }
             if starts(what, "it ") {
@@ -3821,7 +3820,7 @@ impl Mono {
         self.range(n0); // recursive_views_inst
         let flagged = self.admitted_instances();
         let n_flagged = flagged.len();
-        var admitted = self.lt2u_admitted(flagged);
+        let admitted = self.lt2u_admitted(flagged);
         var own: [dyn]i64 = [];
         for id in admitted.as_slice() {
             if let Some(fi) = self.p.funcs[id].inst {
@@ -4994,7 +4993,7 @@ impl Mono {
             return false;
         }
         let ExprKind.Call(_, _, xs, _) = self.p.hir.exprs[e].kind else { return false };
-        var args = self.items(xs);
+        let args = self.items(xs);
         let span = self.p.hir.exprs[e].span;
         let ty = self.p.hir.exprs[e].ty;
         let recv = args[0];

@@ -323,7 +323,7 @@ fn bridge(ck: check.Ck) -> Bridged {
             }
         }
     }
-    for i in 0..admits {
+    for _i in 0..admits {
         bugs.push(format("sh5-admitted"));
     }
     for k in 0..c.globals_out.len {
@@ -951,7 +951,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     // no `fn main` to miss; driver.rs `front_end_opts`.)
     let library = module_ok && !has_main(&g.m, &sy);
     let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record, record_sites: record && sites };
-    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
+    let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
     var ck = check.check(c, take(&diags), take(&src));

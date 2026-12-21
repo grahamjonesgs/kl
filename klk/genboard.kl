@@ -20,8 +20,6 @@
 //!    `lib_file`), so nothing else may load modules inside it.
 use os;
 use paths;
-use fs;
-use process;
 use diag.{Diags, Source};
 use symtab.{Syms};
 use ast;
@@ -1053,7 +1051,7 @@ fn run_check(lib: str, klrt: str) -> Checked {
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     let opts = names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false, record: false, record_sites: false };
-    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt, Some(check.len_hook), &diags);
+    let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt, Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     let ds = take(&ck.diags);
     let csrc = take(&ck.g.src);

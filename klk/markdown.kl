@@ -43,7 +43,7 @@ use paths;
 use spill;
 use ascii;
 use diag;
-use trimtext.{ws_at, ws_before, trim_start, trim_end, trim};
+use trimtext.{ws_at, trim_start, trim_end, trim};
 
 /// How deep blocks (quotes, lists) and inline spans (emphasis, links) may nest; deeper, the
 /// rest is text (the review's m4: 20 000 nested quotes overflowed the stack).
@@ -317,7 +317,7 @@ impl CodeBlock {
     /// as the guide's blocks say), if it says.
     pub fn targets(self) -> Option<[dyn]String> {
         var k = 0;
-        while true {
+        loop {
             let Some(w) = word_at(self.info[..], k) else { return None };
             if text.starts_with(w, "targets=") {
                 var out: [dyn]String = [];
@@ -380,7 +380,7 @@ impl CodeBlock {
     /// Does its info string have the flag `w`?
     pub fn has(self, w: str) -> bool {
         var k = 0;
-        while true {
+        loop {
             let Some(x) = word_at(self.info[..], k) else { return false };
             if x == w {
                 return true;
@@ -397,7 +397,7 @@ impl CodeBlock {
         let info = self.info[..];
         if self.is_kl() {
             var k = 0;
-            while true {
+            loop {
                 let Some(w) = word_at(info, k) else { return None };
                 if w != "kl" && !is_flag(w) && !text.starts_with(w, "targets=") {
                     return Some(format("unknown word `", w, "` in the fence's info string `", info, "`: klc test --doc knows no_run, ignore, fragment"));
@@ -801,7 +801,7 @@ fn parse_list(md: str, lines: []const Ln, start_i: i64, kind: u8, start: i64, ba
     var i = start_i;
     var tight = true;
     let ordered = start >= 0;
-    while true {
+    loop {
         let m = list_marker(txt(md, lines[i]));
         if !m.ok {
             break;

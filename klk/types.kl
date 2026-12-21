@@ -5475,12 +5475,10 @@ impl Tys {
             }
             _ => if let Some(e) = self.inner_of(t, 2) {
                 self.ops_params_in(e, out, seen);
-            } else {
-                if let Some(fs) = self.walk_parts(t) {
-                    seen.push(t);
-                    for f in fs {
-                        self.ops_params_in(f, out, seen);
-                    }
+            } else if let Some(fs) = self.walk_parts(t) {
+                seen.push(t);
+                for f in fs {
+                    self.ops_params_in(f, out, seen);
                 }
             }
         }

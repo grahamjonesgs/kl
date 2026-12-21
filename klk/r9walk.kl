@@ -20,7 +20,6 @@ use diag.{Span, Diag, Diags};
 use types.{Type, View};
 use types;
 use hir.{Program, ExprKind, Stmt, Pat, BindMode};
-use hir;
 use holders;
 use ast;
 
