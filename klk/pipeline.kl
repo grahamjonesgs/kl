@@ -38,7 +38,7 @@
 //!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
 //!  - `Program.admitted` (the plain views a call may take: the checker's admissions, check.kl
 //!    `admit_param`, `admit_own`, `admit_value`) is recorded by the checker and read by holders,
-//!    graph, r9walk, lt2x, instreg and mono; a checked call that would admit a plain view without a
+//!    graph, r9walk, boxviews, instreg and mono; a checked call that would admit a plain view without a
 //!    record is refused (`bridge`, reason `sh5-admitted`).
 //!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
 //!    by `front_rec` and read by `check_file` for `klk check`'s per-pass keys.

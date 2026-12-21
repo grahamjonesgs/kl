@@ -111,7 +111,7 @@ source text
   v  hook B               (cheader.kl writes the `--lib` header here)
   |  ownstage.run_checked hoist, exit numbers, call regions; holders.own_run on every function;
   |                        then per function graph.kl (control-flow graph), drops.analyse and
-  |                        the borrow check (moves.kl, loans.kl, lt2x.kl); xpart pass 2; flow
+  |                        the borrow check (moves.kl, loans.kl, boxviews.kl); xpart pass 2; flow
   |                        passes (flow.kl); drops.apply
   v  hook C: drop plans applied to the tree
   |  mono.kl             instances of generic functions; instcheck.kl on the admitted ones;
@@ -191,7 +191,7 @@ callonly.kl `check_obligations`; viewparams.kl `mixed_in`), then contexts.kl
 `linux_library_uses`, expand.kl (`operation_edges`, `expansion`: a cycle of generic calls whose
 type arguments grow is refused), recviews.kl `recursive_views` (recursive view types) and, when
 there is no error, contexts.kl `contexts` (what code in an interrupt or `every` handler may do).
-regcheck.kl is called by check.kl during the bodies, lt2x.kl belongs to the ownership stages
+regcheck.kl is called by check.kl during the bodies, boxviews.kl belongs to the ownership stages
 (holders.kl, loans.kl), and regions.kl to collect.
 
 ### 2.4 Bridge
@@ -610,7 +610,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
    only read them.** Established: check.kl at each admission, `pipeline.bridge` (the `exempt`
    calls, the closure records, `last_call_id`), and instcheck.kl `shapes` (fresh call ids above
    `last_call_id` for the admitted set's calls, invariant 35). Relied on: holders.kl, graph.kl,
-   r9walk.kl, lt2x.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
+   r9walk.kl, boxviews.kl, instreg.kl and mono.kl (`boxed_views`, `lt2u_admitted`). `pipeline.bridge`'s
    `admitting` fails closed: a call or function value with a plain-view or `()` type argument and
    no record is an internal error (`bridge sh5-admitted`, exit 70; section 2.4). A new admission rule in the checker
    needs its record, or the bridge refuses programs that used to build.
@@ -844,7 +844,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
 
 36. **Span-keyed records need unique, preserved spans.** `admitted.boxed_views` is keyed by a span
     `(lo, hi)`. Established: check.kl, which records the span of the operand of each boxed view it
-    admits (a `box dyn` coercion's). Relied on: mono.kl `dyn_nodes`, graph.kl `active_fn` and lt2x.kl `active_basic`.
+    admits (a `box dyn` coercion's). Relied on: mono.kl `dyn_nodes`, graph.kl `active_fn` and boxviews.kl `active_basic`.
     Hoist and mono's copies must keep each such expression's span, and two such expressions must not
     share one, or an admission is lost or given to another expression.
 
