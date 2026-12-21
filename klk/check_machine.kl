@@ -1234,7 +1234,7 @@ impl Ck {
             let id = self.g.funcs.len + self.n_handlers;
             self.n_handlers += 1;
             self.exit();
-            self.funcs.push(Done { id: id, func: Some(f), name: name });
+            self.funcs.push(Done { id: id, func: f, name: name });
             let h = hir.Handler { kind: kind, source: source, has_ack: has_ack, ack_reg: ack_reg, ack_value: ack_value, func: id };
             self.handlers_out.push(HandlerOut { h: h, span: span, what: what });
         }

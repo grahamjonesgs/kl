@@ -67,9 +67,7 @@ pub fn bodies(fs: []const check.Done) -> Bodies {
         while at.len <= id {
             at.push(-1);
         }
-        if fs[k].func.is_some() {
-            at[id] = k;
-        }
+        at[id] = k;
     }
     Bodies { at: at }
 }
@@ -310,10 +308,7 @@ fn closure_body(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i
     if k < 0 {
         return false;
     }
-    match fs[k].func {
-        Some(x) => contains(x.name[..], "{closure#"),
-        None => false,
-    }
+    contains(fs[k].func.name[..], "{closure#")
 }
 
 pub fn callee_name(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i64) -> String {
@@ -324,10 +319,7 @@ pub fn callee_name(g: *const Names, fs: []const check.Done, bx: *const Bodies, f
     if k < 0 {
         return [];
     }
-    match fs[k].func {
-        Some(x) => x.name.clone(),
-        None => [],
-    }
+    fs[k].func.name.clone()
 }
 
 /// The parameter types of function `f` (its receiver first).
@@ -335,15 +327,11 @@ pub fn param_types(g: *const Names, fs: []const check.Done, bx: *const Bodies, f
     var out: [dyn]i64 = [];
     let k = bx.of(f);
     if k >= 0 {
-        match fs[k].func {
-            Some(x) => {
-                for l in x.params.iter() {
-                    out.push(x.locals[*l].ty);
-                }
-                return out;
-            }
-            None => {}
+        let x = &fs[k].func;
+        for l in x.params.iter() {
+            out.push(x.locals[*l].ty);
         }
+        return out;
     }
     if f >= 0 && f < g.funcs.len {
         out = g.funcs[f].params.clone();
@@ -799,7 +787,7 @@ fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *c
         if k < 0 {
             continue;
         }
-        let Some(func) = fs[k].func else { continue };
+        let func = &fs[k].func;
         var recv: Option<i64> = None;
         if *b != f && func.params.len > 0 && func.locals[func.params[0]].name[..] == "self" {
             recv = Some(func.params[0]);
@@ -1323,7 +1311,7 @@ fn root_local(h: *const Hir, e: i64) -> Option<i64> {
 /// function that declares it?
 fn written_after(g: *Names, h: *const Hir, fs: []const check.Done, decl: Span, after: u32) -> bool {
     for d in fs.iter() {
-        let Some(f) = d.func else { continue };
+        let f = &d.func;
         var id = -1;
         for i in 0..f.locals.len {
             if same_span(f.locals[i].span, decl) {

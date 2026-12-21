@@ -2203,11 +2203,6 @@ impl Knowledge {
         if ck.diags.has_errors() {
             return;
         }
-        for i in 0..ck.funcs.len {
-            if ck.funcs[i].func.is_none() {
-                return;
-            }
-        }
         let vd = callonly.analyse(&ck.g, &ck.hir, ck.funcs[..]);
         callonly.impls_keep(&ck.g, &vd, &ck.diags);
         var co = viewparams.check_views(&ck.g, &ck.hir, ck.funcs[..], &vd, &ck.diags);
@@ -2216,10 +2211,8 @@ impl Knowledge {
         if !ck.diags.has_errors() {
             var told: [dyn]i64 = [];
             for d in ck.funcs.iter() {
-                if let Some(f) = d.func {
-                    if f.tparams.len == 0 {
-                        viewparams.mixed_in(&ck.g.tys, &ck.hir, f, &vd, None, &told, &ck.diags);
-                    }
+                if d.func.tparams.len == 0 {
+                    viewparams.mixed_in(&ck.g.tys, &ck.hir, &d.func, &vd, None, &told, &ck.diags);
                 }
             }
         }

@@ -184,10 +184,8 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     if !ck.diags.has_errors() {
         var told: [dyn]i64 = [];
         for d in ck.funcs.iter() {
-            if let Some(f) = d.func {
-                if f.tparams.len == 0 {
-                    viewparams.mixed_in(&ck.g.tys, &ck.hir, f, &out.vd, None, &told, &ck.diags);
-                }
+            if d.func.tparams.len == 0 {
+                viewparams.mixed_in(&ck.g.tys, &ck.hir, &d.func, &out.vd, None, &told, &ck.diags);
             }
         }
     }
@@ -263,13 +261,12 @@ fn bridge(ck: check.Ck) -> Bridged {
         }
         // (An error type in a signature or a local's type, with no error
         // reported, is klk's fault: fail closed.)
-        if let Some(f) = d.func {
-            if has_error(&p.tys, f) {
-                bugs.push(format("error-type"));
-                errty[d.id] = true;
-            } else {
-                by[d.id] = Some(f.clone());
-            }
+        let f = &d.func;
+        if has_error(&p.tys, f) {
+            bugs.push(format("error-type"));
+            errty[d.id] = true;
+        } else {
+            by[d.id] = Some(f.clone());
         }
         pnames[d.id] = d.name.clone();
     }
@@ -988,9 +985,7 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     // `operation_edges` and `expansion`, SH2d3).
     var bodies: [dyn]i64 = [];
     for d in ck.funcs.iter() {
-        if let Some(f) = d.func {
-            bodies.push(f.body);
-        }
+        bodies.push(d.func.body);
     }
     expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
     expand.expansion(&ck.g, &ck.diags);
@@ -2208,9 +2203,7 @@ pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) 
     contexts.linux_library_uses(&c);
     var bodies: [dyn]i64 = [];
     for d in c.funcs.iter() {
-        if let Some(f) = d.func {
-            bodies.push(f.body);
-        }
+        bodies.push(d.func.body);
     }
     expand.operation_edges(&c.g, &c.hir, bodies[..]);
     expand.expansion(&c.g, &c.diags);

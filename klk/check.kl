@@ -324,7 +324,7 @@ pub fn new_fs(ret: i64) -> Fs {
 /// A function as checking left it: its HIR.
 pub struct Done {
     id: i64,
-    func: Option<Func>,
+    func: Func,
     /// The key of a function `Names` doesn't have (a handler's, a
     /// closure's body), else empty.
     name: String,
@@ -588,7 +588,7 @@ impl Ck {
                 if let Some(TraitPart.Decl(provided)) = md.trait_ {
                     if !provided {
                         let s = self.stub(f, id);
-                        self.funcs.push(Done { id: id, func: Some(s), name: [] });
+                        self.funcs.push(Done { id: id, func: s, name: [] });
                         continue;
                     }
                 }
@@ -630,7 +630,7 @@ impl Ck {
             if let Some(at) = self.f.lost_at {
                 self.lost_at.push(hir.LostAt { func: hf.span, at: at });
             }
-            self.funcs.push(Done { id: id, func: Some(hf), name: [] });
+            self.funcs.push(Done { id: id, func: hf, name: [] });
             // (Its body's expressions are not read again: given back, to save
             // memory, SHM1.)
             self.g.tree.exprs.release(f.body);

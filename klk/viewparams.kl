@@ -475,7 +475,7 @@ fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, m: *const Model, f: i
         if k < 0 {
             continue;
         }
-        let Some(func) = fs[k].func else { continue };
+        let func = &fs[k].func;
         for l in func.locals.iter() {
             if class(g, m, l.ty, p) == C_BAD {
                 return Some(Reason { span: l.span, what: format("`", l.name, "` is ", types.a_code(g.tys.show(l.ty)[..]), ", which holds `", pname(g, p), "` in another type") });
