@@ -845,10 +845,17 @@ fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>
 fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, sites: bool, module_ok: bool, context: [dyn]String, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check.Ck {
     let text = match given {
         Some(t) => t,
-        None => match paths.read_to_string(path) {
-            Ok(t) => t,
-            Err(why) => {
-                os.eprint(format("klc: can't read ", text_arg(path), ": ", why, "\n"));
+        None => match os.read_file(path) {
+            Ok(t) => {
+                // (Not UTF-8: where, `FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`; D3.)
+                if let Some(m) = paths.utf8_error(text_arg(path)[..], t[..]) {
+                    os.eprint(format(m, "\n"));
+                    os.exit(1);
+                }
+                t
+            }
+            Err(e) => {
+                os.eprint(format("klc: can't read ", text_arg(path), ": ", paths.os_error(e), "\n"));
                 os.exit(1);
             }
         },

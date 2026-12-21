@@ -1420,7 +1420,25 @@ def cli_jobs(ctx):
             e.update(env)
             return scenario(ctx, jd, build, args, b'', env=e, cli=True)
         jobs.append(Job('cli', 'cli', f'cli {name}', fn))
+    # D3 (SELF_HOSTING_PLAN §98): a program's file that isn't UTF-8, `FILE:LINE:COL: invalid
+    # UTF-8 (byte 0xNN)` at its first bad byte (columns in characters; a sequence cut short at the
+    # end; a surrogate's encoding).
+
+    def bad(root):
+        for f, b in UTF8_FILES.items():
+            open(os.path.join(root, f), 'wb').write(b)
+    for args in UTF8_CASES:
+        def fn(ctx, jd, args=args):
+            e = dict(ctx.cli_env)
+            e['XDG_CACHE_HOME'] = os.path.join(jd, 'xdg')
+            return scenario(ctx, jd, bad, args, b'', env=e, cli=True)
+        jobs.append(Job('cli', 'cli', f'cli utf8 {" ".join(args)}', fn))
     return jobs
+
+
+UTF8_FILES = {'bad.kl': b'fn main() {\n    let s = "\xc3\xa9\xff";\n}\n', 'cut.kl': b'fn main() {}\n// \xe2\x82',
+              'surrogate.kl': b'fn main() {\n}\n/* \xed\xa0\x80 */\n'}
+UTF8_CASES = [['build', 'bad.kl'], ['run', 'bad.kl'], ['test', 'bad.kl'], ['build', 'cut.kl'], ['build', 'surrogate.kl']]
 
 
 # ---- driver ---------------------------------------------------------------------------------------

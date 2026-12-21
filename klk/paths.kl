@@ -3,8 +3,9 @@
 //!
 //! Stage: support. `read_module` and `read_to_string` read a file and report why not
 //! as klc's messages do (`Read`, `os_error`); `valid_up_to` finds how much of a byte
-//! string is valid UTF-8 (a source file must be all of it); `parent`, `file_stem` and
-//! `join` are `Path`'s.
+//! string is valid UTF-8 (a source file must be all of it), `utf8_error` where it stops
+//! (`FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`, D3); `parent`, `file_stem` and `join` are
+//! `Path`'s.
 //!
 //! Relies on: os. Called from modules.kl, merge.kl, pipeline.kl, main.kl and the tools.
 use os;
@@ -90,18 +91,45 @@ pub fn read_module(p: str) -> Read {
     }
 }
 
+/// D3 (decision 7): what a file `shown` whose bytes are `t` says if they
+/// aren't all UTF-8: `FILE:LINE:COL: invalid UTF-8 (byte 0xNN)`, at the
+/// first byte that doesn't start a valid character (LINE and COL from 1,
+/// COL counting characters, as diagnostics do); None if they all are.
+pub fn utf8_error(shown: str, t: str) -> Option<String> {
+    let v = valid_up_to(t);
+    if v >= t.len {
+        return None;
+    }
+    var line = 1;
+    var start = 0;
+    for i in 0..v {
+        if t[i] == '\n' {
+            line += 1;
+            start = i + 1;
+        }
+    }
+    var col = 1;
+    for i in start..v {
+        // (Not a continuation byte: a character's start.)
+        if t[i] < 0x80 || t[i] >= 0xc0 {
+            col += 1;
+        }
+    }
+    let digits = "0123456789abcdef";
+    let b = t[v] as i64;
+    let hex: [2]u8 = [digits[b / 16], digits[b % 16]];
+    Some(format(shown, ":", line, ":", col, ": invalid UTF-8 (byte 0x", hex[..] as str, ")"))
+}
+
 /// `std::fs::read_to_string`, as klc reads the program's file: its error
-/// texts.
+/// texts (an OS error's; a file that isn't UTF-8: `utf8_error`'s, D3).
 pub fn read_to_string(p: str) -> Result<String, String> {
     match os.read_file(p) {
         Err(e) => Err(os_error(e)),
-        Ok(t) => {
-            if valid_up_to(t) < t.len {
-                Err(format("stream did not contain valid UTF-8"))
-            } else {
-                Ok(t)
-            }
-        }
+        Ok(t) => match utf8_error(p, t[..]) {
+            Some(m) => Err(m),
+            None => Ok(t),
+        },
     }
 }
 

@@ -143,7 +143,7 @@ typed tree (`hir.Hir`), and a per-function state `Fs`. It produces the typed tre
 expression has a type, every method call is resolved to a function or a trait method, every
 binding has a mode, coercions are explicit. Generic bodies are checked once, against their bounds.
 Helper modules called from check.kl: cover.kl (the match usefulness algorithm, over hash-consed
-pattern nodes), expand.kl (the checker records the generic call edges, `call_edges` and
+pattern nodes; a `match`'s rows indexed by their heads, KF19), expand.kl (the checker records the generic call edges, `call_edges` and
 `trait_edges`, for the expansive-cycle test after hook A), regcheck.kl (consuming register reads,
 and which `wait until` conditions only an interrupt handler can change), instreg.kl (`classes_t`,
 the region classes of a callee's type parameters).

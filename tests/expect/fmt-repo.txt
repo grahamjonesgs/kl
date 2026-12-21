@@ -5656,6 +5656,9 @@ same
 == fmt tests/fail/match_errors.kl
 same
 
+== fmt tests/fail/match_many_arms.kl
+same
+
 == fmt tests/fail/match_too_complex.kl
 same
 

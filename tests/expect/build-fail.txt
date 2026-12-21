@@ -18875,6 +18875,36 @@ err| 36 |     match c { Color.Red => {}, Blue => {} }
 err|    |                                ^^^^
 err| 27 errors found
 
+== build tests/fail/match_many_arms.kl
+status 1
+err| tests/fail/match_many_arms.kl:6:5: error: non-exhaustive match: `i64.MIN..=-1`, `150`, `201` and 2 more not covered
+err| 6 |     match x {
+err|   |     ^
+err|   = note: add arms for them, or a `_` arm
+err| tests/fail/match_many_arms.kl:107:9: error: this pattern is never reached: this value is already matched above
+err| 107 |         50 => 100,
+err|     |         ^^
+err| tests/fail/match_many_arms.kl:157:9: error: this pattern is never reached: this value is already matched above
+err| 157 |         75 => 150,
+err|     |         ^^
+err| tests/fail/match_many_arms.kl:257:9: error: this pattern is never reached: this value is already matched above
+err| 257 |         125 => 250,
+err|     |         ^^^
+err| tests/fail/match_many_arms.kl:342:19: error: this pattern is never reached: this value is already matched above
+err| 342 |         90 | 91 | 50 => 30,
+err|     |                   ^^
+err| tests/fail/match_many_arms.kl:523:9: error: this pattern is never reached: this value is already matched above
+err| 523 |         "w7" => 120,
+err|     |         ^^^^
+err| tests/fail/match_many_arms.kl:558:5: error: non-exhaustive match: `Some(140)` not covered
+err| 558 |     match o {
+err|     |     ^
+err|   = note: add arms for them, or a `_` arm
+err| tests/fail/match_many_arms.kl:699:9: error: this pattern is never reached: the patterns above match every value it does
+err| 699 |         Some(3) => 140,
+err|     |         ^^^^^^^
+err| 8 errors found
+
 == build tests/fail/match_too_complex.kl
 status 1
 err| tests/fail/match_too_complex.kl:7:5: error: this match is too complex to check for the values it misses

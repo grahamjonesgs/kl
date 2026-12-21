@@ -18470,7 +18470,8 @@ impl Ck {
     fn check_coverage(var self, sty: i64, arms: ast.List, out: []const i64, span: Span) {
         let tys = [sty];
         self.cov.start();
-        var rows: [dyn]cover.Row = [];
+        // (The rows above, indexed by their heads: KF19.)
+        var rows = cover.Top.new();
         var ranges_lo: [dyn]Wide = [];
         var ranges_hi: [dyn]Wide = [];
         for ai in 0..arms.len {
@@ -18481,26 +18482,20 @@ impl Ck {
             // arm's patterns before it, pushed as they are checked and cut off
             // again after a guarded arm. They were copied for each pattern,
             // quadratic in the arms; KF9.)
-            let base = rows.len;
+            let base = rows.rows.len;
             for pi in 0..a.pats.len {
                 let p = self.ids_at(a.pats, pi);
                 let pspan = self.g.tree.pats[p].span;
                 let hp = hpats[pi];
                 let q0 = self.p_of(hp, sty);
                 let q = [q0];
-                let useful = self.cov.useful(&self.g.tys, rows[..], q[..], tys[..]);
+                let useful = self.cov.useful_top(&self.g.tys, &rows, q[..], tys[..]);
                 if self.cov.gave_up() {
                     self.too_complex(span, "match");
                     return;
                 }
                 if !useful {
-                    var total_above = false;
-                    for r in rows.iter() {
-                        if self.cov.total(r.ps[0]) {
-                            total_above = true;
-                        }
-                    }
-                    let why = if total_above {
+                    let why = if rows.any_total() {
                         format("an earlier pattern matches every value")
                     } else {
                         self.never_reached_why(q0, sty)
@@ -18556,8 +18551,8 @@ impl Ck {
                             let fb = self.cov.focused(q0, paths[oi][..], before_alts, true);
                             var fr: [dyn]i64 = [];
                             fr.push(fb);
-                            rows.push(cover.Row { ps: fr });
-                            let u = self.cov.useful(&self.g.tys, rows[..], qj[..], tys[..]);
+                            rows.push(&self.cov, cover.Row { ps: fr });
+                            let u = self.cov.useful_top(&self.g.tys, &rows, qj[..], tys[..]);
                             rows.pop();
                             if self.cov.gave_up() {
                                 self.too_complex(span, "match");
@@ -18572,14 +18567,14 @@ impl Ck {
                 }
                 var qr: [dyn]i64 = [];
                 qr.push(q0);
-                rows.push(cover.Row { ps: qr });
+                rows.push(&self.cov, cover.Row { ps: qr });
             }
             // Only an arm without a guard covers its patterns.
             if has_guard {
                 rows.truncate(base);
             }
         }
-        let mres = self.cov.missing(&self.g.tys, rows[..], tys[..]);
+        let mres = self.cov.missing_top(&self.g.tys, &rows, tys[..]);
         if self.cov.gave_up() {
             self.too_complex(span, "match");
             return;
@@ -18594,7 +18589,7 @@ impl Ck {
             Type.Unit => true,
             _ => false,
         };
-        let top = self.cov.top_ctors(&self.g.tys, sty, rows[..]);
+        let top = self.cov.top_ctors(&self.g.tys, sty, rows.rows[..]);
         var listed = false;
         if let Some(all) = top {
             if !is_single {
@@ -18602,7 +18597,7 @@ impl Ck {
                 for c in all.iter() {
                     let ts = self.cov.ctor_tys(&self.g.tys, sty, *c);
                     let n = ts.len;
-                    let sp = self.cov.spec(rows[..], *c, n);
+                    let sp = self.cov.spec_top(&rows, *c, n);
                     if let Some(w) = self.cov.missing(&self.g.tys, sp[..], ts[..]) {
                         wits.push(self.cov.ctor(*c, w[..]));
                     }
@@ -18610,7 +18605,7 @@ impl Ck {
             }
         }
         if !listed {
-            if let Some(w) = self.cov.missing(&self.g.tys, rows[..], tys[..]) {
+            if let Some(w) = self.cov.missing_top(&self.g.tys, &rows, tys[..]) {
                 for x in w.iter() {
                     wits.push(*x);
                 }

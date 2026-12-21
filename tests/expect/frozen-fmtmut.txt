@@ -1306,6 +1306,7 @@ tests/fail/lts_two_inputs_none.kl	s 1	o -	e 2312b5ff2fe4
 tests/fail/main_result_ok_value.kl	s 1	o -	e 06e346df9874
 tests/fail/main_result_view.kl	s 1	o -	e 76aa07d07e56
 tests/fail/match_errors.kl	s 0	o a0dd0111feb0	e -
+tests/fail/match_many_arms.kl	s 1	o -	e 6d557da50bbd
 tests/fail/match_too_complex.kl	s 1	o -	e c9a930096abf
 tests/fail/methods_borrows.kl	s 0	o d9b3ae95289b	e -
 tests/fail/methods_calls.kl	s 0	o 7ce49310b3e7	e -

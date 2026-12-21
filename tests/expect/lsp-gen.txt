@@ -7722,6 +7722,13 @@ blk 0 75e1a98292e2 fc0c9f78503a cd202b85988e b00d10f64357 2ec0b80f9c36 fa7d30827
 blk 8 4498b0f6090a
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/match_many_arms.kl
+status 0
+msgs 130 70e3c00280fe6deb
+blk 0 4fee2d851391 964d44b2ce78 e6cfc71921c2 2f1d673a0d01 d1b516d9032d 9da4d3c1cbb0 3bca8b2f9755 cedc99e866f5
+blk 8 70375dd578ed
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/match_too_complex.kl
 status 0
 msgs 130 2aee89fdbbed61c9

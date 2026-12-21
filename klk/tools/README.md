@@ -91,6 +91,7 @@ says how to read the records.
 | libpin.py | writes klk/libtext.kl, the embedded library; `--check` |
 | unicode_tables.rs, esc_ranges.rs | generate klk/unicode.kl and debugesc.kl's ranges from rustc's char tables (`rustc -O`, no crate) |
 | unicode_check.sh | klk/unicode.kl against Rust on every scalar value |
+| matchbench.py | `klc check` timed on `match`es of many arms (11 shapes, 100 to 60,000 arms), `--base K0` comparing the outputs byte for byte (KF19, §98) |
 | frames.py, stackmin.sh, spilltest.sh | klk's stack frames, its least stack per input, the spill file's hygiene |
 | board-run.sh, board-stage3.sh | the fixed point on the KlaussCPU board |
 | klpaths.py | the repository and the default klc, for every tool |

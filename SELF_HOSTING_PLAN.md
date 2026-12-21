@@ -15500,3 +15500,167 @@ bytes, klausscpu-linux 89,927,108: NIT-4 dropped the pass names' strings), 3 min
 head): its result is in the step's hand-off report, as is P3's check that
 only the expected difference is there (none: the stale fmt-repo record of klk/cfgdump.kl was
 removed by key).
+
+## 98. KF19 and D3: many-arm `match`es, invalid UTF-8 (2026-12-21)
+
+Phase D of the post-h2 plan (~/.cache/kl-posth2-tmp/posth2-design.md, N15 and N13; decision 7,
+Graham's, as the design recommended). Branch `kf19` from main 2693e13. Built by Opus. The
+match-checking code (cover.kl, check.kl's `check_coverage`) and the source loader's UTF-8 error
+(paths.kl, pipeline.kl `front_rec`) only.
+
+### 98.1 KF19: the cause
+
+The Fable review's #10 (~/.cache/kl-fable2/probe/src/ma60000.kl): `fn f(x: i64) -> i64 { match x
+{ 0 => 1, ..., 59999 => 60000, _ => 0 } }`, 14.6 s on the review's machine, 10.7 s here (`klc
+check`, main's klk). `perf record` of it: 55% in cover.kl `specialize`, 41% in `useful` (with its
+inlined `or_head`), nothing else above 0.3%.
+
+check.kl's `check_coverage` asks, for each pattern, `useful(rows, [q])` with `rows` the arms above
+it. Each call reads every row at its first level before it recurses: `or_head` (has a row
+alternatives at its head?) and `specialize` (the rows whose head can be `q`'s constructor, a few
+of them). So arm i costs O(i), and the `match` O(n²): about 1.8 × 10⁹ row visits at 60,000 arms.
+KF9 had taken out the copies of the rows and the per-arm list of heads; these scans were what was
+left. The same held at the end of a `match` without `_`: `missing` and check.kl's listing of what
+isn't covered specialize the rows once per piece of the integer type (two pieces per literal), so
+that form was quadratic too (38.7 s at 60,000 arms), and so was a literal `match` with many
+unreachable arms (the scan for "an earlier pattern matches every value").
+
+### 98.2 KF19: the fix
+
+cover.kl:
+- **`Top`**, the rows above a pattern as check.kl pushes and pops them (`push`; `pop` after an
+  alternative's check; `truncate` after a guarded arm), with their expansion (`expand`, row by
+  row: `ex`) and an index **`Ix`** of the expanded rows by their head: the `_` rows; the rows of
+  each constructor other than a wide range (`ct_key`: a variant, a bool, a one-value range, a
+  string, a struct's); the rows headed by a range of more than one value. Each list ascends;
+  pushing and popping at the end keeps it so. `totals` counts the rows that match every value.
+- **`useful_top`, `missing_top`, `spec_top`**: `useful`, `missing` and `spec` on `top.rows`, the
+  first level done through the index, **step for step**: the same ticks against
+  `COVERAGE_LIMIT`, the same sub-problems in the same order, the same `tried` keys (a sub-problem
+  whose rows are all of `ex` is keyed `*|q|tys`, the rows' text left out, after checking that
+  they are all of them, so two keys are equal exactly when `sub_key`'s were). The rows whose
+  head can be constructor `c` are the `_` rows merged in order with `c`'s own list and, for a
+  range, the wide ranges covering it (a scan of those only). `all_covered` and `any_covers` of
+  the heads become lookups. Below the first level the sub-problems are small and go to
+  `useful` and `missing` as before. A pattern that is itself a wide range goes to `useful`
+  whole (its split needs every range end above it).
+
+check.kl `check_coverage`: `rows` is a `cover.Top`; the scan for "an earlier pattern matches every
+value" is `rows.any_total()`.
+
+### 98.3 KF19: timings
+
+klk/tools/matchbench.py (new): one program per shape and size, `klc check` timed, and with
+`--base` the two compilers' outputs compared byte for byte. Before: main's klk (2693e13) built by
+kl-kf20's klc; after: this branch's, the same way (~/.cache/kl-kf19-tmp/klc-base, klc-new).
+
+Interleaved, on a loaded machine (load 11 to 14 on 24 cores; ~/.cache/kl-kf19-tmp/bench-final.txt;
+an earlier, quieter run gave the Fable case 10.7 s before, 0.25 s after). Seconds, after / before:
+
+| shape | 1,000 | 10,000 | 60,000 |
+|---|---|---|---|
+| `lit`: i64 literals and `_` (the Fable case's shape) | 0.01 / 0.01 | 0.04 / 0.21 | **0.22 / 7.08** |
+| `lit_ne`: the same without `_` (non-exhaustive) | 0.01 / 0.01 | 0.04 / 0.55 | 0.17 / 21.94 |
+| `lit_dup`: every 10th a repeat (unreachable) | 0.01 / 0.01 | 0.03 / 0.20 | 0.15 / 7.36 |
+| `ors`: `3k \| 3k+1 \| 3k+2`, some repeated | 0.01 / 0.01 | 0.03 / 0.19 | 0.13 / 6.73 |
+| `u8full`: a u8 past its 256 values | 0.01 / 0.01 | 0.04 / 0.24 | 0.25 / 10.18 |
+| `strs`: strings, some repeated | 0.01 / 0.01 | 0.03 / 0.21 | 0.13 / 8.99 |
+| `guards`: every 3rd guarded, a guarded binding | 0.02 / 0.02 | 0.07 / 0.18 | 0.39 / 5.43 |
+| `enum`: a 10,000-variant enum (30,000 below) | 0.01 / 0.02 | 0.20 / 0.70 | |
+| `ranges`: wide ranges, literals among them | 0.01 / 0.02 | 0.81 / 1.44 | |
+| `tuple`: `(i, b)` | 0.03 / 0.03 | 2.02 / 2.17 | |
+| `option`: `Some(i)` | 0.03 / 0.03 | 1.90 / 1.98 | |
+
+At 30,000 arms: enum 1.38 / 5.79, ranges 8.08 / 14.04, tuple 19.68 / 21.57, option 18.66 /
+18.92. At 100 arms every shape is 0.01 s both ways. The Fable file itself (ma60000.kl): 0.21 s,
+97.8 MB peak, before 6.69 s, 86.8 MB (the index's rows and lists, about 11 MB at 60,000 arms).
+
+The target (under 1 s at 60,000 arms) is met for every shape whose arms are literals, strings,
+variants or their alternatives. Unchanged within noise, and still quadratic (98.4): tuples, a
+variant's values, wide ranges.
+
+### 98.4 KF19: what stays quadratic
+
+Where the work is below the first level, or needs every range end:
+- a `match` of tuples or of a variant's values (`(i, b)`, `Some(i)`): the first level now finds
+  the matching rows at once, but they are all the rows, and the sub-problem built from them per
+  arm is scanned as before: 10,000 arms about 2 s, 30,000 about 20 s, both ways.
+- wide ranges as patterns (`10 * i..=10 * i + 5`): `split_rows` reads every range end above;
+  faster than before (the literal arms among them and the end use the index), still quadratic.
+
+An index per sub-problem kept as the rows grow (the first column of `specialize(rows, c)` grows
+with `rows`), and the range ends in an ordered set, would take these too. OPEN_ITEMS, KF19.
+
+### 98.5 KF19: the diagnostics are the same
+
+- matchbench.py `--base`: 11 shapes (literals with and without `_`, with duplicates,
+  alternatives, a u8 match past its 256 values, strings, wide ranges with shared ends and
+  literals inside, guards and a guarded binding, tuples, `Option`, a 10,000-variant enum with
+  missing and repeated variants) at 100, 1,000 and 10,000 arms, the first seven at 60,000:
+  every output identical.
+- `klc check` with both builds: the corpus (stages.py's 5,324 programs and targets, klk included) and SH5's 36,914 probes: 42,238 jobs, 3 differ, all D3's (the three probes that aren't UTF-8, §98.6); and directly the 2,791
+  .kl files of tests/run, fail, checked, lint, unit, guide, doc, klctest, libtests, debug and
+  examples, and klk itself.
+- Random programs (~/.cache/kl-kf19-tmp/fuzz.py): 4,800 programs of one to four `match`es of 1 to
+  40 arms over i64, u8, i8, bool, str, an enum, `Option<u8>`, `Option<E>`, `Option<(u8, u8)>`,
+  `(u8, bool)`, `(bool, Option<bool>)`, with literals, inclusive and exclusive and open ranges,
+  alternatives at any depth, `_`, bindings and guards: 0 differ.
+- The ticks: both builds again with `COVERAGE_LIMIT` = 40, so "too complex" is reached often (40
+  times in 100 random programs): 2,400 random programs, the 2,791 files and matchbench at 30 and
+  300 arms, 0 differ. So the step counts are the same, not only the answers.
+- tests/fail/match_many_arms.kl (new): 300 literals with four duplicates and no `_` ("... and 2
+  more not covered"), 85 three-way alternatives on a u8 with a repeated one, 150 strings with a
+  repeat, 150 `Some(i)` with a repeat and a gap: its eight messages, in order.
+
+### 98.6 D3: invalid UTF-8
+
+paths.kl `utf8_error(shown, t)`: `FILE:LINE:COL: invalid UTF-8 (byte 0xNN)` at the first byte
+where `valid_up_to` stops (a byte that starts no valid character, or a sequence cut short: its
+first byte), LINE and COL from 1, COL counting characters as diagnostics do; the byte in two
+lower-case hex digits. pipeline.kl `front_rec` (the program's file for `klc build`, `run`, `test`,
+`check`) prints it alone, as the design writes it, in place of `klc: can't read FILE: stream did
+not contain valid UTF-8`; an OS error is printed as before. `read_to_string`'s error for such a
+file is the same text, so its other callers (`klc lint`, doc's Markdown, gen-board, `check
+--fixes` and `dump-ide`, the dumps) now say `... can't read FILE: FILE:LINE:COL: invalid UTF-8
+(byte 0xNN)` (none had a stored record). The Fable probes: bad_utf8_comment.kl 1:4 0xff,
+bad_utf8_ident.kl 1:6 0xff, bad_utf8_str.kl 1:21 0xff, trunc_utf8_end.kl 2:4 0xe2, each as
+Python's decoder places it. Not changed (OPEN_ITEMS): a module's file (`it isn't UTF-8 text (a bad
+byte at offset N)` at its `use`, klc's own wording), `klc fmt` and the language server's rename.
+
+expect.py's cli family: five cases of their own (`cli utf8 ...`, a tree of three bad files:
+`bad.kl` with `é` before the bad byte, `cut.kl` ending inside a character, `surrogate.kl` with a
+surrogate's encoding): `build`, `run` and `test bad.kl` (`bad.kl:2:15: invalid UTF-8 (byte
+0xff)`), `build cut.kl` (`cut.kl:2:4`, 0xe2), `build surrogate.kl` (`surrogate.kl:3:4`, 0xed).
+
+### 98.7 Stored answers
+
+Each read, then stored with `--update KEY` (no other record changed in any tool; the targeted
+runs with `--match` before the updates, logs in ~/.cache/kl-kf19-tmp):
+- expect, 8 new: `build tests/fail/match_many_arms.kl` (build-fail: its eight messages, as in
+  98.5), `doc tests/fail/match_many_arms.kl --fragment` (doc-fail), `fmt
+  tests/fail/match_many_arms.kl` (fmt-repo, `same`), and the five `cli utf8 ...` (98.6);
+- lspgold, 1 new: `gen tests/fail/match_many_arms.kl` (the same eight diagnostics published);
+- frozen, 1 new: fmtmut `tests/fail/match_many_arms.kl` (its mutant is a syntax error, `expected
+  `,` or `}` after the match arm`, as fmt's mutants often are);
+- frozen, 3 changed (D3): probes `p-1723a183bfaf5fd4` (text.kl, `1:7`, 0xe9),
+  `p-4fb8c9ccb066e32a` (latin.kl, `2:4`, 0xff), `p-fb96ddfb625120be` (bad.kl, `2:4`, 0xff): their
+  stderr digest, `klc: can't read FILE: stream did not contain valid UTF-8` before, the new line
+  now; status 1 both ways.
+- frozen, 1 changed (D3, found by the first full gates run): genboard `mut085`, a gen-board
+  mutant of MMIO_MAP.md that cuts a character short: `klc gen-board: can't read MMIO_MAP.md:
+  stream did not contain valid UTF-8` before, `... can't read MMIO_MAP.md: MMIO_MAP.md:1653:47:
+  invalid UTF-8 (byte 0xe2)` now (gen-board reads through `read_to_string`, 98.6); status 1 both
+  ways.
+- unitgold: nothing (no unit program is affected).
+
+### 98.8 Gates
+
+`bootstrap/build.sh` (the tree of 4d6129e, the code of both steps): c0, c1, c2; the fixed point
+holds (IR_b == IR_c: x86_64-linux 93,258,996 bytes, klausscpu-linux 93,259,705, identical);
+klc-tools built. The first full `klk/tools/gates.sh` run (on 7485fdd, logs
+~/.cache/kl-kf19-tmp/gates): every gate PASS but frozen, whose one difference was genboard
+`mut085` (98.7), not yet stored. The full `klk/tools/gates.sh` runs again on this section's commit under the corpus lock
+and kl-heavy.sh (gates.sh, not refactor_check.py: KF19 and D3 add records, which the refactor gate
+refuses by design); its results are in the step's report, since a commit after the run would
+invalidate its log. KF19 and D3 change no program's IR or verdict: the delta board run is empty by
+construction (the design lists one for the batch; the supervisor's).
