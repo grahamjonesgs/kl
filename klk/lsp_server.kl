@@ -1400,19 +1400,10 @@ pub fn carried(a: *const Analysis) -> Json {
 /// made at the restore).
 pub fn carried_of(uri: str, digest: str, j: *const Json) -> Option<Carried> {
     var reads: [dyn]ReadRec = [];
-    let rs = match j.get("r") {
-        Some(x) => x,
-        None => return None,
-    };
-    let list = match rs.arr() {
-        Some(l) => l,
-        None => return None,
-    };
+    let rs = j.get("r")?;
+    let list = rs.arr()?;
     for x in list.iter() {
-        let f = match x.arr() {
-            Some(f) => f,
-            None => return None,
-        };
+        let f = x.arr()?;
         if f.len != 6 {
             return None;
         }
@@ -1429,10 +1420,7 @@ pub fn carried_of(uri: str, digest: str, j: *const Json) -> Option<Carried> {
         reads.push(ReadRec { path: format(path.unwrap()), open: false, got: got });
     }
     // (The C3 review's NIT-3: `p` a string or null, `x` a list of strings, as strictly as `r`.)
-    let pj = match j.get("p") {
-        Some(p) => p,
-        None => return None,
-    };
+    let pj = j.get("p")?;
     var program: Option<String> = None;
     if let Some(u) = pj.str() {
         program = Some(format(u));
@@ -1440,10 +1428,7 @@ pub fn carried_of(uri: str, digest: str, j: *const Json) -> Option<Carried> {
         return None;
     }
     let xl = match j.get("x") {
-        Some(xj) => match xj.arr() {
-            Some(l) => l,
-            None => return None,
-        },
+        Some(xj) => xj.arr()?,
         None => return None,
     };
     var context: [dyn]String = [];
