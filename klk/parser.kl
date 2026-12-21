@@ -1155,9 +1155,13 @@ impl Parser {
 
     /// `part NAME;` or `part of NAME;` at item level (P8b): `part`, an identifier and not a word
     /// of Kl's, followed by a name.
+    /// At `part NAME;` or `part of NAME;`, the whole shape: anything else starting with the word
+    /// `part` is parsed as before parts (P8b), so no text without them reads differently.
     fn at_part(self) -> bool {
-        match self.peek() {
-            Tok.Ident(n) => is_ident(self.peek_at(1)) && self.name(n) == "part",
+        match (self.peek(), self.peek_at(1)) {
+            (Tok.Ident(n), Tok.Ident(m)) if self.name(n) == "part" => {
+                self.peek_at(2) == Tok.Semi || (self.name(m) == "of" && is_ident(self.peek_at(2)) && self.peek_at(3) == Tok.Semi)
+            }
             _ => false,
         }
     }

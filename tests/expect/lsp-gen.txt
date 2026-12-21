@@ -8295,8 +8295,8 @@ tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/parts_not_listed/main.kl
 status 0
-msgs 99 a92c49eaecf1a70b
-blk 0 87e5107cb037 dedfded8cec6 80d6ae99e839 952009f54e85 28d86589a50b 6615d9bb6de1 7f7bd00f3a87
+msgs 99 b99ef2b9ad961bb2
+blk 0 87e5107cb037 dedfded8cec6 80d6ae99e839 b560c0316660 28d86589a50b 6615d9bb6de1 7f7bd00f3a87
 tree 0 e3b0c44298fc1c14
 
 == gen tests/fail/parts_private/main.kl
