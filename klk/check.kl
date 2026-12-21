@@ -1235,11 +1235,11 @@ impl Ck {
 
     // ---- types: klc's `compatible`, `mismatch`, `fit` ----
 
-    pub fn coerces(var self, found: i64, want: i64) -> bool {
+    pub fn coerces(self, found: i64, want: i64) -> bool {
         coerces(&self.g.tys, found, want)
     }
 
-    pub fn compatible(var self, found: i64, want: i64) -> bool {
+    pub fn compatible(self, found: i64, want: i64) -> bool {
         self.coerces(found, want) || self.g.tys.is_flexible(found) || self.g.tys.contains_error(want) || self.g.tys.contains_error(found)
     }
 
@@ -1643,7 +1643,7 @@ impl Ck {
     }
 
     /// `place_access`: can the place `p` be written?
-    pub fn place_access(var self, p: i64) -> Access {
+    pub fn place_access(self, p: i64) -> Access {
         match self.kind_of(p) {
             hir.ExprKind.Local(id) => {
                 if self.f.local_info[id].mutable {
@@ -1914,7 +1914,7 @@ impl Ck {
     }
 
     /// `holder`: the variable or field a view is held in.
-    pub fn holder(var self, e: i64) -> Option<Holder> {
+    pub fn holder(self, e: i64) -> Option<Holder> {
         match self.kind_of(e) {
             hir.ExprKind.Local(id) => Some(Holder { name: self.f.locals[id].name.clone(), at: Some(self.f.local_info[id].span) }),
             hir.ExprKind.Global(id) => Some(Holder { name: hir.shown_msg(self.g.globals[id].name[..]), at: Some(self.g.globals[id].span) }),
@@ -3101,7 +3101,7 @@ impl Ck {
         is_place
     }
 
-    pub fn dest_of(var self, p: i64) -> Dest {
+    pub fn dest_of(self, p: i64) -> Dest {
         match self.kind_of(p) {
             hir.ExprKind.Local(_) | hir.ExprKind.Global(_) => match self.holder(p) {
                 Some(h) => Dest { kind: DestKind.Var, a: h.name.clone(), b: [], ty: match self.kind_of(p) {
@@ -3755,7 +3755,7 @@ impl Ck {
     }
 
     /// `value_names`: the names a misspelt value may mean (locals first).
-    fn value_names(var self, at: Span, before_dot: bool) -> [dyn]String {
+    fn value_names(self, at: Span, before_dot: bool) -> [dyn]String {
         let m = self.g.mods.at(at.lo as i64);
         var local: [dyn]String = [];
         if !self.f.in_global {
@@ -4019,7 +4019,7 @@ impl Ck {
     }
 
     /// `join`: what two types both convert to.
-    pub fn join(var self, a: i64, b: i64) -> Option<i64> {
+    pub fn join(self, a: i64, b: i64) -> Option<i64> {
         if self.coerces(a, b) {
             Some(b)
         } else if self.coerces(b, a) {
@@ -4933,7 +4933,7 @@ impl Ck {
     }
 
     /// cdata.rs's `bitfield_of` (b2's): a bitfield's place.
-    fn bitfield_of(var self, p: i64) -> bool {
+    fn bitfield_of(self, p: i64) -> bool {
         if let hir.ExprKind.Field(b, i) = self.kind_of(p) {
             if let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) {
                 let bits = &self.g.tys.structs[id].bits;
@@ -9095,7 +9095,7 @@ impl Ck {
     }
 
     /// A built-in `Option`'s or `Result`'s kind and type arguments.
-    fn builtin_args(var self, t: i64) -> Option<(types.Builtin, [dyn]i64)> {
+    fn builtin_args(self, t: i64) -> Option<(types.Builtin, [dyn]i64)> {
         let (b, id) = self.builtin_of(t)?;
         var a: [dyn]i64 = [];
         if b == types.Builtin.Option {
@@ -11677,7 +11677,7 @@ impl Ck {
     }
 
     /// A struct's fields, or a tagged enum's variants' (`V.i`).
-    fn named_fields(var self, t: i64) -> [dyn]NamedField {
+    fn named_fields(self, t: i64) -> [dyn]NamedField {
         var out: [dyn]NamedField = [];
         match self.g.tys.ty(t) {
             Type.Struct(id) => {
@@ -14895,7 +14895,7 @@ impl Ck {
         self.diags.push(Diag.error(span, format(op, " can't be applied to a `", shown, "`: a `Formatter` is no value")).note(None, format(names.FORMATTER_USE)));
     }
 
-    fn formatter_operand(var self, x: i64) -> Option<i64> {
+    fn formatter_operand(self, x: i64) -> Option<i64> {
         var ops: [dyn]i64 = [];
         match self.kind_of(x) {
             hir.ExprKind.Swap(a, b) => {
@@ -15382,7 +15382,7 @@ impl Ck {
 
     /// `names_device`: does `e` name a device (`Dev`) or a register
     /// (`Dev.reg`), not a local?
-    fn names_device(var self, e: i64) -> bool {
+    fn names_device(self, e: i64) -> bool {
         let x = match self.ast_kind(e) {
             ast.ExprKind.Field(b, _) => b,
             _ => e,
@@ -17840,7 +17840,7 @@ impl Ck {
             .help(format("split it: match on one part, then on the next in an inner `match`")));
     }
 
-    fn one_row(var self, p: i64) -> [dyn]cover.Row {
+    fn one_row(self, p: i64) -> [dyn]cover.Row {
         var ps: [dyn]i64 = [];
         ps.push(p);
         var rows: [dyn]cover.Row = [];
@@ -17882,7 +17882,7 @@ impl Ck {
     }
 
     /// coverage.rs's `shown`: a witness as Kl writes it.
-    fn cov_shown(var self, p: i64, t: i64) -> String {
+    fn cov_shown(self, p: i64, t: i64) -> String {
         let tag = self.cov.nodes[p].tag;
         if tag == cover.P_OR {
             let ks = self.cov.nodes[p].kids.clone();
@@ -17975,7 +17975,7 @@ impl Ck {
 
     /// `nested_ors`: the alternatives nested in pattern `ap` (checked as
     /// `hp`, of type `t`), each as its path and its alternatives' spans.
-    fn nested_ors(var self, ap: i64, hp: i64, t: i64, path: *[dyn]i64, paths: *[dyn][dyn]i64, spans: *[dyn][dyn]Span) {
+    fn nested_ors(self, ap: i64, hp: i64, t: i64, path: *[dyn]i64, paths: *[dyn][dyn]i64, spans: *[dyn][dyn]Span) {
         var kids: [dyn]i64 = [];
         var kid_ap: [dyn]i64 = [];
         var kid_hp: [dyn]i64 = [];
@@ -18067,7 +18067,7 @@ impl Ck {
         }
     }
 
-    fn nested_variant_kids(var self, fs: Option<ast.List>, hk: hir.Pat, t: i64, kids: *[dyn]i64, kid_ap: *[dyn]i64, kid_hp: *[dyn]i64, kid_t: *[dyn]i64) {
+    fn nested_variant_kids(self, fs: Option<ast.List>, hk: hir.Pat, t: i64, kids: *[dyn]i64, kid_ap: *[dyn]i64, kid_hp: *[dyn]i64, kid_t: *[dyn]i64) {
         let Some(aps) = fs else { return };
         let (vi, hl) = match hk {
             hir.Pat.Variant(vi, l) => (vi, l),
@@ -18536,7 +18536,7 @@ impl Ck {
             .note(None, format("add arms for them, or a `_` arm")));
     }
 
-    fn never_reached_why(var self, q0: i64, sty: i64) -> String {
+    fn never_reached_why(self, q0: i64, sty: i64) -> String {
         let n = &self.cov.nodes[q0];
         if n.tag == cover.P_C {
             let c = n.c;
@@ -19268,14 +19268,14 @@ impl Ck {
 
 impl Ck {
     /// option.rs `programs_type`.
-    fn programs_type(var self, t: i64) -> bool {
+    fn programs_type(self, t: i64) -> bool {
         let Some(h) = self.g.tys.head_of(t) else { return false };
         let Some(m) = traits.module_of_head(&self.g, h) else { return false };
         m < self.g.mods.list.len && !self.g.mods.list[m].builtin
     }
 
     /// option.rs `from_writable`.
-    fn from_writable(var self, se: i64, re: i64) -> bool {
+    fn from_writable(self, se: i64, re: i64) -> bool {
         let plain = match self.g.tys.ty(re) {
             Type.Struct(id) => id < self.g.tys.structs.len && self.g.tys.structs[id].params.len == 0 && self.g.tys.structs[id].inst.is_none() && self.g.tys.structs[id].generic.is_none() && !self.g.tys.structs[id].tuple,
             Type.Enum(id) => id < self.g.tys.enums.len && self.g.tys.enums[id].params.len == 0 && self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none(),
@@ -20836,7 +20836,7 @@ impl Ck {
 
     /// `generic_head`: the template a generic type is an instance of (a
     /// built-in's or the program's), as one number: kind × 2^40 + id.
-    fn generic_head(var self, t: i64) -> Option<i64> {
+    fn generic_head(self, t: i64) -> Option<i64> {
         let big = 1099511627776;
         match self.g.tys.ty(t) {
             Type.Struct(id) => {
@@ -22348,7 +22348,7 @@ impl Ck {
     }
 
     /// "no bounds" or "the bounds `A + B`" of parameter `q`.
-    fn has_bounds_text(var self, q: i64) -> String {
+    fn has_bounds_text(self, q: i64) -> String {
         let ws = copy_i64s(self.g.tys.params[q].written[..]);
         if ws.len == 0 {
             return format("no bounds");
@@ -22808,7 +22808,7 @@ impl Ck {
     }
 
     /// `traits_visible`: the traits code at `at` sees.
-    fn traits_visible(var self, at: Span) -> [dyn]i64 {
+    fn traits_visible(self, at: Span) -> [dyn]i64 {
         let m = self.g.mods.at(at.lo as i64);
         var used: [dyn]i64 = [];
         if m >= 0 && m < self.g.mods.list.len {
@@ -22968,7 +22968,7 @@ impl Ck {
 
     /// `receiver_levels`: the types a receiver of type `t` may be the
     /// `Self` of, outer first: (level, type).
-    fn receiver_levels(var self, t: i64) -> [dyn]hir.IdPair {
+    fn receiver_levels(self, t: i64) -> [dyn]hir.IdPair {
         var out: [dyn]hir.IdPair = [];
         let tt = self.g.tys.ty(t);
         let skip0 = match tt {
@@ -23836,7 +23836,7 @@ impl Ck {
 
     /// check.rs's `only_called` (KF3-2): the error for function `id`,
     /// named `n`, used as a value at `span` when it can only be called.
-    fn only_called(var self, id: i64, n: str, span: Span) -> Option<Diag> {
+    fn only_called(self, id: i64, n: str, span: Span) -> Option<Diag> {
         let at = self.g.funcs[id].span;
         if self.g.funcs[id].unsafe_ {
             return Some(Diag.error(span, format("`", n, "` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
@@ -25136,7 +25136,7 @@ impl Ck {
     // ---- SH2c2b: G1's type sites (check.rs `form_live`) ----
 
     /// Are `gens` the parameters of the literal `infer` checks?
-    fn form_here(var self, gens: []const i64) -> bool {
+    fn form_here(self, gens: []const i64) -> bool {
         let Some(fl) = self.form_live else { return false };
         let el = self.g.tys.elems(fl);
         if el.len != gens.len {
@@ -26963,7 +26963,7 @@ impl Ck {
 
     /// `hidden_prelude_note`: a conversion trait, `Iterator` or E's trait
     /// that a name of this module hides.
-    fn hidden_prelude_note(var self, t: i64, at: Span) -> Option<String> {
+    fn hidden_prelude_note(self, t: i64, at: Span) -> Option<String> {
         let l = self.g.tys.traits.lang;
         let one = Some(t);
         if !(l.from == one || l.into == one || l.try_from == one || l.try_into == one || l.iterator == one || l.from_iterator == one || l.double_ended == one) {

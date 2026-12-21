@@ -1093,7 +1093,7 @@ impl Tys {
         self.nodes[id]
     }
 
-    pub fn int(var self, i: IntTy) -> i64 {
+    pub fn int(self, i: IntTy) -> i64 {
         INT0 + i as i64
     }
 
@@ -1993,7 +1993,7 @@ impl Tys {
 
     // ---- type parameters ---------------------------------------------------
 
-    pub fn has_param(var self, t: i64) -> bool {
+    pub fn has_param(self, t: i64) -> bool {
         match self.ty(t) {
             Type.Param(_) => true,
             Type.DynPtr(_, _) | Type.Erased(_) => {
@@ -2058,7 +2058,7 @@ impl Tys {
         }
     }
 
-    fn any_param(var self, l: i64) -> bool {
+    fn any_param(self, l: i64) -> bool {
         for x in self.elems(l) {
             if self.has_param(x) {
                 return true;
@@ -3645,7 +3645,7 @@ impl Tys {
         false
     }
 
-    pub fn holds_view_struct(var self, t: i64) -> bool {
+    pub fn holds_view_struct(self, t: i64) -> bool {
         if self.view_struct(t) {
             return true;
         }
@@ -3854,7 +3854,7 @@ impl Tys {
         }
     }
 
-    pub fn borrowing_iters(var self, t: i64) -> [dyn]i64 {
+    pub fn borrowing_iters(self, t: i64) -> [dyn]i64 {
         let all = self.borrowing_iters_all(t);
         var out: [dyn]i64 = [];
         for x in all {
@@ -3871,13 +3871,13 @@ impl Tys {
         out
     }
 
-    pub fn borrowing_iters_all(var self, t: i64) -> [dyn]i64 {
+    pub fn borrowing_iters_all(self, t: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         self.biters(t, &out);
         out
     }
 
-    fn biters(var self, t: i64, out: *[dyn]i64) {
+    fn biters(self, t: i64, out: *[dyn]i64) {
         match self.ty(t) {
             Type.Struct(id) => {
                 if self.is_borrowing_iter(t) {
@@ -4078,7 +4078,7 @@ impl Tys {
         }
     }
 
-    pub fn holds_formatter(var self, t: i64) -> bool {
+    pub fn holds_formatter(self, t: i64) -> bool {
         match self.ty(t) {
             Type.Formatter => true,
             Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => self.holds_formatter(self.inner(t).unwrap()),
@@ -4360,7 +4360,7 @@ impl Tys {
 
     // ---- f64, comparisons, `#[repr]` -----------------------------------------------
 
-    pub fn has_f64(var self, t: i64) -> bool {
+    pub fn has_f64(self, t: i64) -> bool {
         match self.ty(t) {
             Type.F64 => true,
             Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => self.has_f64(self.inner(t).unwrap()),
@@ -4489,12 +4489,12 @@ impl Tys {
         }
     }
 
-    pub fn has_repr(var self, t: i64) -> bool {
+    pub fn has_repr(self, t: i64) -> bool {
         var seen: [dyn]i64 = [];
         self.has_repr_go(t, &seen)
     }
 
-    fn has_repr_go(var self, t: i64, seen: *[dyn]i64) -> bool {
+    fn has_repr_go(self, t: i64, seen: *[dyn]i64) -> bool {
         match self.ty(t) {
             Type.Array(e, _) => self.has_repr_go(e, seen),
             Type.Struct(id) => {
@@ -4966,7 +4966,7 @@ impl Tys {
     /// `t` hold an instance LT2u marked (G4), through type arguments,
     /// tuples' elements, owners, views and function types? Such a type
     /// exists only by LT2u's admissions.
-    pub fn holds_marked(var self, t: i64) -> bool {
+    pub fn holds_marked(self, t: i64) -> bool {
         match self.ty(t) {
             Type.Struct(id) => {
                 if !self.has_struct(id) {
@@ -5463,7 +5463,7 @@ impl Tys {
         false
     }
 
-    fn ops_params_in(var self, t: i64, out: *[dyn]i64, seen: *[dyn]i64) {
+    fn ops_params_in(self, t: i64, out: *[dyn]i64, seen: *[dyn]i64) {
         if seen_has(seen[..], t) {
             return;
         }
@@ -6098,7 +6098,7 @@ impl Tys {
     }
 
     /// The substitution of a trait's `Self` and parameters.
-    pub fn trait_map(var self, inst: i64, self_ty: i64) -> [dyn]Sub {
+    pub fn trait_map(self, inst: i64, self_ty: i64) -> [dyn]Sub {
         var map: [dyn]Sub = [];
         let tr = self.inst_trait(inst);
         if tr < 0 || tr >= self.traits.defs.len {
@@ -6394,7 +6394,7 @@ impl Tys {
 
     /// Milestone E's rule: `V` and `A` (as a `Pair`) for `ty:
     /// FromIterator<arg>`.
-    pub fn from_iter_rule(var self, ty: i64, arg: Option<i64>) -> Option<Pair> {
+    pub fn from_iter_rule(self, ty: i64, arg: Option<i64>) -> Option<Pair> {
         let Some(y0) = arg else { return None };
         let Type.Tagged(x) = self.ty(ty) else { return None };
         let Type.Tagged(y) = self.ty(y0) else { return None };
@@ -6615,7 +6615,7 @@ impl Tys {
 
     /// The types a built-in implementation of generic trait `t` takes as
     /// its first argument for `Self` = `ty`.
-    pub fn builtin_candidates(var self, ty: i64, t: i64) -> [dyn]i64 {
+    pub fn builtin_candidates(self, ty: i64, t: i64) -> [dyn]i64 {
         let l = self.traits.lang;
         var ints: [dyn]i64 = [];
         for i in IntTy.all() {
@@ -7238,12 +7238,12 @@ impl Tys {
     /// destination, LT2u-c: `*X`, `[]X`, `*dyn`), at any depth through
     /// by-value aggregates, instances' arguments, owners and read-only views?
     /// A type parameter doesn't count; each type is walked once.
-    pub fn writable_dest(var self, t: i64) -> bool {
+    pub fn writable_dest(self, t: i64) -> bool {
         var seen: collections.HashSet<i64> = collections.HashSet.new();
         self.wd_go(t, &seen)
     }
 
-    fn wd_go(var self, t: i64, seen: *collections.HashSet<i64>) -> bool {
+    fn wd_go(self, t: i64, seen: *collections.HashSet<i64>) -> bool {
         if !seen.insert(t) {
             return false;
         }

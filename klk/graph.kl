@@ -1307,17 +1307,17 @@ impl Bd {
         self.p.tys.view_like(t) || (self.active && self.p.tys.holder_type(t))
     }
 
-    fn holder(var self, t: i64) -> bool {
+    fn holder(self, t: i64) -> bool {
         self.active && self.p.tys.holder_type(t)
     }
 
-    fn holder_local(var self, id: i64) -> bool {
+    fn holder_local(self, id: i64) -> bool {
         let t = self.lty(id);
         self.holder(t)
     }
 
     /// Is the function's result a holder written `+ 'a` (W10)?
-    fn ret_ok(var self) -> bool {
+    fn ret_ok(self) -> bool {
         if !self.active {
             return false;
         }
@@ -1671,7 +1671,7 @@ impl Bd {
 
     /// F2's link (milestone LT1+): each view and its held snapshot, sorted,
     /// without repeats.
-    fn compute_held_pairs(var self) -> [dyn]IdPair {
+    fn compute_held_pairs(self) -> [dyn]IdPair {
         var held: [dyn]IdPair = [];
         for i in 0..self.held_of.len() {
             let v = self.held_of.key_at(i);
@@ -1998,7 +1998,7 @@ impl Bd {
     /// `aliases` (milestone A): is the value of a block, `if` or `match`
     /// read in place, a place's own storage (`print({ s })`), which isn't a
     /// temporary?
-    fn aliases(var self, e: i64) -> bool {
+    fn aliases(self, e: i64) -> bool {
         match self.kind(self.strip(e)) {
             ExprKind.Block(b) => self.tail_aliases(b),
             ExprKind.If(_, t, els) => {
@@ -2023,7 +2023,7 @@ impl Bd {
         }
     }
 
-    fn tail_aliases(var self, b: i64) -> bool {
+    fn tail_aliases(self, b: i64) -> bool {
         match self.p.hir.blocks[b].tail {
             Some(t) => self.is_place(self.strip(t)) || self.aliases(t),
             None => false,
@@ -2750,7 +2750,7 @@ impl Bd {
     /// `through_raw` (milestone LT2x, fix round 3): is `e` reached through
     /// raw memory: a raw slice or pointer, or a place through a raw
     /// pointer's deref or a raw slice's element?
-    fn through_raw(var self, e: i64) -> bool {
+    fn through_raw(self, e: i64) -> bool {
         if self.raw_view(self.ety(e)) {
             return true;
         }
@@ -3105,7 +3105,7 @@ impl Bd {
 
     /// `through_raw_place`: is the place `e` reached through a raw pointer
     /// or raw slice (memory the checker doesn't follow)?
-    fn through_raw_place(var self, e: i64) -> bool {
+    fn through_raw_place(self, e: i64) -> bool {
         match self.kind(self.strip(e)) {
             ExprKind.Index(b, _) => self.p.tys.is_raw(self.ety(b)) || self.through_raw_place(b),
             ExprKind.Deref(b) => self.p.tys.is_raw(self.ety(b)) || self.through_raw_place(b),
@@ -3210,7 +3210,7 @@ impl Bd {
     /// `r9_place_text` (milestone R9H, LD741): a place through an R9
     /// parameter as written (`(**x).name`, `*(*p).1`, `(**x)[..]`), for
     /// R9H's text.
-    fn r9_place_text(var self, e: i64) -> Option<String> {
+    fn r9_place_text(self, e: i64) -> Option<String> {
         match self.kind(e) {
             ExprKind.Local(id) => Some(format(self.local_name(id))),
             ExprKind.Temp(x, _) => self.r9_place_text(x),
@@ -3242,7 +3242,7 @@ impl Bd {
         }
     }
 
-    fn r9_inner(var self, b: i64) -> Option<String> {
+    fn r9_inner(self, b: i64) -> Option<String> {
         match self.r9_place_text(b) {
             Some(t) => {
                 if text.starts_with(t[..], "*") {
@@ -3394,7 +3394,7 @@ impl Bd {
     }
 
     /// `view_root_text`: the view variable a place is reached through.
-    fn view_root_text(var self, e: i64) -> Option<String> {
+    fn view_root_text(self, e: i64) -> Option<String> {
         match self.kind(e) {
             ExprKind.Field(b, _) => self.view_root_text(b),
             ExprKind.Index(b, _) => self.view_root_in(b),
@@ -3403,7 +3403,7 @@ impl Bd {
         }
     }
 
-    fn view_root_in(var self, b: i64) -> Option<String> {
+    fn view_root_in(self, b: i64) -> Option<String> {
         let isv = self.p.tys.is_view(self.ety(b));
         match self.kind(b) {
             ExprKind.Local(id) => {
@@ -3988,7 +3988,7 @@ impl Bd {
         self.swap_store(&sb, xa, b);
     }
 
-    fn raw_addr(var self, x: i64) -> bool {
+    fn raw_addr(self, x: i64) -> bool {
         match self.kind(self.strip(x)) {
             ExprKind.AddrOf(q) => self.through_raw_place(q),
             _ => false,
@@ -4778,7 +4778,7 @@ impl Bd {
 
     /// `own_dynamic` (LD587): does holders.kl judge the str holder value `e`
     /// dynamic?
-    fn own_dynamic(var self, e: i64) -> bool {
+    fn own_dynamic(self, e: i64) -> bool {
         match self.kind(self.strip(e)) {
             ExprKind.Local(id) => contains(self.hinfo.dynamic[..], id),
             _ => {
@@ -4900,7 +4900,7 @@ impl Bd {
     }
 
     /// The holder local a W4/W5 receiver names (-1: none).
-    fn receiver_holder(var self, q: i64) -> i64 {
+    fn receiver_holder(self, q: i64) -> i64 {
         var t = -1;
         match self.kind(self.strip(q)) {
             ExprKind.AddrOf(x) => t = x,
@@ -5572,7 +5572,7 @@ impl Bd {
 
     /// The places that are the value of `e` (`aliases`), whose root is
     /// neither a local declared in `span` nor a temporary (`read_holding`).
-    fn tail_places(var self, e: i64, span: Span, out: *[dyn]i64) {
+    fn tail_places(self, e: i64, span: Span, out: *[dyn]i64) {
         let x = self.strip(e);
         if self.is_place(x) {
             if self.outer_root(x, span) {
@@ -5606,7 +5606,7 @@ impl Bd {
 
     /// Is place `e`'s root a global, a local declared outside `span`, or
     /// reached through a view (`tail_places`)?
-    fn outer_root(var self, e: i64, span: Span) -> bool {
+    fn outer_root(self, e: i64, span: Span) -> bool {
         var x = self.strip(e);
         loop {
             match self.kind(x) {
@@ -5954,7 +5954,7 @@ impl Bd {
     /// `drop_warning`: the drop warning's notes, for parameter `p`, the
     /// bound's fix and (`free_at`, where the warning's `free` is written)
     /// the `drop` fix.
-    fn drop_warning(var self, d: Diag, p: i64, free_at: Option<u32>) -> Diag {
+    fn drop_warning(self, d: Diag, p: i64, free_at: Option<u32>) -> Diag {
         let n = format(self.p.tys.params[p].name);
         let span = self.p.tys.params[p].span;
         let be = types.bound_edit(&self.p.tys.params[p], &self.p.tys.traits, self.p.text_after(self.p.tys.params[p].decl.hi as i64), "Copy");
@@ -7270,7 +7270,7 @@ fn ek_take(b: *Bd, e: i64, fl: i64) -> i64 {
 impl Bd {
     /// The local a place of it reached through no view is (milestone LT1+,
     /// F7): `x`, `x.f`, `x[i]` of an owner `x` holds (-1: none).
-    fn local_of_place(var self, x: i64) -> i64 {
+    fn local_of_place(self, x: i64) -> i64 {
         match self.kind(self.strip(x)) {
             ExprKind.Local(id) => id,
             ExprKind.Field(b, _) => self.local_of_place(b),
@@ -7534,7 +7534,7 @@ impl Bd {
     /// The top-level parts of a split declaration `ty` holding its leaves of
     /// lifetime `k` (milestone LT1b-2, for messages): fields by name, a
     /// variant's values `A.0`.
-    fn lt_part_names(var self, ty: i64, leaves: []const hir.Leaf, k: i64) -> [dyn]String {
+    fn lt_part_names(self, ty: i64, leaves: []const hir.Leaf, k: i64) -> [dyn]String {
         var v: [dyn]String = [];
         for li in 0..leaves.len {
             let l = &leaves[li];
@@ -8519,12 +8519,12 @@ impl Bd {
     }
 
     /// `holds_raw`: does a value of type `t` hold a raw pointer?
-    fn holds_raw(var self, t: i64) -> bool {
+    fn holds_raw(self, t: i64) -> bool {
         var seen: [dyn]i64 = [];
         self.holds_raw_go(t, &seen)
     }
 
-    fn holds_raw_go(var self, t: i64, seen: *[dyn]i64) -> bool {
+    fn holds_raw_go(self, t: i64, seen: *[dyn]i64) -> bool {
         match self.ty(t) {
             Type.Ptr(_, View.Raw) => return true,
             Type.Slice(_, View.Raw) => return true,
@@ -9200,7 +9200,7 @@ impl Bd {
     /// `binds_at`: the names pattern `q` (matching a value of type `t`)
     /// binds, each with the projections from the matched value to its part
     /// and that part's type, in order.
-    fn binds_at(var self, q: i64, t: i64, projs: *[dyn]i64, out: *[dyn]BindAt) {
+    fn binds_at(self, q: i64, t: i64, projs: *[dyn]i64, out: *[dyn]BindAt) {
         match self.p.hir.pats[q] {
             Pat.Bind(id, _) => out.push(BindAt { id: id, projs: projs.clone(), ty: t }),
             Pat.At(id, _, r) => {
@@ -10092,7 +10092,7 @@ impl Bd {
     /// The builder's inputs for function `f` (whether it is active, its str
     /// holders' judgement, its R9 parameters, F8), one line on stderr unless
     /// `GQUIET`.
-    fn inputs_line(var self, f: i64, gate: bool) {
+    fn inputs_line(self, f: i64, gate: bool) {
         var o = format("inputs F", f, " gate ", gate, " active ", self.active, " dynamic [");
         for i in 0..self.hinfo.dynamic.len {
             if i > 0 {
@@ -10359,7 +10359,7 @@ pub struct HoverNote {
 impl Bd {
     /// The hover notes of function `f`'s holder locals (LT2x, LD569), into
     /// `NOTES`.
-    fn holder_notes(var self, f: i64) {
+    fn holder_notes(self, f: i64) {
         let nl = self.p.funcs[f].locals.len;
         for id in 0..nl {
             let ty = self.p.funcs[f].locals[id].ty;

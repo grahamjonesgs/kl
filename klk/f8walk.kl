@@ -212,11 +212,11 @@ struct Walk<'p> {
 }
 
 impl<'p> Walk<'p> {
-    fn ety(var self, e: i64) -> i64 {
+    fn ety(self, e: i64) -> i64 {
         self.p.hir.exprs[e].ty
     }
 
-    fn strip(var self, e: i64) -> i64 {
+    fn strip(self, e: i64) -> i64 {
         match self.p.hir.exprs[e].kind {
             ExprKind.Temp(x, _) => self.strip(x),
             ExprKind.MoveOut(x) => self.strip(x),

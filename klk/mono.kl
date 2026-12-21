@@ -3934,7 +3934,7 @@ impl Mono {
     }
 
     /// An instance's name in a message: its symbol's, else its template's.
-    fn inst_what(var self, id: i64, g: i64) -> String {
+    fn inst_what(self, id: i64, g: i64) -> String {
         match self.p.funcs[id].sym {
             Some(s) => s.shown.clone(),
             None => hir.shown_msg(self.p.funcs[g].name[..]),

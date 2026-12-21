@@ -1511,7 +1511,7 @@ impl Loans {
     /// the conflict `d` with loan `l`, made at `pl`: the access through a
     /// part of a one-lifetime view struct that may view two places or more,
     /// else the loan taken so. Nothing where the walk can't tell.
-    fn struct_part_note(var self, b: *Bd, st: *const LState, pl: Place, l: i64, d: *Diag) {
+    fn struct_part_note(self, b: *Bd, st: *const LState, pl: Place, l: i64, d: *Diag) {
         if l < 0 {
             return;
         }
@@ -2952,7 +2952,7 @@ impl Loans {
         graph.ClassRec { class: class, some: true, part: [], exact: false }
     }
 
-    fn conflict_at(var self, b: *Bd, st: *const LState, k: i64, i: i64, live: []const i64, path: i64, approx: bool, exempt: []const i64, through: []const i64, reader: []const i64, use_own: bool, chain: []const i64, skip: i64, acc: i64, span: Span, errs: *[dyn]Found) {
+    fn conflict_at(self, b: *Bd, st: *const LState, k: i64, i: i64, live: []const i64, path: i64, approx: bool, exempt: []const i64, through: []const i64, reader: []const i64, use_own: bool, chain: []const i64, skip: i64, acc: i64, span: Span, errs: *[dyn]Found) {
         for l in live {
             if s_has(exempt, l) {
                 continue;
@@ -2985,7 +2985,7 @@ impl Loans {
 
     /// A call of a Kl function while a view of a global's heap memory is
     /// live: the function could free or grow it.
-    fn across_call(var self, b: *Bd, st: *const LState, k: i64, i: i64, span: Span, name0: str, errs: *[dyn]Found) {
+    fn across_call(self, b: *Bd, st: *const LState, k: i64, i: i64, span: Span, name0: str, errs: *[dyn]Found) {
         let sorts = text.starts_with(name0, "$slice.");
         let name = check.shown_j(name0);
         let ls = self.live_loans(st, k, i, -1);
@@ -3123,7 +3123,7 @@ impl Loans {
     /// `'static` position holds no loan but a copy of a `'static`
     /// placeholder (a view made through one, a child, is no copy: it views
     /// a part the caller may change).
-    fn static_arg(var self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
+    fn static_arg(self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
         let ls = st.get(v);
         for l in ls.iter() {
             let l = *l;
@@ -3149,7 +3149,7 @@ impl Loans {
     /// result's, per lifetime: the loans its leaves of lifetime `j` hold
     /// (by its records) against that lifetime's label, and any loan in no
     /// leaf's record against every label.
-    fn returned_lt(var self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
+    fn returned_lt(self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
         var all: [dyn]i64 = [];
         var labels = false;
         var rl: [dyn]i64 = [];
@@ -3221,7 +3221,7 @@ impl Loans {
 
     /// `returned_by`: `returned_lt`'s check of the loans `ls` (sorted) at
     /// the result's lifetimes `rl`; whether it told an error.
-    fn returned_by(var self, b: *Bd, ls: []const i64, rl: []const i64, span: Span, errs: *[dyn]Found) -> bool {
+    fn returned_by(self, b: *Bd, ls: []const i64, rl: []const i64, span: Span, errs: *[dyn]Found) -> bool {
         let f = b.f;
         let fname = b.p.msg_name(f);
         for l in ls {
@@ -3336,7 +3336,7 @@ impl Loans {
     /// `returned`: the one-input rule in the body: a returned view must
     /// view what the view parameter views (or be static); in a function
     /// routed by its lifetimes, `returned_lt`.
-    fn returned(var self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
+    fn returned(self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
         if b.p.regions_of(b.f).is_some() {
             self.returned_lt(b, st, v, span, errs);
             return;
@@ -3413,7 +3413,7 @@ impl Loans {
 
     /// `apart`: a call's view arguments must not view the same place when
     /// one of them may write it, even through copies of one view.
-    fn apart(var self, b: *Bd, st: *const LState, args: VL, span: Span, errs: *[dyn]Found) {
+    fn apart(self, b: *Bd, st: *const LState, args: VL, span: Span, errs: *[dyn]Found) {
         let xs = b.lv(args);
         let n = xs.len / 2;
         for i in 0..n {
@@ -3478,7 +3478,7 @@ impl Loans {
     /// by a call (a cut loan: it points somewhere inside what it was made
     /// from), are refused, as Rust refuses two `&mut` of one value
     /// (E0499).
-    fn apart_swap(var self, b: *Bd, st: *const LState, a: i64, c: i64, span: Span, errs: *[dyn]Found) {
+    fn apart_swap(self, b: *Bd, st: *const LState, a: i64, c: i64, span: Span, errs: *[dyn]Found) {
         let xs = st.get(a);
         let ys = st.get(c);
         for li in xs.iter() {
@@ -3613,7 +3613,7 @@ impl Loans {
 
     /// `drop_report` (milestone A): a view in use across an automatic drop
     /// of what it views.
-    fn drop_report(var self, b: *Bd, st: *const LState, k: i64, i: i64, path: i64, at: i64, span: Span, l: i64) -> Diag {
+    fn drop_report(self, b: *Bd, st: *const LState, k: i64, i: i64, path: i64, at: i64, span: Span, l: i64) -> Diag {
         let when = if at == DA_BLOCK {
             "at the end of its block"
         } else if at == DA_RETURN {
@@ -3668,7 +3668,7 @@ impl Loans {
         d.help(help)
     }
 
-    fn report(var self, b: *Bd, st: *const LState, k: i64, i: i64, path: i64, acc: i64, span: Span, l: i64, through: []const i64) -> Diag {
+    fn report(self, b: *Bd, st: *const LState, k: i64, i: i64, path: i64, acc: i64, span: Span, l: i64, through: []const i64) -> Diag {
         let name = path_text(b, path);
         let lpath = self.loans[l].path;
         let lname = path_text(b, lpath);
@@ -6403,7 +6403,7 @@ impl Loans {
     /// closure literal itself takes (`&v` of a captured `v`) is left to the
     /// loan check, which reports it at the borrow (the third verification's
     /// NIT 2; `SK_CAPS`).
-    fn apart_captures(var self, b: *Bd, st: *const LState, caps: VL, span: Span, errs: *[dyn]Found) {
+    fn apart_captures(self, b: *Bd, st: *const LState, caps: VL, span: Span, errs: *[dyn]Found) {
         let ids = b.list(caps);
         let sk = Skip { kind: SK_CAPS, span: span, per_loan: false };
         for i in 0..ids.len {
@@ -6738,7 +6738,7 @@ impl Loans {
     /// `confine` (X7, milestone LT2x, plan §38.36.2, LD557): a holder used
     /// outside the allow-list must hold no loan, but copies of a `'static`
     /// placeholder.
-    fn confine(var self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
+    fn confine(self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
         let ls = st.get(v);
         for l in ls.iter() {
             let l = *l;

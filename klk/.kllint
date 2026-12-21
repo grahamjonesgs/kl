@@ -4,7 +4,7 @@
 # klk/tools/lint-repo.sh runs `klc lint -D warnings klk/main.kl klk/tools.kl` under this file.
 
 # Port-era style, left for the L6 clean-ups (each L6 step removes its name from this line).
-allow single_match question_mark needless_var_self
+allow single_match question_mark
 
 # Generated: libtext.kl by klk/tools/libpin.py, unicode.kl by unicode_tables.rs, debugesc.kl by
 # esc_ranges.rs.

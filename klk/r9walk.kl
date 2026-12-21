@@ -99,7 +99,7 @@ fn has(xs: []const i64, x: i64) -> bool {
 }
 
 impl<'p> R9w<'p> {
-    fn name(var self, id: i64) -> String {
+    fn name(self, id: i64) -> String {
         self.p.funcs[self.f].locals[id].name.clone()
     }
 
@@ -152,7 +152,7 @@ impl<'p> R9w<'p> {
     }
 
     /// Does pattern `q` bind anything by address or view?
-    fn addr_mode(var self, q: i64) -> bool {
+    fn addr_mode(self, q: i64) -> bool {
         match self.p.hir.pats[q] {
             Pat.Bind(_, m) => by_addr(m),
             Pat.At(_, m, r) => by_addr(m) || self.addr_mode(r),
@@ -163,7 +163,7 @@ impl<'p> R9w<'p> {
         }
     }
 
-    fn any_addr(var self, qs: ast.List) -> bool {
+    fn any_addr(self, qs: ast.List) -> bool {
         var any = false;
         let xs = self.p.hir.items(qs);
         for q in xs.iter() {

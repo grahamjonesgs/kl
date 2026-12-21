@@ -1008,13 +1008,13 @@ impl Lw {
 
     // ---- types ------------------------------------------------------------------
 
-    fn llty(var self, t: i64) -> String {
+    fn llty(self, t: i64) -> String {
         var o: String = [];
         self.llty_to(&o, t);
         o
     }
 
-    fn llty_to(var self, o: *String, t: i64) {
+    fn llty_to(self, o: *String, t: i64) {
         match self.p.tys.ty(t) {
             Type.Formatter => append(o, "i8"),
             Type.Int(i) => append(o, "i", i.bits()),
@@ -1081,7 +1081,7 @@ impl Lw {
         i
     }
 
-    fn field_idx_of(var self, t: i64, i: i64) -> i64 {
+    fn field_idx_of(self, t: i64, i: i64) -> i64 {
         match self.p.tys.ty(t) {
             Type.Struct(sid) => self.field_idx(sid, i),
             _ => i,
@@ -2323,7 +2323,7 @@ impl Lw {
         o
     }
 
-    fn is_aggregate(var self, t: i64) -> bool {
+    fn is_aggregate(self, t: i64) -> bool {
         match self.p.tys.ty(t) {
             Type.Str | Type.Slice(_, _) | Type.DynPtr(_, _) | Type.Dyn(_) | Type.String | Type.Array(_, _) | Type.Struct(_) | Type.Tagged(_) => true,
             _ => false,
@@ -3630,7 +3630,7 @@ impl Lw {
         a
     }
 
-    fn is_array(var self, t: i64) -> bool {
+    fn is_array(self, t: i64) -> bool {
         match self.p.tys.ty(t) {
             Type.Array(_, _) => true,
             _ => false,
@@ -4077,7 +4077,7 @@ impl Lw {
         Val.S(p)
     }
 
-    fn ex_int(var self, id: i64) -> Val {
+    fn ex_int(self, id: i64) -> Val {
         let e = self.x(id);
         let ExprKind.Int(v) = e.kind else { return Val.None };
         let bits = match self.int_ty(e.ty) {
@@ -4087,7 +4087,7 @@ impl Lw {
         Val.S(const_int(bits, v))
     }
 
-    fn ex_layout_of(var self, id: i64) -> Val {
+    fn ex_layout_of(self, id: i64) -> Val {
         os.eprint("klk: lower: a layout or associated constant reached lowering\n");
         os.exit(70)
     }
@@ -6445,7 +6445,7 @@ impl Lw {
     }
 
     /// `has_user_eq`.
-    fn has_user_eq(var self, t: i64) -> bool {
+    fn has_user_eq(self, t: i64) -> bool {
         if self.p.impl_fns.len() == 0 {
             return false;
         }
@@ -6453,7 +6453,7 @@ impl Lw {
         self.user_eq_in(t, &seen)
     }
 
-    fn user_eq_in(var self, t: i64, seen: *[dyn]i64) -> bool {
+    fn user_eq_in(self, t: i64, seen: *[dyn]i64) -> bool {
         for i in 0..seen.len {
             if seen[i] == t {
                 return false;
@@ -9001,7 +9001,7 @@ fn trailing_zeros(x: i64) -> i64 {
 }
 
 impl Lw {
-    fn has_bit_access(var self, t: i64, i: i64) -> bool {
+    fn has_bit_access(self, t: i64, i: i64) -> bool {
         match self.p.tys.ty(t) {
             Type.Struct(sid) => self.p.tys.structs[sid].bit_width(i).is_some(),
             _ => false,
@@ -9490,7 +9490,7 @@ impl Lw {
 
     /// `switch iB TAG, label %DEFAULT [ iB V, label %variant.K ... ]` of
     /// the variants `vs`.
-    fn gen_switch(var self, g: *Gen, id: i64, tag: str, dflt: str, vs: []const i64) {
+    fn gen_switch(self, g: *Gen, id: i64, tag: str, dflt: str, vs: []const i64) {
         let bits = self.p.tys.enums[id].tag.bits();
         append(&g.body, "  switch i", bits, " ", tag, ", label %", dflt, " [ ");
         for k in 0..vs.len {
@@ -9548,7 +9548,7 @@ impl Lw {
     }
 
     /// `getelementptr` and `ptrtoint` of an `ll`'s size in a helper.
-    fn gen_size_ll(var self, g: *Gen, ll: str) -> String {
+    fn gen_size_ll(self, g: *Gen, ll: str) -> String {
         let end = g.v();
         append(&g.body, "getelementptr ", ll, ", ptr null, i64 1\n");
         let size = g.v();
@@ -9796,7 +9796,7 @@ impl Lw {
     }
 
     /// An order `c` that isn't 0 returned; else on, at label `what.N`.
-    fn gen_decided(var self, g: *Gen, c: str, what: str) {
+    fn gen_decided(self, g: *Gen, c: str, what: str) {
         let same = g.v();
         append(&g.body, "icmp eq i32 ", c, ", 0\n");
         let next = g.label(what);
@@ -9828,7 +9828,7 @@ impl Lw {
 
     /// The IR reading a bitfield of the struct at `base`: its value as the
     /// field's type.
-    fn gen_bit_read(var self, g: *Gen, a: *const BitAccess, base: str) -> String {
+    fn gen_bit_read(self, g: *Gen, a: *const BitAccess, base: str) -> String {
         var p = format(base);
         if a.byte != 0 {
             p = g.v();
@@ -10220,7 +10220,7 @@ impl Lw {
     /// The drop of a `box dyn Tr` at `%p` (plan §36.6.6): nothing when its
     /// vtable word is null; else the drop slot on the data when it isn't
     /// null, then the block freed.
-    fn dyn_drop(var self, g: *Gen) {
+    fn dyn_drop(self, g: *Gen) {
         let vp = g.v();
         append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %p, i32 0, i32 1\n");
         let vt = g.v();
@@ -10271,7 +10271,7 @@ impl Lw {
 
     /// The parts of a struct or enum `x`, by group (a struct: one; an
     /// enum: one per variant), as (step, type).
-    fn part_groups(var self, x: i64) -> [dyn][dyn]Step {
+    fn part_groups(self, x: i64) -> [dyn][dyn]Step {
         var out: [dyn][dyn]Step = [];
         match self.p.tys.ty(x) {
             Type.Struct(id) => {
@@ -10297,7 +10297,7 @@ impl Lw {
     }
 
     /// The type of part `s` of `x`.
-    fn step_ty(var self, x: i64, s: Step) -> i64 {
+    fn step_ty(self, x: i64, s: Step) -> i64 {
         match self.p.tys.ty(x) {
             Type.Struct(id) => self.p.tys.structs[id].fields[s.b].ty,
             Type.Tagged(id) => self.p.tys.elems(self.p.tys.enums[id].variants[s.a].fields)[s.b],
@@ -10358,7 +10358,7 @@ impl Lw {
     }
 
     /// `type_reaches`: does a value of type `x` own a `t`?
-    fn type_reaches(var self, x: i64, t: i64, seen: *[dyn]i64) -> bool {
+    fn type_reaches(self, x: i64, t: i64, seen: *[dyn]i64) -> bool {
         if x == t {
             return true;
         }
@@ -10724,7 +10724,7 @@ impl Lw {
     }
 
     /// Byte by byte (headers, arrays): an OR of every byte.
-    fn zero_bytes(var self, g: *Gen, t: i64, p: str) -> String {
+    fn zero_bytes(self, g: *Gen, t: i64, p: str) -> String {
         let ll = self.llty(t);
         let size = self.gen_size_ll(g, ll[..]);
         let head = g.label("zero.head");
@@ -10788,13 +10788,13 @@ impl Lw {
 
     /// A call freeing heap block `p` in generated code (`%loc`, the
     /// helper's location parameter, in a checked build).
-    fn gen_free(var self, g: *Gen, p: str) {
+    fn gen_free(self, g: *Gen, p: str) {
         self.gen_free_at(g, p, "%loc");
     }
 
     /// A call freeing heap block `p` in generated code, at `loc` in a
     /// checked build.
-    fn gen_free_at(var self, g: *Gen, p: str, loc: str) {
+    fn gen_free_at(self, g: *Gen, p: str, loc: str) {
         if self.checked {
             append(&g.body, "  call void @kl_free_at(ptr ", p, ", ptr ", loc, ")\n");
         } else {
@@ -10839,7 +10839,7 @@ impl Lw {
 
     /// The data pointer and length of the str, slice or `[dyn]` of type
     /// `t` at `p`, in a helper.
-    fn gen_data_len(var self, g: *Gen, t: i64, p: str) -> IdStr {
+    fn gen_data_len(self, g: *Gen, t: i64, p: str) -> IdStr {
         let hty = if self.p.tys.is_growable(t) { DYN_TY } else { "{ ptr, i64 }" };
         gen_hdr(g, hty, p)
     }

@@ -1557,7 +1557,7 @@ impl Names {
     }
 
     /// Another module's item with a device's name.
-    pub fn device_clashes(var self, diags: *Diags) {
+    pub fn device_clashes(self, diags: *Diags) {
         var clash: [dyn]ItemClash = [];
         for k in self.mods.items.keys() {
             let it = *self.mods.items.get(&k).unwrap();
@@ -4009,7 +4009,7 @@ impl Names {
         }
     }
 
-    fn mentions_view_struct(var self, t: i64) -> bool {
+    fn mentions_view_struct(self, t: i64) -> bool {
         if self.tys.view_struct(t) {
             return true;
         }
@@ -5920,7 +5920,7 @@ impl Names {
     /// `local_bound_arg`: whether the function being checked's own local
     /// bounds or assumptions say some type is `tr<st, ..>` (what
     /// `bound_args` leaves out, KF14).
-    pub fn local_bound_arg(var self, tr: i64, st: i64) -> bool {
+    pub fn local_bound_arg(self, tr: i64, st: i64) -> bool {
         for k in 0..self.local_on.len {
             let p = self.local_on[k];
             let ni = self.tys.params[p].insts.len;
