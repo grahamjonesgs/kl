@@ -16769,3 +16769,86 @@ of a moved helper (`git diff` of each for `dump.`, `hirio`, `dumphir`, `dumpide`
 
 `refactor_check.py --base 9e655a8f` (the whole gates.sh under the corpus lock and kl-heavy.sh) on
 the commit with this text: its result is in the step's hand-off report.
+
+## 103. int7: merging phB1, kf19, phB2, kf19b, lspA3, phB3, lspA3b, lint7 (2026-12-21)
+
+Branch `int7` from main (2693e136, KF17's delta board run noted), in ~/Documents/src/kl-int7: the
+eight approved branches of phase B (§96, §99, §100), KF19 and D3 (§98), R3 (§92) and L7 (§97).
+
+### 103.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `phB1` (f3c00d52, from int6 190aca65) | 9c8c1cb1 | SELF_HOSTING_PLAN.md, OPEN_ITEMS.md: both appends; main's §95 and KF20 entry first, phB1's §96 and Phase B1 entry after |
+| merge `kf19` (96acf5ea, from main) | f0143543 | SELF_HOSTING_PLAN.md, OPEN_ITEMS.md: appends, both kept, int7's first (§98 after §96) |
+| merge `phB2` (4f03fb0f, from main) | 9e655a8f | SELF_HOSTING_PLAN.md, OPEN_ITEMS.md: appends, both kept (§99 after §98) |
+| merge `kf19b` (14e80431, from `kf19`) | 7aaeb402 | SELF_HOSTING_PLAN.md: §98.9 placed inside §98, before §99 |
+| merge `lspA3` (3793fc7b, from int6 190aca65) | 4748b630 | SELF_HOSTING_PLAN.md: §92 placed between §91 and §93 |
+| merge `phB3` (636e5641, from int7 9e655a8f) | 149fe823 | none |
+| merge `lspA3b` (dfbb62e2, from int7 4748b630) | a49ee039 | none |
+| merge `lint7` (5c7ac983, from int6 a01fad3c) | fbdbaea4 | SELF_HOSTING_PLAN.md: §97 placed between §96 and §98 |
+
+No other file conflicted. Each merge's result differs from git's automatic merge only in
+SELF_HOSTING_PLAN.md and OPEN_ITEMS.md (`git merge-tree` of each merge's parents against the
+merge commit), and each branch's plan section is byte for byte the branch's (§92, §96 to §100;
+only the blank line before the next section is new). No branch adds a gate: gates.sh's `GATES`
+and refactor_check.py's are unchanged (phB1 adds only the build-info gate's refusal of a fast
+`build-tools.sh --fast` klc).
+
+**sh6-sites.txt (376ea44d).** P4 (phB3) and L7 (lint7) moved lines of check.kl, parser.kl,
+pipeline.kl, attrs.kl and merge.kl, so the stored site map went stale. `sh6.py sites`, run on the
+merged tree: exit 0, 303 sites (did_you_mean 37, fix 92, ide 164, lspfix 10), 120 places moved,
+no key added or lost.
+
+### 103.2 The records
+
+Every record file (tests/expect/*.txt split into records: the `== KEY` blocks, the frozen files'
+`KEY<TAB>...` lines, tests/ir.sums' (target, file) lines) compared three ways: for each branch,
+the records it changed against its merge base with main; the merged tree against main with every
+branch's changes applied (~/.cache/kl-int7-tmp/reccheck.py). **No key was changed differently on
+two branches, no duplicate key, no record lost or unexpected**: the merged tree's 198 changed
+records (146 expect records in 23 shards, 47 frozen, 5 IR digests) are exactly the branches'.
+The keys more than one branch changed are only those a branch inherited from int7 (phB3,
+lspA3b) or from `kf19` (kf19b), with the same text.
+
+The compositions looked for: L7's `= note: lint NAME (GROUP)` line is `klc lint`'s only (no
+rendered change in `build`, `check`, `doc` or the language server, §97.2), and no other branch
+added a tests/run, tests/hw or guide program (kf19's one new file is tests/fail, refused), so no
+`lint` or `lintrun` record needs another branch's program; lspA3's new multidoc fixtures
+(`fallback-warning` among them) and phB3's moved dumps render no lint name. The record gates
+confirm it: run on 376ea44d before the full gates (build-info, expect, lint, lintrun, unitgold,
+lspgold; ~/.cache/kl-int7-tmp/pre) and in the full run, every one 0 differ, 0 stale.
+**No record was stored at the merge.**
+
+### 103.3 Gates
+
+`bootstrap/build.sh` at fbdbaea4 (the merged code; nothing after it touches a source, BUILD-INFO's
+`sources` is the tree's): the fixed point holds (IR_b == IR_c: x86_64-linux 83,748,052 bytes,
+klausscpu-linux 83,748,761, identical); klc-tools built. Full `klk/tools/gates.sh` at 376ea44d
+(a clean tree), under the corpus lock and kl-heavy.sh, the cargo slot (logs
+~/.cache/kl-int7-tmp/gates): **PASS**, all 15 gates; `refactor_check.py --from-log` accepts it.
+Since the gate log is per tree, this section's commit comes after the run; it changes only this
+file.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored one |
+| expect | 25,775 jobs, 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,599 jobs, 0 differ |
+| lintrun | 1,407 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | klk/main.kl 22 passed, klk/tools.kl 33 passed |
+| lspgold | 5,222 jobs, 0 differ, 0 stale |
+| lspnocache | 868 jobs (sampled), 0 differ |
+| frozen | 52,568 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,153 jobs, 10,135 clean, 18 skipped |
+| props | 21,187 jobs, 0 differ |
+| applyfix | 3,698 jobs, 512 fixes, 0 differ; the known 6 met |
+| fixedpoint (`--dumps`) | holds; peaks 111,840 / 113,844 KiB (x86_64 / klausscpu-linux; ceiling 123,904, 121 MiB) |
+| suite | 16,585 passed, 0 failed; 0 categories skipped |
+
+The stage-2 peaks are P4's (§100.3, about 111,500 KiB) plus L7's code; the larger is 10,060 KiB
+under the ceiling.
+
+Pending after the merge: the supervisor's confirmation that KF19's delta board run is empty by
+construction (OPEN_ITEMS, KF19: no program's IR or verdict changed).
