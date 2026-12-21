@@ -1,7 +1,8 @@
 # The language server's benchmark targets (tests/lsp/bench/bench.py --check FILE --phase P;
 # SELF_HOSTING_PLAN §87, the post-h2 design's 1.3). Each line: SCENARIO LIMIT, where LIMIT is
 # `N U` (in units of U, one analysis of klk/main.kl, measured in the same run), `N s` (seconds)
-# or `N x SCENARIO` (times that scenario's median). A median passes at most 1.25 times its limit.
+# or `N x SCENARIO` (times that scenario's median). A median passes at most 1.25 times its limit
+# (1.05 against U-base, U measured with bench.py's `--base-klc` build, as `U 0.8 x U-base`).
 # Or SCENARIO peak LIMIT, the worker's peak (VmHWM): `N MB`, or `N x main` (times the peak of
 # main.kl alone, measured with U); it passes at most 1.05 times its limit.
 #
@@ -65,8 +66,29 @@ five-check-borrow 1.0 U
 five-one-main peak 450 MB
 five-one-check peak 450 MB
 
-# After R4 and R7 (module answers from the program, a cheaper analysis), and C3 (lazy restore).
+# After R7 (a cheaper analysis, SELF_HOSTING_PLAN §118): C3's targets, and R7's own, U at most
+# 0.8 of the build before it (the post-h2 design's 1.3: "U at most 0.8 of today's"), judged with
+# `--base-klc` that build (U-base, measured in the same run, alternating with U, so judged with a
+# 5% margin, not 25%).
 [R7]
+U 0.8 x U-base
+small 0.05 s
+five-one-main 1.3 U
+five-one-check 1.3 U
+five-editor-check 2.3 U
+five-burst 2.3 U
+five-burst-vscode 3.3 U
+five-open 2 U
+two-programs 1.5 x tools-one
+restore 1.3 U
+five-check-error 0.3 U
+five-check-borrow 1.0 U
+five-one-main peak 450 MB
+five-one-check peak 450 MB
+
+# After R4 and R7 (module answers from the program, a cheaper analysis), and C3 (lazy restore):
+# the design's last column (this section was [R7] until R7 was built alone).
+[R4]
 small 0.05 s
 five-one-main 1.0 U
 five-one-check 1.0 U
