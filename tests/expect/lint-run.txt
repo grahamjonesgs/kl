@@ -1127,7 +1127,7 @@ err| tests/run/closures_basic.kl:109:5: warning: this closure is never called
 err| 109 |     |x: i64| x + 1;
 err|     |     ^^^^^^^^
 err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
-err|   = note: lint `closure_never_called` (correctness)
+err|   = note: lint `closure_never_called` (unused)
 
 == lint tests/run/closures_body_views.kl
 status 0
@@ -2991,7 +2991,7 @@ err| tests/run/lint_klc_warnings.kl:112:9: warning: this closure is never called
 err| 112 |         |x: i64| x + 2;
 err|     |         ^^^^^^^^
 err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
-err|   = note: lint `closure_never_called` (correctness)
+err|   = note: lint `closure_never_called` (unused)
 err| tests/run/lint_klc_warnings.kl:126:5: error: this `unsafe` block does nothing that needs it
 err| 126 |     unsafe { 6 }
 err|     |     ^^^^^^^^^^^^

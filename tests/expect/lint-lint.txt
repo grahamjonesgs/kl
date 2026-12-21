@@ -651,7 +651,7 @@ err| tests/lint/levels/klc_warnings.kl:50:5: warning: this closure is never call
 err| 50 |     |x: i64| x + 2; // lint: closure_never_called
 err|    |     ^^^^^^^^
 err|   = note: a closure runs only when it is called: `(|x| ...)(5)`, or give it to a function that calls it
-err|   = note: lint `closure_never_called` (correctness)
+err|   = note: lint `closure_never_called` (unused)
 err| tests/lint/levels/klc_warnings.kl:56:9: error: multiple patterns overlap on their endpoints: this range and one above both match `50`
 err| 56 |         50..=u8.MAX => "high", // lint: overlapping_range_endpoints
 err|    |         ^^^^^^^^^^^

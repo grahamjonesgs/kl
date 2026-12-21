@@ -59,7 +59,7 @@ out|     if !done { ... }            // after (--fix)
 
 == lint-cli --explain closure_never_called
 status 0
-out| lint `closure_never_called` (correctness, warn by default)
+out| lint `closure_never_called` (unused, warn by default)
 out|
 out| klc's own warning (every command reports it). A closure written as a statement and never
 out| called: making a closure runs nothing. Call it (`(|x| ...)(5)`), or give it to a function that
@@ -442,8 +442,8 @@ out|
 out| Levels, weakest first: each lint's default; the nearest `.kllint` (in the file's directory,
 out| else the nearest parent's, up to `/`), or --config FILE; -A/-W/-D left to right; the
 out| attributes #[allow(NAME)], #[warn(NAME)] and #[deny(NAME)] on an item, `impl`, trait or
-out| method (the innermost wins); then -D warnings, which denies the lints still at warn (not
-out| the compiler's own warnings too).
+out| method (the innermost wins); then -D warnings, which denies the lints still at warn (the
+out| compiler's own warnings too).
 out| .kllint: `allow|warn|deny NAME|GROUP...`, `skip FILE...` (relative to it), `attributes
 out| no|yes`, `#` comments. A child directory's .kllint replaces its parent's: they are not merged.
 out| --names lists every lint name klc accepts in an attribute (its own warnings' too): name,
@@ -477,7 +477,7 @@ out| needless_range_loop         style        allow      `for i in 0..xs.len` th
 out| all_zero_drop               correctness  warn       klc: a value of a type with a `Drop` that can be all zero while live
 out| raw_outlives_owner          correctness  warn       klc: an owner dropped while a raw pointer made from it may be used
 out| free_box_not_content        correctness  warn       klc: `free` of a box of a `T` frees the box, not the `T`
-out| closure_never_called        correctness  warn       klc: a closure made as a statement and never called
+out| closure_never_called        unused       warn       klc: a closure made as a statement and never called
 out| unused_unsafe               unused       warn       klc: an `unsafe` block with nothing in it that needs `unsafe`
 out| writable_view_from_raw      correctness  warn       klc: a writable view made from a raw pointer to a value that owns memory
 out| large_closure_copy          perf         warn       klc: a closure holding views, copied at each call, that is large
@@ -520,7 +520,7 @@ out| question_mark style warn
 out| needless_range_loop style allow
 out| raw_outlives_owner correctness warn
 out| free_box_not_content correctness warn
-out| closure_never_called correctness warn
+out| closure_never_called unused warn
 out| unused_unsafe unused warn
 out| writable_view_from_raw correctness warn
 out| large_closure_copy perf warn

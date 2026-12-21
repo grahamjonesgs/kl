@@ -4787,13 +4787,26 @@ Branch `kf20` from `kf17` (27853e5); found by the L4 lint review (BLOCKER 1's "k
     - ~~**`all_zero_drop` follows the levels only part of the way.**~~ Done in L7 (§97): an
       `#[allow]` around the literal silences it in `klc` as on the type, and `klc lint` gives it
       every level (`#[deny(all_zero_drop)]` and `-D warnings` make it an error there).
-    - **A handler takes no lint attributes** (found in L7, §97): `useless_critical` is reported
-      only in an `interrupt` or `every` handler's body, and `wait_without_timeout` also there,
-      and a handler takes no attributes, so in `klc build` nothing can allow them there; `klc
-      lint` can (`-A useless_critical`, a `.kllint`). The design's 2.3 lists the places lint
-      attributes go, and handlers are not among them: letting them go before `interrupt` and
-      `every` (parser.kl `at_attr_target`, attrs.kl, klfmt) is a small language change for
-      Graham to decide.
+    - **A handler or a `test fn` takes no lint attributes** (found in L7, §97; the L7 review's
+      NIT 2): `useless_critical` is reported only in an `interrupt` or `every` handler's body,
+      and `wait_without_timeout` also there, and a handler takes no attributes, so in `klc
+      build` nothing can allow them there; likewise no klc warning inside a `test fn` can be
+      allowed in `klc build` or `klc test`. `klc lint` can (`-A NAME`, a `.kllint`). The
+      design's 2.3 lists the places lint attributes go, and handlers and `test fn`s are not
+      among them (an attribute there is refused, and since L7 it silences nothing either:
+      §97.6): letting them go before `interrupt`, `every` and `test fn` (parser.kl
+      `at_attr_target`, attrs.kl, klfmt) is a small language change for Graham to decide,
+      both at once.
+    - **Left from the L7 review's NIT 4** (for L5 and L2):
+      - `klc lint` on a program with errors renders klc's own diagnostics as `klc check` does
+        (`report` → `render_all`): a named warning there ignores `-A` and `.kllint` and has no
+        `= note: lint` line. Since the run exits 1 for the errors anyway, it matters only for
+        what the user reads.
+      - The guide's reference (21-reference.md, about line 1033, and its warnings table) still
+        presents `#[allow(all_zero_drop)]` on a type as the only allowance: it should name the
+        thirteen and the item scopes (L5's documentation).
+      - The editor's `#[allow(` completion (lsp_complete_traits.kl, about line 238) offers only
+        `all_zero_drop` (L2's, as below).
     - **The registry's format and its guard.** expect.py's `lint-cli --names` check is only as
       strong as tests/lint/registry.txt, which the same change can edit: removing a name from
       lintnames.kl and from registry.txt together passes. Check registry.txt against the merge

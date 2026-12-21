@@ -13121,14 +13121,14 @@ tree| prog dir 755
 tree| out/builtins.html file 644 n1 f73d86e734b7d2cd
 tree| out/index.html file 644 n1 1ec5d80026d2c6a2
 tree| out/lint_klc_warnings.html file 644 n1 4c355c912259df34
-tree| out/lint_klc_warnings.kl.html file 644 n1 95dc7dc70b6e07e2
-tree| prog/lint_klc_warnings.kl file 644 n1 6173f74138457148
+tree| out/lint_klc_warnings.kl.html file 644 n1 35363f1b09cc7947
+tree| prog/lint_klc_warnings.kl file 644 n1 ff69826e11bf2132
 
 == doc tests/run/lint_klc_warnings.kl --fragment
 status 0
 tree| frag.html file 644 n1 620d3e1634d6da75
 tree| prog dir 755
-tree| prog/lint_klc_warnings.kl file 644 n1 6173f74138457148
+tree| prog/lint_klc_warnings.kl file 644 n1 ff69826e11bf2132
 
 == doc tests/run/lint_klc_warnings.kl --private
 status 0
@@ -13137,9 +13137,9 @@ tree| out dir 755
 tree| prog dir 755
 tree| out/builtins.html file 644 n1 5df88117c7e1da53
 tree| out/index.html file 644 n1 042824974718fb04
-tree| out/lint_klc_warnings.html file 644 n1 b7fcd788a8ed00e7
-tree| out/lint_klc_warnings.kl.html file 644 n1 34a0efd96715b03c
-tree| prog/lint_klc_warnings.kl file 644 n1 6173f74138457148
+tree| out/lint_klc_warnings.html file 644 n1 5aacb515aa0bcd53
+tree| out/lint_klc_warnings.kl.html file 644 n1 20896adba52e19a4
+tree| prog/lint_klc_warnings.kl file 644 n1 ff69826e11bf2132
 
 == doc tests/run/loanhole_cursor_ok.kl
 status 0

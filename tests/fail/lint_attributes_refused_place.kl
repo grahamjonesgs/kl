@@ -1,0 +1,24 @@
+// L7 (the L7 review's NIT 1, SELF_HOSTING_PLAN §97.6): a lint attribute where the parser
+// refuses one (an `every` or `interrupt` handler, a `test fn`) is an error, and it silences
+// nothing: the warnings inside are still reported. (Before, the refused attribute was recorded
+// in `Module.attributed` and silenced them.)
+shared var n: u32 = 0;
+
+#[allow(useless_critical)]
+every 5 ms {
+    critical {
+        n += 1;
+    }
+}
+
+#[allow(noop_drop)]
+test fn t1() {
+    forget(1);
+}
+
+fn main() {}
+
+// error: lint_attributes_refused_place.kl:7:1: error: an attribute must come before an item
+// error: lint_attributes_refused_place.kl:9:5: warning: `critical` has no effect here
+// error: lint_attributes_refused_place.kl:14:1: error: an attribute must come before an item
+// error: lint_attributes_refused_place.kl:16:5: warning: `forget` of an `i64` does nothing

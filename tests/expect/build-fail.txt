@@ -10122,6 +10122,27 @@ err| 9 | #[deny()]
 err|   | ^^^^^^^^^
 err| 3 errors found
 
+== build tests/fail/lint_attributes_refused_place.kl
+status 1
+err| tests/fail/lint_attributes_refused_place.kl:7:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 7 | #[allow(useless_critical)]
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes_refused_place.kl:9:5: warning: `critical` has no effect here
+err| 9 |     critical {
+err|   |     ^
+err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
+err| tests/fail/lint_attributes_refused_place.kl:14:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 14 | #[allow(noop_drop)]
+err|    | ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| tests/fail/lint_attributes_refused_place.kl:16:5: warning: `forget` of an `i64` does nothing: it owns no memory and has no `Drop`
+err| 16 |     forget(1);
+err|    |     ^^^^^^^^^
+err|   = note: a value that owns nothing is copied, and nothing drops it
+err|   = help: remove the call
+err| 2 errors found
+
 == build tests/fail/linux_lib_methods.kl
 status 1
 err| tests/fail/linux_lib_methods.kl:10:13: error: `random.from_hardware` is for bare metal only: it uses `Trng.ctrl` (0xF00C0000), which Linux doesn't allow a program

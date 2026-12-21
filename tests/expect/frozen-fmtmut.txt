@@ -693,6 +693,7 @@ tests/fail/link_section.kl	s 1	o -	e ba75e2558a72
 tests/fail/lint_attributes.kl	s 1	o -	e e99e327b8327
 tests/fail/lint_attributes_close.kl	s 1	o -	e 999b18952f3b
 tests/fail/lint_attributes_empty.kl	s 0	o d49eb55dc289	e -
+tests/fail/lint_attributes_refused_place.kl	s 1	o -	e d58b4c919b96
 tests/fail/linux_lib_methods.kl	s 1	o -	e bac9b72f1d38
 tests/fail/literal_range.kl	s 1	o -	e 96df312be361
 tests/fail/loanhole_call_view.kl	s 1	o -	e c31051bcc7c7
@@ -2249,6 +2250,7 @@ tests/hw/irq_ack_shadowed.kl	s 0	o f83c74b87324	e -
 tests/hw/irq_shadowed.kl	s 1	o -	e 86a46ddd3a8d
 tests/hw/irq_shared_array.kl	s 1	o -	e b0a815c66657
 tests/hw/irq_shared_copy.kl	s 0	o bfafebdbbf3a	e -
+tests/hw/lint_klc_warnings_hw.kl	s 1	o -	e ee7cfad925ce
 tests/hw/linux_no_driver.kl	s 1	o -	e 4837e0154fd0
 tests/hw/mock_devices.kl	s 1	o -	e df6e690ac172
 tests/hw/mock_old_rx.kl	s 0	o cb9457d56375	e -
@@ -2316,6 +2318,7 @@ tests/lint/levels/cli.kl	s 0	o a5ebb7ff1499	e -
 tests/lint/levels/cli_order.kl	s 1	o -	e b2cb2886a54c
 tests/lint/levels/cli_unknown.kl	s 0	o c3358ea7268d	e -
 tests/lint/levels/config.kl	s 1	o -	e c3808e33d747
+tests/lint/levels/klc_warnings.kl	s 0	o 0ba31b2aea3c	e -
 tests/lint/levels/nested/near.kl	s 0	o 93b96e6ba00f	e -
 tests/lint/levels/skip_missing/main.kl	s 0	o 0448238273c6	e -
 tests/lint/levels/skipped.kl	s 1	o -	e 08e3a0a21739
@@ -2822,6 +2825,7 @@ tests/run/lifetimes_xpart_x01_generic_callee.kl	s 1	o -	e b3a037d4ae2f
 tests/run/link_section.kl	s 0	o f548e9cdd889	e -
 tests/run/linked_list.kl	s 1	o -	e d1e7429b1bd6
 tests/run/lint_attributes.kl	s 1	o -	e f692c1aaa496
+tests/run/lint_klc_warnings.kl	s 0	o a1cf48590538	e -
 tests/run/loanhole_cursor_ok.kl	s 1	o -	e 536047c48a1a
 tests/run/loanhole_two_phase_ok.kl	s 1	o -	e 63e774b3b64a
 tests/run/loop_value_types.kl	s 1	o -	e 8d96f25668a2

@@ -23,7 +23,7 @@ question_mark style warn
 needless_range_loop style allow
 raw_outlives_owner correctness warn
 free_box_not_content correctness warn
-closure_never_called correctness warn
+closure_never_called unused warn
 unused_unsafe unused warn
 writable_view_from_raw correctness warn
 large_closure_copy perf warn

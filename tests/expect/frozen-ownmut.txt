@@ -204,6 +204,11 @@ capture.move.hashmap_basic.2 x86_64-linux	s 0	e -	i fc563e432a5c1c31
 capture.move.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.1 x86_64-linux	s 0	e -	i 446778ef339078b1
 capture.move.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.3 x86_64-linux	s 0	e -	i 6a1f9c13fb633976
 capture.move.kf17_closure_chain_at_the_limit_in_a_file_whose_name_is_long_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.4 x86_64-linux	s 0	e -	i 563df2f5ca4b0b6e
+capture.move.lint_klc_warnings.1 klausscpu-linux	s 0	e 022cbbaeadb4	i c4e1833ed806ac66
+capture.move.lint_klc_warnings.1 x86_64-linux	s 0	e 022cbbaeadb4	i 559a38f304039bd8
+capture.move.lint_klc_warnings.2 x86_64-linux	s 0	e 67989eff1687	i bac32fc3c600cd5d
+capture.move.lint_klc_warnings.3 x86_64-linux	s 0	e f2a3f0d32281	i dd12c81490222fc5
+capture.move.lint_klc_warnings.4 x86_64-linux	s 0	e 3702e799fa82	i 21d02ca68c819c1c
 capture.move.lt2_c02_iter_mut_through_map.1 x86_64-linux	s 0	e -	i ef52da7901040eeb
 capture.move.lt2_c16_collect_static_strs.2 klausscpu-linux	s 0	e -	i 9904c77588559089
 capture.move.lt2_c16_collect_static_strs.2 x86_64-linux	s 0	e -	i e9df994a38f1ebd7
@@ -572,6 +577,7 @@ free_twice.branch_drop.dyn_drop.1 klausscpu-linux	s 1	e 58be3fdb917a	i -
 free_twice.branch_drop.dyn_drop.1 x86_64-linux	s 1	e 58be3fdb917a	i -
 free_twice.branch_drop.dyn_methods.1 x86_64-linux	s 1	e 07c4955012e3	i -
 free_twice.branch_drop.e_names.1 x86_64-linux	s 1	e dfde32f88be4	i -
+free_twice.branch_drop.lint_klc_warnings.4 x86_64-linux	s 1	e 303db63bd1c1	i -
 free_twice.branch_drop.lt2u_w05_two_params_apart.1 x86_64-linux	s 1	e 081942ac07b1	i -
 free_twice.branch_drop.lts_pass_ref_held_none.2 x86_64-linux	s 1	e 23ba2c565ed3	i -
 free_twice.branch_drop.rev_adapters.1 x86_64-linux	s 1	e c5cd75f7c9bf	i -
@@ -689,6 +695,7 @@ free_twice.branch_free.leak_report.2 klausscpu-linux	s 1	e 5fe36ef1a4bc	i -
 free_twice.branch_free.leak_report.2 x86_64-linux	s 1	e 5fe36ef1a4bc	i -
 free_twice.branch_free.linked_list.1 x86_64-linux	s 1	e 2963d146ff5c	i -
 free_twice.branch_free.linked_list.3 x86_64-linux	s 1	e 014afb6c6bcf	i -
+free_twice.branch_free.lint_klc_warnings.3 x86_64-linux	s 1	e 495c2baec94f	i -
 free_twice.branch_free.main_result_errno.2 klausscpu-linux	s 1	e c01582ef4053	i -
 free_twice.branch_free.main_result_errno.2 x86_64-linux	s 1	e c01582ef4053	i -
 free_twice.branch_free.match_catchall.1 x86_64-linux	s 1	e 2352f0bd966c	i -
@@ -810,6 +817,7 @@ free_twice.dup_drop.collect_option_result.2 x86_64-linux	s 1	e 098078788c10	i -
 free_twice.dup_drop.dyn_drop.2 x86_64-linux	s 1	e 581fee845ba9	i -
 free_twice.dup_drop.dyn_methods.2 x86_64-linux	s 1	e 0ef1739f1239	i -
 free_twice.dup_drop.e_names.2 x86_64-linux	s 1	e f9a50185c5c8	i -
+free_twice.dup_drop.lint_klc_warnings.2 x86_64-linux	s 1	e ecbeab9deb42	i -
 free_twice.dup_drop.lt2u_w05_two_params_apart.2 klausscpu-linux	s 1	e c3e43d246b3a	i -
 free_twice.dup_drop.lt2u_w05_two_params_apart.2 x86_64-linux	s 1	e c3e43d246b3a	i -
 free_twice.dup_drop.lts_pass_ref_held_none.1 x86_64-linux	s 1	e f4ef0198e6ba	i -
@@ -931,6 +939,7 @@ free_twice.dup_free.implicit_borrows.4 x86_64-linux	s 1	e d95e92ff11c3	i -
 free_twice.dup_free.leak_report.1 x86_64-linux	s 1	e f8167c2deab2	i -
 free_twice.dup_free.linked_list.2 x86_64-linux	s 1	e bbb5eebf4c84	i -
 free_twice.dup_free.linked_list.4 x86_64-linux	s 1	e d69b98190d19	i -
+free_twice.dup_free.lint_klc_warnings.1 x86_64-linux	s 1	e 475c8d6b9397	i -
 free_twice.dup_free.main_result_errno.1 x86_64-linux	s 1	e 32cbb67dafa5	i -
 free_twice.dup_free.match_catchall.2 x86_64-linux	s 1	e 81c9db47cb07	i -
 free_twice.dup_free.match_catchall.4 klausscpu-linux	s 1	e 4a00170c8a53	i -
@@ -2124,6 +2133,8 @@ ref_mut.let_var.lifetimes_two_w11_nested_by_value.2 x86_64-linux	s 0	e -	i 14946
 ref_mut.let_var.lifetimes_two_w12_static_lt.2 x86_64-linux	s 0	e -	i d7d1511429734159
 ref_mut.let_var.lifetimes_two_w13_outlives_bound.2 x86_64-linux	s 0	e -	i dc0eed683d4acda7
 ref_mut.let_var.lifetimes_xpart_c11_value_via_view_field.1 x86_64-linux	s 0	e -	i 75966fb40e7b5e21
+ref_mut.let_var.lint_klc_warnings.2 x86_64-linux	s 0	e d9c9dd56b8c9	i 456f1cf6d9c8e8f4
+ref_mut.let_var.lint_klc_warnings.4 x86_64-linux	s 0	e 68feac678b92	i 668cb543b1ad8a2e
 ref_mut.let_var.loanhole_two_phase_ok.3 x86_64-linux	s 0	e -	i a5ef4ab86504bdc9
 ref_mut.let_var.lt1p_w05_c11_via_view_field.1 x86_64-linux	s 0	e -	i 70f06a1d24a34974
 ref_mut.let_var.lt1pc_c11_dyn_box_str.1 x86_64-linux	s 0	e -	i 819efc64dd958ccc
@@ -2457,6 +2468,9 @@ ref_mut.self_var.lifetimes_two_w08_ctor_assoc.1 klausscpu-linux	s 1	e 94aa9c0d0c
 ref_mut.self_var.lifetimes_two_w08_ctor_assoc.1 x86_64-linux	s 1	e 94aa9c0d0c67	i -
 ref_mut.self_var.lint_attributes.1 x86_64-linux	s 1	e ada9cb499b90	i -
 ref_mut.self_var.lint_attributes.2 x86_64-linux	s 1	e e24c107abcdc	i -
+ref_mut.self_var.lint_klc_warnings.1 klausscpu-linux	s 1	e c894cb442b49	i -
+ref_mut.self_var.lint_klc_warnings.1 x86_64-linux	s 1	e c894cb442b49	i -
+ref_mut.self_var.lint_klc_warnings.3 x86_64-linux	s 1	e 7b46c4e2614b	i -
 ref_mut.self_var.loanhole_two_phase_ok.2 x86_64-linux	s 1	e 07d38783e87e	i -
 ref_mut.self_var.lt2_g04_own_iter_method.1 x86_64-linux	s 0	e -	i 890bd725b16a1675
 ref_mut.self_var.lt2u_f8a19_generic_impl_f8_method_alive.1 x86_64-linux	s 1	e 23e02ab4370f	i -
@@ -3404,6 +3418,9 @@ reorder.dup.linked_list.3 x86_64-linux	s 0	e -	i 6945188204b69938
 reorder.dup.lint_attributes.1 x86_64-linux	s 0	e -	i 57912560af7d224c
 reorder.dup.lint_attributes.3 x86_64-linux	s 0	e -	i 705a6df58aadd86c
 reorder.dup.lint_attributes.4 x86_64-linux	s 0	e -	i 54c6cbdf5e83c7ae
+reorder.dup.lint_klc_warnings.1 klausscpu-linux	s 0	e e4ac1907bba6	i 98d7b130031202d3
+reorder.dup.lint_klc_warnings.1 x86_64-linux	s 0	e e4ac1907bba6	i dfbcaf9fec1c0679
+reorder.dup.lint_klc_warnings.4 x86_64-linux	s 0	e 2f84bd852832	i d32a9a9ec8a5bc3b
 reorder.dup.loanhole_cursor_ok.1 x86_64-linux	s 0	e -	i 304054102206082b
 reorder.dup.loanhole_cursor_ok.2 klausscpu-linux	s 0	e -	i 51a42d8130eea92d
 reorder.dup.loanhole_cursor_ok.2 x86_64-linux	s 0	e -	i 3fac95e1cd26c853
@@ -5526,6 +5543,9 @@ reorder.swap.link_section.4 x86_64-linux	s 0	e -	i 936d8ba531f22121
 reorder.swap.linked_list.2 x86_64-linux	s 0	e -	i cab9a88a5872de25
 reorder.swap.linked_list.4 x86_64-linux	s 0	e -	i b0fa8e862ff47c18
 reorder.swap.lint_attributes.2 x86_64-linux	s 0	e -	i 2396a04af840874c
+reorder.swap.lint_klc_warnings.2 klausscpu-linux	s 0	e 95ab30bcd98a	i 59f1e4611b6d0bc3
+reorder.swap.lint_klc_warnings.2 x86_64-linux	s 0	e 95ab30bcd98a	i 0b77a3dd6afe4169
+reorder.swap.lint_klc_warnings.3 x86_64-linux	s 0	e 20a4b04d629c	i 2d7649219e9476f2
 reorder.swap.loanhole_cursor_ok.3 x86_64-linux	s 0	e -	i ecf9dc5f997220d0
 reorder.swap.loanhole_two_phase_ok.1 x86_64-linux	s 0	e -	i 33617df1c0d67ba1
 reorder.swap.loanhole_two_phase_ok.3 x86_64-linux	s 1	e f0bf2ed2b435	i -
@@ -6773,6 +6793,8 @@ ret_local.str.lifetimes_two_w16_two_words_while_pushing.1 x86_64-linux	s 1	e 95f
 ret_local.str.lifetimes_xpart_g06_vb1_storeback.1 x86_64-linux	s 1	e 2ecf8b3abb08	i -
 ret_local.str.lifetimes_xpart_g11_take_peeked.1 x86_64-linux	s 1	e 5dbbb994958d	i -
 ret_local.str.lifetimes_xpart_w08_view_enum_field.1 x86_64-linux	s 1	e 5de032579eb6	i -
+ret_local.str.lint_klc_warnings.1 x86_64-linux	s 1	e dabeb2c6ea87	i -
+ret_local.str.lint_klc_warnings.2 x86_64-linux	s 1	e c8fd3e4da220	i -
 ret_local.str.lt1pc_br_l07_ld722_global.1 klausscpu-linux	s 1	e c20a9301ad25	i -
 ret_local.str.lt1pc_br_l07_ld722_global.1 x86_64-linux	s 1	e c20a9301ad25	i -
 ret_local.str.lt1pc_br_m3_dead_f8_fn.1 x86_64-linux	s 1	e 3674cda2093f	i -
@@ -6986,6 +7008,7 @@ rw_shared.let_closure.closures_kinds.4 x86_64-linux	s 0	e -	i 726691d8acaddf99
 rw_shared.let_closure.closures_move_through.2 x86_64-linux	s 1	e c8e61fe5c8c3	i -
 rw_shared.let_closure.closures_views.2 x86_64-linux	s 1	e 9964e6464d00	i -
 rw_shared.let_closure.dyn_callonly.1 x86_64-linux	s 1	e 2c46c5a3812e	i -
+rw_shared.let_closure.lint_klc_warnings.3 x86_64-linux	s 1	e 8354c7af7efb	i -
 rw_shared.let_closure.lt2_g09_any_ref_closure.1 klausscpu-linux	s 1	e 9b2613a60994	i -
 rw_shared.let_closure.lt2_g09_any_ref_closure.1 x86_64-linux	s 1	e 9b2613a60994	i -
 rw_shared.let_closure.vareview_tools_a1_fnbounds.1 x86_64-linux	s 1	e 95b40f7b698f	i -
@@ -7019,6 +7042,7 @@ rw_shared.let_ref.autodrop_raw_view.1 x86_64-linux	s 0	e 72c5b5342373	i 2e064184
 rw_shared.let_ref.autodrop_raw_view.2 x86_64-linux	s 0	e c11dba1c61f7	i a8b9d2db9fda01ab
 rw_shared.let_ref.closures_option.2 x86_64-linux	s 1	e f3ec448e8adf	i -
 rw_shared.let_ref.const_views.1 x86_64-linux	s 1	e dd46d9d05fee	i -
+rw_shared.let_ref.lint_klc_warnings.2 x86_64-linux	s 0	e b144f94a0c7b	i dff147034bca568f
 rw_shared.let_ref.lt1pc_c11_dyn_box_str.1 x86_64-linux	s 1	e eb8df124ef98	i -
 rw_shared.let_ref.lt1pc_c7_b1_reborrow_ok.2 x86_64-linux	s 1	e 6ef46a84a1d3	i -
 rw_shared.let_ref.lt1pc_c7_b1_reborrow_storage_ok.1 x86_64-linux	s 1	e 3a1a3bb56d32	i -
@@ -7315,6 +7339,8 @@ rw_shared.ref.lifetimes_xpart_g04_a10_chain.1 x86_64-linux	s 1	e d277e649b9ca	i 
 rw_shared.ref.lifetimes_xpart_g05_a11_drop.1 x86_64-linux	s 1	e d19f7464bc29	i -
 rw_shared.ref.lifetimes_xpart_g09_c06_control.1 x86_64-linux	s 1	e 40b0e3abb49f	i -
 rw_shared.ref.lifetimes_xpart_w14_unrelated_tuple.1 x86_64-linux	s 1	e 763744be2b82	i -
+rw_shared.ref.lint_klc_warnings.1 x86_64-linux	s 0	e 4d1eab0b6b8a	i d79c00e050d61b97
+rw_shared.ref.lint_klc_warnings.4 x86_64-linux	s 0	e 8ea2a554d49c	i 3694e2e35448990d
 rw_shared.ref.loanhole_cursor_ok.1 x86_64-linux	s 1	e 0789cd6a4145	i -
 rw_shared.ref.loanhole_two_phase_ok.1 klausscpu-linux	s 1	e c3917a8e8968	i -
 rw_shared.ref.loanhole_two_phase_ok.1 x86_64-linux	s 1	e c3917a8e8968	i -
@@ -7884,6 +7910,8 @@ store_view.global_string.lifetimes_xpart_w10_free_fn_param.1 x86_64-linux	s 1	e 
 store_view.global_string.lifetimes_xpart_w14_unrelated_tuple.2 x86_64-linux	s 1	e fe7202db94dc	i -
 store_view.global_string.lifetimes_xpart_w15_param_copy.2 x86_64-linux	s 1	e f4e3bc324963	i -
 store_view.global_string.lifetimes_xpart_x01_generic_callee.2 x86_64-linux	s 1	e 48692166b685	i -
+store_view.global_string.lint_klc_warnings.2 x86_64-linux	s 1	e 0d047a081513	i -
+store_view.global_string.lint_klc_warnings.4 x86_64-linux	s 1	e cf1a2c4a052d	i -
 store_view.global_string.lt1p_br_p42_slice_param_ok.2 x86_64-linux	s 1	e e5b6680171bb	i -
 store_view.global_string.lt1p_fv_b11_split_param_x_set.2 x86_64-linux	s 1	e 8f3f0d6898af	i -
 store_view.global_string.lt1p_w01_setter.2 x86_64-linux	s 1	e 5a54f5234b5a	i -
@@ -8492,6 +8520,9 @@ store_view.push_string.lifetimes_xpart_w10_free_fn_param.2 x86_64-linux	s 1	e 52
 store_view.push_string.lifetimes_xpart_w14_unrelated_tuple.1 x86_64-linux	s 1	e 0f15bb13ed5f	i -
 store_view.push_string.lifetimes_xpart_w15_param_copy.1 x86_64-linux	s 1	e 26c9b75c109b	i -
 store_view.push_string.lifetimes_xpart_x01_generic_callee.1 x86_64-linux	s 1	e 69376da52a25	i -
+store_view.push_string.lint_klc_warnings.1 klausscpu-linux	s 1	e 0b16eb78beca	i -
+store_view.push_string.lint_klc_warnings.1 x86_64-linux	s 1	e 0b16eb78beca	i -
+store_view.push_string.lint_klc_warnings.3 x86_64-linux	s 1	e b0187c8ce4cb	i -
 store_view.push_string.lt1p_br_p42_slice_param_ok.3 x86_64-linux	s 1	e f1ddbddb5887	i -
 store_view.push_string.lt1p_fv_b11_split_param_x_set.3 x86_64-linux	s 1	e 8e47a961983f	i -
 store_view.push_string.lt1p_w01_setter.1 x86_64-linux	s 1	e 48b9a4738b60	i -
@@ -9058,6 +9089,8 @@ use_after.defer.word_count.3 x86_64-linux	s 1	e 5d717ba9b69e	i -
 use_after.drop.autodrop_list_order.2 x86_64-linux	s 1	e 145c9f0e0a84	i -
 use_after.drop.collect_option_result.1 x86_64-linux	s 1	e 6060631f63d5	i -
 use_after.drop.dyn_methods.2 x86_64-linux	s 1	e 4f77aee39711	i -
+use_after.drop.lint_klc_warnings.1 x86_64-linux	s 1	e 5367f939c669	i -
+use_after.drop.lint_klc_warnings.3 x86_64-linux	s 1	e 2ada2fa8b337	i -
 use_after.drop.lt2u_w05_two_params_apart.1 x86_64-linux	s 1	e d5886b378d08	i -
 use_after.drop.lts_pass_ref_held_none.1 x86_64-linux	s 1	e 91ac80fd84f6	i -
 use_after.drop.rev_adapters.1 klausscpu-linux	s 1	e 90b82ce1cde9	i -
@@ -9604,6 +9637,7 @@ use_after.move_arg.lifetimes_xpart_g05_a11_drop.1 x86_64-linux	s 0	e -	i 4937c39
 use_after.move_arg.lifetimes_xpart_w04_peek_loop.1 x86_64-linux	s 0	e -	i f0ab2237fb1c87cd
 use_after.move_arg.linked_list.1 x86_64-linux	s 0	e -	i b9badcb841890c82
 use_after.move_arg.linked_list.4 x86_64-linux	s 1	e ccf0d74c3593	i -
+use_after.move_arg.lint_klc_warnings.2 x86_64-linux	s 0	e 5cc030f8f493	i fd0fa8fa0d651865
 use_after.move_arg.loanhole_cursor_ok.1 x86_64-linux	s 0	e -	i 62e953a581949a14
 use_after.move_arg.loanhole_cursor_ok.2 x86_64-linux	s 0	e -	i 9e95c15e1d5a2ee9
 use_after.move_arg.loanhole_two_phase_ok.1 x86_64-linux	s 0	e -	i 7254ba2703f5b3aa
@@ -10051,6 +10085,8 @@ view_block.closure.closures_nested_template.1 x86_64-linux	s 0	e -	i aff7cc9357e
 view_block.closure.closures_nested_template.2 x86_64-linux	s 0	e -	i 83b39b6214900a86
 view_block.closure.closures_views.1 x86_64-linux	s 0	e 0fb1f09a0486	i 621594c9a6081e2c
 view_block.closure.dyn_callonly.1 x86_64-linux	s 0	e -	i 407c1406f83dc5f9
+view_block.closure.lint_klc_warnings.1 x86_64-linux	s 0	e 041260cf1c13	i 61e17483358dedb0
+view_block.closure.lint_klc_warnings.3 x86_64-linux	s 0	e 603d50e98c0c	i 1c683f39f96413f8
 view_block.closure.lt2_g09_any_ref_closure.2 x86_64-linux	s 0	e -	i 7915b3acf42d8f46
 view_block.closure.vareview_core_fa1.1 klausscpu-linux	s 0	e -	i b8ab08c670dd370f
 view_block.closure.vareview_core_fa1.1 x86_64-linux	s 0	e -	i c07cdf3e5f82e6e5
@@ -10515,6 +10551,8 @@ view_block.ref.dyn_coerce.1 x86_64-linux	s 0	e -	i 742ac8ba8617d00d
 view_block.ref.dyn_iter.1 x86_64-linux	s 0	e -	i 5ffa32492234900c
 view_block.ref.float_methods.1 x86_64-linux	s 0	e -	i d64a062861eaea1a
 view_block.ref.handler_struct.1 x86_64-linux	s 0	e -	i 080abaf46bed8610
+view_block.ref.lint_klc_warnings.2 x86_64-linux	s 0	e 5404e36eb0ee	i 6df8432277d637ae
+view_block.ref.lint_klc_warnings.4 x86_64-linux	s 0	e 9f08ff98b63d	i 84c03e25361b3d4b
 view_block.ref.lt1p_w19_linked_writing_view.1 klausscpu-linux	s 0	e -	i c92ab51c74ca9ae8
 view_block.ref.lt1p_w19_linked_writing_view.1 x86_64-linux	s 0	e -	i 86271bd69c983dda
 view_block.ref.lt1pc_br_l05_ld722_plain_field.2 x86_64-linux	s 0	e -	i 26ef5be98f1f3f3a

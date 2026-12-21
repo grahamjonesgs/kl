@@ -2,8 +2,8 @@
 // `#[allow(NAME)]` (the name, its group or `all`) on the item, method, `impl` or trait around
 // one silences it in `klc build`. Each name is allowed once below, beside its near miss: the
 // same code outside the attribute, under an attribute naming something else, or under an inner
-// `#[warn]` or `#[deny]` that undoes the outer `#[allow]` (in `klc`, `#[deny]` leaves it a
-// warning: only `klc lint` makes it an error). The stored build record holds exactly the near
+// `#[warn]` or `#[deny]` that undoes the outer `#[allow]` (in `klc`, `#[deny]` keeps it a
+// plain warning; only `klc lint` makes it an error). The stored build record holds the near
 // misses' warnings. consuming_read_twice, wait_without_timeout and useless_critical are in
 // tests/hw/lint_klc_warnings_hw.kl.
 
