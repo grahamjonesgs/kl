@@ -40,15 +40,17 @@ place where the compiler's commands are made of passes, and klc-tools calls the 
 `klc` finds `klc-tools` beside its own executable and hands it any command in the tools' set
 (main.kl `is_tool` decides, with pipeline.kl `is_dump` for the dumps; `run_tools` runs the child with the arguments as given, sets
 `KLC_TOOLS_PARENT` to its own pid so the child dies with it, and `KLC_TOOLS_VERSION` to
-`libtext.VERSION`; a `klc-tools` built with another embedded library refuses to run). A child killed
+`libtext.VERSION` and its build ID; a `klc-tools` built with another embedded library refuses to
+run, and so does one built from other sources than a `klc` whose build ID isn't "": D2,
+SELF_HOSTING_PLAN §101, and section 7). A child killed
 by a signal kills `klc` with the same signal, so a caller sees one program.
 
 What lives where:
 
-- `klc` (klk/main.kl and what it `use`s, transitively: 62 modules): the whole compiler: the front
+- `klc` (klk/main.kl and what it `use`s, transitively: 63 modules): the whole compiler: the front
   end, names, the checker, the ownership stages, mono, instcheck, lower, debuginfo, build,
-  cheader, testrun and pipeline.
-- `klc-tools` (klk/tools.kl, 103 modules): every module of `klc` but main.kl (it reaches them by
+  cheader, testrun and pipeline; and buildid (its build ID, D2).
+- `klc-tools` (klk/tools.kl, 104 modules): every module of `klc` but main.kl (it reaches them by
   `use`, through the tools' own modules and pipeline.kl), plus the tools-only modules: the hidden
   dumps (dumpcmd, which runs them; dump, the syntax tree's printer; dumphir, names' table and hook
   A; dumpide, the language server's index; hirio, the program at hooks B to D), klfmt (the
@@ -58,10 +60,11 @@ What lives where:
   checks), lint, lint_rules, lint_fix and lint_scope (`klc lint`, SELF_HOSTING_PLAN §86 and §90;
   invariant 37). lintnames.kl, the registry of lint names that attrs.kl checks `#[allow(NAME)]`
   against, is in both (a leaf: invariant 38).
-- textfmt.kl is in both: `lossy`, `dstr`, `fnv`, `hex16`, `escaped` and `diagnostics` serve the
-  compiler (an argument or path shown as the Rust klc showed it, match witnesses, `check
-  --diag-keys`) and the printers (P4 split dump.kl into it and the printers, which stay in
-  dump.kl).
+- textfmt.kl is in both: `lossy`, `dstr`, `escaped` and `diagnostics` serve the compiler (an
+  argument or path shown as the Rust klc showed it, match witnesses, `check --diag-keys`) and the
+  printers; `fnv` and `hex16` (a digest) serve only the tools and the dumps (dump, lsp_base, dumphir,
+  hirio, dumpcmd), and are kept here beside the other text helpers (P4 split dump.kl into
+  textfmt.kl and the printers, which stay in dump.kl).
 - trimtext.kl is in both: its `trim` helpers serve the text around a place (quick fixes and
   messages in names.kl, check.kl and moves.kl) and `doc` (markdown.kl, doc.kl, doctest.kl). It uses
   nothing (P7: the compiler loaded all of markdown.kl for these helpers before).
@@ -374,7 +377,17 @@ checker would otherwise end a session that should survive it.
   klk/tools.kl built by klc beside it: P4). A peak-memory ratchet (peak-ceiling.txt) fails the
   gate if the self build needs more than the recorded ceiling.
 - build-tools.sh builds a matching `klc` and `klc-tools` pair with a `BUILD-INFO` (the sources'
-  digest), because `klc` runs `klc-tools` from its own directory.
+  digest, and each binary's sha256), because `klc` runs `klc-tools` from its own directory.
+- **The pair's build ID** (D2, SELF_HOSTING_PLAN §101): bootstrap/build.sh (c2 and klc-tools, not
+  c1 nor the IR it compares), build-tools.sh and tools/build-board-klc.sh build both halves with
+  the hidden `klc build --build-id DIGEST`, the sources' digest, which modules.kl gives the program
+  as the module `buildid` (`pub let ID: str = "DIGEST";`, in place of klk/buildid.kl, whose `ID`
+  is ""). `klc` passes `VERSION ID` in `KLC_TOOLS_VERSION`, and klc-tools refuses a non-empty ID
+  that isn't its own, so a pair with one half rebuilt from other sources fails at its first
+  forwarded command. A klc built without the flag (fixedpoint.sh's klk1, oracle.sh's klk) is
+  checked by its library alone, as before. The tools that judge a klc's dumps (unitgold.py,
+  oracle.py, tags.py, sh6.py) also check the pair against its BUILD-INFO (klpaths.py
+  `pair_problem`), and gates.sh's build-info gate the sha256s and the build ID.
 - **The fast developer build** (D1, SELF_HOSTING_PLAN §96): `build-tools.sh --out DIR --fast`
   builds the pair at `-O0` (klc in about 7 s against about 56 s at -O2). It runs several times
   slower (`klc check klk/main.kl` about 7 s against about 2 s), so it is for edit-and-test of
@@ -563,7 +576,9 @@ violation looks like. The references name klk modules; the plans' wording is in 
     equals `is_tool`.** Established: main.kl's `use` list and pipeline.kl's (no klfmt, doc*, lsp*,
     lint*, selfcheck, nor dumpcmd, dump, dumphir, dumpide, hirio: the printers are reached only
     through pipeline.kl's dump hooks, None in `klc`, P4) and `is_tool`, whose dumps are pipeline.kl
-    `is_dump`, the rule tools.kl's dispatch (dumpcmd.kl `run`) uses too. Relied on: the memory
+    `is_dump`, the rule tools.kl's dispatch (dumpcmd.kl `run`) uses too. Checked: gates.sh's
+    build-info gate (`klc dump-ast --modules klk/main.kl` names none of the tools' modules, nor a
+    printer; SELF_HOSTING_PLAN §101). Relied on: the memory
     ceiling (peak-ceiling.txt) and the board's capacity; a command added to tools.kl without
     `is_tool` is unreachable from `klc`, and one added to `is_tool` without tools.kl exits with the
     tools' usage. A dump `klc` kept would have no printer: pipeline.kl `no_printer`, an internal
@@ -591,7 +606,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
 16. **`libtext.kl` is exactly the library: modules.kl's `LIBRARY_NAMES`, prelude.kl, slice.kl and
     runtime/klrt.c.** Established: klk/tools/libpin.py (generated; `--check` fails if it is stale
     or if a lib/*.kl is not embedded). Relied on: modules.kl (reads the library only from it),
-    `klc-tools`'s `KLC_TOOLS_VERSION` check, bootstrap/build.sh and fixedpoint.sh (both refuse a
+    `klc-tools`'s `KLC_TOOLS_VERSION` check (with the build ID when `klc` has one, D2), bootstrap/build.sh and fixedpoint.sh (both refuse a
     stale libtext.kl), tests/ir.sums (library code is in every program's IR). Edit lib/ (a new file
     also needs its name in `LIBRARY_NAMES`) and regenerate; then expect klk's own IR and
     tests/ir.sums to change. The seed needs no change.

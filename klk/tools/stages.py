@@ -24,7 +24,7 @@ import argparse, collections, concurrent.futures as cf, glob, os, re, resource, 
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from klpaths import default_klc  # noqa: E402
+from klpaths import default_klc, pair_problem  # noqa: E402
 
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
 DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests/klctest', 'tests/checked', 'tests/doc', 'tests/doc/sample', 'tests/lsp', 'tests/shim',
@@ -159,6 +159,10 @@ def selfcheck(a):
     tools = os.path.join(os.path.dirname(a.klk), 'klc-tools')
     if not os.access(tools, os.X_OK):
         sys.exit(f'stages.py selfcheck: no klc-tools beside {a.klk} (klk/tools/build-tools.sh --out DIR)')
+    why = pair_problem(a.klk)  # (the P4 review's MINOR 1, SELF_HOSTING_PLAN §101)
+    if why:
+        print(f'stages.py selfcheck: {why}', file=sys.stderr)
+        sys.exit(2)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)

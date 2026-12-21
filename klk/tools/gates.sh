@@ -9,7 +9,11 @@
 # The gates, in this order (each its log in DIR, default a new ~/.cache/kl-gates.XXXXXX):
 #   build-info  K's BUILD-INFO `sources` are this tree's (bootstrap/sources_digest.py): a stale
 #               klc fails here, before anything is judged, and so does a fast developer build
-#               (BUILD-INFO `build fast`: build-tools.sh --fast, -O0)
+#               (BUILD-INFO `build fast`: build-tools.sh --fast, -O0); K and its klc-tools are
+#               the binaries BUILD-INFO records (`klc`, `klc-tools`: sha256), and both carry
+#               the sources' digest as their build ID (klk/buildid.kl, D2); and `klc` loads no
+#               tool module nor dump printer (`K dump-ast --modules klk/main.kl`, ARCHITECTURE
+#               invariant 13) (P4's review, MINOR 1 and 2; SELF_HOSTING_PLAN §101)
 #   corpus      SH5's probe corpus is the one tests/expect/frozen-probes.source describes
 #               (frozen.py --ensure-corpus: checked, or unpacked from its archive): a missing or
 #               different corpus FAILS (§81.7), unless --no-probes, which leaves the probes out of
@@ -160,6 +164,9 @@ gate() {
     fi
 }
 
+# klc's klk modules (invariant 13's count: update it deliberately when a compiler module is added or removed).
+KLC_MODULES=63
+
 build_info() {
     local want got
     want=$(python3 -c "import sys; sys.path.insert(0, 'bootstrap'); import sources_digest; print(sources_digest.digest('.'))") || return 2
@@ -171,6 +178,47 @@ build_info() {
         echo "a fast developer build (BUILD-INFO: build fast, -O0): the gates need bootstrap/build.sh's klc or build-tools.sh's without --fast"
         return 1
     fi
+    # (The pair is the one BUILD-INFO records: neither half rebuilt or copied in since.)
+    local d b sha rec
+    d=$(dirname "$K")
+    local f
+    for b in klc klc-tools; do
+        # (The `klc` record is for K itself, which may be named otherwise: the review's MINOR 2.)
+        if [ "$b" = klc ]; then f=$K; else f=$d/$b; fi
+        rec=$(sed -n "s/^$b \([0-9a-f]\{16\}\)\$/\1/p" "$d/BUILD-INFO")
+        sha=$(sha256sum < "$f" | cut -c1-16)
+        if [ "$rec" != "$sha" ]; then
+            echo "$f isn't the one BUILD-INFO records for $b (sha256 $sha, BUILD-INFO ${rec:-none}): rebuild the pair with bootstrap/build.sh"
+            return 1
+        fi
+        # (Its build ID, D2: klc-tools refuses a klc whose ID isn't its own.)
+        if ! LC_ALL=C grep -aqF "$want" "$f"; then
+            echo "$f doesn't carry the sources' digest as its build ID (klk/buildid.kl): built without --build-id"
+            return 1
+        fi
+    done
+    echo "klc and klc-tools: the binaries BUILD-INFO records (sha256), each with the build ID $want"
+    # (Invariant 13: no tool module and no dump printer in klc's modules.)
+    local bad
+    "$K" dump-ast --modules klk/main.kl > "$WORK/modules.txt" || { echo "$K dump-ast --modules klk/main.kl fails"; return 1; }
+    bad=$(grep -oE 'path: "klk/(dump|dumphir|dumpide|dumpcmd|hirio|klfmt|lsp|lsp_[a-z_]+|super|lint|lint_[a-z_]+|selfcheck|doc[a-z_]*|markdown|genboard|unicode|json)\.kl"' "$WORK/modules.txt" | sort -u | tr '\n' ' ')
+    if [ -n "$bad" ]; then
+        echo "klc loads tool modules or dump printers (ARCHITECTURE invariant 13): $bad"
+        return 1
+    fi
+    # (The count is recorded, so a new compiler module is a deliberate one-line change here, and a
+    # tools-only module with an off-pattern name can't slip in unseen: the review's NIT 1.)
+    local n
+    n=$(grep -c '^module .* path: "klk/' "$WORK/modules.txt")
+    if [ "$n" -eq 0 ]; then
+        echo "klc's module list has no klk module (dump-ast --modules changed its format?): the invariant 13 check judged nothing"
+        return 1
+    fi
+    if [ "$n" -ne "$KLC_MODULES" ]; then
+        echo "klc loads $n klk modules, not the $KLC_MODULES recorded (KLC_MODULES in gates.sh): if the change is deliberate and none is a tool module (invariant 13), update KLC_MODULES; else a tool module crept in"
+        return 1
+    fi
+    echo "klc's klk modules: $n, no tool module or dump printer (invariant 13)"
     echo "current"
 }
 

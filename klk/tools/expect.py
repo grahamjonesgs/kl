@@ -98,7 +98,7 @@ import gold  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
 IR_SUMS = os.path.join(REPO, 'tests/ir.sums')
 IR_SUMS_HEAD = "# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)"
@@ -2081,6 +2081,12 @@ def main():
     a.compiler = os.path.abspath(a.compiler)
     if not os.access(a.compiler, os.X_OK):
         print(f'expect.py: no compiler at {a.compiler}', file=sys.stderr)
+        return 2
+    # (Its klc's dumps, lint, fmt and server are the klc-tools beside it since P4: the pair is
+    # checked, the P4 review's MINOR 1, SELF_HOSTING_PLAN §101.)
+    why = pair_problem(a.compiler)
+    if why:
+        print(f'expect.py: {why}', file=sys.stderr)
         return 2
     err = gold.check_args(a, 'expect.py')
     if err:

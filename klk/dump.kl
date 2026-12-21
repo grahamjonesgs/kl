@@ -6,8 +6,9 @@
 //! parser roles (`roles`), syntax tree (`tree_lines` with a `Ctx`, `bound`), modules (`loaded`)
 //! and merged module (`merged`), and the diagnostics' fixes (`fixes`). The small writers
 //! (`dbytes`, `dspan`, `binop_name`) mimic Rust's `Debug` output and are shared by dumphir.kl,
-//! dumpide.kl and hirio.kl; the ones `klc` uses too (`dstr`, `escaped`, `lossy`, `fnv`,
-//! `hex16`, `diagnostics`) are textfmt.kl's.
+//! dumpide.kl and hirio.kl; the text helpers (`dstr`, `escaped`, `lossy` and `diagnostics`,
+//! which `klc` uses too, and `fnv` and `hex16`, which only the tools and dumps call) are
+//! textfmt.kl's.
 //!
 //! Callers: dumpcmd.kl (`dump-ast`, `--fixes`), dumphir.kl, dumpide.kl, hirio.kl, klfmt.kl
 //! (`dtok`). Relies on: ast.kl, lexer.kl, parser.kl (`Role`), modules.kl, merge.kl, symtab.kl,

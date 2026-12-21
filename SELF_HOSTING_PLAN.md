@@ -16667,7 +16667,7 @@ but the two new files' fmt-repo records (`same`).
 | `dump-ide`'s and `check --fixes`' output | pipeline.kl `check_file` | dumpcmd.kl `check_out` |
 | `--dump-at`'s raw dump (`raw_dump`, `dump_out`) | pipeline.kl | dumpcmd.kl `raw` |
 | `--sh5`'s section (`records_a`, `verdict_records`, `graph_records`, `reason_text`, `leaf_key_after`, `views_section`) | pipeline.kl | dumpcmd.kl (`records_a`, `records_b`, `section`, the rest unchanged) |
-| dump.kl's helpers `klc` uses (`fnv`, `hex16`, `lossy`, `dstr` with `uhex`, `utf8_len` and its test, `escaped`, `diagnostics`) | dump.kl | textfmt.kl (in both programs) |
+| dump.kl's text helpers (`lossy`, `dstr` with `uhex`, `utf8_len` and its test, `escaped`, `diagnostics`, which `klc` uses; `fnv`, `hex16`, which only the tools and dumps call: corrected in §101) | dump.kl | textfmt.kl (in both programs) |
 
 dump.kl keeps the printers (`dbytes`, `dspan`, `dtok`, `tokens`, `roles`, `fixes`, the syntax
 tree, `loaded`, `merged`). It, dumphir.kl, dumpide.kl, hirio.kl and the new dumpcmd.kl are in
@@ -16769,6 +16769,109 @@ of a moved helper (`git diff` of each for `dump.`, `hirio`, `dumphir`, `dumpide`
 
 `refactor_check.py --base 9e655a8f` (the whole gates.sh under the corpus lock and kl-heavy.sh) on
 the commit with this text: its result is in the step's hand-off report.
+
+## 101. Phase B4: D2 and P4 follow-ups (2026-12-21)
+
+Branch `phB4` from int7 149fe823 (main with phase B1, KF19/D3, phase B2, lspA3 and phase B3), in
+~/Documents/src/kl-phB4: the post-h2 plan's phase B, step 4 (~/.cache/kl-posth2-tmp/posth2-design.md
+§3, the row D2), and the P4 review's minors and nits (~/.cache/kl-phB3-review/review.md). No stored
+answer changed but the new file's fmt-repo record (`same`).
+
+### 101.1 D2: the `klc`/`klc-tools` pairing check
+
+Since P4 every dump is klc-tools', so a klc-tools from other compiler sources than the `klc` beside
+it judges silently (the review's MINOR 1: `same_version` compared only the library digest).
+
+- **The build ID.** klk/buildid.kl holds `pub let ID: str = "";`. The hidden `klc build --build-id
+  TEXT` (pipeline.kl `run_cmd3`, `build` only; TEXT 1 to 64 letters, digits, `.`, `_`, `+`, `-`)
+  sets modules.kl `BUILD_ID`, and the loader gives the program's module `buildid` the text `pub let
+  ID: str = "TEXT";` in place of the file's (`find`, as gen-board's `BOARD_TEXT` replaces
+  lib/board.kl). Without the flag the file is read: ID "".
+- **Who passes it.** bootstrap/build.sh builds c2 and klc-tools with `--build-id` the sources'
+  digest (BUILD-INFO's `sources`); c1 (the seed's build) and the IR the fixed point compares (IR_b,
+  IR_c) are built without it, so the fixed point and `--verify-seed` are as before, and a tree
+  without klk/buildid.kl (a seed's commit that `--verify-seed` rebuilds with this script) gets no
+  flag. build-tools.sh (`--fast` too) and tools/build-board-klc.sh pass the digest as well.
+  build-tools.sh's BUILD-INFO now records each binary's sha256 (`klc`, `klc-tools`, as
+  bootstrap's do) and the compiler that built them as `builder`; no tool read the old `klc` line.
+- **The check.** main.kl `run_tools` sets `KLC_TOOLS_VERSION` to `VERSION`, or `VERSION ID` when
+  its ID isn't "". tools.kl `same_version` refuses another library, as before, and then a
+  non-empty ID that isn't its own (exit 2, "klc-tools (beside klc) was built from other sources
+  than klc (klc's build X, klc-tools' Y): build both again ..."). A klc with ID "" (fixedpoint.sh's
+  klk1, oracle.sh's klk: built without the flag) falls back to the library digest, so fixedpoint.sh
+  (whose klk1 runs beside KLC's klc-tools without `--dumps`) and oracle.sh are unchanged. A `klc`
+  rebuilt by hand without the flag beside a scripted klc-tools is not caught here; the BUILD-INFO
+  checks below catch it.
+- **The exit test** (~/.cache/kl-phB4-tmp/pairtest.sh, pairtest.log). The bootstrapped pair (ID
+  1c9b9308...) and a pair built by build-tools.sh from a copy of the tree with one comment added to
+  diag.kl (ID 1c29ab65...); `dump-ast`, `fmt --check` and `build --dump-at D` with each klc:
+  - each pair as built: exit 0;
+  - the base klc with the edited klc-tools, and the edited klc with the base klc-tools: **exit 2**,
+    the message above, on every forwarded command (`check` stays in `klc`: exit 0);
+  - a klc built without `--build-id` beside the base klc-tools: exit 0 (the library check).
+- `klc build --build-id 'a"b'`, an empty value and a missing one are usage errors; `run` and `test`
+  refuse the option as unknown. A program with its own buildid.kl reads it without the flag and the
+  flag's text with it, as does one without the file.
+- **Neutrality.** The flag is never used by expect, unitgold or the other stored-answer tools.
+  klk's own IR grew by the module and the check (x86_64-linux 83,626,891 → 83,666,767 bytes); klc
+  7,414,288 → 7,418,584 bytes. klc's klk modules 62 → 63, klc-tools' 103 → 104 (buildid in both).
+
+### 101.2 The P4 review's follow-ups
+
+- **MINOR 1, the tools that run dumps.** klpaths.py `pair_problem(klc, tree)`: the klc-tools is
+  beside the klc; if there is a BUILD-INFO, its `klc` and `klc-tools` sha256s are the binaries'
+  (a build-tools.sh BUILD-INFO from before D2, whose `klc` line was the builder's, is not
+  compared); with `tree`, the BUILD-INFO must be there and its `sources` the tree's. unitgold.py
+  checks the pair and the tree (exit 2; `--any-build` skips the tree), oracle.py both its
+  compilers' pairs, tags.py its pair, and sh6.py `known_build` adds the sha256 check. The review's
+  scenario (klc rebuilt by hand into build/ after an edit, then `unitgold.py check`) now fails at
+  the start: the sources and the sha256 both differ.
+- **MINOR 1 (b) and MINOR 2, gates.sh's build-info gate** now also checks that build/klc and
+  klc-tools are the binaries BUILD-INFO records (sha256), that each carries the sources' digest as
+  its build ID (built with `--build-id`), and invariant 13: `klc dump-ast --modules klk/main.kl`
+  names none of the tools' modules nor a printer (dump, dumphir, dumpide, dumpcmd, hirio, klfmt,
+  lsp and lsp_*, super, lint and lint_* (not lintnames, which is in both), selfcheck, doc*,
+  markdown, genboard, unicode, json: on klk/tools.kl the pattern finds exactly the 41 modules
+  klc-tools has and klc hasn't). It takes under a second.
+- **NIT 1, `fnv` and `hex16`.** The docs said `klc` uses them; it calls neither (they serve
+  lsp_base, dumphir, hirio and dumpcmd). Corrected in §100.1's table, ARCHITECTURE §1, textfmt.kl's
+  and dump.kl's headers and OPEN_ITEMS. Not moved: their callers include lsp_base.kl (lspA3b's
+  file, in flight), textfmt.kl uses nothing more for them, and they cost klc about 20 lines.
+- **NIT 2, fixedpoint.sh.** The header says what the library check compares since P4 (with
+  `--dumps` klc's library against the tree's; without, one binary prints both dumps and
+  klc-tools' refusals are the check), and the failure names a missing or stale klc-tools too and
+  prints the first line of each failed dump.
+- **NIT 4.** `compile_link` calls `no_printer` under `--sh5` without `SH5_A` too.
+- **NIT 5.** `--help-klk` (`KLK_USAGE`, in no stored record: tests/fmtmut/klk-sources.txt is a
+  frozen copy) says the dumps are klc-tools', and lists `--build-id`.
+- NIT 3 (the combined tree's peak) is for the merge's gate to record; NIT 6 is information.
+- klk/tools/sh6-sites.txt regenerated (`sh6.py sites`): pipeline.kl's lines moved here, and
+  check.kl's entries were stale since P4.
+
+### 101.3 Gates
+
+- `bootstrap/build.sh`: the fixed point holds (IR x86_64-linux 83,666,767 bytes, klausscpu-linux
+  83,667,476).
+- See the step's hand-off report for the targeted checks and `refactor_check.py --base 149fe823`.
+
+### 101.4 Review fix-ups
+
+The phB4 review (APPROVE, two MINORs) applied:
+
+- **MINOR 1.** expect.py, lspgold.py and stages.py `selfcheck` call klpaths.py `pair_problem`
+  (no tree: they have no `--any-build`, and judge any klc with its pair) and exit 2 on a problem.
+  The "klc-tools with an ID refuses a klc without one" option was not added (fixedpoint.sh's klk1
+  runs beside KLC's klc-tools without `--dumps`).
+- **MINOR 2.** gates.sh's build-info gate checks the sha256 and the build ID of K itself against
+  the `klc` record (not `$(dirname K)/klc`); klc-tools is still the one beside K. Proved with the
+  review's `klc.hand` repro in a scratch copy: it fails now.
+- **NIT 1.** Invariant 13 also records klc's module count (`KLC_MODULES=63` in gates.sh) and fails
+  on any other count, with a message to update it deliberately, and on a count of 0.
+- **NIT 2.** `pair_problem` with a tree fails when BUILD-INFO lacks the `klc` or `klc-tools` line.
+- **NIT 3.** sh6.py `--any-build` skips the tree part only; the pair is still checked.
+- **NIT 4.** The refusal reads "built from other sources than klc, or without a build ID".
+- **NIT 5.** dump.kl added to the `fnv`/`hex16` caller lists (textfmt.kl, ARCHITECTURE §1).
+- NIT 6 (sh6-sites.txt) is regenerated at the merge.
 
 ## 103. int7: merging phB1, kf19, phB2, kf19b, lspA3, phB3, lspA3b, lint7 (2026-12-21)
 

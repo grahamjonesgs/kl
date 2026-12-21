@@ -16,6 +16,10 @@
 #   the fixed point: IR_b == IR_c at both targets, byte for byte (two compilers built from this
 #       tree, one by the seed's compiler and one by itself, give the same IR)
 #   klc-tools: c2 build klk/tools.kl
+# c2 and klc-tools are built with `--build-id` the sources' digest (bootstrap/sources_digest.py:
+# klk/buildid.kl's `ID`, which klc gives klc-tools, and klc-tools refuses a klc with another: D2,
+# SELF_HOSTING_PLAN §101); c1 (the seed's build) and the IR (IR_b, IR_c) without it, so the fixed
+# point and the seeds are as before (a tree without klk/buildid.kl, before D2: no `--build-id`).
 # Then klc (c2) and klc-tools are installed into DIR (default <repo>/build), with BUILD-INFO.
 # A klc in <repo>/build finds the checkouts beside the repository (klausscpu-runtime,
 # klausscpu-llvm/build/bin, klausscc) by its own path; it embeds its library (klk/libtext.kl).
@@ -172,7 +176,7 @@ chain() {
         echo "c1: this tree's compiler, by the seed's"
         run c1 "$W/c0" build --target x86_64-linux klk/main.kl -o "$W/c1" || exit 1
         echo "c2 and IR_b: by c1"
-        bg run c2 "$W/c1" build --target x86_64-linux klk/main.kl -o "$W/c2"
+        bg run c2 "$W/c1" build --target x86_64-linux ${BID[@]+"${BID[@]}"} klk/main.kl -o "$W/c2"
         for t in $TARGETS; do
             bg run "b-$t" "$W/c1" build --emit-ll --target "$t" klk/main.kl -o "$W/b-$t.ll"
         done
@@ -181,7 +185,7 @@ chain() {
         for t in $TARGETS; do
             bg run "c-$t" "$W/c2" build --emit-ll --target "$t" klk/main.kl -o "$W/c-$t.ll"
         done
-        bg run klc-tools "$W/c2" build --target x86_64-linux klk/tools.kl -o "$W/klc-tools"
+        bg run klc-tools "$W/c2" build --target x86_64-linux ${BID[@]+"${BID[@]}"} klk/tools.kl -o "$W/klc-tools"
         wait_all || exit 1
     ) || return 1
     local bad=0
@@ -239,6 +243,10 @@ if [ $VERIFY = 0 ]; then
     digest() { python3 bootstrap/sources_digest.py .; }
     before=$(digest)
     [ -n "$before" ] || die "bootstrap/sources_digest.py fails"
+    # (A tree before D2, such as a seed's commit that --verify-seed rebuilds with this script, has
+    # no klk/buildid.kl, and its c1 no `--build-id`.)
+    BID=()
+    [ -f klk/buildid.kl ] && BID=(--build-id "$before")
     if chain; then
         [ "$(digest)" = "$before" ] || die "the sources changed while building; build again"
         rm -f "$OUT/klc.new" "$OUT/klc-tools.new"

@@ -4581,8 +4581,9 @@ Branch `phB3` from int7 9e655a8f; the post-h2 plan's P4.
   `--sh5` section run in klc-tools (dumpcmd.kl), forwarded by `klc` (main.kl `is_tool`, by
   pipeline.kl `is_dump`, the one rule both programs use), so no caller changed. pipeline.kl prints
   a dump only through five hooks None in `klc` (`DUMP_RAW`, `SH5_A`, `SH5_B`, `SH5_SECTION`,
-  `CHECK_DUMP`). dump.kl split: textfmt.kl (`lossy`, `dstr`, `fnv`, `hex16`, `escaped`,
-  `diagnostics`) stays in `klc`, the printers don't. klc's klk modules 65 → 62; klc 7,984,984 →
+  `CHECK_DUMP`). dump.kl split: textfmt.kl (`lossy`, `dstr`, `escaped`, `diagnostics`, which
+  `klc` uses, and `fnv`, `hex16`, which only the tools and dumps call; corrected in §101) stays in
+  `klc`, the printers don't. klc's klk modules 65 → 62; klc 7,984,984 →
   7,414,288 bytes; stage 2's peak about 118.6 → 111.5 MB (the input shrank); the peak ceiling 127
   → 121 MiB. Every dump form on the corpus is byte-identical to the base's (68,706 jobs);
   unitgold 0 differ. fixedpoint.sh builds klk1's klc-tools with `--dumps` (about 75 s more).
@@ -4595,6 +4596,31 @@ Open:
   device, regions; all in `klc` through pipeline.kl anyway): left as they were.
 - `klc --self-check dump-ast` and `dump-hir` now run (with the checks installed) where they ended
   in `klc-tools: not built yet`; no record or tool uses them.
+
+## Phase B4: D2 and P4 follow-ups (2026-12-21; SELF_HOSTING_PLAN §101)
+
+Branch `phB4` from int7 149fe823.
+- **D2, done:** the hidden `klc build --build-id TEXT` gives the program the module `buildid`
+  (`ID`; klk/buildid.kl's is ""). bootstrap/build.sh (c2 and klc-tools), build-tools.sh and
+  build-board-klc.sh pass the sources' digest; `klc` passes `VERSION ID` in `KLC_TOOLS_VERSION`,
+  and klc-tools refuses a non-empty ID that isn't its own. A pair with one half rebuilt from
+  edited sources is refused on every forwarded command (exit 2); a klc without an ID is checked by
+  its library, as before.
+- **P4 review follow-ups, done:** klpaths.py `pair_problem` (unitgold.py, oracle.py, tags.py,
+  sh6.py check the pair: klc-tools beside, BUILD-INFO's sha256s, the tree's sources where the tool
+  judges the tree); gates.sh's build-info gate checks the sha256s, the build ID and invariant 13
+  (`klc dump-ast --modules klk/main.kl` names no tool module or printer); the `fnv`/`hex16` claims
+  corrected; fixedpoint.sh's library-check text; `SH5_A` checked; `--help-klk`.
+
+Open:
+- A `klc` rebuilt by hand without `--build-id` beside a scripted klc-tools is checked by klc-tools
+  only by the library digest; the BUILD-INFO checks (gates and every Python harness that judges a
+  klc: `pair_problem`, §101.4) catch it, a direct use doesn't. Refusing an empty ID against a non-empty one would break fixedpoint.sh's klk1, which runs
+  beside KLC's klc-tools without `--dumps`.
+- `fnv` and `hex16` stay in textfmt.kl, which `klc` loads, though only the tools call them (their
+  callers include dump.kl and lsp_base.kl); about 20 lines.
+- build-tools.sh needs a KLC that knows `--build-id` (D2 or later): a pre-D2 build/klc can't build
+  a D2 tree's pair with it (bootstrap/build.sh can).
 
 ## 2. Open: the language
 

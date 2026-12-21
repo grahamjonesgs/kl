@@ -54,7 +54,7 @@ import stages  # noqa: E402
 REPO = stages.REPO
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 HOME = os.path.expanduser('~')
 SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
 SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
@@ -2906,10 +2906,12 @@ def sampled(items, every=1, offset=None):
 def known_build(a):
     """None if the klc judged has a `klc-tools` beside it that bootstrap/build.sh or
     klk/tools/build-tools.sh built from this tree's sources (its BUILD-INFO); else why not (SH6b's
-    review, m8.1: every gate runs a known klc-tools). `--any-build` skips the check."""
+    review, m8.1: every gate runs a known klc-tools). `--any-build` skips the tree part (the pair is still checked)."""
     d = os.path.dirname(a.klc)
     if a.any_build:
-        return None
+        # (Skips the tree part only: the pair is still checked, the P4 review's NIT 3.)
+        why = pair_problem(a.klc)
+        return f'{why} (or --any-build)' if why else None
     if not os.path.exists(os.path.join(d, 'klc-tools')):
         return f'no klc-tools beside {a.klc} (bootstrap/build.sh, or klk/tools/build-tools.sh --out {d})'
     info = os.path.join(d, 'BUILD-INFO')
@@ -2918,6 +2920,11 @@ def known_build(a):
     got = dict(l.split(' ', 1) for l in open(info).read().splitlines() if ' ' in l)
     if got.get('sources') != sources_digest():
         return f'{d}/klc-tools was built from other sources ({info}): rebuild with klk/tools/build-tools.sh (or --any-build)'
+    # (And the binaries are the ones BUILD-INFO records: neither half rebuilt by hand since, the
+    # P4 review's MINOR 1.)
+    why = pair_problem(a.klc, REPO)
+    if why:
+        return f'{why} (or --any-build)'
     sys.stderr.write(f'sh6.py: {d}: ' + '; '.join(open(info).read().splitlines()) + '\n')
     return None
 

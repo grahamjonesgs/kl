@@ -124,7 +124,7 @@ pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT]
 
 /// klk's own commands and options (`klk --help-klk`), hidden from
 /// `USAGE` as klc's dumps are from klc's (KF9 listed them in `USAGE`).
-pub let KLK_USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build\n  and test, and its hidden dumps, giving what klc gives. klc's run, -g\n  and --checked are klk's too (SH6c); fmt, doc, gen-board, lsp and test\n  --doc are klc-tools'.\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused\n  dump-ast   the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --modules, --merged: the modules loaded\n             and merged)\n  dump-hir   names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  write the program's raw dump at hook B, C or D (the Rust\n             klc's `dump-hir --raw` format) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   a library directory checked against the library klc embeds\n             (libtext.kl; with its ../runtime/klrt.c; also $KLK_LIB)\n  --pinned   kept for scripts: the library is always the embedded one\n  --keep-going  kept for scripts: nothing is left for a later step\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n";
+pub let KLK_USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR] [--build-id TEXT]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build,\n  run, test and check. fmt, doc, gen-board, lsp, lint, test --doc and the\n  hidden dumps (dump-ast, dump-hir, dump-ide, check --fixes and build\n  --dump-at) are klc-tools', which klk runs from its own directory (P4).\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused\n  dump-ast   (klc-tools') the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --modules, --merged: the modules loaded\n             and merged)\n  dump-hir   (klc-tools') names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  (klc-tools') write the program's raw dump at hook B, C or D\n             (the Rust klc's `dump-hir --raw` format) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   a library directory checked against the library klc embeds\n             (libtext.kl; with its ../runtime/klrt.c; also $KLK_LIB)\n  --pinned   kept for scripts: the library is always the embedded one\n  --keep-going  kept for scripts: nothing is left for a later step\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n  --build-id the build's identity (klk/buildid.kl `ID`; bootstrap/build.sh and\n             build-tools.sh give the sources' digest): klc-tools refuses a klc\n             whose non-empty ID isn't its own\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -1526,9 +1526,24 @@ fn is_target(t: str) -> bool {
     t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
 
+/// Is `t` a build ID `--build-id` takes (D2): 1 to 64 letters, digits, `.`, `_`, `+`, `-`, which
+/// modules.kl puts into a string literal as they are.
+fn build_id_ok(t: str) -> bool {
+    if t.len == 0 || t.len > 64 {
+        return false;
+    }
+    for b in t {
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '.' || b == '_' || b == '+' || b == '-';
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
 /// build, run and test: the arguments read as main.rs reads them (its
 /// messages, in its order), then klk's own hidden options (`--libdir`,
-/// `--pinned`, `--keep-going`, `--spill-dir`, `--dump-at`, `--sh5`).
+/// `--pinned`, `--keep-going`, `--spill-dir`, `--dump-at`, `--sh5`, `--build-id`).
 fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     let cmd = if test { "klc test" } else if run { "klc run" } else { "klc build" };
     var target_opt: Option<str> = None;
@@ -1632,6 +1647,14 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
         } else if a == "--sh5" && !test && !run {
             // (Hidden, SH5a0: the views form's records, with --dump-at.)
             sh5 = true;
+        } else if a == "--build-id" && !test && !run {
+            // (Hidden, D2: the module `buildid`'s `ID`, modules.kl `BUILD_ID`.)
+            i += 1;
+            if i >= args.len || !build_id_ok(args[i]) {
+                usage_error("--build-id needs a text of letters, digits, `.`, `_`, `+` and `-` (at most 64)");
+            }
+            modules.BUILD_ID = format(args[i]);
+            modules.BUILD_ID_GIVEN = true;
         } else if a == "--libdir" || a == "--dump-at" || a == "--spill-dir" {
             i += 1;
             if i >= args.len {
@@ -1774,6 +1797,10 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     // the bridge takes `ck`.)
     var recs: String = [];
     if sh5 {
+        // (Hook A's records are the section's too: without `SH5_A` they would be silently empty.)
+        if SH5_A.is_none() {
+            no_printer();
+        }
         let Some(h) = SH5_B else { no_printer() };
         recs = format(ckd.recs_a, h(&ck.g, &ckd.vd, &ckd.vv));
     }

@@ -153,7 +153,7 @@ import stages  # noqa: E402
 REPO = sh6.REPO
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 EXPECT = os.path.join(REPO, 'tests/expect')
 FAMILIES = ['sessions', 'gen', 'compl', 'columns', 'live', 'fault', 'batch', 'stress', 'multidoc']
 BLOCK = 16
@@ -1238,6 +1238,12 @@ def main():
     a.compiler = os.path.abspath(a.compiler)
     if not os.access(a.compiler, os.X_OK):
         print(f'lspgold.py: no compiler at {a.compiler}', file=sys.stderr)
+        return 2
+    # (Its klc's dumps, lint, fmt and server are the klc-tools beside it since P4: the pair is
+    # checked, the P4 review's MINOR 1, SELF_HOSTING_PLAN §101.)
+    why = pair_problem(a.compiler)
+    if why:
+        print(f'lspgold.py: {why}', file=sys.stderr)
         return 2
     err = gold.check_args(a, 'lspgold.py')
     if err:

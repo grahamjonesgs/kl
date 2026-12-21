@@ -1277,6 +1277,9 @@ same
 == fmt klk/build.kl
 same
 
+== fmt klk/buildid.kl
+same
+
 == fmt klk/cabi.kl
 same
 

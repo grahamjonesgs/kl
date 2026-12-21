@@ -33,7 +33,9 @@ field lines) holds
                      `err|` lines have the diagnostics). These hold what the dropped
                      checker unit tests asserted of the verdicts and leaves (§85.8)
 
-K is a klc (default build/klc; KLK_LIB is this tree's lib/, and the word `klk` that starts a
+K is a klc (default build/klc) with its klc-tools beside it, a pair built from this tree's sources
+(klpaths.py `pair_problem`: BUILD-INFO's `sources` and sha256s; `--any-build` skips the sources;
+since P4 the dumps are klc-tools'; KLK_LIB is this tree's lib/, and the word `klk` that starts a
 line it writes on stderr is read as `klc`, as the records were stored). Exit 0 when every record matches, 1
 on a difference (each shown), 2 when the harness fails. `--update KEY...` (`unit FILE` or FILE)
 stores what K gives for those programs, `--update-all` for the changes (new records
@@ -54,7 +56,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from klpaths import default_klc  # noqa: E402 (one copy, §81.7)
+from klpaths import default_klc, pair_problem  # noqa: E402 (one copy, §81.7)
 import gold  # noqa: E402
 PROGRAMS = os.path.join(REPO, 'tests/unit/programs.txt')
 EXPECT = os.path.join(REPO, 'tests/expect')
@@ -295,11 +297,18 @@ def main():
         s.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
         s.add_argument('--diff-lines', type=int, default=40)
         s.add_argument('--tmp', default=None, help='the scratch directory the programs are written to (default a new one, removed after)')
+        s.add_argument('--any-build', action='store_true', help="judge a pair whose BUILD-INFO isn't this tree's sources (its klc-tools is still checked)")
         gold.add_args(s)
     a = ap.parse_args()
     err = gold.check_args(a, 'unitgold.py')
     if err or a.against:
         print(err or 'unitgold.py: no --against (its records are text already)', file=sys.stderr)
+        return 2
+    # (The dumps are the klc-tools beside K's since P4: the pair is checked, and that it is this
+    # tree's unless --any-build; the P4 review's MINOR 1, SELF_HOSTING_PLAN §101.)
+    why = pair_problem(a.compiler, None if a.any_build else REPO)
+    if why:
+        print(f'unitgold.py: {why} (or --any-build)', file=sys.stderr)
         return 2
     return form_check(a)
 
