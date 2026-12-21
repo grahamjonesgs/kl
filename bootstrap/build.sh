@@ -26,20 +26,27 @@
 # --ir-out DIR keeps IR_c (klc-T.ll) there; --keep keeps the work directory (DIR/.work); --jobs N
 # runs at most N of the steps at once (default 3, the most there are; each takes up to ~0.8 GB).
 #
-# --verify-seed (the audit chain, SH6's design §6.1): each seed in bootstrap/SEED, newest first,
-# is rebuilt from its source commit and must be the seed's module:
-#   - by the previous seed: the commit's own bootstrap/build.sh (which holds the previous seed)
-#     gives IR_c, which must be the seed (at both targets);
+# --verify-seed (the audit chain, SH6's design §6.1; two seeds since RS, SELF_HOSTING_PLAN §117),
+# one command from this tree back to the Rust klc:
+#   - the newest seed rebuilds itself: its own chain (this script's build, this bootstrap/) at its
+#     source commit gives the seed again;
+#   - each seed in bootstrap/SEED, newest first, is rebuilt from its source commit and must be the
+#     seed's module, at both targets:
+#   - a later seed (`previous seed N-1`) by the previous seed: the commit's own bootstrap/build.sh
+#     (which holds the previous seed) gives IR_c, which must be the seed; and the commit's
+#     bootstrap/SEED must be this SEED's entries before it (SEED only grows);
 #   - the first seed's previous is the Rust klc of its own commit (`previous rust-klc`), which
 #     the git tag `seed-1` names (h2 removed the Rust klc from the tree; the tag keeps its commit
 #     reachable): `cargo build --release` in a temporary worktree of the tag (or --rust-klc KLC, a
 #     klc already built in a checkout of the tag: `git worktree add DIR seed-1`, then
 #     `cargo build --release` in DIR and `--rust-klc DIR/target/release/klc`; a Kl klc is refused:
 #     one with klc-tools or BUILD-INFO beside it, or without rustc's library in it), whose --emit-ll at
-#     both targets must be the seed (the diverse check). The seed must also rebuild itself: the
-#     seed's own chain (this script's build) at that commit gives the seed again.
+#     both targets must be the seed (the diverse check);
 #   - each seed N's tag `seed-N`, where this clone has it, must name the commit bootstrap/SEED
 #     gives (without the tag the commit is used, and a note says so: `git fetch --tags`).
+# bootstrap/ holds the newest seed only (klc-seed.bc.xz, klrt.c.xz; reseed.sh replaces them): an
+# older seed's archive is read from git as the next seed's source commit holds it (`git show
+# COMMIT:bootstrap/klc-seed.bc.xz`), so --verify-seed needs the history (not a shallow clone).
 # "Is the seed" is decided through one LLVM per target (SELF_HOSTING_PLAN §76.7, the SH6h
 # review's M1): its llvm-dis of the committed bitcode and its llvm-as then llvm-dis of the rebuilt
 # IR must be the same text but for the `; ModuleID` line. Bitcode bytes carry the exact llvm-as
@@ -95,6 +102,11 @@ seed_field() {
 # The newest entry's number.
 seed_last() {
     awk '$1 == "seed" { n = $2 } END { print n }' "$REPO/bootstrap/SEED"
+}
+# seed_entries N: a SEED's entries (from stdin) before seed N (every entry when N is 0), without
+# the header or blank lines.
+seed_entries() {
+    awk -v n="$1" '$1 == "seed" { cur = $2 } cur != "" && (n == 0 || cur < n) && NF'
 }
 
 # unpack_part N T DIR OUT: seed N's bitcode at target T from DIR's archive (SEED's `archive`) into
@@ -418,8 +430,14 @@ tag_of() {
 
 # 1. The newest seed rebuilds itself: this tree's bootstrap/ (the seed) at the seed's source
 #    commit gives the seed again, at both targets (c2's x86_64-linux and klausscpu-linux IR).
+# (Each check's verdict, for the summary at the end: SUMMARY's lines, FAIL before the check.)
+SUMMARY=()
+verdict() {
+    if [ "$FAIL" = "$2" ]; then SUMMARY+=("  holds  $1"); else SUMMARY+=("  FAILS  $1"); fi
+}
 commit=$(seed_field "$newest" commit)
 echo "seed $newest (source $commit): it rebuilds itself"
+f0=$FAIL
 D=$V/self
 mkdir -p "$D"
 for t in $TARGETS; do seed_bc "$newest" "$t" "$D" || FAIL=1; done
@@ -434,6 +452,7 @@ else
     echo "  the chain FAILS"
     FAIL=1
 fi
+verdict "seed $newest rebuilds itself (its chain at ${commit:0:12})" "$f0"
 rm -rf "$D"
 
 # 2. The audit chain: each seed from its previous one, back to the Rust klc.
@@ -442,6 +461,7 @@ while [ "$n" -ge 1 ]; do
     commit=$(seed_field "$n" commit)
     prev=$(seed_field "$n" previous)
     echo "seed $n (source $commit) from its previous: $prev"
+    f0=$FAIL
     tag_of "$n" "$commit"
     D=$V/seed-$n
     mkdir -p "$D/ir"
@@ -461,20 +481,31 @@ while [ "$n" -ge 1 ]; do
             (cd "$T" && ulimit -v 8000000 && "$K" build --emit-ll --target "$t" klk/main.kl -o "$D/ir/klc-$t.ll") || { echo "  the Rust klc fails at $t"; FAIL=1; }
         done
         same_as_seed "$D" "the Rust klc $K" "$n"
+        verdict "seed $n from the Rust klc of ${commit:0:12} (the diverse check)" "$f0"
         rm -rf "$D"
         break
     fi
-    # (The commit's own bootstrap/ holds the previous seed.)
+    # (The commit's own bootstrap/ holds the previous seed: its SEED must be this SEED's entries
+    # before seed N, so the record only grows and the chain checks the seeds this SEED names.)
     T=$(worktree "$commit") || die "can't check out $commit"
+    if cmp -s <(seed_entries "$n" < "$REPO/bootstrap/SEED") <(seed_entries 0 < "$T/bootstrap/SEED"); then
+        echo "  its bootstrap/SEED is this SEED's entries before seed $n"
+    else
+        echo "  its bootstrap/SEED ISN'T this SEED's entries before seed $n"
+        FAIL=1
+    fi
     if chain_at "$T" "$D"; then
         same_as_seed "$D" "seed $((n - 1))'s chain" "$n"
     else
         echo "  the chain FAILS"
         FAIL=1
     fi
+    verdict "seed $n from seed $((n - 1)) (seed $((n - 1))'s chain at ${commit:0:12})" "$f0"
     rm -rf "$D"
     n=$((n - 1))
 done
+echo "the checks:"
+printf '%s\n' "${SUMMARY[@]}"
 if [ $FAIL = 0 ]; then
     echo "bootstrap --verify-seed: holds (every seed back to the Rust klc)"
 else

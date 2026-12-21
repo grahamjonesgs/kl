@@ -8,6 +8,8 @@
 # unpacked stream, and the runtime's. Written by bootstrap/reseed.sh; checked by
 # bootstrap/build.sh, and by bootstrap/build.sh --verify-seed back to the Rust klc, which compares
 # modules through llvm-dis (any LLVM that reads the seed), not bitcode bytes.
+# bootstrap/klc-seed.bc.xz and klrt.c.xz are the newest seed's: an older seed's are in git, at the
+# next seed's source commit (its bootstrap/), where --verify-seed reads them (SELF_HOSTING_PLAN §117).
 # (Seed 1's llvm-as-*, package-*, klausscpu-llvm and rustc lines were added afterwards, by the
 # SH6h review's M1, from the record of how it was made: the host's llvm-21 1:21.1.8-6ubuntu1 since
 # 2026-10-16; klausscpu-llvm's build/bin/llvm-as built 2026-11-17 at a01260d9 (its embedded
