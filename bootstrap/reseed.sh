@@ -17,6 +17,9 @@
 # its parent: `--verify-seed` checks it out there), and tag that source commit `seed-N` when it is
 # merged, then push the tag, `git push origin seed-N` (a plain `git push` sends no tags), so every
 # clone has it (SELF_HOSTING_PLAN §76.7, §85.1: the audit needs it reachable for good).
+# The previous seed's files leave the tree (bootstrap/ holds the newest seed only); they stay in
+# git at the source commit, whose bootstrap/ still holds them, and `--verify-seed` reads them there
+# (seed 2, RS: SELF_HOSTING_PLAN §117). So the source commit must be committed before this runs.
 #
 # When: the compiler's source wants a language feature the seed's compiler lacks (merge 1 adds
 # the feature, merge 2 re-seeds and may use it); or an LLVM stops reading the seed's bitcode
@@ -35,6 +38,11 @@ done
 die() { echo "reseed: $*" >&2; exit 1; }
 [ -n "$KLC" ] || die "--with KLC is needed"
 [ -z "$(git status --porcelain -- klk lib runtime)" ] || die "klk/, lib/ or runtime/ have changes: commit them first (the seed names its source commit)"
+# (The source commit's bootstrap/ is the previous seed's chain, which --verify-seed runs there, and
+# its SEED must be this one's entries: bootstrap/ committed too.)
+# (After a reseed stopped halfway, its archive written and SEED not, restore bootstrap/ instead: the
+# RS review's n6.)
+[ -z "$(git status --porcelain -- bootstrap)" ] || die "bootstrap/ has changes: commit them first (--verify-seed runs the source commit's bootstrap/); if they are an interrupted reseed's, restore bootstrap/ instead (git checkout -- bootstrap, and git clean -n bootstrap shows the new files to remove)"
 python3 klk/tools/libpin.py --check > /dev/null || die "klk/libtext.kl isn't current (klk/tools/libpin.py)"
 CLANG=${KLC_CLANG:-clang}
 AS_X86=${KLC_LLVM_AS_X86:-$(dirname "$(readlink -f "$(command -v "$CLANG")")")/llvm-as}

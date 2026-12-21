@@ -19500,6 +19500,203 @@ M1; corrected at the merge, §119).
 Not run: the speed check (`refactor_check.py --speed`: the machine's load stayed at 18 to 20,
 and the bench refuses above 2), and the full gates (the supervisor's batch).
 
+## 117. RS: seed 2 (2026-12-21)
+
+Branch `rs` from main af3c746c (§113's int9, with P8b's module parts, §110). The post-h2 design's
+RS row (M4) and §3.3: c1 is built by the seed, so seed 1 (the Rust klc's build of klk at f921a91)
+can't parse a klk that uses `part`; §76's rule, one merge adds the feature (P8b) and the next
+re-seeds. After this step klk/*.kl may use parts (P8c splits check.kl).
+
+### 117.1 What was done
+
+- **fb513d09, seed 2's source commit**: af3c746c's klk/, lib/ and runtime/, and bootstrap/ ready for
+  a chain of two seeds:
+  - `--verify-seed`: a later seed's source commit must hold this SEED's entries before it, as
+    text without the header (`seed_entries`: SEED only grows, so the chain checks the seeds this
+    SEED names; an edited earlier entry is caught, a header change isn't); the run ends with a
+    summary, one `holds`/`FAILS` line per check. The header describes the chain (the newest seed
+    rebuilds itself; each later seed from the previous seed's chain at its commit; seed 1 from the
+    Rust klc) and where an older seed is.
+  - `reseed.sh` refuses a dirty bootstrap/ too (the source commit's bootstrap/ is the previous
+    seed's chain, which `--verify-seed` runs there, and its SEED must be the new SEED's entries).
+  - SEED's header says where an older seed is.
+- **build/klc from seed 1** at fb513d09's sources (`bootstrap/build.sh`; the fixed point held,
+  84,366,020 / 84,366,729 bytes of IR), then `bootstrap/reseed.sh --with build/klc` (30 s).
+- **7bcc41b0, seed 2**: bootstrap/klc-seed.bc.xz and SEED's entry `seed 2` (`previous seed 1`).
+  klrt.c.xz is unchanged: runtime/klrt.c is seed 1's (the same sha256 in both entries). The
+  LLVMs are seed 1's: the host's llvm-21 1:21.1.8-6ubuntu1, klausscpu-llvm's llvm-as at
+  a01260d9 in the checkout at 94b044cb.
+- **The tag** `seed-2` (annotated) on fb513d09, local only: the supervisor pushes it with the merge
+  (`git push origin seed-2`; §76.7, §85.1).
+- **Docs**: README's seed bullet (the same line count: README's programs are keyed by line),
+  ARCHITECTURE §7 (the seed chain; the lint-attribute rule's reason restated for seed 2), OPEN_ITEMS
+  (RS's entry; P8b's says RS is done), bootstrap/build.sh's, reseed.sh's and SEED's headers.
+
+| | seed 1 | seed 2 |
+|---|---|---|
+| source commit (tag) | f921a91 (`seed-1`) | fb513d09 (`seed-2`) |
+| made by | the Rust klc of its commit | klk at fb513d09, built from seed 1 |
+| bitcode x86_64-linux | 29,935,724 bytes, sha256 5f2a8b27… | 26,968,448 bytes, sha256 d0ca44cc… |
+| bitcode klausscpu-linux | 29,940,976 bytes, sha256 c177b153… | 26,973,296 bytes, sha256 21ee8ff8… |
+| klc-seed.bc.xz | 12,211,432 bytes, sha256 f223048d… | **11,117,620 bytes**, sha256 075025c8a8006cc49c72e9440f0b74ec869b0ede46b07aa549e2753b0b4ab027 |
+| klrt.c.xz | 30,988 bytes (klrt.c sha256 c1e89f6a…) | the same file |
+
+Seed 2 costs the repository's history 11.1 MB (an xz stream doesn't pack smaller), within the
+design's "about 12 MB".
+
+### 117.2 Seed 1: in history and the tag, not in the tree (decision)
+
+bootstrap/ holds the newest seed only, as reseed.sh was written to (`rm -f bootstrap/klc-*.bc.xz`,
+one name, one archive). Seed 1's archive stays in git at fb513d09 (seed 2's source commit, the tag
+seed-2) and every commit before it; `--verify-seed` reads it there (`git show
+fb513d09:bootstrap/klc-seed.bc.xz`, checked against SEED's sha256s), as it was built to (`seed_bc`).
+Why:
+- Git stores seed 1 once either way; keeping it in the tree would add 12 MB to every checkout
+  and nothing to the audit, which needs the history anyway (seed 1's Rust sources are at the tag
+  seed-1 only, and seed 2's check runs seed 2's source commit's own bootstrap/).
+- §76.5 and §76.7 make the source commits permanent (tags, merge commits, no history rewrite), so
+  each seed is reachable through the next seed's source commit's bootstrap/.
+- One archive name keeps build.sh, reseed.sh and SEED's `archive` lines as they were.
+The cost: a shallow clone can build (`bootstrap/build.sh`) but not `--verify-seed` (OPEN_ITEMS).
+
+### 117.3 Proofs
+
+**`bootstrap/build.sh` from seed 2** (7bcc41b0, a clean tree; ~/.cache/kl-rs-tmp/build-seed2.log):
+c0 40 s, c1 42 s, c2 44 s, klc-tools 61 s; **the fixed point holds** at both targets (84,366,020 /
+84,366,729 bytes). build/klc, build/klc-tools and the IR are byte for byte the build from seed 1
+at af3c746c (BUILD-INFO: klc b7166e61…, klc-tools 146cb811…, IR 8959da9d… / fe2ba5e2…): the
+two seeds give the same compiler, as a fixed point should.
+
+**`bootstrap/build.sh --verify-seed`** (no `--rust-klc`: the one command; run under
+kl-cargo-slot.sh for its cargo build; 7 min 47 s; ~/.cache/kl-rs-tmp/verify.log), with the host's
+llvm-as 21 and klausscpu-llvm's, SEED's own:
+
+    the checks:
+      holds  seed 2 rebuilds itself (its chain at fb513d092284)
+      holds  seed 2 from seed 1 (seed 1's chain at fb513d092284)
+      holds  seed 1 from the Rust klc of f921a912dc9f (the diverse check)
+    bootstrap --verify-seed: holds (every seed back to the Rust klc)
+
+Each at both targets "and its bitcode is the seed's byte for byte"; "the tag seed-2 is this
+commit", "the tag seed-1 is this commit"; "its bootstrap/SEED is this SEED's entries before seed
+2". The Rust klc was built by cargo in a temporary worktree of seed-1 (rustc 1.99.1, SEED's).
+`seed_entries` was also checked by hand: an edited seed 1 line is caught, a changed header isn't.
+
+**Parts in klk's source** (a scratch clone of 7bcc41b0 in ~/.cache/kl-rs-tmp/parts, not
+committed): trimtext.kl lists `part trimtext_ends;`, and klk/trimtext_ends.kl (`part of
+trimtext;`) holds `trim_start`, `trim_end` and `trim`, used from check.kl, names.kl, moves.kl
+and the doc tools.
+- From seed 2: `bootstrap/build.sh` holds the fixed point (84,366,106 / 84,366,815 bytes: the
+  part's file name in the IR); the klc it builds runs hello, and its IR of klk names
+  `klk/trimtext_ends.kl`.
+- From seed 1 (the same tree with af3c746c's bootstrap/): c1 fails, `klk/trimtext.kl:12:1: error:
+  expected `fn`, …, found identifier `part``, and 13 errors for the moved functions.
+
+### 117.4 Gates
+
+The gates that touch bootstrap, at 01e79f5d (a clean tree: this section's commit comes after the
+run and changes only this file), with build/klc from seed 2, under the corpus lock
+(`flock -o ~/.cache/kl-oracle-full.lock timeout 3600 ~/.cache/kl-heavy.sh klk/tools/gates.sh
+--only build-info,fixedpoint`; logs ~/.cache/kl-rs-tmp/gates):
+
+| gate | result |
+|---|---|
+| build-info | **PASS**: current; klc and klc-tools are BUILD-INFO's, each with the build ID 9f75e3ed…; 63 klk modules, no tool module or dump printer |
+| fixedpoint (`--dumps`) | **PASS** (211 s): holds; dumps identical; peaks 114,296 / 115,728 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+
+Not run (the supervisor's batch): the other 14 gates. klk's sources are af3c746c's, whose full
+gates passed (§113.3), and build/klc is byte for byte that build's.
+
+### 117.5 Review fix-ups (2026-12-21)
+
+The RS review (~/.cache/kl-rs-review/review.md: approve once M1 is fixed; no BLOCKER) found one
+MAJOR, three MINORs and eight NITs, all in the bootstrap scripts. Fixed in one commit on `rs`
+(3fae0b2b), in bootstrap/build.sh, reseed.sh, SEED's header and README's seed bullet. fb513d09,
+7bcc41b0 and the tag `seed-2` are unchanged: `--verify-seed` runs each later seed's source commit's
+own bootstrap/ for its chain, so only the driver at the head changed, and no fix needed the source
+commit's bootstrap/.
+
+- **M1, the summary.** Each check has its own flag: `fail` sets `CF` (zeroed at each check's start)
+  and `FAIL`, and `verdict` reads `CF`. The review's unit/verdict.sh, rewritten to take `fail` and
+  `verdict` from build.sh itself (~/.cache/kl-rs-fix/unit/verdict2.sh), gives FAILS/FAILS/FAILS for
+  three failures and FAILS/holds/FAILS, holds/FAILS/holds, holds×3 for the mixes.
+- **m1, signals.** `trap 'exit 130' INT` (143 TERM, 129 HUP) beside the EXIT trap. Each long step
+  (a chain, cargo, the Rust klc's `--emit-ll`) runs through `spawn`: `setsid` (a process group and
+  session of its own) and `wait`, which a trapped signal ends at once. `cleanup_v` kills that
+  group (`kill -TERM -- -PID`, the step's own processes and no other), waits for it, then removes
+  the worktrees. A terminal's Ctrl-C reaches the script only (the step is outside its group).
+- **m2, the history.** Before any chain work: a shallow clone stops the run ("this clone is
+  shallow: git fetch --unshallow --tags"), and so does a seed commit missing from the clone, or an
+  older seed's archive or klrt.c.xz missing at the next seed's source commit (`git cat-file -e`,
+  git's own error in the message). `worktree` shows git's error when `worktree add` fails. A
+  missing tag stays a note (the check uses SEED's commit, as OPEN_ITEMS' RS entry says).
+- **m3, the seeds' runtime.** Each seed's check (and the self check) unpacks the seed's
+  klrt.c.xz (this tree's for the newest seed, the next seed's source commit's for an older one),
+  checks it against SEED's `klrt` sha256 and requires it to be `git show COMMIT:runtime/klrt.c`
+  ("its runtime (klrt.c.xz) is runtime/klrt.c at …"). Both seeds' runtimes are.
+- **n1**: a check whose seed files (the bitcode or the runtime) fail isn't rebuilt: "seed N's
+  files aren't SEED's or its commit's (above): not rebuilt", and no "llvm-dis can't read" after
+  it; the archive's error is printed once, not once per target.
+- **n2**: SEED's `previous` is checked: `rust-klc` for seed 1, `seed N-1` after it (a mismatch
+  fails that check). The check goes by N, not by `previous`.
+- **n3**: build.sh's header: the two kinds of seed check nested under the item that introduces
+  them; the worktree sentence says the self check and seed 1's may use this tree, a later seed's
+  always a worktree.
+- **n4**: SEED's header describes both forms of `previous` and the runtime check (the header
+  only: the entries are byte for byte as before, which `seed_entries` compares).
+- **n5**: README's bullet says "each seed's source commit", reflowed in its 6 lines (README keeps
+  3,874 lines).
+- **n6**: reseed.sh's dirty-bootstrap message adds: after an interrupted reseed, restore
+  bootstrap/ (`git checkout -- bootstrap`; `git clean -n bootstrap` shows the new files).
+- **n7**: each run writes its PID to `kl-verify-seed.*/pid`; at the start, a run removes this
+  repository's worktrees whose run is gone (no live build.sh at that PID) and in which no process
+  works, and names any without a `pid` file (an older build.sh's) with the command to remove it.
+  The header says what a killed run leaves.
+- **n8**: TMPDIR is honoured, and when it is unset the build uses its work directory
+  (`DIR/.work/tmp`) and `--verify-seed` its own directory, so a small /tmp is never filled unless
+  TMPDIR names it. Measured in this step's build: TMPDIR peaks at ~124 MB, `.work` at ~0.5 GB. The
+  header's "Space" paragraph says so.
+
+Checks (throwaway clones of `rs` in ~/.cache/kl-rs-fix, `TMPDIR` under ~/.cache, each run under
+kl-heavy.sh; logs ~/.cache/kl-rs-fix/logs; every clone's `git worktree list` clean after each run).
+The clean verify, the edited entry, SIGINT and SIGTERM ran at 3fae0b2b; the archive and runtime
+cases, the shallow clone, the missing commit and n7 at its first version (11c96954, which lacked
+only the `break` that prints a bad archive's error once per check rather than once per target):
+
+| run | result |
+|---|---|
+| `bootstrap/build.sh` in the rs worktree (TMPDIR unset: the build's own `.work/tmp`) | seed 2; **the fixed point holds** (84,366,020 / 84,366,729 bytes), 3 min 37 s; BUILD-INFO §117.3's exactly (klc b7166e61…, klc-tools 146cb811…, IR 8959da9d… / fe2ba5e2…) |
+| **`--verify-seed`, a clean clone, no `--rust-klc`** (cargo under kl-cargo-slot.sh) | **holds**: the three checks at both targets, "and its bitcode is the seed's byte for byte"; both tags SEED's commits; "its bootstrap/SEED is this SEED's entries before seed 2"; "its runtime (klrt.c.xz) is runtime/klrt.c at …" for both seeds; 9 min 34 s on a loaded machine |
+| the review's negative case: an archive byte flipped and the clone's tag seed-1 moved to af3c746c (`--rust-klc`) | FAILS (exit 1) in 24 s: **FAILS, FAILS, FAILS** (M1: before, FAILS, holds, holds); the archive's sha256 error, then "not rebuilt", no llvm-dis message (n1); "the tag seed-1 is af3c746c…, not SEED's commit" |
+| an earlier SEED entry edited (seed 1's `rustc` line) | FAILS: **holds, FAILS, holds** ("its bootstrap/SEED ISN'T this SEED's entries before seed 2"; seed 2's IR is still the seed), 9 min 23 s |
+| a forged runtime: klrt.c.xz of klrt.c plus a comment, and seed 2's `klrt` line given its sha256 and size (self-consistent, which SEED's sha256 alone passes) | FAILS in 27 s: **FAILS, FAILS, holds** ("its runtime (klrt.c.xz) ISN'T runtime/klrt.c at fb513d092284", m3); seed 1's runtime is f921a912's |
+| a shallow clone (`git clone --depth 1 --branch rs`) | stops at once (0.08 s, after the tool check): "this clone is shallow: git fetch --unshallow --tags, then run it again" |
+| SEED's seed 1 commit changed to a missing hash | stops at once: "needs seed 1's source commit f921…3b0, which this clone hasn't (git: fatal: Not a valid object name …): git fetch --unshallow --tags, or a full clone" |
+| SIGINT to the run's process group (a terminal's Ctrl-C) during the self check's c1 | exit 130, 0.08 s after the signal; the chain's session (c1's klc, clang, the inner build.sh) empty; worktrees and the run's directory removed |
+| SIGTERM to the top build.sh only, while seed 1's `cargo build` runs rustc | exit 143, 0.06 s after; cargo's session (cargo, rustc) empty; the worktree removed (before: cargo was orphaned and failed writing into the removed worktree). The same clone (archive flipped, tag moved) printed the archive's error once per check |
+| n7: a dead run's directory (`pid` of an exited process) with two registered worktrees, and one without `pid` | the first's two removed, the run directory too; the other named with its `git worktree remove --force` command and left |
+| unit/verdict2.sh (M1, build.sh's own `fail` and `verdict`) | FFF → FAILS×3; FhF, hFh, hhF, hhh each line its own result |
+
+Gates (sources at 3fae0b2b, build/klc from seed 2; under the corpus lock, `flock -o
+~/.cache/kl-oracle-full.lock timeout 3600 ~/.cache/kl-heavy.sh klk/tools/gates.sh --only
+build-info,fixedpoint`; logs ~/.cache/kl-rs-fix/logs/gates):
+
+| gate | result |
+|---|---|
+| build-info | **PASS**: current; klc and klc-tools are BUILD-INFO's, each with the build ID 9f75e3ed…; 63 klk modules, no tool module or dump printer |
+| fixedpoint (`--dumps`) | **PASS** (212 s): holds; dumps B, C, D identical; peaks 114,280 / 115,660 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+
+The tree was clean (summary.txt: `head 3fae0b2b`, `dirty 0`); this section's commit comes after
+the run and changes only this file and OPEN_ITEMS.
+
+What the fixes don't change: a missing tag is still a note, not a failure (the check uses SEED's
+commit; a tag that names another commit fails, as before). A run of an older build.sh killed
+outright leaves worktrees without a `pid` file, which the next run only names. A step that
+`setsid`s or daemonises its own children would escape the group kill; none of the steps (bash,
+clang, klc, cargo, rustc) does. A klc killed mid-build leaves its temporary files (`klc-*/prog.ll`,
+~85 MB) in a TMPDIR the user set, as the SIGINT run did; with TMPDIR unset they are in the run's
+directory and go with it.
+
 ## 119. int10: merging p1d, p1e, lspC3, lint6 (2026-12-21)
 
 Branch `int10` from main (af3c746c, §113's int9), in ~/Documents/src/kl-int10: P1d's check.kl
@@ -19611,3 +19808,4 @@ above int9's (114,228 / 115,432 KiB): C3 adds code, and L6's `?`s add a fallback
 (N2 above; L6's review measured no change in peak RSS checking klk, so part of this may be
 noise). The larger is 4,756 KiB under the ceiling (int9: 8,472): a branch that adds
 much code to klk should expect to meet it.
+

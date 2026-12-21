@@ -4775,7 +4775,7 @@ Branch `p8b` from int9 1cda8576; Graham's decision 5 (a), the post-h2 design's �
   A part has no `use`s and no parts, can't be `use`d, and given as the program's file (or open in
   the editor) stands for its module. The language server, doc, `test --doc`, fmt, lint, the
   dumps, debug info and rename treat parts as files of their module. klk's own source uses no
-  part (the seed can't parse one): RS reseeds, then P8c splits check.kl.
+  part (seed 1 can't parse one): RS reseeded (seed 2, below), then P8c splits check.kl.
 
 Open:
 - `use` completion lists every .kl file beside the document, parts included (it doesn't read
@@ -4917,6 +4917,33 @@ Open:
     change where the eager restore's analysis, made at the restore, didn't.
 - `stress close after 67108864 bytes` was UNSTABLE again in C3's all-families `--twice` (5.86 MB,
   then 12.9 MB): the known race, untouched by C3.
+
+## RS: seed 2 (2026-12-21; SELF_HOSTING_PLAN §117)
+
+Branch `rs` from main af3c746c. Done: seed 2 (bootstrap/klc-seed.bc.xz, 11,117,620 bytes),
+klk's own IR at fb513d09 (af3c746c's klk/, lib/ and runtime/: module parts, P8b), made with
+`bootstrap/reseed.sh --with build/klc`; its source commit fb513d09 tagged `seed-2` (locally; pushed
+with the merge: `git push origin seed-2`). bootstrap/ holds the newest seed only: seed 1 is in
+git at fb513d09 (and behind it), where `--verify-seed` reads it. `bootstrap/build.sh
+--verify-seed` checks the chain in one command (seed 1 from the Rust klc at the tag seed-1, seed 2
+from seed 1's chain at fb513d09, seed 2 from itself; a later seed's source commit must hold this
+SEED's earlier entries) and ends with a summary. From here klk/*.kl may use parts (P8c).
+
+Open:
+- **The tags.** `seed-2` exists in the rs worktree's repository only until the supervisor
+  pushes it with the merge; a clone without it gets `--verify-seed`'s "no tag" note.
+- **Lint attributes in klk stay out** (ARCHITECTURE §7): seed 2 reads them, but refuses a lint
+  named after it ("unknown lint"), so the rule and klk/.kllint's `attributes no` stand. The
+  guide's chapter 22 still says the seed "can't read them" (true of seed 1, and of any lint newer
+  than the seed); left so no chapter 22 key moves.
+- **Shallow clones** can't run `--verify-seed` (an older seed and seed 1's Rust sources are in
+  history only): it stops at once with `git fetch --unshallow --tags` (the review's m2);
+  `bootstrap/build.sh` itself needs only the tree.
+- **The review's fix-ups** (SELF_HOSTING_PLAN §117.5, 3fae0b2b): the summary per check (M1),
+  Ctrl-C and SIGTERM stop the run and its steps (m1), the history checked first (m2), each seed's
+  klrt.c.xz tied to runtime/klrt.c at its source commit (m3), and the NITs. Left: a missing tag is
+  a note, not a failure; a killed run of an older build.sh (no `pid` file) leaves worktrees that
+  the next run only names.
 
 ## 2. Open: the language
 
