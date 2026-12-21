@@ -19426,13 +19426,15 @@ clean, `bootstrap/build.sh` again (the fixed point holds at both targets after e
 
 | rule | hits | `--fix` | by hand | now |
 |---|---|---|---|---|
-| `needless_var_self` (a55dd1d2) | 118 | 93 (private methods) | 25 `pub` methods: `var self` -> `self` | removed from `.kllint` |
+| `needless_var_self` (a55dd1d2) | 118 | 93 (private methods) | 25: 23 `pub` methods and 2 private callers, `var self` -> `self` | removed from `.kllint` |
 | `question_mark` (b1fb6ed9) | 148 | 144 | 4 | removed from `.kllint` |
 | `single_match` (b06393f3) | 259 | 0: `klc lint --explain single_match`: "the fix is offered by the editor ... `--fix` doesn't apply it" | none | **stays allowed** |
 
 **`needless_var_self`, the 25 by hand.** `--fix` leaves a `pub` method (a caller may name it as a
 value of type `fn(*T, ...)`, which the change would break) and a method that calls one. The 25
-(types.kl 14, check.kl 7, hir.kl 2, names.kl 2) were changed by script (the warning's own line, `var
+are 23 `pub` methods plus 2 private callers of one, types.kl `any_param` and check.kl
+`formatter_operand` (types.kl 13 + 1, check.kl 6 + 1, hir.kl 2, names.kl 2; the L6 review's
+N1), changed by script (the warning's own line, `var
 self` -> `self`, asserting the method's name is on it; a second lint run lists none): the
 compiler checks every caller, so a caller that named one as a value would have failed the
 build, and none does (klk builds, at both targets, and its tests pass). 11 files by `--fix`, 12 with these.
@@ -19458,8 +19460,9 @@ every changed file after `--fix`).
 
 Each step from the repository root, with a `build/klc` of the tree (`bootstrap/build.sh`):
 1. `needless_var_self`: delete it from `allow` in klk/.kllint; `build/klc lint --fix klk/main.kl
-   klk/tools.kl` (twice); then `var self` -> `self` on the 25 `pub` methods the lint still reports
-   (`build/klc lint klk/main.kl klk/tools.kl`, each `takes var self` line), until it reports none.
+   klk/tools.kl` (twice); then `var self` -> `self` on the 25 methods the lint still reports (23
+   `pub`, 2 private callers; `build/klc lint klk/main.kl klk/tools.kl`, each `takes var self`
+   line), until it reports none.
 2. `question_mark`: delete it from `allow`; `build/klc lint --fix klk/main.kl klk/tools.kl`
    (twice); then the four `?` edits above.
 3. Leave `allow single_match` (its comment line as in b06393f3).
@@ -19489,8 +19492,10 @@ shapes.{Named, total};`, `Named` a trait used only for its methods in module par
 reported by `klc lint` with `unused_import` ("`Named` is brought in from `shapes` but never
 used"), and `--fix` removes it (lintrun). Its stored records say no warning. int9's own
 build/klc (kl-int9, af3c746c) gives the same warning for it, so the difference exists before L6 and
-comes from klc's `unused_import` (L3 and P8b meeting at int9), not from klk's edits; nothing
-stored. OPEN_ITEMS says what is owed.
+comes from klc's `unused_import` (L3 and P8b meeting at int9), not from klk's edits. Nothing was
+stored on this branch: int9's ba040c59 (on main after this branch's base, §113.2) had already
+stored the program's `lint` and `lintrun` records, so on main nothing differs (the L6 review's
+M1; corrected at the merge, §119).
 
 Not run: the speed check (`refactor_check.py --speed`: the machine's load stayed at 18 to 20,
 and the bench refuses above 2), and the full gates (the supervisor's batch).

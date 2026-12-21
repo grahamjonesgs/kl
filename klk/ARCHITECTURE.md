@@ -439,14 +439,15 @@ checker would otherwise end a session that should survive it.
   otherwise each lint added after a seed would need a new seed before klk could name it.
 - **klk is lint-clean** (L5, SELF_HOSTING_PLAN §111): `klc lint -D warnings klk/main.kl
   klk/tools.kl` reports nothing, under klk/.kllint (`single_match`, which has no `--fix`, allowed
-  (L6, §116); libtext.kl, unicode.kl and debugesc.kl skipped as generated). klk/tools/lint-repo.sh checks it, with examples,
-  tests/libtests and the guide's programs, as gates.sh's `lintrepo` gate. After an edit, `klc lint
-  --fix klk/main.kl klk/tools.kl` makes the mechanical fixes (an unused `use`, a `var` that needn't
-  be one, ...), which change klk's IR but not what klc does; what has no fix (dead code, code after
-  an endless `loop`) is removed by hand. Removing a `use` can reorder klk's modules (and so its
-  IR and `klc test klk/main.kl`'s order), and unload a module only if nothing in it adds to the
-  program (`unused_import` keeps a `use` whose module has a `test fn`, an `impl` for another
-  module's type or a handler); L5's 161 removals left both programs' module sets as they were.
+  (L6, §116); libtext.kl, unicode.kl and debugesc.kl skipped as generated). klk/tools/lint-repo.sh
+  checks it, with examples, tests/libtests and the guide's programs, as gates.sh's `lintrepo` gate.
+  After an edit, `klc lint --fix klk/main.kl klk/tools.kl` makes the mechanical fixes (an unused
+  `use`, a `var` that needn't be one, ...), which change klk's IR but not what klc does; what has
+  no fix (dead code, code after an endless `loop`) is removed by hand. Removing a `use` can reorder
+  klk's modules (and so its IR and `klc test klk/main.kl`'s order), and unload a module only if
+  nothing in it adds to the program (`unused_import` keeps a `use` whose module has a `test fn`, an
+  `impl` for another module's type or a handler); L5's 161 removals left both programs' module sets
+  as they were.
 
 Consequence: klk's own source is also its own largest test program. A change that alters how klk
 compiles klk shows at once as an IR difference. Output must never depend on an address, the time,

@@ -4829,12 +4829,23 @@ Open:
   records.
 - **No tests/run/.kllint** (the design's, for the editor's noise): `klc lint` would read it and
   every tests/run `lint` record would change. For L2.
-- **L6** (§116, branch lint6): `needless_var_self` (118) and `question_mark` (148) done and off
-  klk/.kllint's `allow`. `single_match` (259) stays allowed: `klc lint --fix` has no fix for it
-  (the editor offers it); L2's applyfix, or a step of its own, can do it. **tests/run/parts_shapes**
-  has a false `unused_import` for `Named` (a trait used only through its methods in module
-  parts, P8b's test) in int9's klc as well: the `lint` and `lintrun` records for it differ;
-  not L6's, nobody has fixed it. Off by default and untouched: `unused_param` 21, `needless_range_loop` 314.
+- **L6** (§116, merged in int10, §119): `needless_var_self` (118) and `question_mark` (148) done
+  and off klk/.kllint's `allow`. `single_match` (259) stays allowed: `klc lint --fix` has no fix
+  for it (the editor offers it); L2's applyfix, or a step of its own, can do it. Off by default
+  and untouched: `unused_param` 21, `needless_range_loop` 314.
+- **`unused_import` for a trait used only through its methods** (tests/run/parts_shapes, P8b's
+  test: `use shapes.{Named, total};` beside `use shapes;`): klc warns that `Named` is unused,
+  and `--fix` removes it. Not L6's: int9's ba040c59 stored the program's `lint` and `lintrun`
+  records with the warning (§113.2), so no record differs. Whether the warning is right (the
+  plain `use` already brings the trait's methods in, L3's `saw_trait`) is L3's question; the
+  test stays as written.
+- **`?` lowers with one more tag check than `let ... else`** (the L6 review's N2): `let x = e?;`
+  on an `Option` lowers as a two-arm match whose fallback arm is `kl_panic_tag` + `unreachable`;
+  the let-else form went straight to the `None` path. L6's 144 rewrites added 94 such arms to
+  klk/main.kl's IR and 144 to tools.kl's (klc 4 KiB larger, +0.01% instructions checking klk:
+  noise). A possible codegen improvement: `?` on a two-variant enum (Option, Result) could drop
+  the fallback arm, as let-else does. Changes the IR (ir.sums, build records) of every program
+  that uses `?`.
 - **Guide line-count compensation.** L5's guide fixes kept each chapter's line count, so no
   guide program's key moved: three shortened programs (chapters 5, 12, 14) each gained a
   sentence of prose after them. Keys by fence line make any line added before a program
