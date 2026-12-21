@@ -285,8 +285,8 @@ ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1161
 ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1216
 ide.held_results	pipeline:check_file#1	klk/pipeline.kl:1358
 ide.dropped	pipeline:check_file#1	klk/pipeline.kl:1369
-ide.held_results	pipeline:analyze_text_m#1	klk/pipeline.kl:2426
-ide.dropped	pipeline:analyze_text_m#1	klk/pipeline.kl:2437
+ide.held_results	pipeline:analyze_text_m#1	klk/pipeline.kl:2453
+ide.dropped	pipeline:analyze_text_m#1	klk/pipeline.kl:2464
 fix	regions:decl#1	klk/regions.kl:864
 fix	regions:decl#2	klk/regions.kl:903
 fix	regions:pos#1	klk/regions.kl:1147
