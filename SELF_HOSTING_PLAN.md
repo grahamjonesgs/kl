@@ -15500,3 +15500,136 @@ bytes, klausscpu-linux 89,927,108: NIT-4 dropped the pass names' strings), 3 min
 head): its result is in the step's hand-off report, as is P3's check that
 only the expected difference is there (none: the stale fmt-repo record of klk/cfgdump.kl was
 removed by key).
+
+## 99. Phase B2: P2, P5, P7 (2026-12-21)
+
+Branch `phB2` from int7 9c8c1cb1 (main 4c04471 with phase B1), in ~/Documents/src/kl-phB2: the
+post-h2 plan's phase B, step 2 (~/.cache/kl-posth2-tmp/posth2-design.md §3.4, the rows P2, P5 and
+P7). Three refactors; no stored answer changed but the two new files' fmt-repo records (`same`).
+
+### 99.1 P2: site keys in klk's terms
+
+Every ide and fix site passed a key in the Rust klc's terms, `KIND/FILE.rs:FUNCTION#K`, and
+sh6-sites.txt mapped the 286 keys to their 303 klk places (17 keys had several). A script
+(~/.cache/kl-phB2-tmp/p2_rewrite.py, its map p2-map.tsv) rewrote the 303 literals into klk's
+terms, **`KIND/MODULE:FUNCTION#K`**: the klk module, the Kl function the site is in (sh6.py's
+`kl_fn_at`, checked against the functions' closing braces), and K counting that function's sites
+of one KIND in line order. Each place now has its own key: `did_you_mean/attrs.rs:fn_attrs#1`, at
+three places, became `attrs:fn_attrs#1`, `attrs:fn_attrs#2` and `attrs:block_attrs#1`. 97 of the
+303 sites are in a function whose name differs from the Rust one. 15 files, one line per site.
+
+`sh6.py sites` reads klk only. Without `--count` it regenerates sh6-sites.txt (KIND, key, place;
+the Rust column and `frozen_keys` are gone) and fails on a key at two places (`KEY AT N PLACES`)
+or one whose MODULE:FUNCTION isn't where it stands (`KEY NOT AT ITS PLACE`, with the key it should
+start with). `--count` runs `--klc` itself over the corpus and sessions: the tagged build of klk
+(each literal rewritten `KEY~F.kl:LINE`) is gone, since a key is now a place, and so are
+sh6-unreached.txt's `place` lines. LSPFIX's ten keys follow. ARCHITECTURE invariant 15 says what a
+key is and what `sites` checks; ide.kl's, diag.kl's, dump.kl's and dumpide.kl's comments and
+tools/README.md follow.
+
+**No stored answer holds a key** (the design's claim, verified): `git grep` of every old key form
+over the repository finds them only in klk/*.kl (rewritten), sh6.py, sh6-unreached.txt, the plan,
+OPEN_ITEMS and tests/fmtmut/klk-sources.txt (frozen copies of klk's sources at h2prep: fmtmut's
+inputs, not answers). No lspgold record holds one (the server doesn't send a fix's site).
+
+**`dump-ide` differs only by the key map**
+(~/.cache/kl-phB2-tmp/keymap_check.py): the base klc (9c8c1cb1) and the P2 klc on every job
+`sites --count` runs, `dump-ide` on the ide jobs, `check --fixes` on the programs and `dump-ast
+--fixes` on every .kl file but klk's own: 16,960 jobs, 9,912 identical, 7,046 identical once each
+new key is replaced by the old key the map gives it, and 2 different: `dump-ide` of klk/main.kl at
+both targets, whose input is klk's own edited sources (the shorter literals move the spans). 285
+distinct keys printed; the other 18 are the 10 lspfix keys (not in a dump) and the 8 unreached
+below.
+
+**`sites --count`** with the final klc: 303 sites, 295 reached, 8 unreached, all allowed. The
+allowance moved from keys to sites, so sh6-unreached.txt now names fn_attrs#2 and block_attrs#1
+(a near-miss attribute name on a function, or on a method, `impl` block or trait: no corpus
+program has one; before P2 they were allowed as places of the Rust key fn_attrs#1), and drops the
+verdicts' and enums' `checked_parts` sites (reached: their old `place` entries were stale).
+
+### 99.2 P5: one `fold_const`
+
+constfold.kl (364 lines) holds the one `fold_const`, a provided method of klk's first trait of
+its own:
+
+```kl
+pub trait ConstEnv {
+    fn cexpr(self, e: i64) -> Expr;          // the tree's expression e
+    fn cid(self, i: i64) -> i64;             // its list pool's element i
+    fn clist(var self, xs: []const i64) -> List;
+    fn cstr_len(self, s: i64) -> i64;
+    fn cstr_byte(self, s: i64, at: i64) -> u8;
+    fn ctype(self, t: i64) -> Type;
+    fn cvariant(self, id: i64, vi: i64) -> u64;
+    fn cmk(var self, kind: ExprKind, ty: i64, span: Span) -> i64;
+    fn cconst(var self, k: i64, span: Span) -> Result<i64, (Span, String)>;
+    fn cty(self, x: i64) -> i64 { ... }               // provided
+    fn cint(self, t: i64) -> Option<IntTy> { ... }    // provided
+    fn fold_const(var self, e: i64) -> Result<i64, (Span, String)> { ... }
+}
+```
+
+`impl constfold.ConstEnv for Ck` (check.kl: its `Hir`, the program's types, a `let` constant by
+`const_value`) and `for Mono` (mono.kl: the program's; `cconst` is mono's old one) are accessors
+only. A provided method is compiled once per implementing type, so the dispatch is static, with no
+`dyn`; the callers (`self.fold_const(e)` in both) are unchanged. The body is check.kl's, its
+accessors renamed (the two copies differed only there). `norm`, `const_int`, `f64_to_int` and
+`fold_f64`, which only the folding used, moved into constfold.kl (private). check.kl −265 lines,
+mono.kl −227 (with the branch's other edits, which are line-for-line); klk's IR (x86_64-linux)
+90,019,446 → 89,322,267 bytes, base to head. `const_panic`/`assoc_panic`, also near twins, are not merged (not P5's).
+
+**The speed check** (~/.cache/kl-phB2-tmp/speed-p5.txt): `klc check klk/main.kl`, 5 runs each,
+interleaved, at load 8 to 9:
+
+| klc, tree | median | range | peak |
+|---|---|---|---|
+| base, base tree | 1.85 s | 1.83 to 1.89 | 117.6 to 118.1 MB |
+| P5, P5 tree | 1.83 s | 1.82 to 1.94 | 115.3 to 116.0 MB |
+| base, P5 tree | 1.80 s | 1.79 to 1.87 | 115.4 to 116.0 MB |
+| P5, base tree | 1.84 s | 1.82 to 1.86 | 117.5 to 118.2 MB |
+
+Within noise (each pair within 2%; the design's bound is 5%). The peak follows the input, as in
+§96.3. The folding runs only on constants' initial values, so U and the self-build were not
+re-measured.
+
+### 99.3 P7: `trim` helpers into trimtext.kl
+
+trimtext.kl (101 lines, no `use`) holds `trim`, `trim_start`, `trim_end`, `ws_at` and
+`ws_before`, moved from markdown.kl unchanged. check.kl, names.kl and moves.kl `use trimtext`
+instead of markdown; markdown.kl imports the five by name; doc.kl and doctest.kl call trimtext's.
+So markdown.kl, and lib's `ascii` (which only markdown.kl and doc.kl use), leave `klc`.
+ARCHITECTURE invariant 33 is deleted (its number kept, so the later invariants keep theirs), and
+§1's lists move markdown to the tools.
+
+**Module counts** (klk/main.kl's and klk/tools.kl's `use` closure): klk's modules in `klc` 64 at the
+base, 65 after P5 (constfold), 65 after P7 (markdown out, trimtext in); with lib's, 74 → 75 → 74.
+`klc-tools` 99 → 101. The design's "64 to 63" counted P7 alone and `ascii` with it: P7 takes two
+modules out (markdown, ascii) and puts one in. `klc`'s size didn't move with P7 (7,960,024 bytes
+after P5 and after P7; base 7,963,720): only the trim helpers were ever linked.
+
+### 99.4 Output neutrality and the peaks
+
+- `bootstrap/build.sh` on the final sources: the fixed point holds (x86_64-linux 89,322,267 bytes,
+  klausscpu-linux 89,322,976); c1 and c2 684 MB at peak (688 MB at the base).
+- Stage 2's peak (`build --emit-ll klk/main.kl`, 3 runs each): x86_64-linux 116.7 to 117.6 MB
+  (base 118.0 to 118.7), klausscpu-linux 118.1 to 118.6 MB (base 119.3 to 120.1). The ceiling stays
+  127 MiB (130,048 KiB): 11.2 MiB of headroom at the larger peak, about 1.5 MiB more than the base.
+- Targeted before the full gates: `expect.py --only fmt` (4,036 jobs), `--only doc,doctest`
+  (6,048), `--match const` and `--match global`, `--every 20` with the P5 klc: 0 differ but the
+  new files' fmt-repo records, stored (`same`); `frozen.py --only mdmut,fmtmut` (4,704): 0 differ;
+  `klc test klk/main.kl`: 23 passed; `klc fmt --check klk/*.kl`: clean.
+- The full gates through refactor_check.py (`--base 9c8c1cb1`): the expected differences are none
+  (the two fmt-repo records are stored in the branch); the result is in the step's hand-off
+  report.
+
+### 99.5 Other branches' files
+
+lspA3, lint7 and kf19 were in flight. P2's rewrite is one literal per site line, so it touches
+their files only there: lsp_fix.kl (2 lines) and lsp_qfix.kl (8) for lspA3; attrs.kl (7),
+graph.kl (2), merge.kl (1), moves.kl (2), check.kl (189 site lines) and diag.kl (3 comment lines)
+for lint7; check.kl and pipeline.kl (11) for kf19. P5 removes check.kl's `fold_const` and four
+helpers, and adds `use constfold;` and the `impl` near the end; P7 changes check.kl's `use
+markdown;` and 8 calls, moves.kl's `use` and 4 calls; and ARCHITECTURE (§1, §5, invariants 15 and
+33) and tools/README.md (sh6.py's row) are shared with lspA3 and kf19. `git merge-tree` of phB2
+with each: klk/ merges cleanly with all three; only the plan and OPEN_ITEMS conflict (appended
+sections).
