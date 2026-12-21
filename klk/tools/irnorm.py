@@ -15,8 +15,15 @@ changes of the code, and this removes each:
   their bodies (partition refinement over their calls of each other);
 - **places**: a source location (`@.loc`: file, length, line, column) in a file matching REGEX
   becomes `CHECK, ?, ?, ?`, and REGEX's text (with `:LINE:COL` after it) is masked in strings,
-  closure names and type names. Locations in other files stay exact.
+  closure names and type names. Locations in other files stay exact. REGEX is matched
+  at a path boundary (it may not start in the middle of a word: `check.kl` does not match
+  regcheck.kl).
 The other top-level lines (types, globals, declarations) are compared as a sorted list.
+
+Limits (the P8c review's NIT 2): the numbered constants are compared as a set (a constant used
+more or fewer times, or by another function, shows only through the functions' bodies); and the
+helper names are canonicalised only inside `define` bodies, so a global initialiser naming one
+(a future vtable of function pointers) is compared raw.
 
 Exit 0 when A and B normalise to the same text, 1 when they differ (the first lines of the diff
 are printed; --out DIR keeps both normal forms), 2 on a usage error. A seeded one-token change in
@@ -53,7 +60,9 @@ def canon_helpers(funcs):
 
 def normalise(src, mask):
     """The normal form of the IR file `src` (text) and a one-line summary."""
-    masked = re.compile(mask + r'(?::\d+:\d+)?') if mask else None
+    # Anchored to a path boundary (not after a word character), so `check(?:_[a-z]+)?\.kl`
+    # matches check.kl and check_calls.kl but not regcheck.kl or selfcheck.kl.
+    masked = re.compile(r'(?<!\w)(?:' + mask + r')(?::\d+:\d+)?') if mask else None
     consts = {}
     rest = []
     for ln in open(src).read().split('\n'):

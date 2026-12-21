@@ -4127,7 +4127,7 @@ fn unused_params(c: *Cx, p: *const Program, ix: *const ide.Index, src: *const So
 /// `unused_import` (3.8): a `use m;` that no qualified `m.x` resolves through, or a name in `use
 /// m.{a, b}` that no bare name resolves through (merge.kl's records: `USE_RECS`, `NAME_MARKS`,
 /// `QUAL_MARKS`; a `use` that lets the file see a trait whose method, function or constant it
-/// calls is marked as qualified, check.kl `saw_trait`). A `use m.{..}` whose names all go but
+/// calls is marked as qualified, check_methods.kl `saw_trait`). A `use m.{..}` whose names all go but
 /// that a qualified `m.x` needs (no `use m;` beside it) becomes `use m;`. A whole `use` is kept,
 /// and not reported, when dropping it, with the whole `use`s reported before it, would unload a
 /// module that adds to the program by being loaded (`merge.ADDS`: a device, a handler, an

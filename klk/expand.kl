@@ -15,7 +15,7 @@
 //! can't form a cycle).
 //!
 //! Relies on: names.kl (`Names`, `Edge`), types.kl, hir.kl, ast, diag.
-//! Used by: check.kl (`call_edges`, `trait_edges`), pipeline.kl
+//! Used by: check_infer.kl (`call_edges`, `trait_edges`), pipeline.kl
 //! (`operation_edges`, `expansion`), callonly.kl and viewparams.kl (`params_of`).
 //!
 //! Invariants:

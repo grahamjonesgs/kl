@@ -20,6 +20,13 @@ server sends before 1 s of quiet, once every request has its answer (a result or
 the edited document is published at its new version. "The five" are klk/main.kl, check.kl, types.kl, parser.kl and
 lower.kl, opened in that order (main.kl is the program, the others its modules).
 
+Since P8c (SELF_HOSTING_PLAN §121) check.kl is the module's root part, 3,292 lines, not the 30,661
+lines it was (the checker is in 12 files, the largest check_exprs.kl at 3,939 lines). The check
+scenarios (five-one-check, five-editor-check, five-burst, five-burst-vscode, five-check-error,
+five-check-borrow) so type into a 3-4k-line file rather than a 30k one: their per-document parts
+(symbols, semantic tokens) are smaller, and their times do not compare with the records before
+P8c (§87, §89, §112). targets.txt's bounds were set on the big file.
+
 The scenarios:
   small              tests/lsp/sample.kl alone: a keystroke (a comment line added at the end)
   five-one-main      the five open: a keystroke in main.kl (a comment line at the end)

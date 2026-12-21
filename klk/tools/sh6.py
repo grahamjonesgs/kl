@@ -2250,17 +2250,17 @@ def kl_fn_at(path, line, memo={}):
 
 def module_of(path, memo={}):
     """The module of the Kl file at `path`: its stem, or for a module part (its first line
-    that isn't a comment or blank is `part of NAME;`, P8b) the module NAME it is a part of."""
+    that isn't a comment or blank is `part of NAME;`, P8b; `//` and `/* */` comments may come
+    before it and a comment may follow it on its line) the module NAME it is a part of."""
     if path not in memo:
         name = os.path.basename(path)[:-3]
-        for ln in open(path, errors='replace'):
-            t = ln.strip()
-            if not t or t.startswith('//'):
-                continue
-            m = re.fullmatch(r'part\s+of\s+(\w+)\s*;', t)
-            if m:
-                name = m.group(1)
-            break
+        text = open(path, errors='replace').read()
+        pos = 0
+        skip = re.compile(r'(?:\s+|//[^\n]*|/\*.*?\*/)*', re.S)
+        pos = skip.match(text, pos).end()
+        m = re.compile(r'part\s+of\s+(\w+)\s*;').match(text, pos)
+        if m:
+            name = m.group(1)
         memo[path] = name
     return memo[path]
 

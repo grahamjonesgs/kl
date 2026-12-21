@@ -187,7 +187,7 @@ pub struct Ix {
     nc: i64,
 }
 
-/// KF19: the rows above a pattern of a `match` (check.kl's `rows`, one
+/// KF19: the rows above a pattern of a `match` (check_patterns.kl's `rows`, one
 /// column), with their expansion (`Cov.expand`, row by row) indexed by head.
 /// Rows are pushed and popped at the end only, as check.kl does.
 pub struct Top {

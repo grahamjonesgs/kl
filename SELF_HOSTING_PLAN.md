@@ -19882,7 +19882,9 @@ for 19).
   `@.str.N`, `@.strv.N`, `@.loc.N` named by their contents and the helpers `@kl.drop.N`,
   `@kl.clone.N`, `@kl.eq.N`, ... by their bodies (all are numbered in order of first use, which
   the function order changes: the raw diff of `main.kl` is thousands of lines of renumbered
-  `@kl.drop.312` -> `.311`); and `--mask 'check(?:_[a-z]+)?\.kl'` masks those files' places.
+  `@kl.drop.312` -> `.311`); and `--mask 'check(?:_[a-z]+)?\.kl'` masks those files' places (irnorm anchors the mask at a path
+  boundary itself, `(?<!\w)(?:MASK)`: see 121.6; the unanchored form also masked regcheck.kl,
+  instcheck.kl and selfcheck.kl).
   The base's klc (int11's sources), on the base tree and on the split tree, at both targets:
   **main.kl and tools.kl normalise to the same text** (99,972,656 / 99,973,365 and 139,898,466 /
   139,899,687 bytes). A seeded change (`params.len + 1` -> `+ 2` in check_ops.kl) shows as one
@@ -19950,3 +19952,27 @@ klk/tools/gates.sh --only build-info,fixedpoint,expect,unitgold,unittests,lintre
 
 Not run (the supervisor's batch): corpus, lintrun, lspgold, lspnocache, frozen, selfcheck, props,
 applyfix, suite.
+
+### 121.6 Review fix-ups
+
+The P8c review (approve; no BLOCKER or MAJOR; 3 MINORs, 4 NITs) at 116f9ab0, all taken:
+
+- **MINOR 1, irnorm's mask.** The mask had no anchor, so `check(?:_[a-z]+)?\.kl` also matched
+  regcheck.kl, instcheck.kl and selfcheck.kl, and masked their places. irnorm now anchors any mask
+  at a path boundary itself (`(?<!\w)(?:MASK)`); 121.2's quoted mask stays right, with a note. The
+  review's repro: s-S2 (a shift in regcheck.kl) and s-S4 (a shift in instcheck.kl) now report
+  DIFFERENT; the four P8c IR pairs (main.kl and tools.kl, both targets) still say "the same", and
+  the seeded check_ops.kl change still shows.
+- **MINOR 2, comments.** The comments that name a function "in check.kl" now name its part
+  (names.kl, expand.kl, diag.kl, lint_rules.kl, cover.kl, traits.kl, instreg.kl, matchfuzz.py,
+  tags.py); those for `Ck` fields and functions left in check.kl (`give_lens`, `handlers_out`,
+  `lost_at`, `index_calls`, `ide_enums`, `Done`) stay. Comment edits only.
+- **MINOR 3, the LSP bench.** The check scenarios still open check.kl, now 3,292 lines and not
+  30,661 (the largest part, check_exprs.kl, has 3,939: not much closer to the intent, and check.kl
+  is the module's root). bench.py's docstring says so: those scenarios (five-one-check,
+  five-editor-check, five-burst, five-burst-vscode, five-check-error, five-check-borrow) type into
+  a 3-4k-line file, so their times do not compare with the §87, §89 and §112 records. Not rerun.
+- **NITs.** README's module line names the constant evaluator again (constfold.kl; same two
+  lines). ARCHITECTURE 2.3's 130-column line is reflowed. sh6.py `module_of` skips `/* */`
+  comments before `part of` and allows a comment after it. irnorm's docstring states its limits
+  (constants compared as a set; helper names canonicalised only in `define` bodies).

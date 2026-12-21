@@ -268,7 +268,7 @@ impl Diag {
     }
 
     /// `did_you_mean` of the candidates `a` then `b` (as one list; SH6f1: the checker's item
-    /// names are cached apart from the locals, check.kl `item_names`).
+    /// names are cached apart from the locals, check_exprs.kl `item_names`).
     pub fn did_you_mean2(self: Self, name: str, at: Span, a: []const String, b: []const String, site: str) -> Diag {
         match suggest2(name, a, b) {
             Some(s) => self.help(format("did you mean `", s, "`?")).fix(format("change `", name, "` to `", s, "`"), edit1(at, s), site),

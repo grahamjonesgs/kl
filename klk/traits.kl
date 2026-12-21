@@ -16,7 +16,7 @@
 //! Relies on: names.kl (`Names` and its trait helpers such as `resolve_in`,
 //! which traits steps use and which therefore live there), types.kl, ast,
 //! attrs, symtab, merge, parser, regions, hir, ide.
-//! Used by: collect.kl (all steps), check.kl (`impl_word`, `module_of_head`).
+//! Used by: collect.kl (all steps), check.kl and check_exprs.kl (`impl_word`, `module_of_head`).
 //!
 //! Invariants:
 //! - Steps depend on earlier ones through `Names`/`Tys.traits` (e.g. the impl

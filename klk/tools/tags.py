@@ -364,7 +364,7 @@ def fn_bound_called(sig, body):
 SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 
 
-# The iterator and closure methods klk leaves to d (check.kl's D_METHODS):
+# The iterator and closure methods klk leaves to d (check_methods.kl's D_METHODS):
 # a refused call of one leaves only `{error}` in klc's HIR.
 D_METHOD_CALL = re.compile(rb'\.(?:into_iter|iter|iter_mut|bytes|copied|cloned|sort\w*|retain|unzip|fetch_update|rev|next_back)\s*\(')
 # (Decided by Claude, for Graham to review.) Option's and Result's

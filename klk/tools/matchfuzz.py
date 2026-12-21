@@ -19,7 +19,7 @@ arm bodies, and about 1% wrongly typed patterns. --huge (the review's bigfuzz.py
 200, 500 or 1,500 random arms; --wide draws i64 literals from 2,500 values and strings from
 3,000. The generators are the review's: the same seed gives the same programs.
 
-What it is for is comparing a change to cover.kl or check.kl's `check_coverage` with the build
+What it is for is comparing a change to cover.kl or check_patterns.kl's `check_coverage` with the build
 before it, with klk built (`klc build --target x86_64-linux klk/main.kl -o K`) from trees whose
 klk/cover.kl differs as follows:
 - as is: the diagnostics;

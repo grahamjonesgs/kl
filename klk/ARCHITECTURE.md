@@ -172,8 +172,9 @@ parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists th
 | check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
 
 A part has no `use`s (check.kl's serve all), and its items come after check.kl's in the
-checker's order, in the `part` lines' order (so in klk's IR too). `check.check` walks every function, constant and
-global initialiser with a checker `Ck` that owns the `Names`, the diagnostics and the arenas of the
+checker's order, in the `part` lines' order (so in klk's IR too).
+
+`check.check` walks every function, constant and global initialiser with a checker `Ck` that owns the `Names`, the diagnostics and the arenas of the
 typed tree (`hir.Hir`), and a per-function state `Fs`. It produces the typed tree: every
 expression has a type, every method call is resolved to a function or a trait method, every
 binding has a mode, coercions are explicit. Generic bodies are checked once, against their bounds.

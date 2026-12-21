@@ -13,7 +13,7 @@
 //!
 //! Relies on: hir.kl (`Program`, `FnRegions`, `TOut`, the RET_* markers), types.
 //! Used by: ownstage.kl `run_checked` (`fill_call_regions`, right after `hoist_lends`, before
-//! the graphs), mono.kl (`inst_regions`, for the instances it makes), check.kl (`classes_t`).
+//! the graphs), mono.kl (`inst_regions`, for the instances it makes), check_infer.kl (`classes_t`).
 //!
 //! Invariants:
 //! - Runs after hoist.kl's `hoist_lends` (it reads the final tree) and before
