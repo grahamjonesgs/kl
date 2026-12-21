@@ -16590,3 +16590,153 @@ of a moved helper (`git diff` of each for `dump.`, `hirio`, `dumphir`, `dumpide`
 
 `refactor_check.py --base 9e655a8f` (the whole gates.sh under the corpus lock and kl-heavy.sh) on
 the commit with this text: its result is in the step's hand-off report.
+
+## 102. Phase A: C1, the lost edit (2026-12-21)
+
+Branch `lspC1` from int7 a49ee039 (main, phB1–3, kf19/kf19b, phB2, lspA3 and lspA3b): the post-h2
+plan's C1 (~/.cache/kl-posth2-tmp/posth2-design.md §2.1). §101 is another step's.
+
+### 102.1 The problem
+
+The Fable review's probe p10 (~/.cache/kl-fable2/probe/p10.py) kills the worker at its `M` line
+for a 100 MB `didChange`. super.kl `recover` gave the batch again from the message after it
+(`from = k + 1`), and the message was in no log (`keep` logs at the `S` line), so the server kept
+version 1 while the editor held version 2: documentSymbol answered `main` where the text declares
+`added_in_v2` too, with no diagnostic and no message.
+
+### 102.2 The design as built
+
+**The supervisor** (super.kl):
+- `Msg.tries`, copied by `clone_msg`. A death in a message that isn't a request, with no analysis
+  under way, gives the message again once (`tries = 1`, first in the batch given again). A second
+  death drops it (`lose`). Both deaths count toward the hard limit (5 in a minute), as the design
+  says: a notification that kills every worker costs two.
+- Redelivery is safe (the design's m1): a message whose handling finished was logged at its `S`
+  line, so the one in flight was neither logged nor applied; the new worker starts from the log and
+  applies it once.
+- `lose`:
+  - **didChange** of an open document U: U goes into `lost`, U is marked dirty (so it is
+    published after the restore), and the client gets `window/showMessage` (type 2, Warning):
+    "klc lsp lost an edit of FILE after an internal error; edit it once more to resynchronise".
+  - **didOpen** of U: U's earlier log entries are dropped (a didOpen of an open document would
+    otherwise leave the old text), U goes into `lost_open`, and the client is told "klc lsp lost the
+    opening of FILE after an internal error; close and reopen FILE".
+  - **didClose** of U: applied to the log (`keep`), the empty publishDiagnostics for U sent by the
+    supervisor, and every open document marked dirty, as the worker's close does. Nothing is lost,
+    so nothing is said. (102.3 says why this departs from the design.)
+  - Any other notification: dropped, as before C1.
+  - Each document is told once: a second lost edit of a document already lost says nothing.
+- `lost` and `lost_open` go in **every** restore control (`"lost"`, `"lost_open"`), and are
+  never cleared by a restore. `keep` takes a document out of both at its didOpen or didClose,
+  and out of `lost` at a whole-text didChange of an open document, by the same rule as the worker.
+- The death counts: `M` now counts notifications too, per method, in the list the restore gives
+  (`requests`), for the new fault. A notification given again is counted again.
+
+**The worker** (lsp.kl, lsp_server.kl):
+- `Server.lost`, `Server.lost_open`, set by each restore before its analyses are made again, and
+  kept by `notification` as `keep` keeps them (didOpen and didClose take a document out of both, a
+  change without a range out of `lost`).
+- `analysed`: a document in `lost` gets the failed analysis (no checking; no `! panic`, since the
+  checker didn't fail) whose one diagnostic is lsp_server.kl `LOST_EDIT`: "klc lsp lost an edit of
+  this file after an internal error; edit it once more to resynchronise". A ranged change to a
+  lost document applies to the stale text and leaves it lost.
+- `publish`: a document in `lost` is published with its own analysis' diagnostics alone (made
+  there for a module of an open program, which R3 otherwise doesn't analyse), and without a
+  `version`: the worker's version is older than the client's.
+- A request about a document in `lost_open` is answered `-32803`, "klc lsp lost the opening of
+  this file after an internal error; close and reopen it" (after the request fault and cancel
+  checks, so the counts are unchanged).
+- **The fault `notify:METHOD[:N]`** (lsp_log.kl `F_NOTIFY`, klk's own, under the supervisor
+  only): the worker dies as the Nth METHOD notification's handling starts, after its `M`. Since a
+  notification given again is counted again, `notify:M:N` is one death (the base's transcript)
+  and `notify:M:N,notify:M:N+1` two in the same message (the lost path). The design's
+  `notify:METHOD[:N[,N]]` is written with the second count as a second spec, as `analysis:4,
+  analysis:5` is: specs are comma-separated, and every tool splits them so.
+
+### 102.3 Where the build departs from the design, and why
+
+1. **A lost didClose.** The design leaves U open in the restarted worker as a ghost (the log still
+   holds its didOpen), sends a synthetic didClose to the next worker after the restore, and on a
+   third death records U and reports it. That synthetic didClose is the same message a third
+   time, so it can die the same way, and a ghost that survives it shadows the disk in `read_open`
+   for the rest of the session. The simplest sound alternative: apply the close to the log at the
+   second death. The next worker then never opens U, nothing is sent again, nothing can die again,
+   and the server's state is exactly the client's (U closed). The worker's close also sent U's
+   empty publish and marked every document dirty (an analysis that read U's open text reads the
+   disk now); the supervisor does both. The lost-didClose transcripts equal the base's but for the
+   two panic reports (102.4).
+2. **Who answers a request about a lost didOpen.** The design says the supervisor answers each
+   request about U with an error. The worker answers it, from `lost_open` given in the restore. The
+   answer is the same; the worker handles the batch in order, so a didOpen of U earlier in the same
+   batch reopens it before the request, which the supervisor, answering at dispatch, would get
+   wrong.
+3. **R3.** The design predates lazy publish: "U's analysis is the failed one" doesn't show on a
+   module of an open program, whose diagnostics come from its program's analysis (which read U's
+   stale text). So `publish` shows a lost document's own failed analysis alone, whatever kind of
+   document it is.
+4. **No version** on a lost document's publish (not in the design): the worker holds an older
+   version than the client, and a client that checks versions could drop the diagnostic.
+5. **When a lost document leaves the lists.** The design: a lost edit at the next whole-text
+   didChange, a lost didOpen at the next didOpen. Also: either at a didOpen or didClose of the
+   document (a didOpen gives the true text; a closed document has nothing to resynchronise). The
+   user-visible rule is the design's.
+
+### 102.4 The fixture and the records
+
+**The fixture `lost`** (sh6.py `lsp_fixtures`, lockstep in the fault family, regrouped in the batch
+family): initialize, open D (`fn main() {}`), documentSymbol; the p10 change (whole text, `fn
+added_in_v2() {}`, `fn main() {}` and 3,000 comment lines, about 200 KB), documentSymbol; open E
+(an unknown name), documentSymbol, hover; a ranged change of D, documentSymbol; close E,
+documentSymbol of E; reopen E, documentSymbol; a whole-text change of D (`added_in_v4`),
+documentSymbol; close D, documentSymbols of D and E; shutdown, exit. Its hand-written specs
+(FIXTURE_FAULTS):
+
+| spec | deaths | the transcript (both forms) |
+|---|---|---|
+| `notify:textDocument/didChange` | 1, in the p10 change | the base's: documentSymbol shows `added_in_v2` |
+| `notify:textDocument/didChange,notify:textDocument/didChange:2` | 2, the edit lost | showMessage; D published with LOST_EDIT alone, no version; documentSymbol `[]`; the ranged change keeps it; v4 (whole text) gives `added_in_v4` again |
+| `notify:textDocument/didChange:3` | 1, the ranged change | the base's |
+| `notify:textDocument/didOpen:2` | 1, E's open | the base's |
+| `notify:textDocument/didOpen:2,notify:textDocument/didOpen:3` | 2, E's open lost | showMessage; documentSymbol and hover of E answered -32803 with the lost-open text; nothing published for E; its close does nothing; the reopen works |
+| `notify:textDocument/didClose` | 1, E's close | the base's |
+| `notify:textDocument/didClose,notify:textDocument/didClose:2` | 2, E's close | the base's, two panic reports more |
+| `notify:textDocument/didClose:2` | 1, D's close | the base's |
+| `notify:textDocument/didClose:2,notify:textDocument/didClose:3` | 2, D's close | the base's, two panic reports more |
+
+A one-death record is `same-as base` (klk-only, as `answered:`); a two-death record
+(sh6.py `notify_lost`) stores klk's own digest, as the design asks.
+
+**The records** (all new, klk's, stored by name after reading: the notify specs' full transcripts
+in both forms read through a harness of lspgold's own job functions,
+~/.cache/kl-lspC1-tmp/read/readlost.py; the others' digests and two of them in full):
+- `fault fixture lost | base` and `batch fixture lost | base`, stored first by name (which
+  computed the fixture's spec lists, lsp-specs.txt);
+- then 26 a form, 52 in all: the 9 notify specs above, and the lists' own: `analysis:3`, `4`, `6`,
+  `3,4`, `1,6`; `request:` and `write:textDocument/documentSymbol:5` and `:9`;
+  `analysis:3,request:textDocument/documentSymbol:9`; `analysis:3,request:textDocument/hover:1`;
+  `answered:` documentSymbol 5 and 9, hover 1, shutdown; `published:1`, `published:2`. No probe
+  (the fixture makes none) and none `not fired`. The one-death notify specs and the `answered:`
+  and `published:` ones are `same-as base`; the two lost-didClose records have the base's message
+  digest (fault `msgs 48 1411682b3a42d2f0`, batch `msgs 21 2f859bf8329e85c4`) and two panics.
+- `--nocache` runs the `notify:` records (they count no analysis); it leaves out the fixture's
+  `analysis:` ones, as every session's.
+
+### 102.5 Checks
+
+- `bootstrap/build.sh` on the final sources (sources c622dcc8...): the fixed point holds at both
+  targets. `klc fmt --check` of the four .kl files: clean.
+- **lspgold, before storing** (all families, under the corpus lock): 5,220 jobs, **0 differ** on
+  the existing records; the 2 new bases NEW and nothing else.
+- **After storing**: all families `--twice`, 5,272 jobs (5,220 + 52), 0 differ, 0 unstable, 0
+  harness failures; `--nocache`, 907 jobs (the 457 multi-document records, the fixture's among
+  them, and a tenth of the rest), 0 differ.
+- **The bench** (`bench.py --check targets.txt --phase R3 --force-load`, this build, under the corpus lock;
+  load 17.7 at the start and 0.9 at the end, so the first scenarios ran loaded; U 2.58 s, drift
+  -3.2%; log and JSON ~/.cache/kl-lspC1-tmp/bench-r3.*). C1 touches the hot path only by a
+  lookup in an empty list per analysis and per published document. **Every R3 target is met**:
+  five-one-main 0.93 U (1.3), five-one-check 0.93 U (1.3), five-editor-check 1.96 U (2.3),
+  five-burst 1.93 U (2.3), five-burst-vscode 2.64 U (3.3), five-open 0.95 U (2), two-programs
+  1.05 x tools-one (1.5), restore 0.93 U (5.2), five-check-error 0.17 U (0.3), five-check-borrow
+  0.60 U (1.0), the peaks 202 and 212 MB (450). §92.10's run gave 1.10, 1.08, 2.27, 2.19, 3.16,
+  1.10, 1.05, 1.09, 0.18 and 0.75 U.
+- Not run: gates.sh and refactor_check (the supervisor batches the full gates).

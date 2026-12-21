@@ -37,8 +37,10 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
   fault     sh6.py fault's sessions (twelve generated sessions, by path, and the supervisor's
             fixtures) live in lockstep, with no fault (`| base`) and under each fault spec
             (`| SPEC`; KLC_LSP_FAULT for klc, KLK_LSP_FAULT for klk): digests. A spec of klk's
-            own (`answered:`, `published:`, `restore:`) is `same-as base`: klk's transcript with
-            its fault, its panic report taken out, must be the base's (klc ignores it: skipped)
+            own (`answered:`, `published:`, `restore:`, `notify:`) is `same-as base`: klk's
+            transcript with its fault, its panic report taken out, must be the base's (klc
+            ignores it: skipped); but two `notify:` deaths of one message (`notify:M:N,
+            notify:M:N+1`, sh6.py `notify_lost`: C1's lost paths, §102) store klk's own digest
   batch     sh6.py batch's sessions (the generated sessions whose path hashes to one in
             BATCH_EVERY, seven today, and the fixtures) in multi-message groups (sh6.py
             `regroup`), and the committed cancel sessions (tests/lsp/sessions/cancel_*.log) in
@@ -47,8 +49,8 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             records were klc's `--replay` of the groups (the reference: klc's live batching is
             its reader thread's race), except those stored with klk since: R1's (§87.3: four
             generated sessions whose `$/cancelRequest` shares its request's group, and the
-            fixture `cancel`) and the cancel sessions' (§87.6). A spec of klk's own is
-            `same-as base`; a klc fault with klk-only parts stores klc's panic count, and klk
+            fixture `cancel`) and the cancel sessions' (§87.6), and the fixture `lost`'s (C1,
+            §102). A spec of klk's own is `same-as base` (but `notify_lost`'s, as above); a klc fault with klk-only parts stores klc's panic count, and klk
             must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
             300,000 and all bytes: the status and the bytes read
@@ -592,7 +594,7 @@ def fault_run(ctx, jd, name, groups, spec):
 def fault_job(ctx, jd, name, groups, spec):
     if not spec:
         return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''), groups)
-    if sh6.klk_only(spec):
+    if sh6.klk_only(spec) and not sh6.notify_lost(spec):
         r = fault_run(ctx, jd, name, groups, spec)
         fired = b'<panic>' in r[3]
         r = r[:3] + (r[3].replace(b'<panic>\n', b''),) + r[4:]
@@ -700,11 +702,12 @@ def batch_job(ctx, jd, groups, spec):
     e = {'XDG_CACHE_HOME': xdg}
     if spec:
         e[ctx.var] = spec
-    own = bool(spec) and sh6.klk_only(spec)
+    lost = bool(spec) and sh6.notify_lost(spec)
+    own = bool(spec) and sh6.klk_only(spec) and not lost
     st, tr, err = sh6.live_groups(ctx.k, groups, jd, sh6.env_of(e))
     panics = err.count(b'<panic>')
     fired = panics > 0
-    mixed = bool(spec) and not own and any(sh6.KLK_ONLY.match(x) for x in spec.split(','))
+    mixed = bool(spec) and not own and not lost and any(sh6.KLK_ONLY.match(x) for x in spec.split(','))
     if own or mixed:
         err = err.replace(b'<panic>\n', b'')
     if mixed:
@@ -892,7 +895,7 @@ def first_block(old, new_lines, msgs):
 # ---- --explain (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4) ----------------------------------
 
 # A fault spec's kinds of death point.
-DEATHS = ['request', 'write', 'analysis', 'probe', 'answered', 'published', 'restore', 'crash']
+DEATHS = ['request', 'write', 'analysis', 'probe', 'answered', 'published', 'restore', 'crash', 'notify']
 
 
 def spec_kinds(spec):

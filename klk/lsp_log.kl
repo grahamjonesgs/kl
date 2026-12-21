@@ -26,7 +26,12 @@
 //!    supervisor only): `restore:N` kills the worker in the Nth analysis made again in a
 //!    restore, `answered:METHOD[:N]` after the Nth METHOD request's answer is written (before its
 //!    `S`), `published:N` after the Nth notification a publish writes (both judged against klc's
-//!    transcript without a fault); each counted across workers.
+//!    transcript without a fault); each counted across workers. And `notify:METHOD[:N]`
+//!    (C1, SELF_HOSTING_PLAN §102): the worker dies as the Nth METHOD notification's handling
+//!    starts (after its `M`), counted across workers with each delivery counted, so a
+//!    notification given again after one death is the next count: `notify:M:N` alone is one death
+//!    (the supervisor gives the message again: klc's transcript), `notify:M:N,notify:M:N+1` two
+//!    (the message is dropped, the lost path).
 //!  - Probes: `probe:N`, klc's hidden fault in its Nth probe (an analysis a request makes that
 //!    isn't a document's, `lsp_base.probe_analysis`), kills the worker there (alone: the probe is
 //!    the failed analysis, as klc's is). Under the supervisor each probe is told on fd 3 (`Q N`,
@@ -315,6 +320,9 @@ pub let F_ANSWERED: i64 = 5;
 pub let F_PUBLISHED: i64 = 6;
 /// klc's `probe:N` (SH6g): the Nth probe (counted across workers).
 pub let F_PROBE: i64 = 7;
+/// klk's own `notify:METHOD[:N]` (C1): the Nth METHOD notification (counted across workers, in
+/// `requests` with the requests' methods).
+pub let F_NOTIFY: i64 = 8;
 
 /// The probes (SH6g): the worker's fd 3 (-1 alone), the probes of the request being handled so
 /// far, those the supervisor said fail in it, whether one failed (klc's caught panic: the
@@ -386,7 +394,7 @@ pub struct Count {
     n: i64,
 }
 
-/// The faults to inject and the counts so far (analyses, requests by method).
+/// The faults to inject and the counts so far (analyses; requests and notifications by method).
 pub struct Faults {
     specs: [dyn]Spec,
     analyses: i64,
@@ -450,7 +458,7 @@ impl Faults {
                 }
                 continue;
             }
-            let fk = if kind == "request" { F_REQUEST } else if kind == "write" { F_WRITE } else if kind == "answered" { F_ANSWERED } else { -1 };
+            let fk = if kind == "request" { F_REQUEST } else if kind == "write" { F_WRITE } else if kind == "answered" { F_ANSWERED } else if kind == "notify" { F_NOTIFY } else { -1 };
             if fk < 0 {
                 continue;
             }
@@ -531,6 +539,18 @@ impl Faults {
             }
         }
         self.requests.push(Count { method: format(method), n: n });
+    }
+
+    /// A notification of `method` starts (each delivery counted): does `notify:` kill it?
+    pub fn notify(var self, method: str) -> bool {
+        let n = self.count_of(method) + 1;
+        self.set_count(method, n);
+        for s in self.specs.iter() {
+            if s.kind == F_NOTIFY && s.method[..] == method && s.n == n {
+                return true;
+            }
+        }
+        false
     }
 
     /// A request of `method` starts: does it die now (`request:`)? A `write:` death is noted

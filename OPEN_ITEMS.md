@@ -4596,6 +4596,33 @@ Open:
 - `klc --self-check dump-ast` and `dump-hir` now run (with the checks installed) where they ended
   in `klc-tools: not built yet`; no record or tool uses them.
 
+## Phase A: C1, the lost edit (2026-12-21; SELF_HOSTING_PLAN §102)
+
+Branch `lspC1` from int7 a49ee039; the post-h2 plan's C1 (design §2.1).
+- **Done:** a worker death in a notification (no analysis under way) gives it again once; a
+  second death drops it. A dropped didChange leaves its document `lost` (its analysis the failed
+  one, "klc lsp lost an edit of this file ...", published alone and without a version, until a
+  whole-text didChange); a dropped didOpen leaves it `lost_open` (requests about it answered
+  -32803 until its didOpen); each told once by `window/showMessage`. A dropped didClose is applied
+  to the log instead of the design's ghost and synthetic didClose (§102.3). New fault
+  `notify:METHOD[:N]`; new fixture `lost` (the Fable probe p10's sequence) in the fault and batch
+  families.
+
+Open:
+- The design's `notify:METHOD[:N[,N]]` is written `notify:M:N,notify:M:N+1` (specs are
+  comma-separated everywhere).
+- A notification other than didOpen, didChange and didClose dropped after two deaths is lost
+  silently, as before C1 (a `workspace/didChangeConfiguration` among them: the target would stay
+  the old one). The design names only the three document notifications.
+- A lost document's text in the worker is stale, so the other documents' analyses that read it
+  (a program using it as a module) check that stale text until it is resynchronised; their
+  diagnostics are shown as they are. Only the lost document itself says so.
+- With incremental sync (a client ignoring `"change": 1`), a lost edit is resynchronised only by a
+  whole-text didChange or a close and reopen, which such a client may never send; the message
+  says what to do.
+- A real death right after a didClose's empty publish was relayed relays it twice (the design's
+  note; harmless, untested).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

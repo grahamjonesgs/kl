@@ -991,6 +991,28 @@ def lsp_fixtures(tmp):
           [fx_note('textDocument/didSave', fx_td(Q))],
           [R('shutdown', None)], [fx_note('exit', None)]]
     out['crash'] = g
+    # C1 (SELF_HOSTING_PLAN §102): the Fable probe p10's sequence, a worker killed as it starts a
+    # large didChange (`notify:`), and a didOpen and a didClose to kill in too. After one death the
+    # message is given again (the base's transcript: documentSymbol shows added_in_v2); after two
+    # it is dropped (the lost paths). The ranged change keeps a lost edit lost; the whole text
+    # (version 4) ends it; E is closed and reopened, as a lost didOpen's message asks.
+    st[0] = 0
+    D, E = u('lost.kl'), u('lost_e.kl')
+    pad = '// pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad\n' * 3000
+    v2 = 'fn added_in_v2() {}\nfn main() {}\n' + pad
+    e_text = 'fn main() {\n    let e = nope_e;\n}\n'
+    ms = [R('initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(D, 'fn main() {}\n'),
+          R('textDocument/documentSymbol', fx_td(D)),
+          fx_change(D, 2, {'text': v2}), R('textDocument/documentSymbol', fx_td(D)),
+          fx_open(E, e_text), R('textDocument/documentSymbol', fx_td(E)),
+          R('textDocument/hover', {**fx_td(E), 'position': {'line': 1, 'character': 8}}),
+          fx_change(D, 3, {'range': fx_rng(0, 0, 0, 0), 'text': 'fn ranged() {}\n'}), R('textDocument/documentSymbol', fx_td(D)),
+          fx_note('textDocument/didClose', fx_td(E)), R('textDocument/documentSymbol', fx_td(E)),
+          fx_open(E, e_text, 2), R('textDocument/documentSymbol', fx_td(E)),
+          fx_change(D, 4, {'text': 'fn added_in_v4() {}\nfn main() {}\n'}), R('textDocument/documentSymbol', fx_td(D)),
+          fx_note('textDocument/didClose', fx_td(D)), R('textDocument/documentSymbol', fx_td(D)),
+          R('textDocument/documentSymbol', fx_td(E)), R('shutdown', None), fx_note('exit', None)]
+    out['lost'] = [[m] for m in ms]
     return out
 
 
@@ -1007,6 +1029,13 @@ FIXTURE_FAULTS = {
     'crash': ['crash:' + CRASH_MARK, 'crash:' + CRASH_MOD, f'crash:{CRASH_MARK},crash:{CRASH_MOD}', f'crash:{CRASH_MARK},analysis:3',
               f'crash:{CRASH_MARK},analysis:9', f'crash:{CRASH_MARK},request:textDocument/documentSymbol:2',
               f'crash:{CRASH_MARK},write:textDocument/documentSymbol:4', f'crash:{CRASH_MOD},request:textDocument/hover'],
+    # C1: one death in each kind of document notification (the base's transcript), and two (the
+    # lost edit, the lost didOpen, the didClose applied without the worker; D's and E's).
+    'lost': ['notify:textDocument/didChange', 'notify:textDocument/didChange,notify:textDocument/didChange:2',
+             'notify:textDocument/didChange:3', 'notify:textDocument/didOpen:2',
+             'notify:textDocument/didOpen:2,notify:textDocument/didOpen:3', 'notify:textDocument/didClose',
+             'notify:textDocument/didClose,notify:textDocument/didClose:2', 'notify:textDocument/didClose:2',
+             'notify:textDocument/didClose:2,notify:textDocument/didClose:3'],
 }
 
 
@@ -1485,11 +1514,23 @@ def late_specs(count, reqs):
 
 # klk's own faults (lsp_log.kl): death points no klc fault reaches, klc's transcript without a
 # fault the reference (klc ignores them).
-KLK_ONLY = re.compile(r'(answered|published|restore):')
+KLK_ONLY = re.compile(r'(answered|published|restore|notify):')
 
 
 def klk_only(spec):
     return all(KLK_ONLY.match(x) for x in spec.split(','))
+
+
+def notify_lost(spec):
+    """Does `spec` kill a notification twice (`notify:M:N` and `notify:M:N+1`: the supervisor
+    gives it again after the first death, so the second kills the same message, which is then
+    dropped, C1)? Its transcript is klk's own lost path, stored as it is (not `same-as base`)."""
+    got = set()
+    for x in spec.split(','):
+        m = re.fullmatch(r'notify:(.*?)(?::(\d+))?', x)
+        if m:
+            got.add((m.group(1), int(m.group(2) or 1)))
+    return any((meth, n + 1) in got for meth, n in got)
 
 
 def klk_specs(reqs):
