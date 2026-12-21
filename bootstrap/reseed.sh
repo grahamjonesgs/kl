@@ -40,7 +40,9 @@ die() { echo "reseed: $*" >&2; exit 1; }
 [ -z "$(git status --porcelain -- klk lib runtime)" ] || die "klk/, lib/ or runtime/ have changes: commit them first (the seed names its source commit)"
 # (The source commit's bootstrap/ is the previous seed's chain, which --verify-seed runs there, and
 # its SEED must be this one's entries: bootstrap/ committed too.)
-[ -z "$(git status --porcelain -- bootstrap)" ] || die "bootstrap/ has changes: commit them first (--verify-seed runs the source commit's bootstrap/)"
+# (After a reseed stopped halfway, its archive written and SEED not, restore bootstrap/ instead: the
+# RS review's n6.)
+[ -z "$(git status --porcelain -- bootstrap)" ] || die "bootstrap/ has changes: commit them first (--verify-seed runs the source commit's bootstrap/); if they are an interrupted reseed's, restore bootstrap/ instead (git checkout -- bootstrap, and git clean -n bootstrap shows the new files to remove)"
 python3 klk/tools/libpin.py --check > /dev/null || die "klk/libtext.kl isn't current (klk/tools/libpin.py)"
 CLANG=${KLC_CLANG:-clang}
 AS_X86=${KLC_LLVM_AS_X86:-$(dirname "$(readlink -f "$(command -v "$CLANG")")")/llvm-as}

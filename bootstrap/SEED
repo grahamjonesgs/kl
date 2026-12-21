@@ -1,11 +1,13 @@
 # bootstrap/SEED: the seeds of bootstrap/build.sh, oldest first (SH6h; SH6's design §6.1).
 # Each: its source commit (git tag seed-N, made when it is merged: SELF_HOSTING_PLAN §76.7, §85),
-# the previous seed (rust-klc: the Rust klc of the same commit, tag seed-1), the LLVM (llvm-as) that
-# made each bitcode: its version, and `llvm-as-T`, its --version's version and build lines and
-# the revision it embeds (bootstrap/build.sh's llvm_ver), the package of the host's, the
-# klausscpu-llvm checkout's commit, and for the first seed the Rust klc's rustc; the archive (both
-# targets' bitcode, one xz stream) and its sha256, each part's offset, size and sha256 in the
-# unpacked stream, and the runtime's. Written by bootstrap/reseed.sh; checked by
+# the previous seed (`rust-klc`: the Rust klc of the same commit, tag seed-1, for the first seed;
+# `seed N-1`, the seed before it, for a later one), the LLVM (llvm-as) that made each bitcode: its
+# version, and `llvm-as-T`, its --version's version and build lines and the revision it embeds
+# (bootstrap/build.sh's llvm_ver), the package of the host's, the klausscpu-llvm checkout's
+# commit, and for the first seed the Rust klc's rustc; the archive (both targets' bitcode, one xz
+# stream) and its sha256, each part's offset, size and sha256 in the unpacked stream, and the
+# runtime's (klrt.c's sha256 and size; --verify-seed also checks it is runtime/klrt.c at the
+# source commit). Written by bootstrap/reseed.sh; checked by
 # bootstrap/build.sh, and by bootstrap/build.sh --verify-seed back to the Rust klc, which compares
 # modules through llvm-dis (any LLVM that reads the seed), not bitcode bytes.
 # bootstrap/klc-seed.bc.xz and klrt.c.xz are the newest seed's: an older seed's are in git, at the
