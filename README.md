@@ -141,13 +141,13 @@ on the board, the board's defaults. So link klc rather than copy it
 checkouts through the link's target); a copy needs klc-tools beside it and
 those variables.
 
-- `bootstrap/build.sh --verify-seed` checks the seed: rebuilt from its
-  source commit by the previous seed's compiler (the first seed: by the Rust
-  klc of its commit, at the git tag `seed-1`), it must be the committed module at both targets, as
-  one LLVM's llvm-dis shows the two (so a newer LLVM than the seed's still
-  verifies it; SEED records the exact llvm-as builds, rustc and the
-  klausscpu-llvm commit); and the seed's own chain rebuilds it. `bootstrap/reseed.sh
-  --with build/klc` makes a new seed when the compiler's source wants a
+- **The seeds**: bootstrap/ holds seed 2 (RS, SELF_HOSTING_PLAN §117: klk with module parts); seed 1 is in
+  git at seed 2's source commit (the tags `seed-1`, `seed-2` name each seed's). `bootstrap/build.sh
+  --verify-seed` checks the chain in one command: seed 1 rebuilt by the Rust klc of its commit (built by
+  cargo at the tag), seed 2 by seed 1's chain at its commit, and seed 2 by itself; each must be the committed
+  module at both targets, as one LLVM's llvm-dis shows the two (so a newer LLVM than the seed's still
+  verifies it; SEED records the exact llvm-as builds, rustc and the klausscpu-llvm commit).
+  `bootstrap/reseed.sh --with build/klc` makes a new seed when the compiler's source wants a
   language feature the seed's compiler lacks (one merge adds the feature,
   the next re-seeds and may use it).
 - **The Rust klc** was retired at h2: the tag `seed-1` (f921a91, seed 1's source commit) keeps it, its last

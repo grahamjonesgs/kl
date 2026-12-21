@@ -392,7 +392,13 @@ checker would otherwise end a session that should survive it.
   `c2` = c1 builds klk/main.kl; the fixed point is IR from c1 equal to IR from c2 at both targets, byte
   for byte. It then builds klc-tools with c2 and installs both. reseed.sh makes a new seed;
   `build.sh --verify-seed` rebuilds each seed from its source commit (seed 1's with the Rust klc
-  of the git tag seed-1, built by cargo in a checkout of the tag and given as `--rust-klc`).
+  of the git tag seed-1, built by cargo in a checkout of the tag or given as `--rust-klc`; seed 2's
+  with seed 1's chain at seed 2's commit, the tag seed-2) and the newest from itself.
+- **The seed chain** (RS, SELF_HOSTING_PLAN §117): seed 1 (the Rust klc's IR of klk at f921a91),
+  then seed 2 (klk's own IR at the RS source commit, with module parts, P8b). bootstrap/ holds the
+  newest seed only; an older one is in git at the next seed's source commit, where
+  `--verify-seed` reads it. c1 is built by the seed, so klk/*.kl may use only what the newest
+  seed's compiler reads: a language feature klk wants needs a merge that adds it, then a reseed.
 - klk/tools/fixedpoint.sh is the day-to-day form of the same check: klc builds klk (stage 1), klk
   builds klk (stage 2), and stage 2's IR must equal the IR of the klc that built stage 1 (`--klc`,
   default build/klc) at both targets (`--quick` stops
@@ -419,9 +425,9 @@ checker would otherwise end a session that should survive it.
   `build fast`, and gates.sh (the build-info gate) and fixedpoint.sh refuse it.
 
 - klk's own modules never carry a lint attribute (`#[allow(NAME)]`, `#[warn]`, `#[deny]`;
-  SELF_HOSTING_PLAN §90): seed 1 refuses every one but `#[allow(all_zero_drop)]` on a type, and
-  refuses any attribute on a method, an `impl` or a trait, so the seed could no longer build
-  klk/main.kl's modules. klk's lint levels go in a `.kllint` file (`klk/.kllint`, with
+  SELF_HOSTING_PLAN §90): seed 1 refused every one but `#[allow(all_zero_drop)]` on a type, and
+  any attribute on a method, an `impl` or a trait; seed 2 reads them but knows only the lints of
+  its day, so a seed could still fail to build klk/main.kl's modules. klk's lint levels go in a `.kllint` file (`klk/.kllint`, with
   `attributes no`, which makes `klc lint` refuse a lint attribute there), never in attributes;
   otherwise each lint added after a seed would need a new seed before klk could name it.
 - **klk is lint-clean** (L5, SELF_HOSTING_PLAN §111): `klc lint -D warnings klk/main.kl
