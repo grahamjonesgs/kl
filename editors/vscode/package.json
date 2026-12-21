@@ -74,6 +74,12 @@
           "default": "x86_64-linux",
           "description": "The target for checking, building, running and debugging. Also set from the status bar."
         },
+        "kl.watchdogSeconds": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "default": null,
+          "markdownDescription": "How long the language server lets its checker work on one step (an analysis, a request) before it stops it and goes on (the file's analysis then says so until its text changes). Seconds; `0` turns the watchdog off. Unset: 60 s, or 10 times the file's last analysis if that is longer, and off on the KlaussCPU board. The `KLK_LSP_WATCHDOG` environment variable overrides it. Set `0` while debugging the server with lldb."
+        },
         "kl.buildArgs": {
           "type": "array",
           "items": { "type": "string" },

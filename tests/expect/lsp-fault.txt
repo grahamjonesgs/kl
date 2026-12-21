@@ -488,6 +488,265 @@ blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 5aa7a8116851 01f765089396 d34eee220
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
+== fault fixture hang | analysis:1,analysis:5
+status 0
+ran-to-end 1
+msgs 41 f88a7403124c0818
+blk 0 0824c127d45a 547596cc38cd aa0f13b1054c
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | analysis:2
+status 0
+ran-to-end 1
+msgs 41 73ca4ef7ba25844b
+blk 0 f4a9385597ca 431de20ea195 aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | analysis:2,analysis:3
+status 0
+ran-to-end 1
+msgs 41 f6de8eca3b60e2ac
+blk 0 ba9d5f4aba17 431de20ea195 aa0f13b1054c
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | analysis:2,request:textDocument/documentSymbol:4
+status 0
+ran-to-end 1
+msgs 41 fb568b08afa0e1b1
+blk 0 f4a9385597ca 85a893dc2488 aa0f13b1054c
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | analysis:2,request:textDocument/hover:3
+status 0
+ran-to-end 1
+msgs 41 d83a472377c9b800
+blk 0 f4a9385597ca 431de20ea195 808acfc230f8
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | analysis:3
+status 0
+ran-to-end 1
+msgs 41 2910414c36cdfaf4
+blk 0 a8554fef9ed3 9286603f366a aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | analysis:5
+status 0
+ran-to-end 1
+msgs 41 37813f9543d6c998
+blk 0 ced1b7d00a9e 9f16498af73c aad4ec107de0
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | answered:shutdown
+same-as base
+
+== fault fixture hang | answered:textDocument/documentSymbol:2
+same-as base
+
+== fault fixture hang | answered:textDocument/documentSymbol:4
+same-as base
+
+== fault fixture hang | answered:textDocument/hover:2
+same-as base
+
+== fault fixture hang | answered:textDocument/hover:3
+same-as base
+
+== fault fixture hang | base
+status 0
+ran-to-end 1
+msgs 41 358fae9c7981530e
+blk 0 ced1b7d00a9e 431de20ea195 aa0f13b1054c
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:1
+status 0
+ran-to-end 1
+msgs 41 029256086d8a4eaf
+blk 0 634a8598a32c 31208f73183f aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:1,analysis:3
+status 0
+ran-to-end 1
+msgs 41 939f0b81dc0c193c
+blk 0 b53b661e2148 31208f73183f aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:1,hang:6
+status 0
+ran-to-end 1
+msgs 41 029256086d8a4eaf
+blk 0 634a8598a32c 31208f73183f aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:1,hang:7
+status 0
+ran-to-end 1
+msgs 41 f4928ccfe973b127
+blk 0 634a8598a32c 38376ef4a511 8c99b153eb9e
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangp.kl)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:1,hang:8
+status 0
+ran-to-end 1
+msgs 41 e53c9919d84ad298
+blk 0 634a8598a32c b343610bcba1 0bfa8cd0564a
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:1,restore:1
+status 0
+ran-to-end 1
+msgs 41 029256086d8a4eaf
+blk 0 634a8598a32c 31208f73183f aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:3
+status 0
+ran-to-end 1
+msgs 41 93fbc9a48f195363
+blk 0 d8fad21a8780 fa4a2869ebf7 aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangm.kl)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:textDocument/didChange
+status 0
+ran-to-end 1
+msgs 41 358fae9c7981530e
+blk 0 ced1b7d00a9e 431de20ea195 aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:textDocument/didChange,hang:textDocument/didChange:2
+status 0
+ran-to-end 1
+msgs 40 7244fc4eb28c3dc2
+blk 0 ced1b7d00a9e 7005b5125e02 89d2452ddd10
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didChange`)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:textDocument/didOpen:2
+status 0
+ran-to-end 1
+msgs 41 358fae9c7981530e
+blk 0 ced1b7d00a9e 431de20ea195 aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/didOpen`)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | hang:textDocument/hover
+status 0
+ran-to-end 1
+msgs 41 3a172d0bf6d63419
+blk 0 fbd6da2c5c33 431de20ea195 aa0f13b1054c
+err| <panic>
+err| klc lsp: stopped its worker after 2 s without progress (`textDocument/hover`)
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | published:1
+same-as base
+
+== fault fixture hang | published:2
+same-as base
+
+== fault fixture hang | request:textDocument/documentSymbol:2
+status 0
+ran-to-end 1
+msgs 41 529832b422900597
+blk 0 ced1b7d00a9e 5d2d72d5c90d aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | request:textDocument/documentSymbol:4
+status 0
+ran-to-end 1
+msgs 41 51de886b6a96611b
+blk 0 ced1b7d00a9e 85a893dc2488 aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | request:textDocument/hover:2
+status 0
+ran-to-end 1
+msgs 41 7d293d1d0742e08d
+blk 0 ced1b7d00a9e 8267c161e153 aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | request:textDocument/hover:3
+status 0
+ran-to-end 1
+msgs 41 0aa63eac89b11e6c
+blk 0 ced1b7d00a9e 431de20ea195 808acfc230f8
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | write:textDocument/documentSymbol:2
+status 0
+ran-to-end 1
+msgs 41 529832b422900597
+blk 0 ced1b7d00a9e 5d2d72d5c90d aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | write:textDocument/documentSymbol:4
+status 0
+ran-to-end 1
+msgs 41 51de886b6a96611b
+blk 0 ced1b7d00a9e 85a893dc2488 aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | write:textDocument/hover:2
+status 0
+ran-to-end 1
+msgs 41 7d293d1d0742e08d
+blk 0 ced1b7d00a9e 8267c161e153 aa0f13b1054c
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture hang | write:textDocument/hover:3
+status 0
+ran-to-end 1
+msgs 41 0aa63eac89b11e6c
+blk 0 ced1b7d00a9e 431de20ea195 808acfc230f8
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
 == fault fixture lost | analysis:1,analysis:6
 status 0
 ran-to-end 1
@@ -4872,3 +5131,11 @@ blk 8 1e9476e06dac 6cecb8288fc3 d32f05223d8e 7474e4f7e812 0fad82ef6a8d 818eebe74
 blk 16 af001a562e19 60ba25389501 5adac08eeb4a
 err| <panic>
 tree 0 e3b0c44298fc1c14
+
+== fault watchdog sigstop
+status 0
+in-time 1
+workers 1
+msgs 13 01006f139aeef6fa
+blk 0 01006f139aee
+err| klc lsp: stopped its worker after 2 s without progress (a batch)

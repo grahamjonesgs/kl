@@ -320,6 +320,17 @@ checker would otherwise end a session that should survive it.
   edit one (or one whose didOpen was lost) is refused (lsp_server.kl `lost_at`). A dropped didClose
   is applied to the log (the next worker never opens the document) and its empty publish is the
   supervisor's. The fault `notify:METHOD[:N]` (lsp_log.kl) kills the worker there.
+- A watchdog (C2, SELF_HOSTING_PLAN §107) stops a worker that makes no progress: while it has a
+  batch, each step (from the dispatch or its last control line) has a budget, `KLK_LSP_WATCHDOG`
+  or the client's `initializationOptions.watchdogSeconds` (VS Code's `kl.watchdogSeconds`;
+  seconds, 0 off), else the larger of 60 s and 10 times the document's last good analysis (the
+  worker's `a` line gives each one's time), and off on a KlaussCPU host. Past it the supervisor
+  kills the worker (SIGKILL, by PID) and recovers as from a death, but an analysis it stopped is
+  failed at that text ("klc's checker took more than N s on this file and was stopped") with no
+  new attempt until the document's text changes (the `slow` list, keyed by the digest the `A`
+  line carries, in every restore), and a request it stopped is answered -32803 ("klc lsp
+  stopped `METHOD` after N s"). The harnesses run with the watchdog off but for its own
+  fixtures (the `hang:N` and `hang:METHOD[:N]` faults, a SIGSTOPped worker).
 - An analysis is `pipeline.analyze_text` (front end, checker, ownership stages and mono, as `klc
   check` runs them, with the ide recorder on; the program's modules are read from the open
   documents first, modules.kl `READ_HOOK`, set by lsp_base.kl `analyze`); ide.kl is the index the checker fills while it runs (definitions, types, scopes, hover

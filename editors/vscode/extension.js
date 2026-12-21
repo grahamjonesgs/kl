@@ -54,7 +54,7 @@ function activate(context) {
         updateStatus();
         client.targetChanged();
       }
-      if (e.affectsConfiguration('kl.klcPath')) client.restart();
+      if (e.affectsConfiguration('kl.klcPath') || e.affectsConfiguration('kl.watchdogSeconds')) client.restart();
     }),
     vscode.commands.registerCommand('kl.selectTarget', async () => {
       const current = vscode.workspace.getConfiguration('kl').get('target');

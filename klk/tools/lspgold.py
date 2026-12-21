@@ -10,6 +10,7 @@ lines; records sorted by key).
                        [--twice] [--jobs N] [--list] [--tmp DIR]
                        [--explain [--allow CLASS,...] [--accept-base SESSION=REASON]...]
                        [--nocache [--nocache-all]] [--respec SESSION=REASON]...
+                       [--watchdog SECONDS|default]
 
 `--respec 'SESSION=REASON'` (SELF_HOSTING_PLAN §89.6; SESSION as the key's, `fault fixture two`):
 a step that legitimately changes the number of analyses a session makes (R2, and C3's lazy
@@ -40,7 +41,12 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             own (`answered:`, `published:`, `restore:`, `notify:`) is `same-as base`: klk's
             transcript with its fault, its panic report taken out, must be the base's (klc
             ignores it: skipped); but two `notify:` deaths of one message (`notify:M:N,
-            notify:M:N+1`, sh6.py `notify_lost`: C1's lost paths, §102) store klk's own digest
+            notify:M:N+1`, sh6.py `notify_lost`: C1's lost paths, §102) store klk's own digest,
+            and so does a spec with a `hang:` part (C2's watchdog, §107: `hang:N` hangs the
+            worker in its Nth analysis, `hang:METHOD[:N]` in a request or notification; run with
+            the watchdog at sh6.py HANG_BUDGET s, sh6.py `hang_env`). And `fault watchdog
+            sigstop` (sh6.py `sigstop_session`): a worker stopped with SIGSTOP while it waits,
+            then a hover, which must be answered within HANG_BUDGET + 2 s (`in-time 1`)
   batch     sh6.py batch's sessions (the generated sessions whose path hashes to one in
             BATCH_EVERY, seven today, and the fixtures) in multi-message groups (sh6.py
             `regroup`), and the committed cancel sessions (tests/lsp/sessions/cancel_*.log) in
@@ -91,6 +97,11 @@ drops every analysis at every change as the server did before R2 (and publishes 
 judged against the stored records (made with the cache): every one must match but the fault and
 batch records whose spec counts analyses (`analysis:`, `restore:`, `crash:`: the cache makes fewer
 analyses, so their deaths fall elsewhere), which are left out. Nothing is stored, and no record is stale.
+
+`--watchdog` (C2, §107): every server runs with KLK_LSP_WATCHDOG=0 (the watchdog off, sh6.py
+WATCHDOG), so that a loaded machine can't stop a worker a record expects to finish; `--watchdog
+default` leaves it unset (the server's adaptive default), `--watchdog N` sets N s. The `hang:`
+records and the SIGSTOP fixture set their own budget.
 
 `--explain` (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4, for a step that changes the
 server's behaviour): after the run, the records that differ, counted by class: new, changed,
@@ -587,14 +598,14 @@ def fault_run(ctx, jd, name, groups, spec):
     variable ('' none)."""
     lf = os.path.join(jd, 'groups.log')
     open(lf, 'wb').write(sh6.groups_log(groups, True))
-    extra = {ctx.var: spec} if spec else {}
+    extra = sh6.hang_env(spec, {ctx.var: spec} if spec else {})
     return sh6.live_one(ctx.k, lf, jd, extra, 'fault')
 
 
 def fault_job(ctx, jd, name, groups, spec):
     if not spec:
         return live_result(ctx, jd, fault_run(ctx, jd, name, groups, ''), groups)
-    if sh6.klk_only(spec) and not sh6.notify_lost(spec):
+    if sh6.klk_only(spec) and not sh6.own_record(spec):
         r = fault_run(ctx, jd, name, groups, spec)
         fired = b'<panic>' in r[3]
         r = r[:3] + (r[3].replace(b'<panic>\n', b''),) + r[4:]
@@ -627,8 +638,24 @@ def spec_list(ctx, form, name, compute):
     return []
 
 
+def sigstop_job(ctx, jd):
+    """C2's SIGSTOP fixture (sh6.py `sigstop_session`, SELF_HOSTING_PLAN §107): a digest record
+    of its transcript, with `in-time 1` when the hover was answered within the watchdog's budget
+    and 2 s."""
+    xdg = os.path.join(jd, 'xdg')
+    sh6.fresh(xdg)
+    st, tr, err, secs, workers = sh6.sigstop_session(ctx.k, jd, sh6.env_of({'XDG_CACHE_HOME': xdg}))
+    msgs = [ctx.mask(x, jd, xdg) for x in tr.split(b'\n')] if tr else []
+    rec = digest_record(st, msgs, ctx.mask(err, jd, xdg), '')
+    if not gold.full():
+        rec = rec[:-1]  # (no tree)
+    rec.insert(1, f'in-time {int(secs is not None and secs <= float(sh6.HANG_BUDGET) + 2)}')
+    rec.insert(2, f'workers {workers}')
+    return Result(rec, msgs)
+
+
 def jobs_fault(ctx):
-    out = []
+    out = [Job('fault', 'fault watchdog sigstop', sigstop_job, 1)]
     for name, groups, extra in fault_sessions(ctx):
         have = spec_list(ctx, 'fault', name, lambda name=name, groups=groups, extra=extra: specs_of(ctx, name, groups, extra))
         out.append(Job('fault', f'fault {name} | base', lambda c, jd, name=name, groups=groups: fault_job(c, jd, name, groups, ''), 1, src=lambda g=groups: g))
@@ -702,7 +729,8 @@ def batch_job(ctx, jd, groups, spec):
     e = {'XDG_CACHE_HOME': xdg}
     if spec:
         e[ctx.var] = spec
-    lost = bool(spec) and sh6.notify_lost(spec)
+    e = sh6.hang_env(spec, e)
+    lost = bool(spec) and sh6.own_record(spec)
     own = bool(spec) and sh6.klk_only(spec) and not lost
     st, tr, err = sh6.live_groups(ctx.k, groups, jd, sh6.env_of(e))
     panics = err.count(b'<panic>')
@@ -895,7 +923,7 @@ def first_block(old, new_lines, msgs):
 # ---- --explain (SELF_HOSTING_PLAN §87, the post-h2 design's 1.4) ----------------------------------
 
 # A fault spec's kinds of death point.
-DEATHS = ['request', 'write', 'analysis', 'probe', 'answered', 'published', 'restore', 'crash', 'notify']
+DEATHS = ['request', 'write', 'analysis', 'probe', 'answered', 'published', 'restore', 'crash', 'notify', 'hang']
 
 
 def spec_kinds(spec):
@@ -1236,8 +1264,13 @@ def main():
     ap.add_argument('--accept-base', action='append', default=[], metavar='SESSION=REASON',
                     help='with --explain and --against K0: a fault or batch session (e.g. `batch gen tests/fail/x.kl`) whose base record '
                          'may change, for REASON: its changed records must each show the base\'s change and nothing else')
+    ap.add_argument('--watchdog', default='0', metavar='SECONDS|default',
+                    help='the language server\'s watchdog in every server run (KLK_LSP_WATCHDOG, C2, §107): 0 (the default: off, '
+                         'so a loaded machine can\'t stop a worker a record expects to finish), SECONDS, or `default` (unset: the '
+                         'server\'s adaptive budget). The `hang:` records and the SIGSTOP fixture set their own budget')
     gold.add_args(ap)
     a = ap.parse_args()
+    sh6.WATCHDOG = None if a.watchdog == 'default' else a.watchdog
     a.compiler = os.path.abspath(a.compiler)
     if not os.access(a.compiler, os.X_OK):
         print(f'lspgold.py: no compiler at {a.compiler}', file=sys.stderr)
@@ -1459,7 +1492,8 @@ def counts_analyses(j):
     if j.family not in ('fault', 'batch'):
         return False
     spec = j.key.rsplit(' | ', 1)[-1]
-    return any(x.split(':', 1)[0] in NOCACHE_KINDS for x in spec.split(','))
+    # (C2's `hang:N` counts analyses as `analysis:N` does; `hang:METHOD[:N]` doesn't.)
+    return any(x.split(':', 1)[0] in NOCACHE_KINDS or re.fullmatch(r'hang:\d+', x) for x in spec.split(','))
 
 
 def nocache_sample(jobs):

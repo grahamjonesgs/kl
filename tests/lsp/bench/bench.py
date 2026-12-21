@@ -126,6 +126,8 @@ class Server:
         e['XDG_CACHE_HOME'] = xdg
         for v in ('KLC_LSP_LOG', 'KLK_LSP_FAULT', 'KLC_LSP_FAULT'):
             e.pop(v, None)
+        # (C2 review, NIT-5: the watchdog is off, whatever the caller's environment says.)
+        e['KLK_LSP_WATCHDOG'] = '0'
         self.p = subprocess.Popen([tools, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, env=e)
         self.buf = b''

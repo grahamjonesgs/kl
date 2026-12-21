@@ -8,7 +8,8 @@
 //! again and answers as klc would have.
 //!
 //! Relies on: lsp_server.kl and lsp_log.kl, which write the worker's side of the protocol below
-//! (`ctl`, fd 3) and the fault specs; child.kl (processes, `poll`), json.kl, unicode.kl.
+//! (`ctl`, fd 3) and the fault specs; child.kl (processes, `poll`, `kill`), json.kl, unicode.kl,
+//! build.kl (`host`, for the watchdog's default), lsp_base.kl (`uri_to_path`).
 //!
 //! Invariants:
 //!  - The fd 3 lines and `Klk-Mark` frames below are written by lsp.kl's worker loop,
@@ -35,9 +36,11 @@
 //! **The protocol.** To the worker: a client's message as `Content-Length: N`, a control as
 //! `Klk-Control: N` (JSON: `{"op":"batch"}`, `{"op":"replay"}`, `{"op":"restore",...}`). From the
 //! worker, on fd 3, a line for each step: `B` ready for a batch; `M` a message's handling starts;
-//! `A "URI"` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`; the URI
-//! JSON-quoted, as every free text on these lines), `a` it ended; `R "URI"` an analysis a restore
-//! makes again starts (`a` its end); `S {"d":[...],"c":[...],"f":[...]}` after each message,
+//! `A "URI" DIGEST` a document's analysis starts (counted for `KLK_LSP_FAULT`'s `analysis:N`; the
+//! URI JSON-quoted, as every free text on these lines; DIGEST its text's, lsp_server.kl
+//! `text_digest`), `a MS` it ended (MS its time, for a good analysis; `a` alone for a failed one);
+//! `R "URI" DIGEST` an analysis a restore makes again starts (`a` its end);
+//! `S {"d":[...],"c":[...],"f":[...]}` after each message,
 //! each publish and a restore, the open documents that are dirty, those whose analysis is made,
 //! and those whose analysis is the failed one; `Q N` and `q` a probe (an analysis that isn't a
 //! document's, the request's Nth) starts and ends; `P` and `p` a publish starts and ends;
@@ -84,8 +87,30 @@
 //!   fault counts (requests' and notifications' by method); then the rest of the batch. A death
 //!   in the restore, in an analysis it makes again (`R`), poisons that document too, and the
 //!   restore is given again.
+//! **The watchdog** (C2, SELF_HOSTING_PLAN §107). While the worker has a batch (from its dispatch
+//! to its next `B`), each step, from the dispatch or the worker's last control line to the next,
+//! has a budget: `KLK_LSP_WATCHDOG` (whole seconds; 0 off), else the client's
+//! `initializationOptions.watchdogSeconds` (the same), else, but on a KlaussCPU host (build.kl
+//! `host`), where it is off, the larger of 60 s and 10 times the last good analysis of the
+//! document being analysed (of the slowest document, in any other step). `poll` waits at most
+//! the time left. Past it, the worker is stopped (SIGKILL, by its PID: an unreaped child) and
+//! said so on stderr, and its death is recovered as above, but:
+//! - in an analysis (`A` or a restore's `R`): not poisoned, but failed at that text (`slow`: the
+//!   URI and its `A` line's digest): the analysis of that document at that text is the failed
+//!   one at once, "klc's checker took more than N s on this file and was stopped", with no new
+//!   attempt, through every restore (the list goes in each), until an analysis of it starts at
+//!   another text (the worker and this process each drop the entry then);
+//! - in a request (no analysis or probe under way): answered -32803, "klc lsp stopped `METHOD`
+//!   after N s" (as a request death is answered);
+//! - in a probe, a notification, a publish, a restore or between messages: as a death there (a
+//!   stopped probe is failed as a dead one is, klc's failed analysis; a notification is given
+//!   again once, then dropped).
+//! `--replay` has no watchdog, and the harnesses run their servers with `KLK_LSP_WATCHDOG=0` but
+//! for the watchdog's own fixtures (sh6.py `env_of`). A worker held in a debugger is stopped
+//! too: set `KLK_LSP_WATCHDOG=0` to debug one.
 //! **The death limit.** A death recovery absorbs (one in an analysis, its document newly
-//! poisoned; in a request; in a restore's analysis of a document not poisoned yet) is served as
+//! poisoned or, stopped, newly failed at its text; in a request; in a restore's analysis of a
+//! document not poisoned yet) is served as
 //! klc serves its caught panic, and doesn't count: each such death moves the session on (a
 //! request answered, a document poisoned), so they can't loop. The others (in a notification,
 //! given again or dropped; a publish's writing, a replay, between messages, or a restore's
@@ -104,6 +129,8 @@ use json;
 use json.{Json, Obj};
 use lsp_log;
 use lsp_server;
+use lsp_base;
+use build;
 
 extern fn getpid() -> i32;
 extern fn fcntl(fd: i32, cmd: i32, ...) -> i32;
@@ -132,6 +159,23 @@ struct Msg {
     uri: String,
     /// A notification given again after a worker died in it (C1): 1. A second death drops it.
     tries: i64,
+}
+
+/// C2: the watchdog's floor, and its factor over a document's last good analysis (the adaptive
+/// budget: the larger of the two, in whole seconds).
+let WATCHDOG_FLOOR_MS: i64 = 60000;
+let WATCHDOG_FACTOR: i64 = 10;
+/// C2 review (MINOR-1): the longest budget taken from `KLK_LSP_WATCHDOG` or the client (s; a
+/// larger one is this), so that `secs * 1000` can't wrap.
+let WATCHDOG_MAX_S: i64 = 86400;
+/// C2 review (MINOR-2): the worker stopped more than this often with no `B` between (a batch
+/// done) ends the server.
+let STOP_LIMIT: i64 = 5;
+
+/// C2: a document's last good analysis time (ms, from the worker's `a` line).
+struct Timed {
+    uri: String,
+    ms: i64,
 }
 
 /// A request method's count of the faults (`KLK_LSP_FAULT`'s `request:`).
@@ -220,6 +264,30 @@ struct Super {
     /// The times of the deaths that count, and of all.
     hard: [dyn]u64,
     deaths: [dyn]u64,
+    /// C2, the watchdog (SELF_HOSTING_PLAN §107): the budget set by `KLK_LSP_WATCHDOG` (s; 0
+    /// off), by the client's `initializationOptions.watchdogSeconds` (the same), or neither
+    /// (`wd_env` wins); whether this is a KlaussCPU host (then off unless set).
+    wd_env: Option<i64>,
+    wd_client: Option<i64>,
+    wd_board: bool,
+    /// The worker has a batch (dispatched, until its next `B`), and the time of its last sign of
+    /// progress: the dispatch, or its last control line.
+    armed: bool,
+    step_start: u64,
+    /// The digests of the texts of the analysis under way (`A`) and the restore's (`R`).
+    open_ah: String,
+    open_rh: String,
+    /// Each document's last good analysis time, and the documents whose analysis the watchdog
+    /// stopped, at the text (digest) it stopped at: given in every restore (`slow`), dropped
+    /// when an analysis of the document starts at another text (as the worker drops it).
+    times: [dyn]Timed,
+    slow: [dyn]lsp_server.Slow,
+    /// The watchdog stopped the worker after this budget (s): its death is a timeout.
+    stopped: Option<i64>,
+    /// The stops since the worker's last `B` (C2 review, MINOR-2).
+    stop_run: i64,
+    /// The worker has been given a batch (not only started): its `B` is a batch done.
+    gave: bool,
     /// The client's framing so far (frame_client): the next header line's start, where the
     /// search for its end resumes, the length read, the body's start (-1: in the headers).
     fr_i: i64,
@@ -280,11 +348,25 @@ pub fn run(args: []const str) -> i64 {
         log: [],
         hard: [],
         deaths: [],
+        wd_env: watchdog_env(),
+        wd_client: None,
+        wd_board: false,
+        armed: false,
+        step_start: 0,
+        open_ah: [],
+        open_rh: [],
+        times: [],
+        slow: [],
+        stopped: None,
+        stop_run: 0,
+        gave: false,
         fr_i: 0,
         fr_j: 0,
         fr_len: None,
         fr_body: -1,
     };
+    // (C2: the watchdog is off by default on a KlaussCPU host, where an analysis takes minutes.)
+    s.wd_board = s.wd_env.is_none() && build.host()[..] == "klausscpu-linux";
     // (fd 1's flags are given back at the end: its open file description may be a terminal's,
     // shared with the shell.)
     let flags = unsafe { fcntl(1, F_GETFL) };
@@ -319,6 +401,9 @@ impl Super {
                 self.w.ctl_eof = false;
                 let _ = child.set_nonblocking(self.w.stdin, true);
                 self.ready = false;
+                // (C2 review, MINOR-3: a worker that hangs before its first `B` is stopped too.)
+                self.arm();
+                self.gave = false;
                 true
             }
             Err(e) => {
@@ -342,6 +427,10 @@ impl Super {
                     self.w.stdin = -1;
                 }
                 if self.w.exiting {
+                    // (C2 review, NIT-2: a worker the watchdog stopped as it exited says so.)
+                    if let Some(secs) = take(&self.stopped) {
+                        os.eprint(format("klc lsp: stopped its worker after ", secs, " s without progress (", self.stopped_in(), ")\n")[..]);
+                    }
                     self.flush_out();
                     return match st {
                         Ok(x) => match x.code() {
@@ -365,7 +454,16 @@ impl Super {
             fds.push(PollFd { fd: if want_out { 1 } else { -1 }, events: child.POLLOUT, revents: 0 });
             let want_in = self.w.stdin >= 0 && self.w.inat < self.w.inbuf.len;
             fds.push(PollFd { fd: if want_in { self.w.stdin as i32 } else { -1 }, events: child.POLLOUT, revents: 0 });
-            let _ = child.poll(fds[..], -1);
+            let left = self.watch_left();
+            let t0 = os.now_ms();
+            let _ = child.poll(fds[..], left);
+            // (C2 review, MINOR-4: `poll` returned long after its timeout: this process itself
+            // was stopped (Ctrl+Z, a debugger), and the worker had no time to run: the step starts
+            // again, it isn't stopped.)
+            let resumed = left >= 0 && (os.now_ms() - t0) as i64 > left + 1000;
+            if resumed {
+                self.step_start = os.now_ms();
+            }
             if fds[0].revents != 0 {
                 self.read_client();
             }
@@ -380,6 +478,95 @@ impl Super {
             }
             if fds[4].revents != 0 {
                 self.write_worker();
+            }
+            if !resumed {
+                self.watch();
+            }
+        }
+    }
+
+    // ---- the watchdog (C2, SELF_HOSTING_PLAN §107) -------------------------------------------
+
+    /// The budget of the worker's current step (ms), or -1 when the watchdog is off: the one set
+    /// (`KLK_LSP_WATCHDOG`, else the client's), else, but on a KlaussCPU host, the larger of
+    /// WATCHDOG_FLOOR_MS and WATCHDOG_FACTOR times the last good analysis of the document being
+    /// analysed (or, in any other step, of the slowest document), in whole seconds.
+    fn budget_ms(self) -> i64 {
+        let set = if self.wd_env.is_some() { self.wd_env } else { self.wd_client };
+        if let Some(secs) = set {
+            return if secs > 0 { (if secs > WATCHDOG_MAX_S { WATCHDOG_MAX_S } else { secs }) * 1000 } else { -1 };
+        }
+        if self.wd_board {
+            return -1;
+        }
+        let uri = if self.open_a.is_some() { self.open_a.clone() } else { self.open_r.clone() };
+        let (any, key) = match uri {
+            Some(u) => (false, u),
+            None => (true, format("")),
+        };
+        var base = 0;
+        for t in self.times.iter() {
+            if (any || t.uri[..] == key[..]) && t.ms > base {
+                base = t.ms;
+            }
+        }
+        var ms = WATCHDOG_FACTOR * base;
+        if ms < WATCHDOG_FLOOR_MS {
+            ms = WATCHDOG_FLOOR_MS;
+        }
+        (ms + 999) / 1000 * 1000
+    }
+
+    /// `poll`'s timeout: the time left of the worker's step, or -1 (none) when it has no batch
+    /// or the watchdog is off.
+    fn watch_left(self) -> i64 {
+        if !self.armed || self.w.pid < 0 {
+            return -1;
+        }
+        let b = self.budget_ms();
+        if b < 0 {
+            return -1;
+        }
+        let spent = (os.now_ms() - self.step_start) as i64;
+        if spent >= b { 0 } else { b - spent }
+    }
+
+    /// The worker's step has run past its budget: it is stopped (SIGKILL, by its PID: an unreaped
+    /// child, so the PID can't be another's), and its death, seen on its pipes, is a timeout.
+    fn watch(var self) {
+        if !self.armed || self.w.pid < 0 || self.watch_left() != 0 {
+            return;
+        }
+        // (C2 review, NIT-1: a control line that has just arrived is progress: read it first.)
+        if !self.w.ctl_eof {
+            var fds: [dyn]PollFd = [];
+            fds.push(PollFd { fd: self.w.ctl as i32, events: child.POLLIN, revents: 0 });
+            let _ = child.poll(fds[..], 0);
+            if fds[0].revents != 0 {
+                self.read_worker_ctl();
+                if self.w.ctl_eof || !self.armed || self.w.pid < 0 || self.watch_left() != 0 {
+                    return;
+                }
+            }
+        }
+        self.armed = false;
+        self.stopped = Some(self.budget_ms() / 1000);
+        let _ = child.kill(self.w.pid, 9);
+    }
+
+    /// The client's `initialize` (its body): its `initializationOptions.watchdogSeconds` (C2).
+    fn client_options(var self, body: str) {
+        if let Ok(j) = json.parse(body) {
+            if let Some(x) = j.num_at(["params", "initializationOptions", "watchdogSeconds"][..]) {
+                if x >= 0.0 {
+                    // (Whole seconds, rounded up: 0 is off.)
+                    // (C2 review, MINOR-1: clamped where read, so that `* 1000` can't wrap.)
+                    var secs = if x > 86400.0 { WATCHDOG_MAX_S } else { x as i64 };
+                    if (secs as f64) < x {
+                        secs += 1;
+                    }
+                    self.wd_client = Some(if secs > WATCHDOG_MAX_S { WATCHDOG_MAX_S } else { secs });
+                }
             }
         }
     }
@@ -406,9 +593,21 @@ impl Super {
         self.batch_eof = self.cin_eof;
         for k in 0..self.batch.len {
             let b = self.batch[k].body.clone();
+            if self.batch[k].request && self.batch[k].method[..] == "initialize" {
+                self.client_options(b[..]);
+            }
             self.to_worker("Content-Length", b[..]);
         }
+        // (C2: the worker's step starts at the dispatch; an idle worker's old `B` never counts.)
+        self.arm();
+        self.gave = true;
         self.end_batch();
+    }
+
+    /// C2: the watchdog times the worker from now, until its next `B`.
+    fn arm(var self) {
+        self.armed = true;
+        self.step_start = os.now_ms();
     }
 
     /// The batch's end: a `batch` control, or the worker's input closed (the client's ended).
@@ -692,8 +891,14 @@ impl Super {
             return;
         }
         let tag = line[0];
+        // (C2: every control line is a sign of progress: the step starts again.)
+        self.step_start = os.now_ms();
         if tag == 'B' {
+            if self.gave {
+                self.stop_run = 0;
+            }
             self.ready = true;
+            self.armed = false;
         } else if tag == 'M' {
             self.req_probes = 0;
             self.open_q = None;
@@ -705,13 +910,18 @@ impl Super {
                 self.count(m[..], 1);
             }
         } else if tag == 'A' {
-            let uri = quoted_at(line);
+            let (uri, h) = quoted_and_digest(line);
             self.analyses += 1;
             self.since.push(uri.clone());
+            self.unslow(uri[..], h[..]);
             self.open_a = Some(uri);
+            self.open_ah = h;
         } else if tag == 'R' {
+            let (uri, h) = quoted_and_digest(line);
             self.restores += 1;
-            self.open_r = Some(quoted_at(line));
+            self.unslow(uri[..], h[..]);
+            self.open_r = Some(uri);
+            self.open_rh = h;
         } else if tag == 'Q' {
             self.probes += 1;
             self.req_probes += 1;
@@ -722,6 +932,13 @@ impl Super {
         } else if tag == 'q' {
             self.open_q = None;
         } else if tag == 'a' {
+            // (C2: a good analysis' time, `a MS`: the document's for the adaptive budget.)
+            let uri = if self.open_a.is_some() { take(&self.open_a) } else { take(&self.open_r) };
+            if let Some(u) = uri {
+                if let Some(ms) = lsp_log.parse_usize(if line.len > 2 { line[2..] } else { "" }) {
+                    self.timed(u[..], ms);
+                }
+            }
             self.open_a = None;
             self.open_r = None;
         } else if tag == 'P' {
@@ -766,6 +983,42 @@ impl Super {
         }
     }
 
+    /// C2: document `uri`'s last good analysis took `ms`.
+    fn timed(var self, uri: str, ms: i64) {
+        for i in 0..self.times.len {
+            if self.times[i].uri[..] == uri {
+                self.times[i].ms = ms;
+                return;
+            }
+        }
+        self.times.push(Timed { uri: format(uri), ms: ms });
+    }
+
+    /// C2: an analysis of `uri` starts at the text of digest `h`: an entry of the watchdog's at
+    /// another text goes (the worker drops it too, lsp_server.kl `slow_at`).
+    fn unslow(var self, uri: str, h: str) {
+        var kept: [dyn]lsp_server.Slow = [];
+        for x in self.slow.iter() {
+            if x.uri[..] != uri || x.digest[..] == h {
+                kept.push(lsp_server.Slow { uri: x.uri.clone(), digest: x.digest.clone(), secs: x.secs });
+            }
+        }
+        self.slow = kept;
+    }
+
+    /// C2: the watchdog stopped the analysis of `uri` at the text of digest `h` after `secs`:
+    /// true if that is new (the death moves the session on).
+    fn slow_put(var self, uri: str, h: str, secs: i64) -> bool {
+        for x in self.slow.iter() {
+            if x.uri[..] == uri && x.digest[..] == h {
+                return false;
+            }
+        }
+        self.unslow(uri, h);
+        self.slow.push(lsp_server.Slow { uri: format(uri), digest: format(h), secs: secs });
+        true
+    }
+
     fn count(var self, method: str, d: i64) {
         for i in 0..self.requests.len {
             if self.requests[i].method[..] == method {
@@ -808,6 +1061,8 @@ impl Super {
             return;
         }
         if method[..] == "textDocument/didClose" {
+            // (C2 review, MINOR-4: closing a document drops its stopped analysis, as the worker does.)
+            self.slow = lsp_server.slow_without(take(&self.slow), m.uri[..]);
             if self.is_open(m.uri[..]) {
                 self.drop_entries(m.uri[..], false);
             }
@@ -872,12 +1127,30 @@ impl Super {
         var cached = self.cached.clone();
         var poison: [dyn]String = [];
         var resend: [dyn]Msg = [];
+        // C2: the watchdog stopped it (after `secs`): said on stderr, and an analysis it stopped
+        // is failed at that text (`slow`), not poisoned.
+        let stopped = take(&self.stopped);
+        self.armed = false;
+        if let Some(secs) = stopped {
+            os.eprint(format("klc lsp: stopped its worker after ", secs, " s without progress (", self.stopped_in(), ")\n")[..]);
+            // (C2 review, MINOR-2: stops with no batch done between them can't go on for ever.)
+            self.stop_run += 1;
+            if self.stop_run > STOP_LIMIT {
+                os.eprint(format("klc lsp: its worker was stopped more than ", STOP_LIMIT, " times without finishing a batch (an internal error); please report it\n")[..]);
+                return false;
+            }
+        }
         if self.restoring {
             // It died in the restore: the same restore again, with the document whose analysis
-            // it was making again poisoned too.
+            // it was making again poisoned too (C2: or, stopped, failed at that text).
             poison = take(&self.poison);
             if let Some(u) = take(&self.open_r) {
-                if !has(poison[..], u[..]) {
+                if let Some(secs) = stopped {
+                    let h = self.open_rh.clone();
+                    if self.slow_put(u[..], h[..], secs) {
+                        absorbed = true;
+                    }
+                } else if !has(poison[..], u[..]) {
                     poison.push(u);
                     absorbed = true;
                 }
@@ -895,7 +1168,15 @@ impl Super {
             }
             let dying = take(&self.open_a);
             if let Some(u) = dying.clone() {
-                if !has(poison[..], u[..]) {
+                if let Some(secs) = stopped {
+                    // C2: stopped in an analysis: failed at this text, with the reason, until an
+                    // analysis of the document starts at another text (it is in `cached`, so the
+                    // restore makes the failed analysis again).
+                    let h = self.open_ah.clone();
+                    if self.slow_put(u[..], h[..], secs) {
+                        absorbed = true;
+                    }
+                } else if !has(poison[..], u[..]) {
                     poison.push(u);
                     absorbed = true;
                 }
@@ -927,8 +1208,12 @@ impl Super {
                         self.keep(m.clone_msg());
                         absorbed = true;
                     } else {
-                        // A request death: klc's answer.
-                        let e = Obj.new().put("code", json.n(-32803)).put("message", Json.Str(lsp_server.failed_text(m.method[..]))).done();
+                        // A request death: klc's answer (C2: or, stopped, the watchdog's).
+                        let text = match stopped {
+                            Some(secs) => lsp_server.stopped_text(m.method[..], secs),
+                            None => lsp_server.failed_text(m.method[..]),
+                        };
+                        let e = Obj.new().put("code", json.n(-32803)).put("message", Json.Str(text)).done();
                         self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.id.clone()).put("error", e).done());
                         absorbed = true;
                     }
@@ -1087,6 +1372,11 @@ impl Super {
         o.add("poison", strs(self.poison[..]));
         o.add("lost", strs(self.lost[..]));
         o.add("lost_open", strs(self.lost_open[..]));
+        var sl: [dyn]Json = [];
+        for x in self.slow.iter() {
+            sl.push(Obj.new().put("u", Json.Str(x.uri.clone())).put("h", Json.Str(x.digest.clone())).put("s", json.n(x.secs)).done());
+        }
+        o.add("slow", Json.Arr(sl));
         o.add("analyses", json.n(self.analyses));
         o.add("restores", json.n(self.restores));
         o.add("pubs", json.n(self.pubs));
@@ -1107,7 +1397,32 @@ impl Super {
             let b = self.batch[k].body.clone();
             self.to_worker("Content-Length", b[..]);
         }
+        self.arm();
+        self.gave = true;
         self.end_batch();
+    }
+
+    /// C2: what the worker the watchdog stopped was doing (its stderr line).
+    fn stopped_in(self) -> String {
+        if let Some(u) = self.open_a {
+            return format("an analysis of ", lsp_base.uri_to_path(u[..]));
+        }
+        if let Some(u) = self.open_r {
+            return format("a restore's analysis of ", lsp_base.uri_to_path(u[..]));
+        }
+        if self.restoring {
+            return format("a restore");
+        }
+        if self.open_q.is_some() {
+            return format("a probe");
+        }
+        if self.in_pub {
+            return format("a publish");
+        }
+        if self.started > self.done && self.started - 1 < self.batch.len {
+            return format("`", self.batch[self.started - 1].method, "`");
+        }
+        format("a batch")
     }
 }
 
@@ -1148,6 +1463,42 @@ fn recent(ts: []const u64, now: u64) -> [dyn]u64 {
 
 fn starts(s: str, p: str) -> bool {
     s.len >= p.len && s[..p.len] == p
+}
+
+/// An `A` or `R` line's URI (JSON-quoted after the tag) and the text's digest after it (C2).
+fn quoted_and_digest(line: str) -> (String, String) {
+    let t = if line.len > 2 { line[2..] } else { "" };
+    if let Some(u) = json_string_at(t, 0) {
+        // (The quoted URI's end: the last `"`, since the digest is hex.)
+        var j = t.len;
+        while j > 0 && t[j - 1] != '"' {
+            j -= 1;
+        }
+        let rest = unicode.trim(t[j..]);
+        return (u, format(rest));
+    }
+    (quoted_at(line), format(""))
+}
+
+/// `KLK_LSP_WATCHDOG` (C2): the watchdog's budget (whole seconds; 0 off), if set to a number.
+fn watchdog_env() -> Option<i64> {
+    match os.getenv("KLK_LSP_WATCHDOG") {
+        Some(v) => {
+            let t = unicode.trim(v[..]);
+            match lsp_log.parse_usize(t) {
+                Some(n) => Some(if n > WATCHDOG_MAX_S { WATCHDOG_MAX_S } else { n }),
+                None => {
+                    // (C2 review, MINOR-1/NIT-5: a value that isn't a number (or is too big for
+                    // one) is an error line, and the default applies.)
+                    if t.len > 0 {
+                        os.eprint(format("klc lsp: KLK_LSP_WATCHDOG=", t, " is not a number of seconds (ignored)\n")[..]);
+                    }
+                    None
+                }
+            }
+        }
+        None => None,
+    }
 }
 
 /// A control line's JSON-quoted text after its tag (`A "URI"`).

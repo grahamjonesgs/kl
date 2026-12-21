@@ -17727,6 +17727,219 @@ ownstage.kl header, which wasn't in the sample. Comments only; `refactor_check.p
   100 characters (graph.kl `BF_*`, `expr`; loans.kl `Skip`) are rewrapped, as is parser.kl's
   header, which was cut mid-sentence.
 
+## 107. Phase A: C2, the watchdog (2026-12-21)
+
+Branch `lspC2` from int8 3d478fe9 (main, phB4, p1a and lspC1 with its review fix-ups): the post-h2
+plan's C2 (~/.cache/kl-posth2-tmp/posth2-design.md §2.2, revised for the design review's M5;
+Graham's decision 6 (b), 2026-12-18: adaptive, off on the board, configurable from VS Code).
+Scratch, logs and transcripts: ~/.cache/kl-lspC2-tmp.
+
+### 107.1 The problem
+
+super.kl polled its worker with no timeout: a worker stopped (SIGSTOP, the Fable probe p3's case 5)
+or a checker in an endless loop held every later request for good. A fixed 60 s budget (the first
+design) would stop legitimate analyses on the board, where klk-sized analyses take minutes (M5).
+
+### 107.2 The design as built
+
+**The budget** (super.kl `budget_ms`), per step of the worker:
+- `KLK_LSP_WATCHDOG` (whole seconds; 0 off), else the client's
+  `initializationOptions.watchdogSeconds` (rounded up to whole seconds; 0 off; VS Code's new
+  `kl.watchdogSeconds`, which restarts the server when changed);
+- else, **off on a KlaussCPU host** (build.kl `host()`: `/proc/sys/kernel/arch`, else `uname -m`;
+  `KLC_HOST` pretends);
+- else **adaptive**: the larger of 60 s and 10 times the last good analysis time of the document
+  being analysed (an `A` or a restore's `R` step), or of the slowest document in any other step (a
+  request's own work, a probe, a publish), rounded up to whole seconds. The worker reports each good
+  analysis' time on its `a` line (`a MS`; `a` alone for a failed one); the supervisor keeps the
+  last per URI.
+
+**The timer.** `armed` from a worker's spawn and from a batch's dispatch (`dispatch`,
+`restore_batch`; the spawn added by the review, 107.6) to the worker's next `B`; `step_start` set at the dispatch and again at every control line. `poll`'s timeout is the
+time left of the step (-1 while idle or off): an idle worker's old `B` never counts.
+
+**On expiry** (`watch`): SIGKILL to the worker's PID (an unreaped child: the PID can't be another
+process's), a stderr line, `klc lsp: stopped its worker after N s without progress (WHAT)`, and
+the usual death path (`recover`), with these differences:
+- **in an analysis** (`A`, or `R` in a restore): not poisoned but put in `slow` as (URI, digest,
+  N). The digest is the `A`/`R` line's: FNV-1a of the document's text and of the target (32 hex
+  digits, lsp_server.kl `text_digest`). The analysis of that document at that digest is then the
+  failed one at once, "klc's checker took more than N s on this file and was stopped", with no
+  new attempt and no `! panic`; an analysis of it at another digest drops the entry (the worker
+  in `slow_at`, the supervisor at the `A`/`R` line, `unslow`) and runs. `slow` goes in every
+  restore control (`"slow":[{"u","h","s"}]`), so it survives later deaths. A newly stopped
+  analysis is absorbed by the death limit, as a newly poisoned one is; the request it was made
+  for is given again;
+- **in a request** with no analysis or probe under way: answered -32803, "klc lsp stopped
+  `METHOD` after N s" (absorbed, not given again);
+- **in a probe, a notification, a publish, a restore's replay or between messages**: as a death
+  there (a probe failed as a dead one is; a notification given again once, then dropped, C1).
+
+**Where it is off.** `--replay` has no supervisor. sh6.py `env_of` gives every server the
+harnesses start `KLK_LSP_WATCHDOG=0` (sh6.py `WATCHDOG`): lspgold's every family, sh6.py's
+lockstep, props and the other live forms. `lspgold.py --watchdog default|N` runs them at the
+server's default or N s. The bench and the VS Code e2e test pin `KLK_LSP_WATCHDOG=0` too (107.6).
+
+**The faults** (lsp_log.kl `F_HANG`, klk's own, under the supervisor only): `hang:N` hangs the
+worker (sleeps for ever, `lsp_log.hang`) in its Nth document analysis (counted as `analysis:N`,
+and only when the checker would run: not in a poisoned, lost or `slow` document's failed analysis);
+`hang:METHOD[:N]` as the Nth METHOD request or notification starts (counted as `request:` and
+`notify:`). Their records are klk's own digests (sh6.py `own_record`: `hangs` or C1's
+`notify_lost`), run with the watchdog at sh6.py `HANG_BUDGET`, 2 s (`hang_env`). `--nocache`
+leaves `hang:N` records out (they count analyses), and keeps `hang:METHOD` ones.
+
+**The debugger.** A worker held in lldb is stopped too; the README (editors/vscode) and super.kl's
+header say to set `KLK_LSP_WATCHDOG=0` (or `kl.watchdogSeconds` 0).
+
+### 107.3 Where the build departs from the design, and why
+
+1. **The digest includes the target.** The design keys a stopped text by its digest; a target
+   change analyses the text for another target, which may well not hang, so it is tried again.
+2. **A stopped probe is failed as a dead one** (the request given again with that probe klc's
+   failed analysis, `FAILED`'s text), not with the timeout's text: rename tells a probe's failure
+   by that text (lsp_rename.kl), and a probe isn't a document, so it has no `slow` entry. The next
+   request makes the probe again (one stop per such request).
+3. **A stopped notification** is given again once, then dropped as C1 drops one (its message says
+   "after an internal error").
+4. **The host test** is build.kl `host()`, which today calls every non-x86_64 machine klausscpu
+   (N12 is not done): an AArch64 Linux or a Mac gets the watchdog off by default. That is the safe
+   side; N12 should make `host()` exact, which fixes both.
+5. **A stderr line** for each stop (not in the design): the server's stderr is VS Code's "Kl"
+   output channel, where a user who sees the timeout diagnostic can see why.
+6. **`hang:METHOD[:N]`** (besides the design's `hang:N`): the request and notification paths need
+   their own fixtures.
+
+### 107.4 The fixtures and the records
+
+**The fixture `hang`** (sh6.py `lsp_fixtures`, lockstep in the fault family, regrouped in the batch
+family; its files in TMP/fx/h, apart from the p fixtures' TMP/fx/p, whose directory scan the rename
+probes' records read): H (hang.kl, `helper` and a `main` with an unknown name `nope_h`), HP
+(hangp.kl, a program with `nope_p`) and HM (hangm.kl, a module `twice`). Initialize; open H,
+documentSymbol, hover; open HP, open HM, documentSymbol and hover of HM; a ranged change of HP
+(`nope_p` to `zzz_p`); documentSymbol of H; a change of H (`nope_h` to `helper(1)`),
+documentSymbol and hover of H; close HM; shutdown, exit. Its hand-written specs (FIXTURE_FAULTS),
+each read in both forms (~/.cache/kl-lspC2-tmp/read-hang.txt, lspgold's own job functions):
+
+| spec | stops | the transcript |
+|---|---|---|
+| `hang:1` | 1, H's first analysis | H published with the timeout's diagnostic alone; documentSymbol `[]`, hover `null`; H stays so through HP's and HM's analyses and the later documentSymbol (no new attempt at that text); H's edit analyses it again: the base's from there |
+| `hang:3` | 1, HM's analysis | the same for HM, to the end (it is not edited) |
+| `hang:1,hang:6` | 1 | `hang:1`'s digest: the 6th analysis would be H's at the same text, which is not made, so the fault never fires |
+| `hang:1,hang:7` (lockstep; in the batch form `hang:1,hang:8`) | 2, H and then HP's change | H as in `hang:1`; HP failed with the timeout's text from its change on |
+| `hang:1,hang:8` (lockstep; in the batch form `hang:1,hang:7`) | 2, H at both texts | H's edit is analysed (a new digest), stopped again, and failed at the new text to the end |
+| `hang:1,analysis:3` | 1 and a crash | H stopped; HP failed with klc's checker-failed text (C1's poison path, unchanged); H keeps the timeout's text |
+| `hang:1,restore:1` | 1 and a death in the restore | the restore dies once more; the next restore carries `slow`, and H is still failed at that text: `hang:1`'s digest |
+| `hang:textDocument/hover` | 1, the request (HM's own analysis is also stopped in the documentSymbol request in the batch form only: `hang:3` stops it in the publish after its open in lockstep) | hover answered -32803, "klc lsp stopped `textDocument/hover` after 2 s"; the rest the base's |
+| `hang:textDocument/didChange` | 1, HP's change | the notification given again: the base's |
+| `hang:textDocument/didChange,hang:textDocument/didChange:2` | 2, HP's change lost | C1's lost-edit path: showMessage and HP published with LOST_EDIT |
+| `hang:textDocument/didOpen:2` | 1, HP's open | given again: the base's |
+
+The SIGSTOP fixture (`fault watchdog sigstop`, sh6.py `sigstop_session`, lspgold `sigstop_job`):
+a live server with `KLK_LSP_WATCHDOG=2`; open a document and wait for its publish; SIGSTOP the
+worker (sh6.py `workers_of`: `klc lsp` runs `klc-tools lsp`, whose child has `--worker`); a hover,
+which must be answered within the budget + 2 s (`in-time 1`; 2.05 s); a documentSymbol, shutdown,
+exit. The record is a digest record with `in-time`, `workers` (1: exactly one worker was found
+and stopped) and the stderr line `stopped its worker after 2 s without progress (a batch)`.
+
+**The records** (all new, klk's own):
+- `fault fixture hang | base`, `batch fixture hang | base` and `fault watchdog sigstop`, stored
+  first by name (which computed the fixture's spec lists, lsp-specs.txt);
+- then 33 a form, 66 in all (keys ~/.cache/kl-lspC2-tmp/run/hang-keys.txt): the 11 hang specs
+  above, and the lists' own: `analysis:2`, `3`, `5`, `2,3`, `1,5`; `request:` and
+  `write:textDocument/documentSymbol:2` and `:4`, `textDocument/hover:2` and `:3`;
+  `analysis:2,request:textDocument/documentSymbol:4`, `analysis:2,request:textDocument/hover:3`;
+  `answered:` documentSymbol 2 and 4, hover 2 and 3, shutdown; `published:1`, `published:2`. The
+  `answered:` and `published:` ones are `same-as base`; the hang records are digests (sh6.py
+  `own_record`), with the stop's stderr line.
+- `--nocache` runs the `hang:METHOD` records and leaves out the `hang:N` ones (they count
+  analyses), as it leaves out every `analysis:` record of a multi-document session.
+
+### 107.5 Checks
+
+- `bootstrap/build.sh` on the final sources (sources c2c6af07...; the fix commit changed only
+  sh6.py, which the digest leaves out): the fixed point holds at both targets. `klc fmt --check` of
+  the four .kl files: clean. lspgold_test.py passes. editors/vscode: the syntax check, 100 unit
+  tests and 13 task tests pass.
+- **By hand** (~/.cache/kl-lspC2-tmp, policy.py, rpath.py, stop.py and their logs): the client
+  option (1 s), the variable over it (3 s), the 60 s floor, 10 x a 16 s analysis = 162 s,
+  `KLC_HOST=klausscpu-linux` off (nothing stopped in 75 s), `watchdogSeconds: 0` off; a SIGSTOP of
+  the new worker in its restore's analysis (the `R` path): the document failed at that text with the
+  timeout's diagnostic, documentSymbol `[]`.
+- **lspgold, before storing** (all families, under the corpus lock): 5,357 jobs, **0 differ** on
+  the existing records, both with the watchdog off (the harness default) and with `--watchdog
+  default`; the 3 new records NEW and nothing else. (A first run showed 8 rename-probe records of
+  the lost fixture changed: the hang fixture's files were in TMP/fx/p, whose directory listing those
+  probes read; moved to TMP/fx/h, 8de30bcf, and they matched again.)
+- **After storing**: all families `--twice`, 5,423 jobs (5,357 + 66), 0 differ, 0 harness
+  failures, **1 unstable: `stress close after 67108864 bytes`** (stored `read 5857696`, then
+  `read 12947390`: how much the server read before it closed, a race of the stress session's own;
+  the flake C1's runs saw once; C2 doesn't touch that path, and with the watchdog off the
+  supervisor's poll waits as before); `--nocache`, 1,003 jobs, 0 differ.
+- **The bench** (`bench.py --check targets.txt --phase R3 --force-load`, this build, under the
+  corpus lock; load 18.1 at the start and 0.6 at the end; U 2.41 s, drift -2.2%; log and JSON
+  ~/.cache/kl-lspC2-tmp/run/bench-r3.*). The bench runs the server's default (the adaptive budget,
+  never reached). C2 adds to the hot path a digest of each analysed text, two clock reads per
+  analysis and a poll timeout. **Every R3 target is met**: five-one-main 0.98 U (1.3),
+  five-one-check 1.01 U (1.3), five-editor-check 2.03 U (2.3), five-burst 1.96 U (2.3),
+  five-burst-vscode 2.82 U (3.3), five-open 1.00 U (2), two-programs 1.05 x tools-one (1.5), restore
+  0.99 U (5.2), five-check-error 0.18 U (0.3), five-check-borrow 0.64 U (1.0), the peaks 199 and
+  214 MB (450). In seconds the same as C1's run (five-one-main 2.37 s against 2.40 s); the
+  ratios are a little higher because this run's U is lower (2.41 s against 2.58 s).
+- Not run: gates.sh and refactor_check (the supervisor batches the full gates).
+
+### 107.6 Review fix-ups
+
+The review (~/.cache/kl-lspC2-review/review.md, probes p1-p8 and drv.py beside it) found no
+blocker or major, four minor and five nits. Fixed (super.kl, lsp_server.kl):
+1. **MINOR-1, a huge budget wrapped.** `KLK_LSP_WATCHDOG` and the client's `watchdogSeconds` are
+   clamped where read (`watchdog_env`, `client_options`, and `budget_ms` again) to `WATCHDOG_MAX_S`,
+   86,400 s (a day), so `secs * 1000` can't wrap. A `KLK_LSP_WATCHDOG` that is not a number (NIT-5)
+   is an error line on stderr (`klc lsp: KLK_LSP_WATCHDOG=... is not a number of seconds
+   (ignored)`) and the default applies.
+2. **MINOR-2, repeated stops never ended the server.** Stops are counted apart from deaths:
+   `stop_run`, reset at a `B` that ends a batch the worker was given (`gave`: not the worker's
+   start-up `B`), and the server ends, with a stderr line, at more than `STOP_LIMIT` = 5 stops in
+   a row. That is 5 budgets at most (5 minutes at the default), at any budget, and replaces the
+   claim that the 60 s death window ends it (it does so only for budgets under 12 s). A stop is
+   still absorbed or not as before for the death window.
+3. **MINOR-3, a worker that hangs before its first `B`.** `spawn` arms the timer (until the
+   worker's first `B`, then a dispatch arms it again).
+4. **MINOR-4, the supervisor itself stopped.** When `poll` returns more than 1 s after the
+   timeout it was given, this process was not running (Ctrl+Z, a debugger, SIGSTOP of the group): the
+   step's timer starts again and the worker isn't stopped in that iteration. A stopped document's
+   text now ends "(edit the file to try again)", and a didClose drops its `slow` entry, in both the
+   worker (`slow_without`) and the supervisor, so closing and reopening retries.
+5. **NIT-1.** `watch` reads fd 3 (a poll with timeout 0) before it kills: a line that arrived is
+   progress, and a dead worker's EOF isn't a stop.
+6. **NIT-2.** A worker the watchdog stopped after its `X` prints the stderr line (status 137, as
+   before).
+7. **NIT-5.** e2e.js and bench.py pin `KLK_LSP_WATCHDOG=0`; the README says a value set in the
+   client applies on the board too.
+8. **NITs 3 and 4 (not fixed in code).** The table of 107.4 says which form covers which spec (done
+   above). The hang records' 2 s budget (HANG_BUDGET) is tight under a swap storm: left, recorded in
+   OPEN_ITEMS. A guard against `lsp_base.analyze` being given `failed` instead of `failed || quiet`
+   is left too.
+
+The wording of the hang records changed ("stopped (edit the file to try again)"); see the checks
+below.
+
+
+**Checks of the fix-ups.** `bootstrap/build.sh`: the fixed point holds at both targets. The review's
+probes (~/.cache/kl-lspC2-review, p1-p8, on this build): p1 no stop of an idle worker; p2 (env, client
+and none, 40,000 diagnostics) no stop, no wrapped budget; p3 the `R` path as before, with the new
+text; p4 the reopened document is analysed again; p6 (the group stopped 10 s) no stop, 40,000
+diagnostics after SIGCONT; p7 hover answered at 4.0 s, after two stops (the idle worker's and the new
+worker's before its `B`); p8 ends the server after 5 stops at both budgets (13 s: 78 s, `13 3 100`; 2 s: 12 s,
+`2 3 30`). `KLK_LSP_WATCHDOG=abc` prints its error line. (A first threshold of 5 s for the stopped
+supervisor missed p6, and a first `stop_run` reset at the start-up `B` missed p8 at 13 s; both
+corrected before the runs below.) lspgold, all families `--twice` (5,423 jobs, the lock held with the whole command inside):
+**14 differ, all hang records whose text changed** (7 specs in each form: `hang:1`, `hang:3`,
+`hang:1,hang:6`, `,hang:7`, `,hang:8`, `,analysis:3`, `,restore:1`; same message counts, the
+diagnostic's new "(edit the file to try again)"), 0 stale, 0 unstable (the `stress close after
+67108864 bytes` flake did not show), 0 harness failures; the 14 stored with `--update KEY` by name;
+then fault and batch `--twice` 1,105 jobs 0 differ, and `--nocache` 1,003 jobs 0 differ. The VS Code
+tests: syntax, unit, tasks and e2e (61 passed, 0 failed). Gates not run.
+
 ## 108. int8: merging phB4, p1a, lspC1 (2026-12-21)
 
 Branch `int8` from main (e1a4dc4f, §103's int7), in ~/Documents/src/kl-int8: phase B4's D2 and

@@ -74,10 +74,20 @@ SESSION_MAX = 40000
 
 # ---- running -----------------------------------------------------------------------
 
+# The language server's watchdog in every server these harnesses run (C2, SELF_HOSTING_PLAN §107):
+# KLK_LSP_WATCHDOG, '0' (off: a loaded machine mustn't stop a worker the stored answers expect to
+# finish), or None (unset: the server's default, the adaptive budget; lspgold.py --watchdog
+# default). The watchdog's own fixtures set HANG_BUDGET (`hang_env`).
+WATCHDOG = '0'
+HANG_BUDGET = '2'
+
+
 def env_of(extra=None, tmp=None):
     e = dict(os.environ)
-    for k in ('KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE', 'KLK_LSP_CACHECHECK'):
+    for k in ('KLC_LSP_LOG', 'KLC_LSP_FAULT', 'KLK_LSP_FAULT', 'KLC_TEST_CAPTURE', 'KLK_LSP_CACHECHECK', 'KLK_LSP_WATCHDOG'):
         e.pop(k, None)
+    if WATCHDOG is not None:
+        e['KLK_LSP_WATCHDOG'] = WATCHDOG
     if tmp:
         e['XDG_CACHE_HOME'] = os.path.join(tmp, 'xdg')
     e.update(extra or {})
@@ -1047,7 +1057,116 @@ def lsp_fixtures(tmp):
           fx_change(LP, 3, {'text': lp_text}), R('textDocument/documentSymbol', fx_td(LP)),
           R('shutdown', None), fx_note('exit', None)]
     out['lost_r3'] = [[m] for m in ms]
+    # C2 (SELF_HOSTING_PLAN §107): the watchdog. A program H, a program HP and its module HM (R3:
+    # HM's own analysis is made for the requests about it). FIXTURE_FAULTS' `hang:` specs stop
+    # H's analysis (it is failed at that text, through the later changes of other documents,
+    # until H's own change), HM's in a request (the request given again), a request and a
+    # didChange; each run with the watchdog at HANG_BUDGET seconds.
+    # (Its files in a directory of its own, TMP/fx/h: a rename's probes in the other fixtures read
+    # every .kl file beside their documents, so files added to TMP/fx/p would renumber them.)
+    st[0] = 0
+    hd = os.path.join(tmp, 'fx', 'h')
+    os.makedirs(hd, exist_ok=True)
+    H, HP, HM = ('file://' + os.path.join(hd, x) for x in ('hang.kl', 'hangp.kl', 'hangm.kl'))
+    h_text = 'fn helper(x: i64) -> i64 {\n    x + 1\n}\n\nfn main() {\n    let h = nope_h;\n    print(helper(2));\n}\n'
+    hm_text = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
+    hp_text = 'use hangm;\n\nfn main() {\n    print(hangm.twice(3));\n    let p = nope_p;\n}\n'
+    open(os.path.join(hd, 'hangm.kl'), 'w').write(hm_text)
+    open(os.path.join(hd, 'hangp.kl'), 'w').write(hp_text)
+    hover_h = {**fx_td(H), 'position': {'line': 6, 'character': 11}}
+    ms = [R('initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(H, h_text),
+          R('textDocument/documentSymbol', fx_td(H)), R('textDocument/hover', hover_h),
+          fx_open(HP, hp_text), fx_open(HM, hm_text),
+          R('textDocument/documentSymbol', fx_td(HM)), R('textDocument/hover', {**fx_td(HM), 'position': {'line': 0, 'character': 8}}),
+          fx_change(HP, 2, {'range': fx_rng(4, 12, 4, 18), 'text': 'zzz_p'}), R('textDocument/documentSymbol', fx_td(H)),
+          fx_change(H, 2, {'range': fx_rng(5, 12, 5, 18), 'text': 'helper(1)'}), R('textDocument/documentSymbol', fx_td(H)),
+          R('textDocument/hover', hover_h), fx_note('textDocument/didClose', fx_td(HM)),
+          R('shutdown', None), fx_note('exit', None)]
+    out['hang'] = [[m] for m in ms]
     return out
+
+
+def children_of(pid):
+    """A process's children, by /proc."""
+    out = []
+    try:
+        for t in os.listdir(f'/proc/{pid}/task'):
+            with open(f'/proc/{pid}/task/{t}/children') as f:
+                out += [int(x) for x in f.read().split()]
+    except OSError:
+        pass
+    return out
+
+
+def workers_of(pid):
+    """The language server workers (`klc-tools lsp --worker`) under process `pid` (`klc lsp` runs
+    `klc-tools lsp`, the supervisor, which runs them), by /proc."""
+    out, todo = [], [pid]
+    while todo:
+        for c in children_of(todo.pop()):
+            todo.append(c)
+            try:
+                with open(f'/proc/{c}/cmdline', 'rb') as f:
+                    if b'\0--worker' in f.read():
+                        out.append(c)
+            except OSError:
+                pass
+    return out
+
+
+def sigstop_session(k, tmp, env):
+    """C2's SIGSTOP fixture (SELF_HOSTING_PLAN §107): a live server with the watchdog at
+    HANG_BUDGET s, a document opened and published (lockstep), then its worker stopped (SIGSTOP,
+    by its PID: the server's own child) while it waits for a batch, and a hover sent. The
+    watchdog must stop the worker (SIGKILL) and a new one answer the hover as the old one would
+    have, within the budget and 2 s. Then a documentSymbol, shutdown and exit. (status,
+    transcript, stderr, the hover's answer time in s or None, the number of workers seen.)"""
+    d = 'file://' + os.path.join(tmp, 'stop.kl')
+    text = 'fn helper(x: i64) -> i64 {\n    x + 1\n}\n\nfn main() {\n    let s = nope_s;\n    print(helper(2));\n}\n'
+    e = dict(env)
+    e['KLK_LSP_WATCHDOG'] = HANG_BUDGET
+    s = Live(k, tmp, e)
+    out = []
+    seconds = None
+    workers = 0
+    st = [0]
+
+    def step(m):
+        out.append(b'== ' + m['method'].encode())
+        return s.send(json.dumps(m).encode()) and s.sync(out)
+    ok = all(step(m) for m in [fx_req(st, 'initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(d, text)])
+    if ok:
+        ws = workers_of(s.p.pid)
+        workers = len(ws)
+        if workers == 1:
+            os.kill(ws[0], signal.SIGSTOP)
+            out.append(b'== SIGSTOP')
+            hov = fx_req(st, 'textDocument/hover', {**fx_td(d), 'position': {'line': 6, 'character': 11}})
+            out.append(b'== textDocument/hover')
+            t0 = time.time()
+            if s.send(json.dumps(hov).encode()):
+                while True:
+                    m = s.read(60)
+                    if m is None or isinstance(m, str):
+                        out.append(f'<{m or "eof"}>'.encode())
+                        ok = False
+                        break
+                    out.append(masked(norm_version(m), s.ids))
+                    if json.loads(m).get('id') == hov['id']:
+                        seconds = time.time() - t0
+                        break
+            else:
+                ok = False
+            ok = ok and s.sync(out)
+        else:
+            ok = False
+    if ok:
+        ok = step(fx_req(st, 'textDocument/documentSymbol', fx_td(d))) and step(fx_req(st, 'shutdown', None))
+    if ok:
+        out.append(b'== exit')
+        s.send(json.dumps(fx_note('exit', None)).encode())
+    status, err, _ = s.finish(out, True)
+    return status, b'\n'.join(out), err, seconds, workers
 
 
 # Each fixture's own fault specs (besides the late ones every session gets): the review's
@@ -1081,6 +1200,16 @@ FIXTURE_FAULTS = {
     'lost_r3': ['notify:textDocument/didChange,notify:textDocument/didChange:2',
                 'notify:textDocument/didChange:2,notify:textDocument/didChange:3', 'notify:textDocument/didChange:2',
                 'notify:textDocument/didOpen:2,notify:textDocument/didOpen:3'],
+    # C2 (§107), each run with the watchdog at HANG_BUDGET s: H's first analysis stopped (failed at
+    # that text through HP's open and change, retried at its own change); HM's own analysis in a
+    # request (given again); with H's 6th analysis (lockstep: H at the same text, failed at once,
+    # so the hang can't fire), 7th or 8th (H's second text, stopped too, in the batch and the
+    # lockstep forms); a death and a restore death after the stop (the restores keep it); a
+    # request stopped; a didChange stopped once (given again: the base's) and twice (lost); a
+    # didOpen stopped once.
+    'hang': ['hang:1', 'hang:3', 'hang:1,hang:6', 'hang:1,hang:7', 'hang:1,hang:8', 'hang:1,analysis:3', 'hang:1,restore:1',
+             'hang:textDocument/hover', 'hang:textDocument/didChange', 'hang:textDocument/didChange,hang:textDocument/didChange:2',
+             'hang:textDocument/didOpen:2'],
 }
 
 
@@ -1559,7 +1688,7 @@ def late_specs(count, reqs):
 
 # klk's own faults (lsp_log.kl): death points no klc fault reaches, klc's transcript without a
 # fault the reference (klc ignores them).
-KLK_ONLY = re.compile(r'(answered|published|restore|notify):')
+KLK_ONLY = re.compile(r'(answered|published|restore|notify|hang):')
 
 
 def klk_only(spec):
@@ -1576,6 +1705,27 @@ def notify_lost(spec):
         if m:
             got.add((m.group(1), int(m.group(2) or 1)))
     return any((meth, n + 1) in got for meth, n in got)
+
+
+def hangs(spec):
+    """Does `spec` hang the worker (`hang:N`, `hang:METHOD[:N]`: C2, the watchdog, §107)? Its run
+    sets the watchdog's budget (`hang_env`), and its transcript (the watchdog's stops, their
+    messages) is klk's own, stored as it is (not `same-as base`)."""
+    return any(x.startswith('hang:') for x in spec.split(','))
+
+
+def own_record(spec):
+    """Is a klk-only spec's transcript stored as klk's own digest, not `same-as base`: C1's lost
+    paths (`notify_lost`) and C2's stops (`hangs`)?"""
+    return notify_lost(spec) or hangs(spec)
+
+
+def hang_env(spec, extra):
+    """`extra` with the watchdog's budget (HANG_BUDGET s) when `spec` hangs the worker."""
+    if spec and hangs(spec):
+        extra = dict(extra)
+        extra['KLK_LSP_WATCHDOG'] = HANG_BUDGET
+    return extra
 
 
 def klk_specs(reqs):

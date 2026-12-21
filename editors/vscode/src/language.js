@@ -245,7 +245,7 @@ class KlLanguageClient {
           semanticTokens: { requests: { full: true }, tokenTypes: TOKEN_TYPES, tokenModifiers: TOKEN_MODIFIERS, formats: ['relative'] },
         },
       },
-      initializationOptions: { target: this.target() },
+      initializationOptions: this.initOptions(),
     };
     conn.request('initialize', params).then((res) => {
       if (this.conn !== conn) return;
@@ -315,6 +315,15 @@ class KlLanguageClient {
   target() {
     const t = this.config().get('target');
     return util.TARGETS.includes(t) ? t : 'x86_64-linux';
+  }
+
+  // The server's initializationOptions: the target, and kl.watchdogSeconds when it is set (a
+  // number of seconds, 0 off; unset, the server's own default: SELF_HOSTING_PLAN §107).
+  initOptions() {
+    const o = { target: this.target() };
+    const w = this.config().get('watchdogSeconds');
+    if (typeof w === 'number' && w >= 0) o.watchdogSeconds = w;
+    return o;
   }
 
   spawnFailed(klc, e) {
