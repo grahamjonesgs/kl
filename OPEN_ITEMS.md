@@ -4766,6 +4766,38 @@ Open:
 - `stress close after 67108864 bytes` was UNSTABLE again in C2's all-families `--twice` (5.86 MB
   read, then 12.9 MB, as in C1's fix-up): the same race, untouched by C2; watch for it in the gates.
 
+## Phase A: C3, lazy restore (2026-12-21; SELF_HOSTING_PLAN §112)
+
+Branch `lspC3` from int9 f78bafc7; the post-h2 plan's C3.
+- **Done:** a good analysis' `a` line carries its reads, program and context (lsp_server.kl
+  `carried`), kept by the supervisor per document and given in the restore (`r`). The new worker
+  gives an analysis back without making it when its reads find the same now and (a module's)
+  `program_of` chooses the same program and context (`restore_analyses`, `Doc.restored`); it is made
+  at its first use, told `R` (`restore:N`), and a death or stop there is an analysis death
+  (super.kl `open_r`). `changed` and `check_disk` judge it by its reads as a made analysis. New
+  fixture `lazy` (fault and batch, 2 bases and 64 records); the bench's `restore` scenario now holds
+  the five's analyses (documentSymbol of each first); targets.txt `[C3]`.
+
+Open:
+- A module's analysis is given back only after `program_of` is asked in the restore, which makes
+  its candidate programs' analyses there (112.3 item 1). With several programs open and a restore
+  whose next use is a program-free request this is more than needed; giving the program check to
+  the first use would need `check_disk` and `changed` to know the eager restore's context.
+- The carried reads ride on the `a` line: about 100 bytes a module read (main.kl's about 11 KB);
+  the supervisor keeps the last per open document.
+- An on-demand restored analysis stopped by the watchdog (`R` outside the restore) is checked by
+  hand only (probe/rpath3.py); no fault spec reaches it (`hang:N` counts `A` analyses).
+- A disk change between the dead worker's last read and the restore is seen by the restore (the
+  analysis is made there, fresh), but, as before C3, nothing marks the documents dirty for it: the
+  publish keeps the dead worker's diagnostics until the next change (pre-existing; C3 keeps the
+  eager restore's behaviour).
+- lost's `notify:textDocument/didChange,restore:1` (C1's "a death in the restore with the
+  redelivery pending") no longer dies in the restore: D is given back and the redelivered change
+  drops it (its record, `same-as base`, holds). The `lazy` fixture's `restore:` specs cover deaths
+  in the restore and in restored analyses made at first use (request, publish).
+- `stress close after 67108864 bytes` was UNSTABLE again in C3's all-families `--twice` (5.86 MB,
+  then 12.9 MB): the known race, untouched by C3.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
