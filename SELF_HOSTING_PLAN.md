@@ -16620,7 +16620,8 @@ version 1 while the editor held version 2: documentSymbol answered `main` where 
     "klc lsp lost an edit of FILE after an internal error; edit it once more to resynchronise".
   - **didOpen** of U: U's earlier log entries are dropped (a didOpen of an open document would
     otherwise leave the old text), U goes into `lost_open`, and the client is told "klc lsp lost the
-    opening of FILE after an internal error; close and reopen FILE".
+    opening of FILE after an internal error; edit it once more to resynchronise" (102.6: was "close
+    and reopen FILE").
   - **didClose** of U: applied to the log (`keep`), the empty publishDiagnostics for U sent by the
     supervisor, and every open document marked dirty, as the worker's close does. Nothing is lost,
     so nothing is said. (102.3 says why this departs from the design.)
@@ -16644,7 +16645,8 @@ version 1 while the editor held version 2: documentSymbol answered `main` where 
   there for a module of an open program, which R3 otherwise doesn't analyse), and without a
   `version`: the worker's version is older than the client's.
 - A request about a document in `lost_open` is answered `-32803`, "klc lsp lost the opening of
-  this file after an internal error; close and reopen it" (after the request fault and cancel
+  this file after an internal error; edit it once more to resynchronise" (102.6; was "close and
+  reopen it") (after the request fault and cancel
   checks, so the counts are unchanged).
 - **The fault `notify:METHOD[:N]`** (lsp_log.kl `F_NOTIFY`, klk's own, under the supervisor
   only): the worker dies as the Nth METHOD notification's handling starts, after its `M`. Since a
@@ -16679,7 +16681,8 @@ version 1 while the editor held version 2: documentSymbol answered `main` where 
 5. **When a lost document leaves the lists.** The design: a lost edit at the next whole-text
    didChange, a lost didOpen at the next didOpen. Also: either at a didOpen or didClose of the
    document (a didOpen gives the true text; a closed document has nothing to resynchronise). The
-   user-visible rule is the design's.
+   user-visible rule is the design's. (102.6, the review's MINOR-1: a lost didOpen also at the next
+   whole-text didChange, which opens the document.)
 
 ### 102.4 The fixture and the records
 
@@ -16740,3 +16743,110 @@ in both forms read through a harness of lspgold's own job functions,
   0.60 U (1.0), the peaks 202 and 212 MB (450). §92.10's run gave 1.10, 1.08, 2.27, 2.19, 3.16,
   1.10, 1.05, 1.09, 0.18 and 0.75 U.
 - Not run: gates.sh and refactor_check (the supervisor batches the full gates).
+
+### 102.6 Review fix-ups
+
+The review (~/.cache/kl-lspC1-review/review.md: approve after MAJOR-1) and its fix-up, on the same
+branch. Scratch, logs and transcripts: ~/.cache/kl-lspC1-fix.
+
+**MAJOR-1: no edit from a text the server knows is stale.** lsp_server.kl `Server.lost_at(path)`
+(and `lost_doc(uri)`) names the refusal when a file is a document in `lost` or `lost_open`, compared
+as files (`same_file`, then the canonical paths: a rename's edits carry analysis paths, a code
+action's the analysis' URIs). Then:
+- `formatting` and `rangeFormatting` of a `lost` document answer `[]` (no error: a client that
+  formats on save would show one each time; the showMessage already told). A `lost_open` one is
+  answered -32803 before it gets there (`handle_message`).
+- `rename` refuses from a lost document, and `edits_json` (every rename's and lifetime rename's
+  edits) refuses when any edit is in a lost or lost_open document: -32803 with `lost_warning`'s
+  text, which names the file. `prepareRename` refuses from a lost document and for a name declared
+  in one (`decl_path`); the other documents a rename would edit are known only to the rename, which
+  refuses them. tH.py's rename into the lost_open m.kl is refused ("klc lsp lost the opening of
+  .../m.kl ...").
+- `codeAction` of a lost document answers `[]` (its program's analysis read the stale text, so the
+  R3 module's fixes would be at stale positions), and drops any fix that edits a lost or lost_open
+  document. Completion has no edits (no `textEdit`), and no other request answers edits.
+- **Not done: the version of a lost document on ranged changes.** A worker restored after a death
+  replays the log before the restore gives it `lost`, so it would set the version anyway; and every
+  use of a lost document's version is now refused or leaves it out (the publish, rename's
+  `documentChanges`). OPEN_ITEMS records it.
+
+**MINOR-1: a whole-text didChange of a `lost_open` document opens it**, in both places: the worker
+(`notification`: a document it doesn't hold, in `lost_open`, and a change without a range: a
+`Doc` of no text is made, and the changes apply to it) and the supervisor (`keep`: a didOpen of
+no text, languageId `kl`, version 0, is logged before the change, so a replay opens it so too).
+Under full sync the next keystroke is that change, so "edit it once more" is now the one remedy for
+both losses: `lost_open_text` and `lost_warning`'s didOpen form say so. A close and reopen still
+work. tB.py: the whole-text change after the lost didOpen now gives the base's transcript from there
+on (`['fixed', 'main']`, its publish with version 2).
+
+**NIT-4:** a comment at `recover`'s notification branch: a notification a worker dies in while an
+analysis is under way is dropped untold, as before C1; none makes one today; one that ever did
+should be given again.
+
+**NIT-1, done in its simple form** (super.kl `heals`): a dropped didChange is neither listed nor
+told when the batch's next message is a whole-text didChange or a didOpen of the document, and a
+dropped didOpen when it is a didOpen of it. Nothing is listed, so if that message is lost too its
+own `lose` tells. A dropped didOpen followed by a whole-text change is still told: that change heals
+only through `lost_open`, which would otherwise hold a document never told if the change were lost
+too. tA.py now gives the base's transcript under the two deaths, line for line.
+
+**The fixtures.** `lost`: D's texts want formatting (`fn main( ) {}`, `fn added_in_v2( ) {}`), and
+a formatting and a rename of D follow the p10 change's documentSymbol. In base they answer an edit;
+after the lost edit, `[]` and the refusal. Four specs more: a second loss of the lost D (`notify:
+didChange` 1 to 4: the ranged change lost too, nothing told or published again), the close of a lost
+D (`notify:textDocument/didChange:3,...:4`: v4 lost, then D's close publishes as the base), and a
+death in the restore with the redelivery pending (`notify:textDocument/didChange,restore:1`, the
+base's; `...,restore:1,notify:textDocument/didChange:2`, the lost path, three panics). (§102.4's
+table names `notify:textDocument/didChange:3` the ranged change; it is v4's: the counts are v2 1,
+the ranged change 2, v4 3.) A new fixture **`lost_r3`**: a program LP using a module LM opened with
+unsaved text, both on disk; renames from LP (they edit LM) before and after LM's v2; LM's
+formatting and code actions; LP's v2 and formatting; LM's ranged v3 and whole v4; LP's whole v3.
+Its specs: LM's edit lost (R3's lost module: LOST_EDIT alone, `[]` symbols and formatting, the
+second rename refused naming LM, v3 keeping it, v4 ending it), LP's edit lost (the lost program:
+`[]` symbols and formatting, its hover null, its v3 ending it), one death in LP's change (the
+base's), and LM's didOpen lost (requests about LM -32803, the first rename refused naming LM, then
+LM's v2 opens it: the base's transcript from there on, the MINOR-1 path). The code action answers
+`[]` in base too (no fix is offered for the unknown name), so it guards only the early return.
+Every transcript was read in full in both forms (~/.cache/kl-lspC1-fix/read-lost.txt,
+read-r3.txt, readfx.py).
+
+**The review's repros and the probe, on this build:** tG.py's lost formatting answers `[]` (the
+buffer stays as the client has it); tH.py's rename is refused; tA.py matches base; tB.py is the
+MINOR-1 path above; tC.py, tD.py, tE.py and tF.py as the review describes (tD.py still ends the
+server at the sixth death, NIT-2). p10 (~/.cache/kl-lspC1-review/p10, SIGKILL at `M`): one kill
+gives `['added_in_v2', 'main']` and a publish with version 2; two give the showMessage, the LOST
+publish without a version and `[]`, and v3 resynchronises.
+
+**The records** (all klk's, stored by name after reading, under the corpus lock):
+- `lost`'s lists recomputed (`--respec`, both forms): 26 -> 34 specs each. The rename makes
+  probes (`probe:1`, `probe:2`, `probe:1,probe:2`, `analysis:3,probe:2`), the formatting adds
+  `analysis:3,request:textDocument/formatting:1` and `answered:textDocument/formatting:1`, the four
+  hand-written specs above, and the hover's two (`analysis:3,request:textDocument/hover:1`,
+  `answered:textDocument/hover:1`) went (the late requests are now others). The 74 keys stored by
+  name: 2 bases, 68 records and the 4 gone removed (`STALE ... (removed)`). The 24 `same-as base`
+  records were judged against the old base in that run (base and records stored together); the
+  20 existing ones hold `same-as base` already, and the 4 new ones were stored by name after it.
+- `lost_r3`: the 2 bases stored by name first (which computed its lists, 30 specs a form), then its
+  60 records by name.
+- 35 records a form for `lost` and 31 for `lost_r3`: 132 in all. Every two-death `notify:`
+  transcript, both forms, read in full; the generated ones read as digests and summaries
+  (~/.cache/kl-lspC1-fix/lspgold-lost-dry.log), `probe:1` of `lost` (the rename's probe failed:
+  "there is no name here to rename") and `analysis:5` of `lost_r3` (LM poisoned: its symbols `[]`)
+  in full. Each fires as its spec says.
+
+**Checks:**
+- `bootstrap/build.sh` on the final sources (sources c47dba92...): the fixed point holds at both
+  targets. `klc fmt --check` of the five .kl files: clean.
+- **lspgold, before storing** (all families): 5,274 jobs; the `lost` fixture's 54 records differ
+  (its new texts and requests) and the 2 `lost_r3` bases are new; **0 differ elsewhere**.
+- **After storing**: all families `--twice`, 5,350 jobs: 0 differ but the 4 new `same-as base`
+  records (then stored), and one UNSTABLE, `stress close after 67108864 bytes` (read 5,857,696 bytes
+  the first run, as stored, 12,947,390 the second: how much the server publishes before it sees
+  stdin's end, a race between its batches, in no path this step touches). The stress family
+  `--twice` three times more: 0 differ, 0 unstable. Then fault and batch `--twice` (1,036 jobs) and
+  `--nocache` (288): 0 differ. All families `--nocache` (961 jobs): 0 differ but those 4 records,
+  then stored.
+- The bench is not run: the hot path (analysis, publish, a didChange of an open document) is
+  unchanged; the new checks run in edit-returning requests and for a document the worker doesn't
+  hold.
+- Not run: gates.sh and refactor_check (the supervisor batches them).

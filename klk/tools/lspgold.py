@@ -49,8 +49,8 @@ The families (each its shard, tests/expect/lsp-FAMILY.txt):
             records were klc's `--replay` of the groups (the reference: klc's live batching is
             its reader thread's race), except those stored with klk since: R1's (§87.3: four
             generated sessions whose `$/cancelRequest` shares its request's group, and the
-            fixture `cancel`) and the cancel sessions' (§87.6), and the fixture `lost`'s (C1,
-            §102). A spec of klk's own is `same-as base` (but `notify_lost`'s, as above); a klc fault with klk-only parts stores klc's panic count, and klk
+            fixture `cancel`) and the cancel sessions' (§87.6), and the fixtures `lost` and
+            `lost_r3`'s (C1, §102). A spec of klk's own is `same-as base` (but `notify_lost`'s, as above); a klc fault with klk-only parts stores klc's panic count, and klk
             must report one more for each klk-only part that fires
   stress    sh6.py stress: a 5 MB didOpen during a large publish, the client closing after 100,
             300,000 and all bytes: the status and the bytes read

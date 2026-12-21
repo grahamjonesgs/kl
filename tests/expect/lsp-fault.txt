@@ -491,8 +491,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture lost | analysis:1,analysis:6
 status 0
 ran-to-end 1
-msgs 48 b1f3d9cf094cae15
-blk 0 8751a810162a 8a4acd499d81 bc3867d6cb11
+msgs 52 40305e300b1419ed
+blk 0 8531522c02e2 f907fda4d775 f1d30379dd7f 91473ab78228
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -500,16 +500,25 @@ tree 0 e3b0c44298fc1c14
 == fault fixture lost | analysis:3
 status 0
 ran-to-end 1
-msgs 48 e0473eacef3e5ab3
-blk 0 2bf46b20eb81 bb0f1729dfdf 0bbca77528a1
+msgs 52 e7b6981f0817097c
+blk 0 b314ad8a94b5 eee7265a1f5d a72479b5c69b 91473ab78228
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture lost | analysis:3,analysis:4
 status 0
 ran-to-end 1
-msgs 48 c846ea63dbf6325c
-blk 0 2bf46b20eb81 1171ec410652 0bbca77528a1
+msgs 52 2bddc1dbc16b1766
+blk 0 b314ad8a94b5 6a4b7b65232e a72479b5c69b 91473ab78228
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:3,probe:2
+status 0
+ran-to-end 1
+msgs 52 e1edff21d60a4870
+blk 0 affbaf498cf8 eee7265a1f5d a72479b5c69b 91473ab78228
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -517,17 +526,17 @@ tree 0 e3b0c44298fc1c14
 == fault fixture lost | analysis:3,request:textDocument/documentSymbol:9
 status 0
 ran-to-end 1
-msgs 48 d67807a3b1f4910e
-blk 0 2bf46b20eb81 bb0f1729dfdf be0fd3313bbe
+msgs 52 835cd31788bcd0a0
+blk 0 b314ad8a94b5 eee7265a1f5d a72479b5c69b cfbc481bd050
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
-== fault fixture lost | analysis:3,request:textDocument/hover:1
+== fault fixture lost | analysis:3,request:textDocument/formatting:1
 status 0
 ran-to-end 1
-msgs 48 8650cef2e355cac7
-blk 0 2bf46b20eb81 ebb9dcd6401b 0bbca77528a1
+msgs 52 60c7aa5ea81e87b3
+blk 0 3405737fbb0c eee7265a1f5d a72479b5c69b 91473ab78228
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -535,16 +544,16 @@ tree 0 e3b0c44298fc1c14
 == fault fixture lost | analysis:4
 status 0
 ran-to-end 1
-msgs 48 8bbb0ff15b44c0ea
-blk 0 4b239a537ef8 155cc2cc39fe 0bbca77528a1
+msgs 52 a8a546cb1a6f4242
+blk 0 b314ad8a94b5 5fefc190859e a72479b5c69b 91473ab78228
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture lost | analysis:6
 status 0
 ran-to-end 1
-msgs 48 901b4c4b36eedffe
-blk 0 4b239a537ef8 8a4acd499d81 bc3867d6cb11
+msgs 52 f3bb080aae7615e8
+blk 0 b314ad8a94b5 f907fda4d775 f1d30379dd7f 91473ab78228
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
@@ -557,14 +566,14 @@ same-as base
 == fault fixture lost | answered:textDocument/documentSymbol:9
 same-as base
 
-== fault fixture lost | answered:textDocument/hover:1
+== fault fixture lost | answered:textDocument/formatting:1
 same-as base
 
 == fault fixture lost | base
 status 0
 ran-to-end 1
-msgs 48 1411682b3a42d2f0
-blk 0 4b239a537ef8 8a4acd499d81 0bbca77528a1
+msgs 52 a6118324bf8b5979
+blk 0 b314ad8a94b5 f907fda4d775 a72479b5c69b 91473ab78228
 tree 0 e3b0c44298fc1c14
 
 == fault fixture lost | notify:textDocument/didChange
@@ -573,8 +582,32 @@ same-as base
 == fault fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2
 status 0
 ran-to-end 1
-msgs 49 67224ebed5b39817
-blk 0 7220c29ca3c4 a25245581d3f 905f2a793a6d 2d28defd3270
+msgs 53 d4428e20f0662503
+blk 0 36650d09e894 b8ba74015da7 80d9d1cf3bb2 eb8e1a61dbac
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2,notify:textDocument/didChange:3,notify:textDocument/didChange:4
+status 0
+ran-to-end 1
+msgs 51 f372cdbe8ae53531
+blk 0 36650d09e894 9e2b157acb02 7507246cb53c b6b8cf46afa4
+err| <panic>
+err| <panic>
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | notify:textDocument/didChange,restore:1
+same-as base
+
+== fault fixture lost | notify:textDocument/didChange,restore:1,notify:textDocument/didChange:2
+status 0
+ran-to-end 1
+msgs 53 d4428e20f0662503
+blk 0 36650d09e894 b8ba74015da7 80d9d1cf3bb2 eb8e1a61dbac
+err| <panic>
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -582,14 +615,23 @@ tree 0 e3b0c44298fc1c14
 == fault fixture lost | notify:textDocument/didChange:3
 same-as base
 
+== fault fixture lost | notify:textDocument/didChange:3,notify:textDocument/didChange:4
+status 0
+ran-to-end 1
+msgs 52 dd58ea69d8b74094
+blk 0 b314ad8a94b5 f907fda4d775 ac20bc90a243 91473ab78228
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
 == fault fixture lost | notify:textDocument/didClose
 same-as base
 
 == fault fixture lost | notify:textDocument/didClose,notify:textDocument/didClose:2
 status 0
 ran-to-end 1
-msgs 48 1411682b3a42d2f0
-blk 0 4b239a537ef8 8a4acd499d81 0bbca77528a1
+msgs 52 a6118324bf8b5979
+blk 0 b314ad8a94b5 f907fda4d775 a72479b5c69b 91473ab78228
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -600,8 +642,8 @@ same-as base
 == fault fixture lost | notify:textDocument/didClose:2,notify:textDocument/didClose:3
 status 0
 ran-to-end 1
-msgs 48 1411682b3a42d2f0
-blk 0 4b239a537ef8 8a4acd499d81 0bbca77528a1
+msgs 52 a6118324bf8b5979
+blk 0 b314ad8a94b5 f907fda4d775 a72479b5c69b 91473ab78228
 err| <panic>
 err| <panic>
 tree 0 e3b0c44298fc1c14
@@ -612,9 +654,33 @@ same-as base
 == fault fixture lost | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
 status 0
 ran-to-end 1
-msgs 44 1d475994b557918f
-blk 0 ab1076ed6b33 155bea67bfb6 ecf65d819838
+msgs 48 3e69f10df16df358
+blk 0 b314ad8a94b5 631042759004 0fcaa6554207
 err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | probe:1
+status 0
+ran-to-end 1
+msgs 52 88740c8c6e02efac
+blk 0 416a7e9ad8c2 f907fda4d775 a72479b5c69b 91473ab78228
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | probe:1,probe:2
+status 0
+ran-to-end 1
+msgs 52 88740c8c6e02efac
+blk 0 416a7e9ad8c2 f907fda4d775 a72479b5c69b 91473ab78228
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | probe:2
+status 0
+ran-to-end 1
+msgs 52 fc40e82735529e37
+blk 0 affbaf498cf8 f907fda4d775 a72479b5c69b 91473ab78228
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
@@ -627,32 +693,248 @@ same-as base
 == fault fixture lost | request:textDocument/documentSymbol:5
 status 0
 ran-to-end 1
-msgs 48 b2a2ed8000d9552f
-blk 0 4b239a537ef8 b9f046db9d92 0bbca77528a1
+msgs 52 892153a440703c66
+blk 0 b314ad8a94b5 453152bf3629 a72479b5c69b 91473ab78228
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture lost | request:textDocument/documentSymbol:9
 status 0
 ran-to-end 1
-msgs 48 f3d6e263c6df884e
-blk 0 4b239a537ef8 8a4acd499d81 be0fd3313bbe
+msgs 52 22ff0d3814bad848
+blk 0 b314ad8a94b5 f907fda4d775 a72479b5c69b cfbc481bd050
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture lost | write:textDocument/documentSymbol:5
 status 0
 ran-to-end 1
-msgs 48 b2a2ed8000d9552f
-blk 0 4b239a537ef8 b9f046db9d92 0bbca77528a1
+msgs 52 892153a440703c66
+blk 0 b314ad8a94b5 453152bf3629 a72479b5c69b 91473ab78228
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
 == fault fixture lost | write:textDocument/documentSymbol:9
 status 0
 ran-to-end 1
-msgs 48 f3d6e263c6df884e
-blk 0 4b239a537ef8 8a4acd499d81 be0fd3313bbe
+msgs 52 22ff0d3814bad848
+blk 0 b314ad8a94b5 f907fda4d775 a72479b5c69b cfbc481bd050
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:1,analysis:10
+status 0
+ran-to-end 1
+msgs 50 b3a4e077a7d29fec
+blk 0 8803b4a7442f d9b8d3aa83b5 f5f8b58dcf01 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:10
+status 0
+ran-to-end 1
+msgs 50 e394503fc95d8851
+blk 0 ff33d32e8a90 d9b8d3aa83b5 f5f8b58dcf01 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:2
+status 0
+ran-to-end 1
+msgs 50 495f3970ed67383d
+blk 0 7f80985080d5 d9b8d3aa83b5 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:5
+status 0
+ran-to-end 1
+msgs 50 6df07d4744b8b3b4
+blk 0 ff33d32e8a90 a8836ddf1d06 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:5,analysis:6
+status 0
+ran-to-end 1
+msgs 50 4bd718cd68faebe0
+blk 0 ff33d32e8a90 13dd19cb2ad3 c8d83f3258c0 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:5,probe:8
+status 0
+ran-to-end 1
+msgs 50 e32a678fd2c47656
+blk 0 ff33d32e8a90 98e6667c751a c8d83f3258c0 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:5,request:textDocument/documentSymbol:5
+status 0
+ran-to-end 1
+msgs 50 6c720f91153432b5
+blk 0 ff33d32e8a90 a8836ddf1d06 d89fa27ddbce 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:5,request:textDocument/formatting:2
+status 0
+ran-to-end 1
+msgs 50 9dd05ce6abaafe03
+blk 0 ff33d32e8a90 8404e124c090 c8d83f3258c0 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | analysis:7
+status 0
+ran-to-end 1
+msgs 50 7ffa378a70426663
+blk 0 ff33d32e8a90 d9b8d3aa83b5 1fc859b64e77 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | answered:shutdown
+same-as base
+
+== fault fixture lost_r3 | answered:textDocument/documentSymbol:3
+same-as base
+
+== fault fixture lost_r3 | answered:textDocument/documentSymbol:5
+same-as base
+
+== fault fixture lost_r3 | answered:textDocument/formatting:1
+same-as base
+
+== fault fixture lost_r3 | answered:textDocument/formatting:2
+same-as base
+
+== fault fixture lost_r3 | base
+status 0
+ran-to-end 1
+msgs 50 5b4119d924b9f708
+blk 0 ff33d32e8a90 d9b8d3aa83b5 c8d83f3258c0 3608502e4eea
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | notify:textDocument/didChange,notify:textDocument/didChange:2
+status 0
+ran-to-end 1
+msgs 50 e45b08107ff2b3fb
+blk 0 87d6922e5547 4ed7b853e7e4 c5fdc1bf1567 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | notify:textDocument/didChange:2
+same-as base
+
+== fault fixture lost_r3 | notify:textDocument/didChange:2,notify:textDocument/didChange:3
+status 0
+ran-to-end 1
+msgs 50 ae1985e808573563
+blk 0 ff33d32e8a90 86299fa4367d f3908193fdad 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
+status 0
+ran-to-end 1
+msgs 49 7c2e054c085678c9
+blk 0 e2a87e2fdb20 29bd7541fac6 c945ce16df44 2d28defd3270
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | probe:1
+status 0
+ran-to-end 1
+msgs 50 178cc6a5703231e3
+blk 0 91af332da014 d9b8d3aa83b5 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | probe:4
+status 0
+ran-to-end 1
+msgs 50 4e8a956fbd656ec5
+blk 0 1fc80ef5ed2a d9b8d3aa83b5 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | probe:4,probe:5
+status 0
+ran-to-end 1
+msgs 50 a82cc556796b26f1
+blk 0 1fc80ef5ed2a b7d16564cb53 c8d83f3258c0 3608502e4eea
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | probe:8
+status 0
+ran-to-end 1
+msgs 50 8705cef27adcb1ee
+blk 0 ff33d32e8a90 117491db10de c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | published:1
+same-as base
+
+== fault fixture lost_r3 | published:2
+same-as base
+
+== fault fixture lost_r3 | request:textDocument/documentSymbol:3
+status 0
+ran-to-end 1
+msgs 50 b775d383a8b035d4
+blk 0 ff33d32e8a90 15bd13066bf8 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | request:textDocument/documentSymbol:5
+status 0
+ran-to-end 1
+msgs 50 7cd6fcab04813163
+blk 0 ff33d32e8a90 d9b8d3aa83b5 d89fa27ddbce 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | request:textDocument/formatting:2
+status 0
+ran-to-end 1
+msgs 50 6d742abf0ca537fa
+blk 0 ff33d32e8a90 162f21101576 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | write:textDocument/documentSymbol:3
+status 0
+ran-to-end 1
+msgs 50 b775d383a8b035d4
+blk 0 ff33d32e8a90 15bd13066bf8 c8d83f3258c0 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | write:textDocument/documentSymbol:5
+status 0
+ran-to-end 1
+msgs 50 7cd6fcab04813163
+blk 0 ff33d32e8a90 d9b8d3aa83b5 d89fa27ddbce 3608502e4eea
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost_r3 | write:textDocument/formatting:2
+status 0
+ran-to-end 1
+msgs 50 6d742abf0ca537fa
+blk 0 ff33d32e8a90 162f21101576 c8d83f3258c0 3608502e4eea
 err| <panic>
 tree 0 e3b0c44298fc1c14
 

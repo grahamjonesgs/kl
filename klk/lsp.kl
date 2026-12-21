@@ -303,6 +303,12 @@ fn formatting(sv: *Server, p: *const Json, range: bool) -> Json {
     if k < 0 {
         return json.empty_arr();
     }
+    // C1 (the review's MAJOR-1): a document whose edit was lost has stale text here; edits made
+    // from it would land on the client's newer text. None. (A lost didOpen's never gets here:
+    // `handle_message` answers it.)
+    if sv.lost_doc(uri[..]).is_some() {
+        return json.empty_arr();
+    }
     let text = sv.docs[k].text.clone();
     // The document's line endings are kept (CR LF or LF).
     let new = match klfmt.format_with(text[..], lsp_base.uri_to_path(uri[..])[..], klfmt.uses_crlf(text[..])) {

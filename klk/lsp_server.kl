@@ -3,7 +3,8 @@
 //! after each batch, and the answers' framing. Stage: tools (lsp). Entry points: `Server`
 //! (`new`, `notification`, `analysed`, `publish_dirty`, `reply`, `error`, `notify`), `Doc`, and the
 //! helpers `failed_text`, `uri_of`, `pos_of`, `to_usize`, and C1's (SELF_HOSTING_PLAN §102)
-//! `LOST_EDIT`, `lost_open_text`, `lost_warning`, `without`, `holds`, which super.kl uses too.
+//! `LOST_EDIT`, `lost_open_text`, `lost_warning`, `has_whole_text`, `without`, `holds`, which
+//! super.kl uses too.
 //!
 //! The server runs in a worker process under the supervisor (super.kl), or alone for a replay
 //! (`klc lsp --replay FILE`, lsp.kl). As a worker it tells the supervisor what it is doing on
@@ -116,7 +117,8 @@ pub struct Server {
     /// didClose of it). Given in every restore and kept here as super.kl `keep` keeps them.
     lost: [dyn]String,
     /// C1: the documents whose didOpen the supervisor dropped (two deaths in it): unknown here,
-    /// each request about one answered `lost_open_text`, until a didOpen (or didClose) of it.
+    /// each request about one answered `lost_open_text`, until a didOpen, a whole-text didChange
+    /// (which opens it: the review's MINOR-1) or a didClose of it.
     lost_open: [dyn]String,
     /// `send` keeps what it would write in `captured` instead (the cache check).
     capturing: bool,
@@ -132,18 +134,52 @@ pub fn failed_text(method: str) -> String {
 pub let LOST_EDIT: str = "klc lsp lost an edit of this file after an internal error; edit it once more to resynchronise";
 
 /// C1: the answer to a request about a document whose didOpen was lost (`Server.lost_open`).
+/// Under full sync the next keystroke's whole-text didChange opens it (`notification`), as a
+/// close and reopen does.
 pub fn lost_open_text() -> String {
-    format("klc lsp lost the opening of this file after an internal error; close and reopen it")
+    format("klc lsp lost the opening of this file after an internal error; edit it once more to resynchronise")
 }
 
 /// C1: the supervisor's `window/showMessage` for a document `uri` whose edit (or, `open`, whose
-/// didOpen) it lost.
+/// didOpen) it lost; also the refusal of a rename that would edit it (lsp_rename.kl).
 pub fn lost_warning(uri: str, open: bool) -> String {
     let file = lsp_base.uri_to_path(uri);
     if open {
-        return format("klc lsp lost the opening of ", file, " after an internal error; close and reopen ", file);
+        return format("klc lsp lost the opening of ", file, " after an internal error; edit it once more to resynchronise");
     }
     format("klc lsp lost an edit of ", file, " after an internal error; edit it once more to resynchronise")
+}
+
+/// Does a didChange's `contentChanges` hold a change without a range (the whole text)?
+pub fn has_whole_text(p: *const Json) -> bool {
+    if let Some(cs) = p.get("contentChanges") {
+        if let Some(list) = cs.arr() {
+            for ch in list.iter() {
+                if ch.null_at(["range"][..]) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The URI in `uris` naming the file at `path` (as paths, or canonical paths), if any.
+fn same_file_in(uris: []const String, path: str) -> Option<String> {
+    for u in uris.iter() {
+        let q = lsp_base.uri_to_path(u[..]);
+        if lsp_base.same_file(q[..], path) {
+            return Some(u.clone());
+        }
+        if let Some(c) = lsp_base.canonical(path) {
+            if let Some(cq) = lsp_base.canonical(q[..]) {
+                if lsp_base.same_file(cq[..], c[..]) {
+                    return Some(u.clone());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// `xs` without `x`.
@@ -317,6 +353,30 @@ impl Server {
         }
     }
 
+    /// C1 (the review's MAJOR-1): if the file at `path` is a document whose edit (`lost`) or
+    /// didOpen (`lost_open`) was lost, the refusal of an edit to it (`lost_warning`). The server's
+    /// copy of such a file is not the client's, so no edit may be computed from it.
+    pub fn lost_at(self, path: str) -> Option<String> {
+        if self.lost.len == 0 && self.lost_open.len == 0 {
+            return None;
+        }
+        if let Some(u) = same_file_in(self.lost[..], path) {
+            return Some(lost_warning(u[..], false));
+        }
+        if let Some(u) = same_file_in(self.lost_open[..], path) {
+            return Some(lost_warning(u[..], true));
+        }
+        None
+    }
+
+    /// `lost_at` of the document `uri`.
+    pub fn lost_doc(self, uri: str) -> Option<String> {
+        if self.lost.len == 0 && self.lost_open.len == 0 {
+            return None;
+        }
+        self.lost_at(lsp_base.uri_to_path(uri)[..])
+    }
+
     /// A notification (klc's `notification`).
     pub fn notification(var self, method: str, p: *const Json) {
         let uri = format(p.str_at(["textDocument", "uri"][..]).unwrap_or(""));
@@ -337,7 +397,16 @@ impl Server {
             }
             self.changed(u[..]);
         } else if method == "textDocument/didChange" {
-            let k = self.find(uri[..]);
+            var k = self.find(uri[..]);
+            if k < 0 && holds(self.lost_open[..], uri[..]) && has_whole_text(p) {
+                // C1 (the review's MINOR-1): a whole-text change of a document whose didOpen was
+                // lost carries all a didOpen would (the server asks for full sync), so it opens
+                // it (as super.kl `keep` logs it).
+                self.lost = without(take(&self.lost), uri[..]);
+                self.lost_open = without(take(&self.lost_open), uri[..]);
+                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1 });
+                k = self.docs.len - 1;
+            }
             if k < 0 {
                 return;
             }
