@@ -35,7 +35,7 @@ use fs;
 use text;
 use pipeline;
 use docfs;
-use dump;
+use textfmt;
 use spill;
 
 // ---- the options (main.rs) -----------------------------------------------------------
@@ -229,7 +229,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
 /// An argument or a path as klc shows it (`to_string_lossy`, `display()`): a byte that isn't
 /// UTF-8 is U+FFFD (KF12).
 fn shown(s: str) -> String {
-    let (t, _) = dump.lossy(s);
+    let (t, _) = textfmt.lossy(s);
     t
 }
 
@@ -872,8 +872,8 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
         Err(e) => return not_ok(e, []),
     };
     // (Rust's `from_utf8_lossy`, each on its own.)
-    let (out, _) = dump.lossy(r.out[..]);
-    let (err, _) = dump.lossy(r.err[..]);
+    let (out, _) = textfmt.lossy(r.out[..]);
+    let (err, _) = textfmt.lossy(r.err[..]);
     let both = format(out, err);
     let Some(status) = r.status else {
         return not_ok(format("timed out after ", fnum(o.timeout), " s"), both);

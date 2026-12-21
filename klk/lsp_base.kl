@@ -40,7 +40,7 @@ use ast;
 use modules;
 use ide;
 use pipeline;
-use dump;
+use textfmt;
 use paths;
 use json;
 use json.{Json, Obj};
@@ -184,7 +184,7 @@ pub fn uri_to_path(uri: str) -> String {
         diag.push_byte(&out, b[i]);
         i += 1;
     }
-    let (shown, _) = dump.lossy(out[..]);
+    let (shown, _) = textfmt.lossy(out[..]);
     shown
 }
 
@@ -285,7 +285,7 @@ fn create_dir_all(dir: str) {
 /// named after an FNV-1a hash of the text, written whole (a temporary file renamed).
 pub fn library_copy(name: str, text: str) -> String {
     var hex: String = [];
-    dump.hex16(&hex, dump.fnv(text));
+    textfmt.hex16(&hex, textfmt.fnv(text));
     let dir = paths.join(library_dir()[..], hex[..]);
     let path = paths.join(dir[..], name);
     let same = match os.read_file(path[..]) {
@@ -1192,7 +1192,7 @@ pub fn file_uri(a: *const Analysis, pos: u32) -> String {
                 Some(x) => x,
                 None => disk,
             };
-            let (shown, _) = dump.lossy(abs[..]);
+            let (shown, _) = textfmt.lossy(abs[..]);
             return path_to_uri(shown[..]);
         }
     }
@@ -1200,7 +1200,7 @@ pub fn file_uri(a: *const Analysis, pos: u32) -> String {
     let f = &a.src.files[k];
     let name = format(last_part(f.path[..]));
     let copy = library_copy(name[..], f.text[..]);
-    let (shown, _) = dump.lossy(copy[..]);
+    let (shown, _) = textfmt.lossy(copy[..]);
     path_to_uri(shown[..])
 }
 

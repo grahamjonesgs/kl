@@ -5,7 +5,7 @@
 //! rustc 1.99.1, the toolchain that builds klc (its Unicode tables decide): rerun
 //! it when the toolchain changes, `rustc -O klk/tools/esc_ranges.rs -o /tmp/e && /tmp/e`.
 //! `RANGES` is the table; `escaped(cp)` tests a code point.
-//! Used by dump.kl, which prints strings as Rust's `{:?}` does.
+//! Used by textfmt.kl (`dstr`), which prints strings as Rust's `{:?}` does.
 
 /// The ranges, `lo, hi` (inclusive), in order.
 let RANGES: [1816]u32 = [

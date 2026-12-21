@@ -1,7 +1,7 @@
 //! The raw dump writer: klk's program printed in the Rust klc's `dump-hir --raw` format.
 //!
-//! Stage: tools / testing. `klc build --dump-at B|C|D` prints the program at that hook
-//! (pipeline.kl `raw_dump`, `dump_out`); unitgold.py stores hook D's digest for every checker unit
+//! Stage: tools / testing (klc-tools only since P4, SELF_HOSTING_PLAN §100). `klc build --dump-at
+//! B|C|D` prints the program at that hook (pipeline.kl `DUMP_RAW`, dumpcmd.kl `raw`); unitgold.py stores hook D's digest for every checker unit
 //! test program and `fixedpoint.sh --dumps` compares the dumps of two builds. Formats are
 //! dump_hir.rs's raw mode (`raw_program`, `Pr`, `Canon`: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and the
 //! table printers. (The reader of klc's dumps, its `--scramble`, and `klk stage` went with the
@@ -12,9 +12,9 @@
 //! as it is made, not held whole. The lines derivable from the program (`counts`, layouts,
 //! `f8_fn`, `lt2x_now`, a function's `sources`/`all_static`/`any_obj`, the projection lines) are
 //! computed by klk's own code. The `w*` functions print one table each (`wty`, `winst`, `wplan`,
-//! `wtraits`, ...); pipeline.kl and dumpide.kl use some of them.
+//! `wtraits`, ...); dumpcmd.kl (`--sh5`'s records) and dumpide.kl use some of them.
 //!
-//! Relies on: hir.kl, types.kl, dump, dumphir, spill. Used by: pipeline.kl, dumpide.kl.
+//! Relies on: hir.kl, types.kl, dump, dumphir, textfmt, spill. Used by: dumpcmd.kl, dumpide.kl.
 //!
 //! Invariants:
 //! - No stage may depend on arena or interner order. (The reader's `--scramble` test, which
@@ -31,6 +31,7 @@ use types;
 use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Pat, Local, Func, PlanTag, ScopeDrop, StmtDrop, FloatOp, PrintTo, BindMode, RegAccess, RegWait, Global, HandlerKind, IdPair, SlotFn};
 use hir;
 use dump;
+use textfmt;
 use dumphir;
 
 // ---- the dump ---------------------------------------------------------------------
@@ -230,7 +231,7 @@ fn wdstrs(o: *String, xs: []const String) {
         if i > 0 {
             append(o, ", ");
         }
-        dump.dstr(o, xs[i][..]);
+        textfmt.dstr(o, xs[i][..]);
     }
     append(o, "]");
 }
@@ -519,7 +520,7 @@ impl Pw {
         var l: String = [];
         let ok = lossy(b, &l);
         append(o, " ");
-        dump.dstr(o, l[..]);
+        textfmt.dstr(o, l[..]);
         if !ok {
             append(o, " bytes");
             dump.dbytes(o, b);
@@ -999,7 +1000,7 @@ fn wstruct(o: *String, p: *const Program, id: i64) {
     let t = &p.tys;
     let d = &t.structs[id];
     append(o, "struct S", id, " name ");
-    dump.dstr(o, d.name[..]);
+    textfmt.dstr(o, d.name[..]);
     append(o, " fields [");
     for i in 0..d.fields.len {
         if i > 0 {
@@ -1061,9 +1062,9 @@ fn wstruct(o: *String, p: *const Program, id: i64) {
 
 fn wclosure(o: *String, t: *const Tys, x: *const ClosureDef) {
     append(o, "(");
-    dump.dstr(o, x.key[..]);
+    textfmt.dstr(o, x.key[..]);
     append(o, " shown ");
-    dump.dstr(o, x.shown[..]);
+    textfmt.dstr(o, x.shown[..]);
     append(o, " @");
     dumphir.sp(o, x.span);
     append(o, " move ", x.move_, " ", match x.kind {
@@ -1081,7 +1082,7 @@ fn wclosure(o: *String, t: *const Tys, x: *const ClosureDef) {
         }
         let k = &x.captures[i];
         append(o, "(");
-        dump.dstr(o, k.name[..]);
+        textfmt.dstr(o, k.name[..]);
         append(o, " ");
         match k.mode {
             CaptureMode.Copy => append(o, "Copy"),
@@ -1118,7 +1119,7 @@ fn wenum(o: *String, p: *const Program, id: i64) {
     let t = &p.tys;
     let d = &t.enums[id];
     append(o, "enum E", id, " name ");
-    dump.dstr(o, d.name[..]);
+    textfmt.dstr(o, d.name[..]);
     append(o, " tag ", d.tag.debug(), " variants [");
     for i in 0..d.variants.len {
         if i > 0 {
@@ -1160,7 +1161,7 @@ fn wenum(o: *String, p: *const Program, id: i64) {
 fn wparam(o: *String, t: *const Tys, id: i64) {
     let d = &t.params[id];
     append(o, "param P", id, " name ");
-    dump.dstr(o, d.name[..]);
+    textfmt.dstr(o, d.name[..]);
     append(o, " of ");
     match d.of {
         ParamOf.Func(f) => append(o, "fn F", f),
@@ -1218,7 +1219,7 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     for k in 0..tr.defs.len {
         let d = &tr.defs[k];
         append(o, "trait ", k, " ");
-        dump.dstr(o, d.name[..]);
+        textfmt.dstr(o, d.name[..]);
         append(o, " public ", d.public, " @");
         dumphir.sp(o, d.span);
         append(o, " module ", d.module, " supers ");
@@ -1244,12 +1245,12 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
         append(o, "]\n");
         for m in d.methods.iter() {
             append(o, "  method ");
-            dump.dstr(o, m.name[..]);
+            textfmt.dstr(o, m.name[..]);
             append(o, " F", m.func, " provided ", m.provided, " recv ", m.recv, " ", DISPATCHES[m.dispatch as i64], "\n");
         }
         for a in d.assoc.iter() {
             append(o, "  assoc ");
-            dump.dstr(o, a.name[..]);
+            textfmt.dstr(o, a.name[..]);
             append(o, " @");
             dumphir.sp(o, a.span);
             append(o, " [");
@@ -1258,7 +1259,7 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
         }
         for a in d.consts.iter() {
             append(o, "  const ");
-            dump.dstr(o, a.name[..]);
+            textfmt.dstr(o, a.name[..]);
             append(o, " @");
             dumphir.sp(o, a.span);
             append(o, " ");
@@ -1347,7 +1348,7 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     for k in 0..tr.values.len {
         let v = &tr.values[k];
         append(o, "value ", k, " ");
-        dump.dstr(o, v.name[..]);
+        textfmt.dstr(o, v.name[..]);
         append(o, " ");
         wty(o, t, v.ty);
         append(o, " params [");
@@ -1681,7 +1682,7 @@ fn wfunc(o: *String, p: *const Program, id: i64) {
     let f = &p.funcs[id];
     let w = Pw { t: &p.tys, h: &p.hir };
     append(o, "fn ", id, " ");
-    dump.dstr(o, f.name[..]);
+    textfmt.dstr(o, f.name[..]);
     append(o, " params ");
     wints(o, f.params[..]);
     append(o, " ret ");
@@ -1730,9 +1731,9 @@ fn wfunc(o: *String, p: *const Program, id: i64) {
     append(o, " sym ");
     match f.sym {
         Some(s) => {
-            dump.dstr(o, s.sym[..]);
+            textfmt.dstr(o, s.sym[..]);
             append(o, " ");
-            dump.dstr(o, s.shown[..]);
+            textfmt.dstr(o, s.shown[..]);
         }
         None => append(o, "-"),
     }
@@ -1742,7 +1743,7 @@ fn wfunc(o: *String, p: *const Program, id: i64) {
     for k in 0..f.locals.len {
         let l = &f.locals[k];
         append(o, "  local L", k, " ");
-        dump.dstr(o, l.name[..]);
+        textfmt.dstr(o, l.name[..]);
         append(o, " ");
         w.ty(o, l.ty);
         append(o, " @");
@@ -1772,7 +1773,7 @@ fn wglobal(o: *String, p: *const Program, id: i64) {
     let g = &p.globals[id];
     let w = Pw { t: &p.tys, h: &p.hir };
     append(o, "global ", id, " ");
-    dump.dstr(o, g.name[..]);
+    textfmt.dstr(o, g.name[..]);
     append(o, " ");
     w.ty(o, g.ty);
     append(o, " mutable ", g.mutable, " shared ", g.shared, " @");
@@ -1781,7 +1782,7 @@ fn wglobal(o: *String, p: *const Program, id: i64) {
     match g.section {
         Some(s) => {
             append(o, "Some(");
-            dump.dstr(o, s[..]);
+            textfmt.dstr(o, s[..]);
             append(o, ")");
         }
         None => append(o, "None"),
@@ -1827,7 +1828,7 @@ fn wprog_rest(o: *String, d: *const Dump) {
         match h.kind {
             HandlerKind.Interrupt(n) => {
                 append(o, "interrupt ");
-                dump.dstr(o, n[..]);
+                textfmt.dstr(o, n[..]);
             }
             HandlerKind.Every(ms) => append(o, "every ", ms),
         }
@@ -1841,7 +1842,7 @@ fn wprog_rest(o: *String, d: *const Dump) {
     }
     for x in p.tests.iter() {
         append(o, "test F", x.func, " run F", x.run, " ");
-        dump.dstr(o, x.name[..]);
+        textfmt.dstr(o, x.name[..]);
         append(o, " @");
         dumphir.sp(o, x.span);
         append(o, " library ", x.library, "\n");
@@ -1885,7 +1886,7 @@ fn wprog_rest(o: *String, d: *const Dump) {
     // (The program's source texts, by length and digest.)
     for x in p.texts.iter() {
         append(o, "text ", x.base, " len ", x.text.len, " fnv ");
-        dump.hex16(o, dump.fnv(x.text[..]));
+        textfmt.hex16(o, textfmt.fnv(x.text[..]));
         append(o, "\n");
     }
     append(o, "may_grow [");
@@ -1909,7 +1910,7 @@ fn wprog_rest(o: *String, d: *const Dump) {
         var l: String = [];
         wty(&l, t, x.ty);
         append(&l, " ");
-        dump.dstr(&l, x.note[..]);
+        textfmt.dstr(&l, x.note[..]);
         ls.push(l);
     }
     append(o, "own_wheres ");
@@ -1919,9 +1920,9 @@ fn wprog_rest(o: *String, d: *const Dump) {
     for x in p.proj_stops.iter() {
         var l: String = [];
         append(&l, "P", x.root, " ");
-        dump.dstr(&l, x.note[..]);
+        textfmt.dstr(&l, x.note[..]);
         append(&l, " ");
-        dump.dstr(&l, x.help[..]);
+        textfmt.dstr(&l, x.help[..]);
         ls.push(l);
     }
     append(o, "proj_stops ");
@@ -1968,9 +1969,9 @@ fn wprog_rest(o: *String, d: *const Dump) {
             }
         }
         append(o, "] sym ");
-        dump.dstr(o, v.sym[..]);
+        textfmt.dstr(o, v.sym[..]);
         append(o, " ");
-        dump.dstr(o, v.sym2[..]);
+        textfmt.dstr(o, v.sym2[..]);
         append(o, " boxed ", v.boxed, "\n");
     }
     let oi = sorted_set(&p.own_instances);
@@ -2144,9 +2145,9 @@ fn write_in(o: *String, d: *Dump, f: Option<*const os.File>, stdout: bool, err: 
     for k in 0..d.files.len {
         let f = &d.files[k];
         append(o, "file ", k, " base ", f.base, " len ", f.len, " fnv ");
-        dump.hex16(o, f.fnv);
+        textfmt.hex16(o, f.fnv);
         append(o, " ");
-        dump.dstr(o, f.path[..]);
+        textfmt.dstr(o, f.path[..]);
         append(o, "\n");
     }
     if !d.reached {

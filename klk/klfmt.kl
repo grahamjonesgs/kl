@@ -43,7 +43,7 @@
 //! offsets (`line_starts`), not views.
 //!
 //! Relies on: lexer.kl (tokens and comments), parser.kl (`Role`, and only to refuse a file with
-//! syntax errors), dump.kl (lossy path text), paths/fs/process for the files `run` formats.
+//! syntax errors), dump.kl (`dtok`), textfmt.kl (lossy path text), paths/fs/process for the files `run` formats.
 use os;
 use child;
 use fs;
@@ -59,6 +59,7 @@ use symtab;
 use symtab.{Syms};
 use ast;
 use dump;
+use textfmt;
 use paths;
 
 extern fn open(path: *const u8, flags: i32, ...) -> i32;
@@ -389,11 +390,11 @@ fn elem_debug(out: *String, es: []const Elem, i: i64, sy: *const Syms) {
         append(out, "Some(Tok(");
         dump.dtok(out, e.tok, sy);
         append(out, ", ");
-        dump.dstr(out, e.text[..]);
+        textfmt.dstr(out, e.text[..]);
         append(out, "))");
     } else {
         append(out, "Some(Comment(");
-        dump.dstr(out, e.text[..]);
+        textfmt.dstr(out, e.text[..]);
         append(out, "))");
     }
 }
@@ -1606,7 +1607,7 @@ fn metadata(p: str) -> Result<fs.Meta, String> {
 /// A path as Rust's `Path::display` shows it: each maximal invalid UTF-8
 /// sequence one U+FFFD (`String::from_utf8_lossy`).
 fn shown(p: str) -> String {
-    let (s, _) = dump.lossy(p);
+    let (s, _) = textfmt.lossy(p);
     s
 }
 

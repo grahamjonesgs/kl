@@ -11,7 +11,7 @@ use markdown;
 use doc;
 use dochtml;
 use docfs;
-use dump;
+use textfmt;
 use spill;
 use modules;
 
@@ -173,6 +173,6 @@ pub fn run(args: []const str) -> i64 {
 /// A path or an argument as klc shows it (`display()`, `to_string_lossy`): a byte that isn't
 /// UTF-8 is U+FFFD (KF12).
 fn shown(s: str) -> String {
-    let (t, _) = dump.lossy(s);
+    let (t, _) = textfmt.lossy(s);
     t
 }

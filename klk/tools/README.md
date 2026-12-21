@@ -46,7 +46,7 @@ exit status; refactor_check.py refuses a summary that isn't a whole run of the t
 | selfcheck | stages.py selfcheck | every corpus program under `--self-check` |
 | props | sh6.py sessions, sh6.py props | rename keeps the IR, fmt is idempotent and keeps the tokens, no crash on broken text, the language server's kept analyses answer every request and publish as fresh ones do (`cache`, KLK_LSP_CACHECHECK=1, §89) |
 | applyfix | sh6.py applyfix | every quick fix applied leaves no new error (applyfix-known.txt) |
-| fixedpoint | fixedpoint.sh --dumps | klk built by klc builds klk to the same IR, then itself (stage 3); the dumps equal; peak-ceiling.txt |
+| fixedpoint | fixedpoint.sh --dumps | klk built by klc builds klk to the same IR, then itself (stage 3); the dumps equal (klc-tools' since P4: klk/tools.kl is built by klc beside klk1, §100); peak-ceiling.txt |
 | suite | `cargo test --manifest-path tests/Cargo.toml` | tests/suite.rs against `$KLC` |
 
 ## Stored answers

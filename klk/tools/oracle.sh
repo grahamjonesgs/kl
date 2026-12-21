@@ -16,6 +16,8 @@ start=$(date +%s.%N)
 (ulimit -v 8000000; timeout 900 "$klc" build "$repo/klk/main.kl" --target x86_64-linux -o "$klk")
 end=$(date +%s.%N)
 echo "klc builds klk in $(echo "$end - $start" | bc) s"
+# (klk's dumps are its klc-tools', beside it: P4, SELF_HOSTING_PLAN §100.)
+(ulimit -v 8000000; timeout 900 "$klc" build "$repo/klk/tools.kl" --target x86_64-linux -o "$out/klc-tools")
 (ulimit -v 8000000; timeout 900 "$klc" test "$repo/klk/main.kl" --target x86_64-linux | tail -1)
 "$klc" fmt --check "$repo"/klk/*.kl >/dev/null || echo "klk/ isn't formatted (klc fmt --check klk/*.kl)"
 python3 "$repo/klk/tools/oracle.py" --klc "$klc" --klk "$klk" --out "$out" "$@"

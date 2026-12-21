@@ -5,7 +5,8 @@
 //!
 //! klk's `klc` hands any command with `--self-check` to `klc-tools` (main.kl `is_tool`), whose
 //! `tools_main` calls `install` and then `compiler`, which runs the compiler's command (`build`,
-//! `check`, `test`, `run`, `dump-ide`) through the same pipeline.kl functions klk's `klc` runs.
+//! `check`, `test`, `run`) through the same pipeline.kl functions klk's `klc` runs (a hidden dump
+//! with `--self-check` goes to dumpcmd.kl `run` first, with these checks installed too).
 //! The checks live here, in klc-tools' program only; the compiler's passes reach them through
 //! hooks (`hir.SC_AT`, `graph.SC_GRAPH`, `loans.SC_LOANS`, `mono.SC_MONO`, and
 //! `holders.SC_OWNING` while `mono_recheck` runs) that are None in klk's `klc`, and a few one-line checks in place under `diag.SELF_CHECK`. klk's `klc` (klk/main.kl,
@@ -95,8 +96,6 @@ pub fn compiler(args: []const str, stack0: u64) -> bool {
         pipeline.test_cmd(args, stack0);
     } else if c == "run" {
         pipeline.run_prog_cmd(args, stack0);
-    } else if c == "dump-ide" {
-        pipeline.ide_cmd(args);
     } else {
         return false;
     }

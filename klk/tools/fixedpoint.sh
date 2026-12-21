@@ -34,6 +34,12 @@
 #              for byte but for a dump's tail, held out (the builder's
 #              `inputs` lines and the diagnostics trailer; the Rust klc's
 #              `dump-hir --raw` printed them)
+# klk1's klc-tools (P4, SELF_HOSTING_PLAN §100: a klc hands its dumps,
+# `dump-ast` and `--dump-at`, to the klc-tools beside it): with --dumps,
+# klk/tools.kl built by klc as klk1 is (`klc-tools1`), so that the dumps
+# are klk1's pair's; without, klc's own klc-tools (a link), which refuses
+# klk1 unless both embed the same library. With --klk KLK1, the klc-tools
+# beside KLK1 if there is one.
 # First `klk/tools/libpin.py --check` (design §1.4: klk/libtext.kl is the
 # library's). Then `--klc` must embed the tree's library (the design
 # review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
@@ -196,9 +202,20 @@ library() {
     rm -f "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"
     echo "  library: klc's is the tree's"
 }
+# tools1: klk1's klc-tools, $OUT/klc-tools (see the header; P4).
+tools1() {
+    if [ -n "$KLK1" ] && [ -x "$(dirname "$KLK1")/klc-tools" ]; then
+        cp "$(dirname "$KLK1")/klc-tools" "$OUT/klc-tools"
+    elif [ $DUMPS = 1 ]; then
+        run klc-tools1 "$KLC" build --target x86_64-linux klk/tools.kl -o "$OUT/klc-tools"
+    else
+        ln -s "$(dirname "$KLC")/klc-tools" "$OUT/klc-tools"
+    fi
+}
 if [ -n "$KLK1" ]; then
     cp "$KLK1" "$OUT/klk1"
     echo "klk1 given: $KLK1"
+    tools1 || { echo "fixedpoint: FAILS (klc can't build klc-tools)"; exit 1; }
     library || { echo "fixedpoint: FAILS (the library check didn't run)"; exit 1; }
 fi
 
@@ -210,6 +227,7 @@ done
 if [ -z "$KLK1" ]; then
     echo "stage 1: klk1 (klc's)"
     run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: FAILS (klc can't build klk)"; exit 1; }
+    tools1 || { echo "fixedpoint: FAILS (klc can't build klc-tools)"; exit 1; }
     library || { echo "fixedpoint: FAILS (the library check didn't run)"; exit 1; }
 fi
 

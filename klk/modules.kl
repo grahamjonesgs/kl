@@ -268,7 +268,7 @@ pub fn check_lib(env: *const Env) -> Result<(), String> {
     Ok(())
 }
 
-/// FNV-1a, 64 bits (dump.kl's, which uses this module).
+/// FNV-1a, 64 bits (as textfmt.kl's `fnv`).
 fn fnv(bytes: str) -> u64 {
     var h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {

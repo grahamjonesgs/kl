@@ -43,7 +43,7 @@ use c;
 use fs;
 use process;
 use diag;
-use dump;
+use textfmt;
 use paths;
 use json;
 use json.{Json};
@@ -250,7 +250,7 @@ pub fn read(text: str) -> Result<[dyn]Event, String> {
         while end < text.len && text[end] != '\n' {
             end += 1;
         }
-        let (l, _) = dump.lossy(text[i..end]);
+        let (l, _) = textfmt.lossy(text[i..end]);
         i = end + 1;
         if first {
             first = false;
@@ -274,7 +274,7 @@ pub fn read(text: str) -> Result<[dyn]Event, String> {
                 return Err(format("a message runs past the end"));
             }
             if tag == ">" {
-                let (b, _) = dump.lossy(text[i..i + n]);
+                let (b, _) = textfmt.lossy(text[i..i + n]);
                 out.push(Event { kind: EV_MESSAGE, text: b });
             }
             i += n + 1;

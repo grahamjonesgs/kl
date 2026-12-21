@@ -22,12 +22,12 @@
 //!   variant that carries values, its members `_0`, `_1`, ...
 //!
 //! Relies on: types.kl (`Tys`), wide.kl (sizes), diag.kl (`Source` positions),
-//! dump.kl. Caller: lower.kl (only when `Codegen.debug` is set).
+//! textfmt.kl. Caller: lower.kl (only when `Codegen.debug` is set).
 use collections;
 use os;
 use diag.{Source};
 use diag;
-use dump;
+use textfmt;
 use types.{Tys, Type, View};
 use types;
 use wide.{Wide};
@@ -121,7 +121,7 @@ impl Di {
     pub fn new(dir: str) -> Di {
         // !0 is the compile unit, written by `finish`. (The directory as
         // klc's `display()` shows it: each invalid UTF-8 sequence U+FFFD.)
-        let (d, _) = dump.lossy(dir);
+        let (d, _) = textfmt.lossy(dir);
         Di { nodes: [], next: 1, cu: 0, dir: d, files: collections.HashMap.new(), types: collections.HashMap.new(), locs: collections.StrMap.new(), globals: [] }
     }
 
@@ -148,7 +148,7 @@ impl Di {
         }
         var t: String = [];
         append(&t, "!DIFile(filename: ");
-        let (fp, _) = dump.lossy(src.files[k].path[..]);
+        let (fp, _) = textfmt.lossy(src.files[k].path[..]);
         mstr_to(&t, fp[..]);
         append(&t, ", directory: ");
         mstr_to(&t, self.dir[..]);

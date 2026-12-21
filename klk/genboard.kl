@@ -31,7 +31,7 @@ use merge;
 use names;
 use collect;
 use check;
-use dump;
+use textfmt;
 use spill;
 
 // ---- text, as Rust does it -----------------------------------------------------------
@@ -1074,7 +1074,7 @@ fn read_arg(p: str) -> Result<String, String> {
         Ok(t) => Ok(t),
         Err(e) => {
             // (Shown as klc's `display()`, KF12.)
-            let (shown, _) = dump.lossy(p);
+            let (shown, _) = textfmt.lossy(p);
             Err(format("klc gen-board: can't read ", shown, ": ", e))
         }
     }
