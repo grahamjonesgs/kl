@@ -885,7 +885,7 @@ step over the one before:
 5. `-D warnings`, which makes every lint still at `warn` an error.
 
 `klc build` and `klc check` read the attributes too, but only for klc's
-own warnings (the `klc:` lines of the table), and only to silence one:
+own warnings (the second table below), and only to silence one:
 `#[allow(noop_drop)]` on a function silences that warning inside it. A
 name klc doesn't know is an error with a did-you-mean, in `klc build` as
 in `klc lint`. Names are never removed once a klc has shipped them, so a

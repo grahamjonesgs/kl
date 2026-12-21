@@ -17953,3 +17953,170 @@ Five small errors, about 7%, all fixed (comments only):
 Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
 ~/Documents/src/kl-int8/build/klc` PASS; `klc fmt --check` clean on the 4 files edited.
 
+
+## 111. L5: lint-clean (2026-12-21)
+
+The lint design's step L5 (~/.cache/kl-posth2-tmp/lint-design.md, the L5 row, 2.3, 2.4, 5.3):
+klk, examples, tests/libtests and the guide's programs made clean under `klc lint`, the
+allowances listed in two `.kllint` files, and a gate that keeps it so. Branch `lint5`, from int9
+(785ca226: main, P1b, P1c and L3 with its fix-ups).
+
+### 111.1 What was fixed, by rule
+
+**klk** (`klc lint klk/main.kl klk/tools.kl`, the two roots together; 812 hits at warn before, 527 of them L6's three style lints):
+
+| rule | how | count |
+|---|---|---|
+| `unused_import` | `--fix` | 161 (L3 counted 162 at its base, 160 here; one more after the dead code went) |
+| `needless_var` | `--fix` | 58 |
+| `while_true` | `--fix` | 18 |
+| `unused_variable` | `--fix` (`_name`) | 11 (8 pattern bindings, a `for`, `let tuple`, `let e`) |
+| `unused_variable` | by hand: the plain `let`s whose help says "remove it" | 5 (check.kl `from` x2, `n_closures`, `it`; contexts.kl `nf`) |
+| `redundant_cast` | `--fix` | 7 |
+| `collapsible_else_if` | `--fix` | 6 |
+| `unreachable_code` | by hand | 3: check.kl `broken_root`'s `false` after an endless `loop` (the design's), and the two dummy tails `--fix` exposed (markdown.kl `CodeBlock.targets`' `None`, `has`'s `false`, after `while true` became `loop`) |
+| `dead_code` | by hand | 18 functions (L1a's §86.3 count; the design's 1 was `Val.is_none`): graph.kl `x`, `view_of`; check.kl `has_op_trait`, `has_index`, `trait_named_seen`, `trait_named_live`, `builtin_or_range`, `fn_bounded`, `own_where_ty`, `owner_value`; lower.kl `Val.is_none`, `defs_has_param`; loans.kl `is_ptr_like`; viewparams.kl `of_func`; doc.kl `notes_of`; genboard.kl `ends`; lsp_complete_traits.kl `listed`; dumpide.kl `bools_text` (removing them made nothing else dead) |
+
+`let_and_return` has no hit in klk (L4 counted 0, not the design's 9: §91.1). In all, 63 klk
+files changed, 185 lines added and 532 removed (266 of them by hand).
+
+**klk/.kllint** (new): `allow single_match question_mark needless_var_self` (L6's; 259, 148 and
+118 hits now), `skip libtext.kl unicode.kl debugesc.kl` (generated; docb.kl and
+dochtml_data.kl are hand-kept data now, so not skipped), `attributes no`. `unused_param` (21
+hits at -W) and `needless_range_loop` (314) are allow by default and stay so.
+
+**examples and tests/libtests**: examples/atomic_ticks.kl `for _i` and tests/libtests/
+child_tests.kl `let chunk`, `for _i` by `--fix` (at their targets); fs_tests.kl's dead `same`
+by hand.
+
+**The guide** (by hand: `--fix` doesn't edit Markdown), every chapter keeping its line count so
+that no guide program's key (`guide-CHAPTER-LFENCE`) moves, but 21-reference's (111.3):
+
+| rule | where |
+|---|---|
+| `needless_var` 6 | ch2 `let d` (the division by zero still panics at run time), ch5 `let i`, ch6 `let p`, ch10 `let t`, `let off`, ch18 `let i` |
+| `unused_variable` 11 | the drop demos named `_a`, `_b`, `_c` (ch6 L523), `_guard`, `_item` (ch6 L552; the prose says what a leading `_` means), `_b` (ch6 L2933), `_first` (ch11 L956), `_a` (ch11 L1021, and the prose's "(dropping `_a`)"); `for _` (ch3, ch19), `Some(_)` (ch14 L145) |
+| `unused_import` 1 | ch5's `use cmp;` gone; a sentence after the program says a method such as `b.cmp(a)` needs no `use` |
+| `single_match` 1 | ch12 L341: `if let Err(Bad.Range(e)) = byte(300)`; the paragraph after it says `main` finds the error inside |
+| `question_mark` 1 | ch14 L447: `let n = number(value)?;`; a sentence after the program says where `?` passes a `Problem` on and where a `match` converts an `os.Error` |
+| `absurd_compare` 1 | ch21's reference program: `safe >= 0` (a `u32`) became `safe <= ticks.load()` (still `true`: `ticks` only grows; printing `safe` itself would race with the `every` handler under Linux) |
+
+**docs/guide/.kllint** (new; lint-repo.sh names it with `--config`, since the programs are
+extracted to a temporary directory): `allow needless_return match_bool` (chapters 1 and 7 teach
+them), `allow raw_outlives_owner all_zero_drop consuming_read_twice` (klc's own warnings, shown
+with their text in chapters 6, 11 and 17).
+
+### 111.2 Not done, and why
+
+- **lib/**: its six hits (found with a scratch klc-tools that treats the library as the
+  program's own, since `klc lint --lib` doesn't exist: os.kl 191, 448, 452 `unused_result`;
+  random.kl's tests: two `for i` and a `var c`; child.kl's `pub fn kill(var self)` is L6's) were
+  fixed, then taken back (285969b4): `let _ = rest_from(...)` and `let _ = f.close()` lower
+  differently from the bare call statements (an alloca for `_`, and the panic location's column
+  moves), so every program that reads standard input or a file got a new IR digest. The first
+  expect run showed 418 differing records, 333 more than without the lib edits (tests/ir.sums, build-run's -g and --checked, doc
+  pages that show lib's source, `doc --lib`), against L5's rule that no record changes but the
+  edited files'. With no `--lib`, lint-repo.sh can't gate lib anyway: both wait for that step
+  (OPEN_ITEMS).
+- **tests/hw** is not in lint-repo.sh (the design had it): since L7 it holds klc's warning
+  tests (lint_klc_warnings_hw.kl, consuming_warning.kl, wait_change_critical_warning.kl, the
+  deliberate `if_same_then_else` and `from last == false`), odd on purpose like tests/run; the
+  `lint` records cover them.
+- **tests/run/.kllint** (the design's, for the editor) is not added: `klc lint` finds the
+  nearest `.kllint` from the root, so it would change the `lint` record of every tests/run
+  program, the corpus's false-positive net. L2 (the editor's lints) can decide it.
+- 21-reference's line 1033 (the L7 review's NIT 4) now names the attributes for klc's
+  warnings and points to chapter 22; its warnings table gives each warning's lint name.
+
+### 111.3 The gate and the documents
+
+- **klk/tools/lint-repo.sh** (`[--klc K] [--tmp DIR] [--jobs N]`): no lint attribute in
+  klk/*.kl (expect.py's `klk_lint_attributes`), then `klc lint -D warnings klk/main.kl
+  klk/tools.kl`, then `-D warnings` over examples, tests/libtests and the guide's programs
+  (expect.py's own lists and extraction, each at `lint_target`'s target; the guide's with
+  `--config docs/guide/.kllint`), in parallel; any output fails. About 8 s (297 programs plus
+  the klk run). A planted `for i` in examples and the guide without its `.kllint` both fail it.
+- **gates.sh**: a `lintrepo` gate after `lint` (the name `lint` is expect.py's), also in
+  refactor_check.py's gate list and klk/tools/README.md.
+- **Guide chapter 22, "Lints"** (before the exercises, so no program key moves): the command,
+  levels and groups and their order, the attributes (and what `klc build` does with them), the
+  append-only names, `.kllint`'s directives, `--fix`, the `_name` idiom, and two reference
+  tables: the 23 rules (group, default, fix) and klc's 13 warnings; exercise 6. **Chapter 21**:
+  `klc lint` in the klc section's synopsis, a paragraph, its exit status; the attributes'
+  paragraph and the warnings table as above.
+- **ARCHITECTURE**: §7 "klk is lint-clean" (what klk/.kllint allows, lint-repo.sh, `--fix`
+  after an edit, what a removed `use` can do to module order); §9 invariant 39 (klk, examples,
+  tests/libtests and the guide's programs lint-clean; the allowances only in `.kllint` files).
+
+### 111.4 Behaviour
+
+- **klc's output is unchanged.** The L5 klc builds int9's klk/main.kl to IR byte-identical to
+  int9's klc's, at x86_64-linux and klausscpu-linux; every build, run, doc, lint and language
+  server record of a program L5 didn't edit is the same (111.6).
+- **klk's own IR changes**, as the edits explain: the 18 functions and 8 statements gone, `let`
+  for `var`, `loop` for `while true`, casts gone, renamed bindings (their IR names), and the
+  order of klk's modules: the 161 `use` removals leave both programs' module sets as they were
+  (77 for main.kl, 119 for tools.kl, the same names), but `dump-ast --modules` lists them in
+  another order (the L3 review's m1), so functions move within the IR. `klc test klk/main.kl`
+  and `klk/tools.kl` pass the same 22 and 33 tests as int9's. The bootstrap's fixed point
+  holds (IR_b == IR_c at both targets) and so does `fixedpoint.sh --dumps`.
+- `sh6.py sites` regenerated: 308 sites, places moved; the 5 `ide.wrote` sites L3 added were
+  missing from int9's copy (int9 kept int8's 303) and are in it now.
+
+### 111.5 Replaying it (for the merge with lspC2 and p8b)
+
+The mechanical part is one command; the hand edits are few and listed:
+
+1. Hand edits (7bfbe834; ~/.cache/kl-lint5-tmp/rm_dead.py removes the 18 functions by their
+   exact signature lines, with their `///` comments): delete check.kl's `let from =
+   self.diags.list.len;` (twice), `let n_closures = self.closure_funcs.len;`, `let it =
+   self.items.len;`, broken_root's last-line `false`, and contexts.kl's `let nf =
+   ck.g.funcs.len;`.
+2. Add klk/.kllint, then from the repository root, with a build/klc of the merged tree:
+   `build/klc lint --fix klk/main.kl klk/tools.kl` (b255dca9 is exactly its output on 7bfbe834).
+   Run it again: it must change nothing.
+3. Remove the two tails it exposes (8997ece9: markdown.kl's `None` and `false` after `loop`),
+   or whatever `unreachable_code` then reports.
+4. Check: `build/klc lint -D warnings klk/main.kl klk/tools.kl` silent, then
+   klk/tools/lint-repo.sh.
+
+Files the other branches touch: lspC2's super.kl and lsp_*.kl (16 files) have only `--fix`
+edits but lsp_complete_traits.kl's `listed` (hand); p8b's parser.kl (2 imports) and klfmt.kl
+(a `let`) only `--fix`, doc.kl's `notes_of` by hand.
+
+### 111.6 Gates
+
+build/ from `bootstrap/build.sh` at 285969b4's tree (the fixed point holds at both targets),
+each run inside the corpus lock and kl-heavy.sh:
+
+| gate | result |
+|---|---|
+| expect | 25,806 jobs: 85 differ, 2 stale (all read, stored by key, below) |
+| lint (lint, lintfix) | 1,663 jobs: 21 differ (read, stored) |
+| lintrun | 1,407 jobs: 15 differ (read, stored); every fixed program still runs as stored |
+| lintrepo (lint-repo.sh) | clean |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 22 passed, klk/tools.kl 33 passed (int9's counts) |
+| applyfix | 3,728 jobs, 0 differ, 512 fixes; the known 6 met |
+| fixedpoint (`--dumps`) | holds |
+| frozen `--only fmtmut` | 3,565 jobs: 2 differ (read, stored) |
+| lspgold `--match atomic_ticks` | 1 differ (read, stored) |
+
+**Records changed, each read and stored by key** (none of a file L5 didn't edit):
+- build-guide: the IR digests of the 13 guide programs whose code changed (all builds, or only
+  `-g` and `--checked` for ch12 L341); the 5 programs where only `var` became `let` kept theirs;
+- tests/ir.sums, build-examples `-g` and doc-programs (3) of examples/atomic_ticks.kl (`_i`);
+- 21-reference's error program re-keyed from L1534 to L1546 (build-guide and fmt-repo: STALE
+  and NEW, the same content but the file name), by the 12 lines the klc section gained;
+- lint: examples 1, tests/libtests 2, guide 18: warnings removed; guide 11 L1021's
+  `all_zero_drop` warning (allowed in the guide's `.kllint`, so not in lint-repo.sh) one column
+  later (`_a`);
+- lintrun: 15 guide programs, now `unchanged` (one still fixes its `unused_param` at -W all);
+- frozen fmtmut: tests/libtests/child_tests.kl and fs_tests.kl (edited files);
+- lsp-gen examples/atomic_ticks.kl: its completion lists `_i`.
+
+`refactor_check.py`'s classification will name these (it allows only fmtmut and fmt-repo
+records of edited files): they are the guide's, examples' and libtests' own edits, which the
+step asks for. The full gates.sh run is the supervisor's batch.
+
+**Speed** (refactor_check.py `--speed` against 785ca226's klc): see 111.7.
