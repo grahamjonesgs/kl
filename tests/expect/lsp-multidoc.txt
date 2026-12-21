@@ -696,6 +696,21 @@ status 0
 msgs 30 01af859376947d24
 blk 0 b5c2d7db40b6 6a56bc4f5675
 
+== multidoc fixture fallback-mono
+status 0
+msgs 20 af6a4debd3a0406c
+blk 0 7f938b3a1836 717a772a1c14
+
+== multidoc fixture fallback-two
+status 0
+msgs 20 5e67a7a0b5d5fd26
+blk 0 ea4f3fa40df1 3205cfd6c023
+
+== multidoc fixture fallback-warning
+status 0
+msgs 8 166f5e4e3fb4eada
+blk 0 166f5e4e3fb4
+
 == multidoc fixture module-of-one
 status 0
 msgs 38 dc9c9726f1fefe71
