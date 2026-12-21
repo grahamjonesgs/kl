@@ -67,7 +67,7 @@ five-one-main peak 450 MB
 five-one-check peak 450 MB
 
 # After R7 (a cheaper analysis, SELF_HOSTING_PLAN §118): C3's targets, and R7's own, U at most
-# 0.8 of the build before it (the post-h2 design's 1.3: "U at most 0.8 of today's"), judged with
+# 0.8 of the build before it (int10 4bdb5f5f, main before R7; the post-h2 design's 1.3: "U at most 0.8 of today's"), judged with
 # `--base-klc` that build (U-base, measured in the same run, alternating with U, so judged with a
 # 5% margin, not 25%).
 [R7]

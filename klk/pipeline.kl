@@ -2397,6 +2397,7 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         if b.bugs.len > 0 {
             drop(b);
             ide_end(run);
+            phase("lsp.end");
             return Analyzed { src: csrc, diags: ds, mods: mods, index: ide.Index.new(false, false), tys: [], failed: true, reached: REACHED_FRONT, ends: [] };
         }
         phase("lsp.bridge");

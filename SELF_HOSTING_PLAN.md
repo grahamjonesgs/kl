@@ -13785,7 +13785,8 @@ new records, with spec lists computed by the update:
   with a 5% margin (main = the worker's peak with main.kl alone, measured with U):
   - [today]: five-one-main 545, five-one-check 550, five-burst-vscode 560 MB;
   - [R3]: five-one-main and five-one-check at most 450 MB;
-  - [R7]: 1.3 x main for those two, and 2.2 x main for five-burst-vscode (a completion probe).
+  - [R4] (it was [R7] until R7 was built alone, §118.5): 1.3 x main for those two, and 2.2 x main
+    for five-burst-vscode (a completion probe).
   The stored R1 run passes [today].
 - **Not rerun.** The machine was never idle during this work (1-minute load 4.6 to 21; another
   session's corpus runs held the lock). A functional run (`--only small,restore --runs 2
@@ -19539,3 +19540,15 @@ comments to it), in seconds, since U itself moved:
   K0's within 1 to 3 MB; the newline table is about 1.4 MB for klk's sources, freed at once).
 - five-main-error's worker peak, 510 MB, is R3's fallback (main.kl's error makes the four modules'
   own analyses): not a target, and not R7's.
+
+### 118.6 Review fix-ups
+
+The R7 review (no blocker, no major) had one minor and three nits, all fixed:
+
+- **bench.py:** `--check` with a section that names `U-base` and no `--base-klc` now refuses to
+  start (exit 2, with a message); `check()` counts a target whose reference was not measured as a
+  failure, not a skip. The review's repro now returns 1; `--phase C3` is unaffected (0).
+- **targets.txt `[R7]`** names its base: int10 4bdb5f5f, main before R7.
+- **pipeline.kl** `analyze_text_m`: the bridge-bug early return emits the `lsp.end` mark too (only
+  with `KLK_PHASES`).
+- **§87** said "[R7]" for the peak targets now in `[R4]`; fixed.

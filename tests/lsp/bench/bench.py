@@ -598,7 +598,8 @@ def check(results, u, upeak, targets):
             got, limit, shown = med, lim, f'{med:.3f} s'
         else:
             if ref not in results:
-                say(f'  {name:<18} (needs {ref}: not run)')
+                say(f'  {name:<18} (needs {ref}: not measured)  FAIL')
+                bad += 1
                 continue
             got, limit, shown = med / results[ref]['median'], lim, f'{med / results[ref]["median"]:.2f} x {ref}'
         ok = got <= limit * (BASE_MARGIN if ref == 'U-base' else MARGIN)
@@ -646,6 +647,9 @@ def main():
             say(f'bench: no scenario {x} ({", ".join(SCENARIOS)})')
             return 2
     targets = read_targets(a.check, a.phase) if a.check else None
+    if targets and not base and any(t[2] == 'U-base' for t in targets.values()):
+        say(f'bench: section [{a.phase}] of {a.check} judges against U-base: give --base-klc (the build before it)')
+        return 2
     l0 = load1()
     cpus = os.cpu_count() or 1
     if l0 > a.max_load and not a.force_load:
