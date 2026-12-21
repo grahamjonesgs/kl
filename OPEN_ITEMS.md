@@ -4856,7 +4856,13 @@ Open:
   guide's chapter 22 still says the seed "can't read them" (true of seed 1, and of any lint newer
   than the seed); left so no chapter 22 key moves.
 - **Shallow clones** can't run `--verify-seed` (an older seed and seed 1's Rust sources are in
-  history only); `bootstrap/build.sh` itself needs only the tree.
+  history only): it stops at once with `git fetch --unshallow --tags` (the review's m2);
+  `bootstrap/build.sh` itself needs only the tree.
+- **The review's fix-ups** (SELF_HOSTING_PLAN §117.5, 3fae0b2b): the summary per check (M1),
+  Ctrl-C and SIGTERM stop the run and its steps (m1), the history checked first (m2), each seed's
+  klrt.c.xz tied to runtime/klrt.c at its source commit (m3), and the NITs. Left: a missing tag is
+  a note, not a failure; a killed run of an older build.sh (no `pid` file) leaves worktrees that
+  the next run only names.
 
 ## 2. Open: the language
 

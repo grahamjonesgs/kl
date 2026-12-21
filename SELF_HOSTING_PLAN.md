@@ -18869,3 +18869,93 @@ run and changes only this file), with build/klc from seed 2, under the corpus lo
 
 Not run (the supervisor's batch): the other 14 gates. klk's sources are af3c746c's, whose full
 gates passed (§113.3), and build/klc is byte for byte that build's.
+
+### 117.5 Review fix-ups (2026-12-21)
+
+The RS review (~/.cache/kl-rs-review/review.md: approve once M1 is fixed; no BLOCKER) found one
+MAJOR, three MINORs and eight NITs, all in the bootstrap scripts. Fixed in one commit on `rs`
+(3fae0b2b), in bootstrap/build.sh, reseed.sh, SEED's header and README's seed bullet. fb513d09,
+7bcc41b0 and the tag `seed-2` are unchanged: `--verify-seed` runs each later seed's source commit's
+own bootstrap/ for its chain, so only the driver at the head changed, and no fix needed the source
+commit's bootstrap/.
+
+- **M1, the summary.** Each check has its own flag: `fail` sets `CF` (zeroed at each check's start)
+  and `FAIL`, and `verdict` reads `CF`. The review's unit/verdict.sh, rewritten to take `fail` and
+  `verdict` from build.sh itself (~/.cache/kl-rs-fix/unit/verdict2.sh), gives FAILS/FAILS/FAILS for
+  three failures and FAILS/holds/FAILS, holds/FAILS/holds, holds×3 for the mixes.
+- **m1, signals.** `trap 'exit 130' INT` (143 TERM, 129 HUP) beside the EXIT trap. Each long step
+  (a chain, cargo, the Rust klc's `--emit-ll`) runs through `spawn`: `setsid` (a process group and
+  session of its own) and `wait`, which a trapped signal ends at once. `cleanup_v` kills that
+  group (`kill -TERM -- -PID`, the step's own processes and no other), waits for it, then removes
+  the worktrees. A terminal's Ctrl-C reaches the script only (the step is outside its group).
+- **m2, the history.** Before any chain work: a shallow clone stops the run ("this clone is
+  shallow: git fetch --unshallow --tags"), and so does a seed commit missing from the clone, or an
+  older seed's archive or klrt.c.xz missing at the next seed's source commit (`git cat-file -e`,
+  git's own error in the message). `worktree` shows git's error when `worktree add` fails. A
+  missing tag stays a note (the check uses SEED's commit, as OPEN_ITEMS' RS entry says).
+- **m3, the seeds' runtime.** Each seed's check (and the self check) unpacks the seed's
+  klrt.c.xz (this tree's for the newest seed, the next seed's source commit's for an older one),
+  checks it against SEED's `klrt` sha256 and requires it to be `git show COMMIT:runtime/klrt.c`
+  ("its runtime (klrt.c.xz) is runtime/klrt.c at …"). Both seeds' runtimes are.
+- **n1**: a check whose seed files (the bitcode or the runtime) fail isn't rebuilt: "seed N's
+  files aren't SEED's or its commit's (above): not rebuilt", and no "llvm-dis can't read" after
+  it; the archive's error is printed once, not once per target.
+- **n2**: SEED's `previous` is checked: `rust-klc` for seed 1, `seed N-1` after it (a mismatch
+  fails that check). The check goes by N, not by `previous`.
+- **n3**: build.sh's header: the two kinds of seed check nested under the item that introduces
+  them; the worktree sentence says the self check and seed 1's may use this tree, a later seed's
+  always a worktree.
+- **n4**: SEED's header describes both forms of `previous` and the runtime check (the header
+  only: the entries are byte for byte as before, which `seed_entries` compares).
+- **n5**: README's bullet says "each seed's source commit", reflowed in its 6 lines (README keeps
+  3,874 lines).
+- **n6**: reseed.sh's dirty-bootstrap message adds: after an interrupted reseed, restore
+  bootstrap/ (`git checkout -- bootstrap`; `git clean -n bootstrap` shows the new files).
+- **n7**: each run writes its PID to `kl-verify-seed.*/pid`; at the start, a run removes this
+  repository's worktrees whose run is gone (no live build.sh at that PID) and in which no process
+  works, and names any without a `pid` file (an older build.sh's) with the command to remove it.
+  The header says what a killed run leaves.
+- **n8**: TMPDIR is honoured, and when it is unset the build uses its work directory
+  (`DIR/.work/tmp`) and `--verify-seed` its own directory, so a small /tmp is never filled unless
+  TMPDIR names it. Measured in this step's build: TMPDIR peaks at ~124 MB, `.work` at ~0.5 GB. The
+  header's "Space" paragraph says so.
+
+Checks (throwaway clones of `rs` in ~/.cache/kl-rs-fix, `TMPDIR` under ~/.cache, each run under
+kl-heavy.sh; logs ~/.cache/kl-rs-fix/logs; every clone's `git worktree list` clean after each run).
+The clean verify, the edited entry, SIGINT and SIGTERM ran at 3fae0b2b; the archive and runtime
+cases, the shallow clone, the missing commit and n7 at its first version (11c96954, which lacked
+only the `break` that prints a bad archive's error once per check rather than once per target):
+
+| run | result |
+|---|---|
+| `bootstrap/build.sh` in the rs worktree (TMPDIR unset: the build's own `.work/tmp`) | seed 2; **the fixed point holds** (84,366,020 / 84,366,729 bytes), 3 min 37 s; BUILD-INFO §117.3's exactly (klc b7166e61…, klc-tools 146cb811…, IR 8959da9d… / fe2ba5e2…) |
+| **`--verify-seed`, a clean clone, no `--rust-klc`** (cargo under kl-cargo-slot.sh) | **holds**: the three checks at both targets, "and its bitcode is the seed's byte for byte"; both tags SEED's commits; "its bootstrap/SEED is this SEED's entries before seed 2"; "its runtime (klrt.c.xz) is runtime/klrt.c at …" for both seeds; 9 min 34 s on a loaded machine |
+| the review's negative case: an archive byte flipped and the clone's tag seed-1 moved to af3c746c (`--rust-klc`) | FAILS (exit 1) in 24 s: **FAILS, FAILS, FAILS** (M1: before, FAILS, holds, holds); the archive's sha256 error, then "not rebuilt", no llvm-dis message (n1); "the tag seed-1 is af3c746c…, not SEED's commit" |
+| an earlier SEED entry edited (seed 1's `rustc` line) | FAILS: **holds, FAILS, holds** ("its bootstrap/SEED ISN'T this SEED's entries before seed 2"; seed 2's IR is still the seed), 9 min 23 s |
+| a forged runtime: klrt.c.xz of klrt.c plus a comment, and seed 2's `klrt` line given its sha256 and size (self-consistent, which SEED's sha256 alone passes) | FAILS in 27 s: **FAILS, FAILS, holds** ("its runtime (klrt.c.xz) ISN'T runtime/klrt.c at fb513d092284", m3); seed 1's runtime is f921a912's |
+| a shallow clone (`git clone --depth 1 --branch rs`) | stops at once (0.08 s, after the tool check): "this clone is shallow: git fetch --unshallow --tags, then run it again" |
+| SEED's seed 1 commit changed to a missing hash | stops at once: "needs seed 1's source commit f921…3b0, which this clone hasn't (git: fatal: Not a valid object name …): git fetch --unshallow --tags, or a full clone" |
+| SIGINT to the run's process group (a terminal's Ctrl-C) during the self check's c1 | exit 130, 0.08 s after the signal; the chain's session (c1's klc, clang, the inner build.sh) empty; worktrees and the run's directory removed |
+| SIGTERM to the top build.sh only, while seed 1's `cargo build` runs rustc | exit 143, 0.06 s after; cargo's session (cargo, rustc) empty; the worktree removed (before: cargo was orphaned and failed writing into the removed worktree). The same clone (archive flipped, tag moved) printed the archive's error once per check |
+| n7: a dead run's directory (`pid` of an exited process) with two registered worktrees, and one without `pid` | the first's two removed, the run directory too; the other named with its `git worktree remove --force` command and left |
+| unit/verdict2.sh (M1, build.sh's own `fail` and `verdict`) | FFF → FAILS×3; FhF, hFh, hhF, hhh each line its own result |
+
+Gates (sources at 3fae0b2b, build/klc from seed 2; under the corpus lock, `flock -o
+~/.cache/kl-oracle-full.lock timeout 3600 ~/.cache/kl-heavy.sh klk/tools/gates.sh --only
+build-info,fixedpoint`; logs ~/.cache/kl-rs-fix/logs/gates):
+
+| gate | result |
+|---|---|
+| build-info | **PASS**: current; klc and klc-tools are BUILD-INFO's, each with the build ID 9f75e3ed…; 63 klk modules, no tool module or dump printer |
+| fixedpoint (`--dumps`) | **PASS** (212 s): holds; dumps B, C, D identical; peaks 114,280 / 115,660 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+
+The tree was clean (summary.txt: `head 3fae0b2b`, `dirty 0`); this section's commit comes after
+the run and changes only this file and OPEN_ITEMS.
+
+What the fixes don't change: a missing tag is still a note, not a failure (the check uses SEED's
+commit; a tag that names another commit fails, as before). A run of an older build.sh killed
+outright leaves worktrees without a `pid` file, which the next run only names. A step that
+`setsid`s or daemonises its own children would escape the group kill; none of the steps (bash,
+clang, klc, cargo, rustc) does. A klc killed mid-build leaves its temporary files (`klc-*/prog.ll`,
+~85 MB) in a TMPDIR the user set, as the SIGINT run did; with TMPDIR unset they are in the run's
+directory and go with it.
