@@ -37,8 +37,7 @@ The families (tests/expect/frozen-FAMILY.txt; one line a job: `KEY<TAB>FIELD<TAB
            mutants of the two, and the usage errors: `s`, `o`, `e`
 
 Digests are sha256's first 12 hex digits of the output with this checkout's path `{repo}` and
-the run's directory `{tmp}` masked, and klk's name read as klc's (expect.py's
-`named`). A difference prints the stored and the new line and the new stderr's and output's
+the run's directory `{tmp}` masked, and the word `klk` read as `klc` (`named`). A difference prints the stored and the new line and the new stderr's and output's
 first lines; with `--against K0` (a previous build) the job run again with K0 and K in full (the
 stderr, the output, the IR themselves) as one diff. Exit 0 when everything matches, 1 on a
 difference, 2 when the harness fails. `--update KEY...` (KEY or `FAMILY KEY`) stores what the
@@ -114,10 +113,22 @@ def dig(tag, b, ir=False):
     return [f'{tag} {expect.fnv1a(b) if ir else sha12(b)}']
 
 
+_QUOTED = re.compile(rb'^ *[0-9]* *\|')
+
+
+def named(b):
+    """The word `klk` read as `klc` (not a path's `klk/`, nor in a diagnostic's quoted source
+    lines `NNN | ...`), as the digests were stored. klc has said `klc` itself since P9, so this
+    now touches only a program's own text that a message echoes (the frozen copies of klk's
+    sources hold `"klk ..."` strings); expect.py stores what klc writes as it is."""
+    return b''.join(ln if _QUOTED.match(ln) else re.sub(rb'(?<![/\w.-])klk(?![/\w-])', b'klc', ln)
+                    for ln in b.splitlines(keepends=True))
+
+
 def masked(ctx, b, jd=None):
     if jd:
         b = b.replace(jd.encode(), b'{tmp}')
-    return expect.named(ctx, expect.subs_of(ctx, b))
+    return named(expect.subs_of(ctx, b))
 
 
 def build_res(ctx, path, opts, jd, check=True):

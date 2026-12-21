@@ -90,7 +90,7 @@ use r9walk;
 /// reports its own: on `sink`, exit 70.
 fn bridge_bugs(bugs: []const String, sink: *Sink) -> i64 {
     for b in bugs.iter() {
-        sink.say(format("error: internal error in klk: bridge ", b, " (please report this)\n")[..]);
+        sink.say(format("error: internal error in klc: bridge ", b, " (please report this)\n")[..]);
     }
     70
 }
@@ -581,7 +581,7 @@ fn main_wrapper(g: *names.Names, p: *Program, main_id: i64, how: hir.MainErr) ->
         errno = true;
     }
     if errno {
-        let types.Type.Struct(sid) = p.tys.ty(ety) else { panic("klk build: os.Error is a struct") };
+        let types.Type.Struct(sid) = p.tys.ty(ety) else { panic("klc build: os.Error is a struct") };
         let msg = g.sy.find("message").unwrap();
         let key = hir.IdPair { a: names.owner_struct(sid), b: msg };
         let mid = *g.methods.get(&key).unwrap();
@@ -855,7 +855,7 @@ pub fn is_dump(args: []const str) -> bool {
 /// A dump asked of a program without its printers (a hook None): a klk bug, since `is_tool`
 /// hands every dump to klc-tools.
 fn no_printer() -> ! {
-    os.eprint("error: internal error in klk: a dump without its printer (klc-tools prints the dumps; please report this)\n");
+    os.eprint("error: internal error in klc: a dump without its printer (klc-tools prints the dumps; please report this)\n");
     os.exit(70)
 }
 
@@ -1063,7 +1063,7 @@ pub fn check_cmd(args: []const str) {
                 target = args[i];
             } else if a == "--mmio" {
                 if args[i] != "linux" && args[i] != "mock" {
-                    os.eprint(format("klk: unknown --mmio `", args[i], "` (linux or mock)\n", CHECK_USAGE));
+                    os.eprint(format("klc: unknown --mmio `", args[i], "` (linux or mock)\n", CHECK_USAGE));
                     os.exit(2);
                 }
                 mmio = Some(args[i]);
@@ -1071,11 +1071,11 @@ pub fn check_cmd(args: []const str) {
                 lib = Some(args[i]);
             }
         } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klk check: unknown option `", a, "`\n", CHECK_USAGE));
+            os.eprint(format("klc check: unknown option `", a, "`\n", CHECK_USAGE));
             os.exit(2);
         } else {
             if file.is_some() {
-                os.eprint("klk check: more than one Kl file (a program's modules are found through `use`)\n");
+                os.eprint("klc check: more than one Kl file (a program's modules are found through `use`)\n");
                 os.exit(2);
             }
             file = Some(a);
@@ -1087,7 +1087,7 @@ pub fn check_cmd(args: []const str) {
         os.exit(2);
     }
     if mmio.is_some() && target == "klausscpu-none" {
-        os.eprint("klk check: --mmio is for hosted targets; bare metal accesses registers directly\n");
+        os.eprint("klc check: --mmio is for hosted targets; bare metal accesses registers directly\n");
         os.exit(2);
     }
     if c_lib && target == "klausscpu-none" && !fixes {
@@ -1437,7 +1437,7 @@ fn mono_pass(marks: []const i64, k: i64) -> str {
     "mono"
 }
 
-let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  klc's checks to hook D (all but the lowering); exit 0: accepted, 1: refused, 2: usage\n";
+let CHECK_USAGE: str = "usage: klc check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  klc's checks to hook D (all but the lowering); exit 0: accepted, 1: refused, 2: usage\n";
 
 /// Which source texts are the embedded libraries' (`Program.texts_lib`, which mono.kl `in_library`
 /// reads for `at_program_call`): each text's module's `builtin || own_library` (KF8b). A library

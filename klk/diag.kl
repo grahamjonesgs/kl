@@ -762,7 +762,7 @@ pub var SELF_CHECK: bool = false;
 /// and the lowering's internal errors. In the editor's worker it is a crash: the supervisor gives
 /// the failed analysis (lsp_base.kl `FAILED`).
 pub fn internal_error(what: str) -> ! {
-    os.eprint("error: internal error in klk: ", what, " (please report this)\n");
+    os.eprint("error: internal error in klc: ", what, " (please report this)\n");
     os.exit(70)
 }
 
