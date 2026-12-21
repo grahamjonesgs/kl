@@ -747,6 +747,245 @@ blk 0 ced1b7d00a9e 431de20ea195 808acfc230f8
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
+== fault fixture lazy | analysis:1,analysis:9
+status 0
+ran-to-end 1
+msgs 57 4efad1fc2de20aee
+blk 0 acb4d2465409 ebb669f41167 d7b9a00d559c 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:2
+status 0
+ran-to-end 1
+msgs 57 bdfff242762eb399
+blk 0 7e1d45c370f9 ebb669f41167 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:4
+status 0
+ran-to-end 1
+msgs 57 092c274a066d7bda
+blk 0 dac63aeba5e1 d93124b38076 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:4,analysis:5
+status 0
+ran-to-end 1
+msgs 57 a6c89908ddc6e8ed
+blk 0 dac63aeba5e1 b7c7ca494111 5025b83c2630 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:4,request:textDocument/documentSymbol:6
+status 0
+ran-to-end 1
+msgs 57 7ce69f7aca045894
+blk 0 dac63aeba5e1 d93124b38076 5025b83c2630 1850fef6f9e4
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:4,request:textDocument/hover:4
+status 0
+ran-to-end 1
+msgs 57 0cea49cc18767dac
+blk 0 dac63aeba5e1 d93124b38076 5025b83c2630 4a15819dad4e
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:6
+status 0
+ran-to-end 1
+msgs 57 a953ef242767de45
+blk 0 dac63aeba5e1 ebb669f41167 6f7d11bd6721 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | analysis:9
+status 0
+ran-to-end 1
+msgs 57 8af5e9d0d02ef144
+blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 a7325a32ed93
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | answered:shutdown
+same-as base
+
+== fault fixture lazy | answered:textDocument/documentSymbol:3
+same-as base
+
+== fault fixture lazy | answered:textDocument/documentSymbol:6
+same-as base
+
+== fault fixture lazy | answered:textDocument/hover:2
+same-as base
+
+== fault fixture lazy | answered:textDocument/hover:4
+same-as base
+
+== fault fixture lazy | base
+status 0
+ran-to-end 1
+msgs 57 5fd52df40d10aa6b
+blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 8748191b0ba7
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | published:1
+same-as base
+
+== fault fixture lazy | published:2
+same-as base
+
+== fault fixture lazy | request:textDocument/documentSymbol:3
+status 0
+ran-to-end 1
+msgs 57 eb2920caf5c62faf
+blk 0 dac63aeba5e1 e57dfda192ea 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/documentSymbol:6
+status 0
+ran-to-end 1
+msgs 57 1b9d22844001ab39
+blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 1850fef6f9e4
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover
+status 0
+ran-to-end 1
+msgs 57 d64f77d5afca1c8f
+blk 0 69ef2ecba983 ebb669f41167 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover,restore:1
+status 0
+ran-to-end 1
+msgs 57 68d378840fe6a2f1
+blk 0 60ecce78c52f ebb669f41167 5025b83c2630 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover,restore:2
+status 0
+ran-to-end 1
+msgs 57 86cd1c2de9a0d1f1
+blk 0 22cdf362fd42 ebb669f41167 5025b83c2630 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:2
+status 0
+ran-to-end 1
+msgs 57 9e3add7d22172166
+blk 0 dac63aeba5e1 27d193d8b688 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:2,restore:1
+status 0
+ran-to-end 1
+msgs 57 9e3add7d22172166
+blk 0 dac63aeba5e1 27d193d8b688 5025b83c2630 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:2,restore:2
+status 0
+ran-to-end 1
+msgs 57 2f5f78d8d28a55be
+blk 0 dac63aeba5e1 22d3b028c355 5025b83c2630 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:2,restore:3
+status 0
+ran-to-end 1
+msgs 57 4f8a029c40da5e7e
+blk 0 dac63aeba5e1 03c03cf496c8 5025b83c2630 8748191b0ba7
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:3
+status 0
+ran-to-end 1
+msgs 57 cae5e5b463d9a222
+blk 0 dac63aeba5e1 ebb669f41167 f8ad8783bf55 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:3,restore:3
+status 0
+ran-to-end 1
+msgs 57 9aca91b4c235967b
+blk 0 dac63aeba5e1 ebb669f41167 f8ad8783bf55 a7325a32ed93
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:3,restore:4
+status 0
+ran-to-end 1
+msgs 57 f7638a12de1d0d04
+blk 0 dac63aeba5e1 ebb669f41167 f8ad8783bf55 9c18cfbf709c
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | request:textDocument/hover:4
+status 0
+ran-to-end 1
+msgs 57 017252d39c52f5c3
+blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 4a15819dad4e
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | write:textDocument/documentSymbol:3
+status 0
+ran-to-end 1
+msgs 57 eb2920caf5c62faf
+blk 0 dac63aeba5e1 e57dfda192ea 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | write:textDocument/documentSymbol:6
+status 0
+ran-to-end 1
+msgs 57 1b9d22844001ab39
+blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 1850fef6f9e4
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | write:textDocument/hover:2
+status 0
+ran-to-end 1
+msgs 57 9e3add7d22172166
+blk 0 dac63aeba5e1 27d193d8b688 5025b83c2630 8748191b0ba7
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lazy | write:textDocument/hover:4
+status 0
+ran-to-end 1
+msgs 57 017252d39c52f5c3
+blk 0 dac63aeba5e1 ebb669f41167 5025b83c2630 4a15819dad4e
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
 == fault fixture lost | analysis:1,analysis:6
 status 0
 ran-to-end 1
