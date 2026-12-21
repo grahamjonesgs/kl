@@ -955,10 +955,12 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
         }
         out.push(item(l[..], CI_ENUM, format("enum"), doc[..]));
     }
-    if a.mm.list.len > 0 {
-        for k in 0..a.mm.list[0].uses.len {
+    // (R4a's prototype: the viewed module's `use`s.)
+    let h = lsp_base.home(a);
+    if a.mm.list.len > h {
+        for k in 0..a.mm.list[h].uses.len {
             var detail = format("module");
-            if let Some(i) = a.mm.list[0].uses[k].dep {
+            if let Some(i) = a.mm.list[h].uses[k].dep {
                 if i >= 0 && i < a.mm.list.len {
                     if a.mm.list[i].builtin {
                         detail = format("klc's library (", a.mm.list[i].path, ")");
@@ -967,7 +969,7 @@ fn complete(a: *Analysis, uri: str, off0: i64, target: str) -> [dyn]Json {
                     }
                 }
             }
-            let un = a.mm.list[0].uses[k].name.clone();
+            let un = a.mm.list[h].uses[k].name.clone();
             out.push(item(un[..], CI_MODULE, detail, ""));
         }
     }
@@ -1045,14 +1047,25 @@ fn transplant(from: *const Tys, to: *Tys, t: i64) -> i64 {
 /// The label an item keyed `key` has in the document: the key itself for the document's own (no
 /// `.`), else the name a `use m.{a}` of the document brings it in under (klc's `label`).
 fn item_label(a: *const Analysis, key: str) -> Option<String> {
-    if !has(key, ".") {
+    // (R4a's prototype: the viewed module's own are keyed `m.x`; the program's file's, bare, it
+    // can't name.)
+    let h = lsp_base.home(a);
+    if h > 0 && h < a.mm.list.len {
+        let pre = format(a.mm.list[h].name, ".");
+        if key.len > pre.len && key[..pre.len] == pre[..] && !has(key[pre.len..], ".") {
+            return Some(format(key[pre.len..]));
+        }
+        if !has(key, ".") {
+            return None;
+        }
+    } else if !has(key, ".") {
         return Some(format(key));
     }
-    if a.mm.list.len == 0 || a.mm.imports.len == 0 {
+    if a.mm.list.len == 0 || a.mm.imports.len <= h {
         return None;
     }
-    for nm in a.mm.imports[0].keys() {
-        let im = a.mm.imports[0].get(&nm).unwrap();
+    for nm in a.mm.imports[h].keys() {
+        let im = a.mm.imports[h].get(&nm).unwrap();
         if a.sy.text(im.key) == key {
             return Some(format(a.sy.text(nm)));
         }
@@ -1702,7 +1715,8 @@ fn complete_member(a: *Analysis, uri: str, dot: i64, off: i64, target: str) -> [
     let root = chain[0].clone();
     let root_ok = root.len > 0 && local_named(a, dot, root[..]) < 0;
     if root_ok {
-        if let Some(u) = a.mm.used(0, root[..]) {
+        // (R4a's prototype: the viewed module's `use`s.)
+        if let Some(u) = a.mm.used(lsp_base.home(a), root[..]) {
             if let Some(m) = u.dep {
                 // `module.`: its `pub` items; `module.Enum.`: the variants.
                 if chain.len == 1 {

@@ -918,6 +918,32 @@ impl Server {
         }
     }
 
+    /// R4a's prototype (`KLK_LSP_R4A=1`, SELF_HOSTING_PLAN §120): the analysis a request about
+    /// document `uri` reads. For a module of an open program whose analysis checked its text, the
+    /// program's analysis, seen as the module (`lsp_base.set_view`; the caller clears it), but
+    /// for decision 9 (b)'s case (that analysis stopped early and shows no error in the module:
+    /// `publish`'s fallback); otherwise, and always without the variable, `analysed`.
+    pub fn viewed(var self, uri: str) -> i64 {
+        let k = self.find(uri);
+        if !lsp_base.r4a_on() || k < 0 || self.main_of(k) {
+            return self.analysed(uri);
+        }
+        let (_, program) = self.program_of(uri);
+        if let Some(pu) = program {
+            let j = self.analysed(pu[..]);
+            let ku = self.find(uri);
+            if j >= 0 && ku >= 0 {
+                let text = self.docs[ku].text.clone();
+                let a = self.analysis_mut(j);
+                let m = lsp_base.module_index(a, lsp_base.uri_to_path(uri)[..]);
+                if m > 0 && lsp_base.checked_text(a, m, text[..]) && !(lsp_base.falls_back(a) && lsp_base.hides(a, m)) && lsp_base.set_view(a, m, uri) {
+                    return j;
+                }
+            }
+        }
+        self.analysed(uri)
+    }
+
     /// The analysis of document `k` (made by `analysed`).
     pub fn analysis_of(self, k: i64) -> *const Analysis {
         match self.docs[k].analysis {

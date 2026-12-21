@@ -92,6 +92,7 @@ says how to read the records.
 | libpin.py | writes klk/libtext.kl, the embedded library; `--check` |
 | unicode_tables.rs, esc_ranges.rs | generate klk/unicode.kl and debugesc.kl's ranges from rustc's char tables (`rustc -O`, no crate) |
 | unicode_check.sh | klk/unicode.kl against Rust on every scalar value |
+| r4a_parity.py | R4a (§120): the language server's answers about a module of an open program, its own analysis against its program's (`KLK_LSP_R4A=1`, the prototype; `--klc-today K0/klc` compares two builds, R4b's check), on the corpus's multi-module programs and the multidoc and decision 9 (b) stand-ins, classified (same, order, view, richer, poorer, location, other, error); `--program P --module U --every N` for klk's own; not a gate |
 | matchbench.py | `klc check` timed on `match`es of many arms (11 shapes, 100 to 60,000 arms), `--base K0` comparing the outputs byte for byte (KF19, §98) |
 | matchfuzz.py | random `match`es (the KF19 review's generators), two compilers' `klc check` compared byte for byte; with step-trace, limit and low-`IX_MIN` builds of klk (its docstring), the evidence of §98.5 and §98.9; not a gate |
 | frames.py, stackmin.sh, spilltest.sh | klk's stack frames, its least stack per input, the spill file's hygiene |
@@ -99,6 +100,7 @@ says how to read the records.
 | klpaths.py | the repository and the default klc, for every tool; `pair_problem`: a klc's klc-tools is beside it and the pair is its BUILD-INFO's (and this tree's, if asked), checked by unitgold.py, oracle.py, tags.py and sh6.py, whose dumps are klc-tools' (§101) |
 
 Data: applyfix-known.txt, peak-ceiling.txt, sh5-corpus.lst (the probe corpus's digests),
-sh6-sites.txt and sh6-unreached.txt (the ide and fix site map), compl-progs/, fail-probes/,
+sh6-sites.txt and sh6-unreached.txt (the ide and fix site map), r4a-sites.txt (the language server's
+places that assume the document is file 0, by what R4b must do: §120.5), compl-progs/, fail-probes/,
 stage-edge/ (corpus programs: build-other, lsp-gen and lsp-live records; the `klc stage` runner they
 were written for went at P3, §96).

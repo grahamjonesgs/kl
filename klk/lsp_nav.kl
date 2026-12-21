@@ -162,14 +162,16 @@ pub fn implementation(a: *Analysis, uri: str, off: i64, target: str) -> Option<J
 
 /// The item a `use m.{x}` entry of the document at `off` brings in (klc's rename `import_at`).
 pub fn import_at(a: *const Analysis, off: i64) -> Option<Use> {
-    if a.mm.imports.len == 0 {
+    // (R4a's prototype: the viewed module's.)
+    let h = lsp_base.home(a);
+    if a.mm.imports.len <= h {
         return None;
     }
     var key: String = [];
     var span = Span.new(0, 0);
     var found = false;
-    for n in a.mm.imports[0].keys() {
-        let im = a.mm.imports[0].get(&n).unwrap();
+    for n in a.mm.imports[h].keys() {
+        let im = a.mm.imports[h].get(&n).unwrap();
         if lsp_common.contains(im.span, off) {
             key = format(a.sy.text(im.key));
             span = im.span;

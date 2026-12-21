@@ -48,6 +48,25 @@ pub let CI_TYPE: i64 = 25;
 /// An analysis of the document as `a`'s, with text `t` (klc's `analyze(uri, &t, target,
 /// &a.open, &probe_context(a), a.program.clone())`). Not a document analysis: no fault counts it.
 pub fn probe(a: *const Analysis, uri: str, t: String, target: str) -> Analysis {
+    // R4a's prototype: under a view, its program with the module's text `t` (past the view's
+    // padding), seen as the module.
+    if let Some(v) = a.view {
+        let path = lsp_base.uri_to_path(uri);
+        var open = a.open.clone();
+        let mt = format(t[a.src.files[v.k].base..]);
+        for i in 0..open.len {
+            if lsp_base.same_file(open[i].path[..], path[..]) {
+                open[i].text = mt.clone();
+            }
+        }
+        let none: [dyn]String = [];
+        var p = lsp_base.probe_analysis(v.uri[..], a.src.files[0].text.clone(), target, open, none[..], None);
+        let m = lsp_base.module_index(&p, path[..]);
+        if m > 0 {
+            let _ = lsp_base.set_view(&p, m, uri);
+        }
+        return p;
+    }
     let ctx = lsp_common.probe_context(a);
     lsp_base.probe_analysis(uri, t, target, a.open.clone(), ctx[..], a.program.clone())
 }

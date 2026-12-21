@@ -1104,7 +1104,7 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
     }
     let fill_ok = view_ret && !trait_fn;
     let fresh = fresh_names(&r);
-    let own_module = lsp_common.mod_at(a, fd.name.span.lo as i64) == 0;
+    let own_module = lsp_common.mod_at(a, fd.name.span.lo as i64) == lsp_base.home(a);
     if !own_module || (!fill_ok && !regions.writes_lifetimes(&a.tree, &a.sy, fd)) {
         let none: [dyn]i64 = [];
         let sig = lsp_common.signature(a, f);

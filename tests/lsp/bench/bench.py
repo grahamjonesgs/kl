@@ -54,6 +54,16 @@ The scenarios:
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
                      most of klk): a keystroke in lsp_server.kl
+  r4a-main           (not run by default; SELF_HOSTING_PLAN §120, R4a) main.kl and check.kl open
+                     (a new server each run), settled; then requests about check.kl, each alone,
+                     timed to its answer: a hover first (`first`: today it makes check.kl's own
+                     analysis), then hover, definition, references, prepareRename, completion,
+                     signatureHelp, documentSymbol, semanticTokens/full, codeAction (the whole
+                     text) and a rename of a local. The times are every request's but the first;
+                     the note gives each kind's median. Run with KLK_LSP_R4A=1 in the environment
+                     for the program's way (R4a's prototype: the program's analysis answers).
+  r4a-tools          the same with tools.kl and lsp_server.kl (its program: lsp_server.kl isn't
+                     main.kl's module)
   restore            the five open, each one's documentSymbol asked (as VS Code does at an open:
                      the worker then holds the five documents' analyses, the four modules' own
                      too), then the worker killed (SIGKILL, by its PID): a hover in main.kl, timed
@@ -83,6 +93,7 @@ alone. Only this process's own servers are ever killed, by PID.
 import argparse
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -100,6 +111,8 @@ FIVE = ['main.kl', 'check.kl', 'types.kl', 'parser.kl', 'lower.kl']
 TWO = ['main.kl', 'tools.kl', 'lsp_server.kl', 'super.kl']
 SCENARIOS = ['small', 'five-one-main', 'five-one-check', 'five-editor-check', 'five-burst', 'five-burst-vscode',
              'five-hover', 'five-main-error', 'five-check-error', 'five-check-borrow', 'five-open', 'tools-one', 'two-programs', 'restore']
+# R4a's scenarios (SELF_HOSTING_PLAN §120): accepted by --only, not run by default.
+EXTRA = ['r4a-main', 'r4a-tools']
 # How long one wait for the server may take before the run is abandoned (s).
 WAIT = 1800
 QUIET = 1.0
@@ -459,8 +472,55 @@ def hovers(s, docs, runs):
     return out
 
 
+def r4a_requests(tools, xdg, runs, prog, mod):
+    """R4a: `runs` new servers with `prog` and `mod` open, each asked about `mod` (the scenario's
+    text above): (times but the first requests', worker peak MB, note)."""
+    times, firsts, peak, kinds = [], [], 0, {}
+    for _ in range(runs):
+        s, _, docs = opened(tools, xdg, [prog, mod])
+        try:
+            path, text = docs[mod]
+            td = {'textDocument': {'uri': uri(path)}}
+            fn = re.search(r'^pub fn (\w+)', text, re.M)
+            name = lsp_pos(text, fn.start(1))
+            body = body_line(text)
+            call = re.compile(r'\b[a-z_]\w*\(').search(text, body)
+            local = re.search(r'^\s+let (?:var )?([a-z_]\w*) =', text, re.M)
+            word = re.compile(r'[a-z_]\w*').search(text, body)
+            whole = {'start': {'line': 0, 'character': 0}, 'end': lsp_pos(text, len(text))}
+            reqs = [('hover', 'textDocument/hover', {**td, 'position': name}),
+                    ('definition', 'textDocument/definition', {**td, 'position': name}),
+                    ('references', 'textDocument/references', {**td, 'position': name, 'context': {'includeDeclaration': True}}),
+                    ('prepareRename', 'textDocument/prepareRename', {**td, 'position': name}),
+                    ('completion', 'textDocument/completion', {**td, 'position': lsp_pos(text, word.end())}),
+                    ('signatureHelp', 'textDocument/signatureHelp', {**td, 'position': lsp_pos(text, call.end())}),
+                    ('documentSymbol', 'textDocument/documentSymbol', td),
+                    ('semanticTokens', 'textDocument/semanticTokens/full', td),
+                    ('codeAction', 'textDocument/codeAction', {**td, 'range': whole, 'context': {'diagnostics': []}}),
+                    ('rename', 'textDocument/rename', {**td, 'position': lsp_pos(text, local.start(1)), 'newName': local.group(1) + '_r4'})]
+            for i, (kind, method, params) in enumerate([reqs[0]] + reqs):
+                t0 = time.time()
+                s.request(method, params)
+                t = s.settle(1, t0=t0)
+                if t is None:
+                    raise SystemExit(f'bench: {mod}: the server ended or hung at {kind}')
+                s.sample_peak()
+                if i == 0:
+                    firsts.append(t)
+                else:
+                    times.append(t)
+                    kinds.setdefault(kind, []).append(t)
+        finally:
+            s.stop()
+        peak = max(peak, s.peak)
+    note = f'first {statistics.median(firsts):.2f} s; ' + ', '.join(f'{k} {statistics.median(v) * 1000:.0f} ms' for k, v in kinds.items())
+    return times, peak, note
+
+
 def run_scenario(name, tools, xdg, runs):
     """(times, worker peak MB, notes)."""
+    if name in EXTRA:
+        return r4a_requests(tools, xdg, runs, 'main.kl' if name == 'r4a-main' else 'tools.kl', 'check.kl' if name == 'r4a-main' else 'lsp_server.kl')
     sample = os.path.join(DOCS, 'tests/lsp/sample.kl')
     if name == 'five-open':
         times, peak = [], 0
@@ -610,8 +670,8 @@ def main():
         return 2
     only = [x for x in a.only.split(',') if x]
     for x in only:
-        if x not in SCENARIOS:
-            say(f'bench: no scenario {x} ({", ".join(SCENARIOS)})')
+        if x not in SCENARIOS + EXTRA:
+            say(f'bench: no scenario {x} ({", ".join(SCENARIOS + EXTRA)})')
             return 2
     targets = read_targets(a.check, a.phase) if a.check else None
     l0 = load1()
