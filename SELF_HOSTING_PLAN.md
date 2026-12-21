@@ -18424,7 +18424,11 @@ against 41e84714. Scratch and logs: ~/.cache/kl-lspC3-tmp/fix.
     documentSymbol, and `restore:2` fires there); **m2 differs in
     `request:textDocument/hover:2,analysis:6`, both forms** (the 6th `A` falls elsewhere when ZM1's
     edit doesn't drop ZM2's restored analysis). m1 passes the `lazy` specs and m2 the disk
-    sessions, as expected: each is killed by the records aimed at it.
+    sessions, as expected: each is killed by the records aimed at it. The same against the stored
+    records, under the corpus lock (`lspgold.py --compiler MUTANT --only fault,batch,multidoc
+    --match 'fixture lazy |' --match 'fixture c3-disk'`, 86 jobs; fix/mut-m1.log, mut-m2.log):
+    **m1 8 differ** (those eight records), **m2 2 differ** (`fault` and `batch fixture lazy |
+    request:textDocument/hover:2,analysis:6`); both exit 1.
 - **MINOR-3:** `notify:textDocument/didChange,restore:1` added to the `lazy` fixture's specs: it
   dies in ZM1's didChange, and the restore after it dies in ZP's analysis (made through ZM1's
   `program_of`) with the redelivered didChange pending (the C1 review's path, super.kl's
