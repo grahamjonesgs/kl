@@ -92,6 +92,7 @@ says how to read the records.
 | unicode_tables.rs, esc_ranges.rs | generate klk/unicode.kl and debugesc.kl's ranges from rustc's char tables (`rustc -O`, no crate) |
 | unicode_check.sh | klk/unicode.kl against Rust on every scalar value |
 | matchbench.py | `klc check` timed on `match`es of many arms (11 shapes, 100 to 60,000 arms), `--base K0` comparing the outputs byte for byte (KF19, §98) |
+| matchfuzz.py | random `match`es (the KF19 review's generators), two compilers' `klc check` compared byte for byte; with step-trace, limit and low-`IX_MIN` builds of klk (its docstring), the evidence of §98.5 and §98.9; not a gate |
 | frames.py, stackmin.sh, spilltest.sh | klk's stack frames, its least stack per input, the spill file's hygiene |
 | board-run.sh, board-stage3.sh | the fixed point on the KlaussCPU board |
 | klpaths.py | the repository and the default klc, for every tool |

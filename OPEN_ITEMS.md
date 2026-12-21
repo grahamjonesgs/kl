@@ -4513,6 +4513,9 @@ Branch `kf19` from main (2693e13); phase D of the post-h2 plan (N15, N13; decisi
   probes, 7,200 random programs, also at a step limit of 40). It changes no program's IR or
   verdict, so its delta board run is empty by construction (the supervisor's to confirm).
   klk/tools/matchbench.py times 11 shapes; tests/fail/match_many_arms.kl is the suite's form.
+  The index is built only once a `match` has 256 rows (cover.kl `IX_MIN`): below that it cost
+  more than the scans it saves (the review's MINOR-1; §98.9). klk/tools/matchfuzz.py is the
+  random-program differential.
 - **D3, done:** a program's file that isn't UTF-8 says `FILE:LINE:COL: invalid UTF-8 (byte
   0xNN)` (the first bad byte; COL in characters) in place of the Rust library's "stream did not
   contain valid UTF-8", for `klc build`, `run`, `test` and `check`; the other readers of
@@ -4529,7 +4532,9 @@ Branch `kf19` from main (2693e13); phase D of the post-h2 plan (N15, N13; decisi
 - Open (D3): a *module's* file that isn't UTF-8 still says ``can't read `X`: it isn't UTF-8 text
   (a bad byte at offset N)`` at its `use` (klc's own wording, tests/fail/modules_unreadable), and
   the language server's rename (lsp_rename.kl) and `klc fmt` ("standard input isn't UTF-8 text")
-  keep theirs; `utf8_error` could give them the position too.
+  keep theirs; `utf8_error` could give them the position too. `klc doc prog.kl`'s read of the
+  program's own file (doc.kl `read_input`, through `paths.read_module`) keeps it as well: `klc:
+  can't read X: it isn't UTF-8 text (a bad byte at offset N)` (the KF19 review's NIT-3).
 
 ## Phase B2: P2, P5, P7 (2026-12-21; SELF_HOSTING_PLAN §99)
 

@@ -10,7 +10,10 @@ compiler too and compares the two outputs (stdout, stderr and exit status) byte 
 the coverage checker's diagnostics (unreachable arms, non-exhaustive matches, overlapping
 ranges, "too complex") must not change. Exits 1 if any output differs or a run hits --limit
 (default 60 s per run). The 60,000-arm `lit` case is the Fable review's (#10): 10.9 s on the
-PC before KF19. Not part of the suite (tests/run/match_many_arms.kl is its small form).
+PC before KF19. Not part of the suite (tests/fail/match_many_arms.kl is its small form).
+The size is the number of arms, but for `ors` the number of patterns (size/3 arms of three
+alternatives each): its rows say `ors(pats)`. A run that hits --limit shows the limit and
+"(limit)", for KLC and for --base alike.
 """
 import argparse
 import os
@@ -177,14 +180,15 @@ def main():
             with open(path, 'w') as f:
                 f.write(CASES[c](n))
             r, t = run(a.klc, path, a.limit)
-            line = f'{c:10} {n:6} {t:8.2f}'
+            label = 'ors(pats)' if c == 'ors' else c
+            line = f'{label:10} {n:6} {t:8.2f}'
             if r is None:
                 line += ' (limit)'
                 bad += 1
             if a.base:
                 rb, tb = run(a.base, path, a.limit)
                 same = r is not None and rb is not None and r == rb
-                line += f' {tb:8.2f}  {"yes" if same else "NO"}'
+                line += f' {tb:8.2f}' + (' (limit)' if rb is None else '') + f'  {"yes" if same else "NO"}'
                 if not same:
                     bad += 1
             print(line, flush=True)

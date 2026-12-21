@@ -14,7 +14,10 @@
 //! indexed by their heads (`Ix`): `useful_top`, `missing_top` and `spec_top`
 //! are `useful`, `missing` and `spec` on them, step for step, without a scan of
 //! every row at the first level (KF19: linear in the arms of a `match` of
-//! literals, strings or variants, where it was quadratic).
+//! literals, strings or variants, where it was quadratic). The index is built
+//! only once a `match` has `IX_MIN` rows; below that they are `useful`,
+//! `missing` and `spec` on `top.rows` themselves (the index costs more than
+//! the scans it saves in a small `match`: the KF19 review's MINOR-1).
 //!
 //! Relies on: types.kl, wide (128-bit integers for ranges), ovf, collections.
 //! Used by: check.kl only (`Ck.cov`).
@@ -22,8 +25,9 @@
 //! Invariants:
 //! - Nodes are interned: callers must build patterns through `Cov` only, so
 //!   equality of nodes is equality of patterns.
-//! - `Top`'s `ex` is `expand(rows)`, and its index lists ascend: rows are
-//!   pushed and popped at the end only (`Top.push`, `pop`, `truncate`).
+//! - Once `Top.indexed`, `Top`'s `ex` is `expand(rows)`, and its index lists
+//!   ascend: rows are pushed and popped at the end only (`Top.push`, `pop`,
+//!   `truncate`).
 
 use collections;
 use types.{Tys, Type, IntTy};
@@ -34,6 +38,11 @@ use ovf;
 
 /// coverage.rs's `COVERAGE_LIMIT`.
 pub let COVERAGE_LIMIT: i64 = 1000000;
+
+/// KF19: a `match`'s rows are indexed (`Top.indexed`) once there are this
+/// many; below it the first level's scans cost less than the index's upkeep
+/// (SELF_HOSTING_PLAN §98.9).
+pub let IX_MIN: i64 = 256;
 
 /// Node kinds.
 pub let P_WILD: i64 = 0;
@@ -176,6 +185,9 @@ pub struct Top {
     ix: Ix,
     /// Per row: how many of the rows up to it match every value.
     totals: [dyn]i64,
+    /// Are `ex`, `ends`, `slots` and `ix` kept? From the push that makes
+    /// `IX_MIN` rows on; until then they are empty.
+    indexed: bool,
 }
 
 /// A constructor's text, unique to it (as `Cov.node`'s keys).
@@ -193,7 +205,7 @@ fn wide_range(c: Ct) -> bool {
 
 impl Top {
     pub fn new() -> Top {
-        Top { rows: [], ex: [], ends: [], slots: [], ix: Ix { wild: [], keys: collections.StrSet.new(), at: [], rng: [], nc: 0 }, totals: [] }
+        Top { rows: [], ex: [], ends: [], slots: [], ix: Ix { wild: [], keys: collections.StrSet.new(), at: [], rng: [], nc: 0 }, totals: [], indexed: false }
     }
 
     /// Does a row above match every value (`Cov.total` of a row's head)?
@@ -202,8 +214,26 @@ impl Top {
     }
 
     pub fn push(var self, cov: *const Cov, r: Row) {
+        let before = if self.totals.len == 0 { 0 } else { self.totals[self.totals.len - 1] };
+        let t = if cov.total(r.ps[0]) { 1 } else { 0 };
+        self.totals.push(before + t);
+        if self.indexed {
+            self.index_row(cov, r.ps[..]);
+        }
+        self.rows.push(r);
+        if !self.indexed && self.rows.len >= IX_MIN {
+            self.indexed = true;
+            for i in 0..self.rows.len {
+                let ri = row_of(self.rows[i].ps[..]);
+                self.index_row(cov, ri.ps[..]);
+            }
+        }
+    }
+
+    /// Expands a row (`ps`) pushed after the others and puts it in the index.
+    fn index_row(var self, cov: *const Cov, ps: []const i64) {
         var one: [dyn]Row = [];
-        one.push(row_of(r.ps[..]));
+        one.push(row_of(ps));
         let ex = cov.expand(one[..]);
         for x in ex.iter() {
             let s = cov.ix_add(&self.ix, self.ex.len, x.ps[0]);
@@ -211,16 +241,15 @@ impl Top {
             self.ex.push(row_of(x.ps[..]));
         }
         self.ends.push(self.ex.len);
-        let before = if self.totals.len == 0 { 0 } else { self.totals[self.totals.len - 1] };
-        let t = if cov.total(r.ps[0]) { 1 } else { 0 };
-        self.totals.push(before + t);
-        self.rows.push(r);
     }
 
     pub fn pop(var self) {
         self.rows.pop();
-        self.ends.pop();
         self.totals.pop();
+        if !self.indexed {
+            return;
+        }
+        self.ends.pop();
         let keep = if self.ends.len == 0 { 0 } else { self.ends[self.ends.len - 1] };
         while self.ex.len > keep {
             self.ex.pop();
@@ -936,7 +965,7 @@ impl Cov {
 
     /// `useful(top.rows, q, tys)`.
     pub fn useful_top(var self, ts: *const Tys, top: *const Top, q: []const i64, tys: []const i64) -> bool {
-        if q.len != 1 || tys.len != 1 {
+        if !top.indexed || q.len != 1 || tys.len != 1 {
             return self.useful(ts, top.rows[..], q, tys);
         }
         self.ix_useful(ts, top, q[0], tys[0], true)
@@ -1076,7 +1105,7 @@ impl Cov {
 
     /// `missing(top.rows, tys)`.
     pub fn missing_top(var self, ts: *const Tys, top: *const Top, tys: []const i64) -> Option<[dyn]i64> {
-        if top.rows.len == 0 || tys.len != 1 {
+        if !top.indexed || top.rows.len == 0 || tys.len != 1 {
             return self.missing(ts, top.rows[..], tys);
         }
         if self.tick() {
@@ -1151,6 +1180,9 @@ impl Cov {
 
     /// `spec(top.rows, c, n)`.
     pub fn spec_top(self, top: *const Top, c: Ct, n: i64) -> [dyn]Row {
+        if !top.indexed {
+            return self.spec(top.rows[..], c, n);
+        }
         self.ix_specialize(top, c, n)
     }
 

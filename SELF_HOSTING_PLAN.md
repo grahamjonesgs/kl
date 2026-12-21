@@ -15601,8 +15601,9 @@ with `rows`), and the range ends in an ordered set, would take these too. OPEN_I
 - `klc check` with both builds: the corpus (stages.py's 5,324 programs and targets, klk included) and SH5's 36,914 probes: 42,238 jobs, 3 differ, all D3's (the three probes that aren't UTF-8, §98.6); and directly the 2,791
   .kl files of tests/run, fail, checked, lint, unit, guide, doc, klctest, libtests, debug and
   examples, and klk itself.
-- Random programs (~/.cache/kl-kf19-tmp/fuzz.py): 4,800 programs of one to four `match`es of 1 to
-  40 arms over i64, u8, i8, bool, str, an enum, `Option<u8>`, `Option<E>`, `Option<(u8, u8)>`,
+- Random programs (the builder's generator, not kept; klk/tools/matchfuzz.py, the review's
+  generators, stands in for it and is the one to rerun, 98.9): 4,800 programs of one to four
+  `match`es of 1 to 40 arms over i64, u8, i8, bool, str, an enum, `Option<u8>`, `Option<E>`, `Option<(u8, u8)>`,
   `(u8, bool)`, `(bool, Option<bool>)`, with literals, inclusive and exclusive and open ranges,
   alternatives at any depth, `_`, bindings and guards: 0 differ.
 - The ticks: both builds again with `COVERAGE_LIMIT` = 40, so "too complex" is reached often (40
@@ -15664,6 +15665,103 @@ and kl-heavy.sh (gates.sh, not refactor_check.py: KF19 and D3 add records, which
 refuses by design); its results are in the step's report, since a commit after the run would
 invalidate its log. KF19 and D3 change no program's IR or verdict: the delta board run is empty by
 construction (the design lists one for the batch; the supervisor's).
+
+### 98.9 Review follow-ups (2026-12-21)
+
+The KF19 review (~/.cache/kl-kf19-review/review.md) approved; its MINOR and three NITs are taken
+on branch `kf19b`, from int7 (f014354: main, phase B1, kf19). Measurements and logs are in
+~/.cache/kl-kf19b-tmp.
+
+**MINOR-1: the index only for large `match`es.** `Top` built its index (`ct_key` text, interned,
+for every row and every first-level lookup) in every `match`, which cost more than the scans it
+saves in a small one: +22 to +41% instructions on files of small or medium `match`es, +1% on klk's
+self-check. Now `Top` keeps `rows` and `totals` always, and `ex`, `ends`, `slots` and `ix` only
+once it has `IX_MIN` rows (`indexed`): the push that reaches `IX_MIN` indexes every row so far, and
+from then on pushes and pops keep the index as before (it is not dropped if a guarded arm's
+`truncate` or an alternative's `pop` goes below `IX_MIN` again). Until then `useful_top`,
+`missing_top` and `spec_top` are `useful`, `missing` and `spec` on `top.rows`, the calls that
+check.kl made before KF19. Both paths are step for step the same (98.2), so the threshold changes
+no diagnostic and no tick against `COVERAGE_LIMIT`, wherever it falls.
+
+The threshold, measured: `klc check` instructions (`perf stat -e instructions:u`) of files of
+about 150,000 arms in `match`es of N arms each, with the index always (int7) and never (`IX_MIN`
+10¹²); rows are patterns, so an arm `"a" | "b"` is two:
+
+| shape, rows per `match` | 8 | 64 | 128 | 256 | 384 | 512 | 1,024 |
+|---|---|---|---|---|---|---|---|
+| i64 literals and `_`: always / never (G) | 12.22 / 9.79 | 9.60 / 7.46 | 9.33 / 7.57 | 9.24 / 8.17 | 9.27 / 8.93 | 9.17 / 9.59 | 9.11 / 12.61 |
+| two-string alternatives and `_`: always / never | 16.13 / 11.81 (15) | 13.61 / 9.88 (127) | 13.32 / 11.04 (255) | 13.19 / 12.41 (383) | 13.13 / 13.83 (511) | 13.06 / 16.79 (767) | 13.02 / 19.74 (1,023) |
+
+(the second row's columns are 8, 64, 128, 192, 256, 384 and 512 arms; its rows in brackets). The
+index pays from about 450 rows in both shapes; `Some(i)` arms (`Option<i64>`) never within 512
+(their work is below the first level, 98.4). A `match` that crosses the threshold pays the scans
+for its first `IX_MIN` rows and then the whole index, so just above the threshold it costs more
+than either. Built at 64, 256, 384 and 512 (the files at the threshold and above, G):
+
+| file | always | never | 64 | 256 | 384 | 512 |
+|---|---|---|---|---|---|---|
+| literals, 256 rows | 9.24 | 8.17 | 9.06 | 9.80 | 8.17 | 8.17 |
+| literals, 384 | 9.27 | 8.93 | 9.14 | 9.55 | 10.58 | 8.93 |
+| literals, 512 | 9.17 | 9.59 | 9.04 | 9.36 | 10.05 | 11.24 |
+| literals, 768 | 9.21 | 11.17 | | 9.34 | 9.80 | 10.52 |
+| strings, 383 rows | 13.19 | 12.41 | 12.96 | 13.69 | 12.41 | 12.41 |
+| strings, 511 | 13.13 | 13.83 | 12.97 | 13.50 | 14.81 | 13.83 |
+| strings, 639 | 13.09 | 15.30 | | 13.39 | 14.43 | 16.07 |
+
+Against the cheaper of always and never: at 64, a `match` of 64 to 256 rows keeps most of the
+index's cost (+11 to +30%); at 384 or 512 the crossing costs +10 to +23% up to about 770 rows.
+**`IX_MIN` is 256**: no cost below 256 rows, +20% at 256 (a `match` whose last row crosses), +7
+to +10% near 384, +2 to +3% by 512, and above that within 1 to 3% of the index always. A cheaper index (keys without text) would lower the
+crossover; not done.
+
+Before (int7) and after, instructions, the review's files (~/.cache/kl-kf19-review/t) and klk:
+
+| file | int7 | kf19b | never |
+|---|---|---|---|
+| pC.kl: 10,000 fns × 3 small `match`es | 15.32 G | 11.88 G (−22.5%) | 11.88 G |
+| pD.kl: 1,000 fns × 21-arm literal `match` | 1.540 G | 1.193 G (−22.6%) | 1.193 G |
+| pA.kl: 1,000 fns × 151-arm literal `match` | 9.52 G | 7.83 G (−17.7%) | 7.83 G |
+| pB.kl: 1,000 fns × 51-arm string or-`match` (102 rows) | 4.85 G | 3.47 G (−28.6%) | 3.47 G |
+| `klc check klk/main.kl` (two runs each) | 22.538 G | 22.304 G (−1.04%) | 22.304 G |
+
+So every review file is back to the pre-KF19 cost (the review's base: 11.83, 1.19, 7.80, 3.45 G).
+matchbench at 1,000 to 60,000 arms is unchanged (the index takes over at 256 rows; 60,000 `lit`
+0.28 s, int7 0.23 s, on a loaded machine).
+
+**The same diagnostics and ticks**, against int7's klc (all built by one klc from int7's tree with
+only cover.kl changed; klk/tools/matchfuzz.py's docstring has the recipe): step-trace builds print
+each `match`'s tick count; limit builds put `COVERAGE_LIMIT` at 13 or 150; low-threshold builds
+(`IX_MIN` 3, 7, 11) take the indexed path and its start part way through small `match`es,
+alternatives' push and pop and guarded arms' `truncate` included.
+
+| run | programs | differ |
+|---|---|---|
+| random (the review's fuzz.py), default limit, `IX_MIN` 256 | 2,400 | 0 |
+| random, step traces, `IX_MIN` 3 / 11 | 2,400 / 2,400 | 0 / 0 |
+| random up to 60 arms, step traces, `IX_MIN` 3 / 11 | 1,200 / 1,200 | 0 / 0 |
+| random, limit 13 (all "too complex"), `IX_MIN` 3 | 2,400 | 0 |
+| random, limit 150 (40% "too complex"), `IX_MIN` 7 | 2,400 | 0 |
+| one `match` of 200 to 1,500 arms (bigfuzz.py), step traces, `IX_MIN` 256 / 11 | 150 / 90 | 0 / 0 |
+| the same, wide pools, step traces / limit 150, `IX_MIN` 256 | 150 / 120 | 0 / 0 |
+| tests/{fail,run,checked} files with `match`, step traces, `IX_MIN` 3 / 256 | 363 / 363 | 0 / 0 |
+| `klc check klk/main.kl`, step traces (5,504 `match`es), `IX_MIN` 3, 11, 256; and as built | 4 | 0 |
+| matchbench `--base`: 11 shapes at 100, 255, 256, 257, 300, 1,000, 10,000 (7 at 60,000) | 84 | 0 |
+| matchbench `--base`, step traces `IX_MIN` 3 (30 to 1,000) / limit 150 `IX_MIN` 256 | 44 / 33 | 0 / 0 |
+| the review's hand cases (t/h/h1.kl), each of the five pairs | 5 | 0 |
+
+**NIT-1:** the generators are klk/tools/matchfuzz.py (the review's fuzz.py and bigfuzz.py in one
+tool: `--big`, `--huge`, `--wide`; the same seed gives the review's programs, checked), with the
+variant builds in its docstring; not a gate. 98.5 cites it. **NIT-2:** matchbench.py's docstring
+names tests/fail/match_many_arms.kl; `ors` rows say `ors(pats)` (the size is its patterns); a
+`--base` run that hits the limit says "(limit)". **NIT-3:** OPEN_ITEMS (KF19 and D3) lists `klc doc
+prog.kl`'s read of the program, which still says "it isn't UTF-8 text (a bad byte at offset N)".
+
+Gates: `bootstrap/build.sh`: c0, c1, c2, the fixed point holds (IR_b == IR_c: x86_64-linux
+90,361,552 bytes, klausscpu-linux 90,362,261); its build/klc is byte for byte the `IX_MIN` 256
+klc of the differential runs above. Then `klk/tools/gates.sh --only
+build-info,corpus,expect,unitgold,lspgold,frozen,suite` on this section's commit, under the corpus
+lock and kl-heavy.sh (the full gates are the supervisor's, on int7 after the merge); its results
+are in the step's report. No stored record changes.
 
 ## 99. Phase B2: P2, P5, P7 (2026-12-21)
 
