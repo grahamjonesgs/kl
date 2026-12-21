@@ -1,0 +1,1973 @@
+part of check;
+
+// places: whether a place can be written, read-only views, assignment, `&`, `*`,
+// `alloc`, fields and `Type.item` read as a field, places a view can't take.
+
+// ---- places: whether a place can be written (`Access`, `ReadOnly`, `RootKind`) ----
+
+/// What declared the variable a read-only place is rooted in.
+pub enum RootKind {
+    Let,
+    Global,
+    Param,
+    Loop,
+    Pattern,
+}
+
+/// Why a place is read-only (`ReadOnly.kind`).
+pub enum RoKind {
+    /// (Part of) a variable that isn't a `var` (`name`, `decl`, `root`;
+    /// `through`: "box", "String", "[dyn] array", "box []T", or empty).
+    Root,
+    /// Reached through a `*const T` or `[]const T` (`ty`), held in
+    /// `holder`.
+    View,
+    /// A byte of a `str`.
+    Str,
+    /// An element of a temporary `[dyn]` array or String (`through`: what, a call's result,
+    /// an `if` or `match` value): its handle may be a copy of a read-only one.
+    Temp,
+}
+
+/// The variable or field a view is held in, and where it is declared
+/// (None: a field).
+pub struct Holder {
+    name: String,
+    at: Option<Span>,
+}
+
+/// Why a place is read-only: `kind` says which of the other fields hold.
+pub struct ReadOnly {
+    kind: RoKind,
+    name: String,
+    decl: Span,
+    root: RootKind,
+    through: str,
+    holder: Option<Holder>,
+    ty: i64,
+}
+
+/// Whether a place can be written; `Temp`: not a place, a temporary value.
+pub enum AccessKind {
+    Write,
+    Read,
+    Temp,
+}
+
+/// Whether a place can be written (`place_access`), and if not why (`ro`).
+pub struct Access {
+    kind: AccessKind,
+    ro: ReadOnly,
+}
+
+pub fn ro_of(kind: RoKind) -> ReadOnly {
+    ReadOnly { kind: kind, name: [], decl: Span.new(0, 0), root: RootKind.Let, through: "", holder: None, ty: 0 }
+}
+
+pub fn access(kind: AccessKind) -> Access {
+    Access { kind: kind, ro: ro_of(RoKind.Str) }
+}
+
+pub fn read(ro: ReadOnly) -> Access {
+    Access { kind: AccessKind.Read, ro: ro }
+}
+
+pub fn is_write(a: *const Access) -> bool {
+    match a.kind {
+        AccessKind.Write => true,
+        _ => false,
+    }
+}
+
+pub fn copy_holder(h: *const Option<Holder>) -> Option<Holder> {
+    match *h {
+        Some(x) => Some(Holder { name: x.name.clone(), at: x.at }),
+        None => None,
+    }
+}
+
+pub fn copy_dest(d: *const Dest) -> Dest {
+    Dest { kind: d.kind, a: d.a.clone(), b: d.b.clone(), ty: d.ty }
+}
+
+/// A headline, notes and a fix: `const_origin`'s answer.
+pub struct Origin {
+    origin: String,
+    notes: [dyn]diag.Note,
+    fix: Option<String>,
+}
+
+impl Ck {
+    // ---- places: writable or read-only, and what a write needs ----
+
+    pub fn kind_of(self, x: i64) -> hir.ExprKind {
+        self.hir.exprs[x].kind
+    }
+
+    /// Can the place `p` be written? A place is writable when it is rooted in a `var`, or
+    /// reached through a `*T` or `[]T`, or is an element of a writable `[dyn]T` or String.
+    /// It is read-only when it is rooted in a `let` (or a parameter, a loop variable or a
+    /// pattern's name), or reached through a `*const T` or `[]const T`, or is a `str`'s byte.
+    /// What counts for a view is the constness of the pointer or slice value, not of the
+    /// variable holding it; inline data (arrays, structs) and a `[dyn]` array's elements
+    /// follow their variable. Not a place: `Temp`.
+    pub fn place_access(self, p: i64) -> Access {
+        match self.kind_of(p) {
+            hir.ExprKind.Local(id) => {
+                if self.f.local_info[id].mutable {
+                    return access(AccessKind.Write);
+                }
+                let rk = match self.f.local_info[id].kind {
+                    LocalKind.Let => RootKind.Let,
+                    LocalKind.Param => RootKind.Param,
+                    LocalKind.Loop => RootKind.Loop,
+                    LocalKind.Pattern => RootKind.Pattern,
+                };
+                var ro = ro_of(RoKind.Root);
+                ro.name = self.f.locals[id].name.clone();
+                ro.decl = self.f.local_info[id].span;
+                ro.root = rk;
+                read(ro)
+            }
+            hir.ExprKind.Global(id) => {
+                if self.g.globals[id].mutable {
+                    return access(AccessKind.Write);
+                }
+                var ro = ro_of(RoKind.Root);
+                ro.name = self.g.globals[id].name.clone();
+                ro.decl = self.g.globals[id].span;
+                ro.root = RootKind.Global;
+                read(ro)
+            }
+            hir.ExprKind.Field(b, _) => self.place_access(b),
+            hir.ExprKind.Deref(ptr) => {
+                let pt = self.ty_of(ptr);
+                match self.g.tys.ty(pt) {
+                    Type.Ptr(_, View.Const) => {
+                        var ro = ro_of(RoKind.View);
+                        ro.holder = self.holder(ptr);
+                        ro.ty = pt;
+                        read(ro)
+                    }
+                    Type.Ptr(_, View.Own) => {
+                        var a = self.place_access(ptr);
+                        match a.kind {
+                            AccessKind.Temp => {
+                                var ro = ro_of(RoKind.Temp);
+                                ro.through = "box";
+                                return read(ro);
+                            }
+                            AccessKind.Read => {
+                                match a.ro.kind {
+                                    RoKind.Root => {
+                                        if a.ro.through.len == 0 {
+                                            a.ro.through = "box";
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                        a
+                    }
+                    _ => access(AccessKind.Write),
+                }
+            }
+            hir.ExprKind.Index(base, _) => {
+                let bt = self.ty_of(base);
+                let what = match self.g.tys.ty(bt) {
+                    Type.Slice(_, View.Const) => {
+                        var ro = ro_of(RoKind.View);
+                        ro.holder = self.holder(base);
+                        ro.ty = bt;
+                        return read(ro);
+                    }
+                    Type.Str => return read(ro_of(RoKind.Str)),
+                    Type.Array(_, _) => return self.place_access(base),
+                    Type.String => "String",
+                    Type.Dyn(_) => "[dyn] array",
+                    Type.Slice(_, View.Own) => "box []T",
+                    _ => return access(AccessKind.Write),
+                };
+                var a = self.place_access(base);
+                match a.kind {
+                    AccessKind.Temp => {
+                        var ro = ro_of(RoKind.Temp);
+                        ro.through = what;
+                        return read(ro);
+                    }
+                    AccessKind.Read => {
+                        match a.ro.kind {
+                            RoKind.Root => {
+                                if a.ro.through.len == 0 {
+                                    a.ro.through = what;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+                a
+            }
+            _ => access(AccessKind.Temp),
+        }
+    }
+
+    /// L3 (`klc lint`'s `needless_var`, `needless_var_self`): the place `p` is written where
+    /// `place_access` said `Write`: the `var` local it is rooted in, or the `self` whose writable
+    /// view reaches it, needed that (`ide.wrote`). Recording only, when the index records
+    /// (ARCHITECTURE invariant 15): the checker never reads it.
+    pub fn wrote_place(var self, p: i64) {
+        if !self.g.rec.on {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        self.needs_of(p, &ds);
+        for d in ds.iter() {
+            ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_place#1");
+        }
+    }
+
+    /// L3: a writable view `v` is used where only a writable view will do (a `var self`
+    /// method's receiver): `self`, if it is reached through it, needed `var self`.
+    pub fn wrote_view(var self, v: i64) {
+        if !self.g.rec.on {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        self.view_needs(v, &ds);
+        for d in ds.iter() {
+            ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_view#1");
+        }
+    }
+
+    /// L3: the receiver `r` of a `var self` method is a writable view of a place (`view`: of what
+    /// the view `r` reaches): what it needed writable, needed by the callee (`ide.wrote_call`,
+    /// when `method_call` names it: a method that needn't take `var self` would need nothing).
+    pub fn wrote_recv(var self, r: i64, view: bool) {
+        if !self.g.rec.on {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        if view {
+            self.view_needs(r, &ds);
+        } else {
+            self.needs_of(r, &ds);
+        }
+        for d in ds.iter() {
+            if self.recv_fid >= 0 {
+                ide.wrote_call(&self.g.rec, *d, self.recv_fid, "ide.wrote_call/check:wrote_recv#1");
+            } else {
+                ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_recv#1");
+            }
+        }
+    }
+
+    /// L3: what a scrutinee `s` bound through a writable view (`bind_view`) needs writable, for
+    /// the locals its patterns bind as writable views (`Fs.view_locals`).
+    fn bind_needs(self, s: i64, bind_view: Option<View>) -> [dyn]Span {
+        var ds: [dyn]Span = [];
+        if self.g.rec.on {
+            if let Some(View.Mut) = bind_view {
+                self.needs_of(s, &ds);
+            }
+        }
+        ds
+    }
+
+    /// L3: the writable view `x` of a place (`&p`, `p[..]`) is made; whether it needed the
+    /// place writable is known once its type is final (`views_wrote`).
+    pub fn view_made(var self, x: i64) {
+        if !self.g.rec.on || !writable_view(&self.g.tys, self.ty_of(x)) {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        match self.kind_of(x) {
+            hir.ExprKind.AddrOf(p) => self.needs_of(p, &ds),
+            // (A slice of a view: writable if the view is; of an owner: if the place is.)
+            hir.ExprKind.Slice(b, _, _, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Slice(_, View.Mut) | Type.Slice(_, View.Raw) | Type.Ptr(_, View.Mut) => self.view_needs(b, &ds),
+                _ => self.needs_of(b, &ds),
+            },
+            _ => return,
+        }
+        if ds.len > 0 {
+            self.views_made.push(ViewMade { e: x, decls: ds, bare: false });
+        }
+    }
+
+    /// L3: the views of `views_made` still writable (or raw) once every body is checked: what
+    /// they needed writable (`ide.wrote`).
+    fn views_wrote(var self) {
+        let vm = take(&self.views_made);
+        var based: collections.HashSet<i64> = collections.HashSet.new();
+        for i in 0..self.hir.exprs.len {
+            match self.hir.exprs[i].kind {
+                hir.ExprKind.Deref(b) => {
+                    based.insert(b);
+                }
+                hir.ExprKind.Index(b, _) => {
+                    based.insert(b);
+                }
+                hir.ExprKind.Field(b, _) => {
+                    based.insert(b);
+                }
+                _ => {}
+            }
+        }
+        for v in vm.iter() {
+            if v.bare && based.contains(&v.e) {
+                continue;
+            }
+            // (A raw pointer counts: C may write through it.)
+            let t = self.ty_of(v.e);
+            let ov = outer_view(&self.g.tys, t);
+            if writable_view(&self.g.tys, t) || ov == View.Raw as i64 || ov == View.Own as i64 {
+                for d in v.decls.iter() {
+                    ide.wrote(&self.g.rec, *d, "ide.wrote/check:views_wrote#1");
+                }
+            }
+        }
+    }
+
+    /// L3: the declarations a write to the place `p` needs writable: the `var` local it is
+    /// rooted in, or a method's `self` whose writable view reaches it.
+    fn needs_of(self, p: i64, out: *[dyn]Span) {
+        match self.kind_of(p) {
+            hir.ExprKind.Local(id) => {
+                if self.f.local_info[id].mutable {
+                    out.push(self.f.local_info[id].span);
+                }
+            }
+            hir.ExprKind.Field(b, _) => self.needs_of(b, out),
+            hir.ExprKind.Deref(ptr) => match self.g.tys.ty(self.ty_of(ptr)) {
+                Type.Ptr(_, View.Own) => self.needs_of(ptr, out),
+                Type.Ptr(_, View.Mut) => self.view_needs(ptr, out),
+                _ => {}
+            },
+            hir.ExprKind.Index(b, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Slice(_, View.Mut) => self.view_needs(b, out),
+                // (A `box []T` owns its elements, as an array does.)
+                Type.Slice(_, View.Own) => self.needs_of(b, out),
+                Type.Slice(_, _) | Type.Str => {}
+                _ => self.needs_of(b, out),
+            },
+            _ => {}
+        }
+    }
+
+    /// L3: a writable view `v` used to write: `self` (a method's) when the view is `self` or
+    /// reached through it (`self.p` of a `*T` field, which a read-only `self` gives as
+    /// `*const T`).
+    fn view_needs(self, v: i64, out: *[dyn]Span) {
+        match self.kind_of(v) {
+            hir.ExprKind.Local(id) => {
+                if self.f.locals[id].param && self.f.recv.is_some() && self.f.locals[id].name == "self" {
+                    out.push(self.f.local_info[id].span);
+                } else if let Some(ds) = self.f.view_locals.get(&id) {
+                    for d in ds.iter() {
+                        out.push(*d);
+                    }
+                }
+            }
+            hir.ExprKind.Field(b, _) => self.view_needs(b, out),
+            hir.ExprKind.Index(b, _) => self.view_needs(b, out),
+            hir.ExprKind.Deref(b) => self.view_needs(b, out),
+            hir.ExprKind.Retype(b) => self.view_needs(b, out),
+            hir.ExprKind.Slice(b, _, _, _) => self.view_needs(b, out),
+            _ => {}
+        }
+    }
+
+    /// The variable or field the view `e` is held in (a local, a top-level variable, a
+    /// struct's field), for messages; None for any other expression.
+    pub fn holder(self, e: i64) -> Option<Holder> {
+        match self.kind_of(e) {
+            hir.ExprKind.Local(id) => Some(Holder { name: self.f.locals[id].name.clone(), at: Some(self.f.local_info[id].span) }),
+            hir.ExprKind.Global(id) => Some(Holder { name: hir.shown_msg(self.g.globals[id].name[..]), at: Some(self.g.globals[id].span) }),
+            hir.ExprKind.Field(b, i) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Struct(sid) => {
+                    let n = format(self.g.tys.structs[sid].name, ".", self.g.tys.structs[sid].fields[i].name);
+                    Some(Holder { name: n, at: None })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The view a place is reached through, described: "`xs`, a read-only slice
+    /// ([]const i64)".
+    pub fn view_words(var self, holder: *const Option<Holder>, ty: i64) -> String {
+        let kind = match self.g.tys.ty(ty) {
+            Type.Ptr(_, _) => "pointer",
+            _ => "slice",
+        };
+        let shown = self.show(ty);
+        match *holder {
+            Some(h) => match h.at {
+                None => format("the field `", h.name, "`, a read-only ", kind, " (", shown, ")"),
+                Some(_) => format("`", h.name, "`, a read-only ", kind, " (", shown, ")"),
+            },
+            None => format("a read-only ", kind, " (", shown, ")"),
+        }
+    }
+
+    /// The type of the variable the place `p` is rooted in.
+    pub fn p_root_ty(self, p: i64) -> i64 {
+        match self.kind_of(p) {
+            hir.ExprKind.Field(b, _) => self.p_root_ty(b),
+            hir.ExprKind.Index(b, _) => self.p_root_ty(b),
+            _ => self.ty_of(p),
+        }
+    }
+
+    /// Is `n` a parameter of the function being checked (in scope)?
+    pub fn is_param_named(self, n: str) -> bool {
+        let Some(sym) = self.g.sy.find(n) else { return false };
+        match self.lookup(sym) {
+            Some(id) => match self.f.local_info[id].kind {
+                LocalKind.Param => true,
+                _ => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Reports that the place `p` can't be written (`what`: "assign to"), saying why (`ro`),
+    /// with a quick fix where one applies (a `let` made a `var`).
+    pub fn report_read_only(var self, ro: *const ReadOnly, p: i64, span: Span, what: str) {
+        match ro.kind {
+            RoKind.Root => {
+                let name = ro.name[..];
+                let th = ro.through;
+                let msg = if th.len == 0 {
+                    format("cannot ", what, " `", name, "`, which is not declared with `var`")
+                } else if th == "box" {
+                    format("cannot ", what, " what `", name, "` holds, which is not declared with `var`")
+                } else {
+                    format("cannot ", what, " an element of `", name, "`, which is not declared with `var`")
+                };
+                let note = match ro.root {
+                    RootKind.Let | RootKind.Global => if th.len == 0 {
+                        format("`", name, "` is declared here; use `var` to make it mutable")
+                    } else if th == "box" {
+                        format("`", name, "` is declared here; what a `let` box holds is read-only, so use `var` to change it")
+                    } else {
+                        format("`", name, "` is declared here; the elements of a `let` ", th, " are read-only, so use `var` to change them")
+                    },
+                    RootKind.Param => if th == "box" {
+                        format("`", name, "` is a parameter, and what a box parameter holds is read-only; move it into a `var` to change it (`var b = ", name, ";`)")
+                    } else if th.len == 0 {
+                        format("`", name, "` is a parameter, and parameters can't be changed; copy it into a `var`, or pass a pointer to what should change")
+                    } else {
+                        let rt = self.p_root_ty(p);
+                        format("`", name, "` is a parameter, and the elements of a ", th, " parameter are read-only; to change the caller's, take a `*", self.show(rt), "` (or a `[]T` slice of the elements)")
+                    },
+                    RootKind.Loop => format("`", name, "` is a loop variable, which can't be changed; copy it into a `var`"),
+                    RootKind.Pattern => format("`", name, "` is bound by a pattern, which can't be changed; copy it into a `var`"),
+                };
+                var d = Diag.error(span, msg).note(Some(ro.decl), note);
+                // A local `let`: the quick fix makes it a `var`.
+                if let RootKind.Let = ro.root {
+                    if let Some(at) = self.g.word_before(ro.decl.lo, "let") {
+                        d = d.fix(format("declare `", name, "` with `var`"), diag.edit1(at, format("var")), "fix/check:report_read_only#1");
+                    }
+                }
+                self.diags.push(d);
+            }
+            RoKind.Str => self.error(span, format("cannot ", what, " an element of a `str` (strings are read-only)")),
+            RoKind.Temp => {
+                let kind = ro.through;
+                self.diags.push(
+                    Diag.error(span, format("cannot ", what, " an element of a temporary ", kind, " (a call's result, or an `if` or `match` value)"))
+                    .note(None, format("its handle may be a copy of a read-only one, so its elements are read-only; to change them, store the ", kind, " in a `var` first, or take a pointer to the one that holds them")),
+                );
+            }
+            RoKind.View => {
+                let view = self.view_words(&ro.holder, ro.ty);
+                let kind = match self.g.tys.ty(ro.ty) {
+                    Type.Ptr(_, _) => "pointer",
+                    _ => "slice",
+                };
+                var elem_target = false;
+                if let hir.ExprKind.Index(b, _) = self.kind_of(p) {
+                    if let Type.Slice(_, _) = self.g.tys.ty(self.ty_of(b)) {
+                        elem_target = true;
+                    }
+                }
+                let into = ends_with(what, " into");
+                let msg = if into {
+                    let w = what[..what.len - 5];
+                    format("cannot ", w, " into what ", view, if contains(view[..], ", ") { "," } else { "" }, " points to")
+                } else if !elem_target || kind == "pointer" {
+                    let w = if ends_with(what, " to") { what[..what.len - 3] } else { what };
+                    format("cannot ", w, " through ", view)
+                } else {
+                    format("cannot ", what, " an element of ", view)
+                };
+                var d = Diag.error(span, msg);
+                let mv = mutable_view(&self.g.tys, ro.ty);
+                let writable = self.show(mv);
+                let cw = if kind == "pointer" { "`*const`" } else { "`[]const`" };
+                let source = if kind == "pointer" { "`&` of a `var`, or `alloc`'s" } else { "a slice of a `var` array or `[dyn]` array, or `alloc`'s" };
+                var noted = false;
+                if let Some(h) = ro.holder {
+                    if let Some(at) = h.at {
+                        noted = true;
+                        let n = h.name[..];
+                        d = d.note(Some(at), format("`", n, "` is declared here as ", self.show(ro.ty)));
+                        let by_ref = match self.f.recv {
+                            Some(Recv.Ref) => true,
+                            _ => false,
+                        };
+                        let help = if n == "self" && by_ref && self.is_param_named(n) {
+                            format("a ", cw, " ", kind, " only reads; if this method writes through `self`, declare it `var self` (callers then need a writable value)")
+                        } else if self.is_param_named(n) {
+                            format("a ", cw, " ", kind, " only reads; if this function writes through `", n, "`, declare the parameter `", n, ": ", writable, "` (callers then pass a writable one)")
+                        } else {
+                            format("a ", cw, " ", kind, " only reads; to write through `", n, "`, make it a ", writable, ": ", source)
+                        };
+                        d = d.note(None, help);
+                    }
+                }
+                if !noted {
+                    d = d.note(None, format("a ", cw, " ", kind, " only reads; writing needs a ", writable));
+                }
+                self.diags.push(d);
+            }
+        }
+    }
+
+    /// Why the value `x`, of a `*const T` or `[]const T` type (`kind`: "pointer" or
+    /// "slice"), is read-only: a headline ("a slice of a `let` array is read-only"), notes,
+    /// and a fix at the source ("declare `nums` with `var`").
+    pub fn const_origin(var self, x: i64, kind: str) -> Origin {
+        let other = Origin { origin: format("this ", kind, " is read-only"), notes: [], fix: None };
+        match self.kind_of(x) {
+            hir.ExprKind.Slice(b, _, _, _) => {
+                let bt = self.ty_of(b);
+                if let Type.Slice(_, _) = self.g.tys.ty(bt) {
+                    let h = self.holder(b);
+                    let n = self.holder_note(&h, bt);
+                    return Origin { origin: format("a slice of a read-only slice is read-only"), notes: n, fix: None };
+                }
+                let a = self.place_access(b);
+                match a.kind {
+                    AccessKind.Read => match a.ro.kind {
+                        RoKind.Root => {
+                            let what = if self.g.tys.is_growable(bt) { "[dyn] array" } else { "array" };
+                            var o = self.root_origin(&a.ro);
+                            o.origin = format("a slice of ", owner_words(a.ro.root), " ", what, " is read-only");
+                            o
+                        }
+                        RoKind.View => {
+                            let n = self.holder_note(&a.ro.holder, a.ro.ty);
+                            Origin { origin: format("a slice reached through a read-only pointer is read-only"), notes: n, fix: None }
+                        }
+                        RoKind.Temp => Origin { origin: format("a slice of a temporary ", a.ro.through, " is read-only"), notes: [], fix: Some(format("store the ", a.ro.through, " in a `var` and slice that")) },
+                        _ => other,
+                    },
+                    AccessKind.Temp => if self.g.tys.is_growable(bt) {
+                        Origin { origin: format("a slice of a temporary [dyn] array is read-only"), notes: [], fix: Some(format("store the [dyn] array in a `var` and slice that")) }
+                    } else {
+                        other
+                    },
+                    _ => other,
+                }
+            }
+            hir.ExprKind.Retype(b) => {
+                let a = self.place_access(b);
+                match a.kind {
+                    AccessKind.Read => match a.ro.kind {
+                        RoKind.Root => {
+                            var o = self.root_origin(&a.ro);
+                            o.origin = format("what ", owner_words(a.ro.root), " box holds is read-only");
+                            o
+                        }
+                        RoKind.View => {
+                            let n = self.holder_note(&a.ro.holder, a.ro.ty);
+                            Origin { origin: format("a box reached through a read-only view lends only a read-only view"), notes: n, fix: None }
+                        }
+                        RoKind.Temp => Origin { origin: format("a temporary box lends only a read-only view"), notes: [], fix: Some(format("store the box in a `var` first")) },
+                        _ => other,
+                    },
+                    AccessKind.Temp => Origin { origin: format("a temporary box lends only a read-only view"), notes: [], fix: Some(format("store the box in a `var` first")) },
+                    _ => other,
+                }
+            }
+            hir.ExprKind.AddrOf(p) => {
+                let a = self.place_access(p);
+                match a.kind {
+                    AccessKind.Read => match a.ro.kind {
+                        RoKind.Root => {
+                            var o = self.root_origin(&a.ro);
+                            let plain = match self.kind_of(p) {
+                                hir.ExprKind.Local(_) | hir.ExprKind.Global(_) => true,
+                                _ => false,
+                            };
+                            let th = a.ro.through;
+                            o.origin = if th == "box" {
+                                format("a pointer into what ", owner_words(a.ro.root), " box holds is read-only")
+                            } else if th.len > 0 {
+                                format("a pointer to an element of ", owner_words(a.ro.root), " ", th, " is read-only")
+                            } else {
+                                match a.ro.root {
+                                    RootKind.Let | RootKind.Global => if plain { format("a pointer to a `let` variable is read-only") } else { format("a pointer into a `let` variable is read-only") },
+                                    RootKind.Param => format("a pointer to a parameter is read-only"),
+                                    RootKind.Loop => format("a pointer to a loop variable is read-only"),
+                                    RootKind.Pattern => format("a pointer to a pattern's variable is read-only"),
+                                }
+                            };
+                            o
+                        }
+                        RoKind.View => {
+                            let n = self.holder_note(&a.ro.holder, a.ro.ty);
+                            Origin { origin: format("a pointer into data reached through a read-only view is read-only"), notes: n, fix: None }
+                        }
+                        RoKind.Str => Origin { origin: format("a pointer into a `str` is read-only"), notes: [], fix: None },
+                        RoKind.Temp => Origin { origin: format("a pointer to an element of a temporary ", a.ro.through, " is read-only"), notes: [], fix: None },
+                    },
+                    _ => other,
+                }
+            }
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) => {
+                let h = self.holder(x);
+                let n = self.holder_note(&h, self.ty_of(x));
+                let name = match h {
+                    Some(hh) => hh.name,
+                    None => format(""),
+                };
+                Origin { origin: format("`", name, "` is a read-only ", kind), notes: n, fix: None }
+            }
+            hir.ExprKind.Field(_, _) => match self.holder(x) {
+                Some(h) => Origin { origin: format("the field `", h.name, "` is a read-only ", kind), notes: [], fix: None },
+                None => other,
+            },
+            hir.ExprKind.Call(f, _, _, _) => Origin { origin: format("`", hir.shown(self.g.funcs[f].key[..]), "` returns a read-only ", kind), notes: [], fix: None },
+            _ => other,
+        }
+    }
+
+    pub fn holder_note(var self, h: *const Option<Holder>, ty: i64) -> [dyn]diag.Note {
+        var out: [dyn]diag.Note = [];
+        if let Some(x) = *h {
+            if let Some(at) = x.at {
+                out.push(diag.Note { span: Some(at), msg: format("`", x.name, "` is declared here as ", self.show(ty)) });
+            }
+        }
+        out
+    }
+
+    /// `const_origin`'s notes and fix for a read-only root.
+    pub fn root_origin(self, ro: *const ReadOnly) -> Origin {
+        let name = ro.name[..];
+        var notes: [dyn]diag.Note = [];
+        var fix: Option<String> = None;
+        match ro.root {
+            RootKind.Let | RootKind.Global => {
+                notes.push(diag.Note { span: Some(ro.decl), msg: format("`", name, "` is declared with `let` here") });
+                fix = Some(format("declare `", name, "` with `var`"));
+            }
+            RootKind.Param => notes.push(diag.Note { span: Some(ro.decl), msg: format("`", name, "` is a parameter, which can't be changed") }),
+            RootKind.Loop => notes.push(diag.Note { span: Some(ro.decl), msg: format("`", name, "` is a loop variable, which can't be changed") }),
+            RootKind.Pattern => notes.push(diag.Note { span: Some(ro.decl), msg: format("`", name, "` is bound by a pattern, which can't be changed") }),
+        }
+        Origin { origin: [], notes: notes, fix: fix }
+    }
+}
+
+pub fn owner_words(rk: RootKind) -> str {
+    match rk {
+        RootKind.Let | RootKind.Global => "a `let`",
+        RootKind.Param => "a parameter's",
+        RootKind.Loop => "a loop variable's",
+        RootKind.Pattern => "a pattern's",
+    }
+}
+
+pub fn ends_with(s: str, t: str) -> bool {
+    s.len >= t.len && s[s.len - t.len..] == t
+}
+
+pub fn contains(s: str, t: str) -> bool {
+    if t.len > s.len {
+        return false;
+    }
+    for i in 0..s.len - t.len + 1 {
+        if s[i..i + t.len] == t {
+            return true;
+        }
+    }
+    false
+}
+
+impl Ck {
+    // ---- places: assignment ----
+
+    fn assign(var self, op: Option<ast.BinOp>, place: i64, value: i64, span: Span) -> (hir.Stmt, bool) {
+        if self.device_path(place) {
+            let ra = self.mo.reg_assign;
+            let x = ra(self, op, place, value, span);
+            if x >= 0 {
+                return (hir.Stmt.Expr(x), self.ty_of(x) == types.NEVER);
+            }
+        }
+        self.union_store = op.is_none() && match self.ast_kind(place) {
+            ast.ExprKind.Field(_, _) => true,
+            _ => false,
+        };
+        let p0 = self.expr(place, None);
+        self.union_store = false;
+        // A place reached through a user index is written through
+        // `index_mut`.
+        let p = self.writable_place(p0);
+        let pt = self.ty_of(p);
+        // `p op= v` on a type of the program's (its `ops` trait's `impl`).
+        var checked_v = -1;
+        if let Some(o) = op {
+            let r = self.trait_compound(o, p, self.ast_span(place), value, span);
+            if r.kind == 2 {
+                let d = self.ty_of(r.v) == types.NEVER;
+                return (hir.Stmt.Expr(r.v), d);
+            }
+            checked_v = r.v;
+        }
+        let place_ok = self.check_assignable(p, self.ast_span(place));
+        let st = if !place_ok {
+            let v = if checked_v >= 0 { checked_v } else { self.expr(value, None) };
+            hir.Stmt.Assign(p, v, hir.PLAN_NONE)
+        } else {
+            match op {
+                None => {
+                    let v = if pt == types.NEVER {
+                        self.expr(value, None)
+                    } else {
+                        let d = self.dest_of(p);
+                        self.expr_into(value, pt, d)
+                    };
+                    if let hir.ExprKind.Field(b, i) = self.kind_of(p) {
+                        if let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) {
+                            self.bit_fits(id, i, v);
+                        }
+                    }
+                    hir.Stmt.Assign(p, v, hir.PLAN_NONE)
+                }
+                Some(o) => {
+                    let v = if checked_v >= 0 { checked_v } else { self.compound_operand(o, pt, value, span) };
+                    hir.Stmt.CompoundAssign(o, p, v)
+                }
+            }
+        };
+        let d = match st {
+            hir.Stmt.Assign(p, v, _) => self.ty_of(p) == types.NEVER || self.ty_of(v) == types.NEVER,
+            hir.Stmt.CompoundAssign(_, p, v) => self.ty_of(p) == types.NEVER || self.ty_of(v) == types.NEVER,
+            _ => false,
+        };
+        (st, d)
+    }
+
+    /// A type whose operators and indexing may be the program's (`impl`s of the `ops`
+    /// traits): a struct, an enum or a type parameter.
+    pub fn user_type(self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Struct(_) | Type.Tagged(_) | Type.Enum(_) | Type.Param(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Is `e` a path `Dev.reg...` rooted in a device's name (not a local)?
+    pub fn device_path(self, e: i64) -> bool {
+        match self.ast_kind(e) {
+            ast.ExprKind.Field(b, _) => self.device_path(b),
+            ast.ExprKind.Name(n) => {
+                if self.lookup(n).is_some() {
+                    return false;
+                }
+                let sp = self.ast_span(e);
+                let k = self.g.mods.key(&self.g.sy, self.text(n), sp.lo as i64);
+                match self.g.sy.find(k[..]) {
+                    Some(ks) => self.g.device_ids.get(&ks).is_some() || self.g.device_ids.get(&n).is_some(),
+                    None => self.g.device_ids.get(&n).is_some(),
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// May `p` appear on the left of `=`? False when it isn't a place at all (reported). A
+    /// place that can't be written is reported too.
+    pub fn check_assignable(var self, p: i64, span: Span) -> bool {
+        let pt = self.ty_of(p);
+        let is_place = self.g.tys.is_flexible(pt) || match self.kind_of(p) {
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
+            _ => false,
+        };
+        if pt == types.NEVER {
+            return is_place;
+        }
+        let a = self.place_access(p);
+        match a.kind {
+            AccessKind.Write => self.wrote_place(p),
+            AccessKind.Read => self.report_read_only(&a.ro, p, span, "assign to"),
+            AccessKind.Temp => if pt != types.ERROR {
+                self.error(span, format("invalid left-hand side of assignment"));
+            },
+        }
+        is_place
+    }
+
+    /// Where an assignment to the place `p` puts its value (for messages).
+    pub fn dest_of(self, p: i64) -> Dest {
+        match self.kind_of(p) {
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) => match self.holder(p) {
+                Some(h) => Dest { kind: DestKind.Var, a: h.name.clone(), b: [], ty: match self.kind_of(p) {
+                    hir.ExprKind.Local(id) => var_local(id),
+                    _ => VAR_GLOBAL,
+                } },
+                None => dest(DestKind.Other),
+            },
+            hir.ExprKind.Field(b, i) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Struct(id) => Dest { kind: DestKind.Field, a: self.g.tys.structs[id].name.clone(), b: self.g.tys.structs[id].fields[i].name.clone(), ty: 0 },
+                _ => dest(DestKind.Other),
+            },
+            _ => dest(DestKind.Other),
+        }
+    }
+
+    /// The value of `p op= v` on a built-in type `pt`: a shift's amount any integer, `&=`,
+    /// `|=`, `^=` on an integer or `bool`, the others on an integer or `f64`.
+    fn compound_operand(var self, op: ast.BinOp, pt: i64, value: i64, span: Span) -> i64 {
+        if self.g.tys.is_flexible(pt) {
+            return self.expr(value, None);
+        }
+        let sym = ast.binop_symbol(op);
+        match op {
+            ast.BinOp.Shl | ast.BinOp.Shr => {
+                if !self.g.tys.is_int(pt) {
+                    self.error(span, format("`", sym, "=` needs an integer, found ", self.show(pt)));
+                }
+                let v = self.expr(value, None);
+                self.require_int(v, self.ast_span(value), "shift amount");
+                v
+            }
+            ast.BinOp.And | ast.BinOp.Or | ast.BinOp.Xor => {
+                if !(self.g.tys.is_int(pt) || pt == types.BOOL) {
+                    self.error(span, format("`", sym, "=` needs an integer or bool, found ", self.show(pt)));
+                }
+                self.expr_as(value, pt)
+            }
+            _ => {
+                if !self.g.tys.is_int(pt) && pt != types.F64 {
+                    self.error(span, format("`", sym, "=` needs an integer or f64, found ", self.show(pt)));
+                }
+                self.expr_as(value, pt)
+            }
+        }
+    }
+}
+
+impl Ck {
+    // ---- places: read-only views of view structs and owners (LT-S, V-b) ----
+
+    /// Is the place `p` reached through a read-only view of a view struct or of a rule 1
+    /// owner (milestone V-b, plan §37.4.5, VB49; LT-S), or is it an element of a read-only
+    /// slice whose elements hold views? Every place reached through one, by any path, is
+    /// read-only.
+    pub fn ro_through_vs(var self, p: i64) -> bool {
+        match self.kind_of(p) {
+            hir.ExprKind.Deref(x) => {
+                let xt = self.ty_of(x);
+                match self.g.tys.ty(xt) {
+                    Type.Ptr(t, View.Const) => self.g.tys.view_struct(t) || self.g.tys.lts_owner(t),
+                    Type.Ptr(_, View.Own) => self.g.tys.lts_owner(xt) && self.ro_through_vs(x),
+                    _ => false,
+                }
+            }
+            hir.ExprKind.Index(b, _) => {
+                let bt = self.ty_of(b);
+                if self.g.tys.lts_owner(bt) {
+                    return self.ro_through_vs(b);
+                }
+                match self.g.tys.ty(bt) {
+                    Type.Slice(t, View.Const) => self.g.tys.held_target(t) || self.g.tys.view_writes(t),
+                    _ => false,
+                }
+            }
+            hir.ExprKind.Field(b, _) => self.ro_through_vs(b),
+            hir.ExprKind.Temp(x, _) => self.ro_through_vs(x),
+            hir.ExprKind.MoveOut(x) => self.ro_through_vs(x),
+            _ => false,
+        }
+    }
+
+    /// The read-only type of `t` (milestone V-b, plan §37.4.5, VB49): each writable view in
+    /// it (`*T`, `[]T`, `*dyn Tr`), at any depth through arrays, boxes, tuples and generic
+    /// enums (`Option`, `Result`), read-only.
+    pub fn ro_type(var self, t: i64) -> i64 {
+        match self.g.tys.ty(t) {
+            Type.Ptr(e, View.Mut) => self.g.tys.mk(Type.Ptr(e, View.Const)),
+            Type.Slice(e, View.Mut) => self.g.tys.mk(Type.Slice(e, View.Const)),
+            Type.DynPtr(dt, View.Mut) => self.g.tys.mk(Type.DynPtr(dt, View.Const)),
+            Type.Array(e, n) => {
+                let r = self.ro_type(e);
+                if r == e { t } else { self.g.tys.mk(Type.Array(r, n)) }
+            }
+            Type.Ptr(e, View.Own) => {
+                let r = self.ro_type(e);
+                if r == e { t } else { self.g.tys.mk(Type.Ptr(r, View.Own)) }
+            }
+            Type.Struct(id) => {
+                if !self.g.tys.structs[id].tuple {
+                    return t;
+                }
+                let fs = self.g.tys.sfields(id);
+                var ro: [dyn]i64 = [];
+                var same = true;
+                for f in fs.iter() {
+                    let r = self.ro_type(*f);
+                    same = same && r == *f;
+                    ro.push(r);
+                }
+                if same {
+                    return t;
+                }
+                let l = self.g.tys.list(ro[..]);
+                let sid = self.g.tys.tuple(l);
+                self.g.tys.struct_ty(sid)
+            }
+            Type.Tagged(e) => {
+                let Some(gen) = self.g.tys.enums[e].generic else { return t };
+                let args = self.g.tys.elems(gen.args);
+                var ro: [dyn]i64 = [];
+                var same = true;
+                for a in args.iter() {
+                    let r = self.ro_type(*a);
+                    same = same && r == *a;
+                    ro.push(r);
+                }
+                if same {
+                    return t;
+                }
+                let l = self.g.tys.list(ro[..]);
+                let eid = self.g.tys.intern_enum(gen.b, l);
+                self.g.tys.tagged(eid)
+            }
+            _ => t,
+        }
+    }
+
+    /// The declared type of the place `p`, without the read-only type that reading it
+    /// through a read-only view gave it (LTSfu9, LD305): a struct's field's declared type, an
+    /// array element of its base's declared type, a rule 1 owner's element type, a pointer's
+    /// target. Anything else (a tuple's field included) keeps the type reading gave it.
+    pub fn declared_type(var self, p: i64) -> i64 {
+        match self.kind_of(p) {
+            hir.ExprKind.Field(b, i) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Struct(id) => if !self.g.tys.structs[id].tuple && i < self.g.tys.structs[id].fields.len {
+                    self.g.tys.structs[id].fields[i].ty
+                } else {
+                    self.ty_of(p)
+                },
+                _ => self.ty_of(p),
+            },
+            hir.ExprKind.Index(b, _) => {
+                let bt = self.ty_of(b);
+                if let Type.Array(_, _) = self.g.tys.ty(bt) {
+                    let d = self.declared_type(b);
+                    return match self.g.tys.elem(d) {
+                        Some(e) => e,
+                        None => self.ty_of(p),
+                    };
+                }
+                if self.g.tys.lts_owner(bt) {
+                    return match self.g.tys.elem(bt) {
+                        Some(e) => e,
+                        None => self.ty_of(p),
+                    };
+                }
+                self.ty_of(p)
+            }
+            hir.ExprKind.Deref(x) => {
+                let d = self.declared_type(x);
+                match self.g.tys.ty(d) {
+                    Type.Ptr(t, _) => t,
+                    _ => self.ty_of(p),
+                }
+            }
+            hir.ExprKind.Temp(x, _) => self.declared_type(x),
+            hir.ExprKind.MoveOut(x) => self.declared_type(x),
+            _ => self.ty_of(p),
+        }
+    }
+}
+
+impl Ck {
+    // ---- places: `&`, `*`, `alloc` ----
+
+    /// Is `p` a place: a local, a top-level variable, a field, an element or a `*`?
+    fn place_kind(self, p: i64) -> bool {
+        match self.kind_of(p) {
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
+            _ => false,
+        }
+    }
+
+    /// `is_f8_addr`'s place: a local, through fields of tuples and view structs, or a view's
+    /// target (a `*T` or `*const T`, not a box or a raw pointer).
+    fn f8_place_ok(var self, x: i64, top: bool) -> bool {
+        let s = self.strip(x);
+        match self.kind_of(s) {
+            hir.ExprKind.Local(_) => true,
+            hir.ExprKind.Deref(b) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Ptr(_, View.Mut | View.Const) => true,
+                _ => false,
+            },
+            hir.ExprKind.Field(b, _) => {
+                let bt = self.ty_of(b);
+                (self.g.tys.tuple_like(bt) || self.g.tys.view_struct(bt)) && self.f8_place_ok(b, false)
+            }
+            _ => false,
+        }
+    }
+
+    /// A place main reads as static storage (milestone LT1+, LD542): a plain struct's field
+    /// (not a view struct's or a tuple's), at any depth.
+    fn is_static_place(var self, p: i64) -> bool {
+        let s = self.strip(p);
+        match self.kind_of(s) {
+            hir.ExprKind.Field(b, _) => {
+                let bt = self.ty_of(b);
+                (!self.g.tys.tuple_like(bt) && !self.g.tys.view_struct(bt)) || self.is_static_place(b)
+            }
+            _ => false,
+        }
+    }
+
+    /// Is `&p` one of milestone LT1+'s F8 forms (plan §38.35 F8, LD516): a place of a local
+    /// (through fields of tuples and view structs, or through a view) holding a `str` or only
+    /// read-only views; not static storage (`is_static_place`), whose `&` main already takes,
+    /// nor a view's whole target (`&*v`), nor `take`'s argument reached through a view
+    /// struct?
+    fn is_f8_addr(var self, p: i64) -> bool {
+        let t = self.ty_of(p);
+        let s = self.strip(p);
+        let deref = match self.kind_of(s) {
+            hir.ExprKind.Deref(_) => true,
+            _ => false,
+        };
+        self.g.tys.f8_pointee(t) && !deref && self.f8_place_ok(p, true) && !self.is_static_place(p) && !(self.take_arg && self.through_vs(p))
+    }
+
+    /// `take(&p.opt)` of a view-holding `Option` field reached through a
+    /// view of a view struct (milestone V-b, VB50, VB55): `take`'s
+    /// argument only.
+    fn take_opt_field(var self, p: i64) -> bool {
+        if !self.take_arg {
+            return false;
+        }
+        let hir.ExprKind.Field(_, _) = self.kind_of(p) else { return false };
+        let t = self.ty_of(p);
+        let Type.Tagged(id) = self.g.tys.ty(t) else { return false };
+        let option = match self.g.tys.enums[id].generic {
+            Some(g) => g.b == types.Builtin.Option,
+            None => false,
+        };
+        option && self.g.tys.view_like(t) && self.through_vs(p)
+    }
+
+    /// Is the place `p` a field (at any depth) of a view struct reached through a view of one
+    /// (milestone V-b, VB55): `self.peeked`, `p.a.b`?
+    fn through_vs(var self, p: i64) -> bool {
+        match self.kind_of(p) {
+            hir.ExprKind.Field(b, _) => {
+                if let hir.ExprKind.Deref(x) = self.kind_of(b) {
+                    if self.g.tys.viewed_struct(self.ty_of(x)).is_some() {
+                        return true;
+                    }
+                }
+                self.g.tys.view_struct(self.ty_of(b)) && self.through_vs(b)
+            }
+            _ => false,
+        }
+    }
+
+    /// Is the place `p` an element (at any depth) of a tuple holding views (milestone Q)?
+    fn in_view_tuple(var self, p: i64) -> bool {
+        match self.kind_of(p) {
+            hir.ExprKind.Field(b, _) => {
+                let bt = self.ty_of(b);
+                self.g.tys.is_tuple(bt) && (self.g.tys.view_like(bt) || self.in_view_tuple(b))
+            }
+            _ => false,
+        }
+    }
+
+    /// Is the place `p` reached through a raw pointer (`*r`, `(*r).f`, an element of a
+    /// `[]raw T`)?
+    fn through_raw(self, p: i64) -> bool {
+        match self.kind_of(p) {
+            hir.ExprKind.Deref(x) => match self.g.tys.ty(self.ty_of(x)) {
+                Type.Ptr(_, View.Raw) => true,
+                _ => false,
+            },
+            hir.ExprKind.Field(b, _) => self.through_raw(b),
+            hir.ExprKind.Index(b, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Slice(_, View.Raw) | Type.Ptr(_, View.Raw) => true,
+                _ => self.through_raw(b),
+            },
+            _ => false,
+        }
+    }
+
+    /// A place's text, of locals, fields and `*` (milestone V-b, for messages): `lx.src`,
+    /// `self.lx`; None for any other place.
+    fn place_words(self, p: i64) -> Option<String> {
+        match self.kind_of(p) {
+            hir.ExprKind.Local(id) => Some(self.f.locals[id].name.clone()),
+            hir.ExprKind.Deref(x) => self.place_words(x),
+            hir.ExprKind.Field(b, i) => {
+                let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) else { return None };
+                if i >= self.g.tys.structs[id].fields.len {
+                    return None;
+                }
+                let bw = self.place_words(b)?;
+                Some(format(bw, ".", self.g.tys.structs[id].fields[i].name))
+            }
+            _ => None,
+        }
+    }
+
+    /// A writable view made from a raw pointer (`r as *T`, `&*r`, `&(*r).f`) of a `T` that
+    /// owns something (milestone A, the core verification's M1-b, decided by Claude): an
+    /// assignment through the view drops the old value, so the memory must already hold a
+    /// valid `T`, which C's or recycled memory doesn't. A lint warning.
+    pub fn raw_view_warning(var self, span: Span, t: i64) {
+        if !self.g.tys.owns(t) || self.g.tys.view_like(t) {
+            return;
+        }
+        let shown = self.show(t);
+        self.diags.push(
+            Diag.lint_warning("writable_view_from_raw", span, format("a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `", shown, "`"))
+            .note(None, format("`", shown, "` owns memory, and the old value an assignment replaces is dropped; memory from C (`c.malloc`) or recycled holds no value, only bytes"))
+            .help(format("write uninitialised memory through the raw pointer (`*r = v`, `(*r).f = v`), which drops nothing, and make the view after that")),
+        );
+    }
+
+    fn addr_of(var self, x: i64, expected: Option<i64>, span: Span) -> i64 {
+        let cast_back = self.f.raw_cast_operand;
+        self.f.raw_cast_operand = false;
+        let hint = match expected {
+            Some(t) => match self.g.tys.ty(t) {
+                Type.Ptr(e, _) => Some(e),
+                _ => None,
+            },
+            None => None,
+        };
+        let p0 = self.expr(x, hint);
+        // `&g[i].f` where a `*T` is expected: written through `index_mut`.
+        let want_mut = match expected {
+            Some(t) => match self.g.tys.ty(t) {
+                Type.Ptr(_, View.Mut) => true,
+                _ => false,
+            },
+            None => false,
+        };
+        let p = if want_mut { self.writable_place(p0) } else { p0 };
+        let xspan = self.ast_span(x);
+        let pt = self.ty_of(p);
+        if pt == types.NEVER {
+            return p;
+        }
+        if pt == types.ERROR {
+            return self.err(span);
+        }
+        if pt == types.UNIT {
+            self.diags.push(
+                Diag.error(xspan, format("can't take a pointer to (): it holds nothing"))
+                .note(None, format("`()` has one value and needs no storage (milestone S), so there is nothing to point to")),
+            );
+            return self.err(span);
+        }
+        let nv = self.mo.addr_no_view;
+        if nv(self, p, xspan) {
+            return self.err(span);
+        }
+        if self.bitfield_of(p) {
+            // (A bitfield has no address: milestone Q2.)
+            let hir.ExprKind.Field(b, i) = self.kind_of(p) else { return self.err(span) };
+            let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) else { return self.err(span) };
+            let msg = format("can't point to the bitfield `", self.g.tys.structs[id].name, ".", self.g.tys.structs[id].fields[i].name, "`: it has no address");
+            self.diags.push(Diag.error(xspan, msg).note(None, format("a bitfield is some of the bits of a byte or more, as in C")).help(format("copy its value into a variable, and use that")));
+            return self.err(span);
+        }
+        if self.is_f8_addr(p) {
+            // (The program has F8 forms; each one's span is recorded, for
+            // f8walk.kl: `f8_form`, `Names.f8_forms`.)
+            let ff = self.mo.f8_form;
+            ff(self, span);
+            let a = self.place_access(p);
+            let view = match a.kind {
+                AccessKind.Write => View.Mut,
+                AccessKind.Read => View.Const,
+                AccessKind.Temp => {
+                    self.error(xspan, format("cannot take the address of a temporary value; store it in a `var` first"));
+                    return self.err(span);
+                }
+            };
+            let ty = self.g.tys.mk(Type.Ptr(pt, view));
+            let x = self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            self.view_made(x);
+            return x;
+        }
+        let is_field = match self.kind_of(p) {
+            hir.ExprKind.Field(_, _) => true,
+            _ => false,
+        };
+        if is_field && self.g.tys.view_like(pt) && self.in_view_tuple(p) {
+            // A view a tuple holds: the tuple's loans follow the variable;
+            // a pointer could store another.
+            let t = self.show(pt);
+            self.diags.push(
+                Diag.error(xspan, format("can't take a pointer to this ", t, ": it is part of a tuple that holds views, which is a view itself"))
+                .note(None, format(names.VIEW_STORAGE_NOTE))
+                .help(format("copy it instead (`let s = t.0;`), or assign to the element (`t.0 = ...`)")),
+            );
+            return self.err(span);
+        }
+        if let hir.ExprKind.Field(b, _) = self.kind_of(p) {
+            if pt == types.STR && self.g.tys.view_struct(self.ty_of(b)) {
+                let what = match self.place_words(p) {
+                    Some(n) => format("`", n, "`"),
+                    None => format("this str"),
+                };
+                let whole = match self.place_words(b) {
+                    Some(n) => format("`&", n, "`"),
+                    None => format("the struct"),
+                };
+                let shown = self.show(self.ty_of(b));
+                self.diags.push(
+                    Diag.error(xspan, format("can't take a pointer to ", what, ", a str a view struct holds"))
+                    .note(None, format("a `", shown, "`'s `str` fields may view text it doesn't own, and a `*str` points only at static storage"))
+                    .help(format("take ", whole, " instead")),
+                );
+                return self.err(span);
+            }
+        }
+        if self.take_opt_field(p) {
+            let view = match self.place_access(p).kind {
+                AccessKind.Write => View.Mut,
+                _ => View.Const,
+            };
+            let ty = self.g.tys.mk(Type.Ptr(pt, view));
+            let x = self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            self.view_made(x);
+            return x;
+        }
+        if let hir.ExprKind.Local(id) = self.kind_of(p) {
+            if pt == types.STR {
+                let n = self.f.locals[id].name.clone();
+                let at = self.f.local_info[id].span;
+                self.diags.push(
+                    Diag.error(xspan, format("can't take a pointer to `", n, "`, a str variable"))
+                    .note(Some(at), format("`", n, "` is declared here"))
+                    .note(None, format("a str variable may view a String's or a parameter's text, and a `*str` stores str values where they could outlive it; copy the str instead")),
+                );
+                return self.err(span);
+            }
+        }
+        if self.g.tys.is_view(pt) && pt != types.STR {
+            let t = self.show(pt);
+            self.diags.push(Diag.error(xspan, format("can't take a pointer to a view (", t, ")")).note(None, format(names.VIEW_STORAGE_NOTE)));
+            return self.err(span);
+        }
+        // (A view closure viewed as a trait object, the operand of the
+        // unsizing coercion: milestone Y, YD33.)
+        let dyn_view = match expected {
+            Some(e) => self.g.tys.nodes[e].tag == types.Tg.DynPtr && self.g.tys.nodes[e].b != View.Own as i64 && self.g.tys.is_closure(pt) && !self.g.tys.has_param(pt),
+            None => false,
+        };
+        if self.g.tys.view_like(pt) && pt != types.STR && !self.g.tys.view_instance(pt) && !self.g.tys.view_struct(pt) && !self.g.tys.lts_owner(pt) && !dyn_view {
+            let closure = self.g.tys.is_closure(pt);
+            let owning = self.g.tys.owning_view_value(pt) && !self.g.tys.view_struct(pt);
+            let t = self.show(pt);
+            // (A view closure: given by copy.)
+            let help = if closure { "pass the closure itself: it is `Copy`, and a copy shares its views" } else if owning { "it owns: move it, or match it in place and take what you need" } else { "copy it instead (it is a value), or match it and take what you need" };
+            self.diags.push(Diag.error(xspan, format("can't take a pointer to ", t, ": it holds a view, so it is a view itself")).note(None, format(names.VIEW_STORAGE_NOTE)).help(format(help)));
+            return self.err(span);
+        }
+        if self.place_kind(p) {
+            let a = self.place_access(p);
+            let view = match a.kind {
+                AccessKind.Write => View.Mut,
+                AccessKind.Read => View.Const,
+                AccessKind.Temp => {
+                    self.error(xspan, format("cannot take the address of a temporary value; store it in a `var` first"));
+                    return self.err(span);
+                }
+            };
+            if view == View.Mut && self.through_raw(p) && !self.no_raw_view_warning && !cast_back {
+                self.raw_view_warning(span, pt);
+            }
+            let target = if view == View.Const && self.ro_through_vs(p) { self.declared_type(p) } else { pt };
+            let ty = self.g.tys.mk(Type.Ptr(target, view));
+            let x = self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            self.view_made(x);
+            return x;
+        }
+        self.error(xspan, format("cannot take the address of a temporary value; store it in a `var` first"));
+        self.err(span)
+    }
+
+    /// Is the place `p` a bitfield (milestone Q2: a field of a struct with bit widths)?
+    fn bitfield_of(self, p: i64) -> bool {
+        if let hir.ExprKind.Field(b, i) = self.kind_of(p) {
+            if let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) {
+                let bits = &self.g.tys.structs[id].bits;
+                return i < bits.len && bits[i] >= 0;
+            }
+        }
+        false
+    }
+
+    fn deref(var self, x: i64, expected: Option<i64>, span: Span) -> i64 {
+        let hint = match expected {
+            Some(t) => Some(self.g.tys.mk(Type.Ptr(t, View.Mut))),
+            None => None,
+        };
+        let p = self.expr(x, hint);
+        let pt = self.ty_of(p);
+        match self.g.tys.ty(pt) {
+            Type.Ptr(t, v) => {
+                if v == View.Raw && !self.raw_needs_unsafe(span, "dereference a raw pointer") {
+                    return self.err(span);
+                }
+                let d = self.mk(hir.ExprKind.Deref(p), t, span);
+                if self.ro_through_vs(d) {
+                    let rt = self.ro_type(t);
+                    self.hir.exprs[d].ty = rt;
+                }
+                d
+            }
+            Type.Never => p,
+            Type.Error => self.err(span),
+            // A trait object (milestone Y, plan §36.7.3).
+            Type.DynPtr(_, _) => {
+                let f = self.dy.deref_dyn;
+                f(self, pt, self.ast_span(x), span)
+            }
+            _ => {
+                self.error(span, format("cannot dereference a value of type ", self.show(pt), " (not a pointer)"));
+                self.err(span)
+            }
+        }
+    }
+
+    /// `alloc(T)`, or `alloc([]T, n)` with `n` the length.
+    fn alloc(var self, te: i64, n: Option<i64>, span: Span) -> i64 {
+        let t = self.resolve_type(te);
+        let tspan = self.g.tree.types[te].span;
+        var nv: Option<i64> = None;
+        if let Some(ne) = n {
+            let v = self.expr(ne, None);
+            self.require_int(v, self.ast_span(ne), "a length");
+            nv = Some(v);
+        }
+        let zero_view = match self.g.tys.ty(t) {
+            Type.Slice(e, View.Mut) => if nv.is_some() { self.g.tys.lts_elem(e) } else { false },
+            Type.Slice(_, _) => false,
+            _ => if nv.is_none() { self.g.tys.lts_elem(t) } else { false },
+        };
+        if zero_view {
+            let shown = self.show(t);
+            self.diags.push(
+                Diag.error(tspan, format("`alloc` can't make ", types.a_code(shown[..]), ": a view has no zero value"))
+                .note(None, format("`alloc` gives zeroed memory, and a view (a `str`, a `*T`, a slice) or a value holding one has no zero value that views anything"))
+                .help(format("make a `", shown, "` value first, then box it (`box x`)")),
+            );
+            return self.err(span);
+        }
+        match self.g.tys.ty(t) {
+            Type.Slice(_, View.Const | View.Raw) => {
+                let w = match self.g.tys.ty(t) {
+                    Type.Slice(_, View.Const) => "const",
+                    _ => "raw",
+                };
+                self.diags.push(
+                    Diag.error(tspan, format("`alloc([]", w, " T, n)` isn't a thing: `alloc([]T, n)` gives a `box []T`, the owner of new memory"))
+                    .note(None, format("write `alloc([]T, n)`: a `box []T` lends a `[]T` or `[]const T` wherever one is needed")),
+                );
+                self.err(span)
+            }
+            Type.Slice(e, _) => {
+                if nv.is_none() {
+                    self.error(span, format("`alloc([]T, n)` needs the number of elements"));
+                    return self.err(span);
+                }
+                if !self.check_size(e, tspan) {
+                    return self.err(span);
+                }
+                let ty = self.g.tys.mk(Type.Slice(e, View.Own));
+                self.mk(hir.ExprKind.Alloc(nv), ty, span)
+            }
+            _ => {
+                if nv.is_some() {
+                    self.error(tspan, format("`alloc(T, n)` needs a slice type `[]T`, not ", self.show(t)));
+                    return self.err(span);
+                }
+                if !self.check_size(t, tspan) {
+                    return self.err(span);
+                }
+                if !self.g.no_view_in(t, tspan, "what a `box` holds", &self.diags) {
+                    return self.err(span);
+                }
+                let ty = self.g.tys.mk(Type.Ptr(t, View.Own));
+                self.mk(hir.ExprKind.Alloc(None), ty, span)
+            }
+        }
+    }
+}
+
+impl Ck {
+    // ---- exprs: fields, and `Type.item` read as a field ----
+
+    /// A type's name as a field's base (`E.Red`, `S.new`, `u8.MAX`,
+    /// `Dev.reg`): what a later step does, or a number's constant here.
+    /// None: an ordinary value.
+    fn type_base(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+        // `Fixed.ONE`: an inherent constant.
+        let ic = self.o.inh_const;
+        if let Some(x) = ic(self, base, field, span) {
+            return Some(x);
+        }
+        // `E.<A>.V`, `Self.V` of a generic enum.
+        if !self.name_is_plain(base) {
+            if let Some(ve) = self.variant_enum(base, field) {
+                return Some(self.variant(ve, field, false, ast.List { start: 0, len: 0 }, base, expected, span));
+            }
+        }
+        // `I.Item.ZERO`, `I.Item.m`: through associated types.
+        if let ast.ExprKind.Field(_, _) = self.ast_kind(base) {
+            if let Some(st) = self.type_path_expr(base) {
+                if let Some(x) = self.assoc_const(st, field, span) {
+                    return Some(x);
+                }
+                if let Some(x) = self.type_trait_value(st, field, expected, span) {
+                    return Some(x);
+                }
+            }
+        }
+        // `E`, `E.<A>`, `S`, `S.<A>` and a generic `impl`'s `Self`
+        // (`lookup_type_name`).
+        if let Some((is_enum, id)) = self.lookup_type_name(base) {
+            if self.g.rec.on {
+                self.record_type_name(is_enum, id, base, "ide.use_/check:type_base#1", "ide.use_/check:type_base#2");
+            }
+            return Some(self.type_name_field(is_enum, id, base, field, expected, span));
+        }
+        let n = match self.ast_kind(base) {
+            ast.ExprKind.Name(n) => n,
+            ast.ExprKind.TypeArgs(_, _) => {
+                if let Some(t) = self.trait_name_expr(base) {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, self.ast_span(base), Def.Trait(t), "ide.use_/check:type_base#3");
+                    }
+                    return Some(self.trait_path_value(t, field, expected, span));
+                }
+                return None;
+            }
+            _ => return None,
+        };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let nsv = format(self.text(n));
+        let ns = nsv[..];
+        let bspan = self.ast_span(base);
+        let k = self.g.key_sym(ns, bspan);
+        // `Trait.m` as a value; `T.ZERO`, `T.m` of a type parameter (or
+        // `Self` that is one): a trait's constant, a trait's function.
+        if let Some(t) = self.trait_name_expr(base) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, bspan, Def.Trait(t), "ide.use_/check:type_base#4");
+            }
+            return Some(self.trait_path_value(t, field, expected, span));
+        }
+        if let Some(r) = self.param_path_value(base, field, expected, span) {
+            return r;
+        }
+        // `Self.ZERO`, `Self.f` of a type that isn't generic (an `impl`
+        // for a number, a struct; `self_type_expr`): a trait's constant or
+        // function; else `Self` read as a value.
+        if ns == "Self" || self.g.trait_ids.get(&k).is_some() {
+            if let Some(st) = self.self_type_expr(base) {
+                if let Some(x) = self.assoc_const(st, field, span) {
+                    return Some(x);
+                }
+                if let Some(x) = self.type_trait_value(st, field, expected, span) {
+                    return Some(x);
+                }
+            }
+            return None;
+        }
+        if self.g.device_ids.get(&k).is_some() || self.g.device_ids.get(&n).is_some() {
+            let f = self.mo.reg_value;
+            let x = f(self, base, field, span);
+            if x >= 0 {
+                return Some(x);
+            }
+        }
+        for p in self.f.tparams.iter() {
+            if self.g.tys.params[*p].name == ns {
+                // (Neither: `T` is checked as an ordinary value.)
+                return None;
+            }
+        }
+        let num = IntTy.from_name(ns);
+        if num.is_none() && ns != "f64" {
+            return None;
+        }
+        if self.g.global_ids.get(&k).is_some() || self.g.func_ids.get(&k).is_some() {
+            return None;
+        }
+        let fname = format(self.text(field.name));
+        // `i64.ZERO`, `f64.ONE`: a trait's constant or function (`assoc_const`,
+        // then `type_trait_value`), unless the number type has an item of
+        // that name of its own (`own`: `MIN`, `MAX`, `BITS`, f64's constants
+        // and methods), which comes first (milestone W).
+        let nt = match num {
+            Some(t) => self.g.tys.int(t),
+            None => types.F64,
+        };
+        let own = match num {
+            Some(_) => fname == "MIN" || fname == "MAX" || fname == "BITS",
+            None => f64_const_bits(fname[..]).is_some() || f64_int_const(fname[..]).is_some() || fname == "from_bits" || hir.FloatOp.method(fname[..]).is_some(),
+        };
+        if !own {
+            if let Some(x) = self.assoc_const(nt, field, span) {
+                return Some(x);
+            }
+            if let Some(x) = self.type_trait_value(nt, field, expected, span) {
+                return Some(x);
+            }
+        }
+        let Some(t) = num else {
+            return Some(self.f64_const(field, span));
+        };
+        let ty = self.g.tys.int(t);
+        if self.g.rec.on && (fname == "MIN" || fname == "MAX") {
+            ide.use_(&self.g.rec, field.span, Def.Builtin(format(if fname == "MIN" { "int.MIN" } else { "int.MAX" })), "ide.use_/check:type_base#5");
+        }
+        if fname == "MIN" {
+            let v = ovf.range_lo(t);
+            return Some(self.mk(hir.ExprKind.Int(v.lo), ty, span));
+        }
+        if fname == "MAX" {
+            let v = ovf.range_hi(t);
+            return Some(self.mk(hir.ExprKind.Int(v.lo), ty, span));
+        }
+        var cands: [dyn]String = [];
+        cands.push(format("MIN"));
+        cands.push(format("MAX"));
+        self.diags.push(
+            Diag.error(field.span, format(t.name(), " has no associated item `", fname, "`"))
+            .note(None, format("an integer type's associated constants are `MIN` and `MAX`"))
+            .did_you_mean(fname[..], field.span, cands[..], "did_you_mean/check:type_base#1"));
+        Some(self.err(span))
+    }
+
+    /// Does any trait declare a constant or function `n` (which `T.n`
+    /// may name)?
+    fn trait_named_const(self, n: str) -> bool {
+        for d in self.g.tys.traits.defs.iter() {
+            for m in d.methods.iter() {
+                if m.name == n {
+                    return true;
+                }
+            }
+            for c in d.consts.iter() {
+                if c.name == n {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn field(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
+        // Only this access is the place written (milestone Q2).
+        let store = self.union_store;
+        self.union_store = false;
+        if let Some(x) = self.type_base(base, field, expected, span) {
+            return x;
+        }
+        if let ast.ExprKind.Field(_, _) = self.ast_kind(base) {
+            if self.device_path(base) {
+                let f = self.mo.reg_value;
+                let x = f(self, base, field, span);
+                if x >= 0 {
+                    return x;
+                }
+            }
+        }
+        let b = self.expr(base, None);
+        let x = self.field_access(b, self.ast_span(base), field, span, false);
+        self.union_access(x, field, store);
+        x
+    }
+
+    /// `==`, `!=` or an ordering of values of type `t` holding a union: refused (as in Rust:
+    /// which field would it compare?). True when reported.
+    fn union_compare(var self, t: i64, op: str, span: Span) -> bool {
+        let Some(u) = self.g.tys.holds_union(t) else { return false };
+        let is_union = match self.g.tys.ty(t) {
+            Type.Struct(id) => self.g.tys.structs[id].union,
+            _ => false,
+        };
+        let what = if is_union { format("the union `", u, "`") } else { format(self.show(t), ", which holds the union `", u, "`") };
+        self.diags.push(
+            Diag.error(span, format("`", op, "` can't compare ", what))
+            .note(None, format("a union doesn't know which of its fields it holds, so there is nothing to compare (as in Rust)"))
+            .help(format("compare the field you know it holds, in `unsafe`")),
+        );
+        true
+    }
+
+    /// Reading a union's field, or pointing to
+    /// it, needs `unsafe`; writing one (`store`) doesn't.
+    fn union_access(var self, e: i64, field: ast.Ident, store: bool) {
+        let hir.ExprKind.Field(b, _) = self.kind_of(e) else { return };
+        let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) else { return };
+        if !self.g.tys.structs[id].union || store {
+            return;
+        }
+        if self.f.unsafe_depth > 0 {
+            self.f.unsafe_used += 1;
+            return;
+        }
+        let name = self.g.tys.structs[id].name.clone();
+        let fname = format(self.text(field.name));
+        self.diags.push(Diag.error(field.span, format("using the field `", fname, "` of the union `", name, "` needs an `unsafe` block"))
+            .note(None, format("a union's fields share their bytes, so reading one (or pointing to it) may see another field's value; only writing one (`u.f = v`) is safe"))
+            .help(format("write the use inside `unsafe { ... }`, where knowing which field was written last is up to you")));
+    }
+
+    /// A literal written to a bitfield must fit in
+    /// its width (a run-time value is cut, as in C).
+    fn bit_fits(var self, id: i64, i: i64, v: i64) {
+        let hir.ExprKind.Int(bits) = self.kind_of(v) else { return };
+        let Type.Int(t) = self.g.tys.ty(self.ty_of(v)) else { return };
+        let Some(w) = self.g.tys.structs[id].bit_width(i) else { return };
+        if w >= 64 {
+            return;
+        }
+        let (fits, ns, los, his) = if t.signed() {
+            let n = bits as i64;
+            let lo = 0 - (1 << (w - 1));
+            let hi = (1 << (w - 1)) - 1;
+            (n >= lo && n <= hi, format(n), format(lo), format(hi))
+        } else {
+            let hi = ((1 as u64) << (w as u64)) - 1;
+            (bits <= hi, format(bits), format("0"), format(hi))
+        };
+        if fits {
+            return;
+        }
+        let sname = self.g.tys.structs[id].name.clone();
+        let fname = self.g.tys.structs[id].fields[i].name.clone();
+        let unit = if w == 1 { "bit" } else { "bits" };
+        self.diags.push(Diag.error(self.span_of(v), format(ns, " doesn't fit in the bitfield `", sname, ".", fname, "` (", w, " ", unit, " of ", t.name(), ": ", los, "..=", his, ")"))
+            .note(None, format("a value that doesn't fit is cut to the field's bits, as in C; a literal that doesn't is surely a mistake")));
+    }
+
+    /// `b0.field` once the base is checked: a struct's field (or a built-in's, a range's),
+    /// through views. With `call`, the field is called (`b.f(...)`), a method of that name having
+    /// been looked for before: none here is an error. Without, a method named is refused (it
+    /// must be called).
+    pub fn field_access(var self, b0: i64, base_span: Span, field: ast.Ident, span: Span, call: bool) -> i64 {
+        let fname = format(self.text(field.name));
+        if let Type.Ptr(_, View.Raw) = self.g.tys.ty(self.ty_of(b0)) {
+            if !self.raw_needs_unsafe(base_span, "read a field through a raw pointer") {
+                return self.err(span);
+            }
+        }
+        if !call {
+            if let Some(o) = owner_of(&self.g.tys, self.ty_of(b0)) {
+                let mk = hir.IdPair { a: o, b: field.name };
+                if let Some(fidp) = self.g.methods.get(&mk) {
+                    let fid = *fidp;
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Func(fid), "ide.use_/check:field_access#1");
+                    }
+                    let tn = self.g.owner_name(o);
+                    let at = self.g.funcs[fid].span;
+                    let has_recv = match self.g.funcs[fid].method {
+                        Some(m) => m.recv.is_some(),
+                        None => false,
+                    };
+                    let d = if has_recv {
+                        Diag.error(field.span, format("`", fname, "` is a method of `", tn, "`, so it must be called: `.", fname, "(...)`"))
+                            .note(Some(at), format("it is declared here"))
+                            .help(format("as a function value, it is `", tn, ".", fname, "` (it takes the receiver as its first argument)"))
+                    } else {
+                        Diag.error(field.span, format("`", fname, "` is an associated function of `", tn, "` (it has no `self`), so it isn't reached through a value"))
+                            .note(Some(at), format("it is declared here"))
+                            .help(format("call it `", tn, ".", fname, "(...)`"))
+                    };
+                    self.diags.push(d);
+                    return self.err(span);
+                }
+            }
+        }
+        if !call && self.builtin_receiver(self.ty_of(b0)).is_some() {
+            return self.builtin_field(b0, field, span);
+        }
+        let b = self.auto_deref(b0);
+        let bt = self.ty_of(b);
+        if self.g.tys.range_of(bt).is_some() {
+            if let Some(x) = self.range_field(b, field, call, span) {
+                return x;
+            }
+        }
+        if call {
+            if let Type.Struct(id) = self.g.tys.ty(bt) {
+                if let Some(g) = self.g.tys.structs[id].generic {
+                    if self.g.tys.has_param(g.t) {
+                        let shown = self.show(bt);
+                        self.error(field.span, format("`", fname, "` of ", types.a_code(shown[..]), " needs its ends to be of an integer type, and a type parameter can't promise that"));
+                        return self.err(span);
+                    }
+                }
+            }
+        }
+        // (An `Option`'s or `Result`'s: the enum arm below, whose message
+        // lists the methods, the traits' too.)
+        match self.g.tys.ty(bt) {
+            Type.Struct(id) => {
+                if self.g.tys.is_closure(bt) {
+                    // A closure: its captures aren't fields, and it has no
+                    // methods; it is called, `f(x)`.
+                    let shown = self.show(bt);
+                    if call && (fname == "call" || fname == "call_mut" || fname == "call_once") {
+                        self.diags.push(Diag.error(field.span, format("`", fname, "` can't be called by its name: call the value, `f(x)`"))
+                            .note(None, format("closures and function values are called with parentheses; `f(x)` makes the `Fn` trait's call")));
+                    } else {
+                        let what = if call { "method" } else { "field" };
+                        self.diags.push(Diag.error(field.span, format(types.a_code(shown[..]), " has no ", what, " `", fname, "`"))
+                            .note(None, format("a closure's captures aren't fields, and a closure has no methods: it is called, `f(x)`")));
+                    }
+                    return self.err(span);
+                }
+                var found = -1;
+                for i in 0..self.g.tys.structs[id].fields.len {
+                    if self.g.tys.structs[id].fields[i].name == fname {
+                        found = i;
+                        break;
+                    }
+                }
+                if found >= 0 {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Field(id, found), "ide.use_/check:field_access#2");
+                    }
+                    var t = self.g.tys.structs[id].fields[found].ty;
+                    if self.ro_through_vs(b) {
+                        t = self.ro_type(t);
+                    }
+                    return self.mk(hir.ExprKind.Field(b, found), t, span);
+                }
+                let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
+                let nf = self.g.tys.structs[id].fields.len;
+                // (A tuple's message comes first: no methods are listed.)
+                if self.g.tys.structs[id].tuple {
+                    let which = if nf == 1 { format("`.0`") } else { format("`.0` to `.", nf - 1, "`") };
+                    self.error(field.span, format("the tuple ", self.g.tys.structs[id].name, " has no element `.", fname, "`: it has ", nf, " (", which, ")"));
+                    return self.err(span);
+                }
+                if call {
+                    return self.no_method(bt, field, span);
+                }
+                var fl: String = [];
+                var cands: [dyn]String = [];
+                for f in self.g.tys.structs[id].fields.iter() {
+                    if fl.len > 0 {
+                        append(&fl, ", ");
+                    }
+                    append(&fl, f.name);
+                    cands.push(f.name.clone());
+                }
+                let d = Diag.error(field.span, format("struct `", dn, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
+                self.diags.push(d.did_you_mean(fname[..], field.span, cands[..], "did_you_mean/check:field_access#1"));
+                self.err(span)
+            }
+            Type.Enum(_) | Type.Tagged(_) => {
+                if call {
+                    return self.no_method(bt, field, span);
+                }
+                self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
+                self.err(span)
+            }
+            Type.Array(_, _) | Type.Slice(_, _) | Type.Str | Type.Dyn(_) | Type.String => {
+                if fname == "len" {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Builtin(format("len")), "ide.use_/check:field_access#3");
+                    }
+                    return self.mk(hir.ExprKind.Len(b), types.I64, span);
+                }
+                let growable = self.g.tys.is_growable(bt);
+                if growable && fname == "cap" {
+                    if self.g.rec.on {
+                        ide.use_(&self.g.rec, field.span, Def.Builtin(format("cap")), "ide.use_/check:field_access#4");
+                    }
+                    return self.mk(hir.ExprKind.Cap(b), types.I64, span);
+                }
+                if call {
+                    return self.no_method(bt, field, span);
+                }
+                self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
+                self.err(span)
+            }
+            Type.Never => b,
+            Type.Error => self.err(span),
+            Type.F64 if !call => {
+                let fname2 = format(self.text(field.name));
+                if hir.FloatOp.method(fname2[..]).is_some() {
+                    self.diags.push(Diag.error(field.span, format("`", fname2, "` is a method of f64, so it must be called: `.", fname2, "()`")).note(None, format("f64's methods aren't function values")));
+                } else {
+                    self.error(field.span, format("type f64 has no field `", fname2, "`"));
+                }
+                self.err(span)
+            }
+            _ => {
+                if call {
+                    return self.no_method(bt, field, span);
+                }
+                // A trait object (milestone Y, plan §36.7.3): no fields.
+                if self.is_dyn_ptr(bt) {
+                    let f = self.dy.no_fields;
+                    return f(self, bt, field.span, span);
+                }
+                self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
+                self.err(span)
+            }
+        }
+    }
+}
+
+impl Ck {
+    // ---- places: places a view can't take, `shared` variables, packed fields ----
+
+    /// The `shared` variable place `p` is part of (through elements and
+    /// fields of arrays and structs), if any.
+    fn shared_var(self, p: i64) -> Option<i64> {
+        match self.kind_of(p) {
+            hir.ExprKind.Global(g) => if self.g.globals[g].shared { Some(g) } else { None },
+            hir.ExprKind.Index(b, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Array(_, _) | Type.Struct(_) => self.shared_var(b),
+                _ => None,
+            },
+            hir.ExprKind.Field(b, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Array(_, _) | Type.Struct(_) => self.shared_var(b),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// When place `p` is in a field of a packed struct whose packing breaks
+    /// the field's alignment (through fields and arrays' elements): the
+    /// packed struct's name and the field's.
+    fn misaligned_at(var self, p: i64) -> Option<(String, String)> {
+        match self.kind_of(p) {
+            hir.ExprKind.Field(b, i) => {
+                let Type.Struct(sid) = self.g.tys.ty(self.ty_of(b)) else { return None };
+                if i >= self.g.tys.structs[sid].fields.len {
+                    return None;
+                }
+                let ft = self.g.tys.structs[sid].fields[i].ty;
+                let al = self.g.tys.size_align(ft).align;
+                if al <= 1 {
+                    return None;
+                }
+                if let Some(n) = self.g.tys.structs[sid].packed {
+                    if al > n {
+                        return Some((self.g.tys.structs[sid].name.clone(), self.g.tys.structs[sid].fields[i].name.clone()));
+                    }
+                }
+                self.misaligned_at(b)
+            }
+            hir.ExprKind.Index(b, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Array(_, _) => if self.g.tys.size_align(self.ty_of(p)).align > 1 { self.misaligned_at(b) } else { None },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `shared_no_view`: a pointer or slice into a `shared` variable.
+    fn shared_no_view(var self, p: i64, span: Span, what: str) {
+        let Some(id) = self.shared_var(p) else { return };
+        let name = self.g.globals[id].name.clone();
+        self.diags.push(Diag.error(span, format("can't ", what, " the `shared` variable `", name, "`"))
+            .note(None, format("every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first")));
+    }
+
+    /// `misaligned_no_view`: a pointer or slice into a field of a packed
+    /// struct.
+    fn misaligned_no_view(var self, p: i64, span: Span, what: str) {
+        let Some((sname, fname)) = self.misaligned_at(p) else { return };
+        let pt = self.ty_of(p);
+        let t = self.show(pt);
+        let a = self.g.tys.size_align(pt).align;
+        self.diags.push(Diag.error(span, format("can't ", what, " this ", t, ": it is in the field `", fname, "` of the packed struct `", sname, "`, which may be misaligned"))
+            .note(None, format("a pointer or slice to a ", t, " must be ", a, "-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address"))
+            .help(format("copy it into a local first (`let v = x.", fname, ";`), and write it back with an assignment")));
+    }
+
+    /// The `shared` place `p` (`shared_no_view`), else the packed field
+    /// (`misaligned_no_view`), reported; with `both` (a slice: the check
+    /// goes on after either) each, and false. True when one was reported
+    /// and the caller stops.
+    fn no_view(var self, p: i64, span: Span, what: str, both: bool) -> bool {
+        if self.shared_var(p).is_some() {
+            self.shared_no_view(p, span, what);
+            if !both {
+                return true;
+            }
+        }
+        if self.misaligned_at(p).is_some() {
+            self.misaligned_no_view(p, span, what);
+            return !both;
+        }
+        false
+    }
+
+    /// `addr_of`'s places with no address: a register's value, a `shared`
+    /// variable and a packed field (true when reported).
+    fn addr_no_view(var self, p: i64, xspan: Span) -> bool {
+        if let hir.ExprKind.RegRead(_) = self.kind_of(p) {
+            self.error(xspan, format("a device register has no address to point to (each use reads the register)"));
+            return true;
+        }
+        self.no_view(p, xspan, "point to", false)
+    }
+
+    /// `slice`'s: a slice of a `shared` variable or a packed field is
+    /// reported, and the slice goes on.
+    fn slice_no_view(var self, p: i64, bspan: Span) {
+        self.no_view(p, bspan, "slice", true);
+    }
+
+    /// `bitfield_no_view`: a bitfield has no address (true when reported).
+    fn bitfield_no_view(var self, p: i64, span: Span, what: str) -> bool {
+        if !self.bitfield_of(p) {
+            return false;
+        }
+        let hir.ExprKind.Field(b, i) = self.kind_of(p) else { return false };
+        let Type.Struct(id) = self.g.tys.ty(self.ty_of(b)) else { return false };
+        let msg = format("can't ", what, " the bitfield `", self.g.tys.structs[id].name, ".", self.g.tys.structs[id].fields[i].name, "`: it has no address");
+        self.diags.push(Diag.error(span, msg).note(None, format("a bitfield is some of the bits of a byte or more, as in C")).help(format("copy its value into a variable, and use that")));
+        true
+    }
+}

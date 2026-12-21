@@ -152,7 +152,27 @@ moves its type table into the `hir.Program`, and the rest is dropped.
 
 ### 2.3 Check
 
-check.kl is the large one (about 30,000 lines). `check.check` walks every function, constant and
+The checker, module `check`, is the large one (about 30,700 lines): check.kl and eleven module
+parts, split by domain (P8c, SELF_HOSTING_PLAN §121; check.kl's header lists them, and each
+`// ---- ... ----` section header starts with its domain's word):
+
+| file | lines | holds |
+|---|---|---|
+| check.kl | 3,292 | the `use`s and `part` lines; the state types (`Ck`, `Fs`, `Frame`, `Done`, ...), the entry, the functions, locals, the item-level passes, the handlers', associated constants' and closures' bodies; the top-level variables, array lengths, `give_lens`, constant folding's environment, a type's inherent constants |
+| check_exprs.kl | 3,939 | types expected and found, conversions, literals, blocks and statements, control flow, `if`, indexing and slicing, arrays, struct literals, tuples and labelled blocks, range values, `Option` and `Result`, variants as values |
+| check_ops.kl | 2,207 | operators on built-in types and, through the `ops` traits, the program's (indexing and `op=` too); `as`, an integer to a C-like enum, the number types' items, f64's tables, `box e`, `size_of` |
+| check_places.kl | 1,973 | places: what can be written, read-only views, assignment, `&`, `*`, `alloc`, fields, places a view can't take |
+| check_calls.kl | 2,824 | `f(...)`, built-ins and arguments, C variadic arguments, `assert`; trait objects (`DynOutlined`, coercions to `dyn`, calls through a trait object) |
+| check_methods.kl | 2,745 | `x.m(...)` and `T.f(...)`, receivers, the vector's and built-in receivers' methods, trait method calls, `Trait.m(...)`, type arguments written, no method `m` |
+| check_closures.kl | 1,678 | the closure expression, its captures, struct and body function; calls of closures and `Fn`-bounded values |
+| check_iter.kl | 2,977 | `for`, `into_iter` and the adapters, `Option`'s and `Result`'s combinators, `collect`, a range's fields and methods |
+| check_patterns.kl | 2,278 | patterns, `match` and its coverage, `if let`, `while let`, let-else |
+| check_traits.kl | 2,474 | bounds and their messages and fixes, a function's own `where`, `Into` by `From`, trait functions as values, qualified paths, `ambiguous` |
+| check_infer.kl | 3,011 | generic calls, type arguments, admissions (LT2w, R3′, R9), instances, generic traits' candidates, LT2's sets and helpers, the expansive-cycle edges |
+| check_machine.kl | 1,348 | device registers, consuming reads, `wait until`, `critical`, atomics, `interrupt` and `every` handlers |
+
+A part has no `use`s (check.kl's serve all), and its items come after check.kl's in the
+checker's order, in the `part` lines' order (so in klk's IR too). `check.check` walks every function, constant and
 global initialiser with a checker `Ck` that owns the `Names`, the diagnostics and the arenas of the
 typed tree (`hir.Hir`), and a per-function state `Fs`. It produces the typed tree: every
 expression has a type, every method call is resolved to a function or a trait method, every
@@ -866,7 +886,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
    `dump-ast` prints it, and klfmt.kl so `fmt` keeps it (add it to tests/fmt).
 3. Names: merge.kl if it has a name that must be resolved, collect.kl / names.kl if it declares
    something, types.kl if it is a new type form.
-4. Check: check.kl (find the nearest existing form with `grep -n 'ExprKind.Foo'`), hir.kl for its typed
+4. Check: check.kl and its parts (find the nearest existing form with `grep -n 'ExprKind.Foo' klk/check*.kl`), hir.kl for its typed
    form, cover.kl if it is a pattern. Decide its ownership behaviour: what it moves, what it borrows,
    whether it makes views (graph.kl cases and invariant 2, holders.kl, hir.kl `sources_of`).
 5. Mono and lower: mono.kl if it contains types or calls (invariants 4 and 5); lower.kl for the IR;
@@ -885,7 +905,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
 2. Find the stage that decides: run `klc check` for the diagnostic; `klc build FILE.kl --dump-at B`
    (or C, D) prints the program at that hook, to see whether the checker's output is wrong; `klc --self-check build`
    (through klc-tools) prints `self-check: WHAT` if an invariant is broken. The message text is
-   grepped in check.kl; the code just above it is the rule.
+   grepped in klk/check*.kl; the code just above it is the rule.
 3. Fix it there, not in a later stage that compensates.
 4. Check the cross-stage invariants of section 9 that mention the module you touched.
 5. Add the program to the corpus, then `expect.py --update KEY...` for exactly the new records
@@ -894,9 +914,9 @@ violation looks like. The references name klk modules; the plans' wording is in 
 
 ### Finding things
 
-- A diagnostic's text: `grep -n 'part of the message' klk/*.kl` (check.kl for most; names for items;
+- A diagnostic's text: `grep -n 'part of the message' klk/*.kl` (check.kl and its parts for most; names for items;
   cover.kl for matches; loans.kl and moves.kl for borrow errors; drops.kl for moves).
-- Where an expression kind is handled: `grep -n 'ExprKind.Name'` over check.kl, graph.kl, mono.kl,
+- Where an expression kind is handled: `grep -n 'ExprKind.Name'` over check*.kl, graph.kl, mono.kl,
   lower.kl, dump.kl, hirio.kl, holders.kl; every one is a stage that needs a case.
 - Which stage a message came from: `klc check --diag-keys` lists each diagnostic, then a `key`
   line naming the pass that made it.

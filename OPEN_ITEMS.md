@@ -4945,6 +4945,26 @@ Open:
   a note, not a failure; a killed run of an older build.sh (no `pid` file) leaves worktrees that
   the next run only names.
 
+## P8c: check.kl in parts (2026-12-21; SELF_HOSTING_PLAN §121)
+
+Branch `p8c` from int11 f8e092a2. Done: module `check` is check.kl and eleven parts
+(check_exprs, check_ops, check_places, check_calls, check_methods, check_closures, check_iter,
+check_patterns, check_traits, check_infer, check_machine; klk/ARCHITECTURE.md §2.3's table),
+moved whole by a script (~/.cache/kl-p8c-tmp/split.py, plan.py), with 11 `impl Ck` blocks split
+at a section header. Proofs: the lines moved once each, the tokens the same but for the added
+ones, klk's IR (main.kl and tools.kl, both targets) the same under klk/tools/irnorm.py's
+normalising diff, the fixed point. sh6.py's site check takes a part's file for its module.
+
+Open:
+- **No `check_fixes` or `check_consts` part**, though the design's table had them: the quick
+  fixes sit with their errors (no section of their own, §114), and the constants' sections
+  (740 lines) stay in check.kl with the items.
+- Free helpers used across parts (`i64_in`, `copy_spans`, `trim_both`, `builtin_range_struct`,
+  `mutable_view`, ...) stay in the part of the section they sat in; a later tidy could gather
+  them in check.kl.
+- `unmet_value` (never called, §114) moved with its section to check_traits; still a deletion
+  candidate.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

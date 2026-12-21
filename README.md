@@ -3647,8 +3647,8 @@ klk/collect.kl   top-level names: structs, enums, devices, function signatures, 
                  methods of each type (R); klk/names.kl the tables, klk/traits.kl type
                  parameters, traits and instances (U), klk/device.kl device
                  declarations, klk/attrs.kl attributes, klk/cabi.kl, cdata.kl C interop
-klk/check.kl     type checking and local name resolution: ast -> hir; the constant
-                 evaluator; cover.kl (exhaustiveness), expand.kl, regcheck.kl and others
+klk/check.kl     type checking and local name resolution: ast -> hir (with its parts,
+                 check_*.kl); cover.kl (exhaustiveness), expand.kl, regcheck.kl and others
 klk/hir.kl       the typed tree
 klk/mono.kl      monomorphization: instances of generic code, what a build reaches (U)
 klk/holders.kl   the static-str rule (D); graph.kl the control flow graph; moves.kl

@@ -2248,9 +2248,27 @@ def kl_fn_at(path, line, memo={}):
     return name
 
 
+def module_of(path, memo={}):
+    """The module of the Kl file at `path`: its stem, or for a module part (its first line
+    that isn't a comment or blank is `part of NAME;`, P8b) the module NAME it is a part of."""
+    if path not in memo:
+        name = os.path.basename(path)[:-3]
+        for ln in open(path, errors='replace'):
+            t = ln.strip()
+            if not t or t.startswith('//'):
+                continue
+            m = re.fullmatch(r'part\s+of\s+(\w+)\s*;', t)
+            if m:
+                name = m.group(1)
+            break
+        memo[path] = name
+    return memo[path]
+
+
 def site_problems(places, root=REPO):
     """What is wrong with klk's keys (P2): a key at more than one place, or a
-    key whose MODULE:FUNCTION isn't where it is. Lines to print."""
+    key whose MODULE:FUNCTION isn't where it is (a part's file stands for its
+    module, P8c). Lines to print."""
     out = []
     at = {}
     for k, f, i in places:
@@ -2259,7 +2277,7 @@ def site_problems(places, root=REPO):
         if len(ps) > 1:
             out.append(f'KEY AT {len(ps)} PLACES {k} {" ".join(ps)} (give each place its own K)')
     for k, f, i in places:
-        want = f'{os.path.basename(f)[:-3]}:{kl_fn_at(os.path.join(root, f), i)}'
+        want = f'{module_of(os.path.join(root, f))}:{kl_fn_at(os.path.join(root, f), i)}'
         have = k.split('/', 1)[1].split('#')[0]
         if have != want:
             out.append(f'KEY NOT AT ITS PLACE {k} {f}:{i} (it is in {want}: the key must be KIND/{want}#K)')

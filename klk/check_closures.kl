@@ -1,0 +1,1678 @@
+part of check;
+
+// closures: the closure expression, its captures, struct and body function, calls of
+// closures and `Fn`-bounded values.
+
+impl Ck {
+    // ---- closures: the closure expression and its result type ----
+
+    /// The errors (not warnings) so far.
+    fn n_errors(self) -> i64 {
+        var n = 0;
+        for d in self.diags.list.iter() {
+            if !d.warning {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// `closure_shown`: `{closure@main.kl:12:15}`, the closure at `span`
+    /// as messages show it.
+    fn closure_shown(self, span: Span) -> String {
+        let m = self.g.mods.at(span.lo as i64);
+        var file: String = [];
+        if m >= 0 && m < self.g.mods.list.len {
+            // (The file holding it: a part's, P8b.)
+            let path = self.g.mods.list[m].file_path(span.lo as i64);
+            var i = path.len;
+            while i > 0 && path[i - 1] != '/' {
+                i -= 1;
+            }
+            file = format(path[i..]);
+        }
+        var line = 0;
+        var col = 0;
+        if self.g.src.files.len > 0 {
+            let k = self.g.src.file_at(span.lo);
+            let f = &self.g.src.files[k];
+            if f.base <= span.lo as i64 {
+                var pos = span.lo as i64 - f.base;
+                if pos > f.text.len {
+                    pos = f.text.len;
+                }
+                let before = f.text[..pos];
+                line = 1;
+                var last = 0;
+                for j in 0..before.len {
+                    if before[j] == '\n' {
+                        line += 1;
+                        last = j + 1;
+                    }
+                }
+                col = 1;
+                for j in last..before.len {
+                    // (Characters, not bytes.)
+                    if (before[j] & 192) != 128 {
+                        col += 1;
+                    }
+                }
+            }
+        }
+        format("{closure@", file, ":", line, ":", col, "}")
+    }
+
+    /// `next_closure_key`: the key the next closure's body gets,
+    /// `main.{closure#0}`, numbered within its directly enclosing function
+    /// or closure.
+    fn next_closure_key(var self) -> String {
+        let n = self.f.closures.len;
+        if n > 0 {
+            let k = format(self.f.closures[n - 1].key, ".{closure#", self.f.closures[n - 1].count, "}");
+            self.f.closures[n - 1].count += 1;
+            return k;
+        }
+        let k = format(self.f.closure_base, ".{closure#", self.f.closure_count, "}");
+        self.f.closure_count += 1;
+        k
+    }
+
+    /// Is a closure's result being worked out (the innermost closure frame's `infer` is some)?
+    fn infer_on(self) -> bool {
+        let n = self.f.closures.len;
+        n > 0 && self.f.closures[n - 1].infer.is_some()
+    }
+
+    /// The innermost closure frame's `infer` (`Partial.Unknown` if none).
+    fn infer_take(self) -> Partial {
+        let n = self.f.closures.len;
+        match self.f.closures[n - 1].infer {
+            Some(p) => p,
+            None => Partial.Unknown,
+        }
+    }
+
+    fn infer_put(var self, p: Partial) {
+        let n = self.f.closures.len;
+        self.f.closures[n - 1].infer = Some(p);
+    }
+
+    /// A closure expression (plan §30.3–§30.5).
+    fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
+        let cl = self.g.tree.closures[c];
+        var stmt = self.stmt_lo_now();
+        if self.f.tail_los.len > 0 {
+            let tl = self.f.tail_los[self.f.tail_los.len - 1];
+            if tl.a == self.f.stmt_los.len {
+                stmt = Some(tl.b as u32);
+            }
+        }
+        if let Some(lo) = stmt {
+            self.g.closure_stmts.push(types.Pair { a: cl.head.lo as i64, b: lo as i64 });
+        }
+        let hint = take(&self.f.closure_hint);
+        var fn_ps: Option<i64> = None;
+        var fn_r = 0;
+        if let Some(e) = expected {
+            if let Type.Fn(ps, r) = self.g.tys.ty(e) {
+                fn_ps = Some(ps);
+                fn_r = r;
+            }
+        }
+        // The parameters' types: written, else the bound's, else the
+        // expected function type's.
+        var has_given = false;
+        var given: [dyn]i64 = [];
+        var who: String = [];
+        var hint_ret: Option<i64> = None;
+        if let Some(h) = hint {
+            has_given = true;
+            given = h.params;
+            who = h.who;
+            hint_ret = h.ret;
+        } else if let Some(ps) = fn_ps {
+            has_given = true;
+            given = self.g.tys.elems(ps);
+            who = format("the function type expected");
+        }
+        let np = cl.params.len;
+        if has_given && given.len != np {
+            let n = given.len;
+            var ns: [dyn]String = [];
+            let xs = ["x", "y", "z", "w"];
+            for i in 0..n {
+                if i < 4 {
+                    ns.push(format(xs[i]));
+                } else {
+                    ns.push(format("a", i));
+                }
+            }
+            let gives = if starts_with(who[..], "the function type") { format(who, " takes ", n) } else { format(who, " gives its closure ", n) };
+            self.diags.push(Diag.error(cl.head, format("this closure takes ", np, " parameter", if np == 1 { "" } else { "s" }, ", but ", gives, ": `|", names.join(ns[..], ", "), "|`")));
+            return self.err(span);
+        }
+        var params: [dyn]i64 = [];
+        for i in 0..np {
+            let cp = self.g.tree.closure_params[self.ids_at(cl.params, i)];
+            let pspan = self.g.tree.pats[cp.pat].span;
+            var t = 0;
+            match cp.ty {
+                Some(te) => {
+                    t = self.resolve_type(te);
+                    if has_given {
+                        let g = given[i];
+                        if !self.g.tys.contains_error(t) && !self.g.tys.contains_error(g) && t != g {
+                            let pname = match self.text_of(pspan) {
+                                Some(x) => format(x),
+                                None => format(""),
+                            };
+                            let tspan = self.g.tree.types[te].span;
+                            let ts = self.show(t);
+                            let gs = self.show(g);
+                            self.diags.push(Diag.error(tspan, format("`|", pname, ": ", ts, "|` here, but ", who, " gives ", types.a_code(gs[..])))
+                                .help(format("write `|", pname, ": ", gs, "|`, or leave the type out")));
+                            return self.err(span);
+                        }
+                    }
+                }
+                None => {
+                    if has_given {
+                        t = given[i];
+                    } else if self.n_errors() > self.f.stmt_errs {
+                        // (An error in the statement already: the closure's
+                        // types were left unknown by it.)
+                        t = types.ERROR;
+                    } else {
+                        let pname = match self.text_of(pspan) {
+                            Some(x) => format(x),
+                            None => format("x"),
+                        };
+                        self.diags.push(Diag.error(pspan, format("can't infer the type of `", pname, "`: write `|", pname, ": i64|` (or its type)"))
+                            .note(None, format("a closure's parameter types come from the function it is given to (its `Fn` bound), or from a `fn` type expected; here nothing says them")));
+                        return self.err(span);
+                    }
+                }
+            }
+            if t == types.NEVER || t == types.UNIT {
+                let at = match cp.ty {
+                    Some(te) => self.g.tree.types[te].span,
+                    None => pspan,
+                };
+                self.error(at, format("a closure's parameter can't be of type ", self.show(t)));
+                return self.err(span);
+            }
+            params.push(t);
+        }
+        // The result type: written, else the bound's or the function
+        // type's, else the body's.
+        var want_ret: Option<i64> = None;
+        if let Some(te) = cl.ret {
+            want_ret = Some(self.resolve_type(te));
+        } else if let Some(r) = hint_ret {
+            want_ret = Some(r);
+        } else if fn_ps.is_some() {
+            want_ret = Some(fn_r);
+        }
+        if let Some(r) = want_ret {
+            if self.g.tys.contains_error(r) {
+                return self.err(span);
+            }
+        }
+        // `return` and `?` with no result type known: a first pass works
+        // it out, its messages and locals thrown away.
+        var ret = want_ret;
+        if ret.is_none() && self.returns_in(cl.body) {
+            match self.closure_ret_probe(cl, params[..]) {
+                Ok(r) => ret = Some(r),
+                Err(msg) => {
+                    self.diags.push(Diag.error(cl.head, msg).help(format("write the closure's return type: `|x| -> T { ... }`")));
+                    return self.err(span);
+                }
+            }
+        }
+        // A closure's result is never a view in J.
+        if let Some(r) = ret {
+            if self.g.tys.view_like(r) {
+                self.closure_returns_view(cl, r);
+                return self.err(span);
+            }
+        }
+        let key = self.next_closure_key();
+        let start = self.f.locals.len;
+        // Its body's id, taken now (a closure inside names it as its
+        // enclosing function).
+        let nf = self.f.closures.len;
+        let enc = if nf > 0 { Some(self.f.closures[nf - 1].body) } else { self.f.func_id };
+        let body_id = CLOSURE_BASE + self.closure_funcs.len;
+        // (A placeholder body: what stays in `closure_funcs` if the closure is
+        // refused after this.)
+        let none: [dyn]i64 = [];
+        let nl = self.hir.list(none[..]);
+        let pb = self.hir.block(nl, None, types.UNIT);
+        let ph = Func { name: key.clone(), params: [], ret: types.UNIT, locals: [], body: pb, span: cl.head, end: cl.head, abi: FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None };
+        self.closure_funcs.push(Done { id: body_id, func: Some(ph), name: key.clone() });
+        let (param_ids, pre, body, rt) = self.closure_body(cl, params[..], ret, key.clone(), start, expected, body_id);
+        if self.g.tys.view_like(rt) {
+            self.closure_returns_view(cl, rt);
+            self.f.locals.truncate(start);
+            self.f.local_info.truncate(start);
+            return self.err(span);
+        }
+        self.make_closure(cl, key, start, params, param_ids, pre, body, rt, fn_ps.is_some(), span, body_id, enc)
+    }
+
+    /// `closure_returns_view`: a closure whose result would be a view.
+    fn closure_returns_view(var self, cl: ast.Closure, r: i64) {
+        let rs = self.show(r);
+        let bspan = self.ast_span(cl.body);
+        self.diags.push(Diag.error(bspan, format("a closure can't return a view in Kl yet (this one would return ", types.a_code(rs[..]), "): return an index, a copy or an owned value"))
+            .note(None, format("a closure's result can't hold a view of its parameters or of what it captures (views in structs, milestone V, will allow it)")));
+    }
+
+    /// `closure_ret_probe`: the first pass of a closure whose result type
+    /// isn't known and whose body has a `return` or a `?`.
+    fn closure_ret_probe(var self, cl: ast.Closure, params: []const i64) -> Result<i64, String> {
+        let n_diags = self.diags.list.len;
+        let n_structs = self.g.tys.structs.len;
+        let n_locals = self.f.locals.len;
+        let n_bodies = self.closure_funcs.len;
+        let n_obligations = self.g.obligations.len;
+        let count0 = self.f.closure_count;
+        let nf = self.f.closures.len;
+        let count1 = if nf > 0 { self.f.closures[nf - 1].count } else { 0 };
+        let saved_lost = self.f.lost_at;
+        let start = self.f.locals.len;
+        self.f.closures.push(Frame { count: 0, key: format("probe"), body: -1, infer: Some(Partial.Unknown), outer: [], start: start });
+        // (Recorded for the language server only once: by the second pass.)
+        let rec_on = self.g.rec.on;
+        self.g.rec.on = false;
+        let (_, _, body, _) = self.closure_body_in(cl, params, None, start);
+        self.g.rec.on = rec_on;
+        let frame = self.f.closures.pop().unwrap();
+        var p = match frame.infer {
+            Some(x) => x,
+            None => Partial.Unknown,
+        };
+        // The tail.
+        let bt = self.ty_of(body);
+        if bt != types.NEVER {
+            p = self.combine(p, bt);
+        }
+        // Back as before (but an answer that had no type keeps the errors
+        // that say why, less those that only say the type isn't known).
+        let errored = match p {
+            Partial.Errored => true,
+            _ => false,
+        };
+        if errored {
+            var kept: [dyn]Diag = [];
+            while self.diags.list.len > n_diags {
+                let d = self.diags.list.pop().unwrap();
+                if !starts_with(d.msg[..], "can't tell which") {
+                    kept.push(d);
+                }
+            }
+            while let Some(d) = kept.pop() {
+                self.diags.list.push(d);
+            }
+        } else {
+            while self.diags.list.len > n_diags {
+                self.diags.list.pop();
+            }
+        }
+        for k in n_structs..self.g.tys.structs.len {
+            self.closure_dead.push(k);
+        }
+        // (And its calls' obligations: the second pass makes them again,
+        // with its closures; the core review's N2. V-a's, `view_obligations`,
+        // stay, as the retired Rust klc left them.)
+        self.g.obligations.truncate(n_obligations);
+        self.f.locals.truncate(n_locals);
+        self.f.local_info.truncate(n_locals);
+        while self.closure_funcs.len > n_bodies {
+            self.closure_funcs.pop();
+        }
+        self.f.closure_count = count0;
+        if nf > 0 {
+            self.f.closures[nf - 1].count = count1;
+        }
+        self.f.lost_at = saved_lost;
+        match p {
+            Partial.Full(t) => if !self.g.tys.contains_error(t) { Ok(t) } else { Err(format("can't work out the closure's return type")) },
+            Partial.Unknown => Ok(types.UNIT),
+            Partial.Option => Err(format("can't work out the closure's return type: its `?` says it is an `Option`, and nothing says of what")),
+            Partial.Result(_) => Err(format("can't work out the closure's return type: its `?` says it is a `Result`, and nothing says of what")),
+            Partial.Bad(a, b) => Err(format("can't work out the closure's return type: one part of its body says ", self.text(a), ", another ", self.text(b))),
+            Partial.Errored => Err(format("can't work out the closure's return type from its body")),
+        }
+    }
+
+    /// `Partial.Bad` of two texts.
+    fn bad(var self, a: String, b: String) -> Partial {
+        Partial.Bad(self.g.sy.intern(a[..]), self.g.sy.intern(b[..]))
+    }
+
+    /// `combine`: what a `return` or the tail (type `t`) says of the
+    /// closure's result.
+    fn combine(var self, p: Partial, t: i64) -> Partial {
+        if self.g.tys.contains_error(t) {
+            return match p {
+                Partial.Bad(a, b) => Partial.Bad(a, b),
+                _ => Partial.Errored,
+            };
+        }
+        if self.g.tys.is_flexible(t) {
+            return p;
+        }
+        match p {
+            Partial.Unknown => Partial.Full(t),
+            Partial.Full(u) => if u == t {
+                Partial.Full(u)
+            } else {
+                let us = self.show(u);
+                let ts = self.show(t);
+                self.bad(types.a_code(us[..]), types.a_code(ts[..]))
+            },
+            Partial.Option => match self.builtin_of(t) {
+                Some((types.Builtin.Option, _)) => Partial.Full(t),
+                _ => {
+                    let ts = self.show(t);
+                    self.bad(format("an `Option`"), types.a_code(ts[..]))
+                }
+            },
+            Partial.Result(e) => {
+                var same = false;
+                if let Some((types.Builtin.Result, rid)) = self.builtin_of(t) {
+                    same = self.variant_field(rid, 1) == e;
+                }
+                if same {
+                    Partial.Full(t)
+                } else {
+                    let es = self.show(e);
+                    let ts = self.show(t);
+                    self.bad(format("a `Result` with the error ", types.a_code(es[..])), types.a_code(ts[..]))
+                }
+            }
+            Partial.Bad(a, b) => Partial.Bad(a, b),
+            Partial.Errored => Partial.Errored,
+        }
+    }
+
+    /// `combine_try`: what a `?` on a value of type `t` says of the
+    /// closure's result.
+    fn combine_try(var self, p: Partial, t: i64) -> Partial {
+        let Some((b, id)) = self.builtin_of(t) else { return p };
+        let is_opt = b == types.Builtin.Option;
+        match p {
+            Partial.Unknown => if is_opt { Partial.Option } else { Partial.Result(self.variant_field(id, 1)) },
+            Partial.Option => if is_opt {
+                Partial.Option
+            } else {
+                let ts = self.show(t);
+                self.bad(format("an `Option`"), format("a `?` on ", types.a_code(ts[..])))
+            },
+            Partial.Result(e) => if !is_opt && e == self.variant_field(id, 1) {
+                Partial.Result(e)
+            } else {
+                let es = self.show(e);
+                let ts = self.show(t);
+                self.bad(format("a `Result` with the error ", types.a_code(es[..])), format("a `?` on ", types.a_code(ts[..])))
+            },
+            Partial.Full(u) => {
+                var ok = false;
+                if let Some((ub, uid)) = self.builtin_of(u) {
+                    ok = ub == b && (is_opt || self.variant_field(uid, 1) == self.variant_field(id, 1));
+                }
+                if ok {
+                    Partial.Full(u)
+                } else {
+                    let us = self.show(u);
+                    let ts = self.show(t);
+                    self.bad(types.a_code(us[..]), format("a `?` on ", types.a_code(ts[..])))
+                }
+            }
+            Partial.Bad(a, c) => Partial.Bad(a, c),
+            Partial.Errored => Partial.Errored,
+        }
+    }
+
+    /// `closure_body`: a closure's body checked, its frame pushed: the
+    /// parameters' locals, the statements binding their patterns, the
+    /// body and the result type.
+    fn closure_body(var self, cl: ast.Closure, params: []const i64, ret: Option<i64>, key: String, start: i64, expected: Option<i64>, body_id: i64) -> ([dyn]i64, [dyn]i64, i64, i64) {
+        self.f.closures.push(Frame { count: 0, key: key, body: body_id, infer: None, outer: [], start: start });
+        // (Milestone LT2x, X2: a closure's result is `'static`.)
+        let saved_pos = self.dpos.outer_pos;
+        self.dpos.outer_pos = false;
+        let (ids, pre, body, ty0) = self.closure_body_in(cl, params, ret, start);
+        self.dpos.outer_pos = saved_pos;
+        self.f.closures.pop();
+        // A body of type `!` takes the expected result, else `()`.
+        var ty = ty0;
+        if ty0 == types.NEVER && ret.is_none() {
+            ty = types.UNIT;
+            if let Some(e) = expected {
+                if let Type.Fn(_, r) = self.g.tys.ty(e) {
+                    ty = r;
+                }
+            }
+        }
+        (ids, pre, body, ty)
+    }
+
+    fn closure_body_in(var self, cl: ast.Closure, params: []const i64, ret: Option<i64>, start: i64) -> ([dyn]i64, [dyn]i64, i64, i64) {
+        // The enclosing code's context: a closure's body is a function of
+        // its own (no loops to leave, its own `return`).
+        let saved_ret = self.f.ret;
+        self.f.ret = match ret {
+            Some(r) => r,
+            None => types.ERROR,
+        };
+        let saved_loops = take(&self.f.loops);
+        let nf = self.f.closures.len;
+        if nf > 0 {
+            var outer: [dyn]String = [];
+            for l in saved_loops.iter() {
+                match l.label {
+                    Some(x) => outer.push(format(x)),
+                    None => outer.push([]),
+                }
+            }
+            self.f.closures[nf - 1].outer = outer;
+        }
+        let saved_defer = self.f.in_defer;
+        self.f.in_defer = false;
+        let saved_labels = take(&self.f.defer_labels);
+        let saved_guard = take(&self.f.guard_floor);
+        let saved_bind = take(&self.f.bind_view);
+        let saved_pending = take(&self.f.pending_stmts);
+        self.f.scopes.push(collections.HashMap.new());
+        let mark = ide.mark(&self.g.rec);
+        var ids: [dyn]i64 = [];
+        var pre: [dyn]i64 = [];
+        for i in 0..cl.params.len {
+            let cp = self.g.tree.closure_params[self.ids_at(cl.params, i)];
+            let pat = self.g.tree.pats[cp.pat];
+            let t = params[i];
+            match pat.kind {
+                ast.PatKind.Bind(n) => {
+                    let id = self.declare(n.name, t, false, n.span);
+                    self.f.local_info[id].kind = LocalKind.Param;
+                    self.f.locals[id].param = true;
+                    ids.push(id);
+                }
+                ast.PatKind.Wild => {
+                    let id = self.declare_hidden("_", t, false, pat.span);
+                    self.f.locals[id].param = true;
+                    ids.push(id);
+                }
+                _ => {
+                    // A pattern (`|(i, x)|`): a hidden parameter, then a
+                    // `let PATTERN = it;` as the body's first statement.
+                    let name = format("arg$", i);
+                    let id = self.declare_hidden(name[..], t, false, pat.span);
+                    self.f.locals[id].param = true;
+                    let sym = self.g.sy.intern(name[..]);
+                    let top = self.f.scopes.len - 1;
+                    self.f.scopes[top].insert(sym, id);
+                    ids.push(id);
+                    // (Its value: a name expression `arg$i`, added to the AST at
+                    // the pattern's span.)
+                    let init = self.g.tree.exprs.len;
+                    self.g.tree.exprs.push(ast.Expr { kind: ast.ExprKind.Name(sym), span: pat.span });
+                    self.f.closure_param = true;
+                    let errs_before = self.f.stmt_errs;
+                    self.f.stmt_errs = self.n_errors();
+                    let (s, _) = self.let_else(cp.pat, false, None, init, None, pat.span);
+                    self.f.stmt_errs = errs_before;
+                    self.f.closure_param = false;
+                    pre.push(self.hir.stmt(s));
+                    let ps = take(&self.f.pending_stmts);
+                    for x in ps.iter() {
+                        pre.push(*x);
+                    }
+                }
+            }
+        }
+        let bspan = self.ast_span(cl.body);
+        // The parameters are seen in the body (the language server).
+        if self.g.rec.on {
+            ide.rescope(&self.g.rec, mark, bspan, "param", "ide.rescope/check:closure_body_in#1");
+        }
+        var body = 0;
+        match ret {
+            Some(r) => if r != types.UNIT {
+                let x = self.expr(cl.body, Some(r));
+                body = self.fit(x, r, bspan, dest(DestKind.Return));
+            } else {
+                body = self.expr(cl.body, Some(r));
+                let bt = self.ty_of(body);
+                if bt != types.UNIT && bt != types.NEVER && bt != types.ERROR {
+                    let bs = self.show(bt);
+                    self.diags.push(Diag.error(bspan, format("this closure must return (), but its body is ", types.a_code(bs[..])))
+                        .help(format("end it with `;` inside a block: `|x| { ...; }`")));
+                }
+            },
+            None => body = self.expr(cl.body, None),
+        }
+        let ty = match ret {
+            Some(r) => r,
+            None => self.ty_of(body),
+        };
+        self.f.scopes.pop();
+        self.f.ret = saved_ret;
+        self.f.loops = saved_loops;
+        self.f.in_defer = saved_defer;
+        self.f.defer_labels = saved_labels;
+        self.f.guard_floor = saved_guard;
+        self.f.bind_view = saved_bind;
+        self.f.pending_stmts = saved_pending;
+        (ids, pre, body, ty)
+    }
+}
+
+impl Ck {
+    // ---- closures: `return` and `?` in a closure's body (the AST walk) ----
+
+    /// `returns_in`: does `e` mention `return` or `?` for the closure
+    /// itself (not inside a closure in it)?
+    fn returns_in(self, e: i64) -> bool {
+        match self.ast_kind(e) {
+            ast.ExprKind.Return(_) | ast.ExprKind.Try(_) => true,
+            ast.ExprKind.Closure(_) => false,
+            ast.ExprKind.AddrOf(x) => self.returns_in(x),
+            ast.ExprKind.Deref(x) => self.returns_in(x),
+            ast.ExprKind.BoxNew(x) => self.returns_in(x),
+            ast.ExprKind.Unary(_, x) => self.returns_in(x),
+            ast.ExprKind.Cast(x, _) => self.returns_in(x),
+            ast.ExprKind.Field(x, _) => self.returns_in(x),
+            ast.ExprKind.TypeArgs(x, _) => self.returns_in(x),
+            ast.ExprKind.Alloc(_, n) => self.returns_in_opt(n),
+            ast.ExprKind.StructLit(_, fs) => {
+                for i in 0..fs.len {
+                    let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
+                    if self.returns_in(fi.value) {
+                        return true;
+                    }
+                }
+                false
+            }
+            ast.ExprKind.ArrayLit(xs) => self.returns_in_list(xs),
+            ast.ExprKind.Tuple(xs) => self.returns_in_list(xs),
+            ast.ExprKind.ArrayRepeat(x, y) => self.returns_in(x) || self.returns_in(y),
+            ast.ExprKind.Binary(_, x, y) => self.returns_in(x) || self.returns_in(y),
+            ast.ExprKind.Index(x, y) => self.returns_in(x) || self.returns_in(y),
+            ast.ExprKind.Range(x, y, _) => self.returns_in(x) || self.returns_in(y),
+            ast.ExprKind.Call(c, xs) => self.returns_in(c) || self.returns_in_list(xs),
+            ast.ExprKind.Slice(x, lo, hi, _) => self.returns_in(x) || self.returns_in_opt(lo) || self.returns_in_opt(hi),
+            ast.ExprKind.If(c, t, els) => self.returns_in(c) || self.returns_in_block(t) || self.returns_in_opt(els),
+            ast.ExprKind.IfLet(_, c, t, els) => self.returns_in(c) || self.returns_in_block(t) || self.returns_in_opt(els),
+            ast.ExprKind.While(_, c, b) => self.returns_in(c) || self.returns_in_block(b),
+            ast.ExprKind.WhileLet(_, _, c, b) => self.returns_in(c) || self.returns_in_block(b),
+            ast.ExprKind.Loop(_, b) => self.returns_in_block(b),
+            ast.ExprKind.Block(b) => self.returns_in_block(b),
+            ast.ExprKind.Critical(b) => self.returns_in_block(b),
+            ast.ExprKind.Unsafe(b) => self.returns_in_block(b),
+            ast.ExprKind.LabeledBlock(_, b) => self.returns_in_block(b),
+            ast.ExprKind.For(fi) => {
+                let b = self.g.tree.fors[fi].body;
+                let seq = match self.g.tree.fors[fi].iter {
+                    ast.ForIter.Range(lo, hi, _, ops) => {
+                        var r = self.returns_in(lo) || self.returns_in(hi);
+                        for i in 0..ops.len {
+                            if let ast.RangeOp.StepBy(k, _) = self.g.tree.range_ops[self.ids_at(ops, i)] {
+                                r = r || self.returns_in(k);
+                            }
+                        }
+                        r
+                    }
+                    ast.ForIter.Each(x) => self.returns_in(x),
+                };
+                seq || self.returns_in_block(b)
+            }
+            ast.ExprKind.Match(x, arms, _) => {
+                if self.returns_in(x) {
+                    return true;
+                }
+                for i in 0..arms.len {
+                    let a = self.g.tree.arms[self.ids_at(arms, i)];
+                    if self.returns_in_opt(a.guard) || self.returns_in(a.body) {
+                        return true;
+                    }
+                }
+                false
+            }
+            ast.ExprKind.Break(_, x) => self.returns_in_opt(x),
+            ast.ExprKind.WaitChange(w) => {
+                let wc = self.g.tree.waits[w];
+                if self.returns_in(wc.reg) || self.returns_in_opt(wc.from) {
+                    return true;
+                }
+                match wc.within {
+                    Some(wi) => self.returns_in(wi.time) || match wi.els {
+                        Some(b) => self.returns_in_block(b),
+                        None => false,
+                    },
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn returns_in_opt(self, x: Option<i64>) -> bool {
+        match x {
+            Some(e) => self.returns_in(e),
+            None => false,
+        }
+    }
+
+    fn returns_in_list(self, xs: ast.List) -> bool {
+        for i in 0..xs.len {
+            if self.returns_in(self.ids_at(xs, i)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn returns_in_block(self, b: i64) -> bool {
+        let bl = self.g.tree.blocks[b];
+        for i in 0..bl.stmts.len {
+            if self.returns_in_stmt(self.ids_at(bl.stmts, i)) {
+                return true;
+            }
+        }
+        self.returns_in_opt(bl.tail)
+    }
+
+    fn returns_in_stmt(self, s: i64) -> bool {
+        match self.g.tree.stmts[s] {
+            ast.Stmt.Let(_, _, _, init) => self.returns_in(init),
+            ast.Stmt.Assign(_, p, v, _) => self.returns_in(p) || self.returns_in(v),
+            ast.Stmt.Defer(inner) => self.returns_in_stmt(inner),
+            ast.Stmt.WaitUntil(e, _) => self.returns_in(e),
+            ast.Stmt.Expr(e, _) => self.returns_in(e),
+            ast.Stmt.LetElse(_, _, _, init, els, _) => self.returns_in(init) || match els {
+                Some(b) => self.returns_in_block(b),
+                None => false,
+            },
+        }
+    }
+}
+
+/// A capture: the local, how it is captured, the field's type.
+struct Cap {
+    id: i64,
+    cp: types.Capture,
+    ft: i64,
+}
+
+fn same_mode(a: types.CaptureMode, b: types.CaptureMode) -> bool {
+    match a {
+        types.CaptureMode.Copy => match b {
+            types.CaptureMode.Copy => true,
+            _ => false,
+        },
+        types.CaptureMode.StaticStr => match b {
+            types.CaptureMode.StaticStr => true,
+            _ => false,
+        },
+        types.CaptureMode.Move => match b {
+            types.CaptureMode.Move => true,
+            _ => false,
+        },
+        types.CaptureMode.View(v) => match b {
+            types.CaptureMode.View(w) => v == w,
+            _ => false,
+        },
+    }
+}
+
+fn is_use(u: uses.Use, k: i64) -> bool {
+    let n = match u {
+        uses.Use.Read => 0,
+        uses.Use.Write => 1,
+        uses.Use.WriteThrough => 2,
+        uses.Use.Move => 3,
+    };
+    n == k
+}
+
+impl Ck {
+    // ---- closures: the closure made (its captures, struct, body function and value) ----
+
+    fn params_in_list(var self, l: i64, out: *[dyn]i64) {
+        let ts = self.g.tys.elems(l);
+        for t in ts.iter() {
+            self.g.tys.params_in(*t, out);
+        }
+    }
+
+    /// `copy_params_only`: is `t` built only of `Copy`-bounded type
+    /// parameters and types that copy?
+    fn copy_params_only(var self, t: i64) -> bool {
+        self.g.tys.has_param(t) && self.g.tys.copies(t).is_ok()
+    }
+
+    /// `make_closure`: the closure's struct, its body function and its
+    /// value, from its checked body.
+    fn make_closure(var self, cl: ast.Closure, key: String, start: i64, params: [dyn]i64, param_ids: [dyn]i64, pre: [dyn]i64, body: i64, ret: i64, coerce: bool, span: Span, body_id: i64, enc: Option<i64>) -> i64 {
+        let bspan = self.ast_span(cl.body);
+        let pl = self.hir.list(pre[..]);
+        let blk = self.hir.block(pl, Some(body), ret);
+        let end_lo = if bspan.hi > 0 { bspan.hi - 1 } else { 0 };
+        let end = Span { lo: end_lo, hi: bspan.hi };
+        self.hir.blocks[blk].end = end;
+        // The captured variables, in the order the body first mentions
+        // them, and how it uses each.
+        var lt: [dyn]i64 = [];
+        for l in self.f.locals.iter() {
+            lt.push(l.ty);
+        }
+        let us = uses.uses_in(&self.hir, &self.g.tys, blk, start, lt);
+        var order: [dyn]i64 = [];
+        for u in us.iter() {
+            if !i64_in(order[..], u.local) {
+                order.push(u.local);
+            }
+        }
+        let move_ = cl.move_.is_some();
+        var caps: [dyn]Cap = [];
+        var bad = false;
+        for id in order.iter() {
+            var used = Span.new(0, 0);
+            var first = true;
+            var writes = false;
+            var through = false;
+            var moves = false;
+            var write_at: Option<Span> = None;
+            var move_at: Option<Span> = None;
+            var first_write: Option<Span> = None;
+            for u in us.iter() {
+                if u.local != *id {
+                    continue;
+                }
+                if first {
+                    used = u.span;
+                    first = false;
+                }
+                if is_use(u.how, 1) {
+                    writes = true;
+                    if first_write.is_none() {
+                        first_write = Some(u.span);
+                    }
+                }
+                if is_use(u.how, 2) {
+                    through = true;
+                }
+                if is_use(u.how, 3) {
+                    moves = true;
+                    if move_at.is_none() {
+                        move_at = Some(u.span);
+                    }
+                }
+                if (is_use(u.how, 1) || is_use(u.how, 2)) && write_at.is_none() {
+                    write_at = Some(u.span);
+                }
+            }
+            let ty = self.f.locals[*id].ty;
+            let name = self.f.locals[*id].name.clone();
+            let decl = self.f.local_info[*id].span;
+            let is_var = self.f.local_info[*id].mutable;
+            let static_str = self.f.local_info[*id].static_str;
+            let view = self.g.tys.view_like(ty);
+            let copy = self.g.tys.copies(ty).is_ok();
+            // A captured view (or a part of one) is never assigned.
+            if writes && view && !is_var {
+                bad = true;
+                continue;
+            }
+            if writes && view && move_ {
+                self.diags.push(Diag.error(first_write.unwrap(), format("`", name, "` is a view the closure copied; a closure can't change its views"))
+                    .note(Some(cl.head), format("the closure holds a copy of the view, which stays what it was when the closure was made"))
+                    .help(format("write through it (`*p = v`), or pass the new view as a parameter")));
+                bad = true;
+                continue;
+            }
+            var mode = types.CaptureMode.View(View.Const);
+            if move_ {
+                if copy {
+                    mode = if ty == types.STR && static_str { types.CaptureMode.StaticStr } else { types.CaptureMode.Copy };
+                } else {
+                    mode = types.CaptureMode.Move;
+                }
+            } else if is_var && view && !self.g.tys.view_instance(ty) && !self.g.tys.view_struct(ty) {
+                // A `var` holding a view would need a view of a view.
+                let ts = self.show(ty);
+                let help = if self.g.tys.owning_view_value(ty) && !self.g.tys.view_struct(ty) {
+                    format("make it a `let`: `let ", name, " = ", name, ";` before the closure (a closure views a `let` owner)")
+                } else {
+                    format("make it a `let` (closures copy views): `let ", name, " = ", name, ";` before the closure, or write `move`")
+                };
+                self.diags.push(Diag.error(used, format("the closure would need a view of `", name, "`, which is itself a view (a `var` of type `", ts, "`)"))
+                    .note(Some(decl), format("`", name, "` is declared here"))
+                    .help(help));
+                bad = true;
+                continue;
+            } else if moves {
+                mode = types.CaptureMode.Move;
+            } else if writes {
+                mode = types.CaptureMode.View(View.Mut);
+            } else if ty == types.STR && !is_var && static_str {
+                mode = types.CaptureMode.StaticStr;
+            } else if !is_var && copy {
+                // A `let` of a `Copy` type: copied if it holds a view, or
+                // is at most two words, or is made of `Copy`-bounded type
+                // parameters; else viewed.
+                var small = false;
+                if !self.g.tys.has_param(ty) {
+                    let l = self.g.tys.size_align(ty);
+                    small = l.size.hi == 0 && l.size.lo <= 16;
+                }
+                if view || self.copy_params_only(ty) || small {
+                    mode = types.CaptureMode.Copy;
+                }
+            }
+            let ft = match mode {
+                types.CaptureMode.View(v) => self.g.tys.ptr(ty, v),
+                _ => ty,
+            };
+            caps.push(Cap { id: *id, cp: types.Capture { name: name, mode: mode, decl: decl, used: used, writes: writes || through, assigns: writes, of_var: is_var, moves: moves, write_at: write_at, move_at: move_at }, ft: ft });
+        }
+        if bad {
+            return self.err(span);
+        }
+        // The kind: moves out of a capture make it `FnOnce`; writes `FnMut`.
+        var moved_out = false;
+        var wrote = false;
+        for c in caps.iter() {
+            if c.cp.moves && (move_ || same_mode(c.cp.mode, types.CaptureMode.Move)) {
+                moved_out = true;
+            }
+            if c.cp.writes {
+                wrote = true;
+            }
+        }
+        let kind = if moved_out { types.FnKind.Once } else if wrote { types.FnKind.Mut } else { types.FnKind.Fn };
+        // Mixed captures: a view and an owner.
+        var view_at = -1;
+        var owner_at = -1;
+        var writes_var = false;
+        for i in 0..caps.len {
+            let ft = caps[i].ft;
+            if view_at < 0 && !same_mode(caps[i].cp.mode, types.CaptureMode.StaticStr) && self.g.tys.view_like(ft) {
+                view_at = i;
+            }
+            if owner_at < 0 && self.g.tys.owns(ft) {
+                owner_at = i;
+            }
+            if same_mode(caps[i].cp.mode, types.CaptureMode.View(View.Mut)) {
+                writes_var = true;
+            }
+        }
+        let holds_view = view_at >= 0;
+        if holds_view && owner_at >= 0 {
+            let on = caps[owner_at].cp.name.clone();
+            let vn = caps[view_at].cp.name.clone();
+            let o_moves = caps[owner_at].cp.moves;
+            let o_used = caps[owner_at].cp.used;
+            let v_used = caps[view_at].cp.used;
+            var dg = Diag.error(cl.head, format("this closure would hold a view of `", vn, "` and own `", on, "`, and a closure, like a tuple, can't hold both"))
+                .note(Some(o_used), format("it owns `", on, "`: ", if o_moves { "its body uses it by value" } else { "`move` moves it in" }))
+                .note(Some(v_used), format("it holds a view of `", vn, "`"));
+            let o_ty = caps[owner_at].ft;
+            if self.g.tys.view_instance(o_ty) {
+                dg = dg.note(None, format("`", on, "` holds a closure that holds a view, and moves: it is both an owner and a view"))
+                    .help(format("use `", on, "` where it is made (`.sum()`, a `for` loop) rather than in a closure, or give its closure what it needs by value (`move`)"));
+            } else if o_moves && writes_var {
+                dg = dg.help(format("neither `move` nor a view of the owner works here: write a `match` or `if let` on the value with the closure's body in the arm"));
+            } else if writes_var {
+                dg = dg.help(format("take what it needs from `", on, "` first (`let k = ", on, ".len;`), or view it through a `let` (`let text: str = ", on, ";`), and the closure views both"))
+                    .note(None, format("`move` would give the closure its own copy of the variable it writes, and the variable would stay as it is"));
+            } else if !move_ {
+                dg = dg.help(format("write `move`: the closure then copies what it reads, and owns the rest"));
+            } else {
+                dg = dg.help(format("take what it needs from `", on, "` first (`let k = ", on, ".len;`), and capture that"));
+            }
+            self.diags.push(dg);
+            return self.err(span);
+        }
+        // A view closure has no state of its own that changes.
+        if holds_view && move_ {
+            for c in caps.iter() {
+                let cm = same_mode(c.cp.mode, types.CaptureMode.Copy) || same_mode(c.cp.mode, types.CaptureMode.Move);
+                if c.cp.assigns && cm {
+                    let n = c.cp.name.clone();
+                    self.diags.push(Diag.error(c.cp.used, format("a closure that holds a view can't change state of its own (`", n, "`)"))
+                        .note(Some(cl.head), format("under `move` it writes its own copy of `", n, "`; a closure holding a view is passed by copy, so the change would be lost"))
+                        .help(format("keep `", n, "` in a `var` outside, which the closure then views (leave out `move`)")));
+                    return self.err(span);
+                }
+            }
+        }
+        // The closure's type parameters: those of the enclosing item its
+        // captures, signature and body mention, in the item's order.
+        var mentioned: [dyn]i64 = [];
+        for c in caps.iter() {
+            self.g.tys.params_in(c.ft, &mentioned);
+        }
+        for p in params.iter() {
+            self.g.tys.params_in(*p, &mentioned);
+        }
+        self.g.tys.params_in(ret, &mentioned);
+        for k in start..self.f.locals.len {
+            self.g.tys.params_in(self.f.locals[k].ty, &mentioned);
+        }
+        var walk: [dyn]i64 = [];
+        self.hir.pre_block(blk, &walk);
+        for x in walk.iter() {
+            if *x < 0 {
+                continue;
+            }
+            self.g.tys.params_in(self.hir.exprs[*x].ty, &mentioned);
+            match self.hir.exprs[*x].kind {
+                hir.ExprKind.Call(_, ts, _, _) => self.params_in_list(ts, &mentioned),
+                hir.ExprKind.FuncRef(_, ts) => self.params_in_list(ts, &mentioned),
+                hir.ExprKind.AssocConst(_, ts, _) => self.params_in_list(ts, &mentioned),
+                hir.ExprKind.LayoutOf(_, t, _) => self.g.tys.params_in(t, &mentioned),
+                _ => {}
+            }
+        }
+        var tparams: [dyn]i64 = [];
+        for p in self.f.tparams.iter() {
+            if i64_in(mentioned[..], *p) {
+                tparams.push(*p);
+            }
+        }
+        for p in mentioned.iter() {
+            if !i64_in(tparams[..], *p) {
+                tparams.push(*p);
+            }
+        }
+        let shown = self.closure_shown(cl.head);
+        var cdcaps: [dyn]types.Capture = [];
+        var fields: [dyn]types.Field = [];
+        for c in caps.iter() {
+            cdcaps.push(types.Capture { name: c.cp.name.clone(), mode: c.cp.mode, decl: c.cp.decl, used: c.cp.used, writes: c.cp.writes, assigns: c.cp.assigns, of_var: c.cp.of_var, moves: c.cp.moves, write_at: c.cp.write_at, move_at: c.cp.move_at });
+            fields.push(types.Field { name: c.cp.name.clone(), ty: c.ft });
+        }
+        let cps = self.g.tys.list(params[..]);
+        let cid = self.g.tys.closures.len;
+        self.g.tys.closures.push(types.ClosureDef { shown: shown.clone(), span: cl.head, move_: move_, kind: kind, params: cps, ret: ret, body: body_id, captures: cdcaps, key: key.clone(), enc: enc });
+        var sd = types.StructDef.plain(shown.clone());
+        sd.fields = fields;
+        sd.params = copy_i64s(tparams[..]);
+        sd.closure = Some(cid);
+        let sid = self.g.tys.push_struct(sd);
+        let cty = self.g.tys.struct_ty(sid);
+        // The body function: the receiver (by the kind; a view closure's
+        // always by value), the parameters, the locals the body declared.
+        let has_recv = caps.len > 0;
+        var rt = cty;
+        if has_recv && !holds_view {
+            rt = match kind {
+                types.FnKind.Fn => self.g.tys.ptr(cty, View.Const),
+                types.FnKind.Mut => self.g.tys.ptr(cty, View.Mut),
+                types.FnKind.Once => cty,
+            };
+        }
+        let offset = if has_recv { 1 } else { 0 };
+        var locals: [dyn]Local = [];
+        if has_recv {
+            locals.push(Local { name: format("self"), ty: rt, span: cl.head, param: true });
+        }
+        for k in start..self.f.locals.len {
+            let l = &self.f.locals[k];
+            locals.push(Local { name: l.name.clone(), ty: l.ty, span: l.span, param: l.param });
+        }
+        // Each use of a capture becomes the receiver's field (a viewed one
+        // read through it); the receiver is local -2 until the body's own
+        // locals are renumbered.
+        var post: [dyn]i64 = [];
+        self.hir.post_block(blk, &post);
+        for e in post.iter() {
+            let hir.ExprKind.Local(id) = self.hir.exprs[*e].kind else { continue };
+            if id >= start {
+                continue;
+            }
+            var ci = -1;
+            for i in 0..caps.len {
+                if caps[i].id == id {
+                    ci = i;
+                }
+            }
+            if ci < 0 {
+                continue;
+            }
+            let sp = self.hir.exprs[*e].span;
+            let ety = self.hir.exprs[*e].ty;
+            let local = self.mk(hir.ExprKind.Local(-2), rt, sp);
+            let base = if rt != cty { self.mk(hir.ExprKind.Deref(local), cty, sp) } else { local };
+            let ft = caps[ci].ft;
+            match caps[ci].cp.mode {
+                types.CaptureMode.View(_) => {
+                    let field = self.mk(hir.ExprKind.Field(base, ci), ft, sp);
+                    self.hir.exprs[*e].kind = hir.ExprKind.Deref(field);
+                }
+                _ => {
+                    self.hir.exprs[*e].kind = hir.ExprKind.Field(base, ci);
+                }
+            }
+            self.hir.exprs[*e].ty = ety;
+        }
+        self.renumber_locals(blk, start, offset);
+        var fparams: [dyn]i64 = [];
+        if has_recv {
+            fparams.push(0);
+        }
+        for id in param_ids.iter() {
+            fparams.push(*id - start + offset);
+        }
+        let func = Func {
+            name: key.clone(),
+            params: fparams,
+            ret: ret,
+            locals: locals,
+            body: blk,
+            span: cl.head,
+            end: end,
+            abi: FnAbi.Kl,
+            variadic: false,
+            tparams: copy_i64s(tparams[..]),
+            impl_tparams: 0,
+            inst: None,
+            sym: None,
+            trait_decl: None,
+            param_drops: [],
+            regions: None,
+        };
+        let slot = body_id - CLOSURE_BASE;
+        if slot >= 0 && slot < self.closure_funcs.len {
+            self.closure_funcs[slot].func = Some(func);
+        }
+        // The body's locals belong to the body function now.
+        self.f.locals.truncate(start);
+        self.f.local_info.truncate(start);
+        var targs: [dyn]i64 = [];
+        for p in tparams.iter() {
+            targs.push(self.g.tys.mk(Type.Param(*p)));
+        }
+        let tl = self.g.tys.list(targs[..]);
+        // A closure that captures nothing, where a `fn` type is expected:
+        // the body itself is the function value.
+        if coerce {
+            if caps.len > 0 {
+                var ns: [dyn]String = [];
+                for c in caps.iter() {
+                    ns.push(format("`", c.cp.name, "`"));
+                }
+                let fty = self.g.tys.mk(Type.Fn(cps, ret));
+                let fs = self.show(fty);
+                var pts: [dyn]String = [];
+                for p in params.iter() {
+                    pts.push(self.show(*p));
+                }
+                let rs = if ret == types.UNIT { format("") } else { format(" -> ", self.show(ret)) };
+                let all = names.join(ns[..], ", ");
+                self.diags.push(Diag.error(cl.head, format("this closure captures ", all, ", so it isn't ", types.a_code(fs[..]), ": a function value holds no state"))
+                    .note(Some(caps[0].cp.used), format("it captures ", ns[0], " here"))
+                    .help(format("pass ", all, " as a parameter, or make the parameter generic: `F: Fn(", names.join(pts[..], ", "), ")", rs, "`")));
+                return self.err(span);
+            }
+            let fty = self.g.tys.mk(Type.Fn(cps, ret));
+            return self.mk(hir.ExprKind.FuncRef(body_id, tl), fty, span);
+        }
+        // Its value: a struct literal of the captures (copies, moves,
+        // views).
+        var idx: [dyn]i64 = [];
+        var vals: [dyn]i64 = [];
+        for i in 0..caps.len {
+            let at = caps[i].cp.used;
+            let lty = self.f.locals[caps[i].id].ty;
+            let local = self.mk(hir.ExprKind.Local(caps[i].id), lty, at);
+            let v = match caps[i].cp.mode {
+                types.CaptureMode.View(_) => self.mk(hir.ExprKind.AddrOf(local), caps[i].ft, at),
+                _ => local,
+            };
+            idx.push(i);
+            vals.push(v);
+        }
+        if holds_view && !self.g.tys.has_param(cty) {
+            let size = self.g.tys.size_align(cty).size;
+            if size.hi > 0 || size.lo > 64 {
+                var big = 0;
+                var best = Wide.of(0);
+                for i in 0..caps.len {
+                    let s = self.g.tys.size_align(caps[i].ft).size;
+                    if i == 0 || !wide.lt(s, best) {
+                        best = s;
+                        big = i;
+                    }
+                }
+                let bn = if caps.len > 0 { caps[big].cp.name.clone() } else { format("") };
+                var ss: String = [];
+                size.udec(&ss);
+                self.diags.push(Diag.lint_warning("large_closure_copy", cl.head, format("this closure is ", ss, " bytes and is copied at each call: bind the part of `", bn, "` it needs to a `let` first"))
+                    .note(None, format("it holds views, so it is passed to its body by copy; its largest capture is `", bn, "`")));
+            }
+        }
+        let il = self.hir.list(idx[..]);
+        let vl = self.hir.list(vals[..]);
+        self.mk(hir.ExprKind.StructLit(il, vl), cty, span)
+    }
+
+    /// The locals of a closure's body renumbered (each statement and expression once, in
+    /// `Hir.pre_block`'s order): its receiver (-2) becomes local 0, its own locals (from
+    /// `start`) start at `offset`.
+    fn renumber_locals(var self, blk: i64, start: i64, offset: i64) {
+        var order: [dyn]i64 = [];
+        self.hir.pre_block(blk, &order);
+        var seen_s: collections.HashSet<i64> = collections.HashSet.new();
+        var seen_e: collections.HashSet<i64> = collections.HashSet.new();
+        for x in order.iter() {
+            if *x < 0 {
+                let s = -1 - *x;
+                if seen_s.contains(&s) {
+                    continue;
+                }
+                seen_s.insert(s);
+                if let hir.Stmt.Let(id, v) = self.hir.stmts[s] {
+                    self.hir.stmts[s] = hir.Stmt.Let(fix_local(id, start, offset), v);
+                }
+                continue;
+            }
+            let e = *x;
+            if seen_e.contains(&e) {
+                continue;
+            }
+            seen_e.insert(e);
+            match self.hir.exprs[e].kind {
+                hir.ExprKind.Local(id) => self.hir.exprs[e].kind = hir.ExprKind.Local(fix_local(id, start, offset)),
+                hir.ExprKind.ForRange(id, a, b, c, d) => self.hir.exprs[e].kind = hir.ExprKind.ForRange(fix_local(id, start, offset), a, b, c, d),
+                hir.ExprKind.ForEach(id, a, b) => self.hir.exprs[e].kind = hir.ExprKind.ForEach(fix_local(id, start, offset), a, b),
+                hir.ExprKind.ForEachRef(id, a, b, c) => self.hir.exprs[e].kind = hir.ExprKind.ForEachRef(fix_local(id, start, offset), a, b, c),
+                hir.ExprKind.Match(_, arms) => {
+                    for i in 0..arms.len {
+                        let a = self.hir.ids[arms.start + i];
+                        let ps = self.hir.arms[a].pats;
+                        for j in 0..ps.len {
+                            self.renumber_pat(self.hir.ids[ps.start + j], start, offset);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn renumber_pat(var self, p: i64, start: i64, offset: i64) {
+        match self.hir.pats[p] {
+            hir.Pat.Bind(id, m) => self.hir.pats[p] = hir.Pat.Bind(fix_local(id, start, offset), m),
+            hir.Pat.At(id, m, q) => {
+                self.hir.pats[p] = hir.Pat.At(fix_local(id, start, offset), m, q);
+                self.renumber_pat(q, start, offset);
+            }
+            hir.Pat.Variant(_, ps) => self.renumber_pats(ps, start, offset),
+            hir.Pat.Struct(ps) => self.renumber_pats(ps, start, offset),
+            hir.Pat.Or(ps) => self.renumber_pats(ps, start, offset),
+            _ => {}
+        }
+    }
+
+    fn renumber_pats(var self, ps: ast.List, start: i64, offset: i64) {
+        for j in 0..ps.len {
+            self.renumber_pat(self.hir.ids[ps.start + j], start, offset);
+        }
+    }
+}
+
+/// A local of a closure's body renumbered: the receiver (-2) is 0, its own
+/// locals start at `offset`.
+fn fix_local(id: i64, start: i64, offset: i64) -> i64 {
+    if id == -2 {
+        return 0;
+    }
+    if id >= start {
+        return id - start + offset;
+    }
+    id
+}
+
+impl Ck {
+    // ---- closures: calls of closures and `Fn`-bounded values ----
+
+    /// `callable`: can a value of type `t` be called as `f(...)`: a
+    /// closure, a type parameter with an `Fn`-family bound, or a view of
+    /// either; a trait object of an `Fn` trait, or a view of a `box dyn` one (milestone Y).
+    fn callable(var self, t: i64) -> bool {
+        if self.g.tys.is_closure(t) {
+            return true;
+        }
+        match self.g.tys.ty(t) {
+            Type.Param(p) => self.param_fn(p).is_some(),
+            Type.DynPtr(_, _) => {
+                let dt = self.g.tys.dyn_of(t).unwrap();
+                self.g.tys.dyn_fn_kind(dt).is_some()
+            }
+            Type.Ptr(g, View.Mut | View.Const) => {
+                if let Type.DynPtr(_, View.Own) = self.g.tys.ty(g) {
+                    let dt = self.g.tys.dyn_of(g).unwrap();
+                    if self.g.tys.dyn_fn_kind(dt).is_some() {
+                        return true;
+                    }
+                }
+                if self.g.tys.is_closure(g) {
+                    return true;
+                }
+                match self.g.tys.ty(g) {
+                    Type.Param(p) => self.param_fn(p).is_some(),
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// `check_rest`: what is left of a call's written arguments after an
+    /// error.
+    fn check_rest(var self, args: CallArgs) {
+        if let CallArgs.Ast(l) = args {
+            self.exprs_none(l);
+        }
+    }
+
+    /// `call_args`: the arguments for parameters of types `ps`: checked
+    /// if written, else as given.
+    fn call_args(var self, ps: []const i64, args: CallArgs, what: str, span: Span) -> Option<[dyn]i64> {
+        match args {
+            CallArgs.Ast(l) => {
+                let none: [dyn]String = [];
+                self.args_into(ps, l, what, None, span, "", none[..], 0)
+            }
+            CallArgs.Hir(v) => {
+                if diag.SELF_CHECK && v.len != ps.len {
+                    diag.sc_fail("check: a call's checked arguments aren't its parameters (closures.rs `call_args`)");
+                }
+                Some(v)
+            }
+        }
+    }
+
+    /// `f(args)` where `f` (checked, written at `fspan`, named `name` or empty) is callable.
+    fn call_callable(var self, f: i64, fspan: Span, name: str, args: CallArgs, span: Span) -> i64 {
+        let ft = self.ty_of(f);
+        // A trait object, or a view of a `box dyn F` (milestone Y, plan
+        // §36.8.3).
+        if self.dyn_callee(ft) {
+            let cd = self.dy.call_dyn;
+            return cd(self, f, fspan, name, &args, span);
+        }
+        let what = if name.len > 0 { format("`", name, "`") } else { format("this closure (", self.show(ft), ")") };
+        if let Some(cs) = self.g.tys.closure_sig(ft) {
+            return self.call_closure(f, fspan, what[..], cs.kind, cs.params, cs.ret, args, span);
+        }
+        match self.g.tys.ty(ft) {
+            Type.Param(p) => {
+                let (k, a) = self.param_fn(p).unwrap();
+                self.call_trait(f, fspan, what[..], kind_of_rank(k), a, args, span)
+            }
+            // A trait object (milestone Y, plan §36.8.3).
+            Type.Ptr(g, v) => {
+                // Through a view: the view itself is the receiver of `G`'s
+                // call.
+                if let Some(cs) = self.g.tys.closure_sig(g) {
+                    let need = if v == View.Const { 2 } else { 1 };
+                    if fn_rank(cs.kind) < need {
+                        let how = if v == View.Const { "read-only" } else { "writable" };
+                        self.diags.push(Diag.error(fspan, format(what, " is a ", how, " view of a closure that is `", cs.kind.name(), "`, which can't be called through it")).help(format("call the closure itself")));
+                        self.check_rest(args);
+                        return self.err(span);
+                    }
+                    return self.call_closure_through(f, what[..], cs.params, cs.ret, args, span);
+                }
+                let Type.Param(p) = self.g.tys.ty(g) else {
+                    self.check_rest(args);
+                    return self.err(span);
+                };
+                let (k0, a) = self.param_fn(p).unwrap();
+                var k = 2;
+                if v == View.Const {
+                    if k0 < 2 {
+                        self.diags.push(Diag.error(fspan, format(what, " is a read-only view of a `", kind_of_rank(k0).name(), "` value, which can't be called through it: only an `Fn` can")));
+                        self.check_rest(args);
+                        return self.err(span);
+                    }
+                } else {
+                    if k0 < 1 {
+                        self.diags.push(Diag.error(fspan, format(what, " is a view of an `FnOnce` value, which can't be called through it")));
+                        self.check_rest(args);
+                        return self.err(span);
+                    }
+                    k = 1;
+                }
+                // `G`'s call with the view as its receiver.
+                let rt = self.g.tys.ptr(g, if k == 2 { View.Const } else { View.Mut });
+                let x = self.with_ty(f, rt);
+                self.trait_call_with(x, g, kind_of_rank(k), a, what[..], args, span)
+            }
+            _ => {
+                // (A callee already refused: its arguments checked.)
+                self.check_rest(args);
+                self.err(span)
+            }
+        }
+    }
+
+    /// `mut_receiver`: the receiver of a call of an `FnMut` value: a
+    /// writable place, or a temporary (its own local), else the error.
+    fn mut_receiver(var self, f: i64, fspan: Span, what: str, want: i64) -> (i64, i64, i64) {
+        let place = match self.kind_of(f) {
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
+            _ => false,
+        };
+        if !place {
+            let ft = self.ty_of(f);
+            let id = self.declare_hidden("call$", ft, true, fspan);
+            let local = self.mk(hir.ExprKind.Local(id), ft, fspan);
+            let r = self.mk(hir.ExprKind.AddrOf(local), want, fspan);
+            return (id, f, r);
+        }
+        let acc = self.place_access(f);
+        if is_write(&acc) {
+            self.wrote_place(f);
+        }
+        if let AccessKind.Read = acc.kind {
+            var d = Diag.error(fspan, format("calling ", what, " changes it (it is `FnMut`), so it must be a `var`"));
+            if let RoKind.Root = acc.ro.kind {
+                let name = acc.ro.name.clone();
+                d = d.note(Some(acc.ro.decl), format("`", name, "` is declared here"));
+                let decl = acc.ro.decl;
+                match acc.ro.root {
+                    RootKind.Let => {
+                        if let Some(at) = self.g.word_before(decl.lo, "let") {
+                            d = d.fix(format("declare `", name, "` with `var`"), diag.edit1(at, format("var")), "fix/check:mut_receiver#1");
+                        }
+                        d = d.help(format("declare it `var ", name, "`"));
+                    }
+                    RootKind.Param => {
+                        // As the body's first statement, once for all the
+                        // calls; a function's parameter only.
+                        if let Some((open, lo)) = self.f.body_first {
+                            var fixed = false;
+                            for x in self.f.fixed_params.iter() {
+                                if x.lo == decl.lo && x.hi == decl.hi {
+                                    fixed = true;
+                                }
+                            }
+                            if decl.lo < open && !fixed {
+                                let text = match self.g.line_indent_before(lo) {
+                                    Some(ind) => format("var ", name, " = ", name, ";\n", ind),
+                                    None => format("var ", name, " = ", name, "; "),
+                                };
+                                self.f.fixed_params.push(decl);
+                                d = d.fix(format("write `var ", name, " = ", name, ";` first"), diag.edit1(Span { lo: lo, hi: lo }, text), "fix/check:mut_receiver#2");
+                            }
+                        }
+                        d = d.help(format("a parameter can't change: write `var ", name, " = ", name, ";` first, and call that"));
+                    }
+                    _ => {}
+                }
+            }
+            self.diags.push(d);
+            return (-1, -1, self.err(fspan));
+        }
+        self.receiver(f, fspan, Recv.Mut, want, "call")
+    }
+
+    /// `wrap_temp`: a call whose callee went into a hidden local first.
+    fn wrap_temp(var self, temp: i64, init: i64, call: i64) -> i64 {
+        if temp < 0 {
+            return call;
+        }
+        let ty = self.ty_of(call);
+        let sp = self.span_of(call);
+        let st = self.hir.stmt(hir.Stmt.Let(temp, init));
+        let sl = self.hir.list([st][..]);
+        let blk = self.hir.block(sl, Some(call), ty);
+        self.mk(hir.ExprKind.Block(blk), ty, sp)
+    }
+
+    /// `call_closure`: a call of a closure value: its body, given the
+    /// closure by its kind's receiver (a view closure by copy).
+    fn call_closure(var self, f: i64, fspan: Span, what: str, kind: types.FnKind, ps: i64, ret: i64, args: CallArgs, span: Span) -> i64 {
+        let ft = self.ty_of(f);
+        let Type.Struct(sid) = self.g.tys.ty(ft) else { return self.err(span) };
+        let co = self.g.tys.closure_of(sid).unwrap();
+        let body = self.g.tys.closures[co.tm].body;
+        let captures = self.g.tys.closures[co.tm].captures.len > 0;
+        let view = self.g.tys.view_like(ft);
+        var temp = -1;
+        var init = -1;
+        var recv: Option<i64> = None;
+        if !captures {
+            // Nothing to pass: the value is evaluated (a place needn't be).
+            let place = match self.kind_of(f) {
+                hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
+                _ => false,
+            };
+            if !place {
+                temp = self.declare_hidden("call$", ft, false, fspan);
+                init = f;
+            }
+        } else if view {
+            recv = Some(f);
+        } else {
+            let (t, i, r) = match kind {
+                types.FnKind.Fn => {
+                    let w = self.g.tys.ptr(ft, View.Const);
+                    self.receiver(f, fspan, Recv.Ref, w, "call")
+                }
+                types.FnKind.Mut => {
+                    let w = self.g.tys.ptr(ft, View.Mut);
+                    self.mut_receiver(f, fspan, what, w)
+                }
+                types.FnKind.Once => self.receiver(f, fspan, Recv.Value, ft, "call"),
+            };
+            temp = t;
+            init = i;
+            recv = Some(r);
+        }
+        let pl = self.g.tys.elems(ps);
+        let Some(vals) = self.call_args(pl[..], args, what, span) else { return self.err(span) };
+        var all: [dyn]i64 = [];
+        if let Some(r) = recv {
+            all.push(r);
+        }
+        for x in vals.iter() {
+            all.push(*x);
+        }
+        let l = self.hir.list(all[..]);
+        let cid = self.call_id();
+        // (This call is built without `targs_ok`: no admission is made or
+        // recorded, so it goes in `exempt_calls`, which the bridge's
+        // admission scan (pipeline.kl `admitting`) skips; the SH2c2c review's
+        // MINOR 4.)
+        self.exempt_calls.insert(cid);
+        let call = self.mk(hir.ExprKind.Call(body, co.args, l, cid), ret, span);
+        self.wrap_temp(temp, init, call)
+    }
+
+    /// `call_closure_through`: a call of a closure through a view of it:
+    /// its body with the view as the receiver.
+    fn call_closure_through(var self, f: i64, what: str, ps: i64, ret: i64, args: CallArgs, span: Span) -> i64 {
+        let ft = self.ty_of(f);
+        let Type.Ptr(g, _) = self.g.tys.ty(ft) else { return self.err(span) };
+        let Type.Struct(sid) = self.g.tys.ty(g) else { return self.err(span) };
+        let co = self.g.tys.closure_of(sid).unwrap();
+        let body = self.g.tys.closures[co.tm].body;
+        let captures = self.g.tys.closures[co.tm].captures.len > 0;
+        let kind = self.g.tys.closures[co.tm].kind;
+        let pl = self.g.tys.elems(ps);
+        let Some(vals) = self.call_args(pl[..], args, what, span) else { return self.err(span) };
+        var all: [dyn]i64 = [];
+        if captures {
+            let want = self.g.tys.ptr(g, if fn_rank(kind) == 2 { View.Const } else { View.Mut });
+            all.push(self.with_ty(f, want));
+        }
+        for x in vals.iter() {
+            all.push(*x);
+        }
+        let l = self.hir.list(all[..]);
+        let cid = self.call_id();
+        // (Without `targs_ok`, as `call_closure`'s: `exempt_calls`.)
+        self.exempt_calls.insert(cid);
+        self.mk(hir.ExprKind.Call(body, co.args, l, cid), ret, span)
+    }
+
+    /// `call_trait`: a call of a value of a type parameter with an
+    /// `Fn`-family bound of kind `k` and `Args` `a`: the trait's call.
+    fn call_trait(var self, f: i64, fspan: Span, what: str, k: types.FnKind, a: i64, args: CallArgs, span: Span) -> i64 {
+        let st = self.ty_of(f);
+        let (temp, init, recv) = match k {
+            types.FnKind.Fn => {
+                let w = self.g.tys.ptr(st, View.Const);
+                self.receiver(f, fspan, Recv.Ref, w, "call")
+            }
+            types.FnKind.Mut => {
+                let w = self.g.tys.ptr(st, View.Mut);
+                self.mut_receiver(f, fspan, what, w)
+            }
+            types.FnKind.Once => self.receiver(f, fspan, Recv.Value, st, "call"),
+        };
+        let call = self.trait_call_with(recv, st, k, a, what, args, span);
+        self.wrap_temp(temp, init, call)
+    }
+
+    /// `trait_call_with`: the trait call `Tr.call..(recv, (args))` for
+    /// `Self` = `st`.
+    fn trait_call_with(var self, recv: i64, st: i64, k: types.FnKind, a: i64, what: str, args: CallArgs, span: Span) -> i64 {
+        let ps = match self.g.tys.fn_args(a) {
+            Some(x) => x,
+            None => [],
+        };
+        let Some(vals) = self.call_args(ps[..], args, what, span) else { return self.err(span) };
+        let once = self.g.tys.traits.lang.fn_once.unwrap();
+        let al = self.g.tys.list([a][..]);
+        let oi = self.g.tys.inst(once, al, types.NIL);
+        let ret = match self.g.tys.project(st, oi, 0) {
+            Some(r) => r,
+            None => types.ERROR,
+        };
+        let t = self.g.tys.traits.lang.fn_trait(k).unwrap();
+        let decl = self.g.tys.traits.defs[t].methods[0].func;
+        var tuple = 0;
+        if ps.len == 0 {
+            let none: [dyn]i64 = [];
+            let nl = self.hir.list(none[..]);
+            let b = self.hir.block(nl, None, types.UNIT);
+            tuple = self.mk(hir.ExprKind.Block(b), types.UNIT, span);
+        } else {
+            var idx: [dyn]i64 = [];
+            for i in 0..vals.len {
+                idx.push(i);
+            }
+            let il = self.hir.list(idx[..]);
+            let vl = self.hir.list(vals[..]);
+            tuple = self.mk(hir.ExprKind.StructLit(il, vl), a, span);
+        }
+        let tl = self.g.tys.list([st, a][..]);
+        let xl = self.hir.list([recv, tuple][..]);
+        let cid = self.call_id();
+        // (Without `targs_ok`, as `call_closure`'s: `exempt_calls`.)
+        self.exempt_calls.insert(cid);
+        self.mk(hir.ExprKind.Call(decl, tl, xl, cid), ret, span)
+    }
+
+    /// `closure_hint_for`: what a closure given for a value of type
+    /// `param` is told: for a type parameter of `gens` with an `Fn`-family
+    /// bound whose `Args` are known, its parameter types and its result if
+    /// known.
+    fn closure_hint_for(var self, param: i64, gens: []const i64, map: []const Option<i64>, what: str) -> Option<ClosureHint> {
+        let Type.Param(p) = self.g.tys.ty(param) else { return None };
+        if !i64_in(gens, p) {
+            return None;
+        }
+        let Some((_, a0)) = self.param_fn(p) else { return None };
+        if self.unknown_in(a0, gens, map) {
+            return None;
+        }
+        let a = self.subst_known(a0, gens, map);
+        let ps = self.g.tys.fn_args(a)?;
+        var ret: Option<i64> = None;
+        if let Some(r0) = self.fn_output_pattern(p) {
+            if !self.unknown_in(r0, gens, map) {
+                let r = self.subst_known(r0, gens, map);
+                var proj = false;
+                if let Type.Param(q) = self.g.tys.ty(r) {
+                    proj = self.g.tys.params[q].proj.is_some();
+                }
+                if !proj {
+                    ret = Some(r);
+                }
+            }
+        }
+        Some(ClosureHint { params: ps, ret: ret, who: format(what) })
+    }
+
+    /// A closure compared or printed (`equality`, `printable`, `formatter_call`): the error, in
+    /// `missing_bound`'s words.
+    fn closure_bound(var self, c: i64, op: str, t: i64, span: Span) {
+        let shown = self.show(t);
+        let what0 = if starts_with(op, "`==`") || starts_with(op, "`!=`") || starts_with(op, "`<") || starts_with(op, "`>") || starts_with(op, "`assert") {
+            format(op, " on two values of type `", shown, "`")
+        } else {
+            let q = format("`", shown, "`");
+            format(op, " of ", types.a_type(q[..]))
+        };
+        let what = what0[..];
+        let verb = if starts_with(what, "`==`") || starts_with(what, "`!=`") || starts_with(what, "`assert") { "compared" } else { "printed" };
+        let cs = self.show(c);
+        var d = Diag.error(span, format(what, ": a closure can't be ", verb));
+        if !contains(what, cs[..]) {
+            d = d.note(None, format("it holds the closure `", cs, "`"));
+        }
+        self.diags.push(d);
+    }
+
+    /// `two_closures`: two closures' types where one type is wanted: the
+    /// note that they differ, and the help when neither captures anything.
+    fn two_closures(var self, d: Diag, a: i64, b: i64) -> Diag {
+        let Some(sa) = self.g.tys.closure_sig(a) else { return d };
+        let Some(sb) = self.g.tys.closure_sig(b) else { return d };
+        let d2 = d.note(None, format("no two closures have the same type, even when they look alike: each closure expression has its own"));
+        let ea = match self.g.tys.ty(a) {
+            Type.Struct(id) => self.g.tys.structs[id].fields.len == 0,
+            _ => false,
+        };
+        let eb = match self.g.tys.ty(b) {
+            Type.Struct(id) => self.g.tys.structs[id].fields.len == 0,
+            _ => false,
+        };
+        if sa.params == sb.params && sa.ret == sb.ret && ea && eb {
+            let f = self.g.tys.mk(Type.Fn(sa.params, sa.ret));
+            let fs = self.show(f);
+            return d2.help(format("give it ", types.a_code(fs[..]), " type: neither captures anything"));
+        }
+        d2
+    }
+}
+
+/// The rank of a closure kind (0 `FnOnce`, 1 `FnMut`, 2 `Fn`), for comparing kinds.
+fn fn_rank(k: types.FnKind) -> i64 {
+    match k {
+        types.FnKind.Once => 0,
+        types.FnKind.Mut => 1,
+        types.FnKind.Fn => 2,
+    }
+}
+
+fn kind_of_rank(r: i64) -> types.FnKind {
+    if r == 2 {
+        types.FnKind.Fn
+    } else if r == 1 {
+        types.FnKind.Mut
+    } else {
+        types.FnKind.Once
+    }
+}

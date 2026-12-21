@@ -1,0 +1,1348 @@
+part of check;
+
+// the machine: device registers, consuming reads, `wait until`, `critical`, atomics,
+// `interrupt` and `every` handlers.
+
+// ---- machine: the machine in bodies (registers, atomics, `wait`, `critical`) ----
+
+/// `RegPath`: what `Dev.reg` and `Dev.reg.field` name.
+pub enum RegPath {
+    No,
+    Bad,
+    /// The register and its field (-1: none).
+    Reg(i64, i64),
+}
+
+/// An entry of `linux_lib` (`check_linux`): a library function's use of a
+/// register Linux refuses.
+pub struct LinuxLibUse {
+    func: i64,
+    reg: i64,
+    span: Span,
+}
+
+/// A consuming register's second read already warned about (`warned_at`).
+pub struct WarnedAt {
+    reg: i64,
+    lo: u32,
+}
+
+/// The machine's entries of `CkOutlined` (each called from a frame on the
+/// recursive path, so their bodies stay out of it, §1h 38).
+pub struct MachOutlined {
+    machine_expr: fn(*Ck, i64, Option<i64>) -> i64,
+    wait_until: fn(*Ck, i64, Span) -> i64,
+    reg_assign: fn(*Ck, Option<ast.BinOp>, i64, i64, Span) -> i64,
+    reg_value: fn(*Ck, i64, ast.Ident, Span) -> i64,
+    device_call: fn(*Ck, i64, ast.List, Option<i64>, Span) -> i64,
+    device_base: fn(*Ck, i64) -> bool,
+    atomic: fn(*Ck, i64, Span, ast.Ident, ast.List, Span) -> i64,
+    no_view: fn(*Ck, i64, Span, str, bool) -> bool,
+    recv_register: fn(*Ck, i64, Span, str),
+    addr_no_view: fn(*Ck, i64, Span) -> bool,
+    slice_no_view: fn(*Ck, i64, Span),
+    device_value: fn(*Ck, i64, Span),
+    warn_stmt: fn(*Ck, i64),
+    warn_tail: fn(*Ck, i64),
+    /// (The F8 records, kept out of `addr_of`'s frame: SH5f.)
+    f8_form: fn(*Ck, Span),
+}
+
+pub fn mach_outlined() -> MachOutlined {
+    MachOutlined {
+        machine_expr: Ck.machine_expr,
+        wait_until: Ck.wait_until,
+        reg_assign: Ck.reg_assign,
+        reg_value: Ck.reg_value,
+        device_call: Ck.device_call,
+        device_base: Ck.device_base,
+        atomic: Ck.atomic,
+        no_view: Ck.no_view,
+        recv_register: Ck.recv_register,
+        addr_no_view: Ck.addr_no_view,
+        slice_no_view: Ck.slice_no_view,
+        device_value: Ck.device_value,
+        warn_stmt: Ck.warn_stmt,
+        warn_tail: Ck.warn_tail,
+        f8_form: Ck.f8_form,
+    }
+}
+
+impl Ck {
+    /// The records of an F8 form, `&p` as a view with a held set (milestone
+    /// LT1+, plan §38.35 F8, LD516, LD532): the program has F8 forms
+    /// (`g.f8`), and this one's span (`g.f8_forms`). pipeline.kl hands both
+    /// to the `Program`: f8walk.kl runs only when the flag is set, and
+    /// holders.kl reads the spans (SH5f).
+    fn f8_form(var self, span: Span) {
+        self.g.f8 = true;
+        self.g.f8_forms.insert(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
+    }
+}
+
+impl Ck {
+    // ---- machine: device registers ----
+
+    /// `device_name`: is `e` the name of a device (and not of a local)?
+    fn device_name(self, e: i64) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        match self.g.device_ids.get(&n) {
+            Some(d) => Some(*d),
+            None => None,
+        }
+    }
+
+    /// `find_reg`: the register of device `d` called `name`, or None
+    /// (reported).
+    fn find_reg(var self, d: i64, name: ast.Ident) -> Option<i64> {
+        let nm = format(self.text(name.name));
+        for r in self.g.devices[d].regs.iter() {
+            if self.g.regs[*r].name == nm {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, name.span, Def.Reg(*r), "ide.use_/check:find_reg#1");
+                }
+                return Some(*r);
+            }
+        }
+        var rnames: [dyn]String = [];
+        for r in self.g.devices[d].regs.iter() {
+            rnames.push(self.g.regs[*r].name.clone());
+        }
+        let msg = format("device `", self.g.devices[d].name, "` has no register `", nm, "`");
+        let note = format("its registers are: ", names.join(rnames[..], ", "));
+        self.diags.push(Diag.error(name.span, msg).note(None, note).did_you_mean(nm[..], name.span, rnames[..], "did_you_mean/check:find_reg#1"));
+        None
+    }
+
+    /// `name`'s device: `Dev` (the name `n0`) used as a value.
+    fn device_value(var self, n0: i64, span: Span) {
+        let ns = format(self.text(n0));
+        let n = ns[..];
+        let k = self.g.key_sym(n, span);
+        let d = *self.g.device_ids.get(&k).unwrap();
+        let ex = if self.g.devices[d].regs.len > 0 { self.g.regs[self.g.devices[d].regs[0]].name.clone() } else { format("reg") };
+        self.error(span, format("`", n, "` is a device, not a value; use one of its registers (`", n, ".", ex, "`)"));
+    }
+
+    /// `reg_path` of `base.last`: `Dev.reg` or `Dev.reg.field`.
+    fn reg_path(var self, base: i64, last: ast.Ident) -> RegPath {
+        if let Some(d) = self.device_name(base) {
+            if self.g.rec.on {
+                ide.use_(&self.g.rec, self.ast_span(base), Def.Device(d), "ide.use_/check:reg_path#1");
+            }
+            return match self.find_reg(d, last) {
+                Some(r) => RegPath.Reg(r, -1),
+                None => RegPath.Bad,
+            };
+        }
+        let ast.ExprKind.Field(dev, reg) = self.ast_kind(base) else { return RegPath.No };
+        let Some(d) = self.device_name(dev) else { return RegPath.No };
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, self.ast_span(dev), Def.Device(d), "ide.use_/check:reg_path#2");
+        }
+        let Some(r) = self.find_reg(d, reg) else { return RegPath.Bad };
+        let lname = format(self.text(last.name));
+        match self.g.regs[r].field(lname[..]) {
+            Some(f) => {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, last.span, Def.RegField(r, f), "ide.use_/check:reg_path#3");
+                }
+                RegPath.Reg(r, f)
+            }
+            None => {
+                let full = self.g.regs[r].full_name.clone();
+                var d = Diag.error(last.span, format("register `", full, "` has no field `", lname, "`"));
+                if self.g.regs[r].fields.len == 0 {
+                    d = d.note(None, format("`", full, "` has no fields"));
+                } else {
+                    var fs: [dyn]String = [];
+                    for f in self.g.regs[r].fields.iter() {
+                        fs.push(f.name.clone());
+                    }
+                    d = d.note(None, format("its fields are: ", names.join(fs[..], ", ")));
+                }
+                self.diags.push(d);
+                RegPath.Bad
+            }
+        }
+    }
+
+    /// `reg_path` of an expression.
+    fn reg_path_of(var self, e: i64) -> RegPath {
+        let ast.ExprKind.Field(b, last) = self.ast_kind(e) else { return RegPath.No };
+        self.reg_path(b, last)
+    }
+
+    /// `check_linux`: under Linux only the registers /dev/klausscpu-mmio
+    /// allows can be used; reports the others. (In one of the embedded
+    /// libraries such a use is allowed here, recorded in `linux_lib`, and
+    /// refused if the program calls the function: contexts.kl
+    /// `linux_library_uses`, SH4b5.)
+    fn check_linux(var self, r: i64, span: Span) -> bool {
+        if !self.opts.linux_mmio || self.g.regs[r].linux {
+            return true;
+        }
+        let m = self.g.mods.at(span.lo as i64);
+        if m != 0 && self.g.mods.list[m].builtin {
+            if let Some(f) = self.f.func_id {
+                self.linux_lib.push(LinuxLibUse { func: f, reg: r, span: span });
+            }
+            return true;
+        }
+        var allowed: [dyn]String = [];
+        for x in self.g.regs.iter() {
+            if x.linux {
+                allowed.push(x.full_name.clone());
+            }
+        }
+        let def = &self.g.regs[r];
+        let msg = format("`", def.full_name, "` (0x", device.hex_upper(Wide.of(def.addr)), ") can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists");
+        let note = if allowed.len == 0 { format("no register of this program's devices is marked `linux`") } else { format("the whitelisted registers are: ", names.join(allowed[..], ", ")) };
+        // The notes once per compilation.
+        var first = true;
+        for x in self.diags.list.iter() {
+            if contains(x.msg[..], "/dev/klausscpu-mmio whitelists") {
+                first = false;
+            }
+        }
+        var d = Diag.error(span, msg);
+        if first {
+            d = d.note(None, note).note(None, format("a bare-metal program (`--target klausscpu-none`) can use every register"));
+        }
+        self.diags.push(d);
+        false
+    }
+
+    /// The access of register `r`'s field `f` (-1: the whole register),
+    /// whose value has type `ty`.
+    fn access(self, r: i64, f: i64, ty: i64) -> hir.RegAccess {
+        if f < 0 {
+            return hir.RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: ty };
+        }
+        let fd = &self.g.regs[r].fields[f];
+        hir.RegAccess { reg: r, has_field: true, lo: fd.lo, width: fd.width, ty: ty }
+    }
+
+    /// `reg_name`: `Rgb.led1.r`.
+    fn reg_name(self, r: i64, f: i64) -> String {
+        let def = &self.g.regs[r];
+        if f >= 0 {
+            return format(def.full_name, ".", def.fields[f].name);
+        }
+        def.full_name.clone()
+    }
+
+    /// The fields' names, ``Full.f``, for messages.
+    fn reg_field_list(self, r: i64) -> String {
+        let def = &self.g.regs[r];
+        var out: [dyn]String = [];
+        for f in def.fields.iter() {
+            out.push(format("`", def.full_name, ".", f.name, "`"));
+        }
+        names.join(out[..], ", ")
+    }
+
+    /// `reg_read`: a read of `Dev.reg` or `Dev.reg.field`.
+    fn reg_read(var self, r: i64, f: i64, span: Span) -> i64 {
+        if !self.check_linux(r, span) {
+            return self.err(span);
+        }
+        let name = self.reg_name(r, f);
+        let full = self.g.regs[r].full_name.clone();
+        if !self.g.regs[r].readable {
+            var d = Diag.error(span, format("`", full, "` is write-only, so `", name, "` can't be read"));
+            if self.g.regs[r].trigger {
+                d = d.note(None, format("`", full, "` is a trigger: write it with `", full, ".trigger()`"));
+            }
+            self.diags.push(d);
+            return self.err(span);
+        }
+        let ty = if f >= 0 {
+            self.g.regs[r].fields[f].ty
+        } else {
+            match self.g.regs[r].read {
+                Some(side) => self.g.tys.int(side.ty),
+                None => {
+                    var d = Diag.error(span, format("`", name, "` has no value type, so it can't be read as a whole"));
+                    if self.g.regs[r].fields.len > 0 {
+                        d = d.note(None, format("read one of its fields: ", self.reg_field_list(r)));
+                    }
+                    self.diags.push(d);
+                    return self.err(span);
+                }
+            }
+        };
+        let acc = self.access(r, f, ty);
+        self.mk(hir.ExprKind.RegRead(acc), ty, span)
+    }
+
+    /// `field`'s and `type_base`'s register: `base.last` read, when it is
+    /// one (-1: not a register path).
+    fn reg_value(var self, base: i64, last: ast.Ident, span: Span) -> i64 {
+        match self.reg_path(base, last) {
+            RegPath.No => -1,
+            RegPath.Bad => self.err(span),
+            RegPath.Reg(r, f) => self.reg_read(r, f, span),
+        }
+    }
+
+    /// `wait_change`'s rest after an error: the parts still checked for
+    /// their own errors.
+    fn wait_rest(var self, w: ast.WaitChange, hint: Option<i64>, span: Span) -> i64 {
+        if let Some(o) = w.from {
+            self.discarded_value(o, hint);
+        }
+        if let Some(wi) = w.within {
+            self.expr(wi.time, None);
+            if let Some(b) = wi.els {
+                self.block(b, hint);
+            }
+        }
+        self.err(span)
+    }
+
+    /// `wait change REG [from OLD] [within T ms else { ... }]`.
+    fn wait_change(var self, wid: i64, span: Span) -> i64 {
+        let w = self.g.tree.waits[wid];
+        let rspan = self.ast_span(w.reg);
+        let (r, f) = match self.reg_path_of(w.reg) {
+            RegPath.Reg(r, f) => (r, f),
+            RegPath.Bad => return self.wait_rest(w, None, span),
+            RegPath.No => {
+                // Not a register: unless that is already reported.
+                let x = self.expr(w.reg, None);
+                if self.ty_of(x) != types.ERROR {
+                    self.diags.push(Diag.error(rspan, format("`wait change` waits for a device register or a field of one"))
+                        .note(None, format("for example `wait change Board.switches` or `wait change Board.switches.sw0`; `wait until COND;` waits for a condition")));
+                }
+                return self.wait_rest(w, None, span);
+            }
+        };
+        let read = self.reg_read(r, f, rspan);
+        let hir.ExprKind.RegRead(acc) = self.kind_of(read) else { return self.wait_rest(w, None, span) };
+        let name = self.reg_name(r, f);
+        let full = self.g.regs[r].full_name.clone();
+        let ty = acc.ty;
+        if self.g.regs[r].consuming {
+            self.diags.push(Diag.error(rspan, format("can't wait for `", name, "` to change: reading `", full, "` has a side effect (`consuming`)"))
+                .note(None, format("a wait reads the register again and again")));
+            return self.wait_rest(w, Some(ty), span);
+        }
+        if self.opts.linux_mmio && !self.g.regs[r].waitable {
+            var waitable: [dyn]String = [];
+            for x in self.g.regs.iter() {
+                if x.waitable && x.linux {
+                    waitable.push(x.full_name.clone());
+                }
+            }
+            var d = Diag.error(rspan, format("can't wait for `", name, "` to change in a klausscpu-linux program: `", full, "` isn't `waitable`"));
+            // The notes once per compilation.
+            var first = true;
+            for x in self.diags.list.iter() {
+                if contains(x.msg[..], "isn't `waitable`") {
+                    first = false;
+                }
+            }
+            if first {
+                if waitable.len == 0 {
+                    d = d.note(None, format("no register of this program's devices is marked `waitable`"));
+                } else {
+                    d = d.note(None, format("/dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: ", names.join(waitable[..], ", ")));
+                }
+                d = d.note(None, format("poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for"));
+            }
+            self.diags.push(d);
+            return self.wait_rest(w, Some(ty), span);
+        }
+        // Interrupts off, no timeout: if only the program writes the
+        // register, nothing can change it.
+        if w.within.is_none() && self.g.regs[r].writable && (self.f.critical > 0 || self.f.handler.is_some()) {
+            let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
+            self.diags.push(Diag.lint_warning("wait_without_timeout", span, format("this `wait change` has no timeout and runs with interrupts off (", here, ")"))
+                .note(None, format("`", full, "` can be written: if only the program changes it, no handler can run to do so, and the wait never ends"))
+                .note(None, format("add `within T ms else { ... }`, or wait outside")));
+        }
+        let width = if acc.has_field {
+            acc.width
+        } else {
+            match self.g.regs[r].read {
+                Some(s) => s.width,
+                None => 64,
+            }
+        };
+        let old = match w.from {
+            Some(o) => Some(self.write_value(o, ty, width, name[..], f >= 0)),
+            None => None,
+        };
+        var result = ty;
+        var within: Option<i64> = None;
+        var scale: u64 = 0;
+        var els = 0;
+        if let Some(wi) = w.within {
+            let tv = self.expr(wi.time, None);
+            self.require_int(tv, self.ast_span(wi.time), "the timeout");
+            scale = if self.text(wi.unit.name) == "s" { 1000 } else { 1 };
+            // `within T ms` without `else`: an `Option` (milestone O).
+            let Some(b) = wi.els else { return self.wait_option(acc, old, tv, scale, span) };
+            els = self.block(b, Some(ty));
+            let found = self.hir.blocks[els].ty;
+            if found == types.UNIT && ty != types.UNIT {
+                result = types.UNIT;
+            } else if !self.compatible(found, ty) {
+                let ab = self.g.tree.blocks[b];
+                let at = match ab.tail {
+                    Some(t) => self.ast_span(t),
+                    None => ab.span,
+                };
+                let msg = format("mismatched types: the `else` block gives ", self.show(found), ", but `", name, "` is ", self.show(ty), " (give a ", self.show(ty), " or nothing)");
+                self.error(at, msg);
+            }
+            within = Some(tv);
+        }
+        let wn = self.hir.wait(hir.RegWait { acc: acc, old: old, within: within, within_ms: scale, within_block: els });
+        let x = self.mk(hir.ExprKind.RegWait(wn), result, span);
+        if self.operands_diverge(x) {
+            self.hir.exprs[x].ty = types.NEVER;
+        }
+        x
+    }
+
+    /// `wait change REG [from OLD] within T ms` without `else` (milestone
+    /// O): `Some(new value)`, or `None` when the time is up. As `{ var
+    /// timeout = false; let v = wait change ... else { timeout = true; ZERO
+    /// }; if timeout { None } else { Some(v) } }`.
+    fn wait_option(var self, acc: hir.RegAccess, old: Option<i64>, t: i64, scale: u64, span: Span) -> i64 {
+        let ty = acc.ty;
+        let al = self.g.tys.list([ty][..]);
+        let opt = self.g.generic(types.Builtin.Option, al, span, &self.diags);
+        let Type.Tagged(oid) = self.g.tys.ty(opt) else { return self.err(span) };
+        let to = self.declare_hidden("timeout$", types.BOOL, true, span);
+        let v = self.declare_hidden("wait$", ty, false, span);
+        let none_l = ast.List { start: 0, len: 0 };
+        // A value of the register's type for the `else` block (never used).
+        let zero = match self.g.tys.ty(ty) {
+            Type.Bool => self.mk(hir.ExprKind.Bool(false), types.BOOL, span),
+            Type.Enum(id) => self.mk(hir.ExprKind.Variant(id, 0, none_l), ty, span),
+            _ => self.mk(hir.ExprKind.Int(0), ty, span),
+        };
+        let to1 = self.mk(hir.ExprKind.Local(to), types.BOOL, span);
+        let yes = self.mk(hir.ExprKind.Bool(true), types.BOOL, span);
+        let set = self.hir.stmt(hir.Stmt.Assign(to1, yes, hir.PLAN_NONE));
+        let el = self.hir.list([set][..]);
+        let els = self.hir.block(el, Some(zero), ty);
+        let wn = self.hir.wait(hir.RegWait { acc: acc, old: old, within: Some(t), within_ms: scale, within_block: els });
+        let wait = self.mk(hir.ExprKind.RegWait(wn), ty, span);
+        let nv = self.mk(hir.ExprKind.Variant(oid, 0, none_l), opt, span);
+        let none = self.hir.block(none_l, Some(nv), opt);
+        let vl = self.mk(hir.ExprKind.Local(v), ty, span);
+        let vs = self.hir.list([vl][..]);
+        let sv = self.mk(hir.ExprKind.Variant(oid, 1, vs), opt, span);
+        let sb = self.hir.block(none_l, Some(sv), opt);
+        let some = self.mk(hir.ExprKind.Block(sb), opt, span);
+        let to2 = self.mk(hir.ExprKind.Local(to), types.BOOL, span);
+        let pick = self.mk(hir.ExprKind.If(to2, none, Some(some)), opt, span);
+        let no = self.mk(hir.ExprKind.Bool(false), types.BOOL, span);
+        let s1 = self.hir.stmt(hir.Stmt.Let(to, no));
+        let s2 = self.hir.stmt(hir.Stmt.Let(v, wait));
+        let bl = self.hir.list([s1, s2][..]);
+        let blk = self.hir.block(bl, Some(pick), opt);
+        let x = self.mk(hir.ExprKind.Block(blk), opt, span);
+        if self.operands_diverge(x) {
+            self.hir.exprs[x].ty = types.NEVER;
+        }
+        x
+    }
+
+    /// `side == side` for `Option<Side>`.
+    fn same_side(a: Option<device.Side>, b: Option<device.Side>) -> bool {
+        match a {
+            None => b.is_none(),
+            Some(x) => match b {
+                None => false,
+                Some(y) => x.ty == y.ty && x.width == y.width,
+            },
+        }
+    }
+
+    /// `stmt`'s `Dev.reg = value` (and `op=`): the statement's expression
+    /// (it diverges if its type is `!`), or -1 for a place that isn't a
+    /// register.
+    fn reg_assign(var self, op: Option<ast.BinOp>, place: i64, value: i64, span: Span) -> i64 {
+        match self.reg_path_of(place) {
+            RegPath.No => -1,
+            RegPath.Bad => {
+                self.discarded_value(value, None);
+                self.err(span)
+            }
+            RegPath.Reg(r, f) => self.reg_write(r, f, value, op, self.ast_span(place), span),
+        }
+    }
+
+    /// `reg_write`: `Dev.reg = value`, `Dev.reg.field = value` and their
+    /// `op=` forms.
+    fn reg_write(var self, r: i64, f: i64, value: i64, op: Option<ast.BinOp>, pspan: Span, span: Span) -> i64 {
+        // After an error the value is still checked, with the type it
+        // would have had.
+        let side = match self.g.regs[r].write {
+            Some(s) => Some(s),
+            None => self.g.regs[r].read,
+        };
+        let hint = if f >= 0 {
+            Some(self.g.regs[r].fields[f].ty)
+        } else {
+            match side {
+                Some(s) => Some(self.g.tys.int(s.ty)),
+                None => None,
+            }
+        };
+        if !self.check_linux(r, pspan) {
+            return self.bad_write(value, hint, span);
+        }
+        let name = self.reg_name(r, f);
+        let full = self.g.regs[r].full_name.clone();
+        if !self.g.regs[r].writable {
+            self.error(pspan, format("`", full, "` is read-only, so `", name, "` can't be written"));
+            return self.bad_write(value, hint, span);
+        }
+        if self.g.regs[r].trigger {
+            self.diags.push(Diag.error(pspan, format("`", full, "` is a trigger: any write acts and the value is ignored"))
+                .note(None, format("write `", full, ".trigger();`")));
+            return self.bad_write(value, hint, span);
+        }
+        // What the value must be, and whether the write needs a read first.
+        var ty = types.ERROR;
+        var width = 0;
+        var reads = false;
+        if f >= 0 {
+            ty = self.g.regs[r].fields[f].ty;
+            width = self.g.regs[r].fields[f].width;
+            reads = true;
+        } else {
+            match self.g.regs[r].write {
+                Some(s) => {
+                    ty = self.g.tys.int(s.ty);
+                    width = s.width;
+                    reads = op.is_some();
+                }
+                None => {
+                    var d = Diag.error(pspan, format("`", full, "` has no value type, so it can't be written as a whole"));
+                    if self.g.regs[r].fields.len > 0 {
+                        d = d.note(None, format("write its fields: ", self.reg_field_list(r)));
+                    }
+                    self.diags.push(d);
+                    return self.bad_write(value, hint, span);
+                }
+            }
+        }
+        // A field write (or `op=`) starts from the current value: the
+        // shadow copy, or a read of the register.
+        if reads && !self.g.regs[r].shadowed {
+            let sym = match op {
+                Some(o) => ast.binop_symbol(o),
+                None => "",
+            };
+            let what = if f >= 0 { format("writing the field `", name, "`") } else { format("`", sym, "=` on `", full, "`") };
+            if !self.g.regs[r].readable {
+                let note = if f >= 0 {
+                    format("a field write sends the whole register; declare `", full, "` `shadowed` so the compiler keeps a copy, or write the whole register")
+                } else {
+                    format("`op=` reads the register first; declare `", full, "` `shadowed` so the compiler keeps a copy, or write a whole value")
+                };
+                self.diags.push(Diag.error(pspan, format(what, " needs the register's current value, but `", full, "` is write-only")).note(None, note));
+                return self.bad_write(value, hint, span);
+            }
+            if self.g.regs[r].consuming {
+                self.diags.push(Diag.error(pspan, format(what, " would read `", full, "` first, but reading it has a side effect (`consuming`)"))
+                    .note(None, format("write the whole register, or declare `", full, "` `shadowed`")));
+                return self.bad_write(value, hint, span);
+            }
+            if f < 0 && !Ck.same_side(self.g.regs[r].read, self.g.regs[r].write) {
+                self.error(pspan, format("`", sym, "=` would read `", full, "`, but its reads and writes have different formats"));
+                return self.bad_write(value, hint, span);
+            }
+        }
+        let v = match op {
+            Some(o) => self.compound_operand(o, ty, value, span),
+            None => self.write_value(value, ty, width, name[..], f >= 0),
+        };
+        let acc = self.access(r, f, ty);
+        let kind = match op {
+            Some(o) => hir.ExprKind.RegCompound(o, acc, v),
+            None => hir.ExprKind.RegWrite(acc, v),
+        };
+        let x = self.mk(kind, types.UNIT, span);
+        if self.operands_diverge(x) {
+            self.hir.exprs[x].ty = types.NEVER;
+        }
+        x
+    }
+
+    fn bad_write(var self, value: i64, hint: Option<i64>, span: Span) -> i64 {
+        self.discarded_value(value, hint);
+        self.err(span)
+    }
+
+    /// `discarded_value`: the value of a write that was refused, still
+    /// checked for its own errors, but not as a literal out of i64's range
+    /// when its type isn't known.
+    fn discarded_value(var self, value: i64, hint: Option<i64>) {
+        match hint {
+            Some(t) => {
+                self.expr(value, Some(t));
+            }
+            None => {
+                if !self.literal_like(value) {
+                    self.expr(value, None);
+                }
+            }
+        }
+    }
+
+    /// `write_value`: the value of a plain write to a register or field
+    /// of type `ty` and `width` bits. A constant must fit the width; a
+    /// 1-bit (bool) field also takes the literals 0 and 1.
+    fn write_value(var self, value: i64, ty: i64, width: i64, name: str, field: bool) -> i64 {
+        let what = if field { "field" } else { "register" };
+        let vspan = self.ast_span(value);
+        if ty == types.BOOL {
+            if let Some(n) = self.literal_value(value) {
+                if n.hi == 0 && (n.lo == 0 || n.lo == 1) {
+                    return self.mk(hir.ExprKind.Bool(n.lo == 1), types.BOOL, vspan);
+                }
+                var ns: String = [];
+                n.sdec(&ns);
+                self.error(vspan, format(ns, " is too wide for the 1-bit ", what, " `", name, "` (it takes 0, 1, false or true)"));
+                return self.err(vspan);
+            }
+        }
+        let v = self.expr_as(value, ty);
+        if let hir.ExprKind.Int(bits) = self.kind_of(v) {
+            if let Type.Int(t) = self.g.tys.ty(ty) {
+                if width < t.bits() && (bits >> (width as u64)) != 0 {
+                    let max = ((1 as u64) << (width as u64)) - 1;
+                    let shown = if t.signed() { format(bits as i64) } else { format(bits) };
+                    self.error(vspan, format(shown, " is too wide for the ", width, "-bit ", what, " `", name, "` (0..=", max, ", 0x", device.hex_upper(Wide.of(max)), ")"));
+                    return self.err(vspan);
+                }
+            }
+        }
+        v
+    }
+
+    /// `path_call`'s `callee(args)`, `base.m` with a device's name at
+    /// the root of `base` (`device_base`; `path_call` asks it first):
+    /// `Dev.reg.trigger()` and `Dev.reg.field.trigger()`; else the value
+    /// `Dev.f` or the register's `Dev.reg.m` called (`names_device`), or a
+    /// method of the field's value (`path_call_on`).
+    fn device_call(var self, callee: i64, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let ast.ExprKind.Field(base, m) = self.ast_kind(callee) else { return self.err(span) };
+        let x = self.field_trigger(base, m, args, span);
+        if x >= 0 {
+            return x;
+        }
+        if self.names_device(base) {
+            let f = self.expr(callee, None);
+            return self.call_value(f, callee, args, span);
+        }
+        // (`Dev.reg.field.m(...)`: no type's or trait's function.)
+        let bspan = self.ast_span(base);
+        let b = self.expr(base, None);
+        let on = self.o.on_value;
+        on(self, callee, base, b, bspan, m, args, expected, span)
+    }
+
+    /// Is a device's name the root of `base` (`Dev`, `Dev.reg` or
+    /// `Dev.reg.field`)?
+    fn device_base(var self, base: i64) -> bool {
+        if self.names_device(base) {
+            return true;
+        }
+        let ast.ExprKind.Field(b, _) = self.ast_kind(base) else { return false };
+        let ast.ExprKind.Field(d, _) = self.ast_kind(b) else { return false };
+        self.device_name(d).is_some()
+    }
+
+    /// `Dev.reg.trigger()` and `Dev.reg.field.trigger()` (-1: not
+    /// `.trigger()` of a register path).
+    fn field_trigger(var self, base: i64, m: ast.Ident, args: ast.List, span: Span) -> i64 {
+        if self.text(m.name) != "trigger" {
+            return -1;
+        }
+        match self.reg_path_of(base) {
+            RegPath.No => -1,
+            RegPath.Bad => self.err(span),
+            RegPath.Reg(r, f) => {
+                if self.g.rec.on {
+                    ide.use_(&self.g.rec, m.span, Def.Builtin(format("trigger")), "ide.use_/check:field_trigger#1");
+                }
+                self.trigger(r, f, args, self.ast_span(base), span)
+            }
+        }
+    }
+
+    /// `Dev.reg.trigger()`.
+    fn trigger(var self, r: i64, f: i64, args: ast.List, base: Span, span: Span) -> i64 {
+        self.exprs_none(args);
+        if !self.check_linux(r, base) {
+            return self.err(span);
+        }
+        let full = self.g.regs[r].full_name.clone();
+        if f >= 0 || !self.g.regs[r].trigger {
+            var d = Diag.error(span, format("`.trigger()` is for trigger registers, and `", self.reg_name(r, f), "` isn't one"));
+            if self.g.regs[r].writable && f < 0 {
+                d = d.note(None, format("write a value: `", full, " = ...;`"));
+            }
+            self.diags.push(d);
+            return self.err(span);
+        }
+        if args.len > 0 {
+            self.error(span, format("`.trigger()` takes no arguments (the value written doesn't matter)"));
+            return self.err(span);
+        }
+        let ty = self.g.tys.int(IntTy.U64);
+        let zero = self.mk(hir.ExprKind.Int(0), ty, span);
+        let acc = self.access(r, -1, ty);
+        self.mk(hir.ExprKind.RegWrite(acc, zero), types.UNIT, span)
+    }
+
+    /// `receiver_place`'s error for a register: a `var self` method called
+    /// on a register's value, which has no address.
+    fn recv_register(var self, r: i64, span: Span, shown: str) {
+        let mname = match rfind_dot(shown) {
+            Some(i) => format(shown[i + 1..]),
+            None => format(shown),
+        };
+        var reg = format("");
+        if let hir.ExprKind.RegRead(acc) = self.kind_of(r) {
+            let def = &self.g.regs[acc.reg];
+            reg = def.full_name.clone();
+            if acc.has_field {
+                for f in def.fields.iter() {
+                    if f.lo == acc.lo {
+                        reg = format(def.full_name, ".", f.name);
+                        break;
+                    }
+                }
+            }
+        }
+        self.diags.push(Diag.error(span, format("a device register has no address to point to (each use reads the register), so the method `", shown, "` (`var self`) can't change it"))
+            .note(None, format("the explicit call would take `&` of the register, which is refused"))
+            .help(format("read the register into a `var`, call the method, and write it back: `var v = ", reg, "; v.", mname, "(); ", reg, " = v;`")));
+    }
+
+    // ---- machine: consuming registers ----
+
+    /// Does a register of the program's have reads with a side effect?
+    /// (Without one `warn_consuming` has nothing to find.)
+    fn any_consuming(self) -> bool {
+        for x in self.g.regs.iter() {
+            if x.consuming {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `stmt`'s `warn_consuming` of the statement `s`.
+    fn warn_stmt(var self, s: i64) {
+        if !self.any_consuming() {
+            return;
+        }
+        match self.hir.stmts[s] {
+            hir.Stmt.Let(_, x) => self.warn_consuming([x][..]),
+            hir.Stmt.Expr(x) => self.warn_consuming([x][..]),
+            hir.Stmt.Assign(p, v, _) => self.warn_consuming([v, p][..]),
+            hir.Stmt.CompoundAssign(_, p, v) => self.warn_consuming([v, p][..]),
+            hir.Stmt.Defer(_) => {}
+        }
+    }
+
+    /// `block`'s `warn_consuming` of its tail.
+    fn warn_tail(var self, x: i64) {
+        if self.any_consuming() {
+            self.warn_consuming([x][..]);
+        }
+    }
+
+    /// `warn_consuming`: one evaluation of these expressions reads a
+    /// consuming register more than once.
+    fn warn_consuming(var self, xs: []const i64) {
+        var reads: [dyn]regcheck.RegSpan = [];
+        for e in xs {
+            regcheck.consuming_reads(&self.hir, self.g.regs[..], e, &reads);
+        }
+        // (A stable sort by where each read starts.)
+        for i in 1..reads.len {
+            var j = i;
+            while j > 0 && reads[j - 1].span.lo > reads[j].span.lo {
+                let t = reads[j];
+                reads[j] = reads[j - 1];
+                reads[j - 1] = t;
+                j -= 1;
+            }
+        }
+        var warned: [dyn]i64 = [];
+        for i in 0..reads.len {
+            let r = reads[i].reg;
+            var seen = false;
+            for w in warned.iter() {
+                if *w == r {
+                    seen = true;
+                }
+            }
+            if seen {
+                continue;
+            }
+            var k = i + 1;
+            while k < reads.len && reads[k].reg != r {
+                k += 1;
+            }
+            if k >= reads.len {
+                continue;
+            }
+            warned.push(r);
+            let second = reads[k].span;
+            // A block's value is counted on its own and with what
+            // contains it: warn once.
+            var done = false;
+            for w in self.f.warned_at.iter() {
+                if w.reg == r && w.lo == second.lo {
+                    done = true;
+                }
+            }
+            if done {
+                continue;
+            }
+            self.f.warned_at.push(WarnedAt { reg: r, lo: second.lo });
+            let name = self.g.regs[r].full_name.clone();
+            self.diags.push(Diag.lint_warning("consuming_read_twice", second, format("`", name, "` is read twice here, and each read has a side effect (it is `consuming`)"))
+                .note(Some(reads[i].span), format("the first read"))
+                .note(None, format("read it once into a variable: `let v = ", name, ";`")));
+        }
+    }
+
+    // ---- machine: `wait until`, `critical` ----
+
+    /// `expr_rest`'s `wait change` and `critical`.
+    fn machine_expr(var self, e: i64, expected: Option<i64>) -> i64 {
+        let span = self.ast_span(e);
+        match self.ast_kind(e) {
+            ast.ExprKind.WaitChange(w) => self.wait_change(w, span),
+            ast.ExprKind.Critical(b) => self.critical(b, expected, span),
+            _ => self.err(span),
+        }
+    }
+
+    /// `wait until COND;`: the statement's expression, or `-1 - it` when
+    /// it diverges (`stmt_inner`'s `(Stmt.Expr(x), d)`, kept small).
+    fn wait_until(var self, cond: i64, span: Span) -> i64 {
+        let c = self.expr_as(cond, types.BOOL);
+        let d = self.ty_of(c) == types.NEVER;
+        var shared = false;
+        if !d && regcheck.interrupt_only(&self.hir, &self.g, c, &shared) && shared {
+            // Only an interrupt handler can end the wait.
+            if self.f.critical > 0 || self.f.handler.is_some() {
+                let here = if self.f.critical > 0 { format("inside `critical`") } else { format("in ", self.f.handler.clone().unwrap()) };
+                self.diags.push(Diag.error(span, format("this `wait until` can never end: it waits for a `shared` variable, but interrupts are off ", here))
+                    .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run here")));
+            }
+            return self.mk(hir.ExprKind.WaitShared(c), types.UNIT, span);
+        }
+        // A polling loop: `while !cond {}`; with volatile reads of the C
+        // globals in cond.
+        if !d && regcheck.reads_c_global(&self.hir, &self.g, c) {
+            return self.mk(hir.ExprKind.WaitPoll(c), types.UNIT, span);
+        }
+        let not = self.mk(hir.ExprKind.Unary(ast.UnOp.Not, c), types.BOOL, self.ast_span(cond));
+        let none = ast.List { start: 0, len: 0 };
+        let body = self.hir.block(none, None, types.UNIT);
+        let x = self.mk(hir.ExprKind.While(not, body), types.UNIT, span);
+        if d { -1 - x } else { x }
+    }
+
+    /// `critical { body }`: `{ let on = IrqDisable; defer IrqRestore(on);
+    /// { body } }`, the restore on every way out.
+    fn critical(var self, b: i64, expected: Option<i64>, span: Span) -> i64 {
+        if self.f.handler.is_some() && self.f.critical == 0 {
+            let what = self.f.handler.clone().unwrap();
+            self.diags.push(Diag.lint_warning("useless_critical", span, format("`critical` has no effect here"))
+                .note(None, format(what, " already runs with interrupts off (under Linux, with the timer signal blocked)")));
+        }
+        self.f.critical += 1;
+        let inner = self.block(b, expected);
+        self.f.critical -= 1;
+        let ty = self.hir.blocks[inner].ty;
+        let on = self.declare_hidden("critical.on", types.I64, false, span);
+        let off = self.mk(hir.ExprKind.IrqDisable, types.I64, span);
+        let l = self.mk(hir.ExprKind.Local(on), types.I64, span);
+        let restore = self.mk(hir.ExprKind.IrqRestore(l), types.UNIT, span);
+        let body = self.mk(hir.ExprKind.Block(inner), ty, span);
+        let s1 = self.hir.stmt(hir.Stmt.Let(on, off));
+        let si = self.hir.stmt(hir.Stmt.Expr(restore));
+        let s2 = self.hir.stmt(hir.Stmt.Defer(si));
+        let sl = self.hir.list([s1, s2][..]);
+        let blk = self.hir.block(sl, Some(body), ty);
+        self.mk(hir.ExprKind.Block(blk), ty, span)
+    }
+
+    // ---- machine: atomics ----
+
+    /// Is the library's `atomic` (a built-in module) one of the program's
+    /// modules?
+    fn atomic_library(self) -> bool {
+        for m in self.g.mods.list.iter() {
+            if m.builtin && m.name == "atomic" {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `x.op(values)`, an atomic operation (milestone H) on the integer `b`
+    /// (a `shared` variable, or an element or field of one) or on the one
+    /// the pointer `b` points to (`*T`, or `*raw T` in `unsafe`; only `load`
+    /// through a `*const T`). Rust's names and results:
+    /// `compare_exchange(current, new)` gives `Ok(previous)` when it stored,
+    /// `Err(actual)` when it didn't. Milestone Q2: on a bool too (Rust's
+    /// `AtomicBool`: no arithmetic), and with Rust's orderings as the last
+    /// values (`atomic_orders`), SeqCst without.
+    fn atomic(var self, b0: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let op = hir.AtomicOp.from_name(self.text(name.name)).unwrap();
+        if self.g.rec.on {
+            ide.use_(&self.g.rec, name.span, Def.Builtin(format(op.name())), "ide.use_/check:atomic#1");
+        }
+        var b = b0;
+        var t = types.ERROR;
+        match self.g.tys.ty(self.ty_of(b)) {
+            Type.Ptr(pt, view) => {
+                t = pt;
+                if view == View.Raw && !self.raw_needs_unsafe(bspan, format("call the atomic `", op.name(), "` through a raw pointer")[..]) {
+                    return self.atomic_fail(args, span);
+                }
+                if view == View.Const && op.writes() {
+                    let bs = self.show(self.ty_of(b));
+                    self.diags.push(Diag.error(bspan, format("`", op.name(), "` writes, and this is a read-only pointer (", bs, ")"))
+                        .note(None, format("only `load` reads through a `*const T`")));
+                    return self.atomic_fail(args, span);
+                }
+                if view == View.Own {
+                    let bs = self.show(self.ty_of(b));
+                    self.diags.push(Diag.error(bspan, format("an atomic operation takes a pointer, not a box (", bs, ")"))
+                        .help(format("call it on a `shared` variable, or through a raw pointer to the memory (`b as *raw T`, in `unsafe`)")));
+                    return self.atomic_fail(args, span);
+                }
+            }
+            _ => {
+                if self.shared_var(b).is_none() {
+                    let what = match self.kind_of(b) {
+                        hir.ExprKind.Local(id) => format("`", self.f.locals[id].name, "` is a local variable"),
+                        hir.ExprKind.Global(id) => format("`", self.g.globals[id].name, "` isn't `shared`"),
+                        _ => format("this isn't a `shared` variable"),
+                    };
+                    self.diags.push(Diag.error(bspan, format("`", op.name(), "` is an atomic operation: it works on a `shared` variable, or through a pointer, and ", what))
+                        .note(None, format("atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to"))
+                        .help(format("declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses")));
+                    return self.atomic_fail(args, span);
+                }
+                if self.bitfield_no_view(b, bspan, "work atomically on") {
+                    return self.atomic_fail(args, span);
+                }
+                t = self.ty_of(b);
+                let pt = self.g.tys.mk(Type.Ptr(t, View.Mut));
+                b = self.mk(hir.ExprKind.AddrOf(b), pt, bspan);
+            }
+        }
+        if !self.g.tys.is_int(t) && t != types.BOOL {
+            return self.atomic_fail(args, span);
+        }
+        if t == types.BOOL && !op.on_bool() {
+            self.diags.push(Diag.error(name.span, format("`", op.name(), "` is an atomic operation on an integer, and this is bool"))
+                .note(None, format("a bool's atomic operations are Rust's `AtomicBool`'s: load, store, swap, compare_exchange, fetch_and, fetch_or, fetch_xor and fetch_nand")));
+            return self.atomic_fail(args, span);
+        }
+        // The values, then the orderings: one, or a `compare_exchange`'s
+        // two, or none.
+        let cx = op == hir.AtomicOp.CompareExchange;
+        let n_orders = if cx { 2 } else { 1 };
+        let ar = op.arity();
+        if args.len != ar && args.len != ar + n_orders {
+            let want = if ar == 0 { "no values" } else if ar == 1 { "one value" } else { "two values, the current one and the new one" };
+            let n = args.len;
+            var d = Diag.error(span, format("`", op.name(), "` takes ", want, ", but ", n, " ", if n == 1 { "was" } else { "were" }, " given"));
+            if n > ar {
+                if cx {
+                    d = d.note(None, format("then, if you give orderings, both: the one on success and the one on failure (`Ordering.AcqRel, Ordering.Acquire`)"));
+                } else {
+                    d = d.note(None, format("then, if you give one, an ordering (`Ordering.Acquire`, `use atomic.{Ordering};`)"));
+                }
+            }
+            self.diags.push(d);
+            return self.atomic_fail(args, span);
+        }
+        var vals: [dyn]i64 = [];
+        var bad = false;
+        for i in 0..ar {
+            let v = self.expr_as(self.ids_at(args, i), t);
+            bad = bad || self.g.tys.contains_error(self.ty_of(v));
+            vals.push(v);
+        }
+        var oargs: [dyn]i64 = [];
+        for i in ar..args.len {
+            oargs.push(self.ids_at(args, i));
+        }
+        let orders = self.atomic_orders(op, oargs[..]);
+        if bad {
+            return self.err(span);
+        }
+        let Some(ord) = orders else { return self.err(span) };
+        let ty = if op == hir.AtomicOp.Store {
+            types.UNIT
+        } else if cx {
+            let al = self.g.tys.list([t, t][..]);
+            self.g.generic(types.Builtin.Result, al, span, &self.diags)
+        } else {
+            t
+        };
+        let vl = self.hir.list(vals[..]);
+        self.mk(hir.ExprKind.Atomic(op, b, vl, ord), ty, span)
+    }
+
+    fn atomic_fail(var self, args: ast.List, span: Span) -> i64 {
+        self.exprs_none(args);
+        self.err(span)
+    }
+
+    /// `ordering_const`: an `atomic.Ordering` given as a constant, or None
+    /// (reported). `what` names the argument.
+    fn ordering_const(var self, a: i64, what: str) -> Option<hir.AtomicOrder> {
+        var want: Option<i64> = None;
+        if self.atomic_library() {
+            if let Some(k) = self.g.sy.find("atomic.Ordering") {
+                if let Some(id) = self.g.enum_ids.get(&k) {
+                    want = Some(self.g.tys.mk(Type.Enum(*id)));
+                }
+            }
+        }
+        let e = self.expr(a, want);
+        let et = self.ty_of(e);
+        if self.g.tys.contains_error(et) {
+            return None;
+        }
+        if let hir.ExprKind.Variant(eid, vi, _) = self.kind_of(e) {
+            if let Some(w) = want {
+                if w == self.g.tys.mk(Type.Enum(eid)) {
+                    return hir.AtomicOrder.from_name(self.g.tys.enums[eid].variants[vi].name[..]);
+                }
+            }
+        }
+        let aspan = self.ast_span(a);
+        var own_atomic = false;
+        for k in 1..self.g.mods.list.len {
+            if self.g.mods.list[k].name == "atomic" {
+                own_atomic = true;
+            }
+        }
+        let d = if !self.atomic_library() && own_atomic {
+            Diag.error(aspan, format(what, " is klc's `atomic.Ordering`, and this program's own module `atomic` hides klc's library `atomic`"))
+                .note(None, format("a program's own `atomic.kl` takes the name `atomic`, so klc's orderings can't be named"))
+                .help(format("leave the ordering out (every atomic operation is `SeqCst` without one), or rename the program's `atomic.kl`"))
+        } else if want == Some(et) {
+            Diag.error(aspan, format(what, " must be a constant, such as `Ordering.Acquire`"))
+                .note(None, format("it is part of the instruction klc makes, so it must be known when compiling (Rust also takes one chosen while the program runs, and branches on it; Kl doesn't)"))
+        } else {
+            Diag.error(aspan, format(what, " is an `atomic.Ordering`, not ", self.show(et)))
+                .help(format("`use atomic.{Ordering};`, then `Ordering.Relaxed`, `Ordering.Acquire`, `Ordering.Release`, `Ordering.AcqRel` or `Ordering.SeqCst`"))
+        };
+        self.diags.push(d);
+        None
+    }
+
+    /// `atomic_orders`: the orderings given as the last values (none:
+    /// SeqCst), checked as Rust's `invalid_atomic_ordering` lint checks
+    /// them. None after an error (reported).
+    fn atomic_orders(var self, op: hir.AtomicOp, oargs: []const i64) -> Option<hir.AtomicOrders> {
+        if oargs.len == 0 {
+            return Some(hir.seq_cst());
+        }
+        let cx = op == hir.AtomicOp.CompareExchange;
+        let what = if cx { "the ordering on success" } else { "the ordering" };
+        let first = self.ordering_const(oargs[0], what);
+        var second: Option<Option<hir.AtomicOrder>> = None;
+        if oargs.len > 1 {
+            second = Some(self.ordering_const(oargs[1], "the ordering on failure"));
+        }
+        let f = first?;
+        let rel = f == hir.AtomicOrder.Release || f == hir.AtomicOrder.AcqRel;
+        let acq = f == hir.AtomicOrder.Acquire || f == hir.AtomicOrder.AcqRel;
+        if op == hir.AtomicOp.Load && rel {
+            self.diags.push(Diag.error(self.ast_span(oargs[0]), format("atomic loads cannot have `Release` or `AcqRel` ordering"))
+                .help(format("consider using ordering modes `Acquire`, `SeqCst` or `Relaxed`")));
+            return None;
+        }
+        if op == hir.AtomicOp.Store && acq {
+            self.diags.push(Diag.error(self.ast_span(oargs[0]), format("atomic stores cannot have `Acquire` or `AcqRel` ordering"))
+                .help(format("consider using ordering modes `Release`, `SeqCst` or `Relaxed`")));
+            return None;
+        }
+        let Some(s2) = second else { return Some(hir.AtomicOrders { ok: f, fail: f }) };
+        let s = s2?;
+        if s == hir.AtomicOrder.Release || s == hir.AtomicOrder.AcqRel {
+            self.diags.push(Diag.error(self.ast_span(oargs[1]), format("`compare_exchange`'s failure ordering may not be `Release` or `AcqRel`, since a failed `compare_exchange` does not result in a write"))
+                .help(format("consider using `Acquire` or `Relaxed` failure ordering instead")));
+            return None;
+        }
+        Some(hir.AtomicOrders { ok: f, fail: s })
+    }
+}
+
+// ---- machine: `interrupt` and `every` handlers ----
+
+/// The longest `every` period, in milliseconds: the largest `u32` / 100,000,
+/// as TIMER_PERIOD is a 32-bit count of 100 MHz cycles. The same limit
+/// applies on every target, so a program means the same everywhere.
+pub let EVERY_MAX_MS: u64 = 42949;
+
+/// A handler as `handler_items` collects it: the handler, where it is, and its
+/// name for messages (`the interrupt handler `Timer.tick``).
+pub struct HandlerOut {
+    h: hir.Handler,
+    span: Span,
+    what: String,
+}
+
+/// A call (or a function named as a value) of `callee` in `caller` (None:
+/// outside a function), for contexts.kl `linux_library_uses`
+/// (`Ck.linux_calls`).
+pub struct LinuxCall {
+    caller: Option<i64>,
+    callee: i64,
+    span: Span,
+}
+
+impl Ck {
+    /// The handlers (`handlers`, after the named functions): each body
+    /// checked as a function numbered after them (`g.funcs.len +
+    /// n_handlers`), the handler collected in `handlers_out`. A library for
+    /// C has none: each is refused.
+    fn handler_items(var self) {
+        // A library for C (milestone Q2) has no handlers.
+        if self.opts.c_library {
+            self.enter(format("pass c_library handlers"));
+            for it in self.g.m.items.iter() {
+                let (span, what) = match *it {
+                    Item.Every(e) => (e.span, "an `every` handler"),
+                    Item.Interrupt(d) => (d.span, "an interrupt handler"),
+                    _ => continue,
+                };
+                self.diags.push(Diag.error(span, format("a library for C (`klc build --lib`) can't have ", what))
+                    .note(None, format("handlers are started by a Kl program's `main`; in a library the C program owns the process's timer, signals and interrupts"))
+                    .help(format("build it as a program (with `fn main`), or have the C program call an `export fn` when it is time")));
+            }
+            self.exit();
+        }
+        var everies = 0;
+        for it in self.g.m.items.iter() {
+            if let Item.Every(_) = *it {
+                everies += 1;
+            }
+        }
+        for k in 0..self.g.m.items.len {
+            var body = 0;
+            var span = Span { lo: 0, hi: 0 };
+            var what: String = [];
+            var kind = hir.HandlerKind.Every(0);
+            var source = 0;
+            var has_ack = false;
+            var ack_reg = 0;
+            var ack_value: u64 = 0;
+            match self.g.m.items[k] {
+                Item.Interrupt(d) => {
+                    let dn = format(self.text(d.device.name));
+                    let sn = format(self.text(d.source.name));
+                    self.enter(format("handler interrupt ", dn, ".", sn));
+                    let Some(q) = self.interrupt_source(d) else {
+                        // Still check the body for its own errors.
+                        let w = format("the interrupt handler `", dn, ".", sn, "`");
+                        self.handler_body(d.body, "irq", d.span, w);
+                        self.exit();
+                        continue;
+                    };
+                    what = format("the interrupt handler `", q.full_name, "`");
+                    body = d.body;
+                    span = d.span;
+                    kind = hir.HandlerKind.Interrupt(q.full_name.clone());
+                    source = q.source;
+                    has_ack = q.has_ack;
+                    ack_reg = q.ack_reg;
+                    ack_value = q.ack_value;
+                }
+                Item.Every(e) => {
+                    var pv: String = [];
+                    e.period.v.udec(&pv);
+                    let un = format(self.text(e.unit.name));
+                    self.enter(format("handler every ", pv, " ", un));
+                    let ms = self.every_period(e);
+                    what = if everies > 1 { format("the `every ", pv, " ", un, "` handler") } else { format("the `every` handler") };
+                    body = e.body;
+                    span = e.span;
+                    kind = hir.HandlerKind.Every(ms);
+                }
+                _ => continue,
+            }
+            let is_every = match kind {
+                hir.HandlerKind.Every(_) => true,
+                _ => false,
+            };
+            // Several `every` handlers share the timer (milestone Q).
+            for prev in self.handlers_out.iter() {
+                let prev_every = match prev.h.kind {
+                    hir.HandlerKind.Every(_) => true,
+                    _ => false,
+                };
+                if prev.h.source != source || (prev_every && is_every) {
+                    continue;
+                }
+                let d = if prev_every || is_every {
+                    Diag.error(span, format("`every` and an interrupt handler for source 0 can't both be used: `every` runs from the timer interrupt (source 0)"))
+                        .note(Some(prev.span), format("the other one is here"))
+                } else {
+                    Diag.error(span, format("interrupt source ", source, " already has a handler")).note(Some(prev.span), format("the first handler is here"))
+                };
+                self.diags.push(d);
+                break;
+            }
+            let name = match kind.clone() {
+                hir.HandlerKind.Interrupt(n) => format("irq.", n),
+                hir.HandlerKind.Every(_) => {
+                    if everies == 1 {
+                        format("every")
+                    } else {
+                        var n = 1;
+                        for h in self.handlers_out.iter() {
+                            if let hir.HandlerKind.Every(_) = h.h.kind {
+                                n += 1;
+                            }
+                        }
+                        format("every.", n)
+                    }
+                }
+            };
+            let f = self.handler_body(body, name[..], span, what.clone());
+            let id = self.g.funcs.len + self.n_handlers;
+            self.n_handlers += 1;
+            self.exit();
+            self.funcs.push(Done { id: id, func: Some(f), name: name });
+            let h = hir.Handler { kind: kind, source: source, has_ack: has_ack, ack_reg: ack_reg, ack_value: ack_value, func: id };
+            self.handlers_out.push(HandlerOut { h: h, span: span, what: what });
+        }
+    }
+
+    /// `linux_calls`' record of a call (or function value) of `callee`
+    /// here (its callers record them under Linux's MMIO only,
+    /// `opts.linux_mmio`).
+    fn linux_call(var self, callee: i64, span: Span) {
+        self.linux_calls.push(LinuxCall { caller: self.f.func_id, callee: callee, span: span });
+    }
+
+    /// `interrupt_source`: the source `interrupt Dev.name` names; None
+    /// after an error (reported).
+    fn interrupt_source(var self, d: ast.InterruptDecl) -> Option<device.IrqDef> {
+        if !self.opts.baremetal {
+            self.diags.push(Diag.error(d.span, format("`interrupt` handlers are for bare metal only (`--target klausscpu-none`)"))
+                .note(None, format("under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)"))
+                .note(None, format("for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal")));
+            return None;
+        }
+        let Some(dp) = self.g.device_ids.get(&d.device.name) else {
+            if !self.g.is_broken(d.device.name) {
+                self.error(d.device.span, format("unknown device `", self.text(d.device.name), "`"));
+            }
+            return None;
+        };
+        let dev = *dp;
+        let sn = format(self.text(d.source.name));
+        for q in self.g.devices[dev].irqs.iter() {
+            if q.name == sn {
+                return Some(q.clone());
+            }
+        }
+        var qs: [dyn]String = [];
+        for q in self.g.devices[dev].irqs.iter() {
+            qs.push(format("`", q.full_name, "` (source ", q.source, ")"));
+        }
+        let dname = self.g.devices[dev].name.clone();
+        let note = if qs.len == 0 {
+            format("`", dname, "` declares no interrupts (`interrupt NAME = N;` in its `device` block)")
+        } else {
+            format("its interrupts are: ", names.join(qs[..], ", "))
+        };
+        self.diags.push(Diag.error(d.source.span, format("device `", dname, "` has no interrupt `", sn, "`")).note(None, note));
+        None
+    }
+
+    /// `every_period`: the period in milliseconds (1 after an error,
+    /// reported).
+    fn every_period(var self, e: ast.EveryDecl) -> u64 {
+        let n = e.period.v;
+        let secs = self.text(e.unit.name) == "s";
+        var ms: u64 = 0;
+        var big = n.hi != 0;
+        if !big {
+            if secs {
+                if n.lo > EVERY_MAX_MS {
+                    big = true;
+                } else {
+                    ms = n.lo * 1000;
+                }
+            } else {
+                ms = n.lo;
+            }
+        }
+        if big || ms == 0 || ms > EVERY_MAX_MS {
+            self.diags.push(Diag.error(e.period.span.to(e.unit.span), format("an `every` period must be 1 ms to ", EVERY_MAX_MS, " ms"))
+                .note(None, format("on bare metal the period is TIMER_PERIOD, a 32-bit count of 100 MHz cycles")));
+            return 1;
+        }
+        ms
+    }
+
+    /// `handler_body`: a function without parameters returning nothing.
+    fn handler_body(var self, body: i64, name: str, span: Span, what: String) -> Func {
+        self.f = new_fs(types.UNIT);
+        self.f.handler = Some(what);
+        self.f.closure_base = format(name);
+        self.f.scopes.push(collections.HashMap.new());
+        let b = self.block(body, Some(types.UNIT));
+        let bt = self.hir.blocks[b].ty;
+        if bt != types.UNIT && bt != types.NEVER && bt != types.ERROR {
+            let ab = self.g.tree.blocks[body];
+            let at = match ab.tail {
+                Some(t) => self.ast_span(t),
+                None => ab.span,
+            };
+            self.error(at, format("a handler's body can't produce a value (found ", self.show(bt), "); add `;`"));
+        }
+        self.f.scopes.pop();
+        Func {
+            name: format(name),
+            params: [],
+            ret: types.UNIT,
+            locals: take(&self.f.locals),
+            body: b,
+            span: span,
+            end: self.block_end(body),
+            abi: FnAbi.Kl,
+            variadic: false,
+            tparams: [],
+            impl_tparams: 0,
+            inst: None,
+            sym: None,
+            trait_decl: None,
+            param_drops: [],
+            regions: None,
+        }
+    }
+}

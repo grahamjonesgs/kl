@@ -1313,6 +1313,39 @@ same
 == fmt klk/check.kl
 same
 
+== fmt klk/check_calls.kl
+same
+
+== fmt klk/check_closures.kl
+same
+
+== fmt klk/check_exprs.kl
+same
+
+== fmt klk/check_infer.kl
+same
+
+== fmt klk/check_iter.kl
+same
+
+== fmt klk/check_machine.kl
+same
+
+== fmt klk/check_methods.kl
+same
+
+== fmt klk/check_ops.kl
+same
+
+== fmt klk/check_patterns.kl
+same
+
+== fmt klk/check_places.kl
+same
+
+== fmt klk/check_traits.kl
+same
+
 == fmt klk/collect.kl
 same
 
