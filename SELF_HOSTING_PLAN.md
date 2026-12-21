@@ -17673,3 +17673,135 @@ Five small errors, about 7%, all fixed (comments only):
 Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
 ~/Documents/src/kl-int8/build/klc` PASS; `klc fmt --check` clean on the 4 files edited.
 
+
+## 110. P8b: module parts (2026-12-21)
+
+Branch `p8b` from int9 1cda8576 (main b7fd48c8 with p1b and p1c). Graham's decision 5 (a): a
+module may be several files, owner-declared as in Dart (the post-h2 design's §3.2, P8b's row and
+N5; the design review's M3 and M4). klk's own source doesn't use parts: seed 1 can't parse them.
+RS reseeds from a klk that has this step, then P8c splits check.kl.
+
+### 110.1 The language, as built
+
+```kl
+// check.kl, the module's own file
+use names;
+part check_exprs;
+part check_calls;
+```
+
+```kl
+// check_exprs.kl
+part of check;
+```
+
+- **The owner lists its parts**, `part NAME;`, at item level, anywhere in its file and in the
+  order wanted. Each is the file `NAME.kl` beside the module's file, which must start (before
+  any item, `use` or `part`; comments may come first) with `part of MODULE;`.
+- **A part is its module.** Its items join the module's parse (after the module's own items, in
+  the listing's order): one namespace, the module's keys (`check.f`), its private items, its
+  `use`s, its visibility to other modules, and its types' methods (a part may write `impl T` for
+  the module's `T`, which no other module can). Other modules see one module. `fn main`,
+  `interrupt` and `every` may be in a part of the program's module.
+- **The loader reads only the paths named** (modules.kl `load_parts`): a module's parts right
+  after its own file, through the same reader (`READ_HOOK` in the server, `no_disk`), before the
+  modules it uses. There is no directory scan, the order is the listing's, and R2's `reads`
+  record each part's path like a module's.
+- **`part` and `of` are words only there** (the parser's `at_part`: the identifier `part`
+  followed by a name, at item level; `of` only between `part` and a name). They are not in
+  symtab.kl's `WORDS`, so no symbol id moves, and every program that parsed before parses the
+  same: an identifier followed by an identifier at item level was an error. `sync_item` stops
+  at a `part` line too.
+- **What a part can't do**, each an error: have a `use` ("a part can't `use` a module: it shares
+  module `m`'s `use`s", help: write it in the module's file), have parts ("a part can't have parts
+  of its own"), write `part of` anywhere but first (a parse error, so `klc fmt` leaves such a file
+  alone). A listing can't name a file twice ("`part a;` is listed twice"), a missing file ("no
+  file `x.kl` for `part x;`"), a file that doesn't start `part of THIS;` ("isn't a part of module
+  `m`" with a help, or "this file is a part of module `zz`, but module `m` lists it"). A built-in
+  library has no parts.
+- **A part can't be `use`d**: "`a` is a part of module `m`, not a module: it can't be used on its
+  own", noting its `part of` line, help "write `use m;`". Its file keeps a place in the position
+  space and a module entry with no items (so that a position in it has a module), the problems of
+  its own text are dropped (its module reports them), and each `use` of it says so.
+- **A part given as the program's file stands for its module** (modules.kl `owner_of`): `klc
+  check|build|run|test part.kl`, `klc doc part.kl`, and the language server's analysis of an open
+  part all read `MODULE.kl` beside it and load it as module 0, with the given file (file 0) one of
+  its parts. The module must list the file ("module `own` doesn't list this file as a part", help
+  "write `part main;` in `own.kl`"), else the file is checked as a module after the error. A part
+  can't name its own file as its module.
+
+### 110.2 Choices (mine, for review)
+
+- **Contiguous files** are the step's main choice: a module's parts are read right after its file,
+  so its files are one run of the position space (`ModInfo.base` to the next module's base). Every
+  "module at a position" lookup (merge.kl `Modules.at`, lsp_base.kl `mod_at`, hir.kl
+  `drop_is_prelude`, pipeline.kl's `mods.at(f.base)`) works unchanged, as do item keys, `via`
+  spans, merge's qualified names and the handlers' rules. Nothing that asks "which module" changed;
+  only what asks "which file" did (below).
+- **`ModInfo`** keeps one `path`/`disk` (the module's own file) and gains `parts: [dyn]PartInfo`
+  (name, path, the file's positions `base`..`hi`, the `part` line's span). `base` stays the start
+  of the module's run: 0 for module 0 also when the program's file is a part (it then precedes
+  the module's own file). `modules.part_at(info, pos)` and `ModInfo.file_path(pos)` give the file
+  of a position. `ast.Module` gains `parts: [dyn]Part` (the file's declarations; emptied as the
+  parts load), `ast.Part` {name, of, span}.
+- **Items of the parts follow the module's own**, in the listing's order (not spliced at the
+  `part` line): the order the checker and mono meet them. P8c's moved blocks therefore change
+  klk's function order, as the design says (its normalising diff).
+- **The program's file as a part** stands for its module everywhere, not only in the editor: it is
+  one rule, and an editor task building the current file works from a part. (A part never builds
+  alone.)
+- **Diagnostics**: spans in a part render with the part's path (diag.kl's `Source` was already
+  per file). Two messages named the module's file where the declaration's file is meant, and now
+  name the part's: "add `pub` in FILE" (merge.kl `check_ref`, check.kl `method_visible`). The
+  closure names `{closure@FILE:L:C}` take the file holding the closure (check.kl
+  `closure_shown`), so a closure in a part has its own file's name with its own line.
+- **The language server** (lsp_base.kl, lsp_rename.kl, lsp_fix.kl; super.kl and lsp_server.kl
+  unchanged):
+  - `file_uri` gives a part's own URI (its open document's, else its path's), so locations,
+    definitions, references, rename edits and diagnostics land in the right file;
+  - `module_index` finds a part's path as its module (0 for a part of the program's module), so an
+    open part is "a module of an open program" (R3): its problems are those its program's analysis
+    shows; `checked_text` accepts a part's text for the fallback;
+  - a problem in a part that isn't open is shown at its `part NAME;` line when that line is in the
+    document (else, as before, at the module's `use`, or 0:0);
+  - `own_file(a, m)`: the file of module `m`'s own text. The "add `use m;`" quick fix inserts into
+    the module's own file, never into a part (a part can't have one);
+  - rename: `file_path` now takes a file index and resolves a part's path (it took a module index
+    and read `mods[k].disk`, the same thing without parts); `edits_of`, `fix_checks`, `decl_path`
+    and `same_def` give it the file of the span; `programs_using` is given the module's own file
+    (`own_file`), so the programs that load the module are found from any of its files;
+    `file_builtin` replaces two `mods[k].builtin` reads of a file index; the `part NAME;` lines
+    count as syntax for the safety net;
+  - the outline of a part is its own items (it was already "the items in file 0").
+- **Doc**: a module's page documents all its items; a module with parts gets a source page per file
+  (`shapes.kl.html`, `shapes.shapes_area.kl.html`), and each item's source link and title name its
+  own file and line. Inside doc.kl a module's text is its files in order (`Page.text`, `Page.files`)
+  and an item's line counts in it (`line_of` adds a part's offset, `PART_LINES`); `doc.place(page,
+  line)` gives the file and its line back (dochtml.kl `src_href`, `src_link`, `src_page`;
+  doctest.kl's `FILE:LINE` of an example). A module without parts is exactly as before
+  (`Page.files` empty).
+- **fmt** is per file and needed nothing; **lint** keys by file and needed nothing; **debug info**
+  takes each function's file from its span (a part's DIFile, checked); the hidden dumps print a
+  module's `parts` and a file's `part` lines only when there are some.
+- **Not done**: go to definition on a `part` line; `use` completion still offers a part's file
+  (OPEN_ITEMS). The editors' grammars (VS Code, vim) colour `part NAME;` and `part of NAME;` at a
+  line's start.
+
+### 110.3 What RS and P8c must know
+
+- **RS**: seed 2 from a klk with this step. Nothing in klk/*.kl may use `part` before the new seed
+  is in (bootstrap/build.sh's c1 is built by the seed). klk's IR is unchanged by this step (below),
+  so the new seed is this step's klk at both targets.
+- **P8c**: `part check_exprs;` etc. in check.kl, `part of check;` atop each new file; the `use`
+  lines all stay in check.kl (a part has none). The parts' items come after check.kl's own, in the
+  listing's order. Two things in the tools assume a file is a module:
+  - **sh6.py `site_problems`** wants each key `KIND/F:FUNCTION#K` with F the file's stem: moved
+    blocks keep `check:FN` keys while their file is `check_exprs.kl`. Teach it that a part's file
+    (its `part of check;`) stands for its module, so the keys (and `dump-ide`'s records) don't
+    change; `klk_places` scans every klk/*.kl and needs nothing.
+  - **Closures** in moved code are named from their new file and line (`{closure@check_exprs.kl:..}`),
+    which shows in instance names and so in klk's IR: the normalising diff must mask file:line
+    there too (the design already plans to mask file:line).
+  - `fixedpoint.sh`, libpin.py (`LIBRARY_NAMES`) and `sources_digest.py` read klk/*.kl or named
+    files; a new klk/check_*.kl is picked up by the digest's glob (to be checked when P8c runs).
+
