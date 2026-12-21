@@ -488,6 +488,174 @@ blk 0 701681a0e7f6 4ef56b2404a1 bd4e7b3f4b59 5aa7a8116851 01f765089396 d34eee220
 err| <panic>
 tree 0 e3b0c44298fc1c14
 
+== fault fixture lost | analysis:1,analysis:6
+status 0
+ran-to-end 1
+msgs 48 b1f3d9cf094cae15
+blk 0 8751a810162a 8a4acd499d81 bc3867d6cb11
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:3
+status 0
+ran-to-end 1
+msgs 48 e0473eacef3e5ab3
+blk 0 2bf46b20eb81 bb0f1729dfdf 0bbca77528a1
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:3,analysis:4
+status 0
+ran-to-end 1
+msgs 48 c846ea63dbf6325c
+blk 0 2bf46b20eb81 1171ec410652 0bbca77528a1
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:3,request:textDocument/documentSymbol:9
+status 0
+ran-to-end 1
+msgs 48 d67807a3b1f4910e
+blk 0 2bf46b20eb81 bb0f1729dfdf be0fd3313bbe
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:3,request:textDocument/hover:1
+status 0
+ran-to-end 1
+msgs 48 8650cef2e355cac7
+blk 0 2bf46b20eb81 ebb9dcd6401b 0bbca77528a1
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:4
+status 0
+ran-to-end 1
+msgs 48 8bbb0ff15b44c0ea
+blk 0 4b239a537ef8 155cc2cc39fe 0bbca77528a1
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | analysis:6
+status 0
+ran-to-end 1
+msgs 48 901b4c4b36eedffe
+blk 0 4b239a537ef8 8a4acd499d81 bc3867d6cb11
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | answered:shutdown
+same-as base
+
+== fault fixture lost | answered:textDocument/documentSymbol:5
+same-as base
+
+== fault fixture lost | answered:textDocument/documentSymbol:9
+same-as base
+
+== fault fixture lost | answered:textDocument/hover:1
+same-as base
+
+== fault fixture lost | base
+status 0
+ran-to-end 1
+msgs 48 1411682b3a42d2f0
+blk 0 4b239a537ef8 8a4acd499d81 0bbca77528a1
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | notify:textDocument/didChange
+same-as base
+
+== fault fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2
+status 0
+ran-to-end 1
+msgs 49 67224ebed5b39817
+blk 0 7220c29ca3c4 a25245581d3f 905f2a793a6d 2d28defd3270
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | notify:textDocument/didChange:3
+same-as base
+
+== fault fixture lost | notify:textDocument/didClose
+same-as base
+
+== fault fixture lost | notify:textDocument/didClose,notify:textDocument/didClose:2
+status 0
+ran-to-end 1
+msgs 48 1411682b3a42d2f0
+blk 0 4b239a537ef8 8a4acd499d81 0bbca77528a1
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | notify:textDocument/didClose:2
+same-as base
+
+== fault fixture lost | notify:textDocument/didClose:2,notify:textDocument/didClose:3
+status 0
+ran-to-end 1
+msgs 48 1411682b3a42d2f0
+blk 0 4b239a537ef8 8a4acd499d81 0bbca77528a1
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | notify:textDocument/didOpen:2
+same-as base
+
+== fault fixture lost | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
+status 0
+ran-to-end 1
+msgs 44 1d475994b557918f
+blk 0 ab1076ed6b33 155bea67bfb6 ecf65d819838
+err| <panic>
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | published:1
+same-as base
+
+== fault fixture lost | published:2
+same-as base
+
+== fault fixture lost | request:textDocument/documentSymbol:5
+status 0
+ran-to-end 1
+msgs 48 b2a2ed8000d9552f
+blk 0 4b239a537ef8 b9f046db9d92 0bbca77528a1
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | request:textDocument/documentSymbol:9
+status 0
+ran-to-end 1
+msgs 48 f3d6e263c6df884e
+blk 0 4b239a537ef8 8a4acd499d81 be0fd3313bbe
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | write:textDocument/documentSymbol:5
+status 0
+ran-to-end 1
+msgs 48 b2a2ed8000d9552f
+blk 0 4b239a537ef8 b9f046db9d92 0bbca77528a1
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
+== fault fixture lost | write:textDocument/documentSymbol:9
+status 0
+ran-to-end 1
+msgs 48 f3d6e263c6df884e
+blk 0 4b239a537ef8 8a4acd499d81 be0fd3313bbe
+err| <panic>
+tree 0 e3b0c44298fc1c14
+
 == fault fixture mature | analysis:1,analysis:24
 status 0
 ran-to-end 1
