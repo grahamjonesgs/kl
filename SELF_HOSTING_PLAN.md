@@ -18856,3 +18856,16 @@ and the doc tools.
   expected `fn`, …, found identifier `part``, and 13 errors for the moved functions.
 
 ### 117.4 Gates
+
+The gates that touch bootstrap, at 01e79f5d (a clean tree: this section's commit comes after the
+run and changes only this file), with build/klc from seed 2, under the corpus lock
+(`flock -o ~/.cache/kl-oracle-full.lock timeout 3600 ~/.cache/kl-heavy.sh klk/tools/gates.sh
+--only build-info,fixedpoint`; logs ~/.cache/kl-rs-tmp/gates):
+
+| gate | result |
+|---|---|
+| build-info | **PASS**: current; klc and klc-tools are BUILD-INFO's, each with the build ID 9f75e3ed…; 63 klk modules, no tool module or dump printer |
+| fixedpoint (`--dumps`) | **PASS** (211 s): holds; dumps identical; peaks 114,296 / 115,728 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+
+Not run (the supervisor's batch): the other 14 gates. klk's sources are af3c746c's, whose full
+gates passed (§113.3), and build/klc is byte for byte that build's.
