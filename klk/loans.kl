@@ -2302,9 +2302,7 @@ impl Loans {
                 continue;
             }
             // (The first such loan; its call site's callee, else none.)
-            let Some(cs) = b.call_sites.get(&site) else {
-                return None
-            };
+            let cs = b.call_sites.get(&site)?;
             let callee = check.shown_j(cs.name[..]);
             var cut = 0;
             for j in 0..callee.len {

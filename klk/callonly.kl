@@ -131,7 +131,7 @@ fn mentions(g: *Names, p: i64, t: i64) -> bool {
 }
 
 fn closure_parts(g: *Names, t: i64) -> Option<CParts> {
-    let Some(sig) = g.tys.closure_sig(t) else { return None };
+    let sig = g.tys.closure_sig(t)?;
     let Type.Struct(id) = g.tys.ty(t) else { return None };
     var fields: [dyn]i64 = [];
     for f in g.tys.structs[id].fields.iter() {

@@ -60,7 +60,7 @@ pub fn conversion_at(a: *Analysis, span: Span, def: *const Def) -> Option<Conver
         Def.Func(f) => f,
         _ => return None,
     };
-    let Some(tf) = lsp_common.trait_fn(a, f) else { return None };
+    let tf = lsp_common.trait_fn(a, f)?;
     if tf.imp >= 0 {
         return None;
     }
@@ -68,10 +68,10 @@ pub fn conversion_at(a: *Analysis, span: Span, def: *const Def) -> Option<Conver
     let l = lsp_base.top(a).traits.lang;
     var target = -1;
     if l.into == Some(t) {
-        let Some(x) = l.from else { return None };
+        let x = l.from?;
         target = x;
     } else if l.try_into == Some(t) {
-        let Some(x) = l.try_from else { return None };
+        let x = l.try_from?;
         target = x;
     } else {
         return None;
@@ -94,11 +94,11 @@ pub fn conversion_at(a: *Analysis, span: Span, def: *const Def) -> Option<Conver
     if !found {
         return None;
     }
-    let Some(s) = targ_at(a, span, self_param) else { return None };
-    let Some(to) = targ_at(a, span, p0) else { return None };
+    let s = targ_at(a, span, self_param)?;
+    let to = targ_at(a, span, p0)?;
     let sl = a.tys.list([s][..]);
     let inst = a.tys.inst(target, sl, types.NIL);
-    let Some(hit) = a.tys.impl_for_inst(to, inst) else { return None };
+    let hit = a.tys.impl_for_inst(to, inst)?;
     let i = hit.i;
     if i < 0 || i >= lsp_base.top(a).traits.impls.len {
         return None;
@@ -131,7 +131,7 @@ pub fn assoc_here(a: *Analysis, span: Span, def: *const Def) -> Option<String> {
     }
     let imp = a.index.assoc[k].imp;
     let ty = a.index.assoc[k].ty;
-    let Some(name) = lsp_common.def_name(a, def) else { return None };
+    let name = lsp_common.def_name(a, def)?;
     var at_impl = false;
     if let Some(i) = imp {
         if i >= 0 && i < lsp_base.top(a).traits.impls.len {
@@ -183,7 +183,7 @@ pub fn assoc_target(a: *const Analysis, span: Span, def: *const Def) -> Option<S
     if k < 0 {
         return None;
     }
-    let Some(i) = a.index.assoc[k].imp else { return None };
+    let i = a.index.assoc[k].imp?;
     let tt = lsp_base.top(a);
     if i < 0 || i >= tt.traits.impls.len {
         return None;
@@ -206,7 +206,7 @@ pub fn assoc_target(a: *const Analysis, span: Span, def: *const Def) -> Option<S
 /// What answers a use (at `span`) of the trait method's function `f`, in words for its hover
 /// (klc's `method_role`).
 pub fn method_role(a: *Analysis, f: i64, span: Span) -> Option<String> {
-    let Some(tf) = lsp_common.trait_fn(a, f) else { return None };
+    let tf = lsp_common.trait_fn(a, f)?;
     let t = tf.t;
     let mi = tf.mi;
     let tname = trait_name(a, t);
@@ -532,6 +532,6 @@ pub fn self_hover(a: *const Analysis, off: i64) -> Option<Hov> {
     if let Some(ty) = lsp_common.enclosing_impl(t, lo) {
         return Some(Hov { span: span, text: format(md_code(format("Self = ", ty)[..]), "\n\nthe type of the `impl` around") });
     }
-    let Some(tn) = lsp_common.enclosing_trait(t, lo) else { return None };
+    let tn = lsp_common.enclosing_trait(t, lo)?;
     Some(Hov { span: span, text: format(md_code(format("Self: ", tn)[..]), "\n\nthe type implementing trait `", tn, "` (in an `impl`, the type it is for)") })
 }

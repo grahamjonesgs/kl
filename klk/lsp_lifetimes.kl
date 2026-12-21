@@ -587,7 +587,7 @@ pub fn definition(a: *Analysis, off: i64) -> Option<Json> {
             None => Some(Json.Null),
         };
     }
-    let Some(l) = label_of(a, q.span) else { return None };
+    let l = label_of(a, q.span)?;
     Some(lsp_base.location(a, l))
 }
 
@@ -602,7 +602,7 @@ pub fn references(a: *Analysis, off: i64) -> Option<Json> {
     let q = lts.quotes[qi].clone();
     var spans: [dyn]Span = [];
     if !is_lifetime(q.kind) {
-        let Some(us) = label_uses(a, q.span) else { return None };
+        let us = label_uses(a, q.span)?;
         spans = us;
     } else {
         match q.binder {
@@ -1077,8 +1077,8 @@ pub fn signature(a: *Analysis, f: i64) -> Option<SigLine> {
         return None;
     }
     let s = a.index.funcs[f].clone();
-    let Some(r) = s.regions.clone() else { return None };
-    let Some(fd) = fn_decl(a, s.span) else { return None };
+    let r = s.regions.clone()?;
+    let fd = fn_decl(a, s.span)?;
     let names = s.param_names.clone();
     // Elided lifetimes are named only for a result that views something (else they say nothing
     // to a caller) and outside a trait's methods (where Kl takes no written lifetime yet: LT3a2,

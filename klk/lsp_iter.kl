@@ -92,7 +92,7 @@ fn walk(a: *Analysis, t: i64, depth: i64) -> bool {
 /// H1 (LD451): a built-in method's call as checked, `xs.iter() -> iter.Iter<i64>`, with its
 /// element; for the hover at the method's name `span` (klc's `builtin_instance`).
 pub fn builtin_instance(a: *Analysis, span: Span, b: str) -> Option<String> {
-    let Some(ty) = builtin_result(a, span, b) else { return None };
+    let ty = builtin_result(a, span, b)?;
     let recv = if b == "bytes" { "s" } else if b == "copied" || b == "cloned" { "it" } else { "xs" };
     var out = md_code(format(recv, ".", b, "() -> ", show(a, ty))[..]);
     // The element: `T` of `Iter<T>`, or of `Copied<I, T>`.

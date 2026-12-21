@@ -106,7 +106,7 @@ pub fn param_f8(p: *Program, g: i64, k: i64) -> Option<bool> {
     if !f8_ptr(p, t) {
         return None;
     }
-    let Some(r) = tmpl_regions(p, g) else { return None };
+    let r = tmpl_regions(p, g)?;
     if k >= r.held.len {
         return None;
     }
@@ -123,7 +123,7 @@ pub fn ret_f8(p: *Program, g: i64) -> Option<bool> {
     if !f8_ptr(p, t) {
         return None;
     }
-    let Some(r) = tmpl_regions(p, g) else { return None };
+    let r = tmpl_regions(p, g)?;
     if r.ret_f8.len == 0 || all_static(r, r.ret_f8[..]) {
         return None;
     }

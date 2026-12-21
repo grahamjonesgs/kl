@@ -1707,14 +1707,8 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
 /// Load and document. On a syntax error or a module that can't be found, the rendered diagnostics.
 pub fn collect_set(o: Options) -> Result<Set, String> {
     let opts = &o;
-    let (path, tx) = match read_input(opts) {
-        Ok(x) => x,
-        Err(e) => return Err(e),
-    };
-    let l = match load(opts, path, tx) {
-        Ok(l) => l,
-        Err(e) => return Err(e),
-    };
+    let (path, tx) = read_input(opts)?;
+    let l = load(opts, path, tx)?;
     Ok(build(l, opts))
 }
 

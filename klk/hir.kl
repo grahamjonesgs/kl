@@ -2380,8 +2380,8 @@ impl Program {
         if !self.tys.view_struct(st) || self.tys.has_param(st) {
             return None;
         }
-        let Some(p) = self.tys.trait_method_of(f) else { return None };
-        let Some(i) = self.tys.impl_for(p.a, st) else { return None };
+        let p = self.tys.trait_method_of(f)?;
+        let i = self.tys.impl_for(p.a, st)?;
         if p.b >= self.tys.traits.impls[i].methods.len {
             return None;
         }

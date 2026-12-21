@@ -233,7 +233,7 @@ impl Modules {
 
     /// The item keyed `k`.
     pub fn item(self, sy: *const Syms, k: str) -> Option<ItemMeta> {
-        let Some(id) = sy.find(k) else { return None };
+        let id = sy.find(k)?;
         match self.items.get(&id) {
             Some(p) => Some(*p),
             None => None,
@@ -242,7 +242,7 @@ impl Modules {
 
     /// What module `m`'s `use x.{n}` brings in as `n`.
     pub fn import(self, sy: *const Syms, m: i64, n: str) -> Option<Import> {
-        let Some(id) = sy.find(n) else { return None };
+        let id = sy.find(n)?;
         match self.imports[m].get(&id) {
             Some(p) => Some(*p),
             None => None,

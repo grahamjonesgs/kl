@@ -1070,10 +1070,7 @@ impl Mono {
         var ta: [dyn]i64 = [];
         match self.p.funcs[g].trait_decl {
             Some(decl) => {
-                let tm = match self.p.tys.trait_method_of(decl) {
-                    Some(x) => x,
-                    None => return None,
-                };
+                let tm = self.p.tys.trait_method_of(decl)?;
                 t = tm.a;
                 mi = tm.b;
                 var found = -1;
@@ -1108,10 +1105,7 @@ impl Mono {
                 }
             }
             None => {
-                let tm = match self.p.tys.trait_method_of(g) {
-                    Some(x) => x,
-                    None => return None,
-                };
+                let tm = self.p.tys.trait_method_of(g)?;
                 t = tm.a;
                 mi = tm.b;
                 let np = self.p.tys.traits.defs[t].params.len;

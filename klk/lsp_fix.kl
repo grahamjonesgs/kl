@@ -193,7 +193,7 @@ fn dir_of(a: *const Analysis, k: i64) -> Option<String> {
         if k < 0 || k >= a.mm.list.len {
             return None;
         }
-        let Some(d) = a.mm.list[k].disk.clone() else { return None };
+        let d = a.mm.list[k].disk.clone()?;
         p = d;
     }
     match paths.parent(p[..]) {

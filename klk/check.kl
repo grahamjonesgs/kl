@@ -3539,7 +3539,7 @@ impl Ck {
     /// `text_of` as Rust's `str::get`: None too when an end splits a
     /// character.
     fn text_of_chars(self, s: Span) -> Option<str> {
-        let Some(t) = self.text_of(s) else { return None };
+        let t = self.text_of(s)?;
         let after = self.text_after(s.hi);
         if after.len > 0 && diag.is_continuation(after[0]) {
             return None;
@@ -4389,7 +4389,7 @@ impl Ck {
     }
 
     fn slice_bound(var self, x: Option<i64>) -> Option<i64> {
-        let Some(e) = x else { return None };
+        let e = x?;
         let v = self.expr(e, None);
         self.require_int(v, self.ast_span(e), "a slice bound");
         Some(v)
@@ -4748,7 +4748,7 @@ impl Ck {
                 if i >= self.g.tys.structs[id].fields.len {
                     return None;
                 }
-                let Some(bw) = self.place_words(b) else { return None };
+                let bw = self.place_words(b)?;
                 Some(format(bw, ".", self.g.tys.structs[id].fields[i].name))
             }
             _ => None,
@@ -7500,7 +7500,7 @@ impl Ck {
             return None;
         }
         let a = self.subst_known(a0, gens, map);
-        let Some(ps) = self.g.tys.fn_args(a) else { return None };
+        let ps = self.g.tys.fn_args(a)?;
         var ret: Option<i64> = None;
         if let Some(r0) = self.fn_output_pattern(p) {
             if !self.unknown_in(r0, gens, map) {
@@ -9633,7 +9633,7 @@ impl Ck {
         if id < 0 || id >= self.g.tys.structs.len {
             return None;
         }
-        let Some(c) = self.g.tys.structs[id].closure else { return None };
+        let c = self.g.tys.structs[id].closure?;
         let cd = &self.g.tys.closures[c];
         if cd.move_ {
             return None;
@@ -9835,7 +9835,7 @@ impl Ck {
             }
             _ => {}
         }
-        let Some(s) = self.dyn_source(xt, wv) else { return None };
+        let s = self.dyn_source(xt, wv)?;
         Some(self.unsize(x, s, dt, wv, want, span, d))
     }
 
@@ -10253,7 +10253,7 @@ impl Ck {
         if ias.len == 0 {
             return None;
         }
-        let Some(ps) = self.g.tys.fn_args(ias[0]) else { return None };
+        let ps = self.g.tys.fn_args(ias[0])?;
         var ret: Option<i64> = None;
         for i in self.g.tys.dyn_closed(dt) {
             if ret.is_none() && Some(self.g.tys.inst_trait(i)) == self.g.tys.traits.lang.fn_once {
@@ -10391,7 +10391,7 @@ impl Ck {
     /// no method `m`.
     fn dyn_method_call(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> Option<i64> {
         let bt = self.ty_of(b);
-        let Some(dt) = self.dyn_receiver(bt) else { return None };
+        let dt = self.dyn_receiver(bt)?;
         let mname = format(self.text(name.name));
         // A `box dyn Iterator` is an `Iterator` itself (plan §36.8.4,
         // YD17): its methods are the box's.
@@ -10433,9 +10433,9 @@ impl Ck {
         }
         let first = self.ids_at(args, 0);
         let ast.ExprKind.Name(n) = self.ast_kind(first) else { return None };
-        let Some(id) = self.lookup(n) else { return None };
+        let id = self.lookup(n)?;
         let lt = self.f.locals[id].ty;
-        let Some(dt) = self.dyn_receiver(lt) else { return None };
+        let dt = self.dyn_receiver(lt)?;
         let want_args = match targs {
             Some(ts) => Some(self.g.tys.list(ts[..])),
             None => None,
@@ -17315,7 +17315,7 @@ impl Ck {
             ast.PatKind.Variant(en, variant, fields) => {
                 let ens = format(self.text(en.name));
                 if let Some(bt) = IntTy.from_name(ens[..]) {
-                    let Some(v) = self.int_const(bt, variant, fields.is_some()) else { return None };
+                    let v = self.int_const(bt, variant, fields.is_some())?;
                     if bt != t {
                         let msg = format("mismatched types: the value is ", t.name(), ", but this bound is `", bt.name(), ".", self.text(variant.name), "`, ", types.a_type(bt.name()));
                         self.error(bspan, msg);
@@ -19811,7 +19811,7 @@ impl Ck {
 
     /// range_values.rs `range_field`.
     fn range_field(var self, r: i64, field: ast.Ident, call: bool, span: Span) -> Option<i64> {
-        let Some(ri) = self.range_receiver(self.ty_of(r)) else { return None };
+        let ri = self.range_receiver(self.ty_of(r))?;
         let k = ri.b;
         let tname = self.show(self.ty_of(r));
         let nv = format(self.text(field.name));
@@ -20055,7 +20055,7 @@ impl Ck {
             }
             let nsv = format(self.text(n));
             let k = self.g.key_sym(nsv[..], self.ast_span(base));
-            let Some(ep) = self.g.enum_ids.get(&k) else { return None };
+            let ep = self.g.enum_ids.get(&k)?;
             eid = *ep;
         } else {
             let Some((is_enum, id)) = self.lookup_type_name(base) else { return None };
@@ -20373,7 +20373,7 @@ impl Ck {
     fn generic_fn_named(var self, n: i64, span: Span) -> Option<i64> {
         let ns = format(self.text(n));
         let k = self.g.key_sym(ns[..], span);
-        let Some(fp) = self.g.func_ids.get(&k) else { return None };
+        let fp = self.g.func_ids.get(&k)?;
         let f = *fp;
         if self.g.funcs[f].generics.len > 0 {
             return Some(f);
@@ -20391,8 +20391,8 @@ impl Ck {
                     return None;
                 }
                 if self.text(n) == "Self" {
-                    let Some(st) = self.f.self_ty else { return None };
-                    let Some(gp) = self.g.tys.generic_parts(st) else { return None };
+                    let st = self.f.self_ty?;
+                    let gp = self.g.tys.generic_parts(st)?;
                     return Some((gp.is_enum, gp.tm));
                 }
                 let ns = format(self.text(n));
@@ -20819,7 +20819,7 @@ impl Ck {
         self.admit_cid = admit_c;
         let st = self.settle_own(gens, map, what, own, span);
         self.admit_live = None;
-        let Some(targs) = st else { return None };
+        let targs = st?;
         var out: [dyn]i64 = [];
         for x in xs.iter() {
             out.push(x.unwrap());
@@ -21307,7 +21307,7 @@ impl Ck {
         }
         match self.g.tys.ty(t) {
             Type.Tagged(id) => {
-                let Some(args) = self.g.tys.generic_args(id) else { return None };
+                let args = self.g.tys.generic_args(id)?;
                 for a in args.iter() {
                     if let Some(o) = self.writable_in_owner(*a, depth + 1) {
                         return Some(o);
@@ -21653,13 +21653,13 @@ impl Ck {
     /// and trait functions first). None: not such a case.
     fn unmet_value(var self, o: i64, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
         if o >= 0 {
-            let Some(st) = self.written_instance(o, base) else { return None };
+            let st = self.written_instance(o, base)?;
             if self.trait_fn_unmet(o, st, field, false, span) {
                 return Some(self.err(span));
             }
             return None;
         }
-        let Some(st) = self.f.self_ty else { return None };
+        let st = self.f.self_ty?;
         let Some(types.Head.Struct(sid)) = self.g.tys.head_of(st) else { return None };
         let mk = hir.IdPair { a: sid * 2, b: field.name };
         if self.g.tys.structs[sid].params.len == 0 || self.g.methods.get(&mk).is_some() {
@@ -22520,7 +22520,7 @@ impl Ck {
     /// `instance_of`: the id of `t` when it is an instance of (or is) the
     /// generic struct or enum `tmpl`.
     fn instance_of(var self, t: i64, is_enum: bool, tmpl: i64) -> Option<i64> {
-        let Some(gp) = self.g.tys.generic_parts(t) else { return None };
+        let gp = self.g.tys.generic_parts(t)?;
         if gp.is_enum != is_enum || gp.tm != tmpl {
             return None;
         }
@@ -22563,7 +22563,7 @@ impl Ck {
         }
         match self.ast_kind(base) {
             ast.ExprKind.TypeArgs(_, tys) => {
-                let Some(ts) = self.type_args(tys, impl_ps[..], what[..], self.ast_span(base)) else { return None };
+                let ts = self.type_args(tys, impl_ps[..], what[..], self.ast_span(base))?;
                 for i in 0..ts.len {
                     if i < k {
                         known[i] = Some(ts[i]);
@@ -23698,7 +23698,7 @@ impl Ck {
     /// type `ty`, if it has one: its index, and the first of the methods
     /// `prefer` it writes (None for a derive, whose code is klc's).
     fn ide_answer(var self, t: i64, ty: i64, prefer: []const str) -> Option<ide.Answer> {
-        let Some(i) = self.g.tys.user_impl_of(ty, t) else { return None };
+        let i = self.g.tys.user_impl_of(ty, t)?;
         if self.g.tys.traits.impls[i].derived {
             return Some(ide.Answer { imp: i, func: None });
         }
@@ -23974,7 +23974,7 @@ impl Ck {
     /// `fn_output_pattern`: the `Output` binding of parameter `p`'s
     /// `Fn`-family bound, as written, or its projection.
     fn fn_output_pattern(var self, p: i64) -> Option<i64> {
-        let Some(once) = self.g.tys.traits.lang.fn_once else { return None };
+        let once = self.g.tys.traits.lang.fn_once?;
         let Some((_, a)) = self.param_fn(p) else { return None };
         let al = self.g.tys.list([a][..]);
         let inst = self.g.tys.inst(once, al, types.NIL);
@@ -24086,7 +24086,7 @@ impl Ck {
                 }
             }
         }
-        let Some(st) = self.self_type_expr(base) else { return None };
+        let st = self.self_type_expr(base)?;
         if let Some(x) = self.type_trait_call(st, m, args, expected, span) {
             return Some(x);
         }
@@ -24450,8 +24450,8 @@ impl Ck {
         let tkey = if is_enum { self.g.tys.enums[tid].name.clone() } else { self.g.tys.structs[tid].name.clone() };
         let fname = format(self.text(field.name));
         let key = format(tkey, "::", fname);
-        let Some(c) = self.g.sy.find(key[..]) else { return None };
-        let Some(kp) = self.g.global_ids.get(&c) else { return None };
+        let c = self.g.sy.find(key[..])?;
+        let kp = self.g.global_ids.get(&c)?;
         let k = *kp;
         // The type's name is a use of it (the tools review's T10: renaming
         // the type renames `V` in `V.ZERO`).
@@ -24503,7 +24503,7 @@ impl Ck {
     /// `op_trait`: the `ops` trait of binary operator `op` (or its
     /// `...Assign`), when klc's library is loaded.
     fn op_trait(self, op: ast.BinOp, assign: bool) -> Option<i64> {
-        let Some(k) = op_index(op) else { return None };
+        let k = op_index(op)?;
         if assign { self.g.tys.traits.lang.assign[k] } else { self.g.tys.traits.lang.binary[k] }
     }
 
@@ -24520,7 +24520,7 @@ impl Ck {
     /// first of type `a`: the one candidate's `Rhs`; for an integer
     /// literal, Rust's choice among the candidates' integer types.
     fn rhs_hint(var self, t: i64, a: i64, r: i64) -> Option<i64> {
-        let Some(h) = self.trait_hint_for(t, a) else { return None };
+        let h = self.trait_hint_for(t, a)?;
         var rhs: [dyn]i64 = [];
         for c in h.cands.iter() {
             let el = self.g.tys.elems(*c);
@@ -24673,7 +24673,7 @@ impl Ck {
     /// operator's trait: `r` checked with the candidates' `Rhs` as its hint,
     /// then the call or the error. None: main's path.
     fn trait_binary_first(var self, op: ast.BinOp, a: i64, r: i64, op_span: Span, span: Span) -> Option<i64> {
-        let Some(t) = self.op_trait(op, false) else { return None };
+        let t = self.op_trait(op, false)?;
         let at = self.ty_of(a);
         if !self.user_type(at) || !self.has_trait(at, t, false) {
             return None;
@@ -24697,7 +24697,7 @@ impl Ck {
     /// `b` a trait operand (`impl ops.Mul<Fixed> for i32`): the call if
     /// `a`'s type has the operator for `b`'s. None: main's path.
     fn trait_binary_second(var self, op: ast.BinOp, a: i64, b: i64, op_span: Span, span: Span) -> Option<i64> {
-        let Some(t) = self.op_trait(op, false) else { return None };
+        let t = self.op_trait(op, false)?;
         let at = self.ty_of(a);
         let bt = self.ty_of(b);
         if !self.user_type(bt) || self.user_type(at) || self.g.tys.contains_error(at) {
@@ -24718,7 +24718,7 @@ impl Ck {
     /// `trait_binary_literal_first`: the type of an integer literal first
     /// operand before a trait operand `b`.
     fn trait_binary_literal_first(var self, op: ast.BinOp, b: i64) -> Option<i64> {
-        let Some(t) = self.op_trait(op, false) else { return None };
+        let t = self.op_trait(op, false)?;
         let bt = self.ty_of(b);
         if !self.user_type(bt) {
             return None;
@@ -24733,7 +24733,7 @@ impl Ck {
             ast.UnOp.Neg => self.g.tys.traits.lang.neg,
             ast.UnOp.Not => self.g.tys.traits.lang.not,
         };
-        let Some(t) = lt else { return None };
+        let t = lt?;
         let vt = self.ty_of(v);
         if !self.user_type(vt) || !self.has_trait(vt, t, false) {
             return None;
@@ -25217,7 +25217,7 @@ impl Ck {
     /// trait operand with an `ops.Index`: `*Index.index(&a, i)`. None:
     /// main's path.
     fn trait_index(var self, b: i64, bspan: Span, idx: i64, span: Span) -> Option<i64> {
-        let Some(t) = self.g.tys.traits.lang.index else { return None };
+        let t = self.g.tys.traits.lang.index?;
         let bt = self.ty_of(b);
         if !self.user_type(bt) || !self.has_trait(bt, t, false) {
             return None;
@@ -25260,8 +25260,8 @@ impl Ck {
 
     /// `Index.index`'s and `IndexMut.index_mut`'s functions.
     fn ix_fns(self) -> Option<(i64, i64)> {
-        let Some(ix) = self.g.tys.traits.lang.index else { return None };
-        let Some(ixm) = self.g.tys.traits.lang.index_mut else { return None };
+        let ix = self.g.tys.traits.lang.index?;
+        let ixm = self.g.tys.traits.lang.index_mut?;
         Some((self.g.tys.traits.defs[ix].methods[0].func, self.g.tys.traits.defs[ixm].methods[0].func))
     }
 
@@ -26528,7 +26528,7 @@ impl Ck {
     /// `iterator_method_note`: Kl's `Iterator`'s methods, for an iterator
     /// without the method called.
     fn iterator_method_note(var self, t: i64, name: str, at: Span) -> Option<String> {
-        let Some(it) = self.g.tys.traits.lang.iterator else { return None };
+        let it = self.g.tys.traits.lang.iterator?;
         if !self.g.tys.is_iterator(t) {
             return None;
         }
@@ -26871,7 +26871,7 @@ impl Ck {
     /// when `base` isn't such a name or neither is found (klc goes on to
     /// read `T` as a value).
     fn param_path_value(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<Option<i64>> {
-        let Some(st) = self.self_type_expr(base) else { return None };
+        let st = self.self_type_expr(base)?;
         let Type.Param(_) = self.g.tys.ty(st) else { return None };
         if let Some(x) = self.assoc_const(st, field, span) {
             return Some(Some(x));
@@ -26892,7 +26892,7 @@ impl Ck {
         match self.ast_kind(e) {
             ast.ExprKind.Name(_) => self.self_type_expr(e),
             ast.ExprKind.Field(b, n) => {
-                let Some(t) = self.type_path_expr(b) else { return None };
+                let t = self.type_path_expr(b)?;
                 var quiet = Diags.new();
                 let ns = format(self.text(n.name));
                 let r = self.g.project_named(t, ns[..], n.span, &quiet);
@@ -27443,7 +27443,7 @@ impl Ck {
         }
         let sc = self.ck_scope();
         let rr = self.resolve_bound_ck(b, ty, sc, false);
-        let Some(r) = rr else { return None };
+        let r = rr?;
         let inst = r.inst;
         let tr = self.g.tys.inst_trait(inst);
         if self.g.rec.on {
@@ -29290,7 +29290,7 @@ impl Ck {
         if oargs.len > 1 {
             second = Some(self.ordering_const(oargs[1], "the ordering on failure"));
         }
-        let Some(f) = first else { return None };
+        let f = first?;
         let rel = f == hir.AtomicOrder.Release || f == hir.AtomicOrder.AcqRel;
         let acq = f == hir.AtomicOrder.Acquire || f == hir.AtomicOrder.AcqRel;
         if op == hir.AtomicOp.Load && rel {
@@ -29304,7 +29304,7 @@ impl Ck {
             return None;
         }
         let Some(s2) = second else { return Some(hir.AtomicOrders { ok: f, fail: f }) };
-        let Some(s) = s2 else { return None };
+        let s = s2?;
         if s == hir.AtomicOrder.Release || s == hir.AtomicOrder.AcqRel {
             self.diags.push(Diag.error(self.ast_span(oargs[1]), format("`compare_exchange`'s failure ordering may not be `Release` or `AcqRel`, since a failed `compare_exchange` does not result in a write"))
                 .help(format("consider using `Acquire` or `Relaxed` failure ordering instead")));
@@ -29906,7 +29906,7 @@ pub fn pa_w_ok(tys: *Tys, ids: []const String, name: str, t: i64) -> bool {
 /// instance of (`$iter.Map`), and its arguments.
 fn pa_lib_template(tys: *Tys, t: i64) -> Option<(String, [dyn]i64)> {
     let Type.Struct(id) = tys.ty(t) else { return None };
-    let Some(i) = tys.structs[id].inst else { return None };
+    let i = tys.structs[id].inst?;
     let n = tys.structs[i.tm].name.clone();
     if !starts_with(n[..], "$iter.") && !starts_with(n[..], "$prelude.") {
         return None;

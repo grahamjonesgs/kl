@@ -251,7 +251,7 @@ fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
             }
         }
     }
-    let Some(fd) = found else { return None };
+    let fd = found?;
     var sig = -1;
     for k in 0..a.index.funcs.len {
         let sp = a.index.funcs[k].span;
@@ -266,7 +266,7 @@ fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
     // A name no lifetime around it has.
     let lts = lsp_lifetimes.of(a);
     let around = names_around(&lts, fd.name.span.lo);
-    let Some(name) = free_name(around[..]) else { return None };
+    let name = free_name(around[..])?;
     // Each candidate's positions, and whether it is a view of a view struct.
     var params: [dyn]ParamPos = [];
     let recv = has_recv(&fd);
@@ -298,7 +298,7 @@ fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
         }
         params.push(ParamPos { ps: unwritten(a, p.ty, top_held), th: top_held });
     }
-    let Some(rt) = fd.ret else { return None };
+    let rt = fd.ret?;
     var rets: [dyn]Edit = [];
     let rps = unwritten(a, rt, false);
     for x in rps.iter() {
@@ -374,7 +374,7 @@ fn setter_fixes(a: *const Analysis, d: *const Diag) -> Option<[dyn]Offer> {
         return None;
     }
     let stored = rest[..i];
-    let Some(fd) = fn_around(a, d.span) else { return None };
+    let fd = fn_around(a, d.span)?;
     let recv = has_recv(&fd);
     var k = -1;
     for j in 0..fd.params.len {
@@ -499,7 +499,7 @@ fn collect_strings(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     if lo < 0 || hi < 0 {
         return None;
     }
-    let Some(call) = get(f.text[..], lo, hi) else { return None };
+    let call = get(f.text[..], lo, hi)?;
     // The method's arguments: the last `(...)` of the call.
     if !ends(call, ")") {
         return None;
@@ -627,8 +627,8 @@ fn deref_twice(a: *const Analysis, d: *const Diag) -> Option<Offer> {
         return None;
     }
     let rsp = a.index.exprs[best].span;
-    let Some(inner) = view_of(a, a.index.exprs[best].ty) else { return None };
-    let Some(x) = view_of(a, inner) else { return None };
+    let inner = view_of(a, a.index.exprs[best].ty)?;
+    let x = view_of(a, inner)?;
     let has = match a.tys.ty(x) {
         Type.Struct(id) => {
             let te = lsp_base.end(a);
@@ -648,7 +648,7 @@ fn deref_twice(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     if !has {
         return None;
     }
-    let Some(recv) = text_of(a, rsp) else { return None };
+    let recv = text_of(a, rsp)?;
     var edits: [dyn]Edit = [];
     edits.push(ins(rsp.lo, format("(*")));
     edits.push(ins(rsp.hi, format(")")));
@@ -667,7 +667,7 @@ fn lt2x_fn(a: *const Analysis, name: str) -> Option<(FnDecl, String)> {
             }
         }
     }
-    let Some(fd) = found else { return None };
+    let fd = found?;
     if !a.in_main(fd.name.span.lo) {
         return None;
     }
@@ -675,7 +675,7 @@ fn lt2x_fn(a: *const Analysis, name: str) -> Option<(FnDecl, String)> {
     for i in 0..fd.lifetimes.len {
         used.push(format(a.sy.text(a.tree.lifetimes[a.tree.at(fd.lifetimes, i)].name.name)));
     }
-    let Some(lt) = free_name(used[..]) else { return None };
+    let lt = free_name(used[..])?;
     Some((fd, lt))
 }
 
@@ -698,7 +698,7 @@ fn lt2x_bound(a: *const Analysis, te: i64, lt: str) -> Option<Edit> {
     if a.sy.text(l.name) != "_" {
         return None;
     }
-    let Some(t) = text_of(a, l.span) else { return None };
+    let t = text_of(a, l.span)?;
     Some(Edit { span: l.span, text: if starts(t[..], "'") { format("'", lt) } else { format(lt) } })
 }
 
@@ -737,7 +737,7 @@ fn holder_param(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     if pty < 0 {
         return None;
     }
-    let Some(bound) = lt2x_bound(a, pty, lt[..]) else { return None };
+    let bound = lt2x_bound(a, pty, lt[..])?;
     var edits: [dyn]Edit = [];
     edits.push(bound);
     edits.push(declare(a, &fd, lt[..]));
@@ -751,11 +751,11 @@ fn holder_result(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     if !(starts(d.msg[..], "a `box dyn ") && ends(d.msg[..], ": it is or holds a view")) {
         return None;
     }
-    let Some(f0) = fn_around(a, d.span) else { return None };
+    let f0 = fn_around(a, d.span)?;
     let shown = hir.shown_msg(a.sy.text(f0.name.name));
     let Some((fd, lt)) = lt2x_fn(a, shown[..]) else { return None };
-    let Some(rt) = fd.ret else { return None };
-    let Some(bound) = lt2x_bound(a, rt, lt[..]) else { return None };
+    let rt = fd.ret?;
+    let bound = lt2x_bound(a, rt, lt[..])?;
     var cands: [dyn][dyn]Edit = [];
     for q in 0..fd.params.len {
         let p = a.tree.params[a.tree.at(fd.params, q)];

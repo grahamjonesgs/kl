@@ -521,7 +521,7 @@ fn file_path(a: *const Analysis, k: i64) -> Option<String> {
         match modules.part_at(&a.mm.list[m], base) {
             Some(pi) => p = a.mm.list[m].parts[pi].path.clone(),
             None => {
-                let Some(d) = a.mm.list[m].disk.clone() else { return None };
+                let d = a.mm.list[m].disk.clone()?;
                 p = d;
             }
         }
@@ -2253,7 +2253,7 @@ pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String
 fn decl_path(a: *const Analysis, w: *const What) -> Option<String> {
     if let What.Def(def) = *w {
         if !is_local(def) {
-            let Some(decl) = def_span(a, def) else { return None };
+            let decl = def_span(a, def)?;
             return file_path(a, a.src.file_at(decl.lo));
         }
     }
@@ -2649,10 +2649,10 @@ fn def_tag(d: *const Def) -> i64 {
 /// The definition of analysis `b` that is `def` of analysis `a` (the same declaration in the same
 /// file; klc's `same_def`).
 pub fn same_def(a: *const Analysis, def: *const Def, b: *const Analysis) -> Option<Def> {
-    let Some(decl) = def_span(a, def) else { return None };
+    let decl = def_span(a, def)?;
     // (The file holding it: a part's, P8b; without parts, file `k` is module `k`'s.)
     let k = a.src.file_at(decl.lo);
-    let Some(path) = file_path(a, k) else { return None };
+    let path = file_path(a, k)?;
     var kb = -1;
     for j in 0..b.src.files.len {
         if let Some(q) = file_path(b, j) {

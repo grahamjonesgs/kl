@@ -3020,7 +3020,7 @@ impl Names {
 
     pub fn resolve_dyn(var self, bi: i64, span: Span, sc: Scope, diags: *Diags) -> Option<i64> {
         let b = self.tree.bounds[bi];
-        let Some(tid) = self.trait_ref(b.name, "trait", diags) else { return None };
+        let tid = self.trait_ref(b.name, "trait", diags)?;
         let tname = self.trait_name(tid);
         // `dyn Fn(A) -> R` before klc's traits are known by identity (a
         // struct's field, resolved before them): J's sugar resolved here.
@@ -3065,7 +3065,7 @@ impl Names {
         if !self.headers_ready && b.paren.is_none() && rest.len > 0 {
             let ol = self.tree.list(own[..]);
             let mine = ast.BoundRef { name: b.name, paren: b.paren, args: b.args, bindings: ol, span: b.span };
-            let Some(r) = self.resolve_bound(mine, types.ERROR, sc, diags) else { return None };
+            let r = self.resolve_bound(mine, types.ERROR, sc, diags)?;
             res = r;
             for bid in rest {
                 let bn = self.tree.bindings[bid];
@@ -3105,7 +3105,7 @@ impl Names {
                 }
             }
         } else {
-            let Some(r) = self.resolve_bound(b, types.ERROR, sc, diags) else { return None };
+            let r = self.resolve_bound(b, types.ERROR, sc, diags)?;
             res = r;
         }
         // The supertraits' instances, each's bindings sorted, sorted by
@@ -3158,7 +3158,7 @@ impl Names {
 
     /// One of klc's traits by its key, before `lang_traits`.
     fn early_trait(self, k: str) -> Option<i64> {
-        let Some(s) = self.sy.find(k) else { return None };
+        let s = self.sy.find(k)?;
         match self.trait_ids.get(&s) {
             Some(t) => Some(*t),
             None => None,
@@ -4580,7 +4580,7 @@ impl Names {
             return None;
         }
         let pk = format("$prelude.", n);
-        let Some(ps) = self.sy.find(pk[..]) else { return None };
+        let ps = self.sy.find(pk[..])?;
         match self.trait_ids.get(&ps) {
             Some(t) => Some(*t),
             None => None,
@@ -4922,7 +4922,7 @@ impl Names {
             return None;
         }
         let key = format(head, ".", rest[..d2]);
-        let Some(ks) = self.sy.find(key[..]) else { return None };
+        let ks = self.sy.find(key[..])?;
         if self.struct_ids.contains_key(&ks) || self.enum_ids.contains_key(&ks) {
             return Some(ProjParts { base: key, rest: format(rest[d2 + 1..]) });
         }
@@ -5321,7 +5321,7 @@ impl Names {
     /// ops.Add`, is `ops.Add<Self.U>`).
     pub fn resolve_bound_for(var self, b: ast.BoundRef, self_ty: i64, bounded: i64, sc: Scope, diags: *Diags) -> Option<Resolved> {
         let bn = format(self.text(b.name.name));
-        let Some(tid) = self.trait_named(bn[..], b.name.span) else { return None };
+        let tid = self.trait_named(bn[..], b.name.span)?;
         let fk = self.tys.traits.lang.fn_kind(tid);
         if b.paren.is_some() && fk.is_none() {
             let tname = self.trait_name(tid);
@@ -5555,7 +5555,7 @@ impl Names {
         let one: [1]i64 = [args];
         let al = self.tys.list(one[..]);
         let inst = self.tys.inst(tid, al, types.NIL);
-        let Some(once) = self.tys.traits.lang.fn_once else { return None };
+        let once = self.tys.traits.lang.fn_once?;
         let pr: [1]types.Pair = [types.Pair { a: 0, b: r }];
         let ob = self.tys.bindings_of(pr[..]);
         let out = self.tys.inst(once, al, ob);

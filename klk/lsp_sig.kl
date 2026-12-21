@@ -216,7 +216,7 @@ fn fn_bound(a: *Analysis, t: i64, map: []const Sub) -> Option<String> {
     let k = lang.fn_kind(a.tys.inst_trait(insts[best])).unwrap();
     let args = a.tys.first(a.tys.inst_args(insts[best])).unwrap();
     let sargs = sub(a, args, map);
-    let Some(ps) = a.tys.fn_args(sargs) else { return None };
+    let ps = a.tys.fn_args(sargs)?;
     var out: Option<i64> = None;
     if let Some(r) = fn_once_out(a, insts[..], args) {
         out = Some(sub(a, r, map));
@@ -345,7 +345,7 @@ fn fn_type_sig(a: *Analysis, name: str, t: i64) -> Option<SigInfo> {
             let lang = lsp_base.top(a).traits.lang;
             let k = lang.fn_kind(a.tys.inst_trait(insts[best])).unwrap();
             let args = a.tys.first(a.tys.inst_args(insts[best])).unwrap();
-            let Some(ps) = a.tys.fn_args(args) else { return None };
+            let ps = a.tys.fn_args(args)?;
             let out = fn_once_out(a, insts[..], args);
             return Some(value_sig(a, name, k.name(), ps[..], out));
         }
@@ -353,10 +353,10 @@ fn fn_type_sig(a: *Analysis, name: str, t: i64) -> Option<SigInfo> {
     // A trait object of an `Fn` trait (milestone Y, plan §36.11; the built review's tools MINOR
     // 1): the parameters and result of its type.
     if let Type.DynPtr(dt, _) = a.tys.ty(inner) {
-        let Some(k) = a.tys.dyn_fn_kind(dt) else { return None };
+        let k = a.tys.dyn_fn_kind(dt)?;
         let insts = a.tys.dyn_insts(dt);
-        let Some(first) = a.tys.first(a.tys.inst_args(insts[0])) else { return None };
-        let Some(ps) = a.tys.fn_args(first) else { return None };
+        let first = a.tys.first(a.tys.inst_args(insts[0]))?;
+        let ps = a.tys.fn_args(first)?;
         let lang = lsp_base.top(a).traits.lang;
         var out: Option<i64> = None;
         for i in insts.iter() {
@@ -861,15 +861,15 @@ fn sigs_in(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option<[dyn]Si
                 return None;
             }
             let t = a.index.locals[li].ty;
-            let Some(s) = fn_type_sig(a, name[..], t) else { return None };
+            let s = fn_type_sig(a, name[..], t)?;
             Some(one_sig(s))
         }
         Def.Global(id) => {
             if id < 0 || id >= a.index.globals.len {
                 return None;
             }
-            let Some(t) = a.index.globals[id].ty else { return None };
-            let Some(s) = fn_type_sig(a, name[..], t) else { return None };
+            let t = a.index.globals[id].ty?;
+            let s = fn_type_sig(a, name[..], t)?;
             Some(one_sig(s))
         }
         _ => None,
@@ -892,8 +892,8 @@ fn sigs_unrecorded(a: *Analysis, tk: *const Toks, open: i64, end: i64) -> Option
             return Some(builtin_sigs(n[..]));
         }
     }
-    let Some(t) = largest_ending(a, end, true) else { return None };
-    let Some(s) = fn_type_sig(a, "", t) else { return None };
+    let t = largest_ending(a, end, true)?;
+    let s = fn_type_sig(a, "", t)?;
     Some(one_sig(s))
 }
 

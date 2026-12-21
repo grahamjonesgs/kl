@@ -86,7 +86,7 @@ pub fn identity(p: *Program, f: i64) -> Option<String> {
         return Some(format(key));
     }
     let rest = key[5..];
-    let Some(j) = text.find(rest, "::") else { return None };
+    let j = text.find(rest, "::")?;
     let num = rest[0..j];
     if num.len == 0 || num.len > 9 {
         return None;
