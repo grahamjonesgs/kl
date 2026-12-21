@@ -686,13 +686,21 @@ impl Server {
     /// that can't see the program's items, a generic instance's maker, a cycle through the
     /// program's file): Graham's decision 9 (a) accepted the program's view.
     ///
-    /// The fallback (Graham's decision 9 (b), §92.8): when the program's analysis stopped before
-    /// its last phase and shows no error in the module (lsp_base.kl `hides`: an error in the
-    /// program's file, say, stops the ownership check for every module), the module is analysed
-    /// on its own, as before R3, and that analysis gives the diagnostics in the module's own text
-    /// (`own_diagnostics`), after its program's. So a module's later-phase errors stay shown
-    /// while its program has an earlier-phase error, and the extra analyses are made only then
-    /// (and kept across edits of the program's file, which they don't read).
+    /// The fallback (Graham's decision 9 (b), §92.8 and §92.10): when the program's analysis
+    /// stopped before its last phase on errors in the program's own file alone (lsp_base.kl
+    /// `falls_back`: an unknown name in main.kl, say, stops the ownership check for every module)
+    /// and shows no error in the module (`hides`), the module is analysed on its own, as before
+    /// R3. That analysis gives the diagnostics in the module's own text of the phases after the
+    /// program's last (`own_diagnostics`), after its program's. It is skipped when another
+    /// analysed document's analysis (another program's, a module of no open program's) loads the
+    /// module and shows all it has (doesn't `hide` it); one that hides it moves the phases taken
+    /// past its own last. So no diagnostic is shown twice, once named from the program and once
+    /// from the module (the 9 (b) review's MAJOR 1), and the fallback is decided after every
+    /// such analysis is made. So a module's later-phase errors stay shown while its program's
+    /// file has an earlier-phase error, and the extra analyses are made only then (and kept
+    /// across edits of the program's file, which they don't read). Within a document the order
+    /// is by analysis (its program's, the fallback's, the others'), each by position: VS Code
+    /// sorts them.
     fn publish(var self) {
         var dirty: [dyn]String = [];
         for d in self.docs.iter() {
@@ -710,7 +718,12 @@ impl Server {
         // Each open document's program, as `uris`: the open program it is a module of, else
         // itself.
         var progs: [dyn]String = [];
-        for u in uris.iter() {
+        // The modules of an open program (indices in `uris`): the fallback's candidates.
+        var mods: [dyn]i64 = [];
+        // The analysed documents (programs, modules of none), as `uris`' indices.
+        var made: [dyn]i64 = [];
+        for q in 0..uris.len {
+            let u = &uris[q];
             let i = self.find(u[..]);
             var program: Option<String> = None;
             if i >= 0 && !self.main_of(i) {
@@ -719,24 +732,9 @@ impl Server {
                 program = p;
             }
             if let Some(p) = program {
-                // A module of an open program (R3): not analysed, unless its program's analysis
-                // can hide its errors (the fallback), and then its diagnostics on itself alone.
+                // A module of an open program (R3): not analysed, unless the fallback, below.
                 progs.push(p.clone());
-                let j = self.find(p[..]);
-                let me = lsp_base.uri_to_path(u[..]);
-                if j < 0 || !lsp_base.hides(self.analysis_of(j), lsp_base.module_index(self.analysis_of(j), me[..])) {
-                    continue;
-                }
-                let k = self.analysed(u[..]);
-                if k < 0 {
-                    continue;
-                }
-                let list = lsp_base.own_diagnostics(self.analysis_of(k));
-                for x in list.iter() {
-                    if x.on == *u {
-                        found.push(Found { on: x.on.clone(), from: u.clone(), at: x.key.clone(), d: x.d.clone() });
-                    }
-                }
+                mods.push(q);
                 continue;
             }
             progs.push(u.clone());
@@ -744,9 +742,61 @@ impl Server {
             if k < 0 {
                 continue;
             }
+            made.push(q);
             let list = lsp_base.diagnostics(self.analysis_of(k));
             for x in list.iter() {
                 found.push(Found { on: x.on.clone(), from: u.clone(), at: x.key.clone(), d: x.d.clone() });
+            }
+        }
+        // The fallback (decision 9 (b)), once every analysis that may show the modules is made.
+        for q in mods.iter() {
+            let u = &uris[*q];
+            let j = self.find(progs[*q][..]);
+            if j < 0 {
+                continue;
+            }
+            let me = lsp_base.uri_to_path(u[..]);
+            let pa = self.analysis_of(j);
+            if !lsp_base.falls_back(pa) || !lsp_base.hides(pa, lsp_base.module_index(pa, me[..])) {
+                continue;
+            }
+            // The last phase any analysis showing this module reached: the fallback gives the
+            // phases after it alone, and nothing if one of them shows all the module has.
+            var after = pa.reached;
+            var shown = false;
+            for o in made.iter() {
+                if progs[*o] == progs[*q] {
+                    continue;
+                }
+                let ko = self.find(uris[*o][..]);
+                if ko < 0 {
+                    continue;
+                }
+                let oa = self.analysis_of(ko);
+                let m = lsp_base.module_index(oa, me[..]);
+                if m < 1 || oa.failed {
+                    continue;
+                }
+                if !lsp_base.hides(oa, m) {
+                    shown = true;
+                    break;
+                }
+                if oa.reached > after {
+                    after = oa.reached;
+                }
+            }
+            if shown {
+                continue;
+            }
+            let k = self.analysed(u[..]);
+            if k < 0 {
+                continue;
+            }
+            let list = lsp_base.own_diagnostics(self.analysis_of(k), after);
+            for x in list.iter() {
+                if x.on == *u {
+                    found.push(Found { on: x.on.clone(), from: u.clone(), at: x.key.clone(), d: x.d.clone() });
+                }
             }
         }
         let libdir = lsp_base.library_dir();

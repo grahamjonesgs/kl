@@ -1277,6 +1277,25 @@ FB_ERRORS = [
 FB_FILL = 'pub fn fill<T>() -> u8 {\n    size_of(T)\n}\n'
 FB_AB = 'use aa;\n\npub fn b() -> u8 {\n    aa.fill.<[300]u8>()\n}\n'
 FB_AMAIN = 'use aa;\n\nfn main() {\n    print(aa.fill.<[300]u8>(), "\\n");\n}\n'
+# The 9 (b) review's shapes (SELF_HOSTING_PLAN §92.10). MAJOR 1: m1.kl's error note names its
+# type ("a box m1.Cell" from a program, "a box Cell" from m1.kl's own analysis), so a copy from
+# the fallback and one from another analysis wouldn't dedup.
+FB_CELL = ('pub struct Cell {\n    v: i64,\n}\n\npub fn eat(c: box Cell) {\n    free(c);\n}\n\n'
+           'pub fn twice() {\n    let b = alloc(Cell);\n    eat(b);\n    eat(b);\n}\n')
+FB_CMAIN = 'use m1;\n\nfn main() {\n    m1.twice();\n}\n'
+FB_CBROKEN = FB_CMAIN.replace('m1.twice();\n', 'm1.twice();\n    print(fb_nope);\n')
+FB_CX = 'use m1;\n\npub fn g() {\n    m1.twice();\n}\n'
+# A front-end warning naming a module type (check.kl's raw view, "a valid `m1.Node`"), with a
+# borrow error after it.
+FB_RAW = ('pub struct Node {\n    v: i64,\n    name: String,\n}\n\n'
+          'pub fn view(r: *raw Node) {\n    unsafe {\n        let p = r as *Node;\n        p.v = 1;\n    }\n}\n\n'
+          'pub struct B {\n    v: [dyn]i64,\n}\n\npub fn hold() -> i64 {\n    var b = B { v: [] };\n'
+          '    let r = &b.v;\n    b.v = [];\n    r.len\n}\n')
+# MINOR 1: mono's own gates. main.kl's instance error (in aa.kl) stops `parts_too_large`, which
+# would find m1.kl's type too large.
+FB_BIG = ('pub struct W<T> {\n    a: T,\n    b: i64,\n}\n\npub fn f3(p: *W<[1099511627779]u8>) -> i64 {\n    1\n}\n\n'
+          'pub fn mf() -> i64 {\n    1\n}\n')
+FB_BMAIN = 'use aa;\nuse m1;\n\nfn main() {\n    print(aa.fill.<[300]u8>(), m1.mf(), "\\n");\n}\n'
 
 
 def md_fallback_sessions():
@@ -1325,6 +1344,31 @@ def md_fallback_sessions():
     s.groups += [[s.change('aa.kl', FB_FILL + '// y\n')]]
     s.groups += [[s.close('ab.kl')]]
     out.append(('fixture program-first', s.end()))
+    # MAJOR 1, two programs: a.kl (an unknown name) and main.kl (clean) both use m1.kl. m1.kl's
+    # error comes from main.kl's analysis, which shows it all, so no fallback (one copy); with
+    # main.kl closed, from the fallback; x.kl (a module of no open program using m1.kl) opened,
+    # from x.kl's analysis.
+    s = start({'a.kl': FB_CBROKEN, 'm1.kl': FB_CELL, 'main.kl': FB_CMAIN, 'x.kl': FB_CX})
+    s.groups += [[s.open('a.kl', FB_CBROKEN), s.open('m1.kl', FB_CELL), s.open('main.kl', FB_CMAIN)]]
+    s.groups += [[s.change('a.kl', FB_CMAIN)], [s.change('a.kl', FB_CBROKEN)]]
+    s.groups += [[s.close('main.kl')], [s.open('x.kl', FB_CX)], [s.change('a.kl', FB_CMAIN)]]
+    out.append(('fixture fallback-two', s.end()))
+    # MAJOR 1, one program: m1.kl's warning (from the front end, which main.kl's analysis ran)
+    # once, its borrow error from the fallback while main.kl has an unknown name.
+    s = start({'main.kl': FB_CMAIN, 'm1.kl': FB_RAW})
+    s.groups += [[s.open('main.kl', FB_CMAIN.replace('m1.twice();', 'print(1);')), s.open('m1.kl', FB_RAW)]]
+    s.groups += [[s.change('main.kl', FB_CMAIN.replace('m1.twice();', 'print(fb_nope);'))]]
+    s.groups += [[s.change('main.kl', FB_CMAIN.replace('m1.twice();', 'print(1);'))]]
+    out.append(('fixture fallback-warning', s.end()))
+    # MINOR 1 (mono's gates) with aa.kl, m1.kl and main.kl open, then main.kl's instance fixed;
+    # then MAJOR 2: m2.kl given a type error (an error in a module: no fallback, m1.kl's borrow
+    # error hidden, as before R3) and fixed.
+    s = start({'aa.kl': FB_FILL, 'm1.kl': FB_BIG, 'main.kl': FB_BMAIN})
+    s.groups += [[s.open('aa.kl', FB_FILL), s.open('m1.kl', FB_BIG), s.open('main.kl', FB_BMAIN)]]
+    s.groups += [[s.change('main.kl', FB_BMAIN.replace('[300]', '[3]'))]]
+    s.groups += [[s.change('main.kl', FB_MAIN), s.change('m1.kl', FB_BORROW), s.open('m2.kl', FB_M2)]]
+    s.groups += [[s.change('m2.kl', FB_M2.replace('m1.mf(2)', 'm1.mf(true)'))], [s.change('m2.kl', FB_M2)]]
+    out.append(('fixture fallback-mono', s.end()))
     return out
 
 

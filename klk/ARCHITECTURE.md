@@ -317,14 +317,19 @@ checker would otherwise end a session that should survive it.
   duplicate that can't see the program's items, a generic instance's maker named from the
   sibling, a cycle through the program's file); Graham's decision 9 (a) took the program's view
   (SELF_HOSTING_PLAN §92.3).
-- The fallback (decision 9 (b), SELF_HOSTING_PLAN §92.8): an error stops the checker's later
-  phases for every module of the program (pipeline.kl `Analyzed.reached`: the front end, the
-  ownership check, the borrow check, the instance check), so while the program's file has, say,
-  an unknown name, its analysis can't show a module's borrow errors. When the program's analysis
-  stopped before its last phase and shows no error in a module (lsp_base.kl `hides`), `publish`
-  analyses that module on its own and shows that analysis' diagnostics in the module's own text
-  on it, after its program's. The extra analyses are made only then (and kept: they don't read
-  the program's file).
+- The fallback (decision 9 (b), SELF_HOSTING_PLAN §92.8 and §92.10): an error stops the
+  checker's later phases for every module of the program (pipeline.kl `Analyzed.reached` and
+  `ends`: the front end, the ownership check, the borrow check, then mono's own steps, each a
+  gate), so while the program's file has, say, an unknown name, its analysis can't show a
+  module's borrow errors. When the program's analysis stopped before its last phase with its
+  pre-mono errors in the program's file alone (lsp_base.kl `falls_back`) and shows no error in a
+  module (`hides`), `publish` analyses that module on its own and shows that analysis'
+  diagnostics in the module's own text of the phases after the program's last, on it, after its
+  program's. It is skipped when another program's analysis, or a module of no open program's,
+  shows all the module has, and starts after the last phase any of them reached: so nothing
+  is shown twice (the module's own analysis names its items bare, `Cell`, where the program's
+  name them `m1.Cell`). The extra analyses are made only then, and kept (they don't read the
+  program's file) until the module or what it reads changes.
 - `KLK_LSP_NOCACHE=1` drops every analysis at every change, as before R2: lspgold.py `--nocache`
   (gate lspnocache) runs the stored sessions so, and `KLK_LSP_CACHECHECK=1` answers each request
   and publish twice, from the kept analyses and with every analysis dropped (sh6.py props, part
