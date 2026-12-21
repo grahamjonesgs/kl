@@ -18780,3 +18780,55 @@ Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
 ~/Documents/src/kl-int9/build/klc`: PASS (284,405 tokens, the same); `klc fmt --check
 klk/check.kl` clean; `klc lint -D warnings klk/main.kl klk/tools.kl` (int9) clean. No gates run
 (comment-only).
+
+### 114.1 Spot review
+
+A spot review of P1d (b914b555) checked the header against `check` and the module's users, every
+section header against the items under it and P8c's parts (the post-h2 design's table), every
+correction listed above against the code, and about 100 other changed comments, 20 per fork's
+range. Verdict: sound; the comments are right, the section headers needed more work. Each
+correction holds; the "wrong condition" ones were rerun where cheap (int9's klc accepts a
+non-generic `impl`'s `Self { .. }`, `T.<i64>.Nil`, `Self.Leaf(a)` and an inferred `T.Leaf(4)`).
+The dead-code claim holds: nothing calls `unmet_value` (only `CkOutlined`'s initialiser names it)
+and only it calls `written_instance`. The header's order of `check`, its outputs, `front_rec`'s
+passes and the Relies-on list match the code; nothing useful was lost and no sentence was broken.
+
+Comments: two errors in the 100 (range 1: 1 of 20; range 2: 1 of 20; ranges 3, 4 and 5: 0),
+and one Rust name the forks missed, all fixed:
+- `join` said "when they differ only in the outermost `const`"; `coerces` also takes a `str` to
+  `[]const u8`.
+- `fetch_update` kept the Rust's "Kl's atomics' one ordering (SeqCst)"; Kl's atomics take
+  orderings now (`atomic_orders`), and `fetch_update` takes none: SeqCst throughout.
+- Two comments in `dyn_helper` and `indexed_dyn_method` still named the Rust's `str_ok`: now
+  `slice_str`.
+- `slice_method`'s doc, shortened at its first line, is reflowed.
+
+Headers (fixed, comments only; no code moved), since P8c splits by them:
+- The domain map in the header disagreed with the section headers: it put the top-level
+  variables in items (their section is consts), the program's operators in traits (their
+  sections are exprs), and ranges in iter while the range sections said exprs; it listed a
+  fixes domain that no section has. Rewritten: consts has the top-level variables, exprs the
+  `ops` operators, iter a range's methods (the section "a range's fields and methods, and `for`
+  over a range value" is now `iter:`, which is the design's table), and the header says the
+  quick fixes and the trait-object sections have no section word of their own.
+- Runs with no header or the wrong one: `// ---- locals ----` had no word and covered the entry
+  (`check`, `top_level`, `new_ck`, `len_hook`, `clear_pre`, `Dest`); now `items: locals` and a
+  new `items:` header for the entry. LT2's sets (`lt2_set` to `lt2_w_params`) sat under
+  `machine: interrupt and every handlers`: a new `infer:` header. `DynOutlined`, `DynPos`,
+  `var_local` and `arg_callee` sat under `items: handlers ...`: a `trait objects:` header. The
+  `ConstEnv` impl and the free helpers after `calls: x.m(...)` (the ranges' struct error,
+  `vararg`'s 128-bit arithmetic, f64's tables, `assert`'s condition text) get `consts:`,
+  `calls:`, `exprs:` and `calls:` headers. `DYN_METHODS` and `D_METHODS` (under `exprs: box e`)
+  get a `calls:` header. `PubItem` sat under an `infer:` header: `items: private types ...` now
+  starts above it. The machine's four sub-headers get the `machine:` word.
+- "Used by" said dumpcmd.kl, doc.kl and genboard.kl use `check` "as names' `len_hook`": they run
+  `check` too.
+
+Left for P8c: small structs used by the next section sit at the end of the one before (`Cap`,
+`Compound`, `NamePair` under the same or a wordless domain); `owner_of` sits in the trait
+objects' calls section but serves every method lookup; `const_value_ok` and `assoc_panic` sit
+in items with `assoc_values`.
+
+Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
+~/Documents/src/kl-int9/build/klc` PASS (284,405 tokens, the same); `klc fmt --check
+klk/check.kl` clean.

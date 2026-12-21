@@ -23,23 +23,28 @@
 //! bridge to the program at hook B, the ownership stages (ownstage.kl: graphs, drops,
 //! loans; hook B to C), mono and instcheck.kl (C to D) and the lowering.
 //!
-//! The file's domains, the parts P8c will split it into: items (`Ck`, `Fs`, the entry, the
-//! functions, top-level variables, the item-level passes); exprs (statements, expressions,
-//! literals, operators, `if`, `as`, arrays, fields, struct literals); places (places,
-//! read-only views, assignment, `&` and `*`); calls (calls, methods, built-in calls, trait
-//! and `dyn` calls); traits (bounds, `where`, qualified paths, projections, operators on the
-//! program's types); infer (generic calls, type arguments, settling); closures; iter (`for`,
-//! iterators, `Option`'s and `Result`'s combinators, `collect`, ranges); patterns (patterns,
-//! `match`); consts (constants, array lengths, `give_lens`); fixes (quick fixes); machine
-//! (device registers, atomics, `wait until`, `critical`, handlers' bodies).
+//! The file's domains, the parts P8c will split it into; each `// ---- ... ----` section
+//! header starts with its word. items (`Ck`, `Fs`, the entry, the functions, the
+//! item-level passes, the handlers', associated constants' and closures' bodies in turn);
+//! exprs (statements, expressions, literals, operators, also the program's through the
+//! `ops` traits, `if`, `as`, arrays, tuples, fields, struct literals, `Option` and
+//! `Result`, variants); places (places, read-only views, assignment, `&` and `*`); calls
+//! (calls, methods, built-in calls, trait and `dyn` calls); traits (bounds, `where`,
+//! qualified paths, projections, trait functions as values); infer (generic calls, type
+//! arguments, admissions, settling, LT2's sets); closures; iter (`for`, iterators,
+//! `Option`'s and `Result`'s combinators, `collect`, a range's methods); patterns
+//! (patterns, `match`); consts (the top-level variables, constants, array lengths,
+//! `give_lens`); machine (device registers, atomics, `wait until`, `critical`, handlers).
+//! The trait-object sections have no word: they span exprs, calls and closures. The quick
+//! fixes (the design's fixes part) have no section of their own: each sits with its error.
 //!
 //! Relies on: names.kl, collect.kl, traits.kl, types.kl, hir.kl, ast.kl, diag.kl, cover.kl,
 //! constfold.kl, expand.kl, dynobj.kl, instreg.kl, merge.kl, symtab.kl, lexer.kl, wide,
 //! ovf, cabi, regcheck, uses, device, attrs, jlib, process, ide, textfmt, trimtext.
-//! Used by: pipeline.kl (`front_rec`, `clear_pre`), dumpcmd.kl, doc.kl and genboard.kl (as
-//! names' `len_hook`), dumphir.kl, lsp_complete.kl, lsp_rename.kl, and the later stages
-//! that call its helpers (callonly, viewparams, contexts, graph, loans, ownstage, mono,
-//! instcheck, selfcheck).
+//! Used by: pipeline.kl (`front_rec`, `clear_pre`), dumpcmd.kl, doc.kl and genboard.kl
+//! (`check`, with `len_hook` as names' hook), dumphir.kl, lsp_complete.kl, lsp_rename.kl,
+//! and the later stages that call its helpers (callonly, viewparams, contexts, graph,
+//! loans, ownstage, mono, instcheck, selfcheck).
 //!
 //! Invariants:
 //! - Every expression, statement, block, arm and pattern is an index into the
@@ -825,7 +830,7 @@ impl Ck {
         }
     }
 
-    // ---- locals ----
+    // ---- items: locals, the body's scopes (`declare`, `lookup`) ----
 
     /// `declare`: a new local in the innermost scope.
     pub fn declare(var self, name: i64, ty0: i64, mutable: bool, span: Span) -> i64 {
@@ -882,6 +887,9 @@ impl Ck {
         None
     }
 }
+
+// ---- items: the entry (`check`), the editor's top level, the checker made (`new_ck`,
+// names' `len_hook`, `clear_pre`), `Dest` ----
 
 pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
@@ -4129,8 +4137,8 @@ impl Ck {
         self.mk(hir.ExprKind.Loop(b), ty, span)
     }
 
-    /// What `a` and `b` both convert to, for two branches or two operands: the more
-    /// read-only of them when they differ only in the outermost `const` (`coerces`).
+    /// What `a` and `b` both convert to, for two branches or two operands: the one the other
+    /// coerces to (`coerces`: the more read-only at the top, or `[]const u8` for a `str`).
     pub fn join(var self, a: i64, b: i64) -> Option<i64> {
         if self.coerces(a, b) {
             Some(b)
@@ -6004,6 +6012,9 @@ impl Ck {
         }
     }
 }
+
+// ---- trait objects: the table of their parts (`DynOutlined`), LT2x's positions (`DynPos`,
+// `Dest.ty`'s) ----
 
 /// The trait-object parts of the checker that the recursive path reaches: through this table
 /// (`Ck.dy`), so that `fit`, `mismatch`, `if_expr`, `match_expr`, `field_access`, `deref` and
@@ -8175,9 +8186,8 @@ impl Ck {
         Some(self.mk(hir.ExprKind.StructLit(il, vl), st, span))
     }
 
-    /// `xs.sort()`, `sort_by(f)`,
-    /// `sort_by_key(f)` (and the `sort_unstable` names) on what lends a
-    /// writable slice, `v.retain(f)` on a `[dyn]T`: a call of lib/slice.kl's
+    /// `xs.sort()`, `sort_by(f)`, `sort_by_key(f)` (and the `sort_unstable` names) on what
+    /// lends a writable slice, `v.retain(f)` on a `[dyn]T`: a call of lib/slice.kl's
     /// function. None: not one of these.
     fn slice_method(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> Option<i64> {
         let m = format(self.text(name.name));
@@ -9548,9 +9558,10 @@ impl Ck {
     }
 
     /// `x.fetch_update(f)` on an atomic integer or bool (milestone J-b, plan §30.6.4): Rust's,
-    /// with Kl's atomics' one ordering (SeqCst). It reads, calls `f`, and `compare_exchange`s
-    /// until it writes (`Ok(old)`) or `f` gives `None` (`Err(current)`): desugared to that
-    /// loop with the atomic operations, so it works in handlers as they do. None: not one.
+    /// but with no orderings given: SeqCst throughout. It reads, calls `f`, and
+    /// `compare_exchange`s until it writes (`Ok(old)`) or `f` gives `None` (`Err(current)`):
+    /// desugared to that loop with the atomic operations, so it works in handlers as they do.
+    /// None: not one.
     fn fetch_update(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> Option<i64> {
         let bt = self.ty_of(b);
         let inner = match self.g.tys.ty(bt) {
@@ -14616,6 +14627,9 @@ impl Ck {
     }
 }
 
+// ---- calls: the vector's and the built-in receivers' method lists (`DYN_METHODS`,
+// `D_METHODS`) ----
+
 impl Ck {
     /// Whether lib/slice.kl's helper of the `[dyn]T` method `m` is loaded (`push` and
     /// `reserve` call none, so they always are). lib/slice.kl isn't loaded under
@@ -16150,6 +16164,8 @@ impl Ck {
     }
 }
 
+// ---- consts: the checker as constant folding's environment (constfold.kl `ConstEnv`) ----
+
 /// The checker as constant folding's environment (constfold.kl): its own `Hir`, the program's
 /// types, and a `let` constant by its folded value (`const_value`).
 impl constfold.ConstEnv for Ck {
@@ -16189,6 +16205,9 @@ impl constfold.ConstEnv for Ck {
         self.const_value(k, span)
     }
 }
+
+// ---- calls: free helpers: the built-in ranges' struct error (`struct_lit`, `pattern`),
+// `vararg`'s constant arithmetic in 128 bits ----
 
 /// The error of `Range { .. }` or `RangeInclusive { .. }` as a struct literal or pattern
 /// (`pattern`), when the program has no type of that name (the review of Q2, N4): the
@@ -16383,6 +16402,8 @@ fn i64_in(xs: []const i64, x: i64) -> bool {
     false
 }
 
+// ---- exprs: f64's constants' and methods' tables (`f64_const`, `float_method`) ----
+
 /// f64's associated constants' bits (milestones N and Q2): Rust's `f64` constants (`MAX`,
 /// `EPSILON` ...) and all of Rust's `std::f64::consts`, by the same names; the values are
 /// read from Kl's own `f64` constants.
@@ -16431,6 +16452,8 @@ fn f64_method_names() -> [dyn]str {
     }
     out
 }
+
+// ---- calls: `assert`'s condition text; `rfind_dot` ----
 
 /// A condition's source text as `assert` shows it: as written, but with comments left out
 /// and each run of white space that holds a line break (a condition over several lines)
@@ -20043,7 +20066,7 @@ fn join_strs(xs: []const str, sep: str) -> String {
     out
 }
 
-// ---- exprs: a range's fields and methods, and `for` over a range value ----
+// ---- iter: a range's fields and methods, and `for` over a range value ----
 
 /// A range's built-in methods, for messages (a `Range`'s ends are its fields; a
 /// `RangeInclusive`'s are read by methods).
@@ -26340,7 +26363,7 @@ impl Ck {
                     return self.err(span);
                 }
             }
-            // (`T = str` for `truncate`: JD36's exemption, `str_ok`.)
+            // (`T = str` for `truncate`: JD36's exemption, `slice_str`.)
             let saved = self.slice_str;
             self.slice_str = if elem == types.STR || self.g.tys.lts_elem(elem) { Some(gens[0]) } else { None };
             let tok = self.targs_ok_lib(fid, gens[..], [elem][..], span);
@@ -26420,7 +26443,7 @@ impl Ck {
         }
         var ok = true;
         if m == "insert" {
-            // (`T = str` for `rotate_in`: JD36's exemption, `str_ok`.)
+            // (`T = str` for `rotate_in`: JD36's exemption, `slice_str`.)
             let saved = self.slice_str;
             self.slice_str = if elem == types.STR || self.g.tys.lts_elem(elem) { Some(gens[0]) } else { None };
             ok = self.targs_ok_lib(fid, gens, [elem][..], span);
@@ -26687,6 +26710,8 @@ impl Ck {
     }
 }
 
+// ---- items: private types and traits in a module's interface ----
+
 /// One part of a module's interface, for `private_in_public`: its key, its
 /// module, its name as shown, its span and its kind's word.
 struct PubItem {
@@ -26698,8 +26723,6 @@ struct PubItem {
 }
 
 impl Ck {
-    // ---- items: private types and traits in a module's interface ----
-
     /// `named_types`: the structs and enums `t` names (through pointers,
     /// arrays, function types, ...), as (is a struct, id) pairs: `out`
     /// holds `id * 2 + (1 if a struct)`.
@@ -28763,7 +28786,7 @@ impl Ck {
         true
     }
 
-    // ---- device registers ----
+    // ---- machine: device registers ----
 
     /// `device_name`: is `e` the name of a device (and not of a local)?
     fn device_name(self, e: i64) -> Option<i64> {
@@ -29415,7 +29438,7 @@ impl Ck {
             .help(format("read the register into a `var`, call the method, and write it back: `var v = ", reg, "; v.", mname, "(); ", reg, " = v;`")));
     }
 
-    // ---- consuming registers ----
+    // ---- machine: consuming registers ----
 
     /// Does a register of the program's have reads with a side effect?
     /// (Without one `warn_consuming` has nothing to find.)
@@ -29506,7 +29529,7 @@ impl Ck {
         }
     }
 
-    // ---- `wait until`, `critical` ----
+    // ---- machine: `wait until`, `critical` ----
 
     /// `expr_rest`'s `wait change` and `critical`.
     fn machine_expr(var self, e: i64, expected: Option<i64>) -> i64 {
@@ -29570,7 +29593,7 @@ impl Ck {
         self.mk(hir.ExprKind.Block(blk), ty, span)
     }
 
-    // ---- atomics ----
+    // ---- machine: atomics ----
 
     /// Is the library's `atomic` (a built-in module) one of the program's
     /// modules?
@@ -30028,6 +30051,8 @@ impl Ck {
         }
     }
 }
+
+// ---- infer: LT2's audited sets (`lt2_set`, `lt2_r9`, `lt2_w_set`) and their rows ----
 
 /// The audited set (milestone LT2, plan §38.29.12.1, completed in
 /// §38.29.13.2, LD222, LD245, LD400): each row "identity|P1,P2", the
