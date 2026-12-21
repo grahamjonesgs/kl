@@ -36,7 +36,7 @@ use lt2x;
 /// while it rechecks mono's instances, None otherwise. Is a function (an instance) `next` or
 /// `next_back` of the library's owning iterators (`IntoIter<str>`, `BoxIter<str>`)? A str they
 /// give is static there: an element of the `[dyn]str` or `box []str` the program gave by value
-/// (E3′). Release builds never set it.
+/// (E3′). klk's `klc` never sets it (klc-tools only).
 pub var SC_OWNING: Option<fn(*const Program, i64) -> bool> = None;
 
 /// What the static-string rule judges of a function's str holders

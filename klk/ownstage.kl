@@ -1,17 +1,19 @@
 //! The ownership stage's driver, from hook B to hook C. Stage: ownership; it
 //! runs every other ownership module, in the order `run_checked` gives.
 //!
-//! `run_checked(p, regions, c, whole, borrow_whole, borrow, apply)` is the
-//! pipeline's step (pipeline.kl, mono.kl via `check_run`): `hoist_lends`,
-//! `number_exits`, `fill_call_regions` (instreg.kl); holders.kl's `own_run` on
-//! each function with a body; then (when no error came before) pass 1 of the
-//! borrow check on each function (`check_with_xf`: graph.kl's builder, moves.kl,
-//! drops.kl's `analyse`, loans.kl, the escape and overwrite warnings);
-//! `held_value_gates` and `xpart_gates`; the xpart set, closed under direct
-//! calls; pass 2 on the callers of xpart functions; LT1+'s `flow_passes` and
-//! flow.kl's gates; and `drops.apply` when `apply` and no error. The results
-//! are `Checked`: each pass's diagnostics, in the order pipeline.kl reports
-//! them (`own`, `borrow`, `gates`, `items`), `xpart`, `flowing`, and the held results' classes.
+//! `run_checked(p, regions, c, borrow, apply)` is the pipeline's step
+//! (pipeline.kl; instcheck.kl, for mono's instances, uses `held_classes` and
+//! `check_run`): `hoist_lends`, `number_exits`, `fill_call_regions` (instreg.kl);
+//! holders.kl's `own_run` on each function with a body; when `borrow` and no
+//! error came before, `held_classes`; each function's graph (graph.kl's builder)
+//! and drops.kl's `analyse`, with pass 1 of the borrow check when it runs
+//! (`check_with_xf`: moves.kl, loans.kl, the escape and overwrite warnings); then
+//! the xpart set, closed under direct calls, `xpart_gates` and pass 2 on the
+//! callers of xpart functions; LT1+'s `flow_passes` and flow.kl's gates;
+//! `held_value_gates` and `view_items`; and `drops.apply` when `apply` and no
+//! error. The results are `Checked`: each pass's diagnostics, in the order
+//! pipeline.kl reports them (`own`, `borrow`, `gates`, `items`), `xpart`,
+//! `flowing`, and the held results' classes.
 //! Other entry points: `held_classes` / `Classes` (which view of a parameter a
 //! held result is: place, child or copy, graph.kl's `HC_*`), `view_items`
 //! (the rule for an `impl` whose associated type is a view), `held_texts` (the language server's hover), `hidden_names`
@@ -459,9 +461,10 @@ impl Checked {
 
 /// The ownership stage from hook B to hook C (SH5a2): the lends hoisted, the
 /// exits numbered, the `Own` calls' regions filled, holders.kl's `own_run`
-/// on each function with a body; then, when `borrow` and no error before it,
-/// the held results' classes and pass 1 of the borrow check on each function
-/// (its graph, its drops' analysis, `check_run`).
+/// on each function with a body; then each function's graph and drops'
+/// analysis (the drops' plans need them whatever is checked), and, when
+/// `borrow` and no error before it, the held results' classes first and
+/// pass 1 of the borrow check on each function (`check_run`).
 ///
 /// LT1x (SH5d): pass 1's `cross` stores make the xpart set, closed under
 /// direct calls (R2); `xpart_gates` (R3) and pass 2 on the callers of an

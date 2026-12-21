@@ -24,8 +24,8 @@
 //! klc-tools) from `stacklimit.height_for`, sized to the stack klk got (the retired Rust
 //! klc's formula, so a chain is refused where it refused it); the parser refuses deeper
 //! expressions there, and later recursive stages rely on that bound to stay within the
-//! stack. Word ids (`W_PUB`, ...) are
-//! symtab.kl's fixed ids, so the symbol table must be created by `Syms.new`.
+//! stack. Word ids (`W_PUB`, ...) are symtab.kl's fixed ids, so the symbol table must be
+//! created by `Syms.new`.
 //!
 //! Relies on: lexer.kl, ast.kl, symtab.kl, diag.kl, wide.kl.
 //! Called from modules.kl (`load_files`); also the tools and regions.kl.
@@ -5096,7 +5096,7 @@ impl Parser {
 
     /// A written type's text without its spans, for `is_self` to compare two
     /// written types (`self: T` in a trait's `impl` for `T`). The kinds not
-    /// spelt out (arrays, function types with parameters, qualified types)
+    /// spelt out (arrays, function types other than `fn()`, qualified types)
     /// are shown by their node id, so they never compare equal: the two types
     /// compared are never the same node (the retired Rust klc printed these
     /// with their spans, to the same effect).

@@ -15,9 +15,10 @@
 //! moves and owners are keyed by the expression's id.
 //!
 //! Callers: ownstage.kl (`run_checked`, held classes) and instcheck.kl
-//! (instances) build graphs; drops.kl, moves.kl, loans.kl and lt2x.kl read
-//! them. They never read the builder's own state, only the graph's fields
-//! and the inputs (`p`, `f`, `classes`, `xpart`, `flowing`).
+//! (instances) build graphs; drops.kl, moves.kl and loans.kl read them (and
+//! selfcheck.kl's `graph_check`, through `SC_GRAPH`). They never read the
+//! builder's own state, only the graph's fields and the inputs (`p`, `f`,
+//! `classes`, `xpart`, `flowing`).
 //!
 //! The arms of `expr_kind` are their own functions, called through a table
 //! (`Outlined`): an expression's recursion would hold their frames at every
@@ -244,10 +245,10 @@ pub let DA_ARMBODY: i64 = 9;
 
 /// `Ev.Borrow`'s flags: writable; reserved (a call's argument: it acts as a
 /// read until the call, `Ev.Activate`); opaque (a call's view result: its
-/// loans are cut, it points somewhere inside what it was made from); clamped (milestone LT2w, LD675:
-/// the new view is writable only through the place's writable loans, through
-/// a read-only one it is a read; an admitted call's result with a writable
-/// plain view, R5).
+/// loans are cut, it points somewhere inside what it was made from);
+/// clamped (milestone LT2w, LD675: the new view is writable only through
+/// the place's writable loans, through a read-only one it is a read; an
+/// admitted call's result with a writable plain view, R5).
 pub let BF_WRITE: i64 = 1;
 pub let BF_RESERVED: i64 = 2;
 pub let BF_OPAQUE: i64 = 4;
@@ -4958,8 +4959,8 @@ pub let NONE: i64 = -1;
 
 impl Bd {
     /// Build an expression (`rd`: only read, as by `print` or `==`, so
-    /// nothing moves; else taken, an owner place moves out). Returns the variable
-    /// holding its value when that is a view, -1 for none.
+    /// nothing moves; else taken, an owner place moves out). Returns the
+    /// variable holding its value when that is a view, -1 for none.
     fn expr(var self, e: i64, rd: bool) -> i64 {
         match self.kind(e) {
             ExprKind.Temp(x, _) => return self.expr(x, rd),

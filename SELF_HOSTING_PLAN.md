@@ -16946,3 +16946,33 @@ lt2x.kl, r9walk.kl, callonly.kl the rest.
 Checks: `refactor_check.py --comments-only --no-gates --base e1a4dc4f --klc
 ~/Documents/src/kl-int7/build/klc`: PASS (every file's tokens the same); `klc fmt --check` clean on
 the 26 files. No gates run (comment-only).
+
+### 106.1 Spot review (2026-12-21)
+
+Every correction listed above was checked against the code and holds, with one placement slip: the
+`roots_of` / `owner_roots` fix is in graph.kl, not loans.kl. A sample of 64 changed comments
+(graph.kl 25, loans.kl 17, parser.kl 10, others 12: drops, callonly, ownstage, holders, flow,
+attrs, traits, r9walk, f8walk, paths, regcheck, lexer) was read against klk's code and the seed's
+Rust docs. The ported docs are faithful to the Rust and hold in klk, LD and AD references
+included. 5 of the 64 were wrong or misleading (about 8%), all fixed here. One more fix is in the
+ownstage.kl header, which wasn't in the sample. Comments only; `refactor_check.py
+--comments-only` PASS, `klc fmt --check` clean.
+
+- graph.kl header: lt2x.kl was named as a reader of the graphs (it uses none). The readers are
+  drops.kl, moves.kl and loans.kl, and selfcheck.kl through `SC_GRAPH`.
+- ownstage.kl `run_checked`: the new doc put the graphs and the drops' analysis under the
+  borrow-check condition. They run for every function with a body, and only `held_classes` and
+  `check_run` are gated. The header (not in the sample) had the signature wrong: it named
+  `whole` and `borrow_whole`, which don't exist. It also had the old order
+  (`held_value_gates` before the xpart steps), no `held_classes`, and "mono.kl via
+  `check_run`" where it means instcheck.kl. It is rewritten to match `run_checked`.
+- loans.kl `U32MAX`: `U32MAX - id` is also a parameter's held placeholder's site. The
+  `- 1000000 - id * 1024 - field` site is `Ev.ParamPart`'s capture loan as well as
+  `Ev.ParamHeld`'s with a field, not only "a held loan's".
+- holders.kl `SC_OWNING`: "Release builds never set it" is a Rust build-mode idea. It now says
+  klk's `klc` never sets it (klc-tools only).
+- parser.kl `strip_spans`: "function types with parameters". Every function type but `fn()`
+  is shown by its id, including one with a result and no parameters.
+- Small: loans.kl's "Relies on" gains check.kl (`shown_j`, `postfix_operand`). Three lines over
+  100 characters (graph.kl `BF_*`, `expr`; loans.kl `Skip`) are rewrapped, as is parser.kl's
+  header, which was cut mid-sentence.

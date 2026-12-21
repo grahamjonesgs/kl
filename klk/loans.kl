@@ -39,8 +39,8 @@
 //! for `held_classes`) and selfcheck.kl (the `--self-check` hook `SC_LOANS`).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`), moves.kl (path helpers, sorted
-//! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), hir.kl,
-//! types.kl.
+//! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), check.kl
+//! (`shown_j`, `postfix_operand`), hir.kl, types.kl.
 
 use collections;
 use diag.{Span, Diag};
@@ -67,9 +67,11 @@ pub let NO_LOAN: i64 = -1;
 /// The longest path a loan keeps; longer ones (a view that follows a list in a
 /// loop) are cut here and cover everything below.
 let MAX_PROJ: i64 = 8;
-/// 2^32 - 1, above every site of the graph: a parameter's own loan's site is
-/// `U32MAX - id` (a split parameter's second lifetime's `U32MAX - 500000 - id`),
-/// a held loan's at a closure capture's field `U32MAX - 1000000 - id * 1024 - field`.
+/// 2^32 - 1, above every site of the graph: a view parameter's loans' site is
+/// `U32MAX - id` (its own, and its held placeholder's; a split parameter's
+/// second lifetime's `U32MAX - 500000 - id`); a view closure's capture at field
+/// `field` has `U32MAX - 1000000 - id * 1024 - field` (`Ev.ParamPart`'s loan, and
+/// `Ev.ParamHeld`'s with that field).
 let U32MAX: i64 = 4294967295;
 
 /// How a place is accessed: `A_READ` all of it (through its owners),
@@ -975,9 +977,9 @@ struct HdT {
     t: i64,
 }
 
-/// The pairs of loans a check of views apart leaves out, by kind: `SK_ARGS` (`apart`'s, with `per_loan`), `SK_CAPS`
-/// (`apart_captures`'), `SK_ELEMS` (`apart_elems`'), `SK_PAIR`
-/// (`elem_pair_conflict`'s); `span` the event's.
+/// The pairs of loans a check of views apart leaves out, by kind: `SK_ARGS`
+/// (`apart`'s, with `per_loan`), `SK_CAPS` (`apart_captures`'), `SK_ELEMS`
+/// (`apart_elems`'), `SK_PAIR` (`elem_pair_conflict`'s); `span` the event's.
 struct Skip {
     kind: i64,
     span: Span,
