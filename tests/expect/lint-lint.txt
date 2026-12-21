@@ -604,7 +604,7 @@ err| 1 error found
 status 2
 err| klc lint: unknown lint or group `unused_varable` (did you mean `unused_variable`?)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 

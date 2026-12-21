@@ -15,7 +15,7 @@ ir 52ad5f5f66e3e817
 
 == build README.md/readme_1910.kl x86_64-linux
 status 0
-ir a7b9a7d782a450dc
+ir 9f70e9521afdbf38
 
 == build README.md/readme_1989.kl x86_64-linux
 status 0
@@ -1150,7 +1150,7 @@ ir 3812cdebdfcd9fed
 
 == build klk/tools/stage-edge/sh3e2_test_outcomes.kl klausscpu-linux
 status 0
-ir 48f18eabe01ef50e
+ir f9da18737818d5b6
 
 == build klk/tools/stage-edge/sh3e2_test_outcomes.kl klausscpu-none
 status 1
@@ -1163,11 +1163,11 @@ err| 1 error found
 
 == build klk/tools/stage-edge/sh3e2_test_outcomes.kl x86_64-linux
 status 0
-ir 79d956c7ce259bdc
+ir f7185ebed73099b8
 
 == build klk/tools/stage-edge/sh3e2_test_stdin.kl klausscpu-linux
 status 0
-ir 154eec9327a41133
+ir 8db8f8113fcbee1f
 
 == build klk/tools/stage-edge/sh3e2_test_stdin.kl klausscpu-none
 status 1
@@ -1180,11 +1180,11 @@ err| 1 error found
 
 == build klk/tools/stage-edge/sh3e2_test_stdin.kl x86_64-linux
 status 0
-ir 212fbf62f8bc8149
+ir 3b6ddb531cccfbe5
 
 == build klk/tools/stage-edge/sh3e2_test_wrapper.kl klausscpu-linux
 status 0
-ir 9891a94e8109181c
+ir 7fc70083d91717d8
 
 == build klk/tools/stage-edge/sh3e2_test_wrapper.kl klausscpu-none
 status 1
@@ -1197,7 +1197,7 @@ err| 1 error found
 
 == build klk/tools/stage-edge/sh3e2_test_wrapper.kl x86_64-linux
 status 0
-ir 19c3c732d3fdfa82
+ir 0ff68bc34b1348fa
 
 == build klk/tools/stage-edge/sh4b6_kg_standin_d.kl klausscpu-linux
 status 0
@@ -2354,12 +2354,12 @@ status 0
 == build lib/random.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir f072f2d677535587
+ir 94667dd856cee54f
 
 == build lib/random.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir e15bbc03c9eeb5db
+ir 1090c78026138b13
 
 == build lib/slice.kl test x86_64-linux --checked
 status 0
@@ -3074,22 +3074,22 @@ ir f745e44a1f1eeb6c
 == build tests/klctest/exits.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir e9290393ca4fef7f
+ir 1e845c60b44d13a3
 
 == build tests/klctest/exits.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 2de39a2f355944cb
+ir 6b36290b301c1d9e
 
 == build tests/klctest/failing.kl test x86_64-linux --checked
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir 8e2d0abbec3b24db
+ir eda522b649c168cf
 
 == build tests/klctest/failing.kl test x86_64-linux -g
 status 1
 err| klc: {tmp}/catch-clang.sh failed (exit status: 1)
-ir a4053455e98f5e47
+ir 819f0ac2e18d0494
 
 == build tests/klctest/modules/main.kl test x86_64-linux --checked
 status 1

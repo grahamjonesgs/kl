@@ -6,9 +6,9 @@ klk lint attributes: 0
 
 == lint-cli 
 status 2
-err| klc lint: no files given
+err| klc lint: no files given (or --lib)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 
@@ -16,7 +16,7 @@ err|        klc lint --explain NAME    what a lint flags and why, with an exampl
 status 2
 err| klc lint: --explain needs a lint's name
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 
@@ -430,7 +430,7 @@ out|     for x in xs { ... }             // after
 status 2
 err| klc lint: unknown lint or group `unused_varable` (did you mean `unused_variable`?)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 
@@ -501,14 +501,14 @@ out|     *p = Node { ... };              // drops the old `Node`: there must be 
 status 2
 err| klc lint: unknown option `--frobnicate`
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 
 == lint-cli --help
 status 0
 out| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-out|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+out|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 out|        klc lint --list            the lints: name, group, default level, one line each
 out|        klc lint --explain NAME    what a lint flags and why, with an example
 out|
@@ -525,6 +525,25 @@ out| shows them last) are lints like the others here; `klc build` and `check` re
 out| attributes, and only to silence one: #[allow(NAME)] around it (or on the type, for
 out| all_zero_drop) silences it there, and #[warn] or #[deny] inside undoes that but leaves it a
 out| warning.
+
+== lint-cli --lib
+status 0
+
+== lint-cli --lib --fix
+status 2
+err| klc lint: --fix can't edit klc's embedded library (edit lib/, then rebuild klc)
+err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
+err|        klc lint --list            the lints: name, group, default level, one line each
+err|        klc lint --explain NAME    what a lint flags and why, with an example
+
+== lint-cli --lib x.kl
+status 2
+err| klc lint: --lib lints klc's embedded library: give no file with it
+err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
+err|        klc lint --list            the lints: name, group, default level, one line each
+err|        klc lint --explain NAME    what a lint flags and why, with an example
 
 == lint-cli --list
 status 0
@@ -569,7 +588,7 @@ out| useless_critical            clarity      warn       klc: `critical` in a ha
 status 2
 err| klc lint: unknown --mmio `none` (linux or mock)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 
@@ -616,15 +635,18 @@ out| needless_var_self clarity warn
 status 2
 err| klc lint: unknown target `z80` (x86_64-linux, klausscpu-linux or klausscpu-none)
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
+
+== lint-cli -D warnings --lib --target klausscpu-none
+status 0
 
 == lint-cli -W warnings x.kl
 status 2
 err| klc lint: `warnings` goes only with -D
 err| usage: klc lint [-A NAME|GROUP]... [-W NAME|GROUP]... [-D NAME|GROUP|warnings]... [--fix]
-err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] FILE.kl...
+err|                 [--config FILE] [--target TARGET] [--mmio linux|mock] (FILE.kl... | --lib)
 err|        klc lint --list            the lints: name, group, default level, one line each
 err|        klc lint --explain NAME    what a lint flags and why, with an example
 

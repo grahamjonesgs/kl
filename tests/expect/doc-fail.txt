@@ -142,7 +142,7 @@ tree| prog/call_views.kl file 644 n1 362282edcd8e9c37
 
 == doc tests/fail/child_baremetal.kl --fragment
 status 0
-tree| frag.html file 644 n1 aabaedfc0312ac37
+tree| frag.html file 644 n1 f4d72b8d63832849
 tree| prog dir 755
 tree| prog/child_baremetal.kl file 644 n1 e61330f20fa3327e
 

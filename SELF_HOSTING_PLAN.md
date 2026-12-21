@@ -19809,3 +19809,151 @@ above int9's (114,228 / 115,432 KiB): C3 adds code, and L6's `?`s add a fallback
 noise). The larger is 4,756 KiB under the ceiling (int9: 8,472): a branch that adds
 much code to klk should expect to meet it.
 
+
+## 122. L8: the library linted (2026-12-21)
+
+The lint design's lib rows (~/.cache/kl-posth2-tmp/lint-design.md 2.1 `--lib`, 5.3) and L5's
+open item (§111.2, OPEN_ITEMS "lib/ is neither fixed nor gated"): `klc lint --lib`, lib/ made
+lint-clean, and lint-repo.sh's gate over it. Branch `lint8`, from main f8e092a2 (seed 2, L1-L7).
+
+### 122.1 `klc lint --lib`
+
+- **Roots.** One made-up program per embedded library (`modules.LIBRARY_NAMES`, 21): the root
+  `<klc's libraries>/lib_NAME.kl` with the text `use NAME;` (lint.kl `lib_root`). The directory
+  isn't there, so `use` finds no file on disk and every library is the embedded one (`lib/NAME.kl`
+  in the diagnostics); the prelude, `iter` and `slice` come with them, all regions loaded (the
+  editor's analysis, `ide_begin(true)`). At `--target klausscpu-none` the four Linux libraries
+  (`os`, `process`, `fs`, `child`) have no root (bare metal refuses them).
+- **Why one root per library, not one root using all 21** (the first try): `unused_import`
+  judges a `use` by whether the modules that add to a program (board's devices) stay loaded
+  without it. With every library in one root, uart.kl's and random.kl's `use board;` were
+  "removable" (the root loads board anyway): false positives. As separate roots, a `use` is
+  removed only if every root that loads the file says so (L3's M1 rule, `others_allow`), so a
+  library is judged as a program's only one. Cost: 21 analyses, ~0.55 s at klausscpu-linux,
+  ~0.45 s at klausscpu-none, 17 MB peak.
+- **What is linted.** lint_rules.kl `LIB` flips its file filter (`own_span`: the library's
+  files, `Program.texts_lib`, are the program's own; the roots are not), and lint_scope.kl `LIB`
+  takes the library modules' lint attributes instead of the program's (none in lib/ today). The
+  library's `test fn`s are checked and linted with it (random.kl's hits are in its tests).
+  `dead_code` finds nothing in lib/ (on a scratch copy it reports a planted unused private
+  function, generic or not), and the helpers klc calls by name (iter.kl's `sum_of`,
+  `collect_result`) aren't reported, so the design's exemption for them (3.9) isn't needed.
+- **Config.** No `.kllint` is looked for (the library has no directory); `--config FILE` gives one.
+  lint-repo.sh passes an empty one. `--fix` and FILE with `--lib` are usage errors (the library is
+  klc's embedded text: edit lib/ and rebuild).
+- **Usage**: `(FILE.kl... | --lib)` in `klc lint`'s usage, guide 21's synopsis and paragraph, and
+  guide 22's synopsis and paragraph, each paragraph rewritten in its old line count (no guide
+  program's key moves).
+
+### 122.2 `let _ = e` and the bare statement: the decision
+
+**Same meaning.** The checker already lowers `let _ = e` of an owner (`owner_value`) as the
+statement `e;` (check.kl's `let` with the name `_`); only a value that owns nothing (os.kl's
+`Result<(), os.Error>`, all `Copy`) gets a local `_`, so a slot and a copy. Nothing is dropped
+either way, and guide 21 says `let _ = e` binds nothing: a lowering that gives such a local no
+slot is sound. It was built (lower.kl `wild_lets`: a function with a non-parameter local `_` is
+walked once, `pre_block`; a local that only its `let` names gets no slot, and its `let` lowers
+as `e;`, the statement's place at `e`; a `for _` or a read keeps the slot) and measured, IR
+digests of the corpus (tests/run, tests/hw, examples, tests/libtests; 1,221 programs,
+x86_64-linux; klausscpu-none for tests/hw) against main's klc:
+
+| klc | plain | `-g` | `--checked` |
+|---|---|---|---|
+| lib's `let _ =` only (no lowering change) | 27 | 27 | 27 |
+| lowering change only | 7 | 7 | 7 |
+| both | 33 | 33 | 33 |
+| `#[allow(unused_result)]` on read_all's and read_file's own lines, no `let _` | 0 | 27 | 0 |
+
+**It doesn't spare a record, so it was taken back.** The 27 are every program that uses `os`
+(os.kl's non-generic functions are lowered into each): with the lowering change the two
+`f.close()`s leave the plain and `--checked` IR as it was, but os.kl:191's
+`let _ = rest_from(0, stdin_ahead[..], ...)` moves `stdin_ahead[..]`, whose location is in the IR
+(`@.loc.N = { "lib/os.kl", 191, 18 }`), from column 18 to 26; nothing written before column 18 on
+that line keeps it. So the lowering change would have added its own 7 programs (dyn_iter,
+print_os_error, closures_atomic, dyn_shadow_where; tests/hw closures_irq_lib, mock_devices,
+mock_uart_timing: their register reads kept, the slot and copy gone) to the same 27. The attribute
+form spares plain and `--checked` but moves `-g` (the function's location column) and is an
+allowance where the design asks for a fix ("lib/ is fixed rather than allowed"). So: the **records
+route**, `let _ =` at the three sites, no lowering change; the lowering is in OPEN_ITEMS as a
+codegen step of its own.
+
+### 122.3 The library's hits
+
+| file | hit | fix |
+|---|---|---|
+| os.kl:191 `read_all` | `unused_result`: `rest_from(...)` | `let _ =` (its doc: "if it can't be read, what was read") |
+| os.kl:448, 452 `read_file` | `unused_result`: `f.close()` x2 | `let _ =` (a read-only file: the read's error is the one returned) |
+| random.kl:143, 152 (tests) | `unused_variable`: `for i` | `for _` |
+| random.kl:146 (test) | `needless_var`: `var c` | `let c` |
+| child.kl:363 | `needless_var_self`: `pub fn kill(var self, sig)` | `self`: no caller names it as a value (klk calls the free `child.kill`; tests/libtests/child_tests.kl calls it on `var` receivers, which still works) |
+
+No lib/.kllint: nothing is allowed. `klc lint -D warnings --lib` is silent at klausscpu-linux,
+klausscpu-none and x86_64-linux.
+
+### 122.4 The gate
+
+lint-repo.sh: after klk, `KLK_LIB=lib klc lint -D warnings --lib --target T --config EMPTY` for
+T = klausscpu-linux and klausscpu-none. KLK_LIB makes klc check that it embeds this tree's
+lib/ (modules.kl `check_lib`, exit 2): a klc built before a lib/ edit fails instead of linting the
+old text. Checked both ways on a scratch copy: a planted `for i` in random.kl's test fails both
+runs; this tree's klc on that copy fails on `check_lib`. About 1 s of lint-repo.sh's 9 s. At
+`-W all` the library has 8 `needless_range_loop` hits (off by default), nothing else.
+
+tests/hw stays out (OPEN_ITEMS): its real hits (`for i` x2, `let t`, `var lv`, `var v`,
+random_hardware's `use board;`, irq_ack's `critical` in a handler) would mean editing board tests,
+which the delta board rule wants run on the board, and a `--config` allowing them would gate
+little; its deliberate ones (klc's warning tests) are covered by the `lint` records.
+
+### 122.5 Gates and records
+
+build/ from `bootstrap/build.sh` at c3d70f65's tree (the fixed point holds at both targets). The
+targeted gates, in the corpus lock under kl-heavy.sh (`gates.sh --only
+build-info,fixedpoint,expect,lint,lintrun,lintrepo,unitgold,frozen`, logs
+~/.cache/kl-lint8-tmp/gates):
+
+| gate | result |
+|---|---|
+| build-info | current |
+| expect | 25,938 jobs: 345 differ (read, stored by key, below), 0 stale |
+| lint (lint, lintfix) | 1,672 jobs (4 new): 9 differ, 4 new (stored) |
+| lintrun | 1,412 jobs, 0 differ |
+| lintrepo | clean: klk silent, the library silent at both targets, 298 programs |
+| unitgold | 777 programs: 193 differ (stored) |
+| frozen | 52,642 jobs: 222 differ (stored), 0 property failures |
+| fixedpoint (`--dumps`) | holds; peaks 115,716 / 118,948 KiB (ceiling 123,904; int10 116,560 / 119,148) |
+
+**The records, by class** (every one read; none is of a file or program L8 didn't change or
+whose library L8 didn't change; stored with `--update KEY`, the keys in
+~/.cache/kl-lint8-tmp/keys-*.txt):
+
+1. **IR of every program that uses `os`** (directly or through `process`, `fs`, `child`):
+   os.kl's non-generic functions are lowered into each, so `read_all`'s and `read_file`'s
+   `let _` slots and copies and os.kl:191's location column (18 to 26) are in every one. 28
+   programs' plain IR in tests/ir.sums (56: both Linux targets), and their `-g` and `--checked`
+   digests: build-run 138, build-guide 66 (chapter 14's 11 programs, 6 builds each),
+   build-other 13 (README's readme_1910, klk/tools/stage-edge's three sh3e2_test programs at
+   both targets, tests/klctest's exits.kl and failing.kl as `klc test` builds them, `-g` and
+   `--checked`; each uses `os`; and `klc test lib/random.kl`'s `-g` and
+   `--checked`, random.kl's tests). frozen: ownmut 157 (mutants of the same tests/run
+   programs: status and errors as stored, only the IR digest) and probes 64 (SH5's probes that
+   use the `os` family: all 64 checked by their text).
+2. **Doc pages showing the library's source**: doc-programs 67 and doc-fail 1 (the
+   `os.kl.html`, `random.kl.html` and `child.kl.html` source pages a program's documentation
+   carries; `process.html` in 10, whose `impl` anchors are named by their offset in the
+   libraries' text, which os.kl's +24 bytes move; `frag.html` for `--fragment`); doc 4 (`doc
+   --lib` and its forms: every page carries the search index, whose `impl` anchors move the same
+   way).
+3. **unitgold 193** (mono.tests 188, jlib.tests 5): the hook D dump lists each library text's
+   digest and the library's functions, so a program that loads os.kl gains the three `_` locals
+   (3 lines more) and one that loads random.kl has its tests' `_` locals; the digests move.
+4. **`klc lint`'s usage** (lint-cli 8 and tests/lint/levels/cli_unknown.kl's usage error): the
+   usage line `(FILE.kl... | --lib)`, and `no files given (or --lib)`; **new** lint-cli `--lib`
+   and `-D warnings --lib --target klausscpu-none` (status 0, nothing said), `--lib x.kl` and
+   `--lib --fix` (usage errors).
+5. **frozen fmtmut lib/child.kl** (1): the edited file's mutants.
+
+After storing, the same gates again (logs ~/.cache/kl-lint8-tmp/gates2): **PASS**, expect 25,938
+jobs, lint 1,672, lintrun 1,412, frozen 52,642, unitgold 777, all 0 differ; lintrepo clean.
+
+Not run here (the supervisor's batch): lspgold (hover and definitions show lib's text: `kill`'s
+signature), suite, selfcheck, props, applyfix, unittests.

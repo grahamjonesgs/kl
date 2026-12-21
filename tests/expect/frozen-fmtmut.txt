@@ -240,7 +240,7 @@ lib/ascii.kl	s 1	o -	e e55b8b6f2b62
 lib/atomic.kl	s 0	o c2a03f552faf	e -
 lib/board.kl	s 1	o -	e c848ccb738b2
 lib/c.kl	s 0	o a23b95c946f1	e -
-lib/child.kl	s 0	o 99e4fb9ff856	e -
+lib/child.kl	s 0	o 2ecd0bd81e66	e -
 lib/cmp.kl	s 1	o -	e 39c97f1a4752
 lib/collections.kl	s 0	o 5af380b733ac	e -
 lib/cpu.kl	s 0	o f172b2eae837	e -
