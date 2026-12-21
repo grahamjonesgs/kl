@@ -997,13 +997,6 @@ struct LP {
     c: i64,
 }
 
-fn is_ptr_like(b: *Bd, t: i64) -> bool {
-    match b.ty(t) {
-        Type.Ptr(_, _) => true,
-        _ => false,
-    }
-}
-
 /// Liveness backwards across one event. (Milestone TH's `Part`, `Made`,
 /// `Elems` and `ElemAssign` read only variables that a `Copy` next to them
 /// in the same block reads or sets (`Elems` the literal's, before it; the

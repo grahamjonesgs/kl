@@ -491,13 +491,6 @@ fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, m: *const Model, f: i
     None
 }
 
-fn of_func(g: *const Names, q: i64, f: i64) -> bool {
-    match g.tys.params[q].of {
-        types.ParamOf.Func(x) => x == f,
-        _ => false,
-    }
-}
-
 /// Is `f` one of milestone E's rules' functions (`collect_option`,
 /// `collect_result`)?
 fn rule_fn(g: *const Names, f: i64) -> bool {

@@ -57,10 +57,6 @@ fn trait_ids(o: *String, xs: []const i64) {
     append(o, "]");
 }
 
-fn bools_text(b: bool) -> str {
-    if b { "true" } else { "false" }
-}
-
 /// A `StructDef` (types.kl) in the `{:?}` form.
 fn struct_debug(o: *String, t: *const Tys, id: i64) {
     let d = &t.structs[id];

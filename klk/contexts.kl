@@ -1596,7 +1596,6 @@ pub fn linux_library_uses(ck: *check.Ck) {
     if ck.linux_lib.len == 0 {
         return;
     }
-    let nf = ck.g.funcs.len;
     // Each tainted function: the register and where it is used.
     var tf: [dyn]i64 = [];
     var tr: [dyn]i64 = [];

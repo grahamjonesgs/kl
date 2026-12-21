@@ -700,13 +700,6 @@ impl Val {
             }
         }
     }
-
-    fn is_none(self: Self) -> bool {
-        match self {
-            Val.None => true,
-            _ => false,
-        }
-    }
 }
 
 /// A located instruction (`-g`): the body's offset where its line starts,
@@ -913,10 +906,6 @@ impl Lw {
             }
         }
         self.decls.push(format(d));
-    }
-
-    fn defs_has_param(var self, t: i64) -> bool {
-        self.p.tys.has_param(t)
     }
 
     /// `type_names`: each struct's and tagged union's LLVM name, unique.

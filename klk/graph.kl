@@ -1207,10 +1207,6 @@ impl Bd {
 
     // ---- small accessors ----
 
-    fn x(self, e: i64) -> Expr {
-        self.p.hir.exprs[e]
-    }
-
     pub fn kind(self, e: i64) -> ExprKind {
         self.p.hir.exprs[e].kind
     }
@@ -1276,15 +1272,6 @@ impl Bd {
         match self.p.tys.ty(t) {
             Type.Array(_, _) => true,
             _ => false,
-        }
-    }
-
-    fn view_of(self, t: i64) -> i64 {
-        match self.p.tys.ty(t) {
-            Type.Ptr(_, v) => v as i64,
-            Type.Slice(_, v) => v as i64,
-            Type.DynPtr(_, v) => v as i64,
-            _ => -1,
         }
     }
 

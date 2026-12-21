@@ -549,10 +549,8 @@ impl Ck {
             }
             let key = format(self.g.sy.text(f.name.name));
             self.enter(format("fn ", key));
-            let from = self.diags.list.len;
             self.f = new_fs(self.g.funcs[id].ret);
             self.f.closure_base = key.clone();
-            let n_closures = self.closure_funcs.len;
             // (Its `where` on its trait's `Self.Item`: in force here only;
             // `x.into()`'s index first, as declared, KF14.)
             self.g.index_bound_args();
@@ -4351,50 +4349,6 @@ impl Ck {
         self.mk(hir.ExprKind.If(c, t, Some(x)), ty, span)
     }
 
-    /// `trait_compound`'s test: may the type have `op`'s `ops` trait or its
-    /// `...Assign` (a parameter's bounds are c's)?
-    fn has_op_trait(var self, t: i64, op: ast.BinOp) -> bool {
-        if let Type.Param(_) = self.g.tys.ty(t) {
-            return true;
-        }
-        let k = op as i64;
-        if k > 9 {
-            return false;
-        }
-        let Some(h) = self.g.tys.head_of(t) else { return false };
-        if let Some(tr) = self.g.tys.traits.lang.assign[k] {
-            if self.g.tys.impls_of(tr, h).len > 0 {
-                return true;
-            }
-        }
-        if let Some(tr) = self.g.tys.traits.lang.binary[k] {
-            if self.g.tys.impls_of(tr, h).len > 0 {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// `trait_index`'s test: may the type have `ops.Index` or
-    /// `ops.IndexMut` (a parameter's bounds are c's)?
-    fn has_index(var self, t: i64) -> bool {
-        if let Type.Param(_) = self.g.tys.ty(t) {
-            return true;
-        }
-        let Some(h) = self.g.tys.head_of(t) else { return false };
-        if let Some(tr) = self.g.tys.traits.lang.index {
-            if self.g.tys.impls_of(tr, h).len > 0 {
-                return true;
-            }
-        }
-        if let Some(tr) = self.g.tys.traits.lang.index_mut {
-            if self.g.tys.impls_of(tr, h).len > 0 {
-                return true;
-            }
-        }
-        false
-    }
-
     fn index(var self, base: i64, idx: i64, span: Span) -> i64 {
         var b = self.expr(base, None);
         let bspan = self.ast_span(base);
@@ -5723,7 +5677,6 @@ impl Ck {
             let cv = self.g.tys.traits.values[k].clone();
             let e = self.g.const_exprs[k];
             let before = self.error_count();
-            let from = self.diags.list.len;
             self.enter(format("assoc ", cv.name));
             self.f = new_fs(types.UNIT);
             self.f.tparams = copy_i64s(cv.params[..]);
@@ -10807,30 +10760,6 @@ impl Ck {
         Some(self.err(span))
     }
 
-    /// Does any trait declare a constant or function `n` (which `T.n`
-    /// may name: c's)?
-    /// `trait_named_const`, less the traits of other modules that aren't
-    /// `pub` (never in `traits_visible` at `at`).
-    fn trait_named_seen(self, n: str, at: Span) -> bool {
-        let here = self.g.mods.at(at.lo as i64);
-        for d in self.g.tys.traits.defs.iter() {
-            if !d.public && d.module != here {
-                continue;
-            }
-            for m in d.methods.iter() {
-                if m.name == n {
-                    return true;
-                }
-            }
-            for c in d.consts.iter() {
-                if c.name == n {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
     fn trait_named_const(self, n: str) -> bool {
         for d in self.g.tys.traits.defs.iter() {
             for m in d.methods.iter() {
@@ -10840,36 +10769,6 @@ impl Ck {
             }
             for c in d.consts.iter() {
                 if c.name == n {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    /// `trait_named_const`, less the traits no `impl` implements (each
-    /// refused, say): a concrete built-in type (`Option<str>`, a tuple)
-    /// has a trait's method only through an `impl` (no blanket `impl`s in
-    /// Kl), so klc's own message then stands. (The SH2b1 follow-ups' full
-    /// run: u03_impl_on_option, u04_impl_on_tuple.)
-    fn trait_named_live(self, n: str) -> bool {
-        for t in 0..self.g.tys.traits.defs.len {
-            var named = false;
-            for m in self.g.tys.traits.defs[t].methods.iter() {
-                if m.name == n {
-                    named = true;
-                }
-            }
-            for c in self.g.tys.traits.defs[t].consts.iter() {
-                if c.name == n {
-                    named = true;
-                }
-            }
-            if !named {
-                continue;
-            }
-            for im in self.g.tys.traits.impls.iter() {
-                if im.trait_ == t {
                     return true;
                 }
             }
@@ -11129,15 +11028,6 @@ impl Ck {
                 self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
                 self.err(span)
             }
-        }
-    }
-
-    /// `builtin_receiver` (an `Option`, a `Result`) or `range_receiver`.
-    fn builtin_or_range(var self, t: i64) -> bool {
-        match self.g.tys.ty(t) {
-            Type.Tagged(id) => self.g.tys.enums[id].generic.is_some(),
-            Type.Struct(id) => self.g.tys.range_of(t).is_some(),
-            _ => false,
         }
     }
 }
@@ -11781,7 +11671,6 @@ impl Ck {
                 _ => return false,
             }
         }
-        false
     }
 
     /// A struct's fields, or a tagged enum's variants' (`V.i`).
@@ -14616,25 +14505,6 @@ impl Ck {
             return self.call_value(f, callee, args, span);
         }
         self.named_call(ns[..], cspan, args, expected, span)
-    }
-
-    /// A type parameter bounded by an `Fn` trait, or a view of a closure
-    /// or of one (`callable`: d's).
-    fn fn_bounded(var self, t: i64) -> bool {
-        let inner = match self.g.tys.ty(t) {
-            Type.Ptr(i, _) => i,
-            _ => t,
-        };
-        if self.g.tys.is_closure(inner) {
-            return true;
-        }
-        let Type.Param(p) = self.g.tys.ty(inner) else { return false };
-        for i in self.g.tys.params[p].insts.iter() {
-            if self.g.tys.traits.lang.fn_kind(self.g.tys.inst_trait(*i)).is_some() {
-                return true;
-            }
-        }
-        false
     }
 
     /// A call of a name that isn't a local: a built-in or a top-level
@@ -22477,36 +22347,6 @@ impl Ck {
         Some(format(first, ", as in Rust (Kl before I-b let every method rely on ", them, "): write the `where` on this method too, or, ", whole))
     }
 
-    /// klc's `own_where_note_ty` condition: `t`, a method's own copies of
-    /// shared parameters mapped back to those, is the type of some
-    /// function's own `where` (`own_wheres`: its local bounds' parameters
-    /// and its local assumptions' types).
-    fn own_where_ty(var self, t: i64) -> bool {
-        var ps: [dyn]i64 = [];
-        self.g.tys.params_in(t, &ps);
-        var back: [dyn]Sub = [];
-        for p in ps.iter() {
-            if let Some(o) = self.g.tys.params[*p].copy_of {
-                let ot = self.g.tys.mk(Type.Param(o));
-                back.push(Sub { p: *p, t: ot });
-            }
-        }
-        let u = if back.len == 0 { t } else { self.g.tys.subst(t, back[..]) };
-        for f in self.g.funcs.iter() {
-            for x in f.local_bounds.iter() {
-                if self.g.tys.mk(Type.Param(x.ty)) == u {
-                    return true;
-                }
-            }
-            for x in f.local_assumptions.iter() {
-                if x.ty == u {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
     /// "no bounds" or "the bounds `A + B`" of parameter `q`.
     fn has_bounds_text(var self, q: i64) -> String {
         let ws = copy_i64s(self.g.tys.params[q].written[..]);
@@ -27871,49 +27711,6 @@ impl Ck {
     // ---- SH2c2b: `S.NAME` of a type that isn't generic, without a
     // function of its own of that name (check.rs, `method_value`) ----
 
-    /// A trait's constant or function of the struct or enum `o` (not
-    /// generic) as a value; a struct's error when it has none. None: an
-    /// enum's (`variant`'s error), c's.
-    fn owner_value(var self, o: i64, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
-        let is_struct = o % 2 == 0;
-        let id = o / 2;
-        var st = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
-        // `Tree.<i64>.clone`: the instance written (`assoc_self`).
-        let ast_k = self.ast_kind(base);
-        let written = match ast_k {
-            ast.ExprKind.TypeArgs(_, _) => true,
-            _ => false,
-        };
-        if let ast.ExprKind.TypeArgs(_, tys) = ast_k {
-            let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
-            if np == 0 || tys.len != np {
-                return None;
-            }
-            var ts: [dyn]i64 = [];
-            for i in 0..tys.len {
-                let x = self.resolve_type(self.ids_at(tys, i));
-                if self.g.tys.contains_error(x) {
-                    return None;
-                }
-                ts.push(x);
-            }
-            let al = self.g.tys.list(ts[..]);
-            let inst = if is_struct { self.g.tys.struct_instance(id, al) } else { self.g.tys.enum_instance(id, al) };
-            st = if is_struct { self.g.tys.struct_ty(inst) } else { self.g.tys.enum_ty(inst) };
-        }
-        if let Some(x) = self.assoc_const(st, field, span) {
-            return Some(x);
-        }
-        if let Some(x) = self.type_trait_value(st, field, expected, span) {
-            return Some(x);
-        }
-        if !is_struct || written {
-            return None;
-        }
-        self.no_function(o, field);
-        Some(self.err(span))
-    }
-
     /// check.rs's `Field` arms for a type's name (`E`, `E.<A>`, `S`,
     /// `S.<A>`, a generic `impl`'s `Self`) before `.field`: its function,
     /// a trait's constant or function, an enum's variant.
@@ -29572,7 +29369,6 @@ impl Ck {
             var has_ack = false;
             var ack_reg = 0;
             var ack_value: u64 = 0;
-            let it = self.items.len;
             match self.g.m.items[k] {
                 Item.Interrupt(d) => {
                     let dn = format(self.text(d.device.name));

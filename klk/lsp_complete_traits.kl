@@ -193,15 +193,6 @@ fn split_trimmed(s: str, sep: u8) -> [dyn]String {
     out
 }
 
-fn listed(xs: []const str, s: str) -> bool {
-    for x in xs.iter() {
-        if *x == s {
-            return true;
-        }
-    }
-    false
-}
-
 /// A trait's completion item where its name goes: the prelude's with klc's text, the program's
 /// with its doc comment.
 fn trait_item(a: *const Analysis, n: str, t: i64) -> Json {

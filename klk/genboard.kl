@@ -117,10 +117,6 @@ fn starts(s: str, p: str) -> bool {
     s.len >= p.len && s[..p.len] == p
 }
 
-fn ends(s: str, p: str) -> bool {
-    s.len >= p.len && s[s.len - p.len..] == p
-}
-
 /// Where `needle` first occurs in `s`, else -1.
 fn find_str(s: str, needle: str) -> i64 {
     if needle.len > s.len {

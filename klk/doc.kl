@@ -1475,10 +1475,6 @@ struct Note {
     t: String,
 }
 
-fn notes_of(notes: *const collections.StrMap<[dyn]Note>, key: str) -> Option<*const [dyn]Note> {
-    notes.get(key)
-}
-
 /// A function's call-only and result-only parameters as its members.
 fn param_members(notes: *const collections.StrMap<[dyn]Note>, key: str, id: str, line: i64) -> [dyn]Member {
     var out: [dyn]Member = [];
