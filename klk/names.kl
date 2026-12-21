@@ -11,7 +11,7 @@
 //! - `Names` and its methods: `resolve_in` turns a written type (`ast` type
 //!   nodes, in a `Scope`) into a `Ty`, with the lifetime/view rules, bounds,
 //!   associated types and constants, lengths and the `Missing`/`Asserted` bound
-//!   records; the `Globals`-style methods the trait steps need (they live here
+//!   records; the trait tables' methods the trait steps need (they live here
 //!   because `resolve_in` uses them; the steps themselves are traits.kl's).
 //! - Trait objects' types: `resolve_dyn`, `check_dyn` (object safety, using
 //!   dynobj.kl) and `dyn_pending`/`DynPend` (a `dyn` written before the trait
@@ -26,14 +26,16 @@
 //! hir (ids, `FnRegions`), regions, device, attrs, cdata, wide, dynobj.
 //! Used by: collect.kl, traits.kl, check.kl and every later stage that reads
 //! signatures (contexts, expand, lower, mono users, lsp_*, doc, genboard).
-//! Ported from the Rust klc's names.rs and names/*.rs.
 //!
 //! Invariants:
-//! - `Ty` ids come from one interner (types.kl); signatures hold ids only.
-//!   Established by `resolve_in`, relied on by check.kl and mono.kl.
-//! - Items are resolved in a fixed order (collect.kl: types, traits, impls,
-//!   signatures); `resolve_in` must not need a trait fact that a later step
-//!   produces, hence `dyn_pending`.
+//! - Type ids (`i64`) come from one interner (types.kl `Tys`); signatures hold
+//!   ids only. Established by `resolve_in`, relied on by check.kl and mono.kl.
+//! - Items are resolved in a fixed order (collect.kl `collect`: the types, the
+//!   traits and `impl`s, the functions' signatures, ..., then the `impl` heads,
+//!   the language traits and the bound instances); `resolve_in` must not need a
+//!   trait fact that a later step produces, hence `dyn_pending`: a `dyn` type
+//!   written before the traits' headers are known (`headers_ready`) has its
+//!   object-safety check done later, in `dyn_later`.
 
 use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from};
@@ -60,25 +62,37 @@ use wide.{Wide};
 use wide;
 use ovf;
 
-/// check.rs's `CheckOptions`.
+/// What the checker needs to know about the target and the command.
 pub struct CheckOptions {
+    /// Register accesses go through /dev/klausscpu-mmio (klausscpu-linux), so only the registers
+    /// marked `linux` may be used.
     linux_mmio: bool,
+    /// Bare metal (klausscpu-none): `interrupt` handlers are allowed; `syscall`, `os` and the
+    /// process family (`process`, `fs`, `child`) are refused (`baremetal_uses`).
     baremetal: bool,
+    /// The board's Linux (klausscpu-linux): the program runs in user mode, so the intrinsics that
+    /// need supervisor mode are refused (milestone H, lib/cpu.kl).
     user_mode: bool,
+    /// A file without `fn main` checked as a module (the language server's analysis): no `main`
+    /// is needed.
     library: bool,
+    /// `klc test` (milestone P): the program is built to run its `test fn`s, so it needs no `main`.
     test: bool,
+    /// `klc build --lib` (milestone Q2): a library a C program links, with no `main` (an error if
+    /// it has one), no handlers, its `export fn`s its entry points.
     c_library: bool,
-    /// klc's `check::force_view_verdicts`: V-a's verdicts worked out for the program whatever its
-    /// obligations (`klc doc`'s "View parameters"; SH6d).
+    /// V-a's verdicts worked out for the program whatever its obligations (`klc doc`'s "View
+    /// parameters"; SH6d).
     force_views: bool,
     /// The language server's recorder on (ide.kl, SH6e): `Names.rec`
-    /// records (`klk dump-ide`, `klk check --record`).
+    /// records (`klc dump-ide`, `klk check --record`).
     record: bool,
-    /// Each record's site key kept for the dump (`klk dump-ide`; the
+    /// Each record's site key kept for the dump (`klc dump-ide`; the
     /// language server records without them: `ide.Index.sites`).
     record_sites: bool,
 }
 
+/// Names the language reserves for built-in functions.
 pub let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];
 
 /// `Owner`: a struct (`2 * id`) or an enum (`2 * id + 1`).
@@ -98,6 +112,8 @@ pub fn owner_id(o: i64) -> i64 {
     o / 2
 }
 
+/// What a function of an `impl` block is (milestone R): its type (an owner code), its own name,
+/// its receiver if it is a method, and whether it is `pub`.
 pub struct MethodSig {
     owner: i64,
     name: String,
@@ -105,6 +121,8 @@ pub struct MethodSig {
     public: bool,
 }
 
+/// What a function is to a trait (milestone W): a trait's method declaration (`Decl(trait,
+/// method)`), or a function of a trait's `impl` (`Impl(impl, method)`).
 pub enum TraitFn {
     Decl(i64, i64),
     Impl(i64, i64),
@@ -148,6 +166,8 @@ impl FnSig {
     }
 }
 
+/// A top-level variable (K5). Its type is the one written, or else its initial value's (the checker
+/// fills it in).
 pub struct GlobalSig {
     name: String,
     ty: Option<i64>,
@@ -161,6 +181,8 @@ pub struct GlobalSig {
 }
 
 impl GlobalSig {
+    /// A top-level `let` constant, a compile-time value (not a C global's `extern let`, milestone
+    /// Q2).
     pub fn constant(self) -> bool {
         !self.mutable && !self.extern_
     }
@@ -178,8 +200,8 @@ pub struct Missing {
     idx: [dyn]i64,
 }
 
-/// Where a type parameter's written bound is (KF1, klc's
-/// `Globals::bound_spans`): the parameter, the trait, the bound's span.
+/// Where a type parameter's written bound is (KF1, `Names.bound_spans`): the parameter, the
+/// trait, the bound's span.
 pub struct BSpan {
     p: i64,
     tr: i64,
@@ -205,9 +227,7 @@ pub struct ProjStop {
     limit: i64,
 }
 
-/// names.rs's `Globals`: owns the tree, the symbols and the modules while
-/// it collects.
-/// callonly.rs `Obligation` (milestone J): a call that gave an
+/// An obligation of milestone J (callonly.kl): a call that gave an
 /// `Fn`-bounded parameter a view (a view closure, a view of a closure or of
 /// a parameter), or a result parameter `()`, accepted while checking and
 /// checked once the verdicts are known.
@@ -222,7 +242,7 @@ pub struct Obligation {
     stmt_lo: Option<u32>,
 }
 
-/// viewparams.rs `ViewObligation` (milestone V-a): a closure-held view
+/// An obligation of milestone V-a (viewparams.kl): a closure-held view
 /// given as a type argument, accepted while checking, checked once V-a's
 /// verdicts are known.
 pub struct ViewObligation {
@@ -245,6 +265,8 @@ pub struct ViewObligation {
     stmt_lo: Option<u32>,
 }
 
+/// The names stage's table (see the module's header): owns the tree, the symbols and the modules
+/// while it collects; check.kl takes it over (`Ck.g`).
 pub struct Names {
     tree: Ast,
     sy: Syms,
@@ -275,11 +297,11 @@ pub struct Names {
     early_consts: [dyn]i64,
     length_errors: [dyn]Span,
     /// check.kl's evaluation of a non-literal array length while the
-    /// names are collected (klc's `array_len` checks and folds it with a
-    /// FnChecker; names can't use check, so check gives this); None in
-    /// the checker, which fills `len_given` instead.
+    /// names are collected (`check.len_hook` checks and folds it with a
+    /// checker of its own; names can't use check, so check gives this);
+    /// None in the checker, which fills `len_given` instead.
     len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>,
-    /// The program's text, from the checker on (klc's `Globals.texts`, set
+    /// The program's text, from the checker on (set by check.kl `check`,
     /// after `collect`: `text_of` finds nothing before; quick fixes).
     src: diag.Source,
     /// The lengths the checker has worked out for the type it resolves:
@@ -291,11 +313,12 @@ pub struct Names {
     len_ask: bool,
     len_wanted: [dyn]i64,
     /// The index's records the checker made working out a given length,
-    /// put back when `array_len` reads it (klc's nested FnChecker makes
-    /// them there, between the type's own records).
+    /// put back when `array_len` reads it (so they fall where a checker
+    /// nested there would make them, between the type's own records, as
+    /// the retired Rust klc's did).
     len_recs: collections.HashMap<i64, ide.Recs>,
     /// And its diagnostics (last first), put back into the `diags` names
-    /// is given then (klc's nested FnChecker reports there: a quiet
+    /// is given then (where a nested checker would report them: a quiet
     /// resolution's are quiet).
     len_diags: collections.HashMap<i64, [dyn]Diag>,
     params_ok: bool,
@@ -305,8 +328,8 @@ pub struct Names {
     trait_ids: collections.HashMap<i64, i64>,
     /// Each trait `impl` by its `ImplDecl.id`: its index.
     impl_ids: collections.HashMap<i64, i64>,
-    /// The derives of automatic traits: the type's head, the trait,
-    /// where, the type.
+    /// The derives of automatic traits (checked assertions, W2b): the
+    /// type's head, the trait, where, the type.
     asserted: [dyn]Asserted,
     /// The `impl`s missing required methods: the `impl`, the methods.
     missing: [dyn]Missing,
@@ -323,58 +346,66 @@ pub struct Names {
     where_spans: [dyn]WhereSpan,
     /// Where projections stopped: (root, last made, limit).
     proj_stops: [dyn]ProjStop,
+    /// Milestone LT1+ (F8): an F8 form or position was met (`set_f8`).
     f8: bool,
-    /// The F8 forms' spans (`(lo, hi)`), and the `let`s whose written type
-    /// is an F8 view (check.rs's `f8_forms`, `f8_written`; SH5f: f8walk
-    /// reads them, and the drops' holders the forms).
+    /// The F8 forms' spans (`(lo, hi)`), and the locals declared with a
+    /// written type that is an F8 view (`let p: *str = ..`, their names'
+    /// spans; check.kl records them). The bridge moves both into the
+    /// `Program`: f8walk.kl reads them, and holders.kl the forms.
     f8_forms: collections.HashSet<IdPair>,
     f8_written: collections.HashSet<IdPair>,
-    /// `(trait, first argument)` of each type parameter's bound instances
-    /// and each assumption, for check.kl's `into_by_rule` (klc's
-    /// `Globals.bound_args`, KF13): indexed as the parameters and the
-    /// global assumptions grow, up to these counts, as klc's are
-    /// (`index_bound_args`); a scan per call was quadratic in the number
-    /// of generic functions. The function being checked's own bounds and
+    /// `(trait, first argument)` of each type parameter's bound instances and
+    /// each assumption, for check.kl's `into_by_rule` (KF13): indexed as the
+    /// parameters and the global assumptions grow, up to these counts
+    /// (`index_bound_args`); a scan per call was quadratic in the number of
+    /// generic functions. The function being checked's own bounds and
     /// assumptions are read where they are (`local_on`, KF14).
     bound_args: collections.HashSet<IdPair>,
     bound_args_params: i64,
     bound_args_assumed: i64,
     /// The parameters `push_local_bounds` gave the function being checked
     /// its local bounds on, and where its own assumptions begin (the
-    /// largest i64 outside one): klc's `Globals.local_on` (KF14).
+    /// largest i64 outside one) (KF14).
     local_on: [dyn]i64,
     local_from: i64,
     /// The projection parameters (not a method's own copies) by their
-    /// root, for check.kl's `check_bounds` (klc's `Globals.proj_roots`,
-    /// KF13): indexed as the parameters grow, up to this count.
+    /// root, for check.kl's `check_bounds` (KF13: a call's bounds check
+    /// visits only its own): indexed as the parameters grow, up to this
+    /// count.
     proj_roots: collections.HashMap<i64, [dyn]i64>,
     proj_roots_params: i64,
     /// The projection parameters (not a method's own copies) by their
-    /// owner parameter, for check.kl's `local_param_copies` (klc's
-    /// `Globals.proj_children`, KF15): indexed as the parameters grow, up
-    /// to this count.
+    /// owner parameter, for check.kl's `local_param_copies` (KF15):
+    /// indexed as the parameters grow, up to this count.
     proj_children: collections.HashMap<i64, [dyn]i64>,
     proj_children_params: i64,
+    /// Set while a signature's parameter or result type that is an F8
+    /// position as written is resolved (collect.kl): its top `*`'s target
+    /// may hold views (milestone LT1+, F8, LD518).
     f8_sig: bool,
     /// While the structs' and enums' fields are resolved, the owners'
     /// elements `no_view_in_owner` took as a rule 1 owner's, asked again
-    /// once every field is known (klc's `Globals.owner_rechecks`, KF15's
-    /// review, MAJOR 1).
+    /// once every field is known (`recheck_owners`; KF15's review,
+    /// MAJOR 1).
     owner_rechecking: bool,
     owner_rechecks: [dyn]OwnerRecheck,
-    /// The calls accepted pending J's verdicts (callonly.rs's
-    /// `Globals.obligations`), and V-a's (viewparams.rs's
-    /// `view_obligations`): recorded while checking, checked between hooks
-    /// A and B (callonly.kl, viewparams.kl; SH5b).
+    /// The calls accepted pending J's verdicts, and V-a's: recorded while
+    /// checking, checked between hooks A and B (callonly.kl
+    /// `check_obligations`, viewparams.kl; SH5b).
     obligations: [dyn]Obligation,
     view_obligations: [dyn]ViewObligation,
     /// Where the statement making each closure starts (`a`: the closure's
-    /// head, `b`: the statement; the last for a head counts), klc's
-    /// `closure_stmts` (KF16: the quick fix's `let` copies go there).
+    /// head, `b`: the statement; the last for a head counts; KF16: the
+    /// quick fix's `let` copies go there, callonly.kl).
     closure_stmts: [dyn]types.Pair,
+    /// The type arguments `type_arg_ok` judges are a call's of the
+    /// embedded libraries' own generic code (set around it by check.kl;
+    /// milestone LT3b, the built review's MINOR 2): LT2u's help then offers
+    /// only collecting (a function of the sequence would meet the same
+    /// refusal inside).
     lib_callee: bool,
-    /// `call_id`'s count: the last call id given (0: none yet; klc's
-    /// `CallId(0)` is none).
+    /// check.kl `call_id`'s count: the last call id given (milestone LT2,
+    /// LD249; 0: none yet).
     call_ids: i64,
     /// `lt_leaves`' keys: the structs and enums (owner codes) declaring
     /// two lifetimes (names/regions).
@@ -382,7 +413,11 @@ pub struct Names {
     /// The two-lifetime declarations' leaves (names/regions `DeclLts`),
     /// moved into `Program.lt_leaves` by the bridge.
     lt_leaves: collections.HashMap<i64, [dyn]hir.Leaf>,
-    /// `NO_LT_HELP` and `LT_TAKEN` (thread-locals in klc).
+    /// `one_input` of a trait's method (traits.kl, milestone LT1): no help
+    /// naming a lifetime, which a trait's method can't take yet. And the
+    /// lifetimes declared around the function whose one-input rule is
+    /// checked (collect.kl; milestone LT3b, M7, LD469): LD139's help
+    /// declares another.
     no_lt_help: bool,
     lt_taken: [dyn]String,
     pending_mixed: [dyn]PendMixed,
@@ -418,6 +453,8 @@ pub fn bare(key: str) -> str {
     key[i + 1..]
 }
 
+/// The C symbol of an `extern fn` or `export fn` keyed `key`: its own name (`c.strlen` is
+/// `strlen`), unmangled.
 pub fn c_symbol(key: str) -> str {
     bare(key)
 }
@@ -426,7 +463,8 @@ pub fn is_builtin_type(n: str) -> bool {
     IntTy.from_name(n).is_some() || n == "bool" || n == "f64" || n == "str" || n == "String" || Builtin.from_name(n).is_some()
 }
 
-/// `builtin_variant`: `None`, `Some` (Option), `Ok`, `Err` (Result).
+/// `Some`, `None`, `Ok` or `Err`, the built-in enums' variants, which are written bare (milestone
+/// O): the built-in enum the name is a variant of.
 pub fn builtin_variant(n: str) -> Option<Builtin> {
     if n == "None" || n == "Some" {
         return Some(Builtin.Option);
@@ -437,7 +475,7 @@ pub fn builtin_variant(n: str) -> Option<Builtin> {
     None
 }
 
-/// U's bound of this name (`TraitId::from_name`).
+/// U's bound of this name: the prelude trait's id (0..8, types.kl `prelude_name`).
 pub fn bound_named(n: str) -> Option<i64> {
     for t in 0..8 {
         if types.prelude_name(t) == n {
@@ -483,7 +521,10 @@ impl Names {
         Some(self.mods.list[m].name.clone())
     }
 
-    /// `twice`: an item defined twice (or a library's name taken).
+    /// `twice`: name `n`, defined at `at`, was defined before at `prev`: the error `msg` at `at`,
+    /// with `note` at `prev`. Only devices, which are global, can clash across modules: when one of
+    /// the two comes from a library and the other from the program, the error is at the program's,
+    /// the one its author can rename, whichever came first.
     pub fn twice(self, at: Span, prev: Span, n: str, msg: String, note: str) -> Diag {
         let a = self.library_of(at);
         let b = self.library_of(prev);
@@ -644,6 +685,10 @@ impl Names {
         i > 0 && is_internal(k[..i])
     }
 
+    /// `self` and `Self` name nothing but a method's receiver and an `impl` block's type (milestone
+    /// R): no item, field, variant or method may take them, so `self.x` in a method and `Self {
+    /// ... }` mean one thing. Nor may an item take a built-in variant's name or a prelude trait's;
+    /// a field, variant or method may (`check_reserved`).
     pub fn reserved_names(self, diags: *Diags) {
         var bad: [dyn]BadName = [];
         for item in self.m.items.iter() {
@@ -722,11 +767,14 @@ impl Names {
         None
     }
 
+    /// The module of the built-in library `os` (milestone S), if the program uses it: a file os.kl
+    /// of the program's own is another module.
     pub fn os_module(self) -> Option<i64> {
         self.module_named("os", false)
     }
 
-    /// The module of klc's library `name` of the process family (`process`, `fs`, `child`).
+    /// The module of the built-in library `name` of the process family (`process`, `fs`, `child`),
+    /// or the root file when it is that library itself (`own_library`: `klc test lib/fs.kl`).
     pub fn family_module(self, name: str) -> Option<i64> {
         self.module_named(name, true)
     }
@@ -768,8 +816,8 @@ impl Names {
         self.baremetal_family("child", "no processes to run", diags);
     }
 
-    /// `baremetal_uses` for one library of the process family (`process`, `fs`, `child`); klc's
-    /// own libraries that use another aren't reported.
+    /// `baremetal_uses` for one library of the process family (`process`, `fs`, `child`); the
+    /// built-in libraries that use another aren't reported.
     fn baremetal_family(self, lib: str, what: str, diags: *Diags) {
         let Some(pm) = self.family_module(lib) else { return };
         for mi in self.mods.list.iter() {
@@ -835,7 +883,7 @@ impl Names {
             }
             out.push(self.tys.params.len);
             let decl = if no_bounds.is_some() { gp.name.span } else { gp.span };
-            // (`ParamDef::new`: the bare instances of its bounds.)
+            // (The bare instances of its bounds, `insts` and `written_insts`.)
             var wi: [dyn]i64 = [];
             for w in written.iter() {
                 wi.push(self.tys.inst(*w, types.NIL, types.NIL));
@@ -868,8 +916,8 @@ impl Names {
         self.sy.intern(k[..])
     }
 
-    /// `text_of`: a span's text (None before the checker has the source,
-    /// as klc's `Globals.texts`, or across files).
+    /// `text_of`: a span's text (None before the checker has set `src`, or
+    /// across files).
     pub fn text_of(self, s: Span) -> Option<str> {
         if self.src.files.len == 0 {
             return None;
@@ -969,7 +1017,8 @@ impl Names {
         Some(format(line))
     }
 
-    /// `module_note`: a name that is a module, or another module's item.
+    /// `module_note`: an unknown name `n` (a `what`, at `span`) that the modules explain: a
+    /// module's name, another module's item not brought in, or (in a module) the program's item.
     pub fn module_note(self, n: str, span: Span, what: str) -> Option<Diag> {
         let m = self.mods.at(span.lo as i64);
         if let Some(u) = self.mods.used(m, n) {
@@ -1177,7 +1226,8 @@ impl Names {
         }
     }
 
-    /// `method_name`: an inherent method's owner and name.
+    /// `method_name`: an inherent method's owner and name (milestone R): its type must be a struct
+    /// or enum the code sees, and no other function of the type may have its name.
     fn method_name(var self, idx: i64, diags: *Diags) {
         let Item.Fn(f) = self.m.items[idx] else { return };
         let md = f.method.unwrap();
@@ -1299,8 +1349,10 @@ impl Names {
         });
     }
 
-    /// `impl_generics`: an inherent `impl`'s type parameters (once per
-    /// `impl`, by its type's position).
+    /// `impl_generics`: an inherent `impl`'s type parameters (milestone U), registered once per
+    /// `impl`, by its type's position: it is written for all of its type, `impl<T> Stack<T>`, each
+    /// parameter once, in order, as the type's arguments (D13). None after an error in the header
+    /// (reported).
     fn impl_generics(var self, idx: i64, owner: i64, label: str, diags: *Diags) -> Option<[dyn]i64> {
         let Item.Fn(f) = self.m.items[idx] else { return None };
         let md = f.method.unwrap();
@@ -1462,8 +1514,9 @@ impl Names {
         false
     }
 
-    /// `param_names`: a type parameter's name can't be a type's or an
-    /// item's, nor declared twice in one list.
+    /// `param_names`: the names of type parameters (milestone U): no built-in type's, `Self` or a
+    /// bound's, nor the name of a type, device, function or top-level variable the item's module
+    /// sees; and no two of one list, or of a method and its `impl`, alike.
     pub fn param_names(var self, diags: *Diags) {
         for pi in 0..self.tys.params.len {
             if let ParamOf.Trait(_) = self.tys.params[pi].of {
@@ -1618,7 +1671,8 @@ pub fn rename_lifetime(s: str, from: str, to: str) -> String {
 }
 
 impl Names {
-    /// Is every view a value of `t` holds a `str`?
+    /// Is every view a value of type `t` holds a `str` (so that, from a function with no view
+    /// parameter, it may be static)?
     fn only_strs(var self, t: i64) -> bool {
         match self.tys.ty(t) {
             Type.Str => true,
@@ -1644,7 +1698,9 @@ impl Names {
         self.lt_text(e, true)
     }
 
-    /// `lt_text`: a type written with the lifetime `'a` on its views.
+    /// `lt_text`: `t` as Kl writes it with `'a` at each view position (milestone LT1, LD139's help
+    /// in `one_input`): `*'a const i64`, `str<'a>`, `Option<*'a T>`; a `str` in storage
+    /// (`storage`: behind a view, an element) stays static.
     pub fn lt_text(var self, t: i64, storage: bool) -> String {
         match self.tys.ty(t) {
             Type.Str => return if storage { format("str") } else { format("str<'a>") },
@@ -1835,6 +1891,9 @@ impl Names {
         diags.push(d);
     }
 
+    /// Reports a view type `t` (written at `span`) in a storage position (`what`: "an array's
+    /// elements"), and `()` or `!` (`valueless`). A `str` may be stored (a static string there).
+    /// False if reported.
     pub fn no_view_in(var self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
         if !self.valueless(t, span, what, diags) {
             return false;
@@ -1865,6 +1924,9 @@ impl Names {
         false
     }
 
+    /// `no_view_in` for an owner's element type (milestone LT-S, rule 1, plan §38.5.11): an owner
+    /// may hold views (`[dyn]S`, `[2]S`, `box S`, `[dyn]*[dyn]i64`: `lts_elem`), but no view
+    /// closure or V-a view instance (LD62), and a bare `str` is static storage.
     pub fn no_view_in_owner(var self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
         if self.tys.lts_elem(t) {
             // (Not yet known for good while the fields are resolved: asked
@@ -1878,10 +1940,10 @@ impl Names {
     }
 
     /// An owner's element taken as a rule 1 owner's while the fields were
-    /// resolved, asked again now that every field is known (klc's step
-    /// 2b', KF15's review, MAJOR 1): `lts_elem(*const S)` walked `S` empty
-    /// when `S` is the struct being declared or a later one. Refused now as
-    /// with `S` declared first, once per element written.
+    /// resolved, asked again now that every field is known (KF15's review,
+    /// MAJOR 1): `lts_elem(*const S)` walked `S` empty when `S` is the struct
+    /// being declared or a later one. Refused now as with `S` declared first,
+    /// once per element written.
     pub fn recheck_owners(var self, diags: *Diags) {
         self.owner_rechecking = false;
         var rs: [dyn]OwnerRecheck = [];
@@ -1893,6 +1955,9 @@ impl Names {
         }
     }
 
+    /// Reports `()` or `!` (milestone S) where a value is kept or passed (`what`: "a parameter",
+    /// "the field `P.x`"): `()` has nothing to keep, and `!` is only a function's result. False if
+    /// reported.
     pub fn valueless(self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
         if t == types.UNIT {
             diags.push(
@@ -1922,9 +1987,9 @@ pub fn join(xs: []const String, sep: str) -> String {
     out
 }
 
-// ---- resolving written types (names.rs's `resolve_in`) ------------------------
+// ---- resolving written types (`resolve_in`) ------------------------------------
 
-/// names.rs's `Scope`: the type parameters in scope (a `Tys` list of
+/// The type parameters in scope (a `Tys` list of
 /// parameter ids), `Self`'s type (-1: none), and whether directly behind a
 /// view.
 pub struct Scope {
@@ -1945,7 +2010,9 @@ pub struct PendMixed {
     span: Span,
 }
 
-/// names.rs's `Edge`.
+/// An edge of the expansive-cycle test (milestone U, D11; expand.kl): the type argument `arg`,
+/// which holds parameter `from`, given to parameter `to` (growing unless `arg` is `from` itself),
+/// at `span` (a call or a type of `what`).
 pub struct Edge {
     from: i64,
     to: i64,
@@ -1953,10 +2020,20 @@ pub struct Edge {
     span: Span,
     what: String,
     arg: i64,
+    /// From a call of a trait's method on a bare type parameter to an `impl`'s parameter
+    /// (milestone I, plan §28.3.8, §28.19): left out of the expansive-cycle test (it
+    /// over-approximates); a cycle through it is recursion that may grow, counted at
+    /// monomorphization.
     undecided: bool,
+    /// From an automatic drop: reported only where no explicit operation's edge with the same
+    /// parameters and argument was (expand.kl `expansion`). Never set: the automatic drops' edges
+    /// are mono.kl's (`auto_drop_edges`, `GrowEdge`s), made after the drop plans and read only for
+    /// `may_grow`, never by `expansion`; so it was in the retired Rust klc too.
     auto: bool,
 }
 
+/// What a `*Formatter` is for (milestone W's review, core B-2), the note of every refusal of one
+/// held in another value.
 pub let FORMATTER_USE: str = "a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)";
 
 fn dyn_pointer_kind(span: Span) -> Diag {
@@ -1971,12 +2048,15 @@ fn view_kw(kw: ast.ViewKw) -> View {
     }
 }
 
+/// A raw pointer (or raw slice) to a value holding a view struct, refused (milestone V-b, plan
+/// §37.2's rule 2, Vbf-10, Vbf-13).
 pub fn raw_view_struct(shown: str, span: Span) -> Diag {
     Diag.error(span, format("a raw pointer can't point to ", types.a_code(shown), ": it holds views, which a raw pointer would let outlive what they view"))
         .note(None, format("a view struct lives only in locals, parameters and temporaries, where the compiler checks that its views don't outlive what they view"))
         .help(format("keep indexes into the text, or a String, in what the raw pointer points to"))
 }
 
+/// The error for an array length naming a type parameter (`[size_of(T)]u8`, `[x; size_of(T)]`).
 pub fn length_names_param(at: Span) -> Diag {
     Diag.error(at, format("an array's length can't depend on a type parameter: Kl has no const generics"))
         .note(None, format("a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance"))
@@ -1995,6 +2075,8 @@ impl Names {
         None
     }
 
+    /// Is `t` a view of the prelude's `Formatter`, `*Formatter` or `*const Formatter` (milestone
+    /// X)?
     fn formatter_view(self, t: i64) -> bool {
         match self.tys.ty(t) {
             Type.Ptr(e, View.Mut | View.Const) => e == types.FORMATTER,
@@ -2002,6 +2084,10 @@ impl Names {
         }
     }
 
+    /// Is one of `parts`, the types written inside type `outer` (at `span`), a `*Formatter`
+    /// (milestone X, the verification's NIT 2 after W)? A `*Formatter` is only ever a parameter's
+    /// whole type, or a local's: never held in another value, so a type holding one is refused
+    /// where it is written, as an expression of it is. Reported.
     fn formatter_held(var self, outer: i64, parts: []const i64, span: Span, diags: *Diags) -> bool {
         var any = false;
         for p in parts {
@@ -2122,8 +2208,8 @@ impl Names {
             if let Some(r) = self.len_given.get(&e) {
                 let n = *r;
                 // (What the checker recorded and reported working it out
-                // goes in here, where klc's nested FnChecker makes it; not
-                // while the checker only asks, `len_ask`.)
+                // goes in here, where a checker nested here would make it;
+                // not while the checker only asks, `len_ask`.)
                 if !self.len_ask {
                     if self.rec.on {
                         if let Some(c) = self.len_recs.remove(&e) {
@@ -2335,6 +2421,7 @@ impl Names {
         }
     }
 
+    /// Reports a generic struct or enum `n` written without its type arguments (milestone U).
     fn needs_args(self, n: str, params: []const i64, span: Span, diags: *Diags) {
         var names: [dyn]String = [];
         for p in params {
@@ -2344,6 +2431,8 @@ impl Names {
         diags.push(Diag.error(span, format("`", n, "` needs its type argument", s, ": `", n, "<", join(names[..], ", "), ">`")).note(None, format("`", n, "` is generic: each use of it names the type", s, " it holds")));
     }
 
+    /// Does `t` hold an instance of one of LT2's library types (lib/iter.kl's `Iter`, `IterMut`,
+    /// `Bytes`, `Copied`, `Cloned`), at any depth of type arguments (up to 16)?
     fn holds_views_iter(self, t: i64, depth: i64) -> bool {
         if depth > 16 {
             return false;
@@ -2387,7 +2476,9 @@ impl Names {
         }
     }
 
-    /// `type_arg_ok`.
+    /// `type_arg_ok`: can `t` be a type argument (milestone U, plan §23.4): a storable type
+    /// (types.kl `storable_arg`), never a view (or a type holding one), `()` or `!`? Reports it if
+    /// not (written at `span`).
     pub fn type_arg_ok(var self, t: i64, span: Span, diags: *Diags) -> bool {
         let why = self.tys.storable_arg(t);
         if why == 0 {
@@ -2440,6 +2531,7 @@ impl Names {
         false
     }
 
+    /// Is `span` in one of milestone J's library regions (plan §30.7; `Modules.j_regions`)?
     pub fn in_j_region(self, span: Span) -> bool {
         for r in self.mods.j_regions.iter() {
             if r.lo <= span.lo && span.lo < r.hi {
@@ -2449,7 +2541,9 @@ impl Names {
         false
     }
 
-    /// `generic`: `Option<T>` or `Result<T, E>`.
+    /// `generic`: the type `Option<T>` or `Result<T, E>` (written at `span`). An argument may be
+    /// any value type; it can't hold both an owner and a view (`mixed`; it would be both: moved,
+    /// and live only where views may), which waits for the layouts (`pending_mixed`).
     pub fn generic(var self, b: Builtin, args: i64, span: Span, diags: *Diags) -> i64 {
         if !self.layouts_ready {
             self.pending_mixed.push(PendMixed { b: b as i64, args: args, span: span });
@@ -2474,6 +2568,8 @@ impl Names {
         self.tys.tagged(id)
     }
 
+    /// The tuple type of `elems` (milestone Q), made once per list of element types. It can't hold
+    /// both an owner and a view, as a `Result` can't (`mixed`).
     pub fn tuple(var self, elems: i64, span: Span, diags: *Diags) -> i64 {
         if !self.layouts_ready {
             self.pending_mixed.push(PendMixed { b: -1, args: elems, span: span });
@@ -2563,6 +2659,8 @@ impl Names {
         true
     }
 
+    /// The `Option`s, `Result`s and tuples written before the layouts were ready, checked now that
+    /// they are (`mixed`).
     pub fn mixed_later(var self, diags: *Diags) {
         let pending = take(&self.pending_mixed);
         for p in pending.iter() {
@@ -2623,7 +2721,8 @@ impl Names {
         out
     }
 
-    /// `user_generic`: a program's generic struct or enum, with arguments.
+    /// `user_generic`: `Name<A, B>` where `Name` isn't `Option` or `Result` (milestone U): an
+    /// instance of a generic struct or enum, its arguments `ts` (resolved from `args`).
     fn user_generic(var self, name: Ident, args: []const i64, ts: []const i64, span: Span, sc: Scope, diags: *Diags) -> i64 {
         let n = format(self.text(name.name));
         let k = self.key_sym(n[..], name.span);
@@ -3005,10 +3104,8 @@ impl Names {
         }
     }
 
-    // ---- trait objects' types (names/dyntrait.rs, SH4b3) ------------------
+    // ---- trait objects' types (SH4b3) -------------------------------------
 
-    /// `resolve_dyn`: the dyn type (a `DynTrait`) `dyn B` names, written
-    /// at `span` behind a pointer, or None after an error (reported).
     /// `resolve_in`'s trait object types: a `*dyn` (`v`) or a `box dyn`
     /// (`Own`), or the error type.
     fn dyn_type(var self, b: i64, span: Span, sc: Scope, diags: *Diags, v: View) -> i64 {
@@ -3018,12 +3115,17 @@ impl Names {
         }
     }
 
+    /// `resolve_dyn`: the dyn type (a `DynTrait` node) `dyn B` names, written
+    /// at `span` behind a pointer, or None after an error (reported). Its
+    /// object-safety check (`check_dyn`) is made now if the traits' headers
+    /// are known, else it waits in `dyn_pending` (`dyn_later`).
     pub fn resolve_dyn(var self, bi: i64, span: Span, sc: Scope, diags: *Diags) -> Option<i64> {
         let b = self.tree.bounds[bi];
         let Some(tid) = self.trait_ref(b.name, "trait", diags) else { return None };
         let tname = self.trait_name(tid);
-        // `dyn Fn(A) -> R` before klc's traits are known by identity (a
-        // struct's field, resolved before them): J's sugar resolved here.
+        // `dyn Fn(A) -> R` before the language traits are known by identity
+        // (`lang_traits`; a struct's field is resolved before them): J's
+        // sugar resolved here.
         if b.paren.is_some() && self.tys.traits.lang.fn_once.is_none() {
             let once = self.early_trait("$prelude.FnOnce");
             let fk = Some(tid) == once || Some(tid) == self.early_trait("$prelude.FnMut") || Some(tid) == self.early_trait("$prelude.Fn");
@@ -3109,7 +3211,8 @@ impl Names {
             res = r;
         }
         // The supertraits' instances, each's bindings sorted, sorted by
-        // trait (then by their arguments' type ids: klc's by their text).
+        // trait (then by their arguments' type ids, where the retired Rust
+        // klc compared their text).
         var supers: [dyn]i64 = [];
         for x in res.extra.iter() {
             let ps = self.tys.binds_of(*x);
@@ -3156,7 +3259,7 @@ impl Names {
         false
     }
 
-    /// One of klc's traits by its key, before `lang_traits`.
+    /// One of the prelude's traits by its key, before `lang_traits`.
     fn early_trait(self, k: str) -> Option<i64> {
         let Some(s) = self.sy.find(k) else { return None };
         match self.trait_ids.get(&s) {
@@ -3165,8 +3268,9 @@ impl Names {
         }
     }
 
-    /// `early_fn_dyn`: `dyn Fn(A, B) -> R` written before klc's traits are
-    /// known by identity: J's `resolve_fn_bound`, with them looked up.
+    /// `early_fn_dyn`: `dyn Fn(A, B) -> R` written before the language traits
+    /// are known by identity: `resolve_fn_bound`'s work (J's), with them
+    /// looked up by key.
     fn early_fn_dyn(var self, tid: i64, b: ast.BoundRef, span: Span, sc: Scope, once: i64, diags: *Diags) -> Option<i64> {
         let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
         if b.args.len == 0 {
@@ -3256,8 +3360,8 @@ impl Names {
     }
 
     /// `dyn_traits_in`: the traits of the dyn types type `t` holds (at any
-    /// depth), in klc's order (its recursion's preorder). (Iterative: no
-    /// cap, as klc has none, and no frame per level.)
+    /// depth), in preorder, as a recursive walk would meet them. (Iterative:
+    /// no cap on the depth, and no frame per level.)
     fn dyn_traits_in(var self, t0: i64, out: *[dyn]i64) {
         var stack: [dyn]i64 = [];
         stack.push(t0);
@@ -3387,14 +3491,15 @@ impl Names {
         }
     }
 
-    /// The program has F8 forms. (`Globals.f8`: the table's `tys.f8`, klc's
-    /// `defs().f8`, stays false while names collects; the HIR's is the
+    /// The program has F8 forms. (Only `Names.f8`: the type table's own
+    /// `tys.f8` stays false while names collects, set only around a
+    /// question (`f8_pointee_in_f8`, hir.kl, f8walk.kl); the HIR's is the
     /// program's.)
     pub fn set_f8(var self) {
         self.f8 = true;
     }
 
-    /// `f8_pointee(t, &Defs { f8: true, .. })`.
+    /// `tys.f8_pointee(t)` asked with `tys.f8` set, as in an F8 program.
     pub fn f8_pointee_in_f8(var self, t: i64) -> bool {
         let old = self.tys.f8;
         self.tys.f8 = true;
@@ -3403,7 +3508,7 @@ impl Names {
         r
     }
 
-    /// `f8_ptr(t, &Defs { f8: true, .. })`.
+    /// `tys.f8_ptr(t)` asked with `tys.f8` set, as in an F8 program.
     pub fn f8_ptr_in_f8(var self, t: i64) -> bool {
         let old = self.tys.f8;
         self.tys.f8 = true;
@@ -3551,6 +3656,8 @@ fn wide_s(w: Wide) -> String {
 }
 
 impl Names {
+    /// Resolves a written type outside any generic scope (`resolve_in` with `no_scope`). Unknown
+    /// names are reported and become the error type.
     pub fn resolve_type(var self, te: i64, diags: *Diags) -> i64 {
         self.resolve_in(te, no_scope(), diags)
     }
@@ -3579,7 +3686,9 @@ impl Names {
             .fix(format("mark `", self.text(name.name), "` as holding views"), diag.edit1(at, text), "fix/names:mark_help#1")
     }
 
-    /// `enum_def`: an enum's tag and variants (their fields later).
+    /// `enum_def`: an enum's tag type, variants and tag values, without the types of the values the
+    /// variants hold (those later). Variants without an explicit `= N` take the previous value plus
+    /// one (the first takes 0).
     pub fn enum_def(var self, id: i64, e: ast.EnumDecl, diags: *Diags) {
         var tagged = false;
         for i in 0..e.variants.len {
@@ -3986,8 +4095,9 @@ impl Names {
         }
     }
 
-    /// `fill_instances`: the instances made while the templates' fields
-    /// were unknown.
+    /// `fill_instances`: the instances of generic types made while the templates' fields weren't
+    /// all known get their fields (milestone U); from here on an instance gets them when it is
+    /// made.
     pub fn fill_instances(var self) {
         self.tys.s_deferring = false;
         self.tys.e_deferring = false;
@@ -4009,6 +4119,9 @@ impl Names {
         }
     }
 
+    /// Does type `t` name a view struct anywhere (an element of an array, a view, a `[dyn]` or a
+    /// tuple, a generic enum's argument: a field the storage rules refuse, whose error comes before
+    /// E0392's; Vbf-17)?
     fn mentions_view_struct(var self, t: i64) -> bool {
         if self.tys.view_struct(t) {
             return true;
@@ -4051,7 +4164,7 @@ impl Names {
     }
 
     /// The text a mark's fix removes: the mark and its comma, or the
-    /// whole `<'a>` (klc's `unmark`, then from the name's end).
+    /// whole `<'a>`, from the name's end.
     fn unmark(self, m: Ident, name: Ident, generics: List) -> Span {
         if generics.len > 0 {
             let g0 = self.tree.generics[self.tree.ids[generics.start]];
@@ -4060,7 +4173,9 @@ impl Names {
         Span { lo: name.span.hi, hi: m.span.hi + 1 }
     }
 
-    /// (`site`: klc's, `collect#2` or `#3`.)
+    /// A marked type that holds no view: the error, with a fix that removes
+    /// the mark (`del`, `unmark`'s). (`site`: the fix's site key,
+    /// `fix/names:check_marks#2` or `#3`.)
     fn unused_mark(self, kind: str, m: Ident, name: Ident, lts: List, del: Span, site: str) -> Diag {
         let nm = self.text(name.name);
         let ls = self.lt_names(lts);
@@ -4279,7 +4394,7 @@ impl Names {
         }
         var answers: [dyn]AskedEnum = [];
         // (An answer's diagnostics are told when the real run asks, in
-        // klc's order.)
+        // the order it asks.)
         for te in asked.iter() {
             var ds = Diags.new();
             let fe = self.field_enum(*te, &ds);
@@ -4331,8 +4446,8 @@ impl Names {
         }
     }
 
-    /// The containment check's graph (KF9; klc's names.rs `Containment`):
-    /// every struct (instances and tuples too), then every enum.
+    /// The containment check's graph (KF9; `Contain`): every struct
+    /// (instances and tuples too), then every enum.
     fn contain_graph(self) -> Contain {
         let ns = self.tys.structs.len;
         let n = ns + self.tys.enums.len;
@@ -4378,7 +4493,7 @@ impl Names {
         // holds itself, `W<u8>` of `struct W<T> { w: W<T> }`, was never cut,
         // and its layout recursed for ever. Last, after every declared node
         // and enum, so the cycles left are of instances alone, cut without a
-        // report: their templates' are made. names.rs `all_nodes`.)
+        // report: their templates' are made.)
         for i in self.struct_spans.len..self.tys.structs.len {
             nodes.push(owner_struct(i));
         }
@@ -4445,7 +4560,8 @@ impl Names {
         }
     }
 
-    /// Structs and enums over 1 TiB.
+    /// The size check: a struct or enum can't be larger than any value may be (1 TiB,
+    /// `types.max_size`); reported, and its fields cut.
     pub fn too_large(var self, diags: *Diags) {
         // (Each struct's layout once, KF9: `memo_forget` where one changes.)
         self.tys.memo_enter();
@@ -4561,15 +4677,17 @@ impl Names {
     }
 }
 
-// ---- names/traits.rs: `Globals`' trait methods ------------------------------------
+// ---- the trait tables' methods (the steps are traits.kl's) ------------------------
 
-/// `TraitId::prelude`.
+/// Is trait `t` one of the prelude's nine (`Copy` .. `Drop`: types.kl `prelude_name`)?
 pub fn is_prelude(t: i64) -> bool {
     t >= 0 && t < 9
 }
 
 impl Names {
-    /// `trait_named`: the trait named `n` where code at `at` names it.
+    /// `trait_named`: the trait named `n` where code at `at` names it (a bound, a supertrait, an
+    /// `impl`'s header, `Trait.m`): the module's own, one brought in, `m.Shape`, else the
+    /// prelude's (lowest priority, plan §25.3).
     pub fn trait_named(var self, n: str, at: Span) -> Option<i64> {
         let key = self.key_sym(n, at);
         if let Some(t) = self.trait_ids.get(&key) {
@@ -4756,7 +4874,8 @@ impl Names {
         names
     }
 
-    /// `impl_method`: a function of a trait's `impl`, keyed `impl#N::m`.
+    /// `impl_method`: a function of a trait's `impl`, keyed `impl#N::m`, its generics the `impl`'s
+    /// then its own; matched to the trait's method in traits.kl `impl_methods`.
     fn impl_method(var self, f: ast.FnDecl, md: ast.MethodDecl, id_of_impl: i64, diags: *Diags) {
         let key = format(self.text(f.name.name));
         let Some(ip) = self.impl_ids.get(&id_of_impl) else {
@@ -4835,7 +4954,8 @@ pub fn rfind(s: str, sep: str) -> i64 {
     at
 }
 
-/// klc's `MAX_PROJ_DEPTH`.
+/// How deep a type parameter's projections are made along a chain that doesn't branch (the second
+/// verification's MAJOR 4; 4 where more than one leads further: `make_projs`).
 pub let MAX_PROJ_DEPTH: i64 = 15;
 
 /// `projection_base`'s answer: the start and the associated types' names.
@@ -5247,7 +5367,7 @@ impl Names {
     }
 
     /// Records where parameter `p`'s bound on trait `tr` is written, the
-    /// first time (KF1, klc's `bound_spans`).
+    /// first time (KF1, `bound_spans`).
     pub fn note_bound_span(var self, p: i64, tr: i64, span: Span) {
         for x in self.bound_spans.iter() {
             if x.p == p && x.tr == tr {
@@ -5275,8 +5395,9 @@ impl Names {
         false
     }
 
-    /// klc's `assoc_self`: the placeholder for associated type `a` of trait
-    /// `t` in its bounds' arguments (a trait's default `Self`, KF1).
+    /// `assoc_self`: the placeholder for associated type `a` of trait `t`
+    /// in its bounds' arguments (a trait's default `Self`, KF1), if they use
+    /// one.
     pub fn assoc_self(var self, t: i64, a: i64) -> Option<i64> {
         if t < 0 || t >= self.tys.traits.defs.len || a >= self.tys.traits.defs[t].assoc.len {
             return None;
@@ -5950,8 +6071,9 @@ impl Names {
 }
 
 impl Names {
-    /// viewparams.rs `rule_use` (milestone E, plan §35.3.4): a use of one of
-    /// E's `FromIterator` rules for each hit `(h, a)` (`h` an `Option<V>` or
+    /// Uses of milestone E's `FromIterator` rules (plan §35.3.4; check.kl's
+    /// calls, and traits.kl's for an associated type's value meeting its
+    /// bound): for each hit `(h, a)` (`h` an `Option<V>` or
     /// `Result<V, E>`) at `span`: V-a's obligation that `V`'s `from_iter`
     /// take the view instance the rule's function gives it.
     pub fn rule_uses(var self, hs: []const types.Pair, span: Span, stmt_lo: Option<u32>) {
@@ -5982,10 +6104,9 @@ impl Names {
 
 // ---- the containment check's graph (KF9) ------------------------------------------
 
-/// The containment check's graph (klc's names.rs `Containment`): the
-/// structs and enums (by index: structs first), an edge for each type a
-/// field or payload holds by value, and the graph's strongly connected
-/// components (Tarjan's, with an explicit stack).
+/// The containment check's graph: the structs and enums (by index: structs
+/// first), an edge for each type a field or payload holds by value, and the
+/// graph's strongly connected components (Tarjan's, with an explicit stack).
 ///
 /// `containment` takes the nodes in order. A node on a cycle is reported,
 /// unless a generic enum, and cut: each of its fields holding a node that

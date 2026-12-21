@@ -12,12 +12,12 @@
 //! helpers that find a type's parameters and region classes.
 //!
 //! Relies on: hir.kl (`Program`, `FnRegions`, `TOut`, the RET_* markers), types.
-//! Used by: drops.kl and ownstage.kl (right after `hoist_lends`, before the
-//! graphs), mono.kl (instances), check.kl, main.kl (the dump check).
+//! Used by: ownstage.kl `run_checked` (`fill_call_regions`, right after `hoist_lends`, before
+//! the graphs), mono.kl (`inst_regions`, for the instances it makes), check.kl (`classes_t`).
 //!
 //! Invariants:
 //! - Runs after hoist.kl's `hoist_lends` (it reads the final tree) and before
-//!   any function's graph is built. Established in drops.kl/ownstage.kl, relied
+//!   any function's graph is built. Established by ownstage.kl `run_checked`, relied
 //!   on by graph.kl and loans.kl.
 
 use types.{Type, View, Sub};

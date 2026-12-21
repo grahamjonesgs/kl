@@ -14,8 +14,8 @@
 //!
 //! Relies on: ast.kl, hir.kl (`FnRegions`, `Split`, `Leaf`), names.kl (`Names`),
 //! types.kl, parser.kl (type text), symtab.kl, diag.kl, collections.
-//! Called from collect.kl (`check_items`, `of_fn`, `around`, `f8_sig`), traits.kl,
-//! main.kl and lsp_lifetimes.kl. The regions it makes (`FnRegions`) are what
+//! Called from collect.kl (`check_items`, `of_fn`, `around`, `f8_sig`), traits.kl and
+//! lsp_lifetimes.kl (`writes_lifetimes`). The regions it makes (`FnRegions`) are what
 //! loans.kl, lt2x.kl and the other ownership stages read.
 
 use collections;

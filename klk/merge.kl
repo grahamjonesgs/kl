@@ -1,4 +1,4 @@
-//! Merging the modules into one tree (ported from the Rust klc's modules.rs `merge`).
+//! Merging the modules into one tree.
 //!
 //! Stage: front end, after modules.kl, before names (collect.kl, names.kl).
 //! `merge(l, env, diags, table, tree)` takes the `Loaded` modules and returns
@@ -14,15 +14,16 @@
 //! (is a name one of the loader's `$` names), `item_pos`.
 //!
 //! Shape: names are symbols (symtab.kl), so `Modules`' tables are keyed by the key's
-//! symbol, and the imports are a table per module beside `list` (modules.rs keeps
-//! them in `ModInfo`). The tree is rewritten in its arenas.
+//! symbol, and the imports are a table per module beside `list` (`Modules.imports`; the
+//! retired Rust klc kept them in each module's record). The tree is rewritten in its arenas.
 //!
 //! Invariants: after `merge`, no qualified `m.x` path remains in the Ast and every
 //! item is reachable by its key; established here, relied on by collect.kl, names.kl
 //! and check.kl (they look names up by key only).
 //!
 //! Relies on: modules.kl, ast.kl, paths.kl, symtab.kl, diag.kl, attrs.kl (`lint_scopes`, L7).
-//! Called from pipeline.kl, and the tools (doc, lsp, genboard).
+//! Called from pipeline.kl (whose front end the language server's analysis runs too), doc.kl,
+//! genboard.kl and klc-tools' `dump-ast` (dumpcmd.kl).
 use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
 use diag.{Diag, Diags, Span};
 use diag;
@@ -33,7 +34,7 @@ use collections;
 use paths;
 use process;
 
-/// What an item is (modules.rs's `ItemMeta.kind` texts).
+/// What an item is, for messages and the language server (`ItemMeta.kind`).
 pub enum Kind {
     Function,
     Struct,
@@ -92,7 +93,7 @@ pub struct Modules {
     j_regions: [dyn]Span,
 }
 
-/// `load`'s result: the merged tree and the modules.
+/// `merge`'s result: the merged tree and the modules.
 pub struct Merged {
     m: Module,
     mods: Modules,
@@ -159,19 +160,21 @@ pub fn mark_qual(u: *const Used) {
     }
 }
 
-/// Is module `name` one of the prelude's (milestone W)?
+/// Is module `name` one of the loader's internal ones (a `$` name: the prelude's, milestone W, and
+/// the libraries loaded under an internal identity, `$cmp` and the like)?
 pub fn internal(name: str) -> bool {
     name.len > 0 && name[0] == '$'
 }
 
-/// The functions Kl has built in (names.rs's BUILTIN_FUNCS).
+/// The names the language reserves for built-in functions (as names.kl's list): a module's C
+/// function of such a name can't be brought in unqualified.
 let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];
 
-/// The built-ins klc's library `os` has besides its items (modules.rs's
-/// OS_BUILTINS).
+/// The built-ins the embedded library `os` has besides its items: `os.eprint`, which takes any
+/// number of values as `print` does, so it can't be a Kl function (milestone S).
 let OS_BUILTINS: [1]str = ["eprint"];
 
-/// U's bounds (types.rs's `TraitId::ALL`).
+/// U's eight bounds, the prelude's traits but `Drop`: no module may take one's name.
 let BOUNDS: [8]str = ["Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display"];
 
 fn listed(words: []const str, s: str) -> bool {
@@ -276,8 +279,10 @@ impl Modules {
         true
     }
 
-    /// The key of the item that name `n`, written at `pos`, stands for (if it
-    /// isn't a local variable): modules.rs's `Modules::key`.
+    /// The key of the item that name `n`, written at `pos`, stands for (if it isn't a local
+    /// variable): a qualified name (`display.text`, already checked) is one; else the module's own
+    /// item, else one its `use m.{n}` brought in, else a device. The program's items aren't
+    /// visible in its modules.
     pub fn key(self, sy: *const Syms, n: str, pos: i64) -> String {
         if dot(n) >= 0 {
             return format(n);
@@ -315,7 +320,8 @@ impl Modules {
     }
 }
 
-/// Why `n` can't name a module, if it can't (modules.rs's `reserved_module`).
+/// Why `n` can't name a module, if it can't: a built-in type, a variant written bare (milestone
+/// O), or a bound's name.
 fn reserved_module(n: str) -> Option<str> {
     if n == "Option" || n == "Result" {
         return Some("it is a built-in type");
@@ -332,7 +338,8 @@ fn reserved_module(n: str) -> Option<str> {
     None
 }
 
-/// An item's position (modules.rs's `item_span`'s start).
+/// An item's position: the start of its name (of the whole item for an `interrupt`, an `every`
+/// or an `impl`).
 pub fn item_pos(it: Item) -> i64 {
     let s = match it {
         Item.Fn(f) => f.name.span,
@@ -364,9 +371,8 @@ struct Merger {
     tparams: [dyn]i64,
 }
 
-/// Merges the modules' items into one tree, named by their keys, and
-/// resolves what is resolved here (modules.rs's `merge`; `load` sets the
-/// regions).
+/// Merges the modules' items into one tree, named by their keys, and resolves what is resolved
+/// here. J's library regions come from `load` (`Loaded.regions`) and are kept in `Modules`.
 pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
     var g = Merger {
         env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone(), imports: env.imports },
@@ -391,7 +397,8 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     *table = take(&g.sy);
     *tree = take(&g.tree);
     *diags = take(&g.diags);
-    // (L7: the program's lint attributes, for `Diags.push` to silence klc's named warnings.)
+    // (L7: the program's lint attributes, for `Diags.push` to silence the compiler's named
+    // warnings.)
     diag.LINT_SCOPES = attrs.lint_scopes(&out.m, tree, table);
     out
 }
@@ -748,7 +755,7 @@ impl Merger {
     /// such item.
     fn check_ref(var self, dep: i64, mname: str, x: str, span: Span) -> bool {
         let key = self.mods.item_key(dep, x);
-        // A built-in of klc's library `os`, called like `print` (milestone S).
+        // A built-in of the embedded library `os`, called like `print` (milestone S).
         if self.mods.list[dep].builtin && self.mods.list[dep].name[..] == "os" && listed(OS_BUILTINS[..], x) {
             return true;
         }
@@ -776,8 +783,8 @@ impl Merger {
             return true;
         }
         var d = Diag.error(span, format("module `", mname, "` has no item `", x, "`"));
-        // The program's own module hiding klc's library of its name
-        // (milestone I): `ops.Sub` meant klc's.
+        // The program's own module hiding the embedded library of its name
+        // (milestone I): `ops.Sub` meant the library's.
         if !self.mods.list[dep].builtin && self.hides_lib(self.mods.list[dep].name[..], x) {
             d = d
                 .note(None, format("`", x, "` is an item of klc's library `", mname, "`, but this program's own module `", mname, "` hides that library, so klc's `", mname, ".", x, "` can't be named here"))
@@ -820,7 +827,7 @@ impl Merger {
         false
     }
 
-    /// Does klc's library `name` (`cmp`, `ops`, `num`, `iter`, which a module
+    /// Does the embedded library `name` (`cmp`, `ops`, `num`, `iter`, which a module
     /// of the program's own of that name hides) have a `pub` item `x`?
     fn hides_lib(self, name: str, x: str) -> bool {
         if !(name == "cmp" || name == "ops" || name == "num" || name == "iter") {
@@ -839,9 +846,9 @@ impl Merger {
         false
     }
 
-    /// Does module `m` of the program have a module of its own named `name`
-    /// (`ops`, `num`, `iter`) that hides klc's library: one loaded, or a file
-    /// `name.kl` beside `m`'s (modules.rs's `local_shadow`)?
+    /// Does a module of the program's own named `name` (`ops`, `num`, `iter`) hide the embedded
+    /// library of that name for the module being rewritten, `self.m` (milestone I): one loaded, or
+    /// a file `name.kl` beside its file that `use name;` would load?
     fn local_shadow(self, name: str) -> bool {
         if !(name == "ops" || name == "num" || name == "iter") {
             return false;
@@ -1073,7 +1080,7 @@ impl Merger {
                 if !self.is_broken(text[..]) {
                     if self.local_shadow(m[..]) {
                         // `use ops;` would bring in the program's own
-                        // `ops.kl`, not klc's library (milestone I).
+                        // `ops.kl`, not the embedded library (milestone I).
                         self.push(
                             Diag.error(span, format("unknown ", what, " `", text, "`: this file doesn't use a module `", m, "`"))
                             .note(None, format("this program's own `", m, ".kl` would be the module `use ", m, ";` brings in, and it hides klc's library `", m, "`"))
@@ -1141,7 +1148,7 @@ impl Merger {
 
     /// A type's name: `m.Type`, and from milestone I `m.Type.Item` (the
     /// module's item's key and the names after it); `T.Item`, `Self.Item`
-    /// and `Fib.Item` (a type parameter or a type first) are names.rs's.
+    /// and `Fib.Item` (a type parameter or a type first) are left to names.kl.
     fn type_name(var self, t: i64, n: i64, span: Span) {
         let text = self.text(n);
         let d = dot(text[..]);
