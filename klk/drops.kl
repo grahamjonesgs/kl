@@ -1,5 +1,5 @@
-//! Drop plans: which owners are dropped where (ported from drops.rs). Stage:
-//! ownership, over the graphs graph.kl builds.
+//! Drop plans: which owners are dropped where. Stage: ownership, over the
+//! graphs graph.kl builds.
 //!
 //! `analyse` runs a dataflow over a function's graph in reverse post-order
 //! (`rpo`): which paths have been moved, which parts are surely not held, which
@@ -7,8 +7,8 @@
 //! records) is the result. `apply` gives each owner a plan by exit (drop whole,
 //! drop parts, none), merged over the exits by its private `decide`, and writes the
 //! plans into the tree, which mono.kl copies into instances and lower.kl reads
-//! when it emits drops. `number_exits` numbers a function's exits (return,
-//! break, continue, `?`, block ends); check's step from hook B to hook C
+//! when it emits drops. `number_exits` numbers a function's exits (its
+//! `return`s, a `?`'s too, `break`s and `continue`s, from 1); check's step from hook B to hook C
 //! (`hoist_lends`, `number_exits`, `fill_call_regions`' keys, the graphs, `apply`) is
 //! ownstage.kl `run_checked`. `hover_texts` writes the language server's
 //! "dropped here" lines.
@@ -34,16 +34,17 @@ use text;
 use graph;
 use graph.{Bd, Ev, Paths, Place, MoveSite, Rest, TempRec, MS_BIND, MS_EXPR, MS_TEMP, O_ASSIGN, O_LOCAL, O_TEMP, P_DEREF, P_INDEX, P_UNION, R_LOCAL, R_TEMP, BF_WRITE, p_field, p_payload};
 
-// ---- drops.rs: the analysis (plan §27.4) ----
+// ---- the analysis (plan §27.4) ----
 
 struct MvEnt {
     path: i64,
     ids: [dyn]i64,
 }
 
-/// What may still be held at a point (`State`): the paths that may have
-/// been moved (with the moves, sorted), those surely not held, and the
-/// temporaries surely made. Each list sorted by id.
+/// What may still be held at a point: the paths that may have been moved
+/// (`mv`, with the moves), those surely not held (`nh`: moved, empty or
+/// dropped on every way here), and the temporaries surely made (`made`).
+/// Each list sorted by id.
 struct State {
     mv: [dyn]MvEnt,
     nh: [dyn]i64,
@@ -143,7 +144,7 @@ impl State {
         true
     }
 
-    /// `mv[p] = {id}`.
+    /// Path `p` moved by move `id` alone.
     fn set_mv(var self, p: i64, id: i64) {
         var i = 0;
         while i < self.mv.len && self.mv[i].path < p {
@@ -195,7 +196,8 @@ impl State {
     }
 }
 
-/// `esc.entry(l).or_insert(span)`.
+/// Records that a raw pointer was made from local `l` at `span`, unless one
+/// is recorded for `l` already (the first is kept).
 fn esc_put(xs: *[dyn]EscEnt, l: i64, span: Span) {
     var i = 0;
     while i < xs.len && xs[i].l < l {
@@ -216,7 +218,10 @@ fn esc_get(xs: []const EscEnt, l: i64) -> Option<Span> {
     None
 }
 
-/// A drop point's decision (`FnDrops.points`' entry).
+/// A drop point's decision (by its `Ev.Drop` id): whose (`ok`, `oid`: the
+/// owner's kind, `O_LOCAL`, `O_TEMP` or `O_ASSIGN`, and id), at which exit
+/// (-1: the scope's end), its plan, and the moves that made it not held
+/// there (`overlap`, for a merge).
 pub struct Point {
     id: i64,
     ok: i64,
@@ -226,7 +231,11 @@ pub struct Point {
     overlap: [dyn]i64,
 }
 
-/// `FnDrops`: what the analysis of one function decided.
+/// What the analysis of one function decided (milestone A): each drop
+/// point's plan, the moves whose place gets the empty value back
+/// (`writebacks`), what `apply` needs to find the tree's nodes (each
+/// temporary's expression by its root number, `temp_addr`), and the escapes
+/// (plan §27.6).
 pub struct FnDrops {
     f: i64,
     points: [dyn]Point,
@@ -238,8 +247,9 @@ pub struct FnDrops {
     escapes: [dyn]Escape,
 }
 
-/// `rpo`: each block's index in reverse post-order (the unreachable
-/// ones after).
+/// Each block's place in a reverse post-order of the graph (unreachable
+/// blocks after the rest), so a dataflow that takes blocks in this order
+/// settles each loop before going on past it.
 pub fn rpo(dx: *Bd) -> [dyn]i64 {
     let n = dx.blocks.len;
     var post: [dyn]i64 = [];
@@ -288,7 +298,7 @@ pub fn rpo(dx: *Bd) -> [dyn]i64 {
     order
 }
 
-/// `step_ty`: the type of a part of a value of type `t`.
+/// The type of a part (projection `pr`) of a value of type `t`.
 pub fn step_ty(dx: *Bd, t: i64, pr: i64) -> i64 {
     if pr == P_UNION {
         return t;
@@ -317,7 +327,7 @@ pub fn step_ty(dx: *Bd, t: i64, pr: i64) -> i64 {
             None => types.ERROR,
         };
     }
-    // `Payload(v, k)`.
+    // A payload's field: variant `v`, field `k`.
     let vk = pr / 8;
     let v = vk / 65536;
     let k = vk % 65536;
@@ -335,7 +345,8 @@ pub fn step_ty(dx: *Bd, t: i64, pr: i64) -> i64 {
     }
 }
 
-/// `ty_of`: the type of the place a tracked path names.
+/// The type of the place a tracked path names (a temporary's from its
+/// expression).
 fn ty_of(dx: *Bd, p: i64) -> i64 {
     let rk = dx.paths.recs[p].rk;
     let rid = dx.paths.recs[p].rid;
@@ -366,7 +377,7 @@ fn nh_covers(dx: *Bd, st: *const State, p: i64) -> bool {
     false
 }
 
-/// `dead`: does `p` (of type `t`) surely hold nothing?
+/// Does `p` (of type `t`) surely hold nothing?
 fn dead(dx: *Bd, st: *const State, p: i64, t: i64, depth: i64) -> bool {
     if !dx.p.tys.owns(t) || nh_covers(dx, st, p) {
         return true;
@@ -410,8 +421,8 @@ fn overlaps(dx: *Bd, a: i64, b: i64) -> bool {
     dx.paths.prefix_of(a, b) || dx.paths.prefix_of(b, a)
 }
 
-/// `plan`: the plan for `p` (of type `t`) at a drop point, and the
-/// moves to write back for it.
+/// The plan for `p` (of type `t`) at a drop point, and the moves to write
+/// back for it (plan §27.4).
 fn plan_of(dx: *Bd, st: *const State, p: i64, t: i64, depth: i64, wb: *[dyn]i64) -> i64 {
     if dead(dx, st, p, t, depth) {
         return PLAN_NONE;
@@ -504,8 +515,8 @@ fn plan_of(dx: *Bd, st: *const State, p: i64, t: i64, depth: i64, wb: *[dyn]i64)
     PLAN_WHOLE
 }
 
-/// `split`: `q` held nothing and its part `p` is given a value: the
-/// other parts on the way still hold nothing.
+/// `q` held nothing and its part `p` is given a value: the other parts on
+/// the way from `q` to `p` still hold nothing.
 fn split(dx: *Bd, st: *State, q: i64, p: i64) {
     var at = q;
     let from = dx.paths.recs[q].proj.len;
@@ -548,7 +559,7 @@ fn split(dx: *Bd, st: *State, q: i64, p: i64) {
     }
 }
 
-/// `retain(|q| !p.prefix_of(q))` on `mv` and `nh`.
+/// Drops from `mv` and `nh` every path `p` is a prefix of.
 fn clear_under(dx: *Bd, st: *State, p: i64) {
     var mv: [dyn]MvEnt = [];
     for m in st.mv.iter() {
@@ -643,7 +654,8 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 var wb: [dyn]i64 = [];
                 var overlap: [dyn]i64 = [];
                 if path >= 0 {
-                    // (The dominance assertion, AD35: klc's panic.)
+                    // (The dominance assertion, AD35: a temporary is
+                    // dropped only where it was surely made.)
                     if dx.paths.recs[path].rk == R_TEMP && dx.paths.recs[path].proj.len == 0 && !sorted_has(st.made[..], dx.paths.recs[path].rid) {
                         panic("klk bug: a temporary dropped where it may not have been made (drops.rs AD35)");
                     }
@@ -700,7 +712,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
     }
 }
 
-/// `analyse`: the analysis of plan §27.4 over the function's graph.
+/// The analysis of plan §27.4 over the function's graph.
 pub fn analyse(dx: *Bd) -> FnDrops {
     var out = FnDrops {
         f: dx.f,
@@ -721,7 +733,7 @@ pub fn analyse(dx: *Bd) -> FnDrops {
     }
     has[0] = true;
     let order = rpo(dx);
-    // The worklist by rpo index (`BTreeSet::pop_first`).
+    // The worklist, taken lowest rpo index first.
     var by_order: [dyn]i64 = [];
     var queued: [dyn]bool = [];
     for _ in 0..n {
@@ -792,7 +804,7 @@ pub fn analyse(dx: *Bd) -> FnDrops {
     out
 }
 
-// ---- drops.rs: the decisions written into the tree (plan §27.8) ----
+// ---- the decisions written into the tree (plan §27.8) ----
 
 struct Group {
     ok: i64,
@@ -802,7 +814,8 @@ struct Group {
     overlap: [dyn]i64,
 }
 
-/// `Decided`: what `apply` writes into one function.
+/// What `apply` writes into one function, found by local, by expression
+/// id or by exit.
 struct Decided {
     locals: collections.HashMap<i64, hir.DropPlans>,
     temps: collections.HashMap<i64, hir.DropPlans>,
@@ -835,8 +848,9 @@ fn group_less(a: *const Group, b: *const Group) -> bool {
     a.exit < b.exit
 }
 
-/// `decide`: the plans by owner and exit, merged (a deferred statement is
-/// in the graph once for each way out).
+/// The plans by owner and exit, the points of one owner and exit merged (a
+/// deferred statement is in the graph once for each way out), with the
+/// write-backs as `MoveOut` expressions and `Take` bindings.
 fn decide(fd: *const FnDrops) -> Decided {
     var d = Decided {
         locals: collections.HashMap.new(),
@@ -961,7 +975,12 @@ fn sort_by_key(idx: *[dyn]i64, keys: []const i64) {
     }
 }
 
-/// `apply`: one function's drops written into the tree.
+/// One function's drops written into the tree (plan §27.8), before mono.kl
+/// copies it for the instances: the scopes' drops in side fields
+/// (`param_drops`, the blocks' and arms' drops), temporaries wrapped in
+/// `ExprKind.Temp`, write-backs as `ExprKind.MoveOut` and `BindMode.Take`,
+/// assignments' and arms' plans. A wrapped expression keeps its id (its
+/// old content moves to a new one), so the plans found by id stay valid.
 pub fn apply(dx: *Bd, fd: *const FnDrops) {
     let d = decide(fd);
     let f = fd.f;
@@ -1087,7 +1106,7 @@ fn apply_arm(dx: *Bd, a: i64, d: *const Decided) {
     }
 }
 
-/// `take_binds`: the bindings whose part is written back.
+/// The bindings whose part is written back (`BindMode.Take`).
 fn take_binds(dx: *Bd, q: i64, d: *const Decided) {
     match dx.p.hir.pats[q] {
         Pat.Bind(id, mode) => {
@@ -1120,8 +1139,8 @@ fn take_binds(dx: *Bd, q: i64, d: *const Decided) {
     }
 }
 
-/// `number_exits`: every `return`, `break` and `continue` of each
-/// function numbered from 1.
+/// Numbers every `return`, `break` and `continue` of each function (from
+/// 1), so that a drop's plan can say which exit it is for (plan §27.8).
 pub fn number_exits(p: *Program) {
     for f in 0..p.funcs.len {
         var n = 0;
@@ -1223,7 +1242,7 @@ fn hover_add(p: *const Program, exits: []const ExitAt, sd: *const hir.ScopeDrop,
     }
 }
 
-/// drops.rs's `hover_texts`: for each local of function `f` that owns,
+/// For each local of function `f` that owns,
 /// where it is dropped ("dropped at the end of its block (line 14) and at
 /// the `return` on line 9"), or "moved on every path: never dropped
 /// automatically"; after `apply`.
@@ -1252,7 +1271,7 @@ pub fn hover_texts(p: *Program, f: i64, out: *[dyn]HoverText) {
             _ => {}
         }
     }
-    // (A later exit of the same id replaces an earlier one, as klc's map.)
+    // (Of two exits with one id, the later one is kept.)
     var ex: [dyn]ExitAt = [];
     var i = exits.len - 1;
     while i >= 0 {

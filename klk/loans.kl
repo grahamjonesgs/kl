@@ -1,10 +1,18 @@
-//! The loan checker: borrow.rs's loans analysis, the core of the borrow check
-//! (ported from the Rust klc's borrow.rs's loans part; milestones D, A, LH, TH, LT1, J
-//! and others). Stage: ownership, per function, over the graph graph.kl builds,
-//! after moves.kl and drops.kl.
+//! The loan checker, the core of the borrow check (KL_LANGUAGE_PLAN §9.4; milestones D,
+//! A, LH, TH, LT1, J and others). Stage: ownership, per function, over the graph
+//! graph.kl builds, after moves.kl and drops.kl.
 //!
-//! A *loan* (`Loan`) is a borrow of a place that stays alive while a view made
-//! from it is live. `Loans.new(bd, drops_live)` then `Loans.run(bd, out)` runs a
+//! Taking a view makes a *loan* (`Loan`) of the place it views: a path from a local,
+//! a global, a temporary or what a view parameter points to, writable or read-only.
+//! A view made through another view gets a loan of its own, whose parents are the
+//! other view's loans. Each view variable holds the loans of the views it may hold
+//! (a forward dataflow), and is live until its last use (a backward one); a loan is
+//! live where a live variable holds it. An access to a place conflicts with each
+//! live loan of an overlapping path, unless the access goes through that loan (or
+//! one of its ancestors): any access while a writable loan is live, a write while a
+//! read-only one is.
+//!
+//! `Loans.new(bd, drops_live)` then `Loans.run(bd, out)` runs a
 //! forward dataflow over the graph to a fixpoint: the state (`LState`: the live
 //! loans of each view variable, the elements' loans `eloans`, taints, the parts
 //! known apart `apart`, held copies) with its join, liveness of the view
@@ -27,11 +35,12 @@
 //! Results out of `run`: the diagnostics, `cross` (a store accepted across a
 //! parameter's parts, which makes the function xpart) and `flows`.
 //!
-//! Callers: ownstage.kl (`check_with_xf`, `check_run`, `held_classes`) and selfcheck.kl.
+//! Callers: ownstage.kl (`check_with_xf`, which `check_run` calls; `class_run`
+//! for `held_classes`) and selfcheck.kl (the `--self-check` hook `SC_LOANS`).
 //!
 //! Relies on: graph.kl (`Bd`, `Ev`, `Paths`), moves.kl (path helpers, sorted
-//! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), holders.kl,
-//! hir.kl, types.kl.
+//! sets), drops.kl (`FnDrops` live set), lt2x.kl (`confine_diag`), hir.kl,
+//! types.kl.
 
 use collections;
 use diag.{Span, Diag};
@@ -50,12 +59,22 @@ use moves;
 use drops;
 use lt2x;
 
+/// An error's loan when it is about none (`HeldUnknown`'s, a store or a flow
+/// with no loan of its own): not an index into `Loans.loans`, so the rules
+/// between errors that compare loans don't apply to it (KF5: it was 0, a loan
+/// of the function's or, with none, an index out of bounds).
 pub let NO_LOAN: i64 = -1;
+/// The longest path a loan keeps; longer ones (a view that follows a list in a
+/// loop) are cut here and cover everything below.
 let MAX_PROJ: i64 = 8;
-/// `u32::MAX`: a parameter's loan's site is `U32MAX - id`.
+/// 2^32 - 1, above every site of the graph: a parameter's own loan's site is
+/// `U32MAX - id` (a split parameter's second lifetime's `U32MAX - 500000 - id`),
+/// a held loan's at a closure capture's field `U32MAX - 1000000 - id * 1024 - field`.
 let U32MAX: i64 = 4294967295;
 
-/// Accesses (`Acc`): a read, a shallow read, else a write doing `D_*`.
+/// How a place is accessed: `A_READ` all of it (through its owners),
+/// `A_SHALLOW` its own bytes only (`.len`, `== null`), else a write doing
+/// `D_*` (what it does, for messages).
 let A_READ: i64 = -2;
 let A_SHALLOW: i64 = -1;
 let D_ASSIGN: i64 = 0;
@@ -68,17 +87,20 @@ let D_LEND: i64 = 6;
 let D_REBIND: i64 = 7;
 let D_GUARDEND: i64 = 8;
 let D_REMAKE: i64 = 9;
-/// `Doing::Drop(at)`: `D_DROP + at`.
+/// An automatic drop (milestone A, plan §27.5), a deep write: `D_DROP + at`,
+/// `at` its `DA_*` place.
 let D_DROP: i64 = 16;
 
-/// A `Vid`: `At(b, i)` is `b * 2^24 + i`; `Phi(b, v)` is `-(b * 2^24 + v) - 2`;
-/// -1 is `held`'s `None` (different values on different paths). (Fewer
+/// A view value (a `Vid`): made by event `i` of block `b`, `b * 2^24 + i`; or
+/// the join of different values of variable `v` where block `b` starts,
+/// `-(b * 2^24 + v) - 2`; -1 is `held`'s none (different values on different
+/// paths). (Fewer
 /// than 2^24 events in a block and value variables in a graph, as fewer
 /// than 2^24 paths in `loan`'s key: a graph's sizes, far below that.)
 let NOVID: i64 = -1;
 
-/// `LState.vid`'s none: below every `Vid` (-3 was `vid_phi(0, 1)`, the SH5a2
-/// built review's NIT 1).
+/// No value (`LState.vids`' and `vbid`'s none): below every `Vid` (-3 was
+/// `vid_phi(0, 1)`, the SH5a2 built review's NIT 1).
 let NO_VAL: i64 = -4611686018427387904;
 
 fn vid_at(b: i64, i: i64) -> i64 {
@@ -102,12 +124,17 @@ fn oe_same(a: *const OE, c: *const OE) -> bool {
 }
 
 pub struct Loan {
+    /// Where the view is taken (a site of the graph, or a parameter's,
+    /// `U32MAX`).
     site: i64,
     path: i64,
+    /// The path was cut: the loan covers everything below it.
     approx: bool,
     write: bool,
-    /// Sorted.
+    /// The loans of the view this one was made through (sorted).
     parents: [dyn]i64,
+    /// A view of a global's heap memory (or of a global holding owners): a
+    /// called function could free or grow it.
     global_owner: bool,
     /// The parameter (local) whose own loan this is, -1 if none.
     param: i64,
@@ -128,30 +155,49 @@ pub struct IE {
     id: i64,
 }
 
-/// Milestone TH's facts (`State::apart`): a holder (an id in `Loans.hs`)
-/// and the holders known not to conflict with it (sorted).
+/// `LState.apart`'s entry: a holder (an id in `Loans.hs`) and the holders
+/// known not to conflict with it (sorted). Milestone TH, plan §31.3: neither
+/// holds a writable view overlapping a view the other holds. A holder is a
+/// variable's value or an element of it, by path (`t`, `t.0`, `t.0.1`; a
+/// variant's value `[VARIANT | v, k]`). A tuple's elements are such pairs (the
+/// rule TH checks where one is made), and the facts move with the values: a
+/// copy, an element taken out, a view made from one, a tuple made of them.
+/// Symmetric; joined by intersection (a fact holds on every path), so the
+/// dataflow is monotone over the finite pairs of a function's holders.
 pub struct AF {
     h: i64,
     ns: [dyn]i64,
 }
 
-/// `State::eloans`' entry: a holder and the loans it holds itself (sorted).
+/// `LState.eloans`' entry: a holder and the loans it holds itself (sorted),
+/// where known: a tuple literal's elements', an element assignment's (for its
+/// check, where the tuple's own loans are all its elements'). Each entry
+/// over-approximates its holder's loans, and the entries come in complete
+/// families (the fourth verification's BLOCKER 1): an element's entry only with
+/// its tuple's, and a tuple with any of its elements' with all of them
+/// (`holders_apart` splits a tuple by them, through `children`, which fails
+/// closed on a family that doesn't match the type).
 pub struct EL {
     h: i64,
     ls: [dyn]i64,
 }
 
-/// `State::taint`'s entry: a variable and the element assignments (each
-/// `b * 2^24 + i`, klc's `(u32, u32)` order) after which it may hold two
-/// views of one place.
+/// `LState.taint`'s entry: a variable and the element assignments (each
+/// `b * 2^24 + i`, so sorted by block, then event) after which its tuple value
+/// may hold two views of one place, one of them writable (§31.2): an error
+/// where the value is used, unless a later element assignment makes them
+/// apart (a swap).
 pub struct TE {
     v: i64,
     t: [dyn]i64,
 }
 
-/// `State::origin`'s entry (milestone V-b, plan §37.5.2): where variable
-/// `v`'s views lie, all within the part at path `p` of the value `vid`,
-/// exactly at it (`ex`) or somewhere below.
+/// `LState.origin`'s entry (milestone V-b, plan §37.5.2): where variable
+/// `v`'s views lie, all within the part at path `p` of the value `vid` (a
+/// view struct's held loans, `Ev.ParamHeld`, or a value a view of one was
+/// read out of), exactly at it (`ex`) or somewhere below. Set by a copy, a
+/// reslice, a part taken out (`Ev.Part`) and a value made of such views; gone
+/// at anything else, and at a join of two that differ.
 pub struct OE {
     v: i64,
     vid: i64,
@@ -159,23 +205,48 @@ pub struct OE {
     ex: bool,
 }
 
-/// `State`: each variable's loans, the reserved loans, the held ones with
-/// the value they were made through, the values, the stale variables;
-/// milestone TH's `apart`, `eloans`, `taint` and `inh`; milestone V-b's
-/// `origin` and `vbid` (SH5c). Each list sorted by its key. (A holder `(Var, path)` is interned in `Loans.hs`: the
-/// facts are sets and the families maps, so their order never reaches a
-/// message, R9.)
+/// The dataflow's state at a point. Each list sorted by its key. (A holder,
+/// a variable and a path, is interned in `Loans.hs`: the facts are sets and
+/// the families maps, so their order never reaches a message, R9.)
 pub struct LState {
+    /// The loans of each view variable that has any.
     vars: [dyn]VE,
+    /// Loans of call arguments taken before the call: read-only until it.
     reserved: [dyn]i64,
+    /// The reserved loans made through a writable view already in use (a
+    /// view a call returned, a view variable): that view stays in use until
+    /// the call, so to an access not made through it they are writable loans
+    /// (the two-phase loan hole, plan §29). With the value of the view each
+    /// was made through (`NOVID`: different ones on different paths): an
+    /// access through that very value is through the same view (LH5).
     held: [dyn]HE,
+    /// The value each view variable holds, by where it was made: a copy of
+    /// one variable holds the same value, a join of different ones a value
+    /// of its own ("the same view" is decided by value, on every path, not
+    /// by the loans it may hold).
     vids: [dyn]IE,
+    /// The views made from a variable (copies of its value, views made
+    /// through it) whose variable got a new value since, on some path.
     stale: [dyn]i64,
+    /// Milestone TH: see `AF`, `EL`, `TE`.
     apart: [dyn]AF,
     eloans: [dyn]EL,
     taint: [dyn]TE,
+    /// The variables that may hold a view copied out of a tuple's element
+    /// (all that tuple's loans): for messages.
     inh: [dyn]i64,
+    /// Milestone V-b: see `OE`.
     origin: [dyn]OE,
+    /// Each variable's value, for `origin` (milestone V-b, Vbf-21, Vbf-22,
+    /// SH5c): as `vids` (LH5), a copy of one variable is that variable's
+    /// value, but a part read out (`Ev.Part`), a literal or variant
+    /// (`Ev.Made`) and the other copies of one variable whose value isn't its
+    /// (`Ev.Fresh`: a closure of one capture, a call's result, a view's loans
+    /// for what its struct holds) are values of their own. A join of
+    /// different ones is a value of its own. Where a value lies within
+    /// another is `origin`'s alone, built by `Ev.Part` from this; an origin
+    /// naming a value made again (a loop's next turn) is dropped where it is
+    /// made (`origin_step`).
     vbid: [dyn]IE,
 }
 
@@ -768,7 +839,7 @@ struct Res {
     via: i64,
 }
 
-/// `klc --self-check` (SH6i; selfcheck.kl `loans_check`): loans.rs's debug-only checks of the state
+/// `klc --self-check` (SH6i; selfcheck.kl `loans_check`): the checks of the state
 /// `st` (`what`: 1 `check_families` after `parts_step`; 2 F2 step 3, `a` the marked variables and
 /// `c` the loans `F` holds; 3 LD155's destination, `a` the target and `c` the path). None but in
 /// klc-tools.
@@ -776,15 +847,25 @@ pub var SC_LOANS: Option<fn(*const Loans, *Bd, *const LState, i64, []const i64, 
 
 pub struct Loans {
     loans: [dyn]Loan,
+    /// Each loan by (site, path, approx, write), packed into one key (`loan`).
     index: collections.HashMap<i64, i64>,
     /// For each block and event: the variables live after it (sorted).
     live: [dyn][dyn][dyn]i64,
+    /// For each block: the variables live when it starts (sorted).
     live_in: [dyn][dyn]i64,
+    /// `ancestors_of`'s cache.
     anc: collections.HashMap<i64, [dyn]i64>,
+    /// `conflicts` through this loan of the place only (milestone V-a), -1
+    /// for any.
     only: i64,
-    /// SH5g: a clamped borrow is being checked (milestone LT2w, LD675).
+    /// SH5g: a clamped borrow is being checked (milestone LT2w, LD675):
+    /// through a read-only loan its access is a read.
     clamp: bool,
+    /// For each variable, the views made from it (the graph's bases
+    /// reversed).
     made_from: collections.HashMap<i64, [dyn]i64>,
+    /// The automatic drops that drop something (milestone A): their user
+    /// `Drop`s are calls.
     live_drops: [dyn]i64,
     /// Each local's variable's local (`local_var` reversed): the local of
     /// a variable, -1 if none.
@@ -793,28 +874,41 @@ pub struct Loans {
     /// variable, the path).
     hs: Paths,
     /// For each block and event: the variables it names that nothing reads
-    /// after it, by TH's reads too (`th_dead`), sorted.
+    /// after it, by TH's reads too (`th_dead`), sorted; their TH facts go
+    /// there, not only where the block ends (the fourth verification's MAJOR
+    /// 1: a wide tuple's temporaries).
     th_dead: [dyn][dyn][dyn]i64,
-    /// `th_direct`: by `b * 2^24 + i`, the variable a `Part` is taken from
-    /// directly.
+    /// Milestone TH: an element of a variable's tuple taken out (`t.0`) is
+    /// the variable's value copied to a temporary, the temporary to another,
+    /// the part of it, the first temporary then dead. The copies' facts are
+    /// left out, and the part is taken from the variable itself (the fourth
+    /// verification's MAJOR 1: a copy of a wide tuple per element read). By
+    /// `b * 2^24 + i`, the variable a `Part` is taken from directly.
     th_direct: collections.HashMap<i64, i64>,
     /// The element assignments' errors, by `b * 2^24 + i` (sorted), and
     /// where the tuple was first used while they held (`elem_fired`).
     elem_diags: [dyn]ED,
     elem_fired: [dyn]EF,
-    /// Milestone V-b (SH5c): each view parameter's held loans `H_p` and
-    /// the value its `Ev::ParamHeld` makes, by local, in the order made.
+    /// Milestone V-b (plan §37.4.3, SH5c): each view parameter's held loans
+    /// `H_p` and the value its `Ev.ParamHeld` makes, by local, in the order
+    /// made. (Milestone LT1b-2, R1: a split parameter's two, one per
+    /// lifetime.)
     held_loans: [dyn]HLE,
-    /// `classify`'s returns: each one's class and part.
+    /// The returned views, judged for the held results' fixpoint
+    /// (`classify`): each return's class and part.
     rets: [dyn]graph.ClassRec,
-    /// LT1x's `cross`: the check accepted a store across a parameter's
-    /// parts (`cross_part`, ported with `held_write`).
+    /// Milestone LT1x (plan §38.28, R1): the check accepted a store across a
+    /// parameter's parts (`cross_part`, from `held_write`).
     cross: bool,
-    /// LT1+'s `last_flow`: the last `held_write` accepted its store as a
-    /// flow (`flow_case`).
+    /// LT1+: the last `held_write` (in the check) accepted its store as a
+    /// flow (F1, `flow_case`): the next `Ev.Flow` must agree.
     last_flow: bool,
     /// SH5f2: LT1+'s `flows` (F3, LD506: a flow reached what a parameter
-    /// points to, the function flows) and `flowed` (T6, sorted by loan).
+    /// points to, the function flows) and `flowed` (sorted by loan): each loan
+    /// a flow put into a holder, and where (T6: the provenance note on an error
+    /// about it; LD726's message); every flow that carried it (LT1p-c8: a note
+    /// per flow, so none names a holder that no longer holds it alone), at most
+    /// four.
     flows: bool,
     flowed: [dyn]FW,
     /// LT2w's `clamped_ro` (sorted): the loans a clamped borrow made
@@ -881,8 +975,7 @@ struct HdT {
     t: i64,
 }
 
-/// The pairs of loans a check of views apart leaves out (klc's `skip`
-/// closures): `SK_ARGS` (`apart`'s, with `per_loan`), `SK_CAPS`
+/// The pairs of loans a check of views apart leaves out, by kind: `SK_ARGS` (`apart`'s, with `per_loan`), `SK_CAPS`
 /// (`apart_captures`'), `SK_ELEMS` (`apart_elems`'), `SK_PAIR`
 /// (`elem_pair_conflict`'s); `span` the event's.
 struct Skip {
@@ -909,7 +1002,11 @@ fn is_ptr_like(b: *Bd, t: i64) -> bool {
     }
 }
 
-/// `transfer`: an event's effect on the live variables, backwards.
+/// Liveness backwards across one event. (Milestone TH's `Part`, `Made`,
+/// `Elems` and `ElemAssign` read only variables that a `Copy` next to them
+/// in the same block reads or sets (`Elems` the literal's, before it; the
+/// others their own, after it), so they add nothing here: `Loans.new` checks
+/// the latter under `--self-check`.)
 fn transfer(b: *Bd, ev: Ev, live: *[dyn]i64, drops_live: []const i64) {
     match ev {
         Ev.Borrow(dst, _, pl, _, _, _) => {
@@ -1137,8 +1234,9 @@ impl Loans {
                 }
             }
         }
-        // (Sized by `local_var`, a field of the `Cfg`: the SH5a1 review's
-        // MINOR 2, SH5a2 read only what cfgdump.kl printed, gone at P3.)
+        // (Sized by `local_var`, a field of the graph (`Bd`): the SH5a1
+        // review's MINOR 2, SH5a2 read only what cfgdump.kl printed, gone at
+        // P3.)
         var nv = 0;
         for v in b.local_var.iter() {
             if *v + 1 > nv {
@@ -1160,6 +1258,8 @@ impl Loans {
         lv
     }
 
+    /// The loan of `path` made at `site` (made once, then the same: a later
+    /// call adds `parents` to it).
     fn loan(var self, b: *Bd, site: i64, path: i64, approx: bool, write: bool, parents: []const i64, param: i64) -> i64 {
         let key = ((site * 16777216 + path) * 2 + (if approx { 1 } else { 0 })) * 2 + (if write { 1 } else { 0 });
         if let Some(id) = self.index.get(&key) {
@@ -1184,6 +1284,7 @@ impl Loans {
         id
     }
 
+    /// `l` and all the loans it was made through, into `out` (sorted).
     pub fn ancestors(self, l: i64, out: *[dyn]i64) {
         if s_insert(out, l) {
             let ps = self.loans[l].parents.clone();
@@ -1193,6 +1294,8 @@ impl Loans {
         }
     }
 
+    /// `ancestors`, cached (`anc`: the table is complete when conflicts are
+    /// looked for).
     fn ancestors_of(var self, l: i64) -> [dyn]i64 {
         if let Some(a) = self.anc.get(&l) {
             return a.clone();
@@ -1222,6 +1325,8 @@ impl Loans {
         Res { path: b.paths.intern(rk, rid, pv[..]), approx: cut, via: -1 }
     }
 
+    /// The paths a place covers: each with the loan it goes through (none
+    /// for a path from a variable), whether it is cut short.
     fn resolve(self, b: *Bd, st: *const LState, pl: Place) -> [dyn]Res {
         var out: [dyn]Res = [];
         match pl {
@@ -1253,6 +1358,8 @@ impl Loans {
         Span { lo: 0, hi: 0 }
     }
 
+    /// The loans live after event `i` of block `k` (held by a variable that
+    /// is used later), except those of `skip` (a variable this event sets).
     fn live_loans(self, st: *const LState, k: i64, i: i64, skip: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         for v in self.live[k][i].iter() {
@@ -1267,6 +1374,10 @@ impl Loans {
         out
     }
 
+    /// Whether the reserved loan `l` acts as a read-only one for an access
+    /// made through the view values `reader`: always, unless it is held
+    /// (made through a writable view in use) and the value it was made
+    /// through, the same on every path, isn't among them (plan §29, LH5).
     fn acts_reserved(self, st: *const LState, l: i64, reader: []const i64) -> bool {
         if !s_has(st.reserved[..], l) {
             return false;
@@ -1279,7 +1390,8 @@ impl Loans {
         from != NOVID && has_i(reader, from)
     }
 
-    /// `chain`: a view variable and the variables it was made from.
+    /// `chain`: a view variable and the variables it was made from, through
+    /// views made for one expression (`&p.next` from `p`).
     fn chain(self, b: *Bd, v: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         out.push(v);
@@ -1536,8 +1648,12 @@ impl Loans {
         }
     }
 
-    /// `struct_part`: the local of a one-lifetime view struct `v` was read
-    /// from a part of (-1 none).
+    /// `struct_part` (milestone LT3b, M3, LD465): the local of a
+    /// one-lifetime view struct (or a view of one) that view variable `v`
+    /// was read from a part of (-1 none): along `v`'s bases (`chain`) to the
+    /// first variable that is a local's, if its type is such a struct with
+    /// two view fields or more. Not `v` itself, and not a tuple's element (a
+    /// tuple isn't such a type: plan §38.34.11).
     fn struct_part(self, b: *Bd, v: i64) -> i64 {
         let ch = self.chain(b, v);
         var k = -1;
@@ -1603,7 +1719,7 @@ impl Loans {
 
     // ---- milestone LT1b-2 (SH5d): the split values ----
 
-    /// `seeded.insert(v, (ty, [l0, l1]))`.
+    /// `seeded`'s entry for `v` set to (`ty`, `l0`, `l1`).
     fn seeded_put(var self, v: i64, ty: i64, l0: i64, l1: i64) {
         for j in 0..self.seeded.len {
             if self.seeded[j].v == v {
@@ -1615,8 +1731,8 @@ impl Loans {
     }
 
     /// `split_loans` (milestone LT1b-2, plan §38.30.3 R1, LD252): a split
-    /// parameter's placeholders `Root::Held(id, k)` for each lifetime `k`,
-    /// disjoint roots, each writable where a leaf of its lifetime holds a
+    /// parameter's placeholders, an `R_HELD` root `id * 256 + k` for each
+    /// lifetime `k`, disjoint roots, each writable where a leaf of its lifetime holds a
     /// writable view (`writes`: 0 never, 1 `holds_writable`, 2
     /// `view_writes`). (The first is V-b1's site.)
     fn split_loans(var self, b: *Bd, id: i64, target: i64, leaves: []const hir.Leaf, writes: i64) -> [dyn]i64 {
@@ -1660,9 +1776,29 @@ impl Loans {
         set
     }
 
-    /// `reseed` (milestone LT1b-2, LD270; LT1+, LT1p-10): a split
-    /// parameter's records seeded again: leaf `k` holds its placeholder and
-    /// every other loan of the parameter's whole set.
+    /// `reseed` (milestone LT1b-2, LD270; LT1+, LT1p-10, the final
+    /// verification's BLOCKER 1): a split parameter's records seeded again:
+    /// leaf `k` holds its placeholder and every other loan of the parameter's
+    /// whole set, so a leaf's record includes everything a flow stored into
+    /// it (into either leaf: fail closed, the path isn't kept).
+    ///
+    /// Where a split value's records are seeded or reset, against "a leaf's
+    /// set includes everything stored into it":
+    /// - `Ev.Param`, `Ev.ParamHeld` (a split by-value or view parameter,
+    ///   `split_param`): its placeholders, the function's start, nothing
+    ///   stored yet;
+    /// - `Ev.Records` (a call's split result): the result's sets per
+    ///   lifetime, R3;
+    /// - `merge` after a call that may write the parameter (LD270): here,
+    ///   with the flowed loans (it was placeholders only: a store before the
+    ///   call was lost);
+    /// - `flow` after a store, a swap, a `take` or a call routed by a
+    ///   signature (F2): here, with `F` (it was placeholders only, m01, m05,
+    ///   m10-m12);
+    /// - `kill_holders` of a dead variable (TH), `Ev.Made` and
+    ///   `Ev.ElemAssign` (a new value's records from its sources): not a
+    ///   split parameter's re-seed;
+    /// - a join (`LState.join`): each record is the union of both paths'.
     fn reseed(var self, b: *Bd, st: *LState, v: i64) {
         var j = -1;
         for x in 0..self.seeded.len {
@@ -1693,11 +1829,12 @@ impl Loans {
         self.seed(b, st, v, ty, leaves[..], a[..], c[..]);
     }
 
-    /// `seed` (milestone LT1b-2, R1's seeding, LD257, LD273): split value
-    /// `dst`'s records: each leaf of lifetime `k` (a path of `leaves` in a
-    /// value of type `ty`) holds `per[k]` (`p0`, `p1`); each part above a
-    /// leaf the union of its children's; each other view holder of such a
-    /// part an empty entry, so that the family is complete.
+    /// `seed` (milestone LT1b-2, R1's seeding, LD257's `Ev.Records`, LD273):
+    /// split value `dst`'s records: each leaf of lifetime `k` (a path of
+    /// `leaves` in a value of type `ty`) holds `p0` or `p1`; each part above
+    /// a leaf the union of its children's; each other view holder of such a
+    /// part an empty entry (it holds no view: every view is in a leaf), so
+    /// that the family is complete.
     fn seed(var self, b: *Bd, st: *LState, dst: i64, ty: i64, leaves: []const hir.Leaf, p0: []const i64, p1: []const i64) {
         // (The entries in the order made: they go into a map.)
         var keys: [dyn][dyn]i64 = [];
@@ -1910,7 +2047,7 @@ impl Loans {
     }
 
     /// Where the views of the variable set at event `i` of block `k` lie
-    /// (`origin_step`, `State::origin`).
+    /// (`LState.origin`, see `OE`).
     fn origin_step(self, b: *Bd, st: *LState, k: i64, i: i64) {
         // (Vbf-22: the value made here is new; an origin naming the one
         // made here before is an earlier turn's.)
@@ -2030,7 +2167,10 @@ impl Loans {
         WO { ok: false, vid: NO_VAL, p: [], ex: false }
     }
 
-    /// Is value `x` made fresh (LD108): an `Ev::Fresh`'s?
+    /// Is value `x` made fresh (LD108): an `Ev.Fresh`'s? (`dst`, just set by
+    /// a copy of one variable, is not that variable's value: a closure of
+    /// one capture, a call's result, a view's own loans standing in for what
+    /// its struct holds; for `vbid` and `origin` only, VB45's store-back.)
     fn fresh_vid(self, b: *Bd, x: i64) -> bool {
         if x < 0 {
             return false;
@@ -2105,7 +2245,7 @@ impl Loans {
             self.last_flow = true;
             return None;
         }
-        // R6's note for a value klc's library made from what the holder
+        // R6's note for a value an admitted call made from what the holder
         // holds (milestone LT3b, M9, LD471).
         if xnote.is_none() {
             xnote = self.r5_note(b, st, n, via, what[..], holder[..]);
@@ -2217,7 +2357,7 @@ impl Loans {
 
     /// Is the `HeldWrite` event `ev` a flow (`store_is_flow`, milestone
     /// LT1+, F1): a store with loans that Vbf-23 and LT1x's R1 refuse and
-    /// F1 accepts? (The `Ev::Flow` after it applies only then.)
+    /// F1 accepts? (The `Ev.Flow` after it applies only then.)
     fn store_is_flow(var self, b: *Bd, st: *const LState, ev: Ev) -> bool {
         let x = match ev {
             Ev.HeldWrite(x) => x,
@@ -2390,9 +2530,14 @@ impl Loans {
     }
 
     /// `view_roots` (milestone LT1+, F1 (a), F2): the locals and the
-    /// parameters (with their place path below the target, where it is
-    /// one of fields) a view's loans are of; `ok` false if one is of a
-    /// temporary or a global, or it has none.
+    /// parameters (with their place path below the target) a view's loans
+    /// are of; `ok` false if one is of a temporary or a global, or it has
+    /// none (fail closed, LD507). A parameter root's path (`psome`) is its
+    /// fields' path below the parameter's target, or none where it isn't
+    /// one: a non-field step (an element, a deref) or a held placeholder's
+    /// root (a view the parameter holds: the path lies in that view's
+    /// target), for which every label of the target counts (the built
+    /// review's BLOCKER 1).
     fn view_roots(self, b: *Bd, st: *const LState, view: i64) -> VR {
         var out = VR { ok: false, locals: [], pq: [], pfp: [], psome: [] };
         let ls = st.get(view);
@@ -2565,8 +2710,8 @@ impl Loans {
     /// held value; (c) its loans are among the via's; (d) the target holds
     /// no writable view; and (f) the target is a view struct or enum,
     /// written below its top. Else the note for the refusal (None: LT1's
-    /// notes say it). (A decision: what an accepted one makes klc do, pass
-    /// 2, is SH5d's.)
+    /// notes say it). (What an accepted one leads to, the function xpart and
+    /// ownstage.kl's pass 2 on its callers, is SH5d's.)
     fn cross_part(self, b: *Bd, st: *const LState, n: i64, via: i64, path: []const i64, dest: str, src: i64, holder: str, ty: str, target_ev: i64) -> XR {
         let f = b.f;
         let base_f = match b.p.funcs[f].inst {
@@ -2717,7 +2862,10 @@ impl Loans {
     /// The class and part of the views the function returns (`classify`,
     /// milestone V-b, plan §37.4.3, VB28, VB48), with respect to its view
     /// parameter `src` (a local: the source, KF7) whose target is a view
-    /// struct. No errors are reported.
+    /// struct: held copy (every returned loan is `H_p` itself), held child
+    /// (each descends from it), or place; the part, the common start of
+    /// where the returned views lie in what `src` holds (none: it returns no
+    /// view, the top). No errors are reported.
     pub fn classify(var self, b: *Bd, src: i64) -> graph.ClassRec {
         var has: [dyn]bool = [];
         let states = self.fixpoint(b, &has);
@@ -3085,8 +3233,8 @@ impl Loans {
         for l in ls {
             var anc: [dyn]i64 = [];
             self.ancestors(l, &anc);
-            // (The last placeholder found wrong before the first right one,
-            // klc's `any`.)
+            // (Stops at the first placeholder that lives for `rl`; `wrong`
+            // is the last one found wrong before it.)
             var ok = false;
             var wrong = PH { ok: false, k: -1, held: false, ls: [] };
             var wa = -1;
@@ -3269,7 +3417,8 @@ impl Loans {
         }
     }
 
-    /// `apart`: a call's view arguments, apart when one may write.
+    /// `apart`: a call's view arguments must not view the same place when
+    /// one of them may write it, even through copies of one view.
     fn apart(var self, b: *Bd, st: *const LState, args: VL, span: Span, errs: *[dyn]Found) {
         let xs = b.lv(args);
         let n = xs.len / 2;
@@ -3323,13 +3472,18 @@ impl Loans {
         }
     }
 
+    /// The shorter of two overlapping loans' paths (the place named).
     fn wide(self, b: *Bd, x: i64, y: i64) -> i64 {
         let px = self.loans[x].path;
         let py = self.loans[y].path;
         if b.paths.recs[px].proj.len <= b.paths.recs[py].proj.len { px } else { py }
     }
 
-    /// `apart_swap`: `swap`'s two views.
+    /// `apart_swap`: `swap`'s two views (milestone I, the second
+    /// verification's BLOCKER 1): two views of one owner, one of them made
+    /// by a call (a cut loan: it points somewhere inside what it was made
+    /// from), are refused, as Rust refuses two `&mut` of one value
+    /// (E0499).
     fn apart_swap(var self, b: *Bd, st: *const LState, a: i64, c: i64, span: Span, errs: *[dyn]Found) {
         let xs = st.get(a);
         let ys = st.get(c);
@@ -3746,7 +3900,7 @@ impl Loans {
         }
         self.origin_step(b, st, k, i);
         // (V-b's values, Vbf-22: a copy of one variable is its value, as in
-        // `vids`, unless an `Ev::Part`, `Ev::Made` or `Ev::Fresh` after it
+        // `vids`, unless an `Ev.Part`, `Ev.Made` or `Ev.Fresh` after it
         // says it isn't; anything else set here is a value made here.)
         match ev {
             Ev.Copy(d, srcs) if srcs.n == 1 => {
@@ -3961,8 +4115,8 @@ impl Loans {
                 st.set(dst, ls);
             }
             Ev.Activate(v, span, check_it) => {
-                // (`check_it` is false at every emission, klc's and the
-                // graph's: its check is dead in both, ported as it is; the
+                // (`check_it` is false at every emission in graph.kl: its
+                // check is dead, kept as the retired Rust klc had it; the
                 // SH5a2 built review's NIT 6.)
                 var mine: [dyn]i64 = [];
                 let ls = st.get(v);
@@ -4493,9 +4647,12 @@ fn p_starts(p: []const i64, q: []const i64) -> bool {
 }
 
 /// `own_part` (milestone LT1x, R1 (b), LD164): does the path `p` from a
-/// value of type `t` stay in its own parts, by value; and, for an inexact
-/// path, does every view inside the part view what holds no views? 0 yes,
-/// else 1, or 2 where it left them through an owner.
+/// value of type `t0` stay in its own parts, by value (each step a field of a
+/// tuple-like struct or a variant's value, never through a view or an
+/// owner); and, for an inexact path (somewhere within the part), does every
+/// view inside the part view what holds no views (a reslice of one is still
+/// one of its own parts, a view read through one isn't)? 0 yes, else 1, or 2
+/// where it left them through an owner.
 fn own_part(b: *Bd, t0: i64, p: []const i64, exact: bool) -> i64 {
     var t = t0;
     var i = 0;
@@ -4925,7 +5082,8 @@ fn starts(a: []const i64, p: []const i64) -> bool {
     true
 }
 
-/// Paths compared as klc's `Vec<u32>`s (lexicographically): -1, 0 or 1.
+/// Paths compared lexicographically, a prefix before what extends it: -1, 0
+/// or 1.
 fn p_cmp(a: []const i64, c: []const i64) -> i64 {
     var i = 0;
     while i < a.len && i < c.len {
@@ -5111,10 +5269,13 @@ impl Loans {
         out
     }
 
-    /// `derive`: new facts for holders made from those of `src`, given
-    /// each holder's images (`imgs`, only those with any); `dies`: `src`
-    /// is dead after this event, so its own facts with the new holders
-    /// are left out.
+    /// `derive` (milestone TH): new facts for holders made from those of
+    /// `src`, given each holder's images (`imgs`, only those with any: the
+    /// new holders lying within it, holders of the variable being set). Each
+    /// fact with a holder of `src` gives a fact for each combination of its
+    /// holders and their images with at least one image. (`dies`: `src` is
+    /// dead after this event, so its own facts with the new holders are left
+    /// out.)
     fn derive(self, st: *LState, src: i64, dies: bool, imgs: []const IM) {
         var na: [dyn]i64 = [];
         var nb: [dyn]i64 = [];
@@ -5166,8 +5327,11 @@ impl Loans {
         self.derive(st, src, dies, imgs[..]);
     }
 
-    /// `holders`: the view holders of a value of type `ty`, by path, each
-    /// with whether it holds no writable view (at most 8 steps and 64).
+    /// `holders` (milestone TH): the view holders of a value of type `ty`,
+    /// its own (the empty path) and its elements', by path, each with whether
+    /// it holds no writable view. (Past 8 steps or 64 holders, none more:
+    /// fewer facts, which only refuses more; an element below the cut takes
+    /// the facts of what holds it, which cover it.)
     fn holders(self, b: *Bd, ty: i64) -> [dyn]HdP {
         var out: [dyn]HdP = [];
         var path: [dyn]i64 = [];
@@ -5224,8 +5388,10 @@ impl Loans {
         }
     }
 
-    /// `own`: the loans of the views `v` holds itself: its own entry in
-    /// `eloans`, else all its variable's.
+    /// `own` (milestone TH): the loans of the views `v` holds itself: its
+    /// own entry in `eloans` (as an element of a tuple, or a tuple of known
+    /// elements), else all its variable's (a view taken out of a tuple holds
+    /// all that tuple's).
     fn own(self, st: *const LState, v: i64) -> [dyn]i64 {
         var none: [dyn]i64 = [];
         let k = st.el_at(self.hd_get(v, none[..]));
@@ -5245,14 +5411,14 @@ impl Loans {
     }
 
     /// A loan taken inside `span` (not a parameter's), `parents`: and made
-    /// through no view (klc's `fresh` closures).
+    /// through no view.
     fn fresh(self, b: *Bd, l: i64, span: Span, parents: bool) -> bool {
         let ln = &self.loans[l];
         let s = self.site_span(b, l);
         ln.param < 0 && (!parents || ln.parents.len == 0) && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
     }
 
-    /// The pairs a check leaves out (klc's `skip` closures).
+    /// The pairs a check leaves out (`Skip`).
     fn skips(self, b: *Bd, sk: *const Skip, la: i64, lb: i64) -> bool {
         let wa = self.loans[la].write;
         let wb = self.loans[lb].write;
@@ -5285,9 +5451,12 @@ impl Loans {
         LP { a: -1, c: -1 }
     }
 
-    /// `holders_apart`: do holders `a` and `c` (of types `ta`, `tc`) not
-    /// conflict, by the facts, their own loans, or, where one is a tuple
-    /// whose elements' own loans are known, by each of its elements.
+    /// `holders_apart` (milestone TH, §31.4): do holders `a` and `c` (of
+    /// types `ta`, `tc`) not conflict: by the facts, by their own loans (`sk`
+    /// leaving out the pairs that can't conflict), or, where one is a tuple
+    /// whose elements' own loans are known (a literal's, recorded with all
+    /// its elements), by each of its elements in turn, `depth` levels
+    /// down.
     fn holders_apart(var self, b: *Bd, st: *const LState, a: i64, ta: i64, c: i64, tc: i64, sk: *const Skip, depth: i64) -> bool {
         if self.has_fact(st, a, c) {
             return true;
@@ -5326,7 +5495,11 @@ impl Loans {
     }
 
     /// `children`: the elements holding views of the tuple holder `h` of
-    /// type `ty`, if their own loans are known: all of the type's, or none.
+    /// type `ty`, if their own loans are known (`eloans`), with their types:
+    /// all of the type's, or none (the fourth verification's BLOCKER 1: a
+    /// tuple split by only some of its elements would leave the others'
+    /// loans out; an incomplete family, which `eloans` never holds, is taken
+    /// as not split, refusing more, and fails `--self-check`).
     fn children(var self, b: *Bd, st: *const LState, h: i64, ty: i64) -> [dyn]HdT {
         var out: [dyn]HdT = [];
         let sid = match b.ty(ty) {
@@ -5463,7 +5636,9 @@ impl Loans {
     }
 
     /// `elem_pair_conflict`: may the value `new` given to element `at`
-    /// conflict with the old tuple's element at `q`? The pair of loans.
+    /// conflict with the old tuple's element at `q`: not by the facts, and
+    /// the loans overlap, one of them writable (the element's own loans where
+    /// known, else all the tuple's)? The pair of loans, for the message.
     fn elem_pair_conflict(var self, b: *Bd, st: *const LState, new: i64, old: i64, ty: i64, at: []const i64, q: []const i64, leaves: []const [dyn]i64, span: Span) -> LP {
         let none = LP { a: -1, c: -1 };
         if new < 0 {
@@ -5493,8 +5668,10 @@ impl Loans {
         pair
     }
 
-    /// `elem_conflict`: the first other element the new view may conflict
-    /// with.
+    /// `elem_conflict`: may an element assignment (`Ev.ElemAssign`) give
+    /// the tuple two views of one place, one of them writable? The pair of
+    /// loans with the first other element the new view may conflict with
+    /// (`elem_pair_conflict`).
     fn elem_conflict(var self, b: *Bd, st: *const LState, new: i64, old: i64, ty: i64, at: []const i64, others: []const [dyn]i64, leaves: []const [dyn]i64, span: Span) -> LP {
         for q in others.iter() {
             let p = self.elem_pair_conflict(b, st, new, old, ty, at, q[..], leaves, span);
@@ -5505,7 +5682,10 @@ impl Loans {
         LP { a: -1, c: -1 }
     }
 
-    /// `elem_cleared`: the element assignment at `ek` no longer holds in `t`.
+    /// `elem_cleared`: the element assignment at `ek` no longer holds in the
+    /// tuple `t` (§31.2): the element it gave a view to doesn't conflict with
+    /// the others (by the facts), or was given another value with what
+    /// holds it.
     fn elem_cleared(var self, b: *Bd, st: *const LState, t: i64, ek: i64) -> bool {
         self.unproven(b, st, t, ek).len == 0
     }
@@ -5531,7 +5711,13 @@ impl Loans {
 
     /// `parts_step`: the facts about the view holders (milestone TH, plan
     /// §31.3) after event `i` of block `bk`. A variable set here loses its
-    /// facts, then gets those of what it is made from.
+    /// facts, then gets those of what it is made from: a copy all of its
+    /// source's (its holders stand where the source's do); an element taken
+    /// out (`Ev.Part`) those of the element and of what holds it; a view made
+    /// through a view those of all of that view; a tuple literal or a variant
+    /// (`Ev.Made`) its elements', at their paths, and its elements apart from
+    /// each other; a parameter or a call's result (`Ev.Valid`) a tuple's own
+    /// (`valid`). An element assignment's are `elem_assign_step`'s.
     fn parts_step(var self, b: *Bd, st: *LState, bk: i64, i: i64) {
         let ev = b.blocks[bk].evs[i];
         let dead = self.th_dead[bk][i].clone();
@@ -5544,7 +5730,7 @@ impl Loans {
                         return;
                     }
                     self.kill_var(st, dst);
-                    // (An element taken out: `Ev::Part` next sets all of it,
+                    // (An element taken out: `Ev.Part` next sets all of it,
                     // from the source, not through the copy.)
                     if i + 1 < b.blocks[bk].evs.len {
                         match b.blocks[bk].evs[i + 1] {
@@ -5584,7 +5770,7 @@ impl Loans {
                     return;
                 }
                 // (An element assignment's copy of the tuple with the new
-                // view: `Ev::ElemAssign`.)
+                // view: `Ev.ElemAssign`.)
                 if has_i(xs[..], dst) {
                     return;
                 }
@@ -5697,7 +5883,7 @@ impl Loans {
         }
     }
 
-    /// `parts_step`'s `Ev::Made`: a tuple literal or a variant gets its
+    /// `parts_step`'s `Ev.Made`: a tuple literal or a variant gets its
     /// elements' facts, at their paths, and its elements apart from each
     /// other.
     fn made_step(var self, b: *Bd, st: *LState, d: i64, fl: VL, dead: []const i64) {
@@ -5762,7 +5948,7 @@ impl Loans {
                 st.el_put(nh[j], nl[j].clone());
             }
         }
-        // Its elements apart (checked where it is made, `Ev::Elems`), and
+        // Its elements apart (checked where it is made, `Ev.Elems`), and
         // from it those holding no writable view.
         for a in 0..n {
             for c in 0..n {
@@ -5814,7 +6000,7 @@ impl Loans {
         }
     }
 
-    /// `parts_step`'s `Ev::ElemAssign` (§31.2): the holders at the
+    /// `parts_step`'s `Ev.ElemAssign` (§31.2): the holders at the
     /// element's path and what holds it lose their facts; the element gets
     /// the new value's, and the others the new value doesn't conflict with;
     /// what holds it, the others its parts all don't conflict with. The
@@ -6027,7 +6213,13 @@ impl Loans {
     }
 
     /// `fire`: the element assignments a use of a tuple that may hold two
-    /// views of one place reports (§31.2).
+    /// views of one place reports (milestone TH, §31.2): any event reading a
+    /// variable with a taint but a copy of it (its taint goes with it), an
+    /// element assignment's copy of the tuple before, the tuple's own new
+    /// value, and the element (or a part of it) the assignment gave the view
+    /// to (`let x = t.0; t.0 = t.1; *t.0 += 1; t.1 = x;`: as Rust, which
+    /// takes `t.1` for moved there, `t.0` for usable). The other elements may
+    /// be what that view views: using one is the error.
     fn fire(var self, b: *Bd, st: *const LState, bk: i64, i: i64) {
         if st.taint.len == 0 {
             return;
@@ -6210,8 +6402,13 @@ impl Loans {
         format("")
     }
 
-    /// `apart_captures` (milestone J): a view closure's captures, two that
-    /// view one place, one of them writably, refused where it is made.
+    /// `apart_captures` (milestone J, the second verification's BLOCKER 1):
+    /// a view closure's body takes its captures to be apart, so two that
+    /// view one place, one of them writably (by its field's type, JD57), are
+    /// refused where the closure is made. A pair where one is a view the
+    /// closure literal itself takes (`&v` of a captured `v`) is left to the
+    /// loan check, which reports it at the borrow (the third verification's
+    /// NIT 2; `SK_CAPS`).
     fn apart_captures(var self, b: *Bd, st: *const LState, caps: VL, span: Span, errs: *[dyn]Found) {
         let ids = b.list(caps);
         let sk = Skip { kind: SK_CAPS, span: span, per_loan: false };
@@ -6308,9 +6505,20 @@ impl Loans {
         format("`", b.strs[e.name], "`")
     }
 
-    /// `apart_elems` (milestone TH, plan §31): a tuple literal's views,
-    /// two that view one place, one of them writably, refused where the
-    /// tuple is made.
+    /// `apart_elems` (milestone TH, plan §31): a tuple literal's views.
+    /// Whatever gets the tuple takes them to be apart (a function its tuple
+    /// parameter's elements, a closure the tuple it captures; a copy out of
+    /// one element doesn't conflict with a write through another), so two
+    /// that view one place, one of them writably, are refused where the tuple
+    /// is made, as a call's view arguments are. Writably by the loans (the
+    /// review's MAJOR 3: one of the two overlapping loans is a write), the
+    /// elements' types only the first filter. Two elements the facts show
+    /// apart (`(t.1, t.0)`, `let (x, y) = t; (y, x)`) are; else each
+    /// element's own loans decide (`own`). A view the literal itself takes
+    /// is checked where it is taken (`(&x, &x)`, `(&x, p)`: the loan check
+    /// reports it there), so a pair is left to it when both are taken in the
+    /// literal, or one is a view of a place taken there (not through a view;
+    /// `SK_ELEMS`).
     fn apart_elems(var self, b: *Bd, st: *const LState, elems: VL, span: Span, errs: *[dyn]Found) {
         let ids = b.list(elems);
         let sk = Skip { kind: SK_ELEMS, span: span, per_loan: false };
@@ -6544,9 +6752,9 @@ impl Loans {
             let rk = b.paths.recs[path].rk;
             let rid = b.paths.recs[path].rid;
             let param = self.loans[l].param >= 0;
-            // (A copy of a `'static` placeholder is allowed: loans.rs's
-            // `placeholder`, SH5d's; on sh5g alone it pended lt1, plan §50.2,
-            // and became this call at the merge, §53.)
+            // (A copy of a `'static` placeholder is allowed: SH5d's; on sh5g
+            // alone it pended lt1, plan §50.2, and became this call at the
+            // merge, §53.)
             if self.static_placeholder(b, l) {
                 continue;
             }
@@ -6585,7 +6793,7 @@ pub struct FW {
 }
 
 impl Loans {
-    /// `Ev::Flow`'s transfer (`flow`, milestone LT1+, plan §38.35 F2, F5):
+    /// `Ev.Flow`'s transfer (`flow`, milestone LT1+, plan §38.35 F2, F5):
     /// the write closure `Λw` from `lent`'s writable loans (each local
     /// place that can hold views, and the writable loans that local holds;
     /// the parameters' targets; unknown roots), then `F` (what `from` holds)
@@ -6594,7 +6802,8 @@ impl Loans {
     /// snapshots of those), whose records are forgotten with the merge's.
     /// A parameter root is F5's: at a call, `F` must live for what that
     /// parameter points to, and the function flows; an unknown root
-    /// refuses a non-empty `F`. (F2 step 3's check is debug-only in klc.)
+    /// refuses a non-empty `F`. (F2 step 3's check runs only under `klc
+    /// --self-check`, `SC_LOANS`.)
     fn flow(var self, b: *Bd, st: *LState, x: i64, chk: bool) -> Option<Found> {
         let lent = b.lv(b.flows[x].lent);
         let from = b.lv(b.flows[x].from);
@@ -6736,8 +6945,8 @@ impl Loans {
             }
         }
         // (LT1x's `merge`, then U's records forgotten and a split
-        // parameter's seeded again: `reseed` at both sites, as klc's
-        // loans.rs 1497–1500; SH5d's merge with SH5f-2.)
+        // parameter's seeded again: `reseed` at both sites, `merge`'s and
+        // here; SH5d's merge with SH5f-2.)
         self.merge(b, st, b.flows[x].lent);
         var none: [dyn]i64 = [];
         for v in u2.iter() {

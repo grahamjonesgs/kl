@@ -1,6 +1,5 @@
-//! The ownership stage's driver (ported from check.rs between hooks B and C,
-//! with own.rs's and borrow.rs's per-function entry points). Stage:
-//! ownership; it runs every other ownership module in klc's order.
+//! The ownership stage's driver, from hook B to hook C. Stage: ownership; it
+//! runs every other ownership module, in the order `run_checked` gives.
 //!
 //! `run_checked(p, regions, c, whole, borrow_whole, borrow, apply)` is the
 //! pipeline's step (pipeline.kl, mono.kl via `check_run`): `hoist_lends`,
@@ -11,8 +10,8 @@
 //! `held_value_gates` and `xpart_gates`; the xpart set, closed under direct
 //! calls; pass 2 on the callers of xpart functions; LT1+'s `flow_passes` and
 //! flow.kl's gates; and `drops.apply` when `apply` and no error. The results
-//! are `Checked`: each pass's diagnostics in klc's order (`own`, `borrow`,
-//! `gates`, `items`), `xpart`, `flowing`, and the held results' classes.
+//! are `Checked`: each pass's diagnostics, in the order pipeline.kl reports
+//! them (`own`, `borrow`, `gates`, `items`), `xpart`, `flowing`, and the held results' classes.
 //! Other entry points: `held_classes` / `Classes` (which view of a parameter a
 //! held result is: place, child or copy, graph.kl's `HC_*`), `view_items`
 //! (the rule for an `impl` whose associated type is a view), `held_texts` (the language server's hover), `hidden_names`
@@ -52,11 +51,12 @@ use ast;
 use flow;
 use ide;
 
-/// borrow.rs's `check_one_in` after the builder: the builder's errors, the moves, the loans (with
-/// the drops' analysis `fd` of the function's graph), the escape and overwrite warnings, into
-/// `out`; whether the loans accepted a store across a parameter's parts (`cross`, LT1x's: klc
-/// then runs pass 2), and whether a flow reached what a parameter points to (`flows`, LT1+'s F3:
-/// the function flows; SH5f2).
+/// One function's borrow check, after its graph is built: the builder's errors, the moves, the
+/// loans (live: the drop points of `fd`, the drops' analysis of the graph, that drop something),
+/// the escape and overwrite warnings, into `out`; whether the loans accepted a store across a
+/// parameter's parts (`cross`, LT1x: the function is xpart, and `run_checked` runs pass 2 on its
+/// callers), and whether a flow reached what a parameter points to (`flows`, LT1+'s F3: the
+/// function flows; SH5f2).
 pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool, flows: *bool) {
     for e in bd.errors.iter() {
         out.push(e.clone());
@@ -80,9 +80,11 @@ pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: 
     moves.overwrites(bd, out);
 }
 
-// ---- SH5c: borrow.rs's held results' classes, and `view_items` ------------
+// ---- SH5c: the held results' classes, and `view_items` --------------------
 
-/// borrow.rs's `Classes` as klk computes it: each candidate's class.
+/// Each candidate's held result (milestone V-b, plan §37.4.3, VB28, VB48), by
+/// function (`m`): its class and part (`ClassRec`; `some` false: ⊤, it returns
+/// no view). The candidates (`cands`) are `held_candidates`'.
 pub struct Classes {
     m: collections.HashMap<i64, ClassRec>,
     cands: [dyn]i64,
@@ -99,7 +101,7 @@ fn top() -> ClassRec {
     ClassRec { class: HC_COPY, some: false, part: [], exact: false }
 }
 
-/// borrow.rs's `held_candidates`: the functions `held_classes` judges, a
+/// The functions `held_classes` judges: each a
 /// function with a body returning a view, whose one view source's target
 /// is a view struct (an F8 pointee only in an F8 function), routed by its
 /// lifetimes only from that parameter's held ones (LD102, LD20).
@@ -223,13 +225,15 @@ fn classes_start(p: *Program) -> Classes {
     cls
 }
 
-/// borrow.rs's `held_classes` (milestone V-b, plan §37.4.3, VB48): the
-/// held results' greatest fixpoint. Every candidate starts at (held copy,
-/// ⊤); each is run (`class_run`) under the current values, callees first
-/// (a depth-first post-order of the candidates' call graph), and one whose
-/// class moved has its callers run again, until nothing changes, in
-/// ascending order: klc's since KF8 (its `callees` a `BTreeMap`, plan §56),
-/// so the reruns' order is klc's too.
+/// The held results' greatest fixpoint (milestone V-b, plan §37.4.3, VB48):
+/// every candidate starts at (held copy, ⊤); each is run (`class_run`: its
+/// loans under the current values, their errors kept, not reported), callees
+/// first (a depth-first post-order of the candidates' call graph), and one
+/// whose returns are weaker is lowered (the class to child, then place; the
+/// part to the common start of its returns' parts, never longer than
+/// before). One that moved has its callers run again, queued in ascending
+/// order (KF8, plan §56: the order of the runs doesn't depend on a table's),
+/// until nothing changes. Sound by induction on the call depth.
 pub fn held_classes(bd: *Bd) -> Classes {
     var cls = classes_start(&bd.p);
     let n = cls.cands.len;
@@ -314,10 +318,12 @@ pub fn held_classes(bd: *Bd) -> Classes {
     cls
 }
 
-/// borrow.rs's `view_items` (milestone V-b, plan §37.9.1, VB15, VB37): an
-/// `impl` whose associated type is a view: each of its methods returning
-/// a view returns only what its view parameter's view struct holds (held
-/// copy or child), or static views. Its diagnostics into `out`.
+/// An `impl` whose associated type is a view (milestone V-b, plan §37.9.1,
+/// VB15, VB37): each of its methods returning a view returns only what its
+/// view parameter's view struct holds (held copy or child), or static views
+/// (no view parameter). Else an item could view the iterator itself, and
+/// change when it advances (Rust has no lending iterators either). Its
+/// diagnostics into `out`.
 pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) {
     var any = false;
     let ni0 = p.tys.traits.impls.len;
@@ -400,17 +406,17 @@ pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) {
     }
 }
 
-// ---- SH5a2: check.rs's own, borrow (pass 1) and hidden_names ----------------
+// ---- SH5a2: the ownership passes, and hidden_names -------------------------
 
-/// What `run_checked` found: each pass's diagnostics in klc's order.
+/// What `run_checked` found: each pass's diagnostics, kept apart in the
+/// order pipeline.kl reports them (`own`, `borrow`, `gates`, `items`).
 pub struct Checked {
     own: [dyn]Diag,
     borrow: [dyn]Diag,
     gates: [dyn]Diag,
     /// `view_items`' (SH5c).
     items: [dyn]Diag,
-    /// The xpart functions (`check_with`'s, LT1x, SH5d): each with its
-    /// witness.
+    /// The xpart functions (LT1x, SH5d): each with its witness.
     xpart: [dyn]XP,
     /// SH5f2: the functions found to flow (LT1+'s F3), sorted, where the
     /// borrow check ran (`ran`).
@@ -451,17 +457,18 @@ impl Checked {
     }
 }
 
-/// check.rs between hooks B and C (drops.rs's `run` with the checks, SH5a2):
-/// the lends hoisted, the exits numbered, the `Own` calls' regions filled,
-/// own.rs's run on each function with a body, then (`borrow`: no error
-/// before it) borrow.rs's pass 1 on each (`check_with`'s, its dedup) and
-/// `held_value_gates`; the drops' plans applied when `apply` and no error.
+/// The ownership stage from hook B to hook C (SH5a2): the lends hoisted, the
+/// exits numbered, the `Own` calls' regions filled, holders.kl's `own_run`
+/// on each function with a body; then, when `borrow` and no error before it,
+/// the held results' classes and pass 1 of the borrow check on each function
+/// (its graph, its drops' analysis, `check_run`).
 ///
 /// LT1x (SH5d): pass 1's `cross` stores make the xpart set, closed under
 /// direct calls (R2); `xpart_gates` (R3) and pass 2 on the callers of an
-/// xpart function follow, as klc's `check_with`. LT1+'s flow passes and
-/// F6's gates follow (SH5f2, `flow_passes`), with the xpart set, as
-/// klc's.
+/// xpart function follow. LT1+'s flow passes and F6's gates follow (SH5f2,
+/// `flow_passes`), with the xpart set. Then each problem once,
+/// `held_value_gates` and `view_items`; the drops' plans are applied when
+/// `apply` and no error.
 pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
@@ -481,8 +488,8 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
     if c.has_errors() {
         run_b = false;
     }
-    // (The editor's `build` notes: only where klc runs the borrow check,
-    // SH6e; the drops' graphs alone keep none.)
+    // (The editor's `build` notes: only where the borrow check runs, SH6e;
+    // the drops' graphs alone keep none.)
     let rec_was = graph.REC;
     graph.REC = rec_was && run_b;
     var bd = Bd.new(q);
@@ -491,7 +498,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
     var cls = Classes.new();
     if run_b {
         cls = held_classes(&bd);
-        // (`--self-check`, SH6i: borrow.rs's `elision_agrees`.)
+        // (`--self-check`, SH6i: selfcheck.kl's `elision_agrees`.)
         if let Some(h) = hir.SC_AT {
             h(&bd.p, 2, hir.NO_IDS[..]);
         }
@@ -514,9 +521,9 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
         }
         fns.push(f);
         bd.build(f);
-        // (borrow.rs runs `check_one_in`, the drops' analysis with it, with
-        // `Defs::f8` on exactly in an F8 function, `with_f8`, as the graph
-        // was built: SH5f1's F8 records are klk's.)
+        // (The drops' analysis and the check run with the F8 mode on
+        // exactly in an F8 function (`f8_enter`), as the graph was built:
+        // SH5f1.)
         let old8 = bd.p.f8_enter(f);
         let fd = drops.analyse(&bd);
         var r = FnRun { ds: [], flows: false };
@@ -546,9 +553,8 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
             xpart_close(&xp, fns[..], &calls);
             xpart_gates(&bd.p, fns[..], &xp, &gates);
             // Pass 2: the functions calling an xpart function, again, with
-            // the merges (and pass 1's flowing set, growing: klc's
-            // `check_one(.., &set, &flowing)`); their diagnostics and
-            // drops' plans replace pass 1's.
+            // the merges (and pass 1's flowing set, growing as pass 2 finds
+            // more); their diagnostics and drops' plans replace pass 1's.
             bd.xpart = xp_set(&xp);
             bd.flowing = collections.HashSet.new();
             for g in flowing.iter() {
@@ -581,7 +587,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
     }
     if run_b && flowing.len > 0 {
         // (SH5f2: LT1+'s flow passes and F6's gate, with the xpart set
-        // (klc's `check_one(.., &set, &flowing)`).)
+        // still in `bd.xpart`.)
         flow_passes(&bd, fns[..], &flowing, &all, &per, &gates);
     }
     bd.xpart = collections.HashSet.new();
@@ -626,8 +632,8 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, borrow: bool, apply: 
     take(&bd.p)
 }
 
-/// One function's borrow check in `run_checked` (`check_one_in` after the
-/// builder): its diagnostics, and whether it flows (LT1+'s F3, SH5f2).
+/// One function's borrow check in `run_checked` (`check_run`): its
+/// diagnostics, and whether it flows (LT1+'s F3, SH5f2).
 pub struct FnRun {
     ds: [dyn]Diag,
     flows: bool,
@@ -643,10 +649,12 @@ pub fn check_run(bd: *Bd, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
     r.flows = flows;
 }
 
-/// borrow.rs `held_value_gates` (milestone LT1x's fix round 1, LT2x's
-/// LD561): a function value in a global's or constant's value can't have a
-/// `box dyn ... + 'a` or a `'static` parameter in its signature, or be an
-/// xpart function (R3, B1; SH5d), else a flowing one (LT1+'s F6, SH5f2).
+/// The function-value gates for what no body's check sees (milestone LT1x's
+/// fix round 1, LT2x's LD561): a function value in a global's or constant's
+/// value can't have a `box dyn ... + 'a` or a `'static` parameter in its
+/// signature (LD36, B0), or be an xpart function (R3, B1; SH5d), else a
+/// flowing one (LT1+'s F6, SH5f2). In a body, graph.kl's builder (LD36),
+/// `xpart_gates` (R3) and flow.kl's `flowing_gates` (F6) refuse them.
 fn held_value_gates(p: *Program, xp: *const [dyn]XP, flowing: *const collections.HashSet<i64>, out: *[dyn]Diag) {
     var order: [dyn]i64 = [];
     for g in p.globals.iter() {
@@ -694,11 +702,12 @@ fn held_value_gates(p: *Program, xp: *const [dyn]XP, flowing: *const collections
     }
 }
 
-// ---- SH5d: check_with's xpart (milestone LT1x, plan §38.28) -----------------
+// ---- SH5d: the xpart functions (milestone LT1x, plan §38.28) ---------------
 
-/// borrow.rs's `Xpart`'s entry: an xpart function and the callee it
-/// reaches one through (`w`; -1: it stores across its parameter's parts
-/// itself, R1). Kept sorted by `f`.
+/// A function that stores across its parameters' parts (an xpart function,
+/// milestone LT1x, R2) and the callee it reaches one through (`w`, its
+/// witness; -1: it stores across its parameter's parts itself, R1). A list
+/// of them is kept sorted by `f`.
 pub struct XP {
     f: i64,
     w: i64,
@@ -722,7 +731,8 @@ pub fn xp_at(xs: *const [dyn]XP, f: i64) -> i64 {
     -1
 }
 
-/// `xpart.insert(f, w)` where `f` isn't there yet.
+/// `f` with the witness `w` put into `xs`, unless `f` is there already
+/// (it keeps its witness).
 pub fn xp_put(xs: *[dyn]XP, f: i64, w: i64) {
     var lo = 0;
     var hi = xs.len;
@@ -740,9 +750,9 @@ pub fn xp_put(xs: *[dyn]XP, f: i64, w: i64) {
     xs.insert(lo, XP { f: f, w: w });
 }
 
-/// `f` in `xs` with the witness `w`, replacing one it has (a BTreeMap's
-/// `insert`: borrow.rs `check_with`'s `xpart.insert(i, None)` over the
-/// seed; the SH5d review's NIT 1).
+/// `f` in `xs` with the witness `w`, replacing one it has (instcheck.kl:
+/// an instance that stores across parts itself, over the seed's witness;
+/// the SH5d review's NIT 1).
 pub fn xp_set_w(xs: *[dyn]XP, f: i64, w: i64) {
     let k = xp_at(xs, f);
     if k >= 0 {
@@ -752,7 +762,7 @@ pub fn xp_set_w(xs: *[dyn]XP, f: i64, w: i64) {
     }
 }
 
-/// The xpart functions, as a set (the builder's `xpart`).
+/// The xpart functions, as a set (the builder's `Bd.xpart`).
 pub fn xp_set(xs: *const [dyn]XP) -> collections.HashSet<i64> {
     var out: collections.HashSet<i64> = collections.HashSet.new();
     for x in xs.iter() {
@@ -761,7 +771,8 @@ pub fn xp_set(xs: *const [dyn]XP) -> collections.HashSet<i64> {
     out
 }
 
-/// klc's `final xpart [..]` line's list: `(F<f> F<w>)`, `-` for none.
+/// An xpart list as text, `[(F<f> F<w>) ...]`, `-` for no witness (the
+/// unit test's; the retired comparison's `final xpart` line).
 pub fn xp_text(out: *String, xs: *const [dyn]XP) {
     append(out, "[");
     for j in 0..xs.len {
@@ -786,8 +797,9 @@ fn call_target(p: *Program, g: i64, ts: i64) -> i64 {
     }
 }
 
-/// borrow.rs's `direct_callees` (milestone LT1x, R2): the functions `i`'s
-/// body calls directly, an `impl`'s own where `vs_impl_fn` finds it;
+/// The functions function `i`'s body calls directly (milestone LT1x, R2):
+/// each `ExprKind.Call`'s callee, an `impl`'s own function where
+/// `vs_impl_fn` finds it;
 /// sorted.
 pub fn direct_callees(p: *Program, i: i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
@@ -816,8 +828,9 @@ pub fn direct_callees(p: *Program, i: i64) -> [dyn]i64 {
 }
 
 /// R2 (milestone LT1x): `xp` closed under direct calls among `fns` (each
-/// with its callees `calls`, in order), round by round as klc's: each
-/// caller not yet in it, with the first of its callees (ascending) in it.
+/// with its callees `calls`, in order), round by round: each caller not
+/// yet in it joins, with the first of its callees (ascending) that was in
+/// it when the round started as its witness.
 pub fn xpart_close(xp: *[dyn]XP, fns: []const i64, calls: *const [dyn][dyn]i64) {
     loop {
         var mf: [dyn]i64 = [];
@@ -856,7 +869,10 @@ pub fn calls_xpart(xp: *const [dyn]XP, calls: *const [dyn][dyn]i64, j: i64) -> b
     false
 }
 
-/// borrow.rs's `xpart_what`: what an xpart function does, for messages.
+/// What an xpart function does, for messages: "stores into one of its
+/// parameter's parts from another", or "calls `Lexer.peek`, which stores
+/// into one of its parameter's parts from another" (the fix round's MINOR
+/// 3: a function xpart by R2 alone may have no parameter).
 pub fn xpart_what(p: *Program, xp: *const [dyn]XP, g: i64) -> String {
     var chain: [dyn]i64 = [];
     var at = g;
@@ -880,7 +896,7 @@ pub fn xpart_what(p: *Program, xp: *const [dyn]XP, g: i64) -> String {
     format("stores into one of its parameter's parts from another")
 }
 
-/// borrow.rs's `XPART_NOT_YET`, R3's note.
+/// R3's note (milestone LT1x).
 let XPART_NOT_YET: str = "a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that";
 
 /// The part of `s` after its last `.` (and `:`, with `colon`).
@@ -902,10 +918,12 @@ fn trait_name(p: *Program, t: i64) -> String {
     format("a trait")
 }
 
-/// borrow.rs's `xpart_gates` (milestone LT1x, R3, LD152): an xpart
-/// function is reached only by a direct call in a plain function. Its
-/// value, and a call of it in a closure's body, a trait's method or an
-/// `export fn`, are errors, into `out`.
+/// R3 (milestone LT1x, plan §38.28, LD152): an xpart function is reached
+/// only by a direct call in a plain function, whose caller can merge. Its
+/// value, and a call of it in a closure's body, a trait's method (an
+/// `impl`'s, `Drop`'s, a provided body) or an `export fn`, are errors, into
+/// `out`: what calls those can't see what they call. (A function value
+/// outside any body: `held_value_gates`.)
 pub fn xpart_gates(p: *Program, fns: []const i64, xp: *const [dyn]XP, out: *[dyn]Diag) {
     for id in fns {
         let full = p.msg_name(id);
@@ -990,8 +1008,8 @@ fn is_export(a: ast.FnAbi) -> bool {
     }
 }
 
-/// check.rs `HIDDEN_O`: the hidden locals of Option and Result (milestone
-/// O), and what the messages call them.
+/// The hidden locals the checker makes (Option's and Result's, milestone O,
+/// and a few others), and what messages call them instead.
 let HIDDEN_N: [11]str = ["failed$", "left$", "right$", "value$", "error$", "let-else$", "timeout$", "wait$", "let$tmp", "lent$", "insert.value$"];
 let HIDDEN_W: [11]str = [
     "the value `unwrap` or `expect` panics with",
@@ -1088,9 +1106,10 @@ fn hidden_fix(s: str) -> String {
     out
 }
 
-/// check.rs `hidden_names`: a method call's temporary receiver is the
-/// hidden local `self$T.f$` (milestone R), Option's and Result's hidden
-/// locals are milestone O's: the messages that name one say what it is.
+/// A method call's temporary receiver is the hidden local `self$T.f$`
+/// (milestone R), and `HIDDEN_N` lists the others: the messages, notes and
+/// helps that name one say what it is instead ("the temporary receiver of
+/// `T.f`").
 pub fn hidden_names(ds: *[dyn]Diag) {
     for i in 0..ds.len {
         var any = hidden(ds[i].msg[..]);
@@ -1159,10 +1178,11 @@ test fn xpart_closes_under_direct_calls() {
 
 // ---- SH5f2: milestone LT1+'s flow passes (plan §38.35, F3, F6) ----------
 
-/// borrow.rs `check_with`'s flow passes (milestone LT1+, F3, LD506): the
-/// direct callers of the functions found to flow (`flowing`, sorted, from
-/// pass 1), checked again with `Ev::Flow` at those calls, in order (the set
-/// growing within a round, as klc's), their diagnostics and drops' plans
+/// The flow passes (milestone LT1+, F3, LD506): the direct callers of the
+/// functions found to flow (`flowing`, sorted, from pass 1), checked again
+/// with `Ev.Flow` at those calls, in order (the set growing within a round:
+/// a caller checked later sees one found earlier), their diagnostics and
+/// drops' plans
 /// replacing the earlier run's (`per`, `all`, by `fns`' index), until no
 /// more is found to flow; then F6's `flowing_gates` into `gates`.
 pub fn flow_passes(bd: *Bd, fns: []const i64, flowing: *[dyn]i64, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag) {
@@ -1216,9 +1236,10 @@ pub fn flow_passes(bd: *Bd, fns: []const i64, flowing: *[dyn]i64, all: *[dyn]dro
     }
 }
 
-/// ide.rs's `held_results` (milestone V-b, plan §37.4.3; LT1x; LT1+'s
-/// T1), for the hover, where the borrow check ran: each line at its
-/// function's span (SH6e).
+/// The hover's lines for the held results' classes (milestone V-b, plan
+/// §37.4.3), the xpart functions (LT1x) and the functions with a store
+/// effect (LT1+'s T1), where the borrow check ran: each line at its
+/// function's span, instances left out (SH6e).
 pub fn held_texts(p: *Program, c: *const Checked, out: *[dyn]HeldText) {
     let n = c.classes.len();
     for i in 0..n {
@@ -1246,7 +1267,7 @@ pub fn held_texts(p: *Program, c: *const Checked, out: *[dyn]HeldText) {
         out.push(HeldText { span: p.funcs[f].span, text: line });
     }
     // (LT1x, plan §38.28: a function that stores across its parameter's
-    // parts, or calls one that does; by function, as klc's map.)
+    // parts, or calls one that does; in function order.)
     var xs: [dyn]i64 = [];
     for x in c.xpart.iter() {
         moves.s_insert(&xs, x.f);

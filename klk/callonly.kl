@@ -1,6 +1,5 @@
-//! Call-only and result-only type parameters (ported from the Rust klc's check/callonly.rs;
-//! milestone J, SH5b). Stage: check, run after every body is checked and
-//! before the ownership stages.
+//! Call-only and result-only type parameters (milestone J, SH5b). Stage: check,
+//! run after every body is checked and before the ownership stages.
 //!
 //! A generic function's parameter `F` with an `Fn`-family bound is *call-only*
 //! when closures given for it may hold views (borrows) that never escape the
@@ -29,9 +28,9 @@
 //! names.kl's `Names` (signatures, impls, trait methods), expand.kl's
 //! instances, types.kl and hir.kl's arenas.
 //!
-//! Invariants: the pass runs only when no function is pending (no body missing);
-//! established in pipeline.kl `checked_parts`, relied on here (a missing body
-//! could change a verdict).
+//! Invariants: the pass runs after the checker has checked every body (nothing is
+//! left pending since SH5h-2); pipeline.kl `checked_parts` runs it there, and it is
+//! relied on here (a missing body could change a verdict).
 
 use diag.{Span, Diag, Diags, Note};
 use diag;
@@ -46,18 +45,18 @@ use check;
 use collections;
 use expand;
 
-/// How a type mentions the parameter being judged (klc's `M`): not at
-/// all; as one of the values the rule allows (`F`, `*F`, `*const F`, a
-/// closure holding one by value; `R`, `Option<R>`, `Result<R, E>`);
-/// only inside closures that hold a view of it (call-only), or only in a
-/// closure's result (result-only); anywhere else.
+/// How a type mentions the parameter being judged: not at all; as one of
+/// the values the rule allows (`F`, `*F`, `*const F`, a closure holding one
+/// by value; `R`, `Option<R>`, `Result<R, E>`); only inside closures that
+/// hold a view of it (call-only), or only in a closure's result
+/// (result-only); anywhere else.
 let M_NO: i64 = 0;
 let M_VAL: i64 = 1;
 let M_FREE: i64 = 2;
 let M_BAD: i64 = 3;
 
-/// The checked functions by id: each one's index in the checker's list,
-/// -1 for none (no body: klc's `funcs` map).
+/// The checked functions by id: each one's index in the checker's list
+/// (`check.Done`), -1 for one without a checked body.
 pub struct Bodies {
     at: [dyn]i64,
 }
@@ -110,7 +109,9 @@ pub fn has(xs: []const i64, x: i64) -> bool {
     false
 }
 
-/// The parameter judged (klc's `Ctx`, less what is passed beside it).
+/// The parameter judged: its id and name, and whether the rule is
+/// result-only's (else call-only's). What the walk reads beside it is
+/// `Env`.
 struct Cx {
     p: i64,
     pname: String,
@@ -986,14 +987,13 @@ pub fn impls_keep(g: *Names, v: *const Verdicts, diags: *Diags) {
     }
 }
 
-/// A call's place and the parameter it gave an argument for (klc's
-/// `(Span, ParamId)`).
+/// A call's place and the parameter it gave an argument for.
 pub struct SpanParam {
     span: Span,
     p: i64,
 }
 
-/// Why V-a's rule can't rescue J's obligation at `at` (viewparams.rs).
+/// Why V-a's rule can't rescue J's obligation at `at` (viewparams.kl).
 pub struct JWhy {
     at: SpanParam,
     why: Reason,
@@ -1012,8 +1012,9 @@ fn sp_in(xs: []const SpanParam, span: Span, p: i64) -> bool {
     false
 }
 
-/// jlib.rs `adapter_fn`: one of J's lazy adapters (`Iterator.map`, ...):
-/// its method's name and its struct's, else None.
+/// The lazy adapter of J's that function `f` is (the prelude's
+/// `Iterator.map`, ...), as its method's name and the struct it makes;
+/// None for any other function.
 pub fn adapter_fn(g: *const Names, f: i64) -> Option<(String, String)> {
     if f < 0 || f >= g.funcs.len {
         return None;

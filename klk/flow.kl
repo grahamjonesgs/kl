@@ -6,10 +6,9 @@
 //! value in any body (a closure's or an instance's included; a global's or
 //! constant's value is ownstage.kl's `held_value_gates`), and `flowing_value`
 //! builds that error. Both are called from ownstage.kl. The flow passes
-//! themselves are ownstage.kl's `flow_passes`, with the direct calls they
-//! follow and the functions whose flow membership anything reads (R2) from
-//! `direct_callees` and `referenced` there; loans.kl's `flow` is the
-//! per-function transfer (F2, F5).
+//! themselves are ownstage.kl's `flow_passes`, which follow the direct calls
+//! that `direct_callees` finds there; loans.kl's `flow` is the per-function
+//! transfer (F2, F5).
 //!
 //! Relies on: hir.kl `Program` (`FuncRef` expressions), diag.kl.
 

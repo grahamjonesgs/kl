@@ -1,11 +1,11 @@
-//! Syntax tree: the arenas that hold a parsed program (ported from the Rust klc's ast.rs).
+//! Syntax tree: the arenas that hold a parsed program.
 //!
 //! Stage: front end, the data the parser produces and every later stage reads.
 //!
 //! Every `Expr`, `Stmt`, `Pattern`, `TypeExpr` and `Block` is a node of an arena
 //! in `Ast`, named by its index (an `i64`); so is every element of a list, and
 //! each list is a `List`, a run of node ids in the shared pool `Ast.ids`. A
-//! `Box<T>` is the id of the `T`. Names and literal bytes are symbols
+//! node that holds another holds its id. Names and literal bytes are symbols
 //! (symtab.kl). Nothing in a node owns memory, so a node copies as a value, and
 //! one `Ast` holds every module of a program (the files share one position space).
 //!
@@ -14,8 +14,11 @@
 //! `ExprKind`, `PatKind`, `Stmt`, `Module`; `Ast.clone_expr` and its kin copy a
 //! subtree (used by parser.kl to copy a written type).
 //!
-//! Shape: tuple variants where ast.rs has struct variants (dump.kl prints them
-//! with ast.rs's field names); `Wide` for ast.rs's u128 and i128.
+//! Shape: variants are tuples; where a variant's fields have names (`Stmt.Let`'s
+//! `name, mutable, ty, init`), its comment gives them in order, and `dump-ast`
+//! (dump.kl) prints them with those names, the retired Rust klc's form, which
+//! the stored dumps hold. An integer literal is a `Wide` (Kl has no 128-bit
+//! integers).
 //!
 //! Relies on: diag.kl (`Span`), symtab.kl (symbol ids), wide.kl.
 //! Built by parser.kl; read by modules.kl, merge.kl, collect.kl, names.kl, check.kl
@@ -37,7 +40,9 @@ pub struct List {
     len: i64,
 }
 
-/// `(u128, Span)` (or `(i128, Span)`, `VariantDecl.value`).
+/// A number written in a declaration and its span: a device's address, an interrupt's source,
+/// a register's offset, a period, a bit field's width, the value an `ack` writes, or an enum
+/// variant's tag (`VariantDecl.value`, the only one that may be negative).
 pub struct NumSpan {
     v: Wide,
     span: Span,
@@ -66,12 +71,13 @@ pub struct BoundRef {
     name: Ident,
     paren: Option<Span>,
     args: List,
-    /// `(Ident, TypeExpr)`s: `Binding`s.
+    /// Its `Binding`s, after the arguments (`Item = u8`).
     bindings: List,
     span: Span,
 }
 
-/// `(Ident, TypeExpr)`: a bound's binding, an `impl`'s associated type.
+/// A name and a type (an id): a bound's binding (`Item = u8`), or an `impl`'s associated
+/// type's value.
 pub struct Binding {
     name: Ident,
     ty: i64,
@@ -146,7 +152,10 @@ pub struct ImplDecl {
     span: Span,
 }
 
-/// ast.rs's `Decl { provided }` and `Impl { id }`.
+/// How a function of a `trait` or a trait's `impl` belongs to it (milestone W). `Decl(provided)`:
+/// a method declared in `trait T { ... }`, with a body (provided) or without (`;`, required);
+/// `MethodDecl.ty` is the trait's name. `Impl(id)`: a function of `impl Trait for Type { ... }`,
+/// the `impl`'s id (`ImplDecl.id`).
 pub enum TraitPart {
     Decl(bool),
     Impl(u32),
@@ -164,7 +173,7 @@ pub struct GlobalDecl {
     owner: Option<Ident>,
 }
 
-/// `(Vec<u8>, Span)`: an attribute's value, a symbol.
+/// An attribute's value, the string after `=` (a symbol of its bytes), and its span.
 pub struct SymSpan {
     sym: i64,
     span: Span,
@@ -205,7 +214,8 @@ pub struct DeviceDecl {
     irqs: List,
 }
 
-/// `(Ident, Ident, (u128, Span))`.
+/// An interrupt's acknowledgement (`ack Blit.status = 2`): the register (device and name) and
+/// the value written.
 pub struct Ack {
     dev: Ident,
     reg: Ident,
@@ -224,7 +234,8 @@ pub enum Mode {
     RW,
 }
 
-/// `(Mode, Option<TypeExpr>, Span)`.
+/// A register's mode with its value type, if any (`RW u16`, or `W u16, R u32` when reads and
+/// writes differ).
 pub struct RegMode {
     mode: Mode,
     ty: Option<i64>,
@@ -248,7 +259,8 @@ pub struct RegFieldDecl {
     span: Span,
 }
 
-/// `(String, Ident)`: a `T: 'a`.
+/// A `T: 'a` bound, in a function's generics or its `where` clause (milestone LT2u, LD604): the
+/// type parameter's name (a symbol) and the lifetime.
 pub struct TOutlives {
     name: i64,
     lt: Ident,
@@ -272,7 +284,7 @@ pub struct FnDecl {
     attrs: List,
 }
 
-/// `(Recv, Span)`.
+/// A method's receiver and the span of its declaration (`self`, `var self`, `self: Self`).
 pub struct RecvAt {
     recv: Recv,
     span: Span,
@@ -330,8 +342,9 @@ pub struct EnumDecl {
 
 pub struct VariantDecl {
     name: Ident,
+    /// The types in `C(T1, T2)`; None for a variant without values.
     fields: Option<List>,
-    /// An i128.
+    /// An explicit tag value `= N` (or `= -N`), and its span.
     value: Option<NumSpan>,
 }
 
@@ -382,15 +395,27 @@ pub struct Block {
     span: Span,
 }
 
-/// ast.rs's struct variants: `Let { name, mutable, ty, init }`, `Assign {
-/// op, place, value, span }`, `Expr { expr, semi }`, `LetElse { pat,
-/// mutable, ty, init, els, span }`.
+/// A statement. Ids are of `Expr`s unless said; `ty` is a `TypeExpr` id.
 pub enum Stmt {
+    /// `let x: T = e;` or `var x: T = e;`: `Let(name, mutable, ty, init)`.
     Let(Ident, bool, Option<i64>, i64),
+    /// `place = e;`, or a compound assignment `place op= e;` when `op` is set:
+    /// `Assign(op, place, value, span)`.
     Assign(Option<BinOp>, i64, i64, Span),
+    /// `defer stmt;`: run `stmt` (a `Stmt` id) when the enclosing block is left.
     Defer(i64),
+    /// `wait until cond;`: poll until `cond` holds.
     WaitUntil(i64, Span),
+    /// An expression evaluated for its effect: `Expr(expr, semi)`. `semi` is false for a
+    /// block-like expression (`if`, `while`, ...) written without `;`, whose value must then
+    /// be `()`.
     Expr(i64, bool),
+    /// `let PATTERN = e else { ... };` (milestone O): `LetElse(pat, mutable, ty, init, els,
+    /// span)`, `pat` a `Pattern` id, `els` a `Block` id. The pattern's names are bound for the
+    /// rest of the block (with `var`, as variables); when it doesn't match, the `else` block
+    /// runs, which must not end normally. `span` is from `let` to the `;`. Without `else`
+    /// (milestone Q: `let (a, b) = e;`) the pattern must match every value. A type may follow
+    /// the pattern (`let (a, b): (u8, u8) = ...;`).
     LetElse(i64, bool, Option<i64>, i64, Option<i64>, Span),
 }
 
@@ -461,89 +486,136 @@ pub struct Expr {
     span: Span,
 }
 
-/// Ids are of `Expr`s unless said. `StructLit` is ast.rs's `StructLit {
-/// name, fields }`, its fields `FieldInit`s.
+/// An expression's kind. Ids are of `Expr`s unless said; a type is a `TypeExpr` id, a block a
+/// `Block` id, a pattern a `Pattern` id.
 pub enum ExprKind {
     Int(Wide),
+    /// A float literal (milestone N): an f64's bits.
     Float(u64),
     Char(u8),
     Bool(bool),
-    /// A symbol of the bytes.
+    /// A string literal: a symbol of its bytes.
     Str(i64),
     Name(i64),
+    /// `null`, a pointer of the expected type.
     Null,
+    /// `&place`.
     AddrOf(i64),
+    /// `*pointer`.
     Deref(i64),
+    /// `box e` (milestone Y): `e`'s value moved into a new heap block, a `box T`.
     BoxNew(i64),
-    /// A type, and the count.
+    /// `alloc(T)` or `alloc([]T, n)`: the type, and the count.
     Alloc(i64, Option<i64>),
-    /// The op, a type, the field.
+    /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone H): the op, the type, the
+    /// field (a name, or a tuple's index). A compile-time integer, like a literal.
     Layout(LayoutOp, i64, Option<Ident>),
+    /// `Name { field: e, ... }`: `StructLit(name, fields)`, its fields `FieldInit`s.
     StructLit(Ident, List),
+    /// `[a, b, c]`.
     ArrayLit(List),
+    /// `[value; N]`; N is a constant expression, as in `[N]T`.
     ArrayRepeat(i64, i64),
     Unary(UnOp, i64),
     Binary(BinOp, i64, i64),
-    /// The value, a type.
+    /// `e as T`: the value, the type.
     Cast(i64, i64),
+    /// `callee(args)`: a function, a built-in, a function value, or an enum variant with values
+    /// (`Shape.Circle(5)`).
     Call(i64, List),
     Field(i64, Ident),
-    /// Types.
+    /// `e.<A, B>` (milestone U): explicit type arguments (types) of a generic function, type or
+    /// method, `max.<i64>`, `Stack.<i64>.new()`.
     TypeArgs(i64, List),
     Index(i64, i64),
+    /// `base[lo..hi]`, either bound optional, or `base[lo..=hi]` (the flag set; `hi` is then
+    /// present).
     Slice(i64, Option<i64>, Option<i64>, bool),
-    /// The condition, a block, the `else`.
+    /// `if cond { } else ...`: the condition, a block, the `else` (an expression: a `Block` or
+    /// an `If`).
     If(i64, i64, Option<i64>),
+    /// `['label:] while cond { }`.
     While(Option<Ident>, i64, i64),
+    /// `['label:] loop { }`.
     Loop(Option<Ident>, i64),
-    /// A `ForExpr` id (its own arena: the largest variant inline made
-    /// every `Expr` 104 bytes, 64 without it; SH4-4's memory).
+    /// `['label:] for pattern in iter { }`: a `ForExpr` id (its own arena: the largest variant
+    /// inline made every `Expr` 104 bytes, 64 without it; SH4-4's memory).
     For(i64),
     Block(i64),
+    /// `'label: { ... }` (milestone Q): `break 'label value` leaves it with a value.
     LabeledBlock(Ident, i64),
+    /// `(a, b)` or `(a,)`: a tuple (milestone Q).
     Tuple(List),
+    /// `lo..hi` or `lo..=hi` (the flag): a range, a `for` loop's sequence (where `for` takes
+    /// it apart) or a value of type `Range<T>` or `RangeInclusive<T>` (milestone Q2).
     Range(i64, i64, bool),
+    /// `critical { ... }`: the block runs with interrupts (Linux: the timer signal) off, and
+    /// the previous state comes back on every way out.
     Critical(i64),
+    /// `unsafe { ... }`: raw pointers may be followed, converted to views or owners, and freed
+    /// inside.
     Unsafe(i64),
-    /// The value, `Arm`s, broken.
+    /// `match scrutinee { arms }`: the value, `Arm`s, and a flag set when an arm failed to
+    /// parse (so missing variants aren't reported on top).
     Match(i64, List, bool),
     Return(Option<i64>),
+    /// `break ['label] [value]`; a value only for a `loop` or a labeled block.
     Break(Option<Ident>, Option<i64>),
+    /// `continue ['label]`.
     Continue(Option<Ident>),
-    /// A `WaitChange` id.
+    /// `wait change REG [from OLD] [within T ms|s else { ... }]`, a `WaitChange` id: wait until
+    /// a register or field differs from OLD (or from its value when the wait starts); the
+    /// value is the new value, or the `else` block's on a timeout.
     WaitChange(i64),
+    /// `e?` (milestone O): the value in `Some(x)` or `Ok(x)`; on `None` or `Err(e)` the
+    /// function returns that at once.
     Try(i64),
-    /// A pattern, the value, a block, the `else`.
+    /// `if let PATTERN = e { ... } else ...` (milestone O): a pattern, the value, a block, the
+    /// `else` (as `If`'s).
     IfLet(i64, i64, i64, Option<i64>),
+    /// `['label:] while let PATTERN = e { ... }` (milestone O).
     WhileLet(Option<Ident>, i64, i64, i64),
+    /// `()`, the unit value (milestone S).
     Unit,
-    /// A type, a `BoundRef`, the names.
+    /// `<T as Trait<A>>.name...` (milestone I): an associated function, constant or (before
+    /// them) types of `T` through the trait named: the type, a `BoundRef` id, the names.
     Qualified(i64, i64, List),
-    /// A `Closure` id.
+    /// `|x, y| body`, `move |x| body`, `|x: i64| -> i64 { ... }` (milestone J): a `Closure` id.
     Closure(i64),
 }
 
-/// `(Ident, Expr)`.
+/// A struct literal's field: the name and the value.
 pub struct FieldInit {
     name: Ident,
     value: i64,
 }
 
-/// `(Pattern, Option<TypeExpr>)`.
+/// A closure's parameter: an irrefutable pattern (a name, `_`, a tuple, ...) and the type
+/// written after it, if any.
 pub struct ClosureParam {
     pat: i64,
     ty: Option<i64>,
 }
 
+/// A closure expression (milestone J).
 pub struct Closure {
+    /// The word `move`, if written.
     move_: Option<Span>,
+    /// `ClosureParam`s.
     params: List,
+    /// `-> T` (the body is then a block).
     ret: Option<i64>,
+    /// The body: an expression, a block, or an assignment `total += i` taken as a block
+    /// holding it (as a match arm's).
     body: i64,
+    /// From `move` (or the first `|`) to the closing `|`: where messages and the closure's name
+    /// (`{closure@main.kl:3:9}`) point.
     head: Span,
 }
 
-/// `(Expr, Ident, Option<Block>)`.
+/// `wait change`'s `within T ms|s else { ... }`: the timeout, its unit (`ms` or `s`), and the
+/// block run on a timeout; without the block (milestone O) the wait gives an `Option`:
+/// `Some(new value)`, or `None` when the time is up.
 pub struct Within {
     time: i64,
     unit: Ident,
@@ -551,12 +623,15 @@ pub struct Within {
 }
 
 pub struct WaitChange {
+    /// `Dev.reg` or `Dev.reg.field`.
     reg: i64,
     from: Option<i64>,
     within: Option<Within>,
 }
 
+/// `pat | pat if guard => body`.
 pub struct Arm {
+    /// The alternatives, separated by `|` (at least one).
     pats: List,
     guard: Option<i64>,
     body: i64,
@@ -567,41 +642,63 @@ pub struct Pattern {
     span: Span,
 }
 
-/// ast.rs's struct variants: `Variant { enum_name, variant, fields }`,
-/// `Builtin { variant, fields }`, `Struct { name, fields, rest }` (its
-/// fields `FieldPat`s), `Range { lo, hi, inclusive }`.
+/// A pattern's kind. Ids and lists are of `Pattern`s unless said.
 pub enum PatKind {
+    /// `_`: anything.
     Wild,
+    /// `name`: anything, bound to a new variable.
     Bind(Ident),
-    /// An i128.
+    /// An integer or character literal, maybe negative.
     Int(Wide),
     Bool(bool),
+    /// `Enum.Variant` or `Enum.Variant(p1, p2)`: `Variant(enum_name, variant, fields)`, each
+    /// value matched by a pattern. Another module's enum is `module.Enum` (one `enum_name`).
     Variant(Ident, Ident, Option<List>),
+    /// A built-in generic enum's variant, written bare (milestone O): `Some(x)`, `None`,
+    /// `Ok(v)`, `Err(e)`; `Builtin(variant, fields)`. Its enum is the matched value's.
     Builtin(Ident, Option<List>),
+    /// `()`: the unit value (milestone S, in `Ok(())`).
     Unit,
+    /// `(p1, p2)` or `(p,)`: a tuple (milestone Q).
     Tuple(List),
+    /// `Name { a, b: p, .. }` (milestone Q): `Struct(name, fields, rest)`, its fields
+    /// `FieldPat`s, each bound to its own name (`a`) or matched by a pattern (`b: p`); `..`
+    /// (`rest`) ignores the fields not named. `module.Name` for another module's struct.
     Struct(Ident, List, bool),
+    /// A string literal (milestone Q, a symbol of its bytes), matching a str or String by
+    /// content.
     Str(i64),
+    /// `p1 | p2` inside a pattern, or in `if let`, `while let` and `let` (milestone Q); it
+    /// can't bind names.
     Or(List),
+    /// A range of integers (milestone Q2): `a..=b`, `a..b`, `a..`, `..=b`, `..b`;
+    /// `Range(lo, hi, inclusive)`, `inclusive` for `..=`. Each bound is an integer or character
+    /// literal, maybe negative (`Int`), or `T.MIN`/`T.MAX` (a `Variant` with no values).
     Range(Option<i64>, Option<i64>, bool),
+    /// `name @ p` (milestone Q2): the whole value bound to `name`, if `p` matches it.
     At(Ident, i64),
+    /// `..` among a tuple's or a variant's values (milestone Q2): the values not matched by
+    /// the others (zero or more).
     Rest,
 }
 
-/// `(Ident, Pattern)`.
+/// A struct pattern's field: the name and its pattern.
 pub struct FieldPat {
     name: Ident,
     pat: i64,
 }
 
+/// What a `for` loop walks.
 pub enum ForIter {
-    /// Exprs, inclusive, `RangeOp`s.
+    /// `for i in lo..hi`, or `lo..=hi` when the flag is set: the bounds, the flag, and the
+    /// adapters (milestone Q), `(lo..hi).rev().step_by(k)`, in order (`RangeOp`s).
     Range(i64, i64, bool, List),
+    /// `for x in array_or_slice_or_str`.
     Each(i64),
 }
 
-/// A `for` loop (`ExprKind.For`): the label, a pattern, the sequence, a
-/// block.
+/// A `for` loop (`ExprKind.For`): the label, a pattern (a name, or since milestone Q any pattern
+/// that matches every element: `for (a, b) in pairs`), the sequence, a block.
 pub struct ForExpr {
     label: Option<Ident>,
     pat: i64,
@@ -614,13 +711,25 @@ pub enum RangeOp {
     StepBy(i64, Span),
 }
 
-/// One file's tree (ast.rs's `Module` without `mods`, which the loader's
-/// `merge` fills, SH2).
+/// One file's tree, as the parser gives it; merge.kl's `merge` makes one of all the program's
+/// modules (its `Merged.m`; the module table, `Modules`, is beside it).
 pub struct Module {
+    /// The items: in the merged tree every module's, each named by its key (`f` in the
+    /// program's file, `m.f` in module `m`).
     items: [dyn]Item,
+    /// `use NAME;` and `use NAME.{a, b};` declarations, of one file as parsed (merge.kl
+    /// resolves them into each module's imports; the merged tree has none).
     uses: [dyn]Use,
+    /// Names (keys, once merged) of items that failed to parse, or that a qualified name
+    /// couldn't find. Uses of them aren't reported again as unknown names.
     broken: [dyn]String,
+    /// Each `impl T` header, as written (an empty block's too): the language server renames
+    /// the type with them, and regions.kl checks an inherent `impl`'s lifetimes against them.
     impls: [dyn]ImplHeader,
+    /// Where a file that names a value `move` writes `move |` or `move ||` where an operand
+    /// starts (milestone J): the statement's tokens from `move` on (`a`), and the declaration
+    /// that made `move` an ordinary name there (`b`). The first error in such a span gets a
+    /// note (check.kl).
     move_names: [dyn]SpanPair,
     /// What a quick fix deleting a lifetime deletes, where that is more
     /// than the lifetime (KF16, the parser's `item_cut`; `a.lo` the
@@ -985,7 +1094,9 @@ impl Ast {
         put(&self.idents, id)
     }
 
-    // ---- deep copies (where klc clones a tree: SH2 rewrites nodes in place) ----
+    // ---- deep copies: an `impl`'s parts become each method's own (parser.kl `method_decl`,
+    // `own_type`); a node shared by two places would take the other's rewrites (merge.kl
+    // rewrites nodes in place) ----
 
     /// A copy of the list `l` of idents.
     pub fn clone_idents(var self, l: List) -> List {

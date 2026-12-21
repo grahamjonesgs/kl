@@ -16,7 +16,6 @@
 //! ast, merge, symtab, regions, cabi, hir.
 //! Used by: pipeline.kl (`check_file`), check.kl (`check` takes a `Collected`),
 //! doc.kl, genboard.kl, dumphir.kl and dumpcmd.kl (names dumps).
-//! Ported from names.rs's `collect`.
 //!
 //! Invariants:
 //! - The step order in `collect` is load-bearing: traits.kl's later steps read
@@ -254,7 +253,7 @@ fn in_modules(ms: []const i64, m: i64) -> bool {
 
 /// The module of `family` (`family_modules`, not empty) a diagnostic names: the first one a module
 /// of the program's own uses itself (`use child;` gives `child`, not the `process` that `child`
-/// loads), or else the first. (klc's `Globals::family_shown`.)
+/// loads), or else the first.
 fn family_shown(g: *const Names, family: []const i64) -> i64 {
     for fm in family {
         for i in 0..g.mods.list.len {
@@ -543,7 +542,7 @@ fn c_globals(g: *Names, klrt: str, diags: *Diags) {
     }
 }
 
-/// `str::replacen(from, to, 1)`.
+/// `s` with its first `from` replaced by `to`.
 fn replace_first(s: str, from: str, to: str) -> String {
     let i = find_from(s, from, 0);
     if i < 0 {
@@ -556,8 +555,8 @@ fn same_span(a: Span, b: Span) -> bool {
     a.lo == b.lo && a.hi == b.hi
 }
 
-/// The function signatures (collect's step 4).
-/// A signature whose one-input rule waits for the traits' view targets.
+/// A signature whose one-input rule waits for the traits' view targets
+/// (`signatures`, the function signatures, then `traits.view_targets`).
 struct LaterOne {
     id: i64,
     at: Span,
@@ -757,7 +756,7 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     g.tys.traits.lang = traits.lang_traits(&g);
     traits.bound_instances(&g, diags);
     // The dyn types written so far, now that the traits' headers are
-    // known (`dyntrait::dyn_later`; it sets `headers_ready`).
+    // known (names.kl `dyn_later`; it sets `headers_ready`).
     g.dyn_later(diags);
     let dl = DeclLts.new(&g);
     regions.check_items(&g, &dl, diags);

@@ -1,5 +1,5 @@
 //! The symbol table: every name, label and string literal of a compilation is
-//! interned once and kept as an `i64` id (klc keeps `String`s).
+//! interned once and kept as an `i64` id.
 //!
 //! Stage: front end, used by every later stage. `Syms.new` interns the words the
 //! parser tests first, in the order of `WORDS`, so they have the fixed ids `W_*`

@@ -1,8 +1,21 @@
 //! Exhaustiveness and unreachable-arm checking for `match` and patterns.
 //!
-//! Stage: check (a helper of check.kl). Ported from check/coverage.rs.
-//! Usefulness over a pattern matrix (Maranget, 2007), with integer ranges split
-//! at their ends and a step limit.
+//! Stage: check (a helper of check.kl). Usefulness over a pattern matrix
+//! (Maranget, "Warnings for pattern matching", 2007; milestone Q).
+//!
+//! A value's type gives its constructors: a bool's `true` and `false`, an enum's
+//! variants, and a struct's, tuple's or `()`'s one constructor; a column holding
+//! every constructor of its type needs no `_`. Integers (milestone Q2) are finite
+//! too, as in rustc: a literal is the range of one value, and a column of ranges
+//! is split at their ends into pieces each range holds whole or not at all, so
+//! what is missing is shown as ranges (`i64.MIN..=-1`). Strings are infinite:
+//! only `_` or a name covers them, as for any other type (pointers, slices,
+//! function values). An alternative is unreachable when it isn't useful against
+//! the rows above it (the earlier arms without a guard, and the earlier
+//! alternatives of its own arm); a `match` is exhaustive when `_` isn't useful
+//! against all its rows, else the message shows witnesses, built by the same
+//! recursion. The problem is NP-complete in general: a check that takes more
+//! than `COVERAGE_LIMIT` steps stops with an error.
 //!
 //! Main items: `Cov` (the checker's state: the hash-consed pattern nodes, the
 //! sub-problem memo), its `ctor` and `wild` constructors, `PN` (a node), `Row`,
@@ -36,7 +49,7 @@ use wide.{Wide};
 use wide;
 use ovf;
 
-/// coverage.rs's `COVERAGE_LIMIT`.
+/// The step limit of one check (as rustc's pattern complexity limit).
 pub let COVERAGE_LIMIT: i64 = 1000000;
 
 /// KF19: a `match`'s rows are indexed (`Top.indexed`) once there are this
@@ -56,9 +69,9 @@ pub let C_SINGLE: i64 = 2;
 pub let C_RANGE: i64 = 3;
 pub let C_STR: i64 = 4;
 
-/// A constructor (coverage.rs's `Ctor`): `a` the bool (0/1) or the
-/// variant's index, `lo..=hi` a range's (as i128s), `s` a string's
-/// interned index.
+/// A constructor, what a pattern tests at one place (kind `k`, a `C_*`):
+/// `a` the bool (0/1) or the variant's index, `lo..=hi` a range's (as
+/// i128s), `s` a string's interned index.
 pub struct Ct {
     k: i64,
     a: i64,
@@ -91,7 +104,9 @@ fn ct_eq(x: Ct, y: Ct) -> bool {
     x.k == y.k && x.a == y.a && ovf.same(x.lo, y.lo) && ovf.same(x.hi, y.hi) && x.s == y.s
 }
 
-/// `Ctor::covers`: does every value of `c` have constructor `d`?
+/// Does every value of `c` have constructor `d`? (For integers: is the
+/// range `c` inside `d`; after splitting, a piece is either inside a range
+/// of the column or apart from it.)
 pub fn covers(d: Ct, c: Ct) -> bool {
     if d.k == C_RANGE && c.k == C_RANGE {
         return wle(d.lo, c.lo) && wle(c.hi, d.hi);
@@ -141,7 +156,8 @@ fn rows_copy(rows: []const Row) -> [dyn]Row {
     out
 }
 
-/// A sub-problem (coverage.rs's `(Vec<Row>, Vec<P>, Vec<Type>)`).
+/// A sub-problem: the rows, the row `q` tested against them, and the
+/// types of its values.
 pub struct Sub {
     rows: [dyn]Row,
     q: [dyn]i64,
@@ -321,7 +337,7 @@ impl Cov {
         self.texts[s][..]
     }
 
-    /// `P::total`: matches every value.
+    /// Does node `p` match every value?
     pub fn total(self, p: i64) -> bool {
         let n = &self.nodes[p];
         if n.tag == P_WILD {
@@ -361,7 +377,9 @@ impl Cov {
 
     // ---- the algorithm ----
 
-    /// `ctors`: all the constructors of type `t` when finitely many.
+    /// All the constructors of type `t`, when it has finitely many (its
+    /// signature is complete when a column holds them all); None for the
+    /// infinite and opaque types.
     fn ctors(self, ts: *const Tys, t: i64) -> Option<[dyn]Ct> {
         var out: [dyn]Ct = [];
         match ts.ty(t) {
@@ -386,7 +404,7 @@ impl Cov {
         Some(out)
     }
 
-    /// `ctor_tys`: the types of constructor `c`'s values in type `t`.
+    /// The types of constructor `c`'s values, for a value of type `t`.
     pub fn ctor_tys(self, ts: *const Tys, t: i64, c: Ct) -> [dyn]i64 {
         match ts.ty(t) {
             Type.Tagged(id) => {
@@ -405,8 +423,7 @@ impl Cov {
     }
 
     /// Does a row have alternatives at its head? (Else `expand` would copy
-    /// the rows as they are: its callers use them in place, as klc's
-    /// `Cow::Borrowed`; KF9.)
+    /// the rows as they are: its callers use them in place instead; KF9.)
     fn or_head(self, rows: []const Row) -> bool {
         for r in rows.iter() {
             if r.ps.len > 0 && self.nodes[r.ps[0]].tag == P_OR {
@@ -416,7 +433,7 @@ impl Cov {
         false
     }
 
-    /// `expand`: the rows with alternatives at their head made one row each.
+    /// The rows with alternatives at their head made one row each.
     fn expand(self, rows: []const Row) -> [dyn]Row {
         var out: [dyn]Row = [];
         for r in rows.iter() {
@@ -441,7 +458,7 @@ impl Cov {
         out
     }
 
-    /// `alternatives`: nested alternatives flattened, in order.
+    /// Nested alternatives flattened, in order.
     fn alternatives(self, alts: []const i64, out: *[dyn]i64) {
         for a in alts {
             if self.nodes[a].tag == P_OR {
@@ -453,7 +470,8 @@ impl Cov {
         }
     }
 
-    /// `specialize`: the rows whose head can be `c` (`n` values). The rows
+    /// The rows whose head can be `c` (with `n` values), with that head
+    /// replaced by its values' patterns. The rows
     /// are expanded (`useful` and `missing` expand them first; `spec` here:
     /// KF9, each scan of the rows counts in a `match` of many arms).
     fn specialize(self, rows: []const Row, c: Ct, n: i64) -> [dyn]Row {
@@ -486,7 +504,7 @@ impl Cov {
         out
     }
 
-    /// `default_rows`: the rows headed by `_`, without it.
+    /// The rows headed by `_`, without it.
     /// (The rows are expanded, as for `specialize`.)
     fn default_rows(self, rows: []const Row) -> [dyn]Row {
         var out: [dyn]Row = [];
@@ -509,10 +527,9 @@ impl Cov {
         false
     }
 
-    /// coverage.rs's `split(lo, hi, &int_heads(rows))`: `lo..=hi` cut at
-    /// the ends of the ranges heading `rows` (expanded), without the list
-    /// of heads (KF9: it was made for each arm, quadratic in a `match`'s
-    /// arms).
+    /// `lo..=hi` cut at the ends of the ranges heading `rows` (expanded;
+    /// milestone Q2), read from the rows directly: no list of the heads is
+    /// made (KF9: it was made for each arm, quadratic in a `match`'s arms).
     fn split_rows(self, lo: Wide, hi: Wide, rows: []const Row) -> [dyn]Ct {
         var cuts: [dyn]Wide = [];
         if ovf.same(lo, hi) {
@@ -529,8 +546,10 @@ impl Cov {
         pieces(lo, hi, cuts[..])
     }
 
-    /// `int_pieces`: integer type `t`'s values cut at the ends of the
-    /// ranges heading `rows`, when there are some.
+    /// The pieces of integer type `t`'s values cut at the ends of the ranges
+    /// heading `rows`, when `t` is an integer type and a row has one
+    /// (milestone Q2): the constructors to try, as an enum's variants are.
+    /// None otherwise (only `_` and names: the default rows).
     fn int_pieces(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
         let Type.Int(it) = ts.ty(t) else { return None };
         if !self.range_head(rows) {
@@ -546,8 +565,9 @@ impl Cov {
         self.ctors(ts, t)
     }
 
-    /// `specialized`: the problem left once the first value is `c` with
-    /// values matching `ps`.
+    /// The problem left once the first value is constructor `c` with values
+    /// matching `ps` (missing ones `_`): the rows specialized, the row `q`
+    /// with its head replaced by `ps`, and the types likewise.
     fn specialized(self, ts: *const Tys, rows: []const Row, c: Ct, ps: []const i64, q: []const i64, tys: []const i64) -> Sub {
         var cts = self.ctor_tys(ts, tys[0], c);
         let n = if cts.len > ps.len { cts.len } else { ps.len };
@@ -588,7 +608,8 @@ impl Cov {
         k
     }
 
-    /// `useful`: is row `q` (of values of types `tys`) useful against `rows`?
+    /// Is row `q` (of values of types `tys`) useful against `rows`: is there
+    /// a value it matches that none of them does?
     pub fn useful(var self, ts: *const Tys, rows0: []const Row, q: []const i64, tys: []const i64) -> bool {
         if q.len == 0 || rows0.len == 0 {
             return rows0.len == 0;
@@ -700,8 +721,8 @@ impl Cov {
         self.useful(ts, d[..], q[1..], tys[1..])
     }
 
-    /// `missing`: values of types `tys` no row matches, one witness per
-    /// type.
+    /// Values of types `tys` that no row matches, if there are any: one
+    /// witness pattern per type.
     pub fn missing(var self, ts: *const Tys, rows0: []const Row, tys: []const i64) -> Option<[dyn]i64> {
         if rows0.len == 0 {
             var w: [dyn]i64 = [];
@@ -796,8 +817,8 @@ impl Cov {
         Some(out)
     }
 
-    /// The constructors of `sty` to list what isn't covered, or None
-    /// (coverage.rs's `int_pieces(..).or_else(ctors)` on expanded rows).
+    /// The constructors of type `t` to list what isn't covered, or None:
+    /// `int_pieces` of the expanded rows, else `ctors`.
     pub fn top_ctors(self, ts: *const Tys, t: i64, rows0: []const Row) -> Option<[dyn]Ct> {
         let or = self.or_head(rows0);
         let ex = if or { self.expand(rows0) } else { [] };
@@ -1186,7 +1207,7 @@ impl Cov {
         self.ix_specialize(top, c, n)
     }
 
-    /// `at`: the pattern at `path` in `p`.
+    /// The pattern at `path` in `p` (None if there is none).
     pub fn at(self, p: i64, path: []const i64) -> Option<i64> {
         if path.len == 0 {
             return Some(p);
@@ -1202,9 +1223,10 @@ impl Cov {
         self.at(n.kids[k], path[1..])
     }
 
-    /// `focused`: `p` with the pattern at `path` replaced by `new`, and
-    /// the alternatives on the way by their branch (with those before it
-    /// when `before`).
+    /// `p` with the pattern at `path` replaced by `new`, and each
+    /// alternative on the way there by its branch on the path: alone (the
+    /// values that reach the pattern at `path`), or with the alternatives
+    /// before it when `before` (the values tried before it).
     pub fn focused(var self, p: i64, path: []const i64, new: i64, before: bool) -> i64 {
         if path.len == 0 {
             return new;
@@ -1316,7 +1338,7 @@ fn merge_sort(xs: []const Wide) -> [dyn]Wide {
     out
 }
 
-/// `int_value`: an integer pattern's bit pattern `v` as a value of `t`.
+/// The value of an integer pattern's bit pattern `v` in type `t`.
 pub fn int_value(v: u64, t: Option<IntTy>) -> Wide {
     match t {
         Some(it) => {

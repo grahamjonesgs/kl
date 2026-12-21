@@ -1,6 +1,6 @@
-//! The control-flow graph of one function with every event kind (ported from
-//! borrow.rs's `Builder`). Stage: ownership (the borrow checker's first
-//! step); every later ownership pass reads what is built here.
+//! The control-flow graph of one function with every event kind. Stage:
+//! ownership (the borrow checker's first step); every later ownership pass
+//! reads what is built here.
 //!
 //! `Bd` (the builder) holds the `Program` for the stage and the graph of the
 //! function it was asked for: basic blocks (`BBlock`) of ordered events (`Ev`:
@@ -11,15 +11,13 @@
 //! errors (`Bd.errors`). `Bd.new(p)` then `Bd.build(f)` builds function `f`;
 //! `R_*`, `P_*`, `WK_*`, `DA_*`, `BF_*`, `MS_*` are the numeric codes of
 //! root kinds, projections, write kinds, drop sites, borrow flags and move
-//! sites. Variables, sites and locals are numbers, -1 for none; unlike klc,
-//! which keys temporaries, moves and owners by an expression's address, klk
-//! keys them by the expression's id.
+//! sites. Variables, sites and locals are numbers, -1 for none; temporaries,
+//! moves and owners are keyed by the expression's id.
 //!
-//! Callers: ownstage.kl (`run_checked`, held classes, the `klk stage own`
-//! dump), drops.kl (`run`), instcheck.kl (instances), and loans.kl / moves.kl /
-//! drops.kl / cfgdump.kl, which read the graph's fields only. They never read
-//! the builder's own state, only the graph's fields, the inputs (`p`, `f`,
-//! `classes`, `xpart`, `flowing`) and the build's status (`class_read`).
+//! Callers: ownstage.kl (`run_checked`, held classes) and instcheck.kl
+//! (instances) build graphs; drops.kl, moves.kl, loans.kl and lt2x.kl read
+//! them. They never read the builder's own state, only the graph's fields
+//! and the inputs (`p`, `f`, `classes`, `xpart`, `flowing`).
 //!
 //! The arms of `expr_kind` are their own functions, called through a table
 //! (`Outlined`): an expression's recursion would hold their frames at every
@@ -55,17 +53,30 @@ use holders.{HolderInfo};
 
 // ---- paths ------------------------------------------------------------------------
 
-/// `Root`'s kinds.
+/// Where a place starts (a path's root kind; the id beside it in `PathRec`):
+/// a local; a global; a temporary value, by the site that makes it (its root
+/// number); what the view parameter (a local) points to.
 pub let R_LOCAL: i64 = 0;
 pub let R_GLOBAL: i64 = 1;
 pub let R_TEMP: i64 = 2;
 pub let R_PARAM: i64 = 3;
+/// What the views held by what the view parameter points to view (milestone
+/// V-b, plan §37.4.2, VB4): a view of a view struct's `H_p`, one level (what
+/// a held view struct holds in turn shares it, told apart by TH's parts).
+/// The id is `local * 256 + k`: milestone LT1b-2 (plan §38.30.3 R1, LD252)
+/// gives a split parameter one per lifetime `k`, by the declaration's index,
+/// with disjoint roots; every other's `k` is 0.
 pub let R_HELD: i64 = 4;
-/// A place through a view variable (`Place::View`): the variable is the id.
+/// A place through a view variable (`Place.View`): the variable is the id.
 pub let R_VIEW: i64 = 5;
 
-/// `Proj`s as numbers: `Field(k)` = `k * 8`, `Index` 1, `Deref` 2,
-/// `Payload(v, k)` = `(v * 65536 + k) * 8 + 3`, `Union` 4.
+/// A step from a place to a part of it, as a number: a field `k` is `k * 8`;
+/// `P_INDEX` any element of a fixed array (all elements are one path);
+/// `P_DEREF` what an owner holds (a box's value, the elements of a `box []`,
+/// a `[dyn]` array or a String); a value `k` of a tagged union's variant `v`
+/// is `(v * 65536 + k) * 8 + 3`; `P_UNION` any field of a union (milestone
+/// Q2: its fields share their bytes, so they are all one place, and nothing
+/// inside one is a place of its own: a path ends there).
 pub let P_INDEX: i64 = 1;
 pub let P_DEREF: i64 = 2;
 pub let P_UNION: i64 = 4;
@@ -120,7 +131,7 @@ impl Paths {
         self.intern(rk, rid, none[..])
     }
 
-    /// `Place::push` of a path: never past a `Union`.
+    /// `p` a step further: never past a `P_UNION`.
     pub fn push(var self, p: i64, pr: i64) -> i64 {
         let n = self.recs[p].proj.len;
         if n > 0 && self.recs[p].proj[n - 1] == P_UNION {
@@ -137,8 +148,8 @@ impl Paths {
         self.intern(rk, rid, pv[..])
     }
 
-    /// `p` with the projections `prs` (no `Union` test: drops.rs's own
-    /// pushes).
+    /// `p` with the step `pr` (no `P_UNION` test: drops.kl's own
+    /// steps).
     pub fn plus(var self, p: i64, pr: i64) -> i64 {
         var pv: [dyn]i64 = [];
         for x in self.recs[p].proj.iter() {
@@ -151,6 +162,7 @@ impl Paths {
         self.intern(rk, rid, pv[..])
     }
 
+    /// Is path `a` a prefix of path `b` (or the same)?
     pub fn prefix_of(self, a: i64, b: i64) -> bool {
         if a == b {
             return true;
@@ -174,9 +186,10 @@ impl Paths {
     }
 }
 
-/// `Place`: a path (a `Paths` id), a place through a view (`View(var,
-/// projs)`: a `Paths` id rooted at `R_VIEW` with the variable as its id),
-/// or memory the checker doesn't follow.
+/// A place: a path (a `Paths` id), a path reached through a view (the
+/// view's loans say where it is: a `Paths` id rooted at `R_VIEW` with the
+/// variable as its id), or memory the checker doesn't follow (raw
+/// pointers).
 pub enum Place {
     Path(i64),
     View(i64),
@@ -185,26 +198,39 @@ pub enum Place {
 
 // ---- events and the graph ---------------------------------------------------------
 
-/// `Owner`'s kinds: a local, a temporary (its number), an assignment's
-/// old value (the target expression's id).
+/// Whose value an automatic drop drops (milestone A), by kind: a local, a
+/// temporary (its root number, `R_TEMP`'s), an assignment's old value (the
+/// target expression's id).
 pub let O_LOCAL: i64 = 0;
 pub let O_TEMP: i64 = 1;
 pub let O_ASSIGN: i64 = 2;
 
-/// `WriteKind`s as numbers; `Drop(at)` is `WK_DROP + at` (`DropAt`'s
-/// `DA_*`).
+/// What a write does (for messages).
 pub let WK_ASSIGN: i64 = 0;
 pub let WK_APPEND: i64 = 1;
 pub let WK_TAKE: i64 = 2;
 pub let WK_SWAP: i64 = 3;
+/// A writable view given to a call (which may write through it).
 pub let WK_LEND: i64 = 4;
+/// A view instance, or a view of one, given to a call (milestone V-a, plan
+/// §32.8.1): the call may write through each writable loan it holds and
+/// read through each read-only one.
 pub let WK_LENDHELD: i64 = 5;
+/// A local's slot gets a new value (a `let` run again in a loop).
 pub let WK_REBIND: i64 = 6;
+/// A `match` guard failed: its owner bindings end (the next arm binds the
+/// values again).
 pub let WK_GUARDEND: i64 = 7;
+/// A temporary value is made again (its expression runs again, in a loop).
 pub let WK_REMAKE: i64 = 8;
+/// An automatic drop (milestone A, plan §27.5): a deep write, as a `free`'s,
+/// at the place said: `WK_DROP + at`, `at` a `DA_*`.
 pub let WK_DROP: i64 = 16;
 
-/// `DropAt`.
+/// Where an automatic drop is (milestone A), for messages: the end of the
+/// local's block; a `return`, `break` or `continue`; the end of a `match`
+/// arm (its bindings); the end of a temporary's statement, a block's last
+/// expression, a condition, a guard or an arm's body.
 pub let DA_BLOCK: i64 = 0;
 pub let DA_RETURN: i64 = 1;
 pub let DA_BREAK: i64 = 2;
@@ -216,77 +242,206 @@ pub let DA_COND: i64 = 7;
 pub let DA_GUARD: i64 = 8;
 pub let DA_ARMBODY: i64 = 9;
 
-/// `Ev::Borrow`'s flags.
+/// `Ev.Borrow`'s flags: writable; reserved (a call's argument: it acts as a
+/// read until the call, `Ev.Activate`); opaque (a call's view result: its
+/// loans are cut, it points somewhere inside what it was made from); clamped (milestone LT2w, LD675:
+/// the new view is writable only through the place's writable loans, through
+/// a read-only one it is a read; an admitted call's result with a writable
+/// plain view, R5).
 pub let BF_WRITE: i64 = 1;
 pub let BF_RESERVED: i64 = 2;
 pub let BF_OPAQUE: i64 = 4;
 pub let BF_CLAMP: i64 = 8;
 
-/// A list in the builder's `pool` (`n` -1: none, an `Option`'s `None`).
+/// A list in the builder's `pool` (`n` -1: no list at all, as against an
+/// empty one).
 pub struct VL {
     at: i64,
     n: i64,
 }
 
-/// borrow.rs's `Ev`, every kind (SH5a1). Variables, locals, sites and ids
+/// An event of a block, every kind (SH5a1). Variables, locals, sites and ids
 /// are numbers (-1 for none); a string is an index into `strs` (-1 for
 /// none); a list a `VL` of the pool; a kind with many fields an index into
-/// its table (`hws`, `flows`, `eas`, `ows`; `Drop`'s rest in `dropx`).
+/// its table (`hws`, `flows`, `eas`, `ows`; `Drop`'s rest in `dropx`). A
+/// `defer` span: the event is in a deferred statement run there.
 pub enum Ev {
-    /// `Move { place, span, free, id, defer }`.
+    /// `(place, span, free, id, defer)`: the owner at `place` moves out
+    /// (`free` when `free`; a free is shallow: parts already moved out of
+    /// it are fine).
     Move(Place, Span, bool, i64, Option<Span>),
+    /// The place holds a value again (after an assignment).
     Init(Place),
-    /// `Read { place, span, deep, defer }`.
+    /// `(place, span, deep, defer)`: a read of a place: of all of it,
+    /// through its owners (`deep`), or only its own bytes (`.len`,
+    /// `== null`).
     Read(Place, Span, bool, Option<Span>),
-    /// `Write { place, span, what (WK_*), defer }`.
+    /// `(place, span, what (WK_*), defer)`: a write to a place.
     Write(Place, Span, i64, Option<Span>),
-    /// `Borrow { dst, site, place, span, defer, flags (BF_*) }`.
+    /// `(dst, site, place, span, defer, flags (BF_*))`: `dst` = a new view
+    /// of `place`.
     Borrow(i64, i64, Place, Span, Option<Span>, i64),
-    /// `Copy { dst, srcs }`.
+    /// `(dst, srcs)`: `dst` = a view with the loans of all of `srcs`.
     Copy(i64, VL),
+    /// `dst` = a view with no loans (a static str, a raw pointer made
+    /// safe).
     Clear(i64),
+    /// `(dst, local)`: `dst` = the view parameter `local`.
     Param(i64, i64),
-    /// `ParamHeld(v, local, field or -1)`.
+    /// `(dst, local, field or -1)`: `dst` = what the view struct the view
+    /// parameter `local` points to holds (milestone V-b, plan §37.4.2): the
+    /// loan `H_p`, its parts apart. (With a field: what the view of a view
+    /// struct a view closure's receiver captured at that field holds,
+    /// milestone V-b, VB11.)
     ParamHeld(i64, i64, i64),
+    /// A view field of a view struct written through a view of it
+    /// (`HeldWriteRec`, an index into `hws`).
     HeldWrite(i64),
+    /// A flow (`FlowRec`, an index into `flows`).
     Flow(i64),
-    /// `HeldUnknown(span, text, bool)`.
+    /// `(span, text, lend)`: a use of a view of a view struct that needs its
+    /// `held_of`, which the builder couldn't find (milestone V-b, VB39): an
+    /// error, failing closed (never made by a program the tests have: a
+    /// compiler bug). `lend`: the view is an owner's lend, so the advice is
+    /// the box's.
     HeldUnknown(Span, i64, bool),
+    /// `(dst, local, field)`: `dst` = what field `field` of the view closure
+    /// `local` (its body's receiver) views: each capture its own (milestone
+    /// J, the verification's MAJOR 1).
     ParamPart(i64, i64, i64),
+    /// The view in the variable is used here.
     Use(i64, Span),
+    /// The call that the reserved loans of the variable are for happens
+    /// here (checked against the other live loans when the flag is set; a
+    /// built-in's write checks them itself).
     Activate(i64, Span, bool),
+    /// A call of a Kl function (by name), or of a C function ("the C
+    /// function `f`"), which may call back into Kl. A name starting with
+    /// `DROP_CALL` is an automatic drop running a user `Drop`.
     Call(Span, i64),
+    /// `lent`: after a call of a function that stores across its
+    /// parameters' parts (milestone LT1x, plan §38.28, R4, LD150): the
+    /// callee may have moved read-only views between the parts of what
+    /// `lent` (the call's view arguments and their held snapshots) reaches,
+    /// so every record (`eloans`, TH's facts) of what they reach is
+    /// forgotten; loan sets, taint and origins stay. Emitted only at a
+    /// direct call of an xpart function.
     Merge(VL),
-    /// `Args`: pairs (variable, writable 0/1) in the list.
+    /// A call's view arguments, pairs (variable, writable 0/1) in the list:
+    /// two that view the same place, one of them writably, are an error
+    /// (the callee takes its view parameters to be apart).
     Args(VL, Span),
-    /// `Captures`: indices into `caps`.
+    /// A view closure's captures, indices into `caps` (milestone J, the
+    /// second verification's BLOCKER 1): checked as a call's arguments are,
+    /// since the closure's body takes them to be apart.
     Captures(VL, Span),
-    /// `Elems`: indices into `elems`.
+    /// A tuple literal's views, indices into `elems` (milestone TH, plan
+    /// §31): checked as a call's view arguments are, since whatever gets the
+    /// tuple takes its views to be apart (a function its tuple parameter's
+    /// elements, a closure the tuple it captures, a copy out of one element
+    /// beside a write through another).
     Elems(VL, Span),
-    /// `Made { dst, srcs, fields (indices into `mfields`) }`.
+    /// `(dst, srcs, fields)`: `dst` (just given the loans of `srcs`) is a
+    /// new value made of theirs: a tuple literal, an `Option` or `Result` of
+    /// a view (milestone TH: its facts are theirs, plan §31.3). For a tuple
+    /// literal or a variant, `fields` (indices into `mfields`) gives each
+    /// element's path, its variable and whether it holds no writable view.
     Made(i64, VL, VL),
+    /// `dst`, just set by a copy of one variable, is not that variable's
+    /// value (milestone V-b, Vbf-22): a closure of one capture, a call's
+    /// result, a view's own loans standing in for what its struct holds.
+    /// For loans.kl's `vbid` and `origin` only (VB45's store-back); emitted
+    /// only in a program with a view struct.
     Fresh(i64),
+    /// `(dst, ty)`: `dst` (a call's result, just made) is a tuple value of
+    /// type `ty` (milestone TH, §31.3): its elements are apart (the callee
+    /// made it).
     Valid(i64, i64),
+    /// `(dst, ty, p0, p1)`: `dst` (a call's result of a split two-lifetime
+    /// type `ty`, just made of the loans of `p0` and `p1`) holds at the
+    /// leaves of each lifetime `k` the loans of `pk`, what the call routed
+    /// to it (milestone LT1b-2, plan §38.30.3 R3, LD257): its records, as a
+    /// parameter's are seeded.
     Records(i64, i64, i64, i64),
-    /// `Part { dst, src, path, exact, narrow (a list of lists) }`.
+    /// `(dst, src, path, exact, narrow)`: `dst` (just given the loans of
+    /// `src`) is the part of `src`'s value at `path` (milestone TH, plan
+    /// §31): an element of a tuple (`t.0`, a pattern's `(x, _)`), a
+    /// variant's value; `exact` unless the path stops short of it (through
+    /// what a view or an owner holds). `narrow` (a list of paths, `n` -1
+    /// for none; milestone LT1b-2, plan §38.30.3 R2, LD253, LD269): the part
+    /// is of a split two-lifetime value, of one of its lifetimes: `dst`'s
+    /// loans are kept only where the records (`eloans`) of the variable
+    /// TH's transfer reads hold them, at these paths (each path's longest
+    /// recorded prefix, or all of that variable's loans). Only the `Part`
+    /// that defines `dst` narrows it, never later.
     Part(i64, i64, VL, bool, VL),
+    /// A value given to an element of a tuple holding views
+    /// (`ElemAssignRec`, an index into `eas`).
     ElemAssign(i64),
+    /// `swap`'s two places (milestone I, the second verification's BLOCKER
+    /// 1): refused if they overlap and one is a view a call made
+    /// (`index_mut`'s, a method's): two writable views of one owner, as
+    /// Rust's E0499. (Two places of a variable written directly keep the
+    /// other rules.)
     Apart(i64, i64, Span),
+    /// The view in the variable is returned.
     Ret(i64, Span),
+    /// The view in the variable goes to a `'static` position of a callee's
+    /// signature (milestone LT1, LD31): it must hold no loan, but copies of
+    /// a `'static` placeholder. The string: the message's head.
     Static(i64, Span, i64),
+    /// A holder used outside the allow-list (milestone LT2x, X7): it must
+    /// hold no loan here (LD49's value test, LD557). The string: the
+    /// message's head.
     Confine(i64, Span, i64),
+    /// `take` left the zero value, which owns nothing, at the place this key
+    /// names (`place_key`): until a write or a call, assigning to it drops
+    /// nothing (milestone U's drop warning, the review's m1).
     Emptied(i64),
+    /// A value owning memory only through a type parameter is overwritten
+    /// (`OverwriteRec`, an index into `ows`): the drop warning, unless
+    /// `take` emptied the place.
     Overwrite(i64),
+    /// Where the drop warning's `drop(x);` fix would go (milestone X's
+    /// review, N1): before an assignment to a local (the place's span), a
+    /// `return` (its span), or the body's end (its closing brace). No
+    /// analysis but the fixes' looks at it.
     Mark(Span),
-    /// `Drop { id, owner (kind, id), path, exit, the rest (`dropx`) }`.
+    /// `(id, owner kind (O_*), owner id, path, exit, rest)`: an automatic
+    /// drop point (milestone A, plan §27.5): the owner's value at `path` (-1:
+    /// a place drops.kl doesn't follow, reached through a view, a raw
+    /// pointer or a global), at its scope's end (`exit` -1) or at an exit
+    /// leaving the scope early. `id` numbers the drop points; `rest` is an
+    /// index into `dropx` (`DropX`).
     Drop(i64, i64, i64, i64, i64, i64),
+    /// `(path, id)`: a temporary consumed by what it is given to (milestone
+    /// A): a move, for drops.kl only.
     Consume(i64, i64),
+    /// The place (a path) holds the empty value (milestone A, plan §27.4's
+    /// refinements: `[]`, `null`, `take`, `alloc`'s zeroed target, a
+    /// variant an arm rules out, a null test).
     Empty(i64),
-    /// `Bound { local, from }`.
+    /// `(local, from)`, paths: a binding by value gets the part `from` of
+    /// the matched place: it holds nothing if that held nothing (milestone
+    /// A).
     Bound(i64, i64),
+    /// `(local, span)`: a raw pointer is made from the local owner (from a
+    /// part of it, what it owns, or a view of these): its later automatic
+    /// drops warn (milestone A, plan §27.6).
     Escape(i64, Span),
 }
 
+/// `Ev.HeldWrite`'s fields: a view field of a view struct written through a
+/// view of it (milestone V-b, plan §37.5.2, VB6): `new` (-1: no view) must
+/// be static or a copy of what `via` (the view's `held_of`) holds at `path`.
+/// `dest`: the place, `src`: the new value's text, `holder`: the view's
+/// name, `ty`: the struct's name, for messages (strings). `static_only`
+/// (milestone LT-S, rule 3): a store inside a rule 1 owner reached through
+/// a view, which takes only static values (no flow in LT-S, LD46; VB45's
+/// store-back isn't judged below a leaf, `leaf`). `target` (milestone
+/// LT1x): the viewed struct, for R6's notes. `view` (milestone LT1+, F1):
+/// the variable holding the writing view's place loans, where the builder
+/// knows it (a flow needs its roots).
 pub struct HeldWriteRec {
     new: i64,
     via: i64,
@@ -303,6 +458,15 @@ pub struct HeldWriteRec {
     view: i64,
 }
 
+/// `Ev.Flow`'s fields: a flow (milestone LT1+, plan §38.35 F2): what `from`
+/// holds joins every variable that may read what `lent`'s writable loans
+/// reach (the write closure `Λw`: marked locals, views of them, and
+/// `held_pairs`' snapshots of those), whose records are forgotten. `store`:
+/// right after an F1 `HeldWrite`, applied only where that store is a flow
+/// (F1 accepts it); else at a direct call of a flowing function (F4),
+/// always. A parameter root of `Λw` is F5's: the flowed loans must live for
+/// what it points to (the lifetimes there), and the function flows (F3).
+/// `callee`: the called function's name (a string, -1 none), for messages.
 pub struct FlowRec {
     lent: VL,
     from: VL,
@@ -311,7 +475,9 @@ pub struct FlowRec {
     callee: i64,
 }
 
-/// A capture of `Ev::Captures`: `(var, write, name, at, closure)`.
+/// A capture of `Ev.Captures`: its variable, whether it writes (its field's
+/// type), its name, its first use in the body, and whether it is a
+/// closure.
 pub struct CapRec {
     v: i64,
     w: bool,
@@ -320,7 +486,12 @@ pub struct CapRec {
     cl: bool,
 }
 
-/// borrow.rs's `Elem`.
+/// A view element of a tuple literal (`Ev.Elems`, milestone TH): its
+/// variable, its type as the tuple's element (which elements its value has:
+/// loans.kl's `holders_apart`), whether it is a writable view (or holds
+/// one), its span, and its name if it is a local (a string, -1 none). Which
+/// elements of which tuple values it is made from is loans.kl's dataflow
+/// (`Ev.Part`, plan §31).
 pub struct ElemRec {
     v: i64,
     ty: i64,
@@ -329,13 +500,33 @@ pub struct ElemRec {
     name: i64,
 }
 
-/// A field of `Ev::Made`: `(path, var, read_only)`.
+/// A field of `Ev.Made`: the element's path (`[k]`, a variant's
+/// `[VARIANT | v, k]`), its variable (-1: it holds no view), and whether it
+/// holds no writable view (§31.3).
 pub struct MadeField {
     path: VL,
     v: i64,
     ro: bool,
 }
 
+/// `Ev.ElemAssign`'s fields: a value given to the element at `at` of a
+/// tuple holding views (`t.0 = v`, milestone TH): `new` (-1: it holds no
+/// view), checked against `old`, the tuple's value before; `write` when the
+/// element or another one is a writable view; `others`, the paths of the
+/// tuple's other elements holding views (siblings of `at` and of its
+/// prefixes). The new view is apart from each other element by the facts
+/// (§31.3: made from the replaced element, from another one apart from it,
+/// ...) or by the loans (the element's own, where known); else the tuple
+/// may hold two views of one place, an error if it is used before an
+/// element assignment makes them apart again (§31.2: a swap, `let x = t.0;
+/// t.0 = t.1; t.1 = x;`). `leaves`: the paths of the tuple's views (its
+/// elements that aren't tuples), by which an element is apart from another
+/// when no fact says so of the two whole. `ty`: the tuple's type. `in_leaf`
+/// (milestone LT-S, rule 3c, LD68, LD73, LD77): the value is stored inside
+/// the owner (the leaf) at `at` (`push`, `all[i] = w`, `b.f = w`): the
+/// leaf's record is the union of the old one and the new value's, it is
+/// checked apart from the leaf and its siblings unconditionally and refused
+/// where made, and no fact of the new value is mapped at or below the leaf.
 pub struct ElemAssignRec {
     new: i64,
     old: i64,
@@ -350,12 +541,20 @@ pub struct ElemAssignRec {
     in_leaf: bool,
 }
 
+/// `Ev.Overwrite`'s fields: the place's key (`place_key`, a string; -1:
+/// it has none) and the drop warning.
 pub struct OverwriteRec {
     key: i64,
     warn: diag.Diag,
 }
 
-/// The rest of an `Ev::Drop`.
+/// The rest of an `Ev.Drop`: the span; `call`, the user `Drop` it may run
+/// (a string, -1 none: a call for the loans and the handler rules, where it
+/// drops anything, as drops.kl says); `after`, a deferred statement of the
+/// same exit that runs before it (the escape warning's note; the drop is
+/// still at the exit); `held` (milestone V-b, VB56, Vbf-1's corpus): a view
+/// struct whose drop runs code uses and lends these loans, where it drops
+/// something (a variable, -1 none).
 pub struct DropX {
     span: Span,
     call: i64,
@@ -368,8 +567,9 @@ pub struct BBlock {
     succ: [dyn]i64,
 }
 
-/// `MoveSite`'s kinds: a move at an expression (its id), of a pattern's
-/// binding (the local), of a temporary (consumed).
+/// What a move moves out of, for its write-back (milestone A, plan §27.4),
+/// by kind: the place expression (its id, a move out); a `match` binding by
+/// value (the local); a temporary consumed (never written back).
 pub let MS_EXPR: i64 = 0;
 pub let MS_BIND: i64 = 1;
 pub let MS_TEMP: i64 = 2;
@@ -392,7 +592,9 @@ pub struct Rest {
     plan: i64,
 }
 
-/// `call_sites`' value.
+/// `call_sites`' value: the callee's name for messages (`get`,
+/// `VN.index_mut`, "the function value") and whether the program doesn't
+/// write the call (`c[i]`'s `index`/`index_mut`).
 pub struct CallSite {
     name: String,
     h: bool,
@@ -421,7 +623,10 @@ impl PartialEq for SiteKey {
 
 impl Eq for SiteKey {}
 
-/// `view_roots`' value: the owners by form and by all, and the depth.
+/// `view_roots`' value: the owners a view local may view, by the form of
+/// the values it was given and by all, and the depth of the blocks at its
+/// `let`: an assignment there replaces them, one in a block within (on some
+/// paths only) adds to them.
 pub struct ViewRoots {
     form: [dyn]i64,
     all: [dyn]i64,
@@ -449,14 +654,17 @@ pub struct ClassRec {
 
 // ---- frames -----------------------------------------------------------------------
 
-/// `FrameKind`: `Params`, `Block`, `Arm`, `Temp(at)` (`FK_TEMP + at`).
+/// A frame's kind: the function's parameters, a block, a `match` arm's
+/// bindings, a temporary scope (`FK_TEMP + at`, `at` its `DA_*`).
 pub let FK_PARAMS: i64 = 0;
 pub let FK_BLOCK: i64 = 1;
 pub let FK_ARM: i64 = 2;
 pub let FK_TEMP: i64 = 3;
 
-/// `Item`'s kinds: a deferred statement, a local, a temporary, what an arm
-/// leaves (its type, span and variable).
+/// What runs at a scope's exits (milestone A), by kind: a deferred
+/// statement, a local's drop, a temporary's drop, a matched temporary's
+/// remainder (its type, span and the matched value's variable; only a call,
+/// for the loans: its plan is the arm's). In the order they were written.
 pub let IT_DEFER: i64 = 0;
 pub let IT_LOCAL: i64 = 1;
 pub let IT_TEMP: i64 = 2;
@@ -475,12 +683,13 @@ pub struct Frame {
     kind: i64,
 }
 
+/// One enclosing loop.
 pub struct LoopCtx {
     head: i64,
     exit: i64,
-    /// The frames' depth at the loop.
+    /// How many frames were open outside the loop.
     defers: i64,
-    /// The `break` value's variable, -1 for none.
+    /// The variable a `loop` with a view value collects it in, -1 for none.
     result: i64,
 }
 
@@ -493,16 +702,16 @@ pub struct Outlined {
 }
 
 /// The builder of one function's graph, holding the program for the stage,
-/// and the graph it built. borrow.rs's `Cfg` is the fields cfgdump.kl
-/// prints: `blocks`, `paths`, `vls`/`list`, `strs`, `bases`, `local_var`,
+/// and the graph it built. The graph is these fields: `blocks`, `paths`,
+/// `vls`/`list`, `strs`, `bases`, `local_var`,
 /// `temps`, `temp_locals`, `rests`, `move_sites`, `site_spans`,
 /// `loop_sites`, `match_sites`, `call_sites`, `elem_sites`, `r5_sites`,
 /// `per_loan`, `place_vars`, `lit_names`, `mfields`, `held_pairs`,
 /// `any_flow`, `errors` and the side tables (`hws`, `flows`, `eas`, `ows`,
 /// `dropx`, `caps`, `elems`). The passes after the build (drops.kl,
-/// moves.kl, loans.kl, ownstage.kl) read only those, the inputs (`p`, `f`,
-/// `classes`, `xpart`, `flowing`) and `class_read`, never the builder's own state, which no gate compares
-/// (the SH5a1 built review's MINOR 2).
+/// moves.kl, loans.kl, ownstage.kl) read only those and the inputs (`p`,
+/// `f`, `classes`, `xpart`, `flowing`), never the builder's own state (the
+/// SH5a1 built review's MINOR 2).
 pub struct Bd {
     o: Outlined,
     /// `raw_sources_of`'s walk, when on.
@@ -510,49 +719,111 @@ pub struct Bd {
     p: Program,
     f: i64,
     blocks: [dyn]BBlock,
-    /// The block being filled, -1 after a jump.
+    /// The block being filled; -1 after a jump (what follows is
+    /// unreachable, and goes into a block with no way in).
     cur: i64,
     exit: i64,
-    /// Each variable's local, -1 for a temporary.
+    /// Each variable's local, -1 for a temporary. (A variable holds a view:
+    /// a view-typed local, or a temporary.)
     vars: [dyn]i64,
+    /// Each local's variable, -1 for none (milestone LT1x, R4: `Ev.Merge`'s
+    /// lent closure follows a loan rooted at a local to what that local
+    /// holds).
     local_var: [dyn]i64,
     loops: [dyn]LoopCtx,
+    /// What runs at each scope's exits (milestone A: the deferred
+    /// statements, the locals' and temporaries' drops), innermost last.
     frames: [dyn]Frame,
+    /// The span of the statement being built (where its drops are told).
     cur_span: Span,
+    /// The drop points so far (milestone A).
     drop_ids: i64,
     view_roots: collections.HashMap<i64, ViewRoots>,
+    /// Each expression's temporary root number, by expression id.
     temp_ids: collections.HashMap<i64, i64>,
+    /// Milestone A: each temporary that owns, by its root number.
     temps: collections.HashMap<i64, TempRec>,
+    /// What each move (by id) moves out of.
     move_sites: collections.HashMap<i64, MoveSite>,
+    /// Each arm of a `match` on a temporary that owns, with what it drops of
+    /// the temporary (the parts no binding takes).
     rests: [dyn]Rest,
+    /// The method receivers' hidden locals, temporaries of their statement.
     temp_locals: collections.HashSet<i64>,
+    /// Emitting a deferred statement: where it is.
     in_defer: Option<Span>,
+    /// Running an exit's items: the last deferred statement run so far.
     after_defer: Option<Span>,
+    /// The owner bindings of a `match` arm whose guard is being built: they
+    /// can't move there.
     guard_locals: [dyn]i64,
+    /// The next borrow is a call's argument (two-phase).
     reserve_next: bool,
+    /// The next borrow is only read through (`==`, `print`): read-only.
     read_next: bool,
-    /// `ro_scrut`: -2 none, -1 `Some(None)`, else `Some(Some(type))`.
+    /// The next place read is a `match`'s scrutinee reached through a
+    /// read-only view (LTSfu, LD302): -2 not, -1 when every binding is
+    /// read-only by type (the copy is accepted), else the type of the
+    /// binding that would keep a writable view (VB54's refusal, a pattern's
+    /// help).
     ro_scrut: i64,
     sites: collections.HashMap<SiteKey, i64>,
+    /// The source span of each loan site.
     site_spans: [dyn]Span,
+    /// The sites that are `for` loops' views of their sequence.
     loop_sites: collections.HashSet<i64>,
+    /// The sites that are a `for` loop's view of each element (milestone
+    /// LT1+, LD726's message only).
     elem_sites: collections.HashSet<i64>,
+    /// The sites that are a `match`'s hold of what it matches.
     match_sites: collections.HashSet<i64>,
+    /// The sites that are the view a call returns (`CallSite`).
     call_sites: collections.HashMap<i64, CallSite>,
+    /// The sites of the results of admitted calls (milestone LT2, R5), a
+    /// side set beside `call_sites` (milestone LT3b, M9, LD471): only R6's
+    /// note reads it.
     r5_sites: collections.HashSet<i64>,
+    /// `call_result` is making an admitted call's result (milestone LT3b,
+    /// M9): its sites go into `r5_sites` too.
     r5_mark: bool,
+    /// `call_result` is making the result of an admitted call with a
+    /// writable plain view or W2's element (milestone LT2w, LD675): its
+    /// borrows are clamped (`BF_CLAMP`).
     clamp_r5: bool,
+    /// For each temporary view variable made from another view (`&p.f`,
+    /// `s[1..]`, a call's result): that view (-1 none).
     bases: [dyn]i64,
+    /// A view closure's receiver's captures' variables (milestone J), by
+    /// (local, field).
     capture_vars: collections.HashMap<IdPair, i64>,
+    /// A view of a view instance (milestone V-a): the variable with the
+    /// loans the instance holds (not the loan of its place).
     held_of: collections.HashMap<i64, i64>,
+    /// A call's arguments that are view instances or views of one
+    /// (milestone V-a): two conflict only where one of the overlapping loans
+    /// is writable (`Ev.Args`).
     per_loan: collections.HashSet<i64>,
+    /// The literals of view instances (milestone V-a), by span: their
+    /// struct's name, for TH's messages.
     lit_names: collections.HashMap<IdPair, String>,
-    /// `tv` (a BTreeMap: read in key order).
+    /// Loans by type (milestone V-a, plan §32.5, VA26): in a function whose
+    /// typed tree has a view instance type, each view closure type made here
+    /// (its template struct) and the variable with the loans of its last
+    /// evaluation. (Read in key order.)
     tv: collections.HashMap<i64, i64>,
+    /// A view of a view struct (milestone V-b, plan §37.4.2, VB52, VB62):
+    /// the variable with the loans of its place only (a place through it is
+    /// resolved through these), where known; else all its loans.
     place_of: collections.HashMap<i64, i64>,
-    /// Each local's hidden held and place variables (`a` -1: none).
+    /// Each local holding a view of a view struct (milestone V-b, VB53,
+    /// VB58): its hidden held and place variables (`a` -1: none), which
+    /// every assignment to it sets and the dataflow joins.
     local_vs: [dyn]IdPair,
+    /// A literal holding views (milestone V-b): its elements' paths and
+    /// variables, for a whole write through a view (§37.5.3).
     lit_fields: collections.HashMap<i64, [dyn]LitField>,
+    /// Does the program declare a view struct or enum (milestone V-b)?
+    /// `Ev.Fresh` only then.
     any_vs: bool,
     /// `any_vs` once found true (SHM3): it stays true, types and their
     /// views only being added, so `build_in` stops looking.
@@ -560,26 +831,59 @@ pub struct Bd {
     /// `Admitted.lt2x_now`'s answer, worked out once (SHM3, `lt2x_now`):
     /// -1 not yet, 0, 1.
     lt2x_c: i64,
+    /// The held results' classes (milestone V-b, §37.4.3).
     classes: collections.HashMap<i64, ClassRec>,
+    /// The functions that store across their parameters' parts, directly or
+    /// through a call (milestone LT1x, R2): a call of one is followed by
+    /// `Ev.Merge`. Empty in pass 1 and for `held_classes`.
     xpart: collections.HashSet<i64>,
+    /// The functions that store into what a parameter points to (milestone
+    /// LT1+, plan §38.35 F3): a direct call of one is followed by `Ev.Flow`s
+    /// routed by its signature (F4), in place of the merge.
     flowing: collections.HashSet<i64>,
+    /// Was an `Ev.Flow` emitted (milestone LT1+)? (For messages only.)
     any_flow: bool,
+    /// Each owning temporary's (or value in flight's) variable, by its root
+    /// number (milestone V-b: its drop may use its views, VB56).
     temp_vars: collections.HashMap<i64, i64>,
+    /// A view closure's captured views of view structs (milestone V-b,
+    /// VB11): what each holds, by the receiver and field.
     capture_held: collections.HashMap<IdPair, IdPair>,
+    /// The loans the next `Ev.Drop` uses and lends if it drops (milestone
+    /// V-b, `drop_uses`), -1 none.
     drop_held: i64,
+    /// The place each hidden `vec$` local (`insert`'s receiver) views, an
+    /// expression id (milestone LT-S, rule 3: `insert` stores into it as
+    /// `push` does).
     vec_places: collections.HashMap<i64, i64>,
     moves: i64,
+    /// Errors found while building (a move out of a borrowed place, ...).
     errors: [dyn]Diag,
+    /// The call `call_shared` is about to route is an admitted call
+    /// (milestone LT2, R5: its result is a child of every view argument).
     r5_next: bool,
-    /// `own_targs`: a type list, -1 for none.
+    /// The type arguments of the call `call_shared` is about to route, when
+    /// it has an `Own` admission (milestone LT2u, G3): its callee's regions
+    /// are its instance's. A type list, -1 for none.
     own_targs: i64,
+    /// And it admitted a writable plain view (milestone LT2w, LD675).
     clamp_next: bool,
+    /// An admitted closure's R9 parameters (milestone LT2, LD232), and each
+    /// one's held placeholder: what a read in place through it gives.
     r9: [dyn]i64,
     r9_held: collections.HashMap<i64, i64>,
     /// `read_holding`: the tail places to hold where they are read, and
     /// the loans held there (KF20 review).
     tail_at: [dyn]i64,
     tail_held: [dyn]i64,
+    /// Milestone LT2x (plan §38.36, X5): the function is active, so its
+    /// holders (`box dyn Tr`, `[dyn]str`, `[N]str`) carry loans and are
+    /// confined (X7). `hold_ok`: the next expression's parent is one of the
+    /// allow-list's forms; `trans_ok`, `tail_ok`: that permission on its way
+    /// through a block's tail, an `if`'s or a `match`'s arms; `place_ok`:
+    /// the next place borrow may be rooted at a holder local. `hinfo`:
+    /// holders.kl's judgement of its str holders (LD557, LD587). `use_what`:
+    /// what the parent does with a holder, for X7's message.
     active: bool,
     hold_ok: bool,
     trans_ok: bool,
@@ -587,7 +891,7 @@ pub struct Bd {
     place_ok: bool,
     hinfo: HolderInfo,
     use_what: Option<String>,
-    // ---- klk's ----
+    // ---- the graph's tables: places, lists, strings and kinds' fields ----
     paths: Paths,
     pool: [dyn]i64,
     vls: [dyn]VL,
@@ -600,10 +904,16 @@ pub struct Bd {
     eas: [dyn]ElemAssignRec,
     ows: [dyn]OverwriteRec,
     dropx: [dyn]DropX,
+    /// Each view and its hidden held snapshot (milestone LT1+, F2's link):
+    /// `held_of`'s pairs, the view locals' and the parameters'. Read only by
+    /// `Ev.Flow`.
     held_pairs: [dyn]IdPair,
+    /// The variables holding views' place loans only (`place_of`'s, the view
+    /// locals'): a flow doesn't change where a view points (the built
+    /// review's MINOR 2). Read only by `Ev.Flow`.
     place_vars: [dyn]i64,
-    /// The callees whose class the graph read (`classes`; the own form's
-    /// replay of `held_classes`' runs).
+    /// The callees whose class the graph read (`classes`). Written only:
+    /// its reader, the replay of `held_classes`' runs, went at P3.
     class_read: collections.HashSet<i64>,
 }
 
@@ -863,7 +1173,7 @@ impl Bd {
         }
     }
 
-    /// `Ev::Copy { dst, srcs: [a] }`.
+    /// `Ev.Copy(dst, [a])`.
     fn copy1(var self, dst: i64, a: i64) {
         let l = self.vl1(a);
         self.emit(Ev.Copy(dst, l));
@@ -879,7 +1189,7 @@ impl Bd {
         self.emit(Ev.Copy(dst, l));
     }
 
-    /// `Ev::Part { dst, src, path, exact, narrow }` (`narrow` `none_vl()`
+    /// `Ev.Part(dst, src, path, exact, narrow)` (`narrow` `none_vl()`
     /// for none).
     fn part(var self, dst: i64, src: i64, path: []const i64, exact: bool, narrow: VL) {
         let l = self.vl(path);
@@ -1003,7 +1313,9 @@ impl Bd {
 
     // ---- predicates of the builder ----
 
-    /// `view_like`, a holder too in an active function.
+    /// A view, or an `Option`/`Result` holding one (types.kl `view_like`);
+    /// in an active function, a holder too (milestone LT2x, X5: an owning
+    /// view value whose element the checker can't see).
     fn view_like(var self, t: i64) -> bool {
         self.p.tys.view_like(t) || (self.active && self.p.tys.holder_type(t))
     }
@@ -1017,6 +1329,7 @@ impl Bd {
         self.holder(t)
     }
 
+    /// Is the function's result a holder written `+ 'a` (W10)?
     fn ret_ok(var self) -> bool {
         if !self.active {
             return false;
@@ -1027,6 +1340,7 @@ impl Bd {
         }
     }
 
+    /// Is `t` a view of a view struct (milestone V-b)?
     fn vs(var self, t: i64) -> bool {
         self.p.tys.viewed_struct(t).is_some()
     }
@@ -1040,6 +1354,7 @@ impl Bd {
         }
     }
 
+    /// Does local `id` own something it is dropped for (milestone A)?
     fn owner_local(var self, id: i64) -> bool {
         let t = self.lty(id);
         self.owner_type(t)
@@ -1092,7 +1407,7 @@ impl Bd {
         self.blocks[b].evs.push(ev);
     }
 
-    /// An `Ev::Mark`, where code is reachable (no block is made for it).
+    /// An `Ev.Mark`, where code is reachable (no block is made for it).
     fn mark(var self, span: Span) {
         if self.cur >= 0 {
             let b = self.cur;
@@ -1108,6 +1423,7 @@ impl Bd {
         }
     }
 
+    /// End the block with a branch to each of `to`.
     fn branch(var self, to: []const i64) {
         if self.cur >= 0 {
             let b = self.cur;
@@ -1131,17 +1447,17 @@ impl Bd {
         Place.Path(self.local_path(id))
     }
 
-    /// `Place::View(v, [])`.
+    /// The place view `v` points to (`Place.View`, no step).
     fn vp(var self, v: i64) -> Place {
         Place.View(self.paths.root(R_VIEW, v))
     }
 
-    /// `Place::View(v, projs)`.
+    /// A place through view `v`, `projs` steps below what it points to.
     fn vpp(var self, v: i64, projs: []const i64) -> Place {
         Place.View(self.paths.intern(R_VIEW, v, projs))
     }
 
-    /// `Place::with`: a step more, never past a `Union`.
+    /// `pl` a step further, never past a `P_UNION`.
     fn with(var self, pl: Place, pr: i64) -> Place {
         match pl {
             Place.Path(p) => Place.Path(self.paths.push(p, pr)),
@@ -1150,7 +1466,9 @@ impl Bd {
         }
     }
 
-    /// A local gets a new value (a `let`, a loop variable, a binding).
+    /// A local gets a new value (a `let`, a loop variable, a binding): its
+    /// slot is written (a view of the last value it had there, in a loop,
+    /// must be done with), and it holds a value again.
     fn bind_local(var self, id: i64) {
         let p = self.lp(id);
         let span = self.p.funcs[self.f].locals[id].span;
@@ -1196,7 +1514,9 @@ impl Bd {
         }
     }
 
-    /// The element path from the captured value `cap` to `e`.
+    /// The element path (milestone TH) from the captured value `cap` to
+    /// `e`, made of elements of tuples holding views: exact if all of it is
+    /// (else the elements down to the first step that isn't one).
     fn tuple_path(var self, e: i64, cap: i64) -> PathEx {
         var steps: [dyn]i64 = [];
         var ok: [dyn]bool = [];
@@ -1226,6 +1546,8 @@ impl Bd {
         PathEx { path: path, exact: all }
     }
 
+    /// The variable a place through the view `v` is resolved by (milestone
+    /// V-b, VB52, VB62): its place loans, where known.
     fn place_var(self, v: i64) -> i64 {
         match self.place_of.get(&v) {
             Some(p) => *p,
@@ -1233,8 +1555,14 @@ impl Bd {
         }
     }
 
-    /// `narrow_of` (milestone LT1b-2): the narrowing of a part read at
-    /// `path` of a value of type `ty` (-1: none).
+    /// `narrow_of` (milestone LT1b-2, plan §38.30.3 R2, LD253, LD269,
+    /// LD273): the narrowing of a part read at `path` of a value of type
+    /// `ty`: walking through tuples, `Option`s and `Result`s to the first
+    /// split two-lifetime declaration (the read's root: never below a
+    /// one-lifetime declaration or a two-lifetime instance kept whole), the
+    /// lifetimes of its leaves at, under or around the rest of the path;
+    /// when that is one lifetime, the paths of all its leaves there. None
+    /// otherwise: a part of both lifetimes, or of none.
     fn narrow_of(var self, ty: i64, path: []const i64) -> Option<[dyn][dyn]i64> {
         if self.p.lt_leaves.len() == 0 || ty < 0 {
             return None;
@@ -1312,8 +1640,10 @@ impl Bd {
         Some(out)
     }
 
-    /// `narrow_to` (LT1b-2, R3): what the split value `base` (of the
-    /// declaration type `ty`) holds at the lifetimes `lts` (sorted).
+    /// `narrow_to` (LT1b-2, R3, LD256): what the split value `base` (of the
+    /// declaration type `ty`) holds at the lifetimes `lts` (sorted): `base`
+    /// itself for both, a variable narrowed to the records of their leaves
+    /// (`Ev.Part`'s narrowing) for one, none (-1) for none.
     fn narrow_to(var self, base: i64, ty: i64, lts: []const i64) -> i64 {
         if lts.len >= 2 {
             return base;
@@ -1341,7 +1671,8 @@ impl Bd {
         n
     }
 
-    /// `Ev::Flow` (milestone LT1+, F2).
+    /// `Ev.Flow` (milestone LT1+, plan §38.35 F2); the held snapshots it
+    /// links (`held_pairs`) are worked out once the graph is built.
     fn emit_flow(var self, lent: []const i64, from: []const i64, span: Span, store: bool, callee: Option<String>) {
         self.any_flow = true;
         let l = self.vl(lent);
@@ -1380,7 +1711,7 @@ impl Bd {
         out
     }
 
-    /// `Ev::Fresh(v)`, in a program with a view struct (Vbf-22).
+    /// `Ev.Fresh(v)`, in a program with a view struct (Vbf-22).
     fn fresh(var self, v: i64) {
         if self.any_vs {
             self.emit(Ev.Fresh(v));
@@ -1406,7 +1737,9 @@ impl Bd {
     }
 
     /// The local `id`, a view of a view struct, gets the value `v` (-1:
-    /// none) (milestone V-b, VB53, VB58).
+    /// none) (milestone V-b, VB53, VB58): its hidden held and place
+    /// variables get `v`'s, or `v`'s own loans where those are unknown
+    /// (never none).
     fn vs_assign(var self, id: i64, v: i64) {
         let x = self.local_vs[id];
         if x.a < 0 {
@@ -1583,7 +1916,9 @@ pub fn sort_pairs(xs: *[dyn]IdPair) {
 // ---- empty values, temporaries ----
 
 impl Bd {
-    /// `empty_value`: the value of `e` owns nothing at run time.
+    /// `empty_value` (milestone A): does the value of `e` own nothing at
+    /// run time, though its type may: `[]`, `null`, a literal whose owning
+    /// parts are such (a type with a `Drop` never)?
     fn empty_value(var self, e: i64) -> bool {
         let t = self.ety(e);
         if self.p.tys.has_drop(t) {
@@ -1614,6 +1949,10 @@ impl Bd {
         true
     }
 
+    /// The parts (projections from the value, from `at`) that the value of
+    /// `x` leaves empty (milestone A, plan §27.4), into `out`: all of an
+    /// empty value, the target of `alloc` (zeroed), a literal's empty
+    /// owners, the variants a variant literal isn't.
     fn empty_paths(var self, x: i64, at: *[dyn]i64, out: *[dyn][dyn]i64) {
         let t = self.ety(x);
         if !self.p.tys.owns(t) {
@@ -1669,7 +2008,9 @@ impl Bd {
         }
     }
 
-    /// `aliases`: the value of a block, `if` or `match` is a place's.
+    /// `aliases` (milestone A): is the value of a block, `if` or `match`
+    /// read in place, a place's own storage (`print({ s })`), which isn't a
+    /// temporary?
     fn aliases(var self, e: i64) -> bool {
         match self.kind(self.strip(e)) {
             ExprKind.Block(b) => self.tail_aliases(b),
@@ -1702,8 +2043,11 @@ impl Bd {
         }
     }
 
-    /// `owning_temp`: the value of `e` (in `rd`, `Mode::Read`) is a
-    /// temporary that owns something.
+    /// `owning_temp` (milestone A, plan §27.3.5): is the value of `e` (`rd`:
+    /// only read) a temporary that owns something and is dropped where its
+    /// scope ends unless it is consumed? Not a place, an empty value, a
+    /// view, or (read only, `print({ s })`) a block whose value is a
+    /// place's.
     fn owning_temp(var self, e: i64, rd: bool) -> bool {
         let t = self.ety(e);
         if self.is_place(e) || self.is_never(t) || self.is_error(t) || self.is_unit(t) {
@@ -1713,8 +2057,8 @@ impl Bd {
     }
 }
 
-/// The start of an `Ev::Call`'s name that is an automatic drop running a
-/// user `Drop` (borrow.rs's `DROP_CALL`).
+/// The start of an `Ev.Call`'s name that is an automatic drop running a
+/// user `Drop` (milestone A): the message says so.
 pub let DROP_CALL: str = "\x01";
 
 /// `body_end`: the function's closing brace.
@@ -1743,14 +2087,18 @@ impl Bd {
         self.frames.push(Frame { items: items, kind: kind });
     }
 
+    /// The innermost frame ends where it is: its items run, last first.
     fn pop_frame(var self) {
         let k = self.frames.len - 1;
         self.run_frames(k, -1, -1);
         self.frames.pop();
     }
 
-    /// The items of the frames from `depth` out, innermost first (`exit`
-    /// -1: a frame's own end; `at` -1: by the frame's kind).
+    /// The items of the frames from `depth` out, innermost first, each
+    /// frame's last first: for a jump out of them (`exit`, with `at` for
+    /// messages), or a frame's own end (`exit` -1; `at` -1: by the frame's
+    /// kind). The frames stay (code after the jump in the same scope is
+    /// built as well).
     fn run_frames(var self, depth: i64, exit: i64, at: i64) {
         self.after_defer = None;
         var k = self.frames.len - 1;
@@ -1761,6 +2109,7 @@ impl Bd {
         self.after_defer = None;
     }
 
+    /// The items of frame `k` alone, its last first (`run_frames`).
     fn run_frame(var self, k: i64, exit: i64, at0: i64) {
         var items: [dyn]Item = [];
         for it in self.frames[k].items.iter() {
@@ -1837,7 +2186,7 @@ impl Bd {
                 None => {}
             }
         }
-        // (`-2`: `usize::MAX`, the variable unknown.)
+        // (`-2`: the variable unknown.)
         self.drop_uses(ty, if v >= 0 { v } else { -2 }, span, false);
         let call = self.drop_call_name(ty, what, at);
         let id = self.drop_ids;
@@ -1850,9 +2199,10 @@ impl Bd {
         self.emit(Ev.Drop(id, ok, oid, path, exit, self.dropx.len - 1));
     }
 
-    /// The drop of a value of type `ty` (in `v`; -1 none, -2 unknown)
-    /// holding a view struct whose drop glue runs code (milestone V-b,
-    /// VB33, VB56, VB60).
+    /// The drop of a value of type `ty` (in `v`; -1 none, -2 unknown,
+    /// failing closed) holding a view struct whose drop glue reaches an
+    /// `impl Drop` (milestone V-b, plan §37.7.3, VB33, VB56, VB60): a use of
+    /// its views, and a `WK_LENDHELD` of its loans, as a `var self` call's.
     fn drop_uses(var self, ty: i64, v: i64, span: Span, direct: bool) {
         var dynown = false;
         match self.ty(ty) {
@@ -1880,6 +2230,8 @@ impl Bd {
         }
     }
 
+    /// A drop of a value of type `ty` that may run a user `Drop` is a call
+    /// (milestone A, plan §27.5, the review's B1), where it drops anything.
     fn drop_call(var self, ty: i64, span: Span, what: str, at: i64) {
         if self.cur < 0 {
             return;
@@ -1954,8 +2306,17 @@ impl Bd {
         }
     }
 
-    /// `roots_of`: the local owners the place or view `x` is made from, by
-    /// its form, through the view locals made from them.
+    /// `roots_of` (milestone A, for the escape warning): the locals the
+    /// place or view `x` is made from, by its form, into `out`: through `&`,
+    /// fields, elements, boxes, slices and retypes, a block's, `if`'s or
+    /// `match`'s value, and, with `calls`, a call that returns a view of its
+    /// arguments (those of `sources_of`; through a function value, every
+    /// view argument). `root_base` gives a local's own (with `calls` as
+    /// given): an owner's itself, a view local's what it was made from.
+    /// Without `calls` for what a C function or a function value is given:
+    /// that the raw pointer it returns is made from its view arguments is a
+    /// guess (AD36), kept to the forms it had (`strdup(c.ptr(name))` isn't
+    /// an escape of `name`).
     fn roots_of(var self, x: i64, calls: bool, out: *[dyn]i64) {
         let s = self.strip(x);
         match self.kind(s) {
@@ -2013,13 +2374,17 @@ impl Bd {
         }
     }
 
+    /// The local owners the place or view `x` is made from, by its form
+    /// (`roots_of`), through the view locals made from them (milestone A,
+    /// for the escape warning).
     fn owner_roots(var self, x: i64, calls: bool) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         self.roots_of(x, calls, &out);
         out
     }
 
-    /// How many blocks are open.
+    /// How many blocks are open (milestone A: a view local's value given at
+    /// the depth of its `let` replaces what it viewed).
     fn block_depth(self) -> i64 {
         var n = 0;
         for f in self.frames.iter() {
@@ -2078,13 +2443,17 @@ impl Bd {
         }
     }
 
+    /// `x` given to a C function or a function value that returns a raw
+    /// pointer: an escape of what it views by its form (`roots_of`).
     fn escape_by_form(var self, x: i64, span: Span) {
         for l in self.owner_roots(x, false) {
             self.emit(Ev.Escape(l, span));
         }
     }
 
-    /// The place `p` was given the value of `x`: its empty parts.
+    /// The place `p` was given the value of `x`: the parts of it that are
+    /// empty (`[]`, `null`, a literal's empty owners) hold nothing (milestone
+    /// A, plan §27.4), and `alloc`'s target is zeroed.
     fn empty_parts(var self, p: i64, x: i64) {
         var out: [dyn][dyn]i64 = [];
         var at: [dyn]i64 = [];
@@ -2100,7 +2469,9 @@ impl Bd {
         }
     }
 
-    /// The temporary root of the expression `e` (a site's number).
+    /// The temporary root of the expression `e` (a site's number), by its
+    /// id: each expression of the tree is one temporary, made again each
+    /// time it runs.
     fn temp_root(var self, e: i64) -> i64 {
         if let Some(t) = self.temp_ids.get(&e) {
             return *t;
@@ -2136,8 +2507,9 @@ impl Bd {
         self.hold_temp(e);
     }
 
-    /// `in_flight`: a local's value moved out, held as a temporary until
-    /// consumed.
+    /// `in_flight` (milestone A, AD34, the core review's M4): the value of
+    /// the place `e` (of a local) was moved out: it is held from here as a
+    /// temporary, in the innermost temporary scope, until it is consumed.
     fn in_flight(var self, e: i64) {
         if self.cur < 0 || !self.owner_type(self.ety(e)) {
             return;
@@ -2145,7 +2517,10 @@ impl Bd {
         self.hold_temp(e);
     }
 
-    /// `consume`: the value of `e` is consumed here.
+    /// `consume`: the value of `e`, evaluated before, is consumed here
+    /// (moved into a `let`, an argument, a literal, ...): an owning
+    /// temporary (or a local's value in flight) is no longer the temporary
+    /// scope's to drop.
     fn consume(var self, e: i64) {
         let s = self.strip(e);
         var id = -1;
@@ -2202,8 +2577,10 @@ pub fn field_projs(path: []const i64) -> [dyn]i64 {
     out
 }
 
-/// `proj_path`: a pattern's projections as a part's path, and whether
-/// exactly.
+/// `proj_path` (milestone TH, plan §31): a pattern's projections as a
+/// part's path: fields and variants' values, exactly; at anything else
+/// (what an owner holds, an element of an array, a union's field) the path
+/// stops, and isn't exact.
 pub fn proj_path(projs: []const i64) -> PathEx {
     var out: [dyn]i64 = [];
     for p in projs.iter() {
@@ -2225,7 +2602,10 @@ pub fn proj_path(projs: []const i64) -> PathEx {
 
 impl Bd {
     /// `held_path` (milestone V-b, §37.4.2): the view of a view struct a
-    /// place is reached through, and the fields' path.
+    /// place expression is reached through: `*x` with `x` a view of a view
+    /// struct, then fields of view structs (and tuples) by value: `x` and
+    /// the fields' path. None for any other place (a static struct's field
+    /// inside is the plain rules').
     fn held_path(var self, e: i64) -> Option<HeldPath> {
         match self.kind(e) {
             ExprKind.Deref(x) => {
@@ -2249,7 +2629,14 @@ impl Bd {
         }
     }
 
-    /// `held_path_lts` (milestone LT-S, rule 4, LD64).
+    /// `held_path_lts` (milestone LT-S, rule 4, LD64): a place reached
+    /// through a view of a rule 4 target with a rule 1 owner on the way
+    /// (`p[0].f` with `p: *[dyn]S`, `w.all[0]`, `v[i]` with `v: []S`): the
+    /// view, the fields' path to the first owner (the leaf), the place's
+    /// projections from the view's target down to inside that leaf, and
+    /// whether a field of an element is below the leaf (`sub`). None where
+    /// no owner is on the way (V-b1's `held_path`) or the place isn't
+    /// reached so.
     fn held_path_lts(var self, e: i64) -> Option<HeldLts> {
         // (Steps from the place to the view: a field (>= 0), or an owner's
         // step: -1 - proj, or -1000000 for a slice's element.)
@@ -2336,7 +2723,10 @@ impl Bd {
         Some(HeldLts { x: base, path: path, projs: projs, sub: sub })
     }
 
-    /// `writable_vs` (milestone V-b, VB54).
+    /// `writable_vs` (milestone V-b, VB54): does a value of type `t` hold,
+    /// at any depth through tuples, `Option`s and `Result`s (and fixed
+    /// arrays: LTSfu9, LD306), a view struct or enum holding a writable
+    /// view?
     fn writable_vs(var self, t: i64) -> bool {
         if self.p.tys.view_struct(t) {
             return self.p.tys.holds_writable(t);
@@ -2370,7 +2760,9 @@ impl Bd {
         }
     }
 
-    /// `through_raw` (milestone LT2x, fix round 3).
+    /// `through_raw` (milestone LT2x, fix round 3): is `e` reached through
+    /// raw memory: a raw slice or pointer, or a place through a raw
+    /// pointer's deref or a raw slice's element?
     fn through_raw(var self, e: i64) -> bool {
         if self.raw_view(self.ety(e)) {
             return true;
@@ -2387,7 +2779,9 @@ impl Bd {
         }
     }
 
-    /// `static_view`: a literal (LD587's invariant).
+    /// `static_view` (milestone LT2x, LD587's invariant): a view-typed
+    /// expression that is provably static, a literal: no other loan-free
+    /// view is trusted in an active function.
     fn static_view(self, e: i64) -> bool {
         match self.kind(e) {
             ExprKind.Str(_) => true,
@@ -2438,7 +2832,9 @@ impl Bd {
         }
     }
 
-    /// `static_path`: a place of a local, fields and boxes (-1: none).
+    /// `static_path` (milestone A): the path of a place made of a local,
+    /// fields and boxes (no view, no index, no code), what a null test or
+    /// `take(&p)` is about (-1: none).
     fn static_path(var self, e: i64) -> i64 {
         let s = self.strip(e);
         match self.kind(s) {
@@ -2464,7 +2860,9 @@ impl Bd {
         }
     }
 
-    /// `writes_besides` (milestone TH).
+    /// `writes_besides` (milestone TH): does a tuple of type `t` hold a
+    /// writable view outside its element at `path` (a tuple's element path,
+    /// never empty)?
     fn writes_besides(var self, t: i64, path: []const i64) -> bool {
         if path.len == 0 {
             if diag.SELF_CHECK {
@@ -2497,7 +2895,10 @@ impl Bd {
         }
     }
 
-    /// `elem_path`: the element path from the tuple `root` to `e`.
+    /// `elem_path` (milestone TH): the element path from the tuple `root`
+    /// to `e`, a chain of elements of tuples holding views over it (`t.0.1`:
+    /// [0, 1]). None (an internal error at the caller: closed, never a
+    /// shorter path) if it isn't one.
     fn elem_path(self, e: i64, root: i64) -> Option<[dyn]i64> {
         var out: [dyn]i64 = [];
         var x = e;
@@ -2519,7 +2920,8 @@ impl Bd {
         Some(r)
     }
 
-    /// `type_at` (-1: none).
+    /// `type_at` (milestone V-b): the type at `path` (fields of tuple-like
+    /// structs) in a value of type `t0` (-1: none).
     fn type_at(var self, t0: i64, path: []const i64) -> i64 {
         var t = t0;
         for k in path.iter() {
@@ -2540,7 +2942,9 @@ impl Bd {
         t
     }
 
-    /// `views_in`: 0, 1, or 2 for more (or not known).
+    /// `views_in` (milestone V-b, Vbf-23): how many views a value of type
+    /// `t` may hold, 0, 1, or 2 for more (or not known): through tuple-like
+    /// structs and every variant of an enum.
     fn views_in(var self, t: i64, depth: i64) -> i64 {
         if !self.p.tys.view_like(t) {
             return 0;
@@ -2582,7 +2986,11 @@ impl Bd {
         n
     }
 
-    /// `single_leaf` (Vbf-23).
+    /// `single_leaf` (milestone V-b, Vbf-23): the one view leaf of a value
+    /// of type `t`: its path, when it is the only one and holds one view. A
+    /// store through a view of a view struct of a value of this type from
+    /// somewhere within a part (an inexact origin) is a store-back only when
+    /// that part is within this leaf's place.
     fn single_leaf(var self, t: i64) -> Option<[dyn]i64> {
         var ls = self.leaf_paths(t);
         if ls.len != 1 {
@@ -2630,7 +3038,10 @@ impl Bd {
         out
     }
 
-    /// `sibling_paths` (milestone TH).
+    /// `sibling_paths` (milestone TH): the paths of a tuple's elements
+    /// holding views, other than the one at `at` and what holds it: the
+    /// siblings of `at` and of each of its prefixes (`((A, B), C)` at `[0,
+    /// 1]`: `[0, 0]`, `[1]`).
     fn sibling_paths(var self, t0: i64, at: []const i64) -> [dyn][dyn]i64 {
         var out: [dyn][dyn]i64 = [];
         var t = t0;
@@ -2662,8 +3073,12 @@ impl Bd {
     }
 }
 
-/// `owner_place`'s answer: the local, its expression, and the path to the
-/// first owner.
+/// `owner_place`'s answer (milestone LT-S, rule 3, rule 3c's owner-aware
+/// place walk, LD64): a place inside a rule 1 owner held by a local,
+/// reached from the local `id` (the expression `root`) through fields of
+/// tuple-like values and `Index` and box derefs of rule 1 owners, with no
+/// view on the way; `at`, the tuple-like path to the first owner (the leaf
+/// the place is inside).
 pub struct OwnerPlace {
     id: i64,
     root: i64,
@@ -2701,7 +3116,8 @@ impl Bd {
         }
     }
 
-    /// `through_raw_place`.
+    /// `through_raw_place`: is the place `e` reached through a raw pointer
+    /// or raw slice (memory the checker doesn't follow)?
     fn through_raw_place(var self, e: i64) -> bool {
         match self.kind(self.strip(e)) {
             ExprKind.Index(b, _) => self.p.tys.is_raw(self.ety(b)) || self.through_raw_place(b),
@@ -2711,7 +3127,9 @@ impl Bd {
         }
     }
 
-    /// `owner_place` (milestone LT-S, rule 3).
+    /// `owner_place` (milestone LT-S, rule 3): `e` as an `OwnerPlace`, if
+    /// it is a place inside a rule 1 owner a local holds (an `Index` or box
+    /// deref of one on its path).
     fn owner_place(var self, e: i64) -> Option<OwnerPlace> {
         // (-1: "inside" an owner; else a field.)
         var steps: [dyn]i64 = [];
@@ -2802,7 +3220,9 @@ impl Bd {
         }
     }
 
-    /// `r9_place_text` (milestone R9H, LD741).
+    /// `r9_place_text` (milestone R9H, LD741): a place through an R9
+    /// parameter as written (`(**x).name`, `*(*p).1`, `(**x)[..]`), for
+    /// R9H's text.
     fn r9_place_text(var self, e: i64) -> Option<String> {
         match self.kind(e) {
             ExprKind.Local(id) => Some(format(self.local_name(id))),
@@ -2975,7 +3395,8 @@ impl Bd {
         }
     }
 
-    /// `through_index`.
+    /// `through_index`: is the place an element of an array, `[dyn]` array
+    /// or String (or a part of one)?
     fn through_index(self, e: i64) -> bool {
         match self.kind(e) {
             ExprKind.Index(_, _) => true,
@@ -3134,7 +3555,7 @@ impl Bd {
         }
     }
 
-    /// `Ev::Drop` of an assignment's old value (`Owner::Assign`).
+    /// `Ev.Drop` of an assignment's old value (`O_ASSIGN`).
     fn assign_drop(var self, q: i64, path: i64, held: i64, call: Option<String>) {
         let did = self.drop_ids;
         self.drop_ids += 1;
@@ -3183,7 +3604,7 @@ impl Bd {
         self.hold_ok = false;
         self.use_what = None;
         // (W4: a str stored into an element of a holder local joins its
-        // loans when own.rs judges it non-static, LD557.)
+        // loans when holders.kl judges it non-static, LD557.)
         if self.active {
             match self.kind(q) {
                 ExprKind.Index(b, _) => match self.kind(self.strip(b)) {
@@ -3258,7 +3679,7 @@ impl Bd {
                 None => {}
             }
             if replace {
-                // (`or_insert((.., .., usize::MAX))`: a depth never equal.)
+                // (Depth -1: never equal to a block's.)
                 self.view_roots.insert(id, ViewRoots { form: form, all: all, depth: -1 });
             }
             return;
@@ -3681,7 +4102,9 @@ impl Bd {
     }
 
     /// The variable `v` keeps its loans and loses TH's records about its
-    /// parts (Vbf-20, Vbf-22).
+    /// parts (milestone V-b, Vbf-20): a copy of it with a static value
+    /// beside (a copy of more than one source into a new variable starts
+    /// with none), copied back; its origin is no longer exact (Vbf-22).
     fn forget_facts(var self, v: i64) {
         let s0 = self.static_var();
         let t = self.temp();
@@ -3693,7 +4116,11 @@ impl Bd {
         self.emit(Ev.Made(v, a, b2));
     }
 
-    /// One side of `swap` (milestone V-b).
+    /// One side of `swap` (milestone V-b): the variable of a local whose
+    /// place it is, with the element path when it is a part of one (its
+    /// root's type, the path, the local's name: Vbf-18), or the view of a
+    /// view struct it is reached through and the part's path; none for
+    /// anything else.
     fn swap_side(var self, x: i64) -> SwapSide {
         match self.kind(self.strip(x)) {
             ExprKind.AddrOf(q) => {
@@ -3902,8 +4329,11 @@ impl Bd {
         -1
     }
 
-    /// `owner_append` (LT-S, rule 3): `append` of `vals` (variables, -1
-    /// none, with their expressions `xs`) to the rule 1 owner `p` views.
+    /// `owner_append` (LT-S, rule 3): `append` (`push`, `insert`) of `vals`
+    /// (variables, -1 none, with their expressions `xs`) to the rule 1 owner
+    /// `p` views: into a local's place, each a store inside that leaf (and
+    /// checked apart from each other); through a view, only static values
+    /// (VB45's).
     fn owner_append(var self, p: i64, pv: i64, vals: []const i64, xs: []const i64, span: Span) {
         var target = -1;
         match self.kind(self.strip(p)) {
@@ -4002,7 +4432,9 @@ impl Bd {
         }
     }
 
-    /// `store_leaf` (LT-S, rule 3).
+    /// `store_leaf` (LT-S, rule 3): the local, its type and the tuple-like
+    /// path of the leaf a store into the rule 1 owner place `t` goes inside:
+    /// `all`, `h.v`, `nest[0]` (inside `nest`, whose leaf it is).
     fn store_leaf(var self, t: i64) -> StoreLeaf {
         if let Some(op) = self.owner_place(t) {
             if self.local_var[op.id] >= 0 {
@@ -4040,7 +4472,10 @@ impl Bd {
         }
     }
 
-    /// `leaf_store` (LT-S, rule 3, rule 3c).
+    /// `leaf_store` (LT-S, rule 3, rule 3c): the value `v` stored inside
+    /// the leaf at `at` of local `id` (of type `root_ty`): joined to the
+    /// local's loans, the leaf's record a union, checked apart from the leaf
+    /// and its siblings where it is made (an in-leaf `Ev.ElemAssign`).
     fn leaf_store(var self, id: i64, root_ty: i64, at: []const i64, v: i64, span: Span) {
         let lv = self.local_var[id];
         if lv < 0 || self.cur < 0 {
@@ -4165,11 +4600,13 @@ impl Bd {
         self.static_var()
     }
 
-    /// `r9_read` (LT2, LD232): a read in place through R9 parameter `q`.
+    /// `r9_read` (LT2, LD232): a read in place through R9 parameter `q`
+    /// (`*x`, `**x`, `(*x).0`, `x[i]`): the index expressions evaluated, the
+    /// parameter read, and a view value read so holds `q`'s placeholder.
     fn r9_read(var self, e: i64, q: i64, is_view: bool) -> i64 {
         var x = e;
         loop {
-            // (KF12: the nodes walked through are covered, X7's audit: klc's `seen_holders`.)
+            // (KF12: the nodes walked through are covered, X7's audit under `--self-check`.)
             if let Some(h) = SC_GRAPH {
                 h(self, 1, x);
             }
@@ -4203,7 +4640,8 @@ impl Bd {
         t
     }
 
-    /// `r9_move` (R9H, LD740, LD741).
+    /// `r9_move` (R9H, LD740, LD741): a move out of the item R9 parameter
+    /// `q` views: refused with `mov_from`'s text for a view, naming `q`.
     fn r9_move(var self, e: i64, q: i64) {
         let what = self.show(self.ety(e));
         let name = format(self.local_name(q));
@@ -4351,7 +4789,7 @@ impl Bd {
         self.emit(Ev.Move(pl, span, free, id, d));
     }
 
-    /// `own_dynamic` (LD587): does own.rs judge the str holder value `e`
+    /// `own_dynamic` (LD587): does holders.kl judge the str holder value `e`
     /// dynamic?
     fn own_dynamic(var self, e: i64) -> bool {
         match self.kind(self.strip(e)) {
@@ -4364,8 +4802,11 @@ impl Bd {
         }
     }
 
-    /// X7 (LT2x, LD551, LD559): the holder value `v` of `e` is used by a
-    /// form outside the allow-list.
+    /// X7 (LT2x, plan §38.36.2, LD551, LD559): the holder value `v` of `e`
+    /// (or a view of the holder local) is used by a form outside the
+    /// allow-list: refused if it may hold a loan, or if holders.kl judges a
+    /// str holder dynamic (LD587). The message names the use (`use_what`,
+    /// set by the parent), else a general one.
     fn confine(var self, v: i64, e: i64, ty: i64) {
         let name = match self.place_text(e) {
             Some(n) => format("`", n, "`"),
@@ -4393,7 +4834,12 @@ impl Bd {
         }
     }
 
-    /// X7's place rule (LT2x, LD576, LD584).
+    /// X7's place rule (LT2x, LD576, LD584): a borrow of a place rooted at a
+    /// holder local, unless its parent is W3-W6 or W8's (`place_ok`). (One
+    /// rooted at a temporary holder was confined where the temporary was
+    /// made: its parent, the borrow, permits nothing.) (LD739 relies on
+    /// this, its argument 3: no view of an LT2x holder holding views, so no
+    /// result views a String's text through one.)
     fn place_rule(var self, pl: Place, span: Span) {
         let ok = self.place_ok;
         self.place_ok = false;
@@ -4451,8 +4897,10 @@ impl Bd {
         IdPair { a: v, b: if by_value { 1 } else { 0 } }
     }
 
-    /// A view of memory klc doesn't follow (LT2x, LD587, MAJOR 4): a loan
-    /// of a place of its own that nothing writes.
+    /// A view of memory the checker doesn't follow (raw memory) in an
+    /// active function (LT2x, LD587, the built review's MAJOR 4): a loan of
+    /// a place of its own that nothing writes, so it conflicts with nothing
+    /// but makes a holder holding it non-empty, which X7 refuses.
     fn untracked(var self, span: Span) -> i64 {
         let id = self.site_spans.len;
         self.site_spans.push(span);
@@ -4493,7 +4941,7 @@ fn confine_diag(span: Span, head: str) -> Diag {
         .note(None, format("a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)"))
 }
 
-/// `str::replacen(.., 1)`.
+/// `s` with its first `from` replaced by `to`.
 fn replacen1(s: str, from: str, to: str) -> String {
     match text.find(s, from) {
         Some(i) => format(s[..i], to, s[i + from.len..]),
@@ -4509,7 +4957,8 @@ pub let NONE: i64 = -1;
 // ---- expressions ----
 
 impl Bd {
-    /// Build an expression (`rd`: `Mode::Read`). Returns the variable
+    /// Build an expression (`rd`: only read, as by `print` or `==`, so
+    /// nothing moves; else taken, an owner place moves out). Returns the variable
     /// holding its value when that is a view, -1 for none.
     fn expr(var self, e: i64, rd: bool) -> i64 {
         match self.kind(e) {
@@ -4649,7 +5098,7 @@ impl Bd {
     }
 }
 
-/// `expr_kind`'s flags: `Mode::Read`, reserved, read only, a view.
+/// `expr_kind`'s flags: only read (`rd`), reserved, read only, a view.
 fn fl_rd(f: i64) -> bool {
     f & 1 != 0
 }
@@ -4899,8 +5348,10 @@ impl Bd {
         self.block_of(b, rd, false)
     }
 
-    /// A block; the function's body (`body`) runs every frame's items where
-    /// it ends, in the order the code runs them (the review's B1).
+    /// A block; the function's body (`body`) runs every frame's items (its
+    /// tail's temporaries, its deferred statements and locals, the
+    /// parameters) where it ends, in the order the code runs them (the
+    /// review's B1: interleaved, as at a `return`).
     fn block_of(var self, b: i64, rd: bool, body: bool) -> i64 {
         let tail_ok = self.tail_ok;
         self.tail_ok = false;
@@ -4947,7 +5398,7 @@ impl Bd {
     }
 
     /// The holder-typed nodes `place` reached are covered by the form that reached them (a borrow,
-    /// the place rule; W2's read): a debug build's audit, `--self-check`'s (`SC_GRAPH`).
+    /// the place rule; W2's read): an audit under `--self-check` (`SC_GRAPH`).
     fn cover_placed(var self) {
         if let Some(h) = SC_GRAPH {
             h(self, 4, -1);
@@ -4955,7 +5406,7 @@ impl Bd {
     }
 }
 
-/// `Type::Slice(_, Raw) | Type::Ptr(_, Raw)`.
+/// Is `t` a raw slice or a raw pointer?
 fn raw_view(b: *Bd, t: i64) -> bool {
     match b.ty(t) {
         Type.Slice(_, View.Raw) => true,
@@ -5074,7 +5525,7 @@ impl Bd {
             let ty = self.bty(e, fl_ro(fl));
             return self.borrow(p, ty, self.espan(e), reserved);
         }
-        // (klc's arm value `None`: expr_kind's common end, not a return.)
+        // (`FALL`: on to `expr_kind`'s common end, not a return of none.)
         FALL
     }
 }
@@ -5221,7 +5672,8 @@ impl Bd {
         }
     }
 
-    /// A value `append` formats into a String (-1: no view).
+    /// A value `append` formats into a String: a str, or a String lent for
+    /// the call (read-only); its variable, if it is a view (-1: none).
     fn lend_read(var self, e: i64) -> i64 {
         let et = self.ety(e);
         if self.view_like(et) {
@@ -5458,8 +5910,10 @@ impl Bd {
         }
     }
 
-    /// klc's `place_key`: a name for a place expression (`l3.1`, `*l2`,
-    /// `l0[c4]`), or none.
+    /// `place_key`: a name for the place expression `e` (a local, its
+    /// fields, what views point to, and elements at a constant or a local
+    /// index: `l3.1`, `*l2`, `l0[c4]`), or none; to tell that an assignment
+    /// writes the place a `take` emptied.
     fn place_key(self, e: i64) -> Option<String> {
         match self.kind(e) {
             ExprKind.Local(id) => Some(format("l", id)),
@@ -5486,7 +5940,8 @@ impl Bd {
         }
     }
 
-    /// klc's `taken_key`: the place `take(p)` empties.
+    /// `taken_key`: the place `take(p)` empties: `&place`'s, or what the
+    /// view `p` points to.
     fn taken_key(self, p: i64) -> Option<String> {
         match self.kind(p) {
             ExprKind.AddrOf(x) => self.place_key(x),
@@ -5497,8 +5952,11 @@ impl Bd {
         }
     }
 
-    /// klc's `dropped_param`: the type parameter whose missing `Copy`
-    /// bound makes `t` maybe own memory (-1).
+    /// `dropped_param`: the type parameter without `Copy` through which a
+    /// value of type `t` owns memory, when it owns memory only through such
+    /// parameters (a `T`, a `Pair<T, i64>`, an `Option<T>`): dropping one
+    /// unmoved leaks for an owner instance, and a generic body can't free it
+    /// (plan §23.4, D23). -1 for none.
     fn dropped_param(var self, t: i64) -> i64 {
         match self.p.tys.copies(t) {
             Err(types.Why.Bound(p, _)) => p,
@@ -5506,8 +5964,9 @@ impl Bd {
         }
     }
 
-    /// klc's `drop_warning`: its notes, the bound's fix and (`free_at`,
-    /// where the warning's `free` is written) the `drop` fix.
+    /// `drop_warning`: the drop warning's notes, for parameter `p`, the
+    /// bound's fix and (`free_at`, where the warning's `free` is written)
+    /// the `drop` fix.
     fn drop_warning(var self, d: Diag, p: i64, free_at: Option<u32>) -> Diag {
         let n = format(self.p.tys.params[p].name);
         let span = self.p.tys.params[p].span;
@@ -5526,7 +5985,7 @@ impl Bd {
     }
 }
 
-/// The arms that may run user code first: `H::X if runs_user(..)`.
+/// The arms that may run user code first (`runs_user`).
 
 fn ek_retype(b: *Bd, e: i64, fl: i64) -> i64 {
     match b.kind(e) {
@@ -5641,8 +6100,8 @@ impl Bd {
                 self.expr(x, false);
                 self.consume(x);
             }
-            // (klc's arm gives `None`: the common end, a view's static or
-            // untracked variable.)
+            // (`FALL`: the common end, a view's static or untracked
+            // variable.)
             return FALL;
         }
         let str_of_slice = match self.ty(xt) {
@@ -5872,7 +6331,7 @@ fn ek_drop(b: *Bd, e: i64, fl: i64) -> i64 {
             let v = b.expr(x, false);
             b.consume(x);
             // (A view struct's `Drop` uses and lends its views, VB56;
-            // `usize::MAX` for no variable.)
+            // -2 for no variable.)
             let vv = if v >= 0 { v } else { -2 };
             b.drop_uses(b.ety(x), vv, b.espan(e), true);
             if let Some(name) = b.runs_user1(types.DROP, x, "`drop`") {
@@ -6175,7 +6634,8 @@ impl Bd {
         d
     }
 
-    /// `Ev::Made { dst, srcs, fields }`.
+    /// `Ev.Made(dst, srcs, fields)`, its fields from `paths`, `vars` and
+    /// `ro`.
     fn made_ev(var self, d: i64, srcs: []const i64, paths: []const [dyn]i64, vars: []const i64, ro: []const bool) {
         var ids: [dyn]i64 = [];
         for i in 0..paths.len {
@@ -6821,6 +7281,8 @@ fn ek_take(b: *Bd, e: i64, fl: i64) -> i64 {
 }
 
 impl Bd {
+    /// The local a place of it reached through no view is (milestone LT1+,
+    /// F7): `x`, `x.f`, `x[i]` of an owner `x` holds (-1: none).
     fn local_of_place(var self, x: i64) -> i64 {
         match self.kind(self.strip(x)) {
             ExprKind.Local(id) => id,
@@ -6900,7 +7362,7 @@ impl Bd {
             }
         }
         self.emit(Ev.Use(v, span));
-        // (klc's arm value `None`: expr_kind's common end, not a return.)
+        // (`FALL`: on to `expr_kind`'s common end, not a return of none.)
         FALL
     }
 }
@@ -6980,13 +7442,17 @@ pub struct SplitArg {
     dt: i64,
 }
 
-/// `lib_moves_only`: klc's `truncate<str>`/`rotate_in<str>`.
+/// `lib_moves_only` (milestone LT2x, LD585): is `f` the library's
+/// `truncate` or `rotate_in` (lib/slice.kl), whose bodies only move or drop
+/// elements within the `[dyn]` they are given? The one exception to the
+/// place rule.
 fn lib_moves_only(b: *Bd, f: i64) -> bool {
     let n = b.p.funcs[f].name[..];
     n == "$slice.truncate" || n == "$slice.rotate_in"
 }
 
-/// "`keep`'s parameter `b`", or by its number.
+/// "`keep`'s parameter `b`", or by its number where the callee has no names
+/// (a function value, a trait method through `dyn`: the fix round's NIT).
 fn param_text(name: str, pname: str, i: i64) -> String {
     let who = if text.starts_with(name, "the ") { format(name) } else { format("`", name, "`") };
     if pname.len == 0 {
@@ -7025,7 +7491,7 @@ fn has_v(xs: []const i64, x: i64) -> bool {
 
 impl Bd {
     /// The function's own regions, a template's for an instance, whether
-    /// `by_regions` or not (klc's `f.inst.map_or(f, ..).regions`).
+    /// `by_regions` or not (-1: none).
     fn raw_regions(self, g: i64) -> i64 {
         let t = match self.p.funcs[g].inst {
             Some(i) => i.tm,
@@ -7037,7 +7503,8 @@ impl Bd {
         }
     }
 
-    /// klc's `check::f8_result`: does `g` return an F8 view?
+    /// `f8_result` (LT1p-c11): is function `g`'s result at an F8 position
+    /// (the held set for a call's result)?
     fn f8_result(var self, g: i64) -> bool {
         if !self.p.tys.f8_ptr(self.p.funcs[g].ret) {
             return false;
@@ -7077,6 +7544,9 @@ impl Bd {
         format("`", parts_text(name, v[..]), "`")
     }
 
+    /// The top-level parts of a split declaration `ty` holding its leaves of
+    /// lifetime `k` (milestone LT1b-2, for messages): fields by name, a
+    /// variant's values `A.0`.
     fn lt_part_names(var self, ty: i64, leaves: []const hir.Leaf, k: i64) -> [dyn]String {
         var v: [dyn]String = [];
         for li in 0..leaves.len {
@@ -7146,8 +7616,15 @@ impl Bd {
         -1
     }
 
-    /// F4 (LT1+, plan §38.35): the `Ev::Flow`s of a direct call of the
-    /// flowing `g`. `inst`: the instance's regions (-1: the template's own).
+    /// F4 (LT1+, plan §38.35): the `Ev.Flow`s of a direct call of the
+    /// flowing `g`. Each parameter whose type reaches a view through a
+    /// writable step is a destination: a writable view (its target's
+    /// lifetimes, `held`) or a value holding one (its own). Its sources are
+    /// every argument set whose lifetime outlives one of the destination's
+    /// (LT1's routing, LD33): an argument's own value, and what a view of a
+    /// view struct holds (its held snapshot). Without regions, every view
+    /// argument (fail closed). `inst`: the instance's regions (none: the
+    /// template's own).
     fn flow_call(var self, g: i64, params: []const i64, args: []const i64, av_i: []const i64, av_v: []const i64, hl_v: []const i64, hl_h: []const i64, span: Span, name: str, inst: Option<hir.FnRegions>) {
         var r: Option<hir.FnRegions> = inst;
         if r.is_none() {
@@ -7225,12 +7702,18 @@ fn reach_any(r: *const hir.FnRegions, ls: []const i64, dest: []const i64) -> boo
 }
 
 impl Bd {
-    /// A call with these parameter types (klc's `call`).
+    /// A call with these parameter types; the result's variable if it is a
+    /// view (it has the loans of the one view argument: the one-input
+    /// rule). `sources`: the parameters the result may view (the one-input
+    /// rule).
     fn call(var self, params: []const i64, ret: i64, args: []const i64, name: str, span: Span, sources: []const i64) -> i64 {
         var none: [dyn]i64 = [];
         self.call_shared(params, ret, args, name, span, sources, none[..], -1)
     }
 
+    /// `call`, and the arguments (`shared`) whose held loans a result that
+    /// is a view only through its type arguments carries (milestone V-a,
+    /// plan §32.6, VA5).
     fn call_shared(var self, params: []const i64, ret: i64, args: []const i64, name: str, span: Span, sources: []const i64, shared: []const i64, callee: i64) -> i64 {
         let r = self.call_shared_inner(params, ret, args, name, span, sources, shared, callee);
         self.r5_mark = false;
@@ -7960,8 +8443,9 @@ impl Bd {
 // ---- type parameters; raw sources ----
 
 impl Bd {
-    /// klc's `type_params`: the type parameters `t` mentions (a trait's
-    /// `Self` as `-1 - trait`).
+    /// `type_params` (milestone V-a): the type parameters `t` mentions
+    /// outside projections, a trait's `Self` and own parameters as one,
+    /// `-1 - trait` (they share through an `impl`'s header, plan §32.6).
     fn type_params(var self, t: i64, out: *[dyn]i64) {
         match self.ty(t) {
             Type.Param(p) => {
@@ -8047,7 +8531,7 @@ impl Bd {
         out
     }
 
-    /// klc's `holds_raw`.
+    /// `holds_raw`: does a value of type `t` hold a raw pointer?
     fn holds_raw(var self, t: i64) -> bool {
         var seen: [dyn]i64 = [];
         self.holds_raw_go(t, &seen)
@@ -8092,14 +8576,22 @@ impl Bd {
         }
     }
 
-    /// klc's `raw_sources_of` (milestone A, AD36, the review's m4): the view
+    /// `raw_sources_of` (milestone A, AD36, the review's m4): the view
     /// parameters (by index) the raw pointer function `f` returns may be
-    /// made from.
+    /// made from: for a C function, each; for Kl's, those a raw pointer of
+    /// its body is made from (by their form: `&b[0] as *raw u8`, also
+    /// through a view local made from one, `let v = b[1..]; &v[0] as *raw
+    /// u8`, or a view a call returned), or that it gives a function
+    /// returning one, transitively (`ptr_of(b)` of such a function; a C
+    /// function or a function value returning a raw pointer counts each
+    /// view argument, by its form).
     fn raw_sources_of(var self, f: i64) -> [dyn]i64 {
         var visiting: [dyn]i64 = [];
         self.raw_sources_in(f, &visiting)
     }
 
+    /// `raw_sources_of`, with the functions being worked out (`visiting`: a
+    /// recursive call among them adds nothing more).
     fn raw_sources_in(var self, f: i64, visiting: *[dyn]i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         if !self.holds_raw(self.p.funcs[f].ret) || contains(visiting[..], f) {
@@ -8311,7 +8803,10 @@ fn g_step_ty(b: *Bd, t: i64, pr: i64) -> i64 {
 }
 
 impl Bd {
-    /// `check::ro_through_vs`.
+    /// `ro_through_vs` (milestone V-b, plan §37.4.5, VB49): is the place `p`
+    /// reached through a read-only view of a view struct? Every place
+    /// reached through one, by any path, is read-only. (The checker has its
+    /// own, check.kl's.)
     fn ro_through_vs(var self, p: i64) -> bool {
         match self.kind(p) {
             ExprKind.Deref(x) => {
@@ -8656,7 +9151,9 @@ impl Bd {
         }
     }
 
-    /// `live_variants`: the variants an arm may see.
+    /// `live_variants` (milestone A): the variants an arm may see: its
+    /// patterns' variants, or, for a pattern matching any, those no earlier
+    /// unguarded arm took.
     fn live_variants(self, arm: i64, covered: []const bool, n: i64) -> [dyn]bool {
         var out: [dyn]bool = [];
         for _ in 0..n {
@@ -8685,7 +9182,9 @@ impl Bd {
         out
     }
 
-    /// `taken_variants`, added to `covered`.
+    /// `taken_variants`: the variants an unguarded arm takes whatever their
+    /// values (a variant pattern whose parts all match anything), added to
+    /// `covered` for later arms.
     fn taken_variants(self, arm: i64, n: i64, covered: *[dyn]bool) {
         for q in self.items(self.p.hir.arms[arm].pats) {
             match self.p.hir.pats[q] {
@@ -8711,7 +9210,9 @@ impl Bd {
         }
     }
 
-    /// `binds_at`: the names pattern `q` binds, with their parts.
+    /// `binds_at`: the names pattern `q` (matching a value of type `t`)
+    /// binds, each with the projections from the matched value to its part
+    /// and that part's type, in order.
     fn binds_at(var self, q: i64, t: i64, projs: *[dyn]i64, out: *[dyn]BindAt) {
         match self.p.hir.pats[q] {
             Pat.Bind(id, _) => out.push(BindAt { id: id, projs: projs.clone(), ty: t }),
@@ -8954,8 +9455,10 @@ impl Bd {
 }
 
 impl Bd {
-    /// `rest_of`: what an arm with pattern `q` (-1: `Pat::Wild`) leaves of
-    /// a matched temporary of type `t`.
+    /// `rest_of` (milestone A, plan §27.3.5): what an arm with pattern `q`
+    /// (-1: `Pat.Wild`) leaves of a matched temporary of type `t`: the parts
+    /// no binding takes, of the variants it may be (`covered`: those earlier
+    /// arms took).
     fn rest_of(var self, q: i64, t: i64, covered: []const bool, n: i64) -> i64 {
         if !self.p.tys.owns(t) {
             return PLAN_NONE;
@@ -9599,8 +10102,9 @@ impl Bd {
         }
     }
 
-    /// The B dump's per-function line (`dump_hir::builder_inputs`), klk's
-    /// answer, on stderr for the harness.
+    /// The builder's inputs for function `f` (whether it is active, its str
+    /// holders' judgement, its R9 parameters, F8), one line on stderr unless
+    /// `GQUIET`.
     fn inputs_line(var self, f: i64, gate: bool) {
         var o = format("inputs F", f, " gate ", gate, " active ", self.active, " dynamic [");
         for i in 0..self.hinfo.dynamic.len {
@@ -9626,8 +10130,8 @@ impl Bd {
         }
     }
 
-    /// `Builder::build`: the graph of function `f` (with `Defs::f8` on
-    /// exactly when `f` is an F8 function, `with_f8`).
+    /// The graph of function `f` (with the program's F8 mode on exactly
+    /// when `f` is an F8 function: `f8_enter`, `f8_leave`).
     pub fn build(var self, f: i64) {
         let old = self.p.f8_enter(f);
         self.build_in(f);
@@ -9847,15 +10351,15 @@ impl Bd {
 /// No builder inputs lines (`klk build`).
 pub var GQUIET: bool = false;
 
-/// `klc --self-check` (SH6i; selfcheck.kl `graph_check`): borrow.rs's debug-only holder coverage
+/// `klc --self-check` (SH6i; selfcheck.kl `graph_check`): the holder coverage
 /// (X7's walks, milestone LT2x) as the builder goes (`what`: 1 a holder-typed expression `x` that
 /// `expr` reached, 2 one `place` reached, 3 a statement's end, 4 `cover_placed`, 5 an assignment's
-/// target `x`, 6 function `x`'s end) and loans.rs's event order (7, `Loans.new`). None but in
+/// target `x`, 6 function `x`'s end) and the loans' event order (7, `Loans.new`). None but in
 /// klc-tools.
 pub var SC_GRAPH: Option<fn(*Bd, i64, i64)> = None;
 
-/// The editor's recording is on (SH6e): `Bd.build` keeps borrow.rs's
-/// `build` notes in `NOTES`, which the pipeline gives to the index.
+/// The editor's recording is on (SH6e): `Bd.build` keeps its hover notes
+/// (`holder_notes`) in `NOTES`, which the pipeline gives to the index.
 pub var REC: bool = false;
 pub var NOTES: [dyn]HoverNote = [];
 
@@ -9866,7 +10370,8 @@ pub struct HoverNote {
 }
 
 impl Bd {
-    /// borrow.rs's `build` notes (LT2x, LD569), into `NOTES`.
+    /// The hover notes of function `f`'s holder locals (LT2x, LD569), into
+    /// `NOTES`.
     fn holder_notes(var self, f: i64) {
         let nl = self.p.funcs[f].locals.len;
         for id in 0..nl {

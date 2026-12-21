@@ -1,7 +1,6 @@
-//! R9 in-place walk (ported from plainargs.rs's `r9_walk`; milestone R9,
-//! SH5f). Stage: ownership, a pass over the bridged `Program`, run by
-//! pipeline.kl before `f8walk.walk` and the graphs (only when
-//! `p.admitted.closures` is not empty).
+//! R9 in-place walk (milestone R9, SH5f). Stage: ownership, a pass over the
+//! bridged `Program`, run by pipeline.kl before `f8walk.walk` and the graphs
+//! (only when `p.admitted.closures` is not empty).
 //!
 //! In an admitted closure's body (a closure whose R9 parameters the checker
 //! admitted, `Program.admitted.closures`), each R9 parameter may only be read
@@ -43,8 +42,8 @@ struct R9w<'p> {
     bad: [dyn]Bad,
 }
 
-/// plainargs.rs's `writable_np`: does a value of type `t` hold a writable
-/// view (not through a closure)?
+/// Does a value of type `t` hold a writable view (any `dyn` view counts,
+/// read-only too; a closure's captures don't)? True at the depth limit.
 fn writable_np(p: *Program, t: i64, depth: i64) -> bool {
     if depth > 16 {
         return true;
