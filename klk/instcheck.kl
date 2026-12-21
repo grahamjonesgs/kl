@@ -699,9 +699,9 @@ fn has_errors(ds: *const [dyn]Diag) -> bool {
     false
 }
 
-/// The whole program's check's xpart functions and flowing ones
-/// (`LAST_XPART`, `LAST_FLOWING`), which the whole program's check seeds the
-/// instances' check with (milestone LT1x, R5, LD163; LT1+, LD522).
+/// The whole program's check's xpart functions and flowing ones (ownstage.kl `Checked.xpart`
+/// and `Checked.flowing`, which pipeline.kl copies here), which seed the instances' check
+/// (milestone LT1x, R5, LD163; LT1+, LD522).
 /// `given`: known (`klk build` and `klk check`: run_checked's; every caller since P3); else the
 /// borrow check isn't run where it would read them (`unseeded`, which `--self-check` fails).
 pub struct Seed {
@@ -727,7 +727,7 @@ impl Seed {
 /// template flows (LD522), growing in pass 2, the instances calling a
 /// fresh flowing function checked again until none is fresh, and F6's
 /// `flowing_gates` on the instances; deduplicated by start and message as
-/// `check_with` does, into `r`. `first`: the first instance mono made.
+/// ownstage.kl `run_checked` does, into `r`. `first`: the first instance mono made.
 /// (`klk build` and `klk check` give the whole program's sets; a seed not given, which no caller
 /// makes since P3, doesn't, and where a graph could make them non-empty the borrow check isn't
 /// run: `r.unseeded`.)
@@ -831,7 +831,7 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r
             ownstage.xpart_gates(&bd.p, fns[..], &xp, &gates);
             bd.xpart = ownstage.xp_set(&xp);
             // (Pass 2 with the flowing set, growing: as the whole program's check does
-            // (`check_one` with the xpart set and the flowing set).)
+            // (ownstage.kl `run_checked`'s pass 2, with the xpart set and the flowing set).)
             bd.flowing = collections.HashSet.new();
             for g in flowing.iter() {
                 bd.flowing.insert(*g);

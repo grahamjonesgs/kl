@@ -22,11 +22,12 @@
 //! index recorded), `flowing_of` and `text_arg` (doc.kl). `testrun.run` runs the built tests
 //! (testrun.kl).
 //!
-//! All of klc's checks run (ownership, borrowing, lifetimes). The bridge fails closed on a state
+//! Every check runs (ownership, borrowing, lifetimes; nothing is trusted). The bridge fails closed
+//! on a state
 //! only a klk bug makes (a function or global the checker gave no result, an error type no error
 //! explains, a plain-view admission without its record, a missing test): `bridge_bugs`, `error:
 //! internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's own
-//! (`klk check` at once; the editor's analysis as klc's failed one, lsp_base.kl `FAILED`;
+//! (`klk check` at once; the editor's analysis as a failed one, lsp_base.kl `FAILED`;
 //! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is gone (only
 //! the message `trust_gone`); `--keep-going` is accepted and does nothing.
 //!
@@ -34,8 +35,9 @@
 //!  - The AST is gone after `front_rec`'s `phase "ast"`: every later pass reads the HIR, or takes
 //!    what it needs from the AST before then. Established in `front_rec`;
 //!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
-//!  - `Program.admitted` (the plain views a call may take, plainargs.rs's admissions) is recorded
-//!    by the checker and read by holders, graph, r9walk, lt2x, instreg and mono; a checked call
+//!  - `Program.admitted` (the plain views a call may take: the checker's admissions, check.kl
+//!    `admit_param`, `admit_own`, `admit_value`) is recorded by the checker and read by holders,
+//!    graph, r9walk, lt2x, instreg and mono; a checked call
 //!    that would admit a plain view without a record is refused (`bridge`, reason
 //!    `sh5-admitted`).
 //!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
@@ -94,8 +96,8 @@ fn bridge_bugs(bugs: []const String, sink: *Sink) -> i64 {
 }
 
 /// Where a build's messages go (`compile_link`): to stderr as they come (`klk build`, `klk
-/// test`), or kept (klc-tools' doc tests: klc's `build_program`'s `Err` text). The warnings of a
-/// program that compiles go to stderr either way, as klc's do.
+/// test`), or kept (klc-tools' doc tests, `build_text`: the text a failed example reports). The
+/// warnings of a program that compiles go to stderr either way.
 pub struct Sink {
     keep: bool,
     text: String,
@@ -115,15 +117,14 @@ impl Sink {
     }
 }
 
-/// klk's usage, for `klk`, `klk --help` and a usage error: klc's (main.rs
-/// `USAGE`, doctest.kl's copy, SH6c), named klk until the switch (SH6h).
-/// fmt, doc, gen-board, lsp and `test --doc` run klc-tools (main.kl
-/// `run_tools`, SH6b). klk's own hidden commands and options are
-/// `KLK_USAGE`'s (`klk --help-klk`).
+/// The usage, for `klc`, `klc --help` and a usage error (main.kl; the retired Rust klc's text,
+/// with a copy in doctest.kl, SH6c). fmt, doc, gen-board, lsp, lint and `test --doc` run
+/// klc-tools (main.kl `run_tools`, SH6b). klk's own hidden commands and options are
+/// `KLK_USAGE`'s (`klc --help-klk`).
 pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]\n       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]\n       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]\n       klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]\n       klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)\n       klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)\n       klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)\n       klc lsp                                 (a language server on stdin/stdout)\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  run        build for the machine klc runs on (x86_64-linux on the PC,\n             klausscpu-linux on the board) and run the program, with the\n             ARGS after `--` as its arguments; exits with its status\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  test --doc build and run the Kl examples in the doc comments of FILE.kl\n             and its modules (--lib: of klc's libraries and built-ins),\n             each a program of its own for this machine; prints `ok` or\n             `FAIL` per example and a summary\n  doc        write reference pages (HTML) from the doc comments of FILE.kl\n             and the modules it uses (--lib: klc's libraries), to DIR\n             (default kldoc); --private includes items that aren't pub\n  fmt        format Kl files in place (a directory: its .kl files) in Kl's\n             one style; --check lists the files that would change and\n             --diff shows how, both changing nothing (exit status 1 if\n             anything would change); --stdin formats standard input to\n             standard output. `klc fmt --help` says more\n  gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and\n             lib/board.overrides\n  lsp        serve the Language Server Protocol on stdin and stdout, for\n             editors: diagnostics, hover, go to definition, references,\n             completion, the outline and formatting (editors/vscode uses it)\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board).\n             klc on the board builds for klausscpu-linux with the board's\n             clang, and for klausscpu-none with a bare-metal kit\n             (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  -g         debug information (DWARF) for lldb or gdb; the default\n             optimisation level becomes -O0\n  -O<n>      clang optimisation level (default: -O2, or -O0 with -g)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --checked  a checked build: panic on use after free, double free, freeing\n             what isn't a heap block's start, views of a [dyn] array or\n             String that grew and moved, and pointers into returned stack\n             frames (slower, and freed memory is never reused; implies\n             --leak-check)\n";
 
-/// klk's own commands and options (`klk --help-klk`), hidden from
-/// `USAGE` as klc's dumps are from klc's (KF9 listed them in `USAGE`).
+/// klk's own commands and options (`klc --help-klk`), hidden from `USAGE` as the dumps are (KF9
+/// listed them in `USAGE`).
 pub let KLK_USAGE: str = "usage: klk build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll | --dump-at B|C|D] [-O0|-O1|-O2|-O3] [--leak-check] [--lib] [--libdir DIR] [--pinned] [--keep-going] [--spill-dir DIR] [--build-id TEXT]\n       klk test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--filter TEXT [--exact]] [--timeout SECONDS] [--libdir DIR] [--pinned] [-- ARGS...]\n       klk check FILE.kl [--target TARGET] [--mmio linux|mock] [--lib] [--test] [--libdir DIR] [--pinned]   (`klk check --help` says more)\n       klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE.kl\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE.kl\n\n  klk is the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): klc's build,\n  run, test and check. fmt, doc, gen-board, lsp, lint, test --doc and the\n  hidden dumps (dump-ast, dump-hir, dump-ide, check --fixes and build\n  --dump-at) are klc-tools', which klk runs from its own directory (P4).\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  check      klc's checks to hook D (all but the lowering): exit 0 if\n             FILE.kl is accepted, 1 if refused\n  dump-ast   (klc-tools') the syntax tree, as klc's hidden `klc dump-ast` prints it\n             (--tokens: the tokens; --modules, --merged: the modules loaded\n             and merged)\n  dump-hir   (klc-tools') names' table, as klc's hidden `klc dump-hir --sigs` prints it\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board)\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  --dump-at  (klc-tools') write the program's raw dump at hook B, C or D\n             (the Rust klc's `dump-hir --raw` format) instead, to OUT or stdout\n  -O<n>      clang optimisation level (default: -O2)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --libdir   a library directory checked against the library klc embeds\n             (libtext.kl; with its ../runtime/klrt.c; also $KLK_LIB)\n  --pinned   kept for scripts: the library is always the embedded one\n  --keep-going  kept for scripts: nothing is left for a later step\n  --spill-dir  where the functions' IR is spilled while building (default:\n             beside OUT if it is a file, else $TMPDIR, else the current\n             directory)\n  --build-id the build's identity (klk/buildid.kl `ID`; bootstrap/build.sh and\n             build-tools.sh give the sources' digest): klc-tools refuses a klc\n             whose non-empty ID isn't its own\n";
 
 fn usage() -> ! {
@@ -131,22 +132,17 @@ fn usage() -> ! {
     os.exit(2)
 }
 
-/// The program at hook B from the checker's result (check.rs between
-/// hooks A and B, its bookkeeping): the functions by id, the globals,
-/// `main`, `lazy`, `drop_hidden`, the texts, the expansion test's edges
-/// and `may_grow`, and the records the front end keeps. What isn't ported
-/// goes to `why`.
-/// The verdicts check.rs's parts between hooks A and B work out.
+/// The verdicts the checker's parts between hooks A and B work out (`checked_parts`).
 struct CheckedParts {
     vd: hir.Verdicts,
     vv: Option<hir.ViewVerdicts>,
     /// The obligations as checking recorded them, before these parts take
-    /// them (klc's `--sh5` records at hook A, `sh5.rs` `at_a`; SH5b-2): `SH5_A`'s, empty
+    /// them (`--sh5`'s records at hook A; SH5b-2): `SH5_A`'s, empty
     /// without it.
     recs_a: String,
 }
 
-/// check.rs's parts between hooks A and B that refuse (SH5b): J's
+/// The checker's parts between hooks A and B that refuse (SH5b): J's
 /// call-only and result-only parameters and the calls that needed them
 /// (callonly.kl), V-a's parameters that admit views and the closure-held
 /// views given for them (viewparams.kl), and the mixed rule on the
@@ -203,15 +199,21 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     out
 }
 
+/// The program at hook B from the checker's result (its bookkeeping between hooks A and B): the
+/// functions by id (a stand-in where the checker made none), the globals, `main` (or its
+/// `main$` wrapper), the tests, `lazy`, `drop_hidden`, the expansion test's edges and
+/// `may_grow`, and the records the front end keeps. What only a klk bug makes goes to
+/// `Bridged.bugs`.
 fn bridge(ck: check.Ck) -> Bridged {
     var c = ck;
     var g = take(&c.g);
     var bugs: [dyn]String = [];
-    // (f8walk.rs's records: klk's f8walk.kl, after the bridge, SH5f1; the
+    // (F8's records are f8walk.kl's, after the bridge, SH5f1; the
     // graph reads them, `with_f8`, SH5a1.)
-    // Every method's own `where` bounds, for borrow.rs's notes (names'
-    // `own_wheres`, check.rs's `own_list`): read before `tys` moves. (SH4-2:
-    // the B dump of klk/main.kl; SH5's borrow check reads it.)
+    // Every method's own `where` bounds (`Program.own_wheres`): read
+    // before `tys` moves. Only the raw dump at hook B prints them (hirio.kl;
+    // SH4-2: the B dump of klk/main.kl); the retired Rust klc's borrow
+    // check used them in notes.
     var own_wheres: [dyn]hir.OwnWhere = [];
     for fi in 0..g.funcs.len {
         let key = hir.shown_msg(g.funcs[fi].key[..]);
@@ -230,25 +232,25 @@ fn bridge(ck: check.Ck) -> Bridged {
     }
     var p = Program.new(take(&g.tys), take(&c.hir));
     p.own_wheres = own_wheres;
-    // The two-lifetime declarations' leaves (names.rs, check.rs's
-    // `lt_leaves`): the split values' (borrow.rs `split_ty`; SH5a1).
+    // The two-lifetime declarations' leaves (names.kl `lt_leaves`): the
+    // split values' (`Program.split_leaves`, which the graph reads; SH5a1).
     p.lt_leaves = take(&g.lt_leaves);
-    // What the checker admitted (plainargs.rs's records: `Own` calls and
-    // function values; SH2c2c-1).
+    // What the checker admitted (its records: `Own` calls and function
+    // values; SH2c2c-1).
     p.admitted = c.admitted;
-    // The deep projections' texts (names/traits.rs `proj_stop_texts`)
-    // and the functions' lost values (check.rs's `lost_at`): mono's error
-    // note and span (SH2d3).
+    // The deep projections' texts (`proj_stop_texts`) and the functions'
+    // lost values (check.kl's `lost_at`): mono's error note and span
+    // (SH2d3).
     p.proj_stops = proj_stop_texts(g.proj_stops[..], &p.tys);
     p.lost_at = c.lost_at;
-    // The user `Index` calls (user_ops.rs's `g.index_calls`; SH2d3).
+    // The user `Index` calls (check.kl's `index_calls`; SH2d3).
     for ic in c.index_calls.iter() {
         p.index_calls.insert(*ic);
     }
     for e in g.expansion_edges.iter() {
         p.static_edges.push(GrowEdge { from: e.from, to: e.to, growing: e.growing, undecided: e.undecided });
     }
-    // The functions, by id (klc sorts them so that `Call(id)` indexes).
+    // The functions, by id, so that `Call(id)` indexes them.
     var by: [dyn]Option<Func> = [];
     var pnames: [dyn]String = [];
     // (The functions refused for an error type: checked, so not missing.)
@@ -283,7 +285,7 @@ fn bridge(ck: check.Ck) -> Bridged {
                 if !errty[k] {
                     unchecked = true;
                 }
-                // (A placeholder keeps the ids klc's.)
+                // (A placeholder keeps every later function's id.)
                 let f = stand_in(&g, &p, k, pnames[k].clone());
                 p.funcs.push(f);
             }
@@ -292,11 +294,11 @@ fn bridge(ck: check.Ck) -> Bridged {
     if unchecked {
         bugs.push(format("unchecked-function"));
     }
-    // klc's admissions (plainargs.rs; `Program.admitted`, which the drops
-    // and the holders read): klk's checker records those it makes (an
-    // `Own` call, a template's function value: SH2c2c-1; the library's
-    // admissions, SH2c2c) and names the calls klc exempts or builds
-    // without `targs_ok` (`exempt_calls`). A checked call or function
+    // The admissions (`Program.admitted`, which the drops and the holders
+    // read): the checker records those it makes (an `Own` call, a
+    // template's function value: SH2c2c-1; the library's admissions,
+    // SH2c2c) and names the calls it exempts or builds without
+    // `targs_ok` (`exempt_calls`). A checked call or function
     // value with a plain view or `()` type argument that is neither still
     // refuses: fail closed (SH3e1's built review, MAJOR 1). (A closure-held
     // view is an obligation, never an admission: SH2d, the SH2c2c review's
@@ -314,8 +316,8 @@ fn bridge(ck: check.Ck) -> Bridged {
             }
         }
     }
-    // (And the associated constants' values: klc records admissions there
-    // too, `own_values`; SH3e2's review, MINOR 4.)
+    // (And the associated constants' values: the checker records
+    // admissions there too, `own_values`; SH3e2's review, MINOR 4.)
     for k in 0..c.assoc_out.len {
         if let Some(x) = c.assoc_out[k] {
             if admitting(&p, x, false, &c.exempt_calls) {
@@ -403,18 +405,18 @@ fn bridge(ck: check.Ck) -> Bridged {
         }
     }
     name_dyn_enums(&p);
-    // (`--self-check`, SH6i: check.rs's debug assertions here; klc's debug-only `exempt` is
-    // klk's `exempt_calls`.)
+    // (`--self-check`, SH6i: selfcheck.kl's hook 1, the bridge's checks; the exemption it reads,
+    // `Admitted.exempt`, is the checker's `exempt_calls`, filled only then.)
     if let Some(h) = hir.SC_AT {
         for x in c.exempt_calls.as_slice() {
             p.admitted.exempt.insert(x);
         }
         h(&p, 1, hir.NO_IDS[..]);
     }
-    // R9's closures (check.rs, after `name_dyn_enums`): by their bodies,
-    // now numbered; each one's parameters at R9's indexes. The drops read
-    // them (`Admitted.r9`). (SH4-2: `stages.py build --bparts` on
-    // tests/run/r9h_reads_ok.kl, once `sh5-obligations` no longer hid it.)
+    // R9's closures (after `name_dyn_enums`): by their bodies, now
+    // numbered; each one's parameters at R9's indexes. r9walk.kl reads
+    // them (`Admitted.closures`). (SH4-2, found on
+    // tests/run/r9h_reads_ok.kl.)
     let cs = take(&p.admitted.closure_structs);
     for ca in cs.iter() {
         if ca.st < 0 || ca.st >= p.tys.structs.len {
@@ -472,8 +474,9 @@ fn bridge(ck: check.Ck) -> Bridged {
     out
 }
 
-/// Does the block (or expression) `x` hold a call or function value whose
-/// type arguments klc admits (plainargs.rs: a plain view or `()`, R1)?
+/// Does the block (or expression) `x` hold a call or function value whose type arguments would
+/// need an admission (a plain view or `()`, R1) and that has neither an admission's record nor
+/// the checker's exemption (`exempt`)?
 fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSet<i64>) -> bool {
     var order: [dyn]i64 = [];
     if block {
@@ -488,8 +491,8 @@ fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSe
         var ts = types.NIL;
         match p.hir.exprs[e].kind {
             hir.ExprKind.Call(_, t, _, cid) => {
-                // (A recorded admission is klc's too; klc exempts the
-                // others without a record: the checker says so.)
+                // (A recorded admission is the checker's; it exempts the
+                // others without a record, and says so: `exempt`.)
                 if exempt.contains(&cid) || p.admitted.own_call(cid) || p.admitted.call(cid) {
                     continue;
                 }
@@ -506,10 +509,10 @@ fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSe
         }
         let tl = p.tys.elems(ts);
         for t in tl.iter() {
-            // (A closure-held view is never an admission: plainargs.rs's
+            // (A closure-held view is never an admission: check.kl's
             // `admit_param`, `admit_own` and `admit_value` take a plain
             // view only, `is_pva`; it is V-a's or J's obligation, which
-            // `bridge sh5-obligations` refuses. The SH2c2c review's MINOR 4.)
+            // `checked_parts` judges. The SH2c2c review's MINOR 4.)
             if p.tys.storable_arg(*t) != 0 && !p.tys.closure_held(*t) {
                 return true;
             }
@@ -562,10 +565,11 @@ fn stand_in(g: *names.Names, p: *Program, k: i64, name: String) -> Func {
     Func { name: s.key.clone(), params: params, ret: s.ret, locals: locals, body: body, span: s.span, end: s.span, abi: ast.FnAbi.Intrinsic, variadic: s.variadic, tparams: tparams, impl_tparams: s.impl_generics, inst: None, sym: None, trait_decl: trait_decl, param_drops: [], regions: s.regions }
 }
 
-/// check.rs `main_wrapper` (milestone S): `main$`, which the C entry runs
-/// for `fn main() -> Result<(), E>`:
+/// `main$` (milestone S), which the C entry runs for `fn main() -> Result<(), E>`, made at the
+/// bridge:
 /// `match main() { Ok(()) => 0, Err(e) => { os.eprint("error: ", TEXT, "\n"); free(e); 1 } }`,
-/// TEXT `e.message()` for an `os.Error`, else `e`; `free(e)` for an owner.
+/// TEXT `e.message()` for an `os.Error`, else `e` (a C-like enum prints its variant's name);
+/// `free(e)` for an owner but an `os.Error`.
 fn main_wrapper(g: *names.Names, p: *Program, main_id: i64, how: hir.MainErr) -> Func {
     let span = p.funcs[main_id].span;
     let rty = p.funcs[main_id].ret;
@@ -634,9 +638,8 @@ fn main_wrapper(g: *names.Names, p: *Program, main_id: i64, how: hir.MainErr) ->
     Func { name: format("main$"), params: [], ret: i32t, locals: locals, body: body, span: span, end: p.funcs[main_id].end, abi: ast.FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None }
 }
 
-/// check.rs `test_wrapper` (milestone P): `test$NAME`, which `klc test`
-/// runs for `test fn NAME() -> Result<(), E>`: `match NAME() { Ok(_) =>
-/// {}, Err(e) => PANIC }`, the panic at the test: "the test returned
+/// `test$NAME` (milestone P), which `klc test` runs for `test fn NAME() -> Result<(), E>`:
+/// `match NAME() { Ok(_) => {}, Err(e) => PANIC }`, the panic at the test: "the test returned
 /// Err(e)", e as inside a value.
 fn test_wrapper(p: *Program, id: i64) -> Func {
     let span = p.funcs[id].span;
@@ -695,9 +698,9 @@ fn has_error(t: *Tys, f: *const Func) -> bool {
     false
 }
 
-/// check.rs `name_dyn_enums` at hook B: the `Option`s, `Result`s and
-/// tuples of trait objects, named while the traits weren't known, named
-/// again with the traits' table (mono.kl names those it makes; SH2d3).
+/// The names of the `Option`s, `Result`s and tuples of trait objects (milestone Y), made while
+/// the traits' table wasn't at hand (`dyn ?`): named again with it, at hook B (mono.kl's
+/// `name_dyn_enums` names those it makes; SH2d3).
 fn name_dyn_enums(p: *Program) {
     for id in 0..p.tys.enums.len {
         if p.tys.enums[id].generic.is_some() && diag.contains(p.tys.enums[id].name[..], "dyn ?") {
@@ -713,10 +716,10 @@ fn name_dyn_enums(p: *Program) {
     }
 }
 
-/// names/traits.rs `proj_stop_texts`: per root parameter whose
-/// associated types names stopped following (`stops`), the first stop's
-/// note and help (mono's error on a deep projection), over the program's
-/// types.
+/// Where a type parameter's projections stopped (`stops`, names.kl), said for the error at a use
+/// past them (mono's error on a deep projection): per root parameter, the first stop's note and
+/// help, naming the program's parameter, trait and associated type (the third verification's
+/// MINOR 2), over the program's types.
 fn proj_stop_texts(stops: []const names.ProjStop, tys: *Tys) -> [dyn]hir.ProjStop {
     var out: [dyn]hir.ProjStop = [];
     for st in stops.iter() {
@@ -871,33 +874,30 @@ fn sh5_section(marks: *const [10]i64, recs: str, r9: Option<Range2>, f8: Option<
     print(h(marks, recs, r9, f8));
 }
 
-/// `--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §57): `klk build` and
-/// `klk test` check every program as klc does, so the flag (SH4's S4: "klc accepted this program") has nothing left to
-/// say. Refused with this line, exit 2 (klc's exit for an option it
-/// doesn't take), in every form, so that a caller still passing it learns
-/// so rather than believing it waives a check.
+/// `--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §57): `klk build` and `klk test` check every
+/// program, so the flag (SH4's S4: "the Rust klc accepted this program") has nothing left to say.
+/// Refused with this line, exit 2 (the exit for an option the command doesn't take), in every
+/// form, so that a caller still passing it learns so rather than believing it waives a check.
 pub fn trust_gone(cmd: str) -> String {
     format(cmd, ": --trust is gone (SH5h-3): klc checks ownership, borrowing and lifetimes always; drop the flag\n")
 }
 
-/// The front end and the checker, as `klk dump-hir` (with `pinned`, the
-/// libraries checked against the pin), then check.rs's whole-program
-/// passes between hooks A and B that klk has: a library's register Linux
-/// refuses (`linux`), polymorphic recursion and expanding types
-/// (`expansion`), a recursive generic type holding views
-/// (`recursive_views`, SH5f1), the handlers' rules (`contexts`). `marks`:
-/// the diagnostics' count after the checker and after each pass (klk
-/// check's keys, SH5a0); `rt`: the runtime's text, read once (the SH5f1
-/// built review's NIT 4).
+/// The front end and the checker (`front_rec`, recording nothing), then the whole-program passes
+/// between hooks A and B: the checker's parts that refuse (`checked_parts`), a library's register
+/// Linux refuses (`linux`), polymorphic recursion and expanding types (`expansion`), a recursive
+/// generic type holding views (`recursive_views`, SH5f1), the handlers' rules (`contexts`).
+/// `pinned` is kept for the callers and unused (the library is always the embedded one).
+/// `marks`: the diagnostics' count after the checker and after each pass (`klk check`'s keys,
+/// SH5a0); `rt`: the runtime's text, read once (the SH5f1 built review's NIT 4).
 fn front(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check.Ck {
     front_rec(path, given, target, m, lib, pinned, test, c_lib, false, false, false, [], marks, parts, rt)
 }
 
-/// `front`, recording what the language server learns (`record`, ide.kl;
-/// `sites`: each record's site kept, for `klk dump-ide`) and with a file without `fn main` checked as a module (`module_ok`,
-/// klc's library mode: lsp.rs's `analyze`, `klk dump-ide --module`), and
-/// `context`, the other modules of the open program a module is checked
-/// for (klc's `Files.context`: loaded for their devices; the server's).
+/// `front`, recording what the language server learns (`record`, ide.kl; `sites`: each record's
+/// site kept, for `klc dump-ide`) and with a file without `fn main` checked as a module
+/// (`module_ok`, the library mode: lsp_base.kl `analyze`, `klc dump-ide --module`), and
+/// `context`, the other modules of the open program a module is checked for (modules.kl
+/// `Env.context`: loaded for their devices; the language server's).
 fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, record: bool, sites: bool, module_ok: bool, context: [dyn]String, marks: *[10]i64, parts: *CheckedParts, rt: *String) -> check.Ck {
     let text = match given {
         Some(t) => t,
@@ -920,8 +920,9 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     let libdir = format(lib.unwrap_or(""));
     var klrt = modules.klrt();
     phase("read");
-    // The front end and the checker (as `klk dump-hir`). (The file read by
-    // its path as given; named as klc's `display()` shows it, KF12.)
+    // The front end and the checker. (The file read by its path as given;
+    // named as `text_arg` shows it, as the retired Rust klc's `display()`
+    // did, KF12.)
     var src = Source.new();
     src.add(text_arg(path), text);
     var diags = Diags.new();
@@ -947,8 +948,8 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     if let Some(h) = LINT_FRONT_HOOK {
         h(&g.m, &g.mods, &tree, &sy, src.files[0].text[..]);
     }
-    // (klc's library mode: a module checked without a program, which has
-    // no `fn main` to miss; driver.rs `front_end_opts`.)
+    // (The library mode: a module checked without a program, which has
+    // no `fn main` to miss.)
     let library = module_ok && !has_main(&g.m, &sy);
     let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: library, test: test, c_library: c_lib, force_views: false, record: record, record_sites: record && sites };
     let c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
@@ -964,8 +965,8 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     // later reader would panic, not read freed memory.
     // Since SHM1 the AST is gone here for every command that runs `front`,
     // `klk check` included, and so for every pass after the checker:
-    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, SH5's
-    // walks and passes, `contexts` and the handlers' rules, the bridge
+    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, the
+    // view walks and the ownership passes, `contexts` and the handlers' rules, the bridge
     // and the rest. A later step that needs something of the AST (a
     // written type's span, say) reads the HIR or takes it here, before
     // the drop; a function body's expressions are gone even earlier, once
@@ -974,16 +975,16 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     drop(take(&ck.g.tree));
     phase("ast");
     marks[0] = ck.diags.list.len;
-    // check.rs's parts between hooks A and B that refuse (SH5b-1; marks 1
-    // to 5: where each of klc's passes `callonly`, `impls_keep`,
-    // `viewparams`, `obligations` and `mixed` ends).
+    // The checker's parts between hooks A and B that refuse (SH5b-1; marks
+    // 1 to 5: where each of the passes `callonly`, `impls_keep`,
+    // `viewparams`, `obligations` and `mixed` ends, `SH5B_PASSES`).
     *parts = checked_parts(&ck, marks);
     // A library's register Linux refuses, where the program calls it
     // (SH4b5).
     contexts.linux_library_uses(&ck);
     marks[6] = ck.diags.list.len;
     // Polymorphic recursion and expanding types (milestone U, D11), also
-    // through the operations that run the program's `impl`s (check.rs's
+    // through the operations that run the program's `impl`s (expand.kl's
     // `operation_edges` and `expansion`, SH2d3).
     var bodies: [dyn]i64 = [];
     for d in ck.funcs.iter() {
@@ -994,12 +995,12 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
     expand.expansion(&ck.g, &ck.diags);
     marks[7] = ck.diags.list.len;
-    // A recursive generic type holding views (lt2u.rs's `recursive_views`,
-    // SH5f1): refused. (Over the instances the checked bodies made.)
+    // A recursive generic type holding views (recviews.kl, SH5f1):
+    // refused. (Over the instances the checked bodies made.)
     recviews.recursive_views(&ck.g, &ck.diags);
     marks[8] = ck.diags.list.len;
-    // The rules for handlers' code (SH4b5; klc runs them when checking
-    // found no error).
+    // The rules for handlers' code (SH4b5; only when checking found no
+    // error).
     if !ck.diags.has_errors() {
         contexts.contexts(&ck);
     }
@@ -1010,10 +1011,11 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
 /// `klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR]
 /// [--pinned] [--lib] [--test] FILE` (SH5a0; SH5's design §2.2, §2.5 and
 /// Revision 1, R1 and R3): `klk build` stopped before lowering, the
-/// program judged. Exit 1: refused, an error klk found (rendered on stderr
-/// as klc renders it); exit 0: accepted (its warnings on stderr). With
+/// program judged. Exit 1: refused, an error found (rendered on stderr
+/// as a build renders it); exit 0: accepted (its warnings on stderr). With
 /// `--diag-keys` (hidden; once sh5.py's verdict form, whose harness lines went at P3,
-/// SELF_HOSTING_PLAN §96) stdout has each diagnostic as klc's dumps list them, then its key
+/// SELF_HOSTING_PLAN §96) stdout has each diagnostic as the dumps list them (textfmt.kl
+/// `diagnostics`), then its key
 /// (`key K PASS - LO HI error|warning`: the pass that made it, the span): which stage a message
 /// came from. `sh6.py onoff` compares it with the recorder on and off.
 pub fn check_cmd(args: []const str) {
@@ -1040,8 +1042,9 @@ pub fn check_cmd(args: []const str) {
         } else if a == "--diag-keys" {
             keys = true;
         } else if a == "--fixes" {
-            // (Hidden, SH6e: the diagnostics as `klc dump-hir --fixes`
-            // lists them, and their fixes, on stdout; sh6.py's fixes form.
+            // (Hidden, SH6e: the diagnostics as the retired Rust klc's
+            // `dump-hir --fixes` listed them, and their fixes, on stdout;
+            // sh6.py's fixes form.
             // klc-tools' since P4: main.kl `is_tool`, `CHECK_DUMP`.)
             fixes = true;
         } else if a == "--record" {
@@ -1050,7 +1053,7 @@ pub fn check_cmd(args: []const str) {
             record = true;
         } else if a == "--module" {
             // (Hidden, SH6e: a file without `fn main` checked as a module,
-            // klc's library mode.)
+            // the library mode.)
             module_ok = true;
         } else if a == "--help" || a == "-h" {
             // (SH5a0's built review, NIT 1.)
@@ -1095,7 +1098,8 @@ pub fn check_cmd(args: []const str) {
     }
     if c_lib && target == "klausscpu-none" && !fixes {
         // (Refused before the front end, as `klk build` refuses it; not
-        // with `--fixes`, which lists what `klc dump-hir` does.)
+        // with `--fixes`, which lists what the retired Rust klc's
+        // `dump-hir` did.)
         os.eprint(format(build.LIB_BAREMETAL, "\n"));
         os.exit(1);
     }
@@ -1103,7 +1107,8 @@ pub fn check_cmd(args: []const str) {
         os.eprint(CHECK_USAGE);
         os.exit(2)
     };
-    // (`--fixes`: an unreadable file as `klc dump-hir` says it, on stdout.)
+    // (`--fixes`: an unreadable file as the retired Rust klc's `dump-hir`
+    // said it, on stdout.)
     if fixes {
         if let Err(why) = paths.read_to_string(path) {
             spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
@@ -1123,10 +1128,10 @@ pub struct IdeRun {
 
 /// Starts one analysis (`check_file`; the language server's, which runs
 /// many in one process): the module state the recording path uses starts
-/// clean, and `jlib.ALL` (klc's `jlib::with_all`, every library region
-/// loaded) is `all` until `ide_end`. That state is:
-/// - `graph.REC` and `graph.NOTES`: borrow.rs's `build` notes, kept while
-///   the borrow check's graphs are built. Between `ide_begin` and
+/// clean, and `jlib.ALL` (every library region loaded, whatever the
+/// program names) is `all` until `ide_end`. That state is:
+/// - `graph.REC` and `graph.NOTES`: the graph builder's notes for the
+///   editor, kept while the borrow check's graphs are built. Between `ide_begin` and
 ///   `ide_end` the analysis sets `graph.REC = rec.on` before
 ///   `ownstage.run_checked` (which narrows and restores it) and calls
 ///   `graph_notes` after `run_checked` and after mono;
@@ -1153,7 +1158,7 @@ pub fn ide_end(r: IdeRun) {
     graph.GQUIET = r.quiet0;
 }
 
-/// borrow.rs's `build` notes the graphs kept (`graph.NOTES`, SH6e), into
+/// The graph builder's notes the graphs kept (`graph.NOTES`, SH6e), into
 /// the index in order (between `ide_begin` and `ide_end`).
 pub fn graph_notes(rec: *ide.Index) {
     let ns = take(&graph.NOTES);
@@ -1177,7 +1182,7 @@ fn has_main(m: *const ast.Module, sy: *const Syms) -> bool {
     false
 }
 
-/// The F8 view's hover lines (check.rs, T2; SH6e): each F8 local's and
+/// The F8 view's hover lines (T2; SH6e): each F8 local's and
 /// parameter's, by span, once.
 fn f8_notes(p: *Program, rec: *ide.Index) {
     var at: [dyn]i64 = [];
@@ -1202,8 +1207,8 @@ fn f8_notes(p: *Program, rec: *ide.Index) {
     for i in 0..sp.len {
         at.push(i);
     }
-    // (Sorted by (lo, hi, read-only), each once: klc's `sort_unstable`
-    // and `dedup`.)
+    // (Sorted by (lo, hi, read-only), each once, as the retired Rust
+    // klc's sort and dedup gave them.)
     at.sort_by_key(|i| (sp[*i].lo as i64 * 4294967296 + sp[*i].hi as i64) * 2 + if ro[*i] { 1 } else { 0 });
     var last = -1;
     for i in at.iter() {
@@ -1254,15 +1259,15 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
     // (What was recorded, from the bridge on: the passes after the checker
     // add to it.)
     var rec = ide.Index.new(false, false);
-    // (klk dump-ide: the type tables at the end, for the index's types and
-    // klc's shared projection index.)
+    // (`klc dump-ide`: the type tables at the end, which the index's types
+    // refer to.)
     var fin: [dyn]types.Tys = [];
     var out: String = [];
-    // check.rs between hooks A and C: R9's walk and F8's (SH5f1, as `klk
-    // build` runs them), then (SH5a2) own.rs's run, the borrow check's
-    // pass 1, `held_value_gates` and `hidden_names`, on a program the
-    // passes before them didn't refuse (klc returns before hook B on an
-    // error; a walk's error skips the borrow check only).
+    // Hooks A to C: R9's walk and F8's (SH5f1, as `klk build` runs them),
+    // then (SH5a2) ownstage.kl `run_checked` (the ownership run, the borrow
+    // check and its gates, `view_items`) and `hidden_names`, on a program
+    // the passes before them didn't refuse (an error before the bridge
+    // ends it there; a walk's error skips the borrow check only).
     var ds = take(&ck.diags);
     let csrc = take(&ck.g.src);
     let front_refused = ds.has_errors();
@@ -1278,7 +1283,8 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
     for ho in ck.handlers_out.iter() {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
     }
-    // (Which source texts are klc's library's, as `klk build` tells them.)
+    // (Which source texts are the embedded libraries', as `klk build` tells
+    // them.)
     let texts_lib = lib_texts(&csrc, &ck.g);
     var post: [4]i64 = [ds.list.len, ds.list.len, ds.list.len, ds.list.len];
     // (The walks' diagnostics' ends.)
@@ -1303,8 +1309,8 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
         for f in csrc.files.iter() {
             p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
         }
-        // (Which texts are klc's library's, as `klk build` tells them: mono
-        // reads it, SH5h-2.)
+        // (Which texts are the embedded libraries', as `klk build` tells
+        // them: mono reads it, SH5h-2.)
         for x in texts_lib.iter() {
             p.texts_lib.push(*x);
         }
@@ -1323,9 +1329,9 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
         walks[1] = ds.list.len;
         graph.GQUIET = true;
         var nreg = 0;
-        // (The drops' plans applied where nothing refused, as klc's before
-        // hook C: mono copies them into the instances.)
-        // (The borrow check's graphs keep borrow.rs's `build` notes while
+        // (The drops' plans applied where nothing refused, as a build applies
+        // them before hook C: mono copies them into the instances.)
+        // (The borrow check's graphs keep the builder's notes while
         // recording: `graph.NOTES`, given to the index in order.)
         graph.REC = rec.on;
         var q = ownstage.run_checked(p, &nreg, &cd, !ds.has_errors(), true);
@@ -1347,10 +1353,10 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
         }
         post[3] = ds.list.len;
         ownstage.hidden_names(&ds.list);
-        // (The editor: where each owning local is dropped, drops.rs's
-        // `hover_texts`, where klc applies the drops: nothing refused.)
+        // (The editor: where each owning local is dropped, drops.kl
+        // `hover_texts`, where the drops are applied: nothing refused.)
         // (The editor: what a view struct's methods return, milestone V-b,
-        // ide.rs's `held_results`, where the borrow check ran.)
+        // ownstage.kl `held_texts`, where the borrow check ran.)
         if rec.on && cd.ran {
             var hl: [dyn]ownstage.HeldText = [];
             ownstage.held_texts(&q, &cd, &hl);
@@ -1370,7 +1376,7 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
             }
         }
         if !ds.has_errors() {
-            // Mono (check.rs from hook C): the instance check seeded with
+            // Mono (from hook C): the instance check seeded with
             // the whole program's xpart and flowing sets; then the
             // handlers' rules.
             var seed = instcheck.Seed.none();
@@ -1419,8 +1425,8 @@ pub fn check_file(path: str, target: str, mmio: Option<str>, lib: Option<str>, p
     }
 }
 
-/// mono's passes, as `klk check --diag-keys` names them (SH5h-2): klc's
-/// `mono`, its five, and `late` (to the list's end).
+/// mono's passes, as `klk check --diag-keys` names them (SH5h-2; the retired Rust klc's names):
+/// `mono`, its five passes, and `late` (to the list's end).
 let MONO_PASSES: [7]str = ["mono", "recursive_views_inst", "backstop", "unaccounted", "check_instances", "mixed_inst", "late"];
 
 /// The pass of mono's diagnostic `k` (from mono's first), by its five
@@ -1443,13 +1449,11 @@ fn mono_pass(marks: []const i64, k: i64) -> str {
 
 let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  klc's checks to hook D (all but the lowering); exit 0: accepted, 1: refused, 2: usage\n";
 
-/// Which source texts are klc's library's (mono_traits.rs `in_library`,
-/// for `at_program_call`): each text's module's `builtin || own_library`,
-/// as klc's `Program::texts_lib` (check.rs, KF8b). A library loaded with
-/// J's, E's or V's regions blanked (`jlib.blank`) is klc's library too, and
-/// the root file of `klk build lib/iter.kl` (its own library). (SH5h-2's
-/// 016bd0f compared the text with the library file, as klc did before
-/// KF8b; plan §56.2.)
+/// Which source texts are the embedded libraries' (`Program.texts_lib`, which mono.kl `in_library`
+/// reads for `at_program_call`): each text's module's `builtin || own_library` (KF8b). A library
+/// loaded with J's, E's or V's regions blanked (`jlib.blank`) is an embedded library too, and so is
+/// the root file of `klk build lib/iter.kl` (its own library). (SH5h-2's 016bd0f compared the text
+/// with the library file, as the retired Rust klc did before KF8b; plan §56.2.)
 fn lib_texts(csrc: *const Source, g: *const names.Names) -> [dyn]bool {
     var out: [dyn]bool = [];
     for f in csrc.files.iter() {
@@ -1465,11 +1469,11 @@ pub struct Range2 {
     b: i64,
 }
 
-/// The passes `checked_parts` runs (SH5b-1), in klc's order.
+/// The passes `checked_parts` runs (SH5b-1), in its order.
 pub let SH5B_PASSES: [5]str = ["callonly", "impls_keep", "viewparams", "obligations", "mixed"];
 
 /// The pass a diagnostic of `klk check` is (its index `k`), as `front`'s
-/// marks split them: klc's pass names.
+/// marks split them (the retired Rust klc's pass names).
 fn pass_at(marks: *const [10]i64, k: i64) -> str {
     if k < marks[0] {
         return "check";
@@ -1487,8 +1491,7 @@ pub fn build_cmd(args: []const str, stack0: u64) {
     run_cmd(args, false, stack0);
 }
 
-/// `klk test FILE.kl` (testrun.rs): the test program built, and each test
-/// run (testrun.kl).
+/// `klk test FILE.kl`: the test program built, and each test run (testrun.kl).
 pub fn test_cmd(args: []const str, stack0: u64) {
     run_cmd(args, true, stack0);
 }
@@ -1501,27 +1504,26 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     run_cmd3(args, test, false, stack0);
 }
 
-/// `klk run FILE.kl [-- ARGS...]` (main.rs `run_program`): built for this
-/// machine into a temporary directory, run with ARGS, its status passed on.
+/// `klk run FILE.kl [-- ARGS...]`: built for this machine into a temporary directory, run with
+/// ARGS, its status passed on.
 pub fn run_prog_cmd(args: []const str, stack0: u64) {
     run_cmd3(args, false, true, stack0);
 }
 
-/// A usage error, in klc's words (main.rs `usage_error`): exit 2.
+/// A usage error, `klc: MSG` and the usage (the retired Rust klc's words): exit 2.
 fn usage_error(msg: str) -> ! {
     os.eprint(format("klc: ", msg, "\n", USAGE, "\n"));
     os.exit(2)
 }
 
-/// An argument as klc reads it into text, a byte that isn't UTF-8 read as
-/// U+FFFD (main.rs `to_string_lossy`, KF12): for what is shown or matched,
-/// not for a file's path.
+/// An argument as text, a byte that isn't UTF-8 read as U+FFFD (textfmt.kl `lossy`, as Rust's
+/// `to_string_lossy`; KF12): for what is shown or matched, not for a file's path.
 pub fn text_arg(a: str) -> String {
     let (s, _) = textfmt.lossy(a);
     s
 }
 
-/// Is `t` a target's name (target.rs `Target::from_name`)?
+/// Is `t` a target's name (x86_64-linux, klausscpu-linux, klausscpu-none)?
 fn is_target(t: str) -> bool {
     t == "x86_64-linux" || t == "klausscpu-linux" || t == "klausscpu-none"
 }
@@ -1541,8 +1543,8 @@ fn build_id_ok(t: str) -> bool {
     true
 }
 
-/// build, run and test: the arguments read as main.rs reads them (its
-/// messages, in its order), then klk's own hidden options (`--libdir`,
+/// build, run and test: the arguments read as the retired Rust klc read them (its messages, in
+/// its order), then klk's own hidden options (`--libdir`,
 /// `--pinned`, `--keep-going`, `--spill-dir`, `--dump-at`, `--sh5`, `--build-id`).
 fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     let cmd = if test { "klc test" } else if run { "klc run" } else { "klc build" };
@@ -1744,7 +1746,8 @@ fn run_cmd3(args: []const str, test: bool, run: bool, stack0: u64) {
     if (dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D") || (sh5 && dump_at == "") {
         usage();
     }
-    // (driver.rs `build_program`'s first refusal.)
+    // (The build's first refusal, before the front end: a library for C on
+    // bare metal.)
     if c_lib && target == "klausscpu-none" {
         os.eprint(format(build.LIB_BAREMETAL, "\n"));
         os.exit(1);
@@ -1768,12 +1771,12 @@ pub struct Built {
 }
 
 /// klc-tools' `test --doc` (SH6d's review fix-up, BLOCKER 1 and MAJOR 4): an example built in
-/// memory, through klk's pipeline (`compile_link`), as klc's `doc::test_main` builds one with
-/// `build_program` and `text`. `path` is where the example's file would be (beside the file
+/// memory, through klk's pipeline (`compile_link`), from its text. `path` is where the example's
+/// file would be (beside the file
 /// documented, so that its `use` finds that file's modules), but nothing is read or written
 /// there; `out` is the executable and `tmp` the private directory for the spill file. At -O0 for
 /// `target`, with `mmio` ("": the target's default), from the libraries in `libdir` (the ones the
-/// doc side read). The warnings of an example that builds go to stderr, as klc's do.
+/// doc side read). The warnings of an example that builds go to stderr.
 pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, leak_check: bool, checked: bool, out: str, tmp: str) -> Built {
     // (What an earlier program's collect kept: `klc doc`'s loads, the examples before.)
     check.clear_pre();
@@ -1783,7 +1786,7 @@ pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, 
     Built { code: code, msg: take(&sink.text) }
 }
 
-/// The build after the options (run_cmd's; klc's `build_program`), shared by `klk build`, `klk
+/// The build after the options (`run_cmd3`'s), shared by `klk build`, `klk
 /// test` and klc-tools' doc tests (`build_text`): the exit status, the messages of a failure said
 /// to `sink`. `text`: the program's text, if not `path`'s file (a doc test's example, whose path
 /// is beside the file documented but never written there).
@@ -1814,13 +1817,13 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         return 1;
     }
     // The handlers' places and names, for the rules after
-    // monomorphization (check.rs's `handler_info`).
+    // monomorphization (check.kl's `handlers_out`).
     var hinfo: [dyn]contexts.HInfo = [];
     for ho in ck.handlers_out.iter() {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
     }
     // (The AST went in `front`, before the passes after the checker.)
-    // Which source texts are klc's library's (mono_traits.rs
+    // Which source texts are the embedded libraries' (mono.kl
     // `in_library`, for `at_program_call`).
     let texts_lib = lib_texts(&csrc, &ck.g);
     let b = bridge(ck);
@@ -1829,10 +1832,10 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     p.verdicts = ckd.vd;
     p.view_verdicts = ckd.vv;
     phase("bridge");
-    // R9's in-place walk (plainargs.rs `r9_walk`, over the closures the
-    // bridge numbered) and milestone LT1+'s F8 views (f8walk.rs: each
+    // R9's in-place walk (r9walk.kl `r9_walk`, over the closures the
+    // bridge numbered) and milestone LT1+'s F8 views (f8walk.kl: each
     // function's F8 locals, and the functions where an F8 view may be,
-    // which the graph reads, `with_f8`), check.rs's before hook B (SH5f1).
+    // which the graph reads, `with_f8`), before hook B (SH5f1).
     let n0 = ds.list.len;
     if p.admitted.closures.len() > 0 {
         r9walk.r9_walk(&p, &ds);
@@ -1847,23 +1850,24 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         sh5_section(&marks, recs[..], Some(r9_range), Some(f8_range));
     }
     let n_diags = ds.list.len;
-    // The source texts (check.rs's `texts`; the checker's `Source`, taken
-    // above: SH3e1's built review, NIT 2).
+    // The source texts (`Program.texts`, from the checker's `Source`,
+    // taken above: SH3e1's built review, NIT 2).
     for f in csrc.files.iter() {
         p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
     }
     for x in texts_lib.iter() {
         p.texts_lib.push(*x);
     }
-    // (r9_walk's and f8walk's errors: klc's hook B is reached, and its
-    // driver refuses after. Past B, own.rs's run still runs and the borrow
-    // check doesn't (check.rs), so they refuse with own.rs's below.)
+    // (r9_walk's and f8walk's errors: hook B is reached, and the build
+    // refuses after it. Past B the ownership run still runs and the
+    // borrow check doesn't (`run_checked`'s `borrow` false), so they
+    // refuse with the ownership run's below.)
     if ds.has_errors() && dump_at == "B" {
         sink.say(ds.render_all(&csrc)[..]);
         dump_raw(p, &csrc, "B", target, m, n_diags, test, c_lib, 0, out_path);
         return 1;
     }
-    // `--lib`'s header (cheader.rs), from the checked program.
+    // `--lib`'s header (cheader.kl), from the checked program.
     var header: String = [];
     if c_lib {
         header = cheader.header(&p, csrc.files[0].path[..]);
@@ -1875,9 +1879,10 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         dump_raw(p, &csrc, "B", target, m, n_diags, test, c_lib, 0, out_path);
         return 0;
     }
-    // own.rs's run and the borrow check's pass 1 (SH5a2), then the drops
-    // (SH3b): hoist, exits, plans, apply. An error of r9_walk's or
-    // f8walk's skips the borrow check.
+    // ownstage.kl `run_checked`: hoist, exits and the call regions, the
+    // ownership run and the borrow check (SH5a2), the drops' plans,
+    // applied (SH3b). An error of r9_walk's or f8walk's skips the borrow
+    // check.
     var nreg = 0;
     graph.GQUIET = true;
     var cd = ownstage.Checked.new();
@@ -1919,14 +1924,13 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     seed.xp = take(&cd.xpart);
     seed.given = true;
     seed.flowing = take(&cd.flowing);
-    // (The handlers' rules run in mono, where klc runs them: after
-    // `parts_too_large`, before `reached`; SH4b5, the SH5h-2 review's
-    // MAJOR 1.)
+    // (The handlers' rules run in mono: after `parts_too_large`, before
+    // `reached`; SH4b5, the SH5h-2 review's MAJOR 1.)
     var r = mono.run_handled(p, test, seed, true, hinfo[..]);
     phase("mono");
-    // klc's diagnostics are one list, every phase's, rendered once in
-    // the order of their places (driver.rs `compile_text_for`): the
-    // checker's, own.rs's and the borrow check's (its escape and
+    // The diagnostics are one list, every phase's, rendered once in
+    // the order of their places: the
+    // checker's, the ownership run's and the borrow check's (its escape and
     // overwrite warnings: SH5a2, the sh4b4-fix's MINOR 5), `hidden_names`'
     // texts, mono's and the after-mono rules'.
     var all = Diags.new();
@@ -1951,8 +1955,8 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     }
     // The lowering (SH3d).
     let process_ = r.prog.process;
-    // The tests klc test runs (driver.rs `compile_text_for`): numbered
-    // among all, the built-in libraries' left out.
+    // The tests `klc test` runs: numbered among all, the built-in
+    // libraries' left out.
     var tests: [dyn]testrun.TestInfo = [];
     for k in 0..r.prog.tests.len {
         let t = &r.prog.tests[k];
@@ -2003,19 +2007,19 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             Err(_) => format("."),
         };
     }
-    // (`--self-check`, SH6i: lower.rs's debug assertions.)
+    // (`--self-check`, SH6i: selfcheck.kl's hook 4, the lowering's start.)
     if let Some(h) = hir.SC_AT {
         h(&r.prog, 4, hir.NO_IDS[..]);
     }
     var ir = lower.lower_ir(r.prog, csrc, target, m, test, sf, cg);
     phase("lower");
-    // (klc prints the warnings once it has the IR, `--emit-ll` too.)
+    // (The warnings are printed once the IR is made, `--emit-ll` too.)
     if emit_ll {
         os.eprint(warnings);
         let r = ir.write_to(out_file[..]);
         ir.remove();
         if let Err(e) = r {
-            // (klc's `klc: can't write OUT: ...`, the KF10 review.)
+            // (`klc: can't write OUT: ...`, the KF10 review.)
             sink.say(format("klc: ", e, "\n")[..]);
             return 1;
         }
@@ -2024,7 +2028,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     }
     os.eprint(warnings);
     // (The compiling is done: clang and the tests get the stack limit klk
-    // was given, as klc's children do, not klk's own 128 MB.)
+    // was given, not klk's own 128 MB.)
     stacklimit.restore(stack0);
     if test {
         let dir = match process.temp_dir("klc-") {
@@ -2050,8 +2054,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
         return code;
     }
     if run {
-        // main.rs `run_program`: in a private temporary directory, removed
-        // after.
+        // `klc run`: in a private temporary directory, removed after.
         let dir = match process.temp_dir("klc-") {
             Ok(d) => d,
             Err(e) => {
@@ -2091,7 +2094,7 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
             }
         }
     }
-    // driver.rs's build steps (build.kl).
+    // The build's last steps: assemble and link (build.kl `link`).
     let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: checked_build, debug: debug, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
     let lr = build.link(&bo, &ir, klrt[..], process_, header[..]);
     ir.remove();
@@ -2200,12 +2203,13 @@ test fn trust_gone_names_the_command_and_the_flag() {
     assert(has);
 }
 
-/// `klc doc`'s store-effect notes (SH6d; doc.rs `closure_notes`, borrow.rs `last_flowing`): the
-/// functions the borrow check finds to flow, for a program `ck` checked through `mixed` (the doc
-/// side runs the checker and check.rs's passes to there itself). klc's `check` runs on to hook D
-/// and gives no program on any error, so neither does this (the review's MAJOR 2): the passes
-/// `front` runs after the checker, the bridge, R9's and F8's walks, own.rs's run and the borrow
-/// check, and mono with its rules, as `compile_link` runs them; None on an error.
+/// `klc doc`'s store-effect notes (SH6d; doc.kl `closure_notes`): the functions the borrow check
+/// finds to flow (`Checked.flowing`), for a program `ck` checked through `mixed` (the doc side
+/// runs the checker and `checked_parts`' passes to there itself). The retired Rust klc's `check`
+/// ran on to hook D and gave no program on any error, so neither does this (the review's MAJOR 2):
+/// the passes `front` runs after the checker, the bridge, R9's and F8's walks, `run_checked` (the
+/// ownership run and the borrow check), and mono with its rules, as `compile_link` runs them; None
+/// on an error.
 pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) -> Option<[dyn]i64> {
     var c = ck;
     contexts.linux_library_uses(&c);
@@ -2297,10 +2301,10 @@ pub var LINT_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *con
 /// front end refused nothing (SELF_HOSTING_PLAN §86).
 pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.ImportUses, *const Source)> = None;
 
-/// What the language server's analysis of a document found (klc's
-/// `driver::Front` less the tree and the program, and its `ide::take`): the
-/// sources (the document first), every diagnostic in klc's order, the
-/// modules, and what was recorded (ide.kl, for SH6f2's methods).
+/// What the language server's analysis of a document found (the front end's result less the
+/// tree and the program, and the index recorded): the sources (the document first), every
+/// diagnostic in the order a build gives them, the modules, and what was recorded (ide.kl, for
+/// SH6f2's methods).
 pub struct Analyzed {
     src: Source,
     diags: Diags,
@@ -2310,8 +2314,8 @@ pub struct Analyzed {
     /// The type table at the end (the checker's, the bridge's or mono's, whole): the index's
     /// types are its ids (SH6f2's methods name them). Empty if nothing was checked.
     tys: [dyn]types.Tys,
-    /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is the one
-    /// klc gives when its checker panics (lsp_base.kl `FAILED`, no index).
+    /// The bridge found a state only a klk bug makes (`Bridged.bugs`): the analysis is a failed
+    /// one, as when the checker crashes (lsp_base.kl `FAILED`, no index).
     failed: bool,
     /// The last phase the analysis ran (`REACHED_FRONT` .. `REACHED_ALL`): an error stops the
     /// phases after the one that found it, for every module (the language server's fallback,
@@ -2344,15 +2348,14 @@ pub let REACHED_LOST: i64 = 6;
 /// Every phase ran (`MonoOut.reached`), whatever it found.
 pub let REACHED_ALL: i64 = 7;
 
-/// The language server's analysis of `text` (the document at `path`), as
-/// klc's lsp.rs `analyze` runs `driver::front_end` under `ide::start` and
-/// `jlib::with_all`: `check_file`'s sequence (`klk dump-ide --module`'s)
+/// The language server's analysis of `text` (the document at `path`), with every library region
+/// loaded: `check_file`'s sequence (`klc dump-ide --module`'s)
 /// without its outputs. One analysis's module state between `ide_begin(true)`
 /// and `ide_end` (plan §67.3 item 7): the index recorded (`record` on, sites
 /// off), `graph.REC` set before `run_checked`, the graphs' notes drained
 /// after it and after mono. A file without `fn main` is checked as a module
 /// (`module_ok`), with `context`, the other modules of the open program it
-/// belongs to (klc's `Files.context`). The modules are read from the open
+/// belongs to (modules.kl `Env.context`). The modules are read from the open
 /// documents first (modules.kl `READ_HOOK`, which lsp_base.kl `analyze` sets).
 pub fn analyze_text(path: str, text: String, target: str, lib: Option<str>, context: [dyn]String) -> Analyzed {
     analyze_text_m(path, text, target, None, lib, context, true)
@@ -2393,10 +2396,9 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
     if !front_refused {
         var b = bridge(ck);
         rec = take(&b.rec);
-        // (A state only a klk bug makes: the analysis is klc's failed one,
-        // as if its checker had panicked (klc's `catch_unwind`): it ends
-        // here, and lsp_base.kl `analyze` gives `FAILED` with no index;
-        // the server goes on.)
+        // (A state only a klk bug makes: the analysis is a failed one, as
+        // if the checker had crashed: it ends here, and lsp_base.kl
+        // `analyze` gives `FAILED` with no index; the server goes on.)
         if b.bugs.len > 0 {
             drop(b);
             ide_end(run);

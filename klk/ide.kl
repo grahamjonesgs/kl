@@ -1,16 +1,16 @@
-//! What the language server learns from the checker (ported from the Rust klc's ide.rs):
+//! What the language server learns from the checker:
 //! which definition each name refers to, the type of each expression, where
 //! each local variable is visible, and the hover's extra lines. Stage: support
 //! (the checker writes the index; lsp_*.kl read it).
 //!
-//! The checker reports as it goes into an `Index` that `Names.rec` holds (klc's
-//! thread-local recorder). `Def` is what a name refers to; `Use`, `ExprRec`,
+//! The checker reports as it goes into an `Index` that `Names.rec` holds (the retired Rust klc
+//! kept a thread-local recorder). `Def` is what a name refers to; `Use`, `ExprRec`,
 //! `Local`, `InstRec`, `Verdict`/`ViewVerdict`, `Call`, `Sig` and the other
 //! records are the tables. The reporting functions (`use_`, `expr`, `local`,
 //! `note`, `inst`, `retype`, `verdicts`, `forget`, ...) are what check.kl,
 //! names.kl, traits.kl and pipeline.kl call (ownstage.kl reads `STORE_EFFECT`).
 //! Recording is on only where the front end is asked to record
-//! (`CheckOptions.record`: `klk dump-ide`, `klk check --record`, the language
+//! (`CheckOptions.record`: `klc dump-ide`, `klk check --record`, the language
 //! server); every hook is written `if g.rec.on { ide.REPORT(&g.rec, ...) }`, so
 //! an ordinary compilation pays one test per hook. A report may compute, but it
 //! may change only the index (the on/off form checks this).
@@ -18,8 +18,8 @@
 //! Each record keeps where it was made: each hook passes its site's key as a
 //! literal (`"ide.use_/check:record_expr#1"`: KIND, the klk module and the Kl
 //! function the hook is in, and the Kth such site in the function; one place
-//! each, ARCHITECTURE invariant 15, klk/tools/sh6-sites.txt), which `klk
-//! dump-ide` (dumpide.kl) prints.
+//! each, ARCHITECTURE invariant 15, klk/tools/sh6-sites.txt), which klc-tools'
+//! `klc dump-ide` (dumpide.kl) prints.
 //!
 //! Callers of the data: dumpide.kl, lsp_*.kl (hover, completion, navigation,
 //! rename). Relies on: types.kl, hir.kl, device.kl, ast.kl, diag.kl.
@@ -33,7 +33,7 @@ use device.{DeviceDef, RegDef};
 use hir.{FnRegions};
 use hir;
 
-/// What a name refers to (ide.rs `Def`).
+/// What a name refers to.
 pub enum Def {
     /// A local variable or parameter, by where it is declared.
     Local(Span),
@@ -58,7 +58,7 @@ pub enum Def {
     AssocConst(i64, i64),
 }
 
-/// Is `a` the same definition as `b` (Rust's derived `PartialEq`)?
+/// Is `a` the same definition as `b` (the same variant with equal fields)?
 pub fn def_eq(a: *const Def, b: *const Def) -> bool {
     match *a {
         Def.Local(x) => match *b {
@@ -224,9 +224,9 @@ pub struct ViewVerdict {
     why: Option<String>,
 }
 
-/// A call that sets or edits records (ide.rs's `Sites::calls`): the
-/// report, what it was given, the lengths of `uses` and `locals` then, and
-/// its site.
+/// A call that sets a whole part (`top_level`, `enums`, `verdicts`, `view_verdicts`) or edits
+/// records (`unuse`, `reuse`, `retype`, `rescope`, `rekind`, `forget`): the report, what it was
+/// given, the lengths of `uses` and `locals` when it was made, and its site.
 pub struct Call {
     what: String,
     args: String,
@@ -235,7 +235,7 @@ pub struct Call {
     site: String,
 }
 
-/// A method's signature (names.rs's `MethodSig`), for hovers.
+/// What a function of an `impl` block is (milestone R; names.kl's method record), for hovers.
 pub struct SigMethod {
     /// klk's owner code (names.kl `owner_is_enum`, `owner_id`).
     owner: i64,
@@ -257,7 +257,7 @@ pub struct TyInstRec {
     inst: i64,
 }
 
-/// A function's signature, for hovers (ide.rs `Sig`).
+/// A function's signature, for hovers.
 pub struct Sig {
     name: String,
     param_names: [dyn]String,
@@ -290,12 +290,12 @@ pub struct GlobalInfo {
     extern_: bool,
 }
 
-/// What the checker reported (ide.rs `Index`), each record beside its site.
+/// What the checker reported, each record beside its site.
 pub struct Index {
-    /// Recording (klc: the recorder is set).
+    /// Recording: false makes every report a no-op.
     on: bool,
     /// Each record's site key kept beside it (the `s_*` lists, `calls`):
-    /// only `klk dump-ide` prints them, for the gates; the language server
+    /// only `klc dump-ide` prints them, for the gates; the language server
     /// records without them (SH6e's review, MINOR 6).
     sites: bool,
     uses: [dyn]Use,
@@ -318,7 +318,8 @@ pub struct Index {
     s_held: [dyn]String,
     calls: [dyn]Call,
     verdicts: [dyn]Verdict,
-    /// klc's map from the parameter: by parameter when printed.
+    /// One per admitted parameter, in the map's order; sorted by parameter when printed
+    /// (dumpide.kl).
     view_verdicts: [dyn]ViewVerdict,
     /// The top level, as the checker saw it (`top_level`): the type
     /// tables then (0 or 1), and again once every body is checked
@@ -334,7 +335,7 @@ pub struct Index {
     globals: [dyn]GlobalInfo,
     /// The locals (by their names' spans where declared) a write needed declared `var`, and
     /// the methods' `self`s a write needed `var self` (`wrote`; L3, `klc lint`'s `needless_var`
-    /// and `needless_var_self`). Not printed: `klk dump-ide` shows nothing of it.
+    /// and `needless_var_self`). Not printed: `klc dump-ide` shows nothing of it.
     wrote: [dyn]Span,
     /// The locals and `self`s a `var self` method's receiver needed writable, with the method
     /// called (`wrote_call`; L3): needed only as long as the method takes `var self`. Not printed.
@@ -388,7 +389,7 @@ impl Index {
         }
     }
 
-    /// A call that sets or edits records (`Sites::calls`).
+    /// A call that sets or edits records (`Call`), kept only with the sites.
     pub fn call(var self, what: str, args: String, site: str) {
         if !self.sites {
             return;
@@ -406,8 +407,9 @@ pub struct RecMark {
 }
 
 /// Records taken out of an index (`rec_cut`), to be put back later (`rec_put`): an array length the
-/// checker works out before names reaches it (check.kl `give_lens`), whose records klc's nested
-/// FnChecker makes when names' `array_len` reaches the length, between the type's own records.
+/// checker works out before names reaches it (check.kl `give_lens`), whose records go where names'
+/// `array_len` reaches the length, between the type's own records (where the retired Rust klc's
+/// nested checker made them).
 pub struct Recs {
     uses: [dyn]Use,
     s_uses: [dyn]String,
@@ -540,7 +542,7 @@ pub fn rec_put(ix: *Index, r: Recs) {
     put_all(&ix.calls, take(&c.calls));
 }
 
-/// A name at `span` refers to `d` (`ide::use_`).
+/// A name at `span` refers to `d`.
 pub fn use_(ix: *Index, span: Span, d: Def, site: str) {
     if !ix.on {
         return;
@@ -746,7 +748,7 @@ pub fn retype(ix: *Index, t: *const Tys, decl: Span, ty: i64, site: str) {
 }
 
 /// How many locals have been declared (for `rescope`; 0 when not
-/// recording, as klc's).
+/// recording).
 pub fn mark(ix: *const Index) -> i64 {
     if !ix.on {
         return 0;
@@ -831,7 +833,8 @@ pub fn func_use_in(ix: *const Index, within: Span, fid: i64) -> Option<Span> {
 /// with a store effect.
 pub let STORE_EFFECT: str = "it stores views into what its writable parameters point to (a store effect): each direct caller keeps, in what it lends, the views of every argument whose lifetime outlives what is stored into, as Rust's signature says; it is called only directly, never as a function value";
 
-// ---- Rust's `{:?}`, for the calls' arguments and klk dump-ide ----------------
+// ---- the `{:?}` texts, for the calls' arguments and `klc dump-ide` (as the retired Rust klc
+// printed them) ----------------------------------------------------------------------------------
 
 /// `{:?}` of a `str`: quoted, as Rust escapes it (`escape_debug`).
 pub fn str_debug(o: *String, s: str) {
@@ -908,7 +911,7 @@ pub fn view_debug(v: View) -> str {
     }
 }
 
-/// `{:?}` of a `Type` (types.rs).
+/// `{:?}` of a `Type` (types.kl).
 pub fn type_debug(o: *String, t: *const Tys, x: i64) {
     match t.ty(x) {
         Type.Int(i) => append(o, "Int(", int_debug(i), ")"),
@@ -964,7 +967,7 @@ pub fn type_debug(o: *String, t: *const Tys, x: i64) {
     }
 }
 
-/// `{:?}` of a `Vec<Type>`: `[A, B]`.
+/// `{:?}` of a list of types (a slice of type ids): `[A, B]`.
 pub fn types_debug(o: *String, t: *const Tys, xs: []const i64) {
     append(o, "[");
     for i in 0..xs.len {
@@ -999,7 +1002,7 @@ pub fn inst_debug(o: *String, t: *const Tys, i: i64) {
     append(o, "] }");
 }
 
-/// `{:?}` of a `Vec<TraitInst>`.
+/// `{:?}` of a list of trait instances (a slice of their ids).
 pub fn insts_debug(o: *String, t: *const Tys, xs: []const i64) {
     append(o, "[");
     for i in 0..xs.len {
@@ -1011,7 +1014,8 @@ pub fn insts_debug(o: *String, t: *const Tys, xs: []const i64) {
     append(o, "]");
 }
 
-/// `{:?}` of a `DynTrait`.
+/// `{:?}` of a trait object's traits (node `dt`: the instance and its supertraits), as the
+/// retired Rust klc's `DynTrait`.
 pub fn dyn_debug(o: *String, t: *const Tys, dt: i64) {
     append(o, "DynTrait { inst: ");
     inst_debug(o, t, t.nodes[dt].a);
@@ -1021,8 +1025,8 @@ pub fn dyn_debug(o: *String, t: *const Tys, dt: i64) {
     append(o, " }");
 }
 
-/// J's verdicts (`ide::verdicts`): every judged parameter, by function,
-/// parameter, then result-only before call-only.
+/// The call-only and result-only verdicts (milestone J): every judged parameter, sorted by
+/// function, parameter, then result-only before call-only.
 pub fn verdicts(ix: *Index, v: *const hir.Verdicts, site: str) {
     if !ix.on {
         return;
@@ -1046,7 +1050,7 @@ fn reason_text(r: *const Option<hir.Reason>) -> Option<String> {
     }
 }
 
-/// V-a's verdicts (`ide::view_verdicts`): each with the line of its
+/// V-a's verdicts (milestone V-a): each admitted parameter, with its reason and the line of the
 /// reason's span.
 pub fn view_verdicts(ix: *Index, v: *const hir.ViewVerdicts, src: *const diag.Source, site: str) {
     if !ix.on {

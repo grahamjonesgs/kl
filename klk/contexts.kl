@@ -1,7 +1,7 @@
 //! Handler and main-program rules, and the checks on handlers after mono.
 //!
-//! Stage: check, after hook A, plus a post-mono part. Ported from check.rs's
-//! "handlers and the main program" section.
+//! Stage: check, after hook A (when checking found no error), plus a part after
+//! monomorphization.
 //!
 //! Rules for code that runs in an interrupt or `every` handler: what such code
 //! may call or touch (heap, globals, blocking waits, `main`-only items).
@@ -37,7 +37,8 @@ use wide;
 use names;
 use merge;
 
-/// `INT_MASK`'s address (target.rs's).
+/// INT_MASK's address, the interrupt controller's mask register (machine.kl's start-up code
+/// writes it too): a write of it is a fact a handler's rules read.
 let INT_MASK: u64 = 0xF00F_0000;
 
 /// A top-level variable's read or write.
@@ -52,9 +53,10 @@ pub struct HeapUse {
     span: Span,
 }
 
-/// check.rs's `Facts`: the functions a function may call (directly, or as
-/// a value), its uses of the heap, its reads and writes of top-level
-/// variables, its waits on `shared` variables and writes of INT_MASK.
+/// What a function does that matters for handlers: the functions it may call (directly, or as a
+/// value: a function named as a value may be called from wherever the value goes), its uses of the
+/// heap, its reads and writes of top-level variables, its waits on `shared` variables and its
+/// writes of INT_MASK.
 pub struct Facts {
     calls: [dyn]i64,
     /// Calls (and function values) inside `critical`.
@@ -213,9 +215,11 @@ fn print_go(c: *const Cx, t: *Tys, ty: i64, seen: *[dyn]i64, out: *[dyn]i64) {
     }
 }
 
-/// types.rs's `user_fns`: the functions of the program's `impl`s of the
-/// traits `trs` an operation on a value of type `ty` may run (its parts'
-/// too; for a type parameter, every `impl`'s).
+/// The functions of the program's `impl`s of the traits `trs` an operation on a value of type `ty`
+/// may run (milestone W's handler rules): each such `impl`'s methods and its trait's provided
+/// bodies, for `ty` and its parts (not behind raw pointers); for a type parameter, every `impl`'s
+/// (the worst case, WD16). Derived `impl`s don't count, nor library ones for a type parameter;
+/// none at all if the program has no `impl` of `trs`.
 pub fn user_fns(t: *Tys, trs: []const i64, ty: i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     var any = false;
@@ -328,8 +332,8 @@ fn user_op(t: *Tys, x: *Facts, trs: []const i64, ty: i64) {
     }
 }
 
-/// `Facts::trait_call`: a call of a trait's method, of the `impl`'s
-/// function `Self`'s type reaches, or for a type parameter every `impl`'s.
+/// A call of a trait's method (milestone W): a call of the `impl`'s function `Self`'s type
+/// reaches, or for a type parameter of every `impl`'s (the worst case, WD16).
 fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
     let Some(p) = t.trait_method_of(f) else { return };
     let tr = p.a;
@@ -392,8 +396,9 @@ fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
     }
 }
 
-/// `Facts::place`: a place that is written; what its index expressions
-/// read is read.
+/// A place that is written (assigned, or its address taken): its root top-level variable is
+/// written; what its index expressions read is read. A place not inside a top-level variable is
+/// walked as an expression.
 fn place(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64) {
     match h.exprs[p].kind {
         ExprKind.Global(id) => x.writes.push(GUse { id: id, span: h.exprs[p].span }),
@@ -416,7 +421,8 @@ fn place(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64) {
     }
 }
 
-/// `Facts::block`: `critical` (as the checker desugars it) counted.
+/// The facts of a block, with `critical` (as the checker desugars it: a first `let` of
+/// `IrqDisable`) counted, so that calls inside it are also `crit_calls`.
 pub fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
     let bl = &h.blocks[b];
     var crit = false;
@@ -479,7 +485,7 @@ fn opt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: Option<i64>) {
     }
 }
 
-/// `Facts::expr`.
+/// The facts of an expression and its children.
 pub fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
     let span = h.exprs[e].span;
     match h.exprs[e].kind {
@@ -723,7 +729,8 @@ fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns) -> Cx {
     Cx { mask: mask, refs: refs, vt: vt }
 }
 
-/// `jlib::shown_j` of `modules::shown_key`.
+/// A message's text with the internal names as users write them: `diag.shown_key`'s, and J's
+/// library's `slice.rotate_in` and `iter.unzip_of` as `insert` and `unzip`.
 fn shown_j(s: str) -> String {
     var out = diag.shown_key(s);
     out = diag.replace(out[..], "slice.rotate_in", "insert");
@@ -731,9 +738,15 @@ fn shown_j(s: str) -> String {
     out
 }
 
-/// check.rs's `contexts` on the checked program (run, as klc does, when
-/// the checker found no error and the program has a root: `main`, a test,
-/// or a library for C's `export fn`s). Its diagnostics go to `ck.diags`.
+/// The rules for code that runs in an interrupt or `every` handler, including every function it
+/// may call:
+/// - no heap (`alloc`, `free`, `append`): an interrupt may come while the main program is inside
+///   malloc, and under Linux a signal handler may not call it;
+/// - a top-level `var` that the handler and the main program both use, one of them writing it,
+///   must be `shared`: otherwise the compiler may keep it in a register on either side, and
+///   neither sees the other's writes.
+/// Run on the checked program when checking found no error (pipeline.kl), and only if it has a
+/// root: `main`, a test, or a library for C's `export fn`s. Its diagnostics go to `ck.diags`.
 pub fn contexts(ck: *check.Ck) {
     let nf = ck.g.funcs.len;
     // Every function's body by id (-1: none).
@@ -1136,8 +1149,8 @@ fn last_colons(s: str) -> i64 {
     at
 }
 
-/// modules.rs's `written`: a top-level item's key as code at `pos` writes
-/// it (its name in its own module, or where a `use` brings it in).
+/// How the top-level item `key` is written at position `pos`: its own name in its module, or where
+/// `use m.{x}` brought it in; else its key.
 fn written(ck: *const check.Ck, key: str, pos: i64) -> String {
     let m = ck.g.mods.at(pos);
     let Some(id) = ck.g.sy.find(key) else { return format(key) };
@@ -1159,8 +1172,8 @@ fn written(ck: *const check.Ck, key: str, pos: i64) -> String {
     format(key)
 }
 
-/// A handler's place and name for messages (check.rs's `handler_info`),
-/// by its index in `Program.handlers`.
+/// A handler's place and name for messages (from check.kl's `handlers_out`), by its index in
+/// `Program.handlers`.
 pub struct HInfo {
     span: Span,
     what: String,
@@ -1192,8 +1205,8 @@ fn post_cx(p: *hir.Program, h: *const Hir) -> Cx {
     cx_of(p.regs[..], refs, vt)
 }
 
-/// `own::walk_block`'s expressions, in its order (each before its
-/// children).
+/// Every expression of block `b`, at any depth, in pre-order (each before its children; an
+/// assignment's value before its place).
 fn walk_block(h: *const Hir, b: i64, out: *[dyn]i64) {
     let bl = &h.blocks[b];
     for i in 0..bl.stmts.len {
@@ -1255,8 +1268,8 @@ fn callees(h: *const Hir, t: *Tys, c: *const Cx, e: i64, out: *[dyn]i64) {
     }
 }
 
-/// A drop the drop half emitted (drops.rs's `emitted`): the type, where,
-/// and what it is, for a message.
+/// A drop the drops' plans put in the function (`emitted`): the type, where, and what is dropped,
+/// for a message ("`s` at the end of its block").
 pub struct Emitted {
     ty: i64,
     span: Span,
@@ -1294,7 +1307,8 @@ fn emit_block(h: *const Hir, f: *const hir.Func, b: i64, out: *[dyn]Emitted) {
     }
 }
 
-/// drops.rs's `emitted`: every drop the drop half emitted in `f`.
+/// Every drop the drops' plans put in `f`: its parameters', each block's locals and temporaries,
+/// an assignment's old value, a `match` arm's bindings and what an arm leaves of its value.
 pub fn emitted(h: *const Hir, f: *const hir.Func) -> [dyn]Emitted {
     var out: [dyn]Emitted = [];
     for sd in f.param_drops.iter() {
@@ -1342,8 +1356,9 @@ fn new_seen(n: i64) -> [dyn]bool {
     seen
 }
 
-/// check.rs's `handler_drops`: `drop` in a handler's instances frees
-/// memory where the instance's type owns it.
+/// `drop` in the generic code a handler reaches (milestone W): heap use only where the
+/// instance's type owns memory, so it is decided per instance, after monomorphization. One error
+/// per handler.
 fn handler_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
     for k in 0..p.handlers.len {
         let n = p.funcs.len;
@@ -1388,8 +1403,10 @@ struct ByAt {
     span: Span,
 }
 
-/// check.rs's `handler_auto_drops`: an automatic drop in code a handler
-/// runs that frees memory, and the heap use of the `Drop`s they run.
+/// Automatic drops in code a handler runs (milestone A, AD16): one that frees memory (of a type
+/// that owns heap memory, in the instance) is heap use, refused as `drop` and `free` are; and the
+/// `Drop`s automatic drops run there are code the handler runs, whose heap use is refused too.
+/// Only drops that drop something (a plan) count.
 fn handler_auto_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
     var mi = -1;
     if types.DROP < p.tys.traits.defs.len {
@@ -1506,9 +1523,11 @@ fn handler_auto_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
     }
 }
 
-/// check.rs's `handler_lang_calls`: heap use (but `drop`) or a wait in
-/// any function a handler reaches after monomorphization (calls of I's
-/// traits on type parameters, which `contexts` skipped).
+/// Calls of I's traits (the `ops` traits, the conversions) in code a handler runs (milestone I,
+/// ID40): `contexts` skipped those on type parameters. Here, after monomorphization, the functions
+/// the handler reaches (mono's instances) are walked, and heap use (but `drop`, which
+/// `handler_drops` decides) or a wait in any of them is reported at the handler, with the chain of
+/// calls; one per handler. (Everything else they reach was checked by `contexts`, which passed.)
 fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
     for k in 0..p.handlers.len {
         let root = p.handlers[k].func;
@@ -1570,9 +1589,9 @@ fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []cons
     }
 }
 
-/// check.rs's handlers' rules after monomorphization: `handler_drops`,
-/// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`.
-/// Their diagnostics go to `out`.
+/// The handlers' rules after monomorphization (mono.kl `run_handled`): `handler_drops`,
+/// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`. Their diagnostics go
+/// to `out`.
 pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
     if p.handlers.len == 0 {
         return;
@@ -1587,10 +1606,10 @@ pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
     p.hir = h;
 }
 
-/// check.rs's `linux_library_uses`: under Linux, a function of klc's
-/// libraries that uses a register Linux doesn't allow (directly, or
-/// through the library's other functions) is an error where the
-/// program's code calls it. Its diagnostics go to `ck.diags`.
+/// Under Linux, a function of the embedded libraries that uses a register Linux doesn't allow
+/// (directly, or through the library's other functions) is an error where the program's code
+/// calls it: `uart.puts` is for bare metal, but `use uart;` alone, or a library's portable
+/// functions beside such ones, are fine. Its diagnostics go to `ck.diags`.
 pub fn linux_library_uses(ck: *check.Ck) {
     if ck.linux_lib.len == 0 {
         return;

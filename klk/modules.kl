@@ -1,5 +1,5 @@
-//! The module loader: reads the program's files and its libraries (ported from
-//! the Rust klc's modules.rs, `load_files`; `merge` is merge.kl's).
+//! The module loader: reads the program's files and its libraries (the merging into one tree is
+//! merge.kl's).
 //!
 //! Stage: front end, after the parser's per-file work and before merge.kl.
 //! `load_files(env, src, diags, table, tree)` returns `Loaded`: each file lexed and
@@ -31,7 +31,8 @@
 //! A directory given with `--libdir`/`--lib` or KLK_LIB is only checked against them.
 //!
 //! Relies on: lexer.kl, parser.kl, jlib.kl, paths.kl, libtext.kl, ast.kl, diag.kl, symtab.kl.
-//! Called from pipeline.kl (check_file, compile_link), main.kl and the tools.
+//! Called from pipeline.kl (`front_rec`: every command's front end, and the language server's
+//! analysis), doc.kl, genboard.kl and klc-tools' `dump-ast` (dumpcmd.kl).
 use ast.{Ast, Ident, Module, Part, Use};
 use diag.{Diag, Diags, Source, Span};
 use jlib.{Want};
@@ -43,11 +44,13 @@ use os;
 use process;
 use libtext;
 
-/// klc's built-in libraries, in its order (driver.rs's LIBRARIES).
+/// The libraries `use NAME;` can name, embedded in klc like the runtime (libtext.kl; a file
+/// NAME.kl beside the using file comes first), in the order doc.kl and the language server list
+/// them. lib/board.kl is generated from klaussCPU's MMIO_MAP.md (`klc gen-board`); the others are
+/// written by hand.
 pub let LIBRARY_NAMES: [21]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
 
-/// Is `name` one of klc's built-in libraries (driver.rs `library`: not the
-/// prelude, nor lib/slice.kl)?
+/// Is `name` one of the libraries `use NAME;` can name (not the prelude, nor lib/slice.kl)?
 pub fn is_library(name: str) -> bool {
     listed(LIBRARY_NAMES[..], name)
 }
@@ -66,9 +69,9 @@ pub struct ModUse {
     span: Span,
 }
 
-/// One module: a file of the program and its parts' (modules.rs's `ModInfo`; `imports`,
-/// which `merge` fills, is left out). `path` and `disk` are the module's own file's; `base` is
-/// where the module's run of the position space starts (its own file's base, or 0 for module 0
+/// One module: a file of the program and its parts' (its imports are merge.kl's
+/// `Modules.imports`, which `merge` fills). `path` and `disk` are the module's own file's; `base`
+/// is where the module's run of the position space starts (its own file's base, or 0 for module 0
 /// when the program's file is one of its parts).
 pub struct ModInfo {
     name: String,
@@ -144,13 +147,13 @@ pub struct Env {
     lib: String,
     no_i: bool,
     no_j: bool,
-    /// No module is read from the disk (klc's `read = none` for `doc --lib` and `test --doc
-    /// --lib`): a `use` finds only klc's libraries, whatever the current directory holds.
+    /// No module is read from the disk (doc.kl's loads for `doc --lib` and `test --doc --lib`): a
+    /// `use` finds only the embedded libraries, whatever the current directory holds.
     no_disk: bool,
     /// Modules to load besides those the file uses, for their devices
-    /// (global) only (klc's `Files.context`, SH6e): the language server
-    /// checks a module that is open with the other modules of an open
-    /// program that uses it.
+    /// (global) only (SH6e): the language server checks a module that is
+    /// open with the other modules of an open program that uses it. Their
+    /// problems are the program's, not reported.
     context: [dyn]String,
     /// Keep the import records (merge.kl `USE_RECS` and the marks; L3, `klc lint`'s
     /// `unused_import`): the ide recorder's switch, off in `klc build`, `run`, `test` and
@@ -158,13 +161,13 @@ pub struct Env {
     imports: bool,
 }
 
-/// The language server's reader of a module's file (SH6f1; klc's `Files.read`, lsp.rs
-/// `analyze`): the text of the open document that is that file, if one is. None outside the
+/// The language server's reader of a module's file (SH6f1; set by lsp_base.kl `analyze` while
+/// it runs): the text of the open document that is that file, if one is. None outside the
 /// server.
 pub var READ_HOOK: Option<fn(str) -> Option<String>> = None;
 
 /// gen-board's check (genboard.kl): lib/board.kl's text replaced by the generated one while
-/// `BOARD_GIVEN` (klc compiles it with its library overridden).
+/// `BOARD_GIVEN` (the generated library is compiled as if it were the embedded one).
 pub var BOARD_GIVEN: bool = false;
 pub var BOARD_TEXT: String = [];
 
@@ -274,14 +277,14 @@ fn identity(p: str) -> String {
     }
 }
 
-/// The libraries klc loads under an internal identity (`$cmp`, `$ops`,
-/// `$num`, `$iter`).
+/// The libraries loaded under an internal identity (`$cmp`, `$ops`, `$num`, `$iter`), which `use
+/// cmp;` and the like name unless the program has a module of that name.
 fn internal_lib(name: str) -> bool {
     name == "cmp" || name == "ops" || name == "num" || name == "iter"
 }
 
 impl Env {
-    /// The text of klc's built-in library `name`, if it has one.
+    /// The text of the embedded library `name`, if there is one (`LIBRARY_NAMES`).
     fn library(self, name: str) -> Option<String> {
         if !listed(LIBRARY_NAMES[..], name) {
             return None;
@@ -434,8 +437,8 @@ impl Loader {
         self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None, parts: [] });
         self.parsed.push(root);
         self.ids.push(IdEntry { key: identity(root_path[..]), id: 0 });
-        // `klc test lib/cmp.kl` in klc's checkout: the file is klc's `cmp`
-        // itself, which the prelude uses: one copy.
+        // `klc test lib/cmp.kl` in the kl checkout: the file is the embedded
+        // `cmp` itself, which the prelude uses: one copy.
         if own_library && internal_lib(rstem[..]) {
             self.ids.push(IdEntry { key: format("L:$", rstem), id: 0 });
         }
@@ -611,7 +614,7 @@ impl Loader {
             var take_lib = true;
             if !self.infos[from].builtin {
                 match self.env.read_disk(local[..]) {
-                    // (klc's own lib/cmp.kl, in klc's checkout, is klc's.)
+                    // (The kl checkout's lib/cmp.kl, the embedded text, is the library.)
                     Read.Text(t) => take_lib = t == text,
                     Read.Failed(_) => take_lib = false,
                     Read.Missing => {}
@@ -651,7 +654,7 @@ impl Loader {
             self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via, parts: [] });
             self.parsed.push(parsed);
             self.ids.push(IdEntry { key: key, id: id });
-            // (No `load_parts` here, P8b: klc's embedded libraries list no parts. A built-in
+            // (No `load_parts` here, P8b: the embedded libraries list no parts. A built-in
             // library's `part` line is refused only on the path below.)
             self.visit(id);
             return Some(id);
@@ -772,8 +775,8 @@ impl Loader {
         let base = self.src.add(format(path), text);
         let fi = self.src.files.len - 1;
         let tokens = self.lex_file(fi);
-        // (The program's own files only: klc's libraries can't call the
-        // regions' code outside them.)
+        // (The program's own files only: the embedded libraries can't call
+        // the regions' code outside them.)
         if !builtin {
             let w = jlib.tokens_names(tokens[..], &self.sy);
             self.named.j = self.named.j || w.j;
@@ -997,14 +1000,14 @@ impl Loader {
         self.infos[from].via
     }
 
-    /// klc's own library file tested in klc's checkout (`klc test
-    /// lib/random.kl`): it and the file next to it are klc's libraries.
+    /// A library's own file tested in the kl checkout (`klc test lib/random.kl`): its text is the
+    /// embedded library's, so it and the file next to it are the embedded libraries.
     fn own_library(self, from: i64, t: str, l: str) -> bool {
         if t != l {
             return false;
         }
         let Some(d) = self.infos[from].disk else { return false };
-        // (The language server's open document of that file first, as klc's `files.read`.)
+        // (The language server's open document of that file first, as `read_disk` reads.)
         var r = Read.Missing;
         if let Some(h) = READ_HOOK {
             if let Some(t) = h(d[..]) {

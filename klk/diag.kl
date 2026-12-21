@@ -1,4 +1,4 @@
-//! Source files, spans and diagnostics (ported from the Rust klc's diag.rs).
+//! Source files, spans and diagnostics.
 //!
 //! Stage: support, used by every stage. Every phase reports problems as `Diag`s
 //! carrying a byte `Span` into the files of one compilation, which share one
@@ -15,8 +15,8 @@
 //! `SELF_CHECK` and `sc_fail`: the debug-only internal checks of `klc --self-check`;
 //! the flag is off unless klc-tools sets it and installs selfcheck.kl's hooks.
 //!
-//! klc's warnings are named lints (L7, the lint design's 2.9): `Diag.lint_warning` makes one
-//! with its name from lintnames.kl, kept in `Diag.lint`, never rendered. `LINT_SCOPES` holds the
+//! The compiler's warnings are named lints (L7, the lint design's 2.9): `Diag.lint_warning` makes
+//! one with its name from lintnames.kl, kept in `Diag.lint`, never rendered. `LINT_SCOPES` holds the
 //! program's lint attributes (attrs.kl `lint_scopes`, set by merge.kl after each merge), and
 //! `Diags.push` drops a named warning that an `#[allow]` around it silences.
 //!
@@ -45,7 +45,7 @@ impl Span {
 
 /// One source file with its line table.
 pub struct File {
-    /// The path as given (or `lib/NAME.kl` for a library of klc's).
+    /// The path as given (or `lib/NAME.kl` for an embedded library).
     path: String,
     text: String,
     /// Where the file starts in the position space shared by all files.
@@ -181,7 +181,7 @@ pub struct Edit {
 pub struct Fix {
     title: String,
     edits: [dyn]Edit,
-    /// Where klc makes it: the site map's key (`fix/MODULE:FUNCTION#K` or
+    /// Where the compiler makes it: the site map's key (`fix/MODULE:FUNCTION#K` or
     /// `did_you_mean/...`), which `--fixes` prints. Never shown to users.
     site: String,
 }
@@ -197,7 +197,7 @@ pub struct Diag {
     /// The quick fixes (not rendered).
     fixes: [dyn]Fix,
     /// A warning's lint: its index in lintnames.kl, or -1 (an error, an unnamed warning). Not
-    /// rendered by klc (`klc lint` adds `= note: lint NAME (GROUP)`).
+    /// rendered by `klc build` and the like (`klc lint` adds `= note: lint NAME (GROUP)`).
     lint: i64,
 }
 
@@ -221,12 +221,12 @@ impl Diag {
         Diag { span: span, warning: false, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
     }
 
-    /// (klc's `Diag::warning`: a field and a method can't share a name, §1h item 9.)
+    /// A warning. (Not named `warning`: a field and a method can't share a name, §1h item 9.)
     pub fn new_warning(span: Span, msg: String) -> Diag {
         Diag { span: span, warning: true, msg: msg, notes: [], helps: [], fixes: [], lint: -1 }
     }
 
-    /// A warning of klc's that is the lint `name` (lintnames.kl; L7): `#[allow(name)]` around it
+    /// A compiler warning that is the lint `name` (lintnames.kl; L7): `#[allow(name)]` around it
     /// silences it (`Diags.push`).
     pub fn lint_warning(name: str, span: Span, msg: String) -> Diag {
         let k = lintnames.find(name);
@@ -249,8 +249,8 @@ impl Diag {
         d
     }
 
-    /// A quick fix for the language server (not rendered), made at klc's
-    /// `site` (the site map's key).
+    /// A quick fix for the language server (not rendered), made at the
+    /// compiler's `site` (the site map's key).
     pub fn fix(self: Self, title: String, edits: [dyn]Edit, site: str) -> Diag {
         var d = self;
         d.fixes.push(Fix { title: title, edits: edits, site: format(site) });
@@ -259,7 +259,7 @@ impl Diag {
 
     /// `= help: did you mean `x`?` and its fix (change `name`, written at
     /// `at`, to it), when one of `candidates` is close to `name`. `site`:
-    /// klc's caller (`did_you_mean/MODULE:FUNCTION#K`).
+    /// the caller's site key (`did_you_mean/MODULE:FUNCTION#K`).
     pub fn did_you_mean(self: Self, name: str, at: Span, candidates: []const String, site: str) -> Diag {
         match suggest(name, candidates) {
             Some(s) => self.help(format("did you mean `", s, "`?")).fix(format("change `", name, "` to `", s, "`"), edit1(at, s), site),
@@ -268,7 +268,7 @@ impl Diag {
     }
 
     /// `did_you_mean` of the candidates `a` then `b` (as one list; SH6f1: the checker's item
-    /// names are cached apart from the locals, as klc's `item_names`).
+    /// names are cached apart from the locals, check.kl `item_names`).
     pub fn did_you_mean2(self: Self, name: str, at: Span, a: []const String, b: []const String, site: str) -> Diag {
         match suggest2(name, a, b) {
             Some(s) => self.help(format("did you mean `", s, "`?")).fix(format("change `", name, "` to `", s, "`"), edit1(at, s), site),
@@ -491,8 +491,8 @@ fn has_dollar(d: *const Diag) -> bool {
     false
 }
 
-/// `Diags::push`'s rewriting: a text naming the prelude's or `$cmp`'s items
-/// gets every internal module name as users see it (modules::shown_key).
+/// `Diags.push`'s rewriting: a text naming the prelude's or `$cmp`'s items
+/// gets every internal module name as users see it (`shown_key`).
 fn fix_shown(s: String) -> String {
     if !contains(s, "$prelude.") && !contains(s, "$cmp.") {
         return s;
@@ -500,8 +500,9 @@ fn fix_shown(s: String) -> String {
     shown_key(s)
 }
 
-/// modules::shown_key: the prelude's items bare (`$prelude.Ord` is `Ord`),
-/// lib/cmp.kl's as `cmp.x`, and so on.
+/// A key as users see it (milestone W): the prelude's items bare (`$prelude.Ord` is `Ord`), the
+/// other internal libraries' under their names (`$cmp.x` is `cmp.x`; `$ops`, `$num`, `$iter`,
+/// `$slice` the same).
 pub fn shown_key(k: str) -> String {
     var s = replace(k, "$prelude.", "");
     s = replace(s, "$cmp.", "cmp.");
@@ -529,7 +530,8 @@ pub fn find_from(s: str, needle: str, from: i64) -> i64 {
     -1
 }
 
-/// `s` with every `from` replaced by `to` (Rust's `str::replace`).
+/// `s` with every `from` replaced by `to`, left to right, without overlaps (as Rust's
+/// `str::replace`).
 pub fn replace(s: str, from: str, to: str) -> String {
     var out: String = [];
     var at = 0;
@@ -545,12 +547,19 @@ pub fn replace(s: str, from: str, to: str) -> String {
     out
 }
 
-// ---- did you mean (diag.rs's `suggest`) ----------------------------------------
+// ---- did you mean --------------------------------------------------------------
 
-/// The candidate closest to `name` (a typo's fix), if one is close enough:
-/// the optimal string alignment distance within a limit by length, a case
-/// difference counting as closest and a swap of neighbours first among equals.
-/// (Names are ASCII: klc's lexer's identifiers.)
+/// The candidate closest to a misspelled `name`, if one is close enough: the edit distance
+/// (insertions, deletions, substitutions and swaps of two neighbours) at most 1 for names of 3 or
+/// 4 characters, 2 up to 8, else 3, and for names of 1 or 2 only a difference of case (which
+/// counts as distance 0). Of equally close candidates, one that differs by a swap of two
+/// neighbours (`i46` for `i64`) comes first, then the first given. A candidate equal to `name` is
+/// never suggested, and nothing is for a name starting with `kl__` (the language server's
+/// placeholder while completing).
+///
+/// Linear in the candidates: one whose length differs by more than the limit, or whose letters
+/// differ by more (a lower bound), is skipped before the distance is computed, and the distance
+/// stops at the limit. (Names are ASCII: the lexer's identifiers.)
 pub fn suggest(name: str, candidates: []const String) -> Option<String> {
     suggest2(name, candidates, candidates[0..0])
 }
@@ -742,7 +751,8 @@ test fn suggestions() {
     assert(suggest("abc", c3[..]).is_none());
 }
 
-/// `klc --self-check` is on (SH6i, hidden): klc's debug build's checks run. klk's `klc` hands the
+/// `klc --self-check` is on (SH6i, hidden): the internal checks run (those the retired Rust klc's
+/// debug build ran, selfcheck.kl). klk's `klc` hands the
 /// command to `klc-tools`, which sets this and installs selfcheck.kl's hooks; in klk's `klc` it is
 /// never set, and each check is one load and branch.
 pub var SELF_CHECK: bool = false;
@@ -750,7 +760,7 @@ pub var SELF_CHECK: bool = false;
 /// A state only a klk bug makes, met where there is no way to go on (names' `array_len`):
 /// `error: internal error in klk: WHAT (please report this)` on stderr, exit 70, as the bridge's
 /// and the lowering's internal errors. In the editor's worker it is a crash: the supervisor gives
-/// klc's failed analysis.
+/// the failed analysis (lsp_base.kl `FAILED`).
 pub fn internal_error(what: str) -> ! {
     os.eprint("error: internal error in klk: ", what, " (please report this)\n");
     os.exit(70)

@@ -1,8 +1,19 @@
-//! `klc doc`'s model: reference pages from the doc comments of a program and its modules
-//! (ported from the Rust klc's doc.rs). Stage: tools (doc; `klc test --doc` reads its `Set` too). The pages' HTML is dochtml.kl's, the Markdown markdown.kl's, and the
-//! built-ins' texts docb.kl's (generated).
+//! `klc doc`'s model: reference pages from the doc comments of a program and its modules. Stage:
+//! tools (doc; `klc test --doc` reads its `Set` too). The pages' HTML is dochtml.kl's, the
+//! Markdown markdown.kl's, and the built-ins' texts docb.kl's (generated).
 //!
-//! Entry point: `collect_set(Options)` reads the program (or `--lib`: klc's libraries), and
+//! What is documented: a module's `pub` items (all with `--private`, but never `test fn`s or
+//! handlers): functions, traits, structs and unions with their fields, enums with their variants,
+//! constants (`let`) and variables (`var`), and a type's methods, associated functions and
+//! inherent constants under it, with its trait implementations and derives. Devices are global,
+//! so always documented, as tables of registers (lib/board.kl's page is the board's register map).
+//!
+//! Doc comments: the `///` lines just above an item (a field, a variant, a register, a device),
+//! past its attributes, and a module's introduction, the `//!` lines at the top of its file. They
+//! are Markdown (markdown.kl). A module with parts (P8b) is one page, its text its own file's and
+//! then each part's (`module_text`; `place` turns a line of it back into a file's line).
+//!
+//! Entry point: `collect_set(Options)` reads the program (or `--lib`: the embedded libraries), and
 //! returns a `Set` of `Page`s, each a module with its `Item`s (`Kind`), `Member`s, `Doc`s,
 //! signatures as `Piece`s (text with a class and an optional `Link`), and, for devices, `Device`,
 //! `Reg`, `RegField` and `Irq`. `libdir` is the library directory. docmain.kl (the command line),
@@ -16,9 +27,9 @@
 //! program checked whole (`closure_notes`: collect.kl, names.kl, check.kl, callonly.kl,
 //! viewparams.kl).
 //!
-//! Kl's shape (the same pages as klc's, byte for byte): a `Piece`'s class is a static str; a
-//! link's page is an index into `Set.pages`, -1 for the built-ins page; the lookup tables are
-//! `StrMap`s; u128 values (register offsets, device bases) are `Wide`s.
+//! The model in Kl (the pages are the retired Rust klc's, byte for byte): a `Piece`'s class is a
+//! static str; a link's page is an index into `Set.pages`, -1 for the built-ins page; the lookup
+//! tables are `StrMap`s; u128 values (register offsets, device bases) are `Wide`s.
 //!
 //! Invariants:
 //!  - A `Link.page` is an index into `Set.pages` (-1: the built-ins page), fixed when
@@ -252,7 +263,7 @@ pub struct Set {
     /// relative to it).
     base_dir: String,
     pages: [dyn]Page,
-    /// `--lib`: klc's libraries.
+    /// `--lib`: the embedded libraries.
     lib: bool,
     private: bool,
     /// What each name (an item's, a type's member's `TYPE::name`) links to.
@@ -437,7 +448,7 @@ fn bare(key: str) -> str {
     key
 }
 
-/// `key.rsplit_once("::")`: where the last `::` starts, or -1.
+/// Where the last `::` of `key` starts, or -1.
 fn rsplit_colons(key: str) -> i64 {
     var i = key.len - 2;
     while i >= 0 {
@@ -613,7 +624,7 @@ impl Set {
                 None => builtin_link(tt),
             };
         }
-        // A module's docs see its own items, the modules it uses, and klc's built-ins: not the
+        // A module's docs see its own items, the modules it uses, and Kl's built-ins: not the
         // program's items, nor a module it doesn't use. The program's docs (module 0) and the
         // built-ins page (-1) see every page.
         let has_module = m > 0 && m < self.mods.list.len;
@@ -674,6 +685,7 @@ struct B {
     src: Source,
 }
 
+/// A view's lifetimes as written, `'a ` each, after its `*` or `[]` (milestone LT1).
 fn lifetime_pieces(b: *const B, lts: List, out: *[dyn]Piece) {
     for k in 0..lts.len {
         let id = b.tree.at(lts, k);
@@ -696,13 +708,15 @@ fn view_kw(kw: ViewKw, out: *[dyn]Piece) {
     }
 }
 
-/// The lifetimes a type parameter's bounds name as written (`T: 'a + Ord` gives `a`, with its
-/// position), read from the source after its name up to the next `,` or `>` at its depth.
+/// A lifetime a type parameter's bound names: where it is written, and its name without the `'`.
 struct TLt {
     at: i64,
     name: String,
 }
 
+/// The lifetimes a type parameter's bounds name as written (`T: 'a + Ord` gives `a`, with its
+/// position), read from the source after its name up to the next `,` or `>` at its depth
+/// (milestone LT3a).
 fn type_param_lifetimes(b: *const B, gp: GenericParam) -> [dyn]TLt {
     let k = b.src.file_at(gp.name.span.lo);
     let f = &b.src.files[k];
@@ -1050,7 +1064,7 @@ impl B {
                     let k = self.set.mods.key(&self.set.sy, idn, id.span.lo as i64);
                     link = self.set.lookup(k[..]);
                 }
-                // As written: `iter.Iter`, not klc's key `$iter.Iter`.
+                // As written: `iter.Iter`, not the internal key `$iter.Iter`.
                 let written = span_text(&self.src, id.span);
                 let shown = if written.len == 0 { diag.shown_key(idn) } else { format(written) };
                 out.push(piece(shown[..], "type", link));
@@ -1312,7 +1326,7 @@ fn pieces_len(ps: []const Piece) -> i64 {
 
 // ---- the pieces of text ---------------------------------------------------------------------
 
-/// `s.split_whitespace().collect::<Vec<_>>().join(" ")`.
+/// `s`'s words (split at Unicode white space, trimtext.kl `ws_at`) joined by one space.
 fn collapse_ws(s: str) -> String {
     var out: String = [];
     var i = 0;
@@ -1669,7 +1683,8 @@ fn read_input(opts: *const Options) -> Result<(String, String), String> {
         return Ok((format("<klc's libraries>"), lib_root()));
     }
     let Some(input) = opts.input else { return Err(format("no input file")) };
-    // (Read by the path given, named by its text with U+FFFD, as klc's: the module's name, KF12.)
+    // (Read by the path given, named by its text with U+FFFD for a byte that isn't UTF-8: the
+    // module's name, KF12.)
     let name = pipeline.text_arg(input[..]);
     match paths.read_module(input[..]) {
         paths.Read.Missing => Err(format("klc: can't read ", name, ": no such file")),
@@ -1678,8 +1693,8 @@ fn read_input(opts: *const Options) -> Result<(String, String), String> {
     }
 }
 
-/// Load the program and its modules (klc's libraries whole, whatever the program names: J's, E's
-/// and the views' regions).
+/// Load the program and its modules (the embedded libraries whole, whatever the program names:
+/// J's, E's and the views' regions, `jlib.ALL`).
 fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String> {
     var src = Source.new();
     src.add(path, tx);
@@ -1788,9 +1803,10 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
     used_files.push(format("index"));
     used_files.push(format("builtins"));
     for m in first..b.set.mods.list.len {
-        // The prelude has no page of its own (the built-ins page shows it); lib/cmp.kl has one when
-        // the program uses it, and so have lib/ops.kl and lib/num.kl (`use ops;` in the program or
-        // one of its modules, klc's `fixed` among them; `--lib`'s program uses every library).
+        // The prelude has no page of its own (the built-ins page shows it). lib/cmp.kl, lib/ops.kl,
+        // lib/num.kl and lib/iter.kl (loaded as `$cmp`, `$ops`, `$num`, `$iter`) have one when a
+        // module that isn't internal uses them: the program or one of its modules (the library
+        // `fixed` among them; `--lib`'s program uses every library).
         let nm = b.set.mods.list[m].name[..];
         let paged = nm == "$cmp" || nm == "$ops" || nm == "$num" || nm == "$iter";
         if merge.internal(nm) {
@@ -1980,8 +1996,8 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
             }
         }
     }
-    // What the checker knows: the types' "Automatic" traits and `dyn` notes (names::collect's
-    // table), and each function's closure notes (the program checked whole).
+    // What the checker knows: the types' "Automatic" traits and `dyn` notes (from the collected
+    // program's `Tys`), and each function's closure notes (the program checked whole).
     let knowledge = Knowledge.make(opts);
     // Then the items.
     var methods: [dyn]Pending = [];
@@ -2272,8 +2288,8 @@ impl Knowledge {
             all.push(notes);
         }
         // (LT1+, T4: a store effect, which has no syntax: the functions the borrow check found to
-        // flow. klc's `check` gives no program on any error to hook D, and then no note at all:
-        // the notes built above are dropped.)
+        // flow. `pipeline.flowing_of` runs the passes on to hook D, as `klc check` does, and gives
+        // None on any error: then no note at all, and the notes built above are dropped.)
         let Some(flowing) = pipeline.flowing_of(take(&ck), vd, vv) else { return };
         for ki in 0..keys.len {
             if text.starts_with(keys[ki].key[..], "trait:") || libs[ki] {
@@ -2292,7 +2308,7 @@ impl Knowledge {
         for ki in 0..keys.len {
             var notes = take(&all[ki]);
             if notes.len > 0 {
-                // (Sorted by name then text, as the tuples are.)
+                // (Sorted by name, then text: `note_less`.)
                 var a = 1;
                 while a < notes.len {
                     var j = a;
@@ -2342,7 +2358,10 @@ fn i64_args(tys: *Tys, n: i64) -> [dyn]i64 {
     out
 }
 
-/// The prelude's traits a type has without an `impl` or a derive, as linked pieces.
+/// The prelude's traits a type has without an `impl` or a derive (milestone X; plan §25.13's
+/// "Automatic"), as linked pieces: as the checker's own `types.satisfies` decides, so the list
+/// can't drift from it. `generic`: `ty` is a generic type's instance at `i64` (`Knowledge.make`),
+/// which has every one, so its list is what the type has for type arguments that have them.
 fn automatic_of(g: *names.Names, ty: i64, generic: bool, os_: bool) -> [dyn]Piece {
     var has: [dyn]i64 = [];
     for t in 0..8 {

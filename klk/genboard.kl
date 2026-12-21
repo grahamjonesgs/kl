@@ -1,14 +1,24 @@
-//! `klc gen-board` (ported from the Rust klc's gen_board.rs): `klc-tools gen-board MMIO_MAP.md
-//! OVERRIDES > board.kl` prints lib/board.kl's `device` declarations, from the register tables of
-//! klaussCPU's MMIO_MAP.md and the hand-written overrides (lib/board.overrides). Messages say
-//! `klc gen-board`, as klc's do. Stage: tools (gen-board). Entry point: `run`, called by tools.kl
-//! `tools_main`.
+//! `klc gen-board MMIO_MAP.md OVERRIDES > board.kl` (which `klc` hands to klc-tools, main.kl
+//! `is_tool`): prints lib/board.kl, the Kl `device` declarations for KlaussCPU's devices, from the
+//! register tables of klaussCPU's MMIO_MAP.md and a small hand-written overrides file
+//! (lib/board.overrides) for what the tables don't say. Messages say `klc gen-board`. Stage: tools
+//! (gen-board). Entry point: `run`, called by tools.kl `tools_main`.
 //!
-//! The result is compiled before it is printed, as klc does: klk's front end and checker run on
+//! The map is prose with tables, and the tables vary, so only what is regular is read: a section
+//! heading `... NAME — base `0xADDR`` and, under it, tables with `Offset`, `Reg` (or `Name`),
+//! `RW` (or `Access`) and optionally `Width` and `Bits` columns. Rows that don't fit (an offset
+//! range, a width like `64×8`, a name that isn't upper case, an unknown access) are left out and
+//! listed in the output as `not generated`; a row whose offset is empty or bold (a heading row)
+//! is left out silently. The overrides choose the sections, name the devices and registers, and
+//! add the attributes and fields; every register they name must be in its section's tables, so a
+//! change to the map that breaks them is caught.
+//!
+//! The result is compiled before it is printed: klk's front end and checker run on
 //! `use board; fn main() {}` with the generated text as the library `board` (the embedded library
 //! with board.kl replaced in memory: modules.kl `BOARD_GIVEN`; then modules, merge, collect and
-//! check). Rust's text rules are kept: `lines`, `trim` and `split_whitespace` use Unicode white
-//! space, `{:<60}` pads by characters, numbers parse as `u32` does.
+//! check). The text is read by Rust's rules, as the retired Rust klc read it: `lines`, `trim` and
+//! `split_whitespace` use Unicode white space, `{:<60}` pads by characters, numbers parse as `u32`
+//! does.
 //!
 //! Relies on: the front end (lexer, modules, merge) and collect/check for the compile test, and
 //! paths/fs/process for the input files.
@@ -271,6 +281,8 @@ fn pad60(s: str) -> String {
 
 // ---- the overrides file ------------------------------------------------------------------
 
+/// A register line of the overrides: the register's name in the table, then `name`, `type`, the
+/// attributes, `skip` and `fields { ... }` (to the end of the line); `line` for messages.
 struct OvReg {
     table: String,
     has_name: bool,
@@ -284,6 +296,8 @@ struct OvReg {
     line: i64,
 }
 
+/// An `interrupt NAME N [ack DEV.REG = V]` line: the name, the source and the acknowledge (as
+/// written).
 struct OvIrq {
     name: String,
     n: i64,
@@ -291,6 +305,7 @@ struct OvIrq {
     ack: String,
 }
 
+/// A `device NAME "SECTION" [strip PREFIX...]` line and the lines under it.
 struct OvDevice {
     name: String,
     section: String,
@@ -462,6 +477,8 @@ struct Reg {
     bits: String,
 }
 
+/// A section of the map: its heading's title and base, and its tables' registers. A section with
+/// several windows (`— bases`) has none, and is only listed.
 struct Section {
     title: String,
     base: u64,
@@ -519,7 +536,8 @@ fn heading_level(line: str) -> i64 {
     }
 }
 
-/// The cells of a table row.
+/// The cells of a table row. The columns are found by the header's names (`col`), and only the
+/// leading ones are used, so a `|` inside a later description doesn't matter.
 fn cells(line: str) -> [dyn]String {
     var t = trim(line);
     if starts(t, "|") {
@@ -1017,7 +1035,7 @@ fn emit(devices: *const [dyn]OvDevice, sections: *const [dyn]Section) -> Result<
 
 // ---- the check of the generated text -----------------------------------------------------------------
 
-/// What the check found: its error text (klc's), or why it couldn't run.
+/// What the check found: the checker's rendered errors, or why it couldn't run.
 enum Checked {
     Fine,
     Refused(String),
@@ -1025,8 +1043,8 @@ enum Checked {
 }
 
 /// klk's front end and checker on `use board; fn main() {}`, `board` being `text`: the embedded
-/// library with board.kl replaced (modules.kl `BOARD_GIVEN`), as klc's driver compiles it with
-/// its library overridden.
+/// library with board.kl replaced (modules.kl `BOARD_GIVEN`), so that the declarations are checked
+/// as programs will see them.
 fn check_board(text: str) -> Checked {
     let klrt = modules.klrt();
     modules.BOARD_TEXT = format(text);
@@ -1067,7 +1085,7 @@ fn read_arg(p: str) -> Result<String, String> {
     match paths.read_to_string(p) {
         Ok(t) => Ok(t),
         Err(e) => {
-            // (Shown as klc's `display()`, KF12.)
+            // (The path shown lossily, a byte that isn't UTF-8 as U+FFFD, KF12.)
             let (shown, _) = textfmt.lossy(p);
             Err(format("klc gen-board: can't read ", shown, ": ", e))
         }
@@ -1107,7 +1125,7 @@ pub fn run(args: []const str) -> i32 {
         }
     };
     match generate(map[..], over[..]) {
-        // (A failed write: status 1, nothing said, as klc's, KF12.)
+        // (A failed write: status 1, nothing said, KF12.)
         Ok(text) => if spill.put(text[..]) { 0 } else { 1 },
         Err(e) => {
             os.eprint(format(e, "\n"));
