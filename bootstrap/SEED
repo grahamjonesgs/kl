@@ -30,3 +30,17 @@ archive klc-seed.bc.xz f223048d7eb05e9a22eb6c22d2da5db41575fe1d2a0ece4c0010fc453
 part-x86_64-linux 0 29935724 5f2a8b2758d3793b49bcc0f0d0481fefa97873d80e22d2ab50f85c657bec42f0
 part-klausscpu-linux 29935724 29940976 c177b1536015e9df96162ed864e4f9dbc299510cadbbcddb8045e45d870df562
 klrt klrt.c.xz c1e89f6ad696ecf8d347ad45055ba08360bb4cee5a5cb6e528ff708ed2fb5582 113193
+
+seed 2
+commit fb513d09228422452b7552daa956bf70ce14403e
+previous seed 1
+llvm-x86_64-linux 21.1.8
+llvm-klausscpu-linux 23.0.0git
+llvm-as-x86_64-linux Ubuntu LLVM version 21.1.8; Optimized build
+llvm-as-klausscpu-linux LLVM version 23.0.0git; Optimized build with assertions; revision a01260d9c54a57724da67520828b5a760b431ac8
+package-x86_64-linux llvm-21 1:21.1.8-6ubuntu1 (/usr/lib/llvm-21/bin/llvm-as)
+klausscpu-llvm 94b044cbfd2420fa203f4e80841ecc105f5c5fae
+archive klc-seed.bc.xz 075025c8a8006cc49c72e9440f0b74ec869b0ede46b07aa549e2753b0b4ab027
+part-x86_64-linux 0 26968448 d0ca44ccecd04edd4fd3ac59c2a1ffce7a07283dd93778c2584e373141f61704
+part-klausscpu-linux 26968448 26973296 21ee8ff8a9c82cdb2bf849a08f032ed452cd56aca11a1a5e3e3c374f0313744c
+klrt klrt.c.xz c1e89f6ad696ecf8d347ad45055ba08360bb4cee5a5cb6e528ff708ed2fb5582 113193
