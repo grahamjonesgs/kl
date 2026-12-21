@@ -1,0 +1,14 @@
+// A part's items are its module's (P8b): a private one is private to the module, and the error
+// points into the part's file; two definitions of one name in two files of a module clash.
+use vault;
+
+fn main() {
+    print(vault.code(), " ", vault.open(), "\n");
+}
+
+// error: main.kl:6:17: error: the function `code` is private to module `vault`
+// error: vault_code.kl:4:4: note: `code` is declared here, without `pub`
+// error: = help: if other modules should use it, add `pub` in vault_code.kl: `pub fn code`
+// error: vault_code.kl:8:8: error: function `vault.open` is defined twice
+// error: vault.kl:3:8: note: first defined here
+// error: 2 errors found

@@ -1,0 +1,49 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 909
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/main.kl","languageId":"kl","version":1,"text":"// Module parts (P8b): module `shapes` is three files, used as one module.\nuse shapes;\nuse shapes.{Named, total};\n\nfn area_of(r: shapes.Rect) -> i64 {\n    r.area()\n}\n\nfn main() {\n    let r = shapes.Rect.new(3, 4);\n    print(shapes.describe(&r), \"\\n\");\n    let big = r.scaled(2);\n    print(big.area(), \" \", shapes.kind(&big).name(), \" \", shapes.times_scaled(), \"\\n\");\n    var rs: [dyn]shapes.Rect = [];\n    rs.push(r);\n    rs.push(big);\n    rs.push(shapes.Rect.new(5, 5));\n    print(total(rs[..]), \"\\n\");\n    match shapes.largest(rs[..], area_of) {\n        Some(x) => print(x.area(), \"\\n\"),\n        None => print(\"none\\n\"),\n    }\n}\n\n// out: tall 12 000c\n// out: 48 tall 1\n// out: 85\n// out: 48\n"}}}
+> 973
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl","languageId":"kl","version":1,"text":"//! Shapes, in three files: this one, the module's own, lists its parts, which share its names,\n//! its `use`s and its types' methods (P8b).\nuse fmt;\n\npart shapes_area;\npart shapes_show;\n\n/// A rectangle, `w` by `h`.\npub struct Rect {\n    w: i64,\n    h: i64,\n}\n\npub enum Kind {\n    Tall,\n    Wide,\n    Square,\n}\n\nimpl Rect {\n    pub fn new(w: i64, h: i64) -> Rect {\n        Rect { w: w, h: h }\n    }\n}\n\n/// How many times a shape was scaled, across the parts.\nvar scaled: i64 = 0;\n\n/// The area of `r`, and a part's private helper.\npub fn describe(r: *const Rect) -> String {\n    var s = format(name_of(kind(r)), \" \", r.area(), \" \");\n    fmt.hex(&s, r.area() as u64, 4);\n    s\n}\n\nfn grow(r: *Rect, by: i64) {\n    r.w *= by;\n    r.h *= by;\n    scaled += 1;\n}\n"}}}
+> 935
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl","languageId":"kl","version":1,"text":"part of shapes;\n\n// The module's types' methods, its private items and its `use`s are this part's too.\n\nimpl Rect {\n    /// `w` times `h`.\n    pub fn area(self) -> i64 {\n        self.w * self.h\n    }\n\n    pub fn scaled(self, by: i64) -> Rect {\n        var r = *self;\n        grow(&r, by);\n        r\n    }\n}\n\n/// The sum of the areas.\npub fn total(rs: []const Rect) -> i64 {\n    var t = Acc { sum: 0 };\n    for r in rs {\n        t.sum += r.area();\n    }\n    t.sum\n}\n\n/// A private type of the module, used in another part.\nstruct Acc {\n    sum: i64,\n}\n\npub fn kind(r: *const Rect) -> Kind {\n    if r.w > r.h { Kind.Wide } else if r.w < r.h { Kind.Tall } else { Kind.Square }\n}\n\npub fn times_scaled() -> i64 {\n    scaled\n}\n"}}}
+p
+> 177
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":4,"character":6}}}
+> 178
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":12,"character":9}}}
+> 177
+{"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/main.kl"},"position":{"line":12,"character":15}}}
+> 179
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl"},"position":{"line":30,"character":21}}}
+> 183
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":36,"character":6}}}
+> 184
+{"jsonrpc":"2.0","id":7,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":19,"character":13}}}
+> 221
+{"jsonrpc":"2.0","id":8,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":6,"character":12},"context":{"includeDeclaration":true}}}
+> 216
+{"jsonrpc":"2.0","id":9,"method":"textDocument/references","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl"},"position":{"line":35,"character":4},"context":{"includeDeclaration":true}}}
+> 187
+{"jsonrpc":"2.0","id":10,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":6,"character":12}}}
+> 200
+{"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":6,"character":12},"newName":"surface"}}
+> 200
+{"jsonrpc":"2.0","id":12,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":12,"character":9},"newName":"enlarge"}}
+> 191
+{"jsonrpc":"2.0","id":13,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes.kl"},"position":{"line":8,"character":12},"newName":"Box"}}
+> 151
+{"jsonrpc":"2.0","id":14,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"}}}
+p
+> 944
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl","version":2},"contentChanges":[{"text":"part of shapes;\n\n// The module's types' methods, its private items and its `use`s are this part's too.\n\nimpl Rect {\n    /// `w` times `h`.\n    pub fn area(self) -> i64 {\n        self.w * self.hh\n    }\n\n    pub fn scaled(self, by: i64) -> Rect {\n        var r = *self;\n        grow(&r, by, 1);\n        r\n    }\n}\n\n/// The sum of the areas.\npub fn total(rs: []const Rect) -> i64 {\n    var t = Acc { sum: 0 };\n    for r in rs {\n        t.sum += r.area();\n    }\n    t.sum\n}\n\n/// A private type of the module, used in another part.\nstruct Acc {\n    sum: i64,\n}\n\npub fn kind(r: *const Rect) -> Kind {\n    if r.w > r.h { Kind.Wide } else if r.w < r.h { Kind.Tall } else { Kind.Square }\n}\n\npub fn times_scaled() -> i64 {\n    scaled\n}\n"}]}}
+p
+> 178
+{"jsonrpc":"2.0","id":15,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"},"position":{"line":4,"character":6}}}
+p
+> 137
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://$REPO/tests/run/parts_shapes/shapes_area.kl"}}}
+p

@@ -1,0 +1,3 @@
+part of m;
+// A part lists no parts.
+part deeper;

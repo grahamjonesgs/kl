@@ -1,0 +1,9 @@
+var n: i64 = 0;
+
+pub fn bump() {
+    n += 1;
+}
+
+pub fn count() -> i64 {
+    n
+}

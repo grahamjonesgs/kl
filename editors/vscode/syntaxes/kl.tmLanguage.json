@@ -240,6 +240,15 @@
             "1": { "name": "keyword.control.import.kl" },
             "2": { "name": "entity.name.namespace.kl" }
           }
+        },
+        {
+          "comment": "part NAME; (a module lists its parts) and part of NAME; (a part names its module): words only there, at a line's start (P8b)",
+          "match": "^\\s*(part)\\s+(?:(of)\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?=;)",
+          "captures": {
+            "1": { "name": "keyword.control.import.kl" },
+            "2": { "name": "keyword.control.import.kl" },
+            "3": { "name": "entity.name.namespace.kl" }
+          }
         }
       ]
     },

@@ -1,0 +1,12 @@
+// Module `m`'s parts, and each way a listing can go wrong.
+part a;
+part b;
+part a;
+part missing;
+part notpart;
+part other;
+part nested;
+
+pub fn f() -> i64 {
+    g()
+}

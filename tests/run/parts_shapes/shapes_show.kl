@@ -1,0 +1,33 @@
+part of shapes;
+
+/// Something with a name.
+pub trait Named {
+    fn name(self) -> str;
+}
+
+impl Named for Kind {
+    fn name(self) -> str {
+        name_of(*self)
+    }
+}
+
+fn name_of(k: Kind) -> str {
+    match k {
+        Kind.Tall => "tall",
+        Kind.Wide => "wide",
+        Kind.Square => "square",
+    }
+}
+
+/// The first of `xs` with the largest key.
+pub fn largest<T: Copy>(xs: []const T, key: fn(T) -> i64) -> Option<T> {
+    var best: Option<T> = None;
+    var at = 0;
+    for x in xs {
+        if best.is_none() || key(x) > at {
+            best = Some(x);
+            at = key(x);
+        }
+    }
+    best
+}

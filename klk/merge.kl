@@ -339,7 +339,7 @@ impl Merger {
     }
 
     fn run(var self, parsed: [dyn]Module, infos: [dyn]ModInfo) -> Merged {
-        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [] };
+        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [], parts: [] };
         var uses_of: [dyn][dyn]ast.Use = [];
         var parsed = parsed;
         for m in 0..parsed.len {
@@ -613,7 +613,8 @@ impl Merger {
             if it.public {
                 return true;
             }
-            let path = format(self.mods.list[dep].path);
+            // (The file declaring it: a part's, P8b.)
+            let path = self.mods.list[dep].file_path(it.span.lo as i64);
             let what = match it.kind {
                 Kind.Function => "fn",
                 Kind.Struct => "struct",

@@ -1,0 +1,9 @@
+// A part given as the program's file (P8b) stands for its module, which must list it: here
+// `own.kl` doesn't, so this file is checked as a module of its own after the error.
+part of own;
+
+fn main() {}
+
+// error: main.kl:3:9: error: module `own` doesn't list this file as a part
+// error: = help: write `part main;` in `own.kl`
+// error: 1 error found

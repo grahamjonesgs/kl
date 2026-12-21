@@ -5751,7 +5751,8 @@ impl Ck {
         let m = self.g.mods.at(span.lo as i64);
         var file: String = [];
         if m >= 0 && m < self.g.mods.list.len {
-            let path = self.g.mods.list[m].path[..];
+            // (The file holding it: a part's, P8b.)
+            let path = self.g.mods.list[m].file_path(span.lo as i64);
             var i = path.len;
             while i > 0 && path[i - 1] != '/' {
                 i -= 1;
@@ -15305,8 +15306,9 @@ impl Ck {
         let tn = self.g.owner_name(mowner);
         let uns = if self.g.funcs[fid].unsafe_ { "unsafe " } else { "" };
         let mn = self.g.mods.list[there].name.clone();
-        let mp = self.g.mods.list[there].path.clone();
         let at = self.g.funcs[fid].span;
+        // (The file declaring it: a part's, P8b.)
+        let mp = self.g.mods.list[there].file_path(at.lo as i64);
         self.diags.push(Diag.error(span, format("the ", what, " `", msname, "` of `", tn, "` is private to module `", mn, "`"))
             .note(Some(at), format("`", msname, "` is declared here, without `pub`"))
             .help(format("if other modules should use it, add `pub` in ", mp, ": `pub ", uns, "fn ", msname, "`")));

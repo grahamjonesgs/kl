@@ -263,16 +263,18 @@ fn md(set: *const Set, c: *const Ctx, here: Here, module: i64, body: str, h1: i6
 }
 
 /// The href of the source of `line` of page `p`, if there is one.
-fn src_href(set: *const Set, c: *const Ctx, p: i64, line: i64) -> Option<String> {
+fn src_href(set: *const Set, c: *const Ctx, p: i64, line0: i64) -> Option<String> {
     let page = &set.pages[p];
+    // (P8b: a line of a module with parts is one of its files'.)
+    let (path, src_file, line) = doc.place(page, line0);
     if c.frag {
         // A library's path is lib/NAME.kl; a program's file, relative to the program's directory,
         // or none if it is outside it.
         var rel: str = "";
         if page.builtin {
-            rel = page.path[..];
-        } else if diag.starts_with(page.path[..], set.base_dir[..]) {
-            rel = page.path[set.base_dir.len..];
+            rel = path[..];
+        } else if diag.starts_with(path[..], set.base_dir[..]) {
+            rel = path[set.base_dir.len..];
         } else {
             return None;
         }
@@ -295,12 +297,15 @@ fn src_href(set: *const Set, c: *const Ctx, p: i64, line: i64) -> Option<String>
         }
         return Some(format(c.source_url, rel, "#L", line));
     }
-    Some(format(page.src_file, "#L", line))
+    Some(format(src_file, "#L", line))
 }
 
 fn src_link(set: *const Set, c: *const Ctx, p: i64, line: i64) -> String {
     match src_href(set, c, p, line) {
-        Some(h) => format("<a class=\"src\" href=\"", escape(h[..]), "\" title=\"", escape(set.pages[p].path[..]), ", line ", line, "\">source</a>"),
+        Some(h) => {
+            let (path, _, at) = doc.place(&set.pages[p], line);
+            format("<a class=\"src\" href=\"", escape(h[..]), "\" title=\"", escape(path[..]), ", line ", at, "\">source</a>")
+        }
         None => [],
     }
 }
@@ -985,6 +990,19 @@ fn pages_nav(set: *const Set, current: str) -> String {
 /// A whole page: dochtml_data.kl's PAGE with its `{{...}}` placeholders filled (the title, the
 /// style sheets, the logo, the subtitle `sub`, the sidebar `nav`, the search `index`, the script
 /// and `content`); an unknown placeholder stays as it is.
+/// The source page `name` of a module's file `path` (its page's, or a part's: P8b).
+fn src_page(set: *const Set, page: *const doc.Page, path: str, name: str, body: str, sub: str, index: str) -> SiteFile {
+    var s: String = [];
+    append(&s, "<p class=\"eyebrow\">source · <a href=\"", escape(page.file[..]), "\">", escape(page.name[..]), "</a></p>\n<h1 class=\"title\"><code>", escape(path), "</code></h1>\n<pre class=\"srcfile\"><code>");
+    let lines = markdown.highlight_lines(body);
+    for k in 0..lines.len {
+        let n = k + 1;
+        append(&s, "<span class=\"line\" id=\"L", n, "\"><a class=\"ln\" href=\"#L", n, "\">", n, "</a>", lines[k], "</span>\n");
+    }
+    append(&s, "</code></pre>\n");
+    SiteFile { name: format(name), html: document(format(path, " (source)")[..], sub, pages_nav(set, "")[..], s[..], index) }
+}
+
 fn document(title: str, sub: str, nav: str, content: str, index: str) -> String {
     let logo = format("data:image/png;base64,", docb.LOGO_B64);
     // One pass over the template: what is put in is never read again for placeholders (a doc
@@ -1089,15 +1107,13 @@ pub fn site(set: *const Set, prelude: str) -> [dyn]SiteFile {
         var nav = module_nav(set, p);
         append(&nav, pages_nav(set, page.file[..]));
         out.push(SiteFile { name: clone(page.file), html: document(format(page.name, " (Kl)")[..], sub, nav[..], module_body(set, &c, p, 1)[..], index[..]) });
-        var s: String = [];
-        append(&s, "<p class=\"eyebrow\">source · <a href=\"", escape(page.file[..]), "\">", escape(page.name[..]), "</a></p>\n<h1 class=\"title\"><code>", escape(page.path[..]), "</code></h1>\n<pre class=\"srcfile\"><code>");
-        let lines = markdown.highlight_lines(page.text[..]);
-        for k in 0..lines.len {
-            let n = k + 1;
-            append(&s, "<span class=\"line\" id=\"L", n, "\"><a class=\"ln\" href=\"#L", n, "\">", n, "</a>", lines[k], "</span>\n");
+        if page.files.len == 0 {
+            out.push(src_page(set, page, page.path[..], page.src_file[..], page.text[..], sub, index[..]));
         }
-        append(&s, "</code></pre>\n");
-        out.push(SiteFile { name: clone(page.src_file), html: document(format(page.path, " (source)")[..], sub, pages_nav(set, "")[..], s[..], index[..]) });
+        // (P8b: a module with parts: a source page for each of its files.)
+        for f in page.files.iter() {
+            out.push(src_page(set, page, f.path[..], f.src_file[..], page.text[f.lo..f.hi], sub, index[..]));
+        }
     }
 
     // The built-ins.

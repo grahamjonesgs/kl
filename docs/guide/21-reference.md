@@ -935,13 +935,15 @@ e?                                     the value; returns None, or Err(e) unchan
 
 ## Modules
 
-One file is one module, named after the file; the program's file is the
-root. Chapter 13.
+One file is one module, named after the file, with the parts it lists; the
+program's file is the root. Chapter 13.
 
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` or `atomic.kl` wins)
 use NAME.{a, b};     also: NAME's pub items a and b, written unqualified here
 NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAME.Enum.Variant
+part NAME;           in a module's file: NAME.kl next to it is a part of this module (in this order)
+part of MODULE;      first in a part's file: the module whose file lists it
 ```
 
 - Items are private unless `pub` (`fn`, `struct`, `enum`, top-level `let`,
@@ -950,8 +952,13 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module sees its own items unqualified, the modules it uses, and the
   devices; not the program's items. Devices (and their interrupt sources)
   are global, in every module, unqualified.
-- `fn main`, `interrupt` and `every` only in the program's file.
+- `fn main`, `interrupt` and `every` only in the program's file (or one of
+  its parts).
 - Modules may use modules, never in a cycle; each is compiled once.
+- A part's items are its module's: the same names, private ones too, the
+  module's `use`s and its types' methods. A part has no `use` and no parts
+  of its own, and can't be `use`d; given to klc (or open in the editor), a
+  part stands for its module. `part` and `of` are words only there.
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.

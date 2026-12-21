@@ -1,0 +1,28 @@
+// Module parts (P8b): module `shapes` is three files, used as one module.
+use shapes;
+use shapes.{Named, total};
+
+fn area_of(r: shapes.Rect) -> i64 {
+    r.area()
+}
+
+fn main() {
+    let r = shapes.Rect.new(3, 4);
+    print(shapes.describe(&r), "\n");
+    let big = r.scaled(2);
+    print(big.area(), " ", shapes.kind(&big).name(), " ", shapes.times_scaled(), "\n");
+    var rs: [dyn]shapes.Rect = [];
+    rs.push(r);
+    rs.push(big);
+    rs.push(shapes.Rect.new(5, 5));
+    print(total(rs[..]), "\n");
+    match shapes.largest(rs[..], area_of) {
+        Some(x) => print(x.area(), "\n"),
+        None => print("none\n"),
+    }
+}
+
+// out: tall 12 000c
+// out: 48 tall 1
+// out: 85
+// out: 48

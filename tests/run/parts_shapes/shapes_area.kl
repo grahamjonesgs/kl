@@ -1,0 +1,38 @@
+part of shapes;
+
+// The module's types' methods, its private items and its `use`s are this part's too.
+
+impl Rect {
+    /// `w` times `h`.
+    pub fn area(self) -> i64 {
+        self.w * self.h
+    }
+
+    pub fn scaled(self, by: i64) -> Rect {
+        var r = *self;
+        grow(&r, by);
+        r
+    }
+}
+
+/// The sum of the areas.
+pub fn total(rs: []const Rect) -> i64 {
+    var t = Acc { sum: 0 };
+    for r in rs {
+        t.sum += r.area();
+    }
+    t.sum
+}
+
+/// A private type of the module, used in another part.
+struct Acc {
+    sum: i64,
+}
+
+pub fn kind(r: *const Rect) -> Kind {
+    if r.w > r.h { Kind.Wide } else if r.w < r.h { Kind.Tall } else { Kind.Square }
+}
+
+pub fn times_scaled() -> i64 {
+    scaled
+}

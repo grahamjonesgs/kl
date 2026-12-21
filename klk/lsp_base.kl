@@ -975,7 +975,7 @@ fn clone_strs(xs: []const String) -> [dyn]String {
 }
 
 fn empty_module() -> ast.Module {
-    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [] }
+    ast.Module { items: [], uses: [], broken: [], impls: [], move_names: [], lt_cuts: [], attributed: [], parts: [] }
 }
 
 fn empty_modules() -> merge.Modules {
@@ -1141,13 +1141,36 @@ pub fn mod_at(mods: []const modules.ModInfo, pos: i64) -> i64 {
 }
 
 /// The module of analysis `a` that is the file `path` (its index in `a.mods`; the document
-/// itself, module 0, is never one), or -1 (lsp_server.kl `program_of`, `publish`).
+/// itself, module 0, is never one), or -1 (lsp_server.kl `program_of`, `publish`). A part's file
+/// (P8b) gives its module, 0 for a part of the document's own: a part of a program is shown by
+/// the program's analysis, as its modules are.
 pub fn module_index(a: *const Analysis, path: str) -> i64 {
     for i in 1..a.mods.len {
         if let Some(d) = a.mods[i].disk.clone() {
             if same_file(d[..], path) {
                 return i;
             }
+        }
+    }
+    for i in 0..a.mods.len {
+        for p in a.mods[i].parts.iter() {
+            if same_file(p.path[..], path) {
+                return i;
+            }
+        }
+    }
+    -1
+}
+
+/// The file of module `m`'s own text, not a part's (P8b): its index in `a.src.files`, or -1.
+pub fn own_file(a: *const Analysis, m: i64) -> i64 {
+    if m < 0 || m >= a.mods.len {
+        return -1;
+    }
+    for k in 0..a.src.files.len {
+        let b = a.src.files[k].base;
+        if mod_at(a.mods[..], b) == m && modules.part_at(&a.mods[m], b).is_none() {
+            return k;
         }
     }
     -1
@@ -1162,7 +1185,17 @@ pub fn checked_text(a: *const Analysis, m: i64, text: str) -> bool {
         return false;
     }
     let k = a.src.file_at(a.mods[m].base as u32);
-    a.src.files[k].text[..] == text
+    if a.src.files[k].text[..] == text {
+        return true;
+    }
+    // (P8b: or one of its parts, a part's file being shown.)
+    for p in a.mods[m].parts.iter() {
+        let pk = a.src.file_at(p.base as u32);
+        if a.src.files[pk].text[..] == text {
+            return true;
+        }
+    }
+    false
 }
 
 /// Can analysis `a` (a program's, or a module of no open program's) hide errors of its module
@@ -1259,7 +1292,12 @@ pub fn file_uri(a: *const Analysis, pos: u32) -> String {
     }
     let m = mod_at(a.mods[..], pos as i64);
     if m < a.mods.len {
-        if let Some(disk) = a.mods[m].disk.clone() {
+        // (P8b: a part's file is its own.)
+        var file = a.mods[m].disk.clone();
+        if let Some(pi) = modules.part_at(&a.mods[m], a.src.files[a.src.file_at(pos)].base) {
+            file = Some(a.mods[m].parts[pi].path.clone());
+        }
+        if let Some(disk) = file {
             for d in a.open.iter() {
                 if same_file(d.path[..], disk[..]) {
                     return d.uri.clone();
@@ -1380,6 +1418,12 @@ pub fn diagnostic(a: *const Analysis, d: *const Diag) -> Shown {
         if m < a.mods.len {
             if let Some(v) = a.mods[m].via {
                 via = v;
+            }
+            // (P8b: a part of the document's own module, at its `part NAME;`.)
+            if let Some(pi) = modules.part_at(&a.mods[m], a.src.files[loc.file].base) {
+                if a.in_main(a.mods[m].parts[pi].span.lo) {
+                    via = a.mods[m].parts[pi].span;
+                }
             }
         }
         // An error of a generic module's instance is caused by a call of this document's own:

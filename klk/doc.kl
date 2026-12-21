@@ -206,7 +206,44 @@ pub struct Page {
     devices: [dyn]Device,
     /// How many items were left out for not being `pub`.
     hidden: i64,
+    /// The module's text: its file's, then its parts' (P8b), each from a line of its own, so a
+    /// line number here (`Item.line`, `Doc.lines`) names one file's line (`place`).
     text: String,
+    /// A module with parts (P8b): its own file, then each part, as `text` holds them; none
+    /// without parts (`text` is then the file's, and `src_file` its source page).
+    files: [dyn]PageFile,
+}
+
+/// One file of a module with parts (P8b): its path as `Page.path` is shown, its source page, the
+/// lines of `Page.text` before it, and its bytes there.
+pub struct PageFile {
+    path: String,
+    src_file: String,
+    first: i64,
+    lo: i64,
+    hi: i64,
+}
+
+/// Where line `line` of page `p`'s text is: the file's path as shown, its source page and the
+/// line in that file (P8b: a line of a part's; else the page's own file and `line`).
+pub fn place(p: *const Page, line: i64) -> (String, String, i64) {
+    var i = p.files.len - 1;
+    while i >= 0 {
+        if line > p.files[i].first {
+            return (p.files[i].path.clone(), p.files[i].src_file.clone(), line - p.files[i].first);
+        }
+        i -= 1;
+    }
+    (p.path.clone(), p.src_file.clone(), line)
+}
+
+/// Each part's file (by its base) and the lines before it in its module's page text (P8b),
+/// which `line_of` adds; set by `build`.
+var PART_LINES: [dyn]PageLine = [];
+
+struct PageLine {
+    base: i64,
+    first: i64,
 }
 
 /// Everything documented.
@@ -355,7 +392,14 @@ fn span_text(src: *const Source, sp: diag.Span) -> str {
 }
 
 fn line_of(src: *const Source, sp: diag.Span) -> i64 {
-    src.locate(sp.lo).line
+    let l = src.locate(sp.lo);
+    // (P8b: a part's line, counted in its module's page text.)
+    for i in 0..PART_LINES.len {
+        if PART_LINES[i].base == src.files[l.file].base {
+            return l.line + PART_LINES[i].first;
+        }
+    }
+    l.line
 }
 
 /// `name` made safe for a file name.
@@ -1738,6 +1782,7 @@ fn once(seen: *collections.StrSet, id: *String) {
 
 /// The pages of a loaded program.
 fn build(ld: Loaded, opts: *const Options) -> Set {
+    PART_LINES = [];
     var l = ld;
     var b = B { set: Set { base_dir: [], pages: [], lib: opts.lib, private: opts.private, targets: collections.StrMap.new(), mods: take(&l.mods), sy: take(&l.sy) }, tree: take(&l.tree), src: take(&l.src) };
     let module = take(&l.m);
@@ -1777,8 +1822,13 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
         }
         used_files.push(base.clone());
         var ftext: String = [];
-        if m < b.src.files.len {
-            ftext = b.src.files[m].text.clone();
+        var files: [dyn]PageFile = [];
+        if b.set.mods.list[m].parts.len == 0 {
+            if m < b.src.files.len {
+                ftext = b.src.files[m].text.clone();
+            }
+        } else {
+            module_text(&b, m, base[..], &ftext, &files);
         }
         let fls = lines_of(ftext[..]);
         let intro = intro_of(ftext[..], &fls);
@@ -1795,6 +1845,7 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
             devices: [],
             hidden: 0,
             text: ftext,
+            files: files,
         });
     }
     if opts.lib {
@@ -1954,6 +2005,54 @@ fn build(ld: Loaded, opts: *const Options) -> Set {
     impls_and_derives(&b, &module);
     finish(&b, &methods);
     b.set
+}
+
+/// The text of module `m`, which has parts (P8b): its own file's, then each part's, each from a
+/// line of its own, into `out`, with each file's place in `files` and `PART_LINES` (`line_of`).
+/// `base` is the page's file name without `.html`.
+fn module_text(b: *const B, m: i64, base: str, out: *String, files: *[dyn]PageFile) {
+    let info = &b.set.mods.list[m];
+    var own = -1;
+    for k in 0..b.src.files.len {
+        let fb = b.src.files[k].base;
+        if own < 0 && b.set.mods.at(fb) == m && modules.part_at(info, fb).is_none() {
+            own = k;
+        }
+    }
+    var ks: [dyn]i64 = [];
+    var paths_: [dyn]String = [];
+    ks.push(own);
+    paths_.push(format(info.path));
+    for pt in info.parts.iter() {
+        ks.push(b.src.file_at(pt.base as u32));
+        paths_.push(format(pt.path));
+    }
+    var lines = 0;
+    for i in 0..ks.len {
+        if ks[i] < 0 {
+            continue;
+        }
+        let f = &b.src.files[ks[i]];
+        let lo = out.len;
+        append(out, f.text);
+        let hi = out.len;
+        if f.text.len == 0 || f.text[f.text.len - 1] != '\n' {
+            append(out, "\n");
+        }
+        let src_file = if i == 0 { format(base, ".kl.html") } else { format(base, ".", info.parts[i - 1].name, ".kl.html") };
+        files.push(PageFile { path: paths_[i].clone(), src_file: src_file, first: lines, lo: lo, hi: hi });
+        if i > 0 {
+            PART_LINES.push(PageLine { base: f.base, first: lines });
+        }
+        for c in f.text[..] {
+            if c == '\n' {
+                lines += 1;
+            }
+        }
+        if f.text.len == 0 || f.text[f.text.len - 1] != '\n' {
+            lines += 1;
+        }
+    }
 }
 
 /// A method or an inherent constant, kept to go under its type.

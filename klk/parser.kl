@@ -629,7 +629,17 @@ impl Parser {
         var items: [dyn]Item = [];
         var broken: [dyn]String = [];
         var uses: [dyn]ast.Use = [];
+        var parts: [dyn]ast.Part = [];
         while !self.at(Tok.Eof) {
+            // (P8b: `part NAME;`, `part of NAME;`.)
+            if self.at_part() {
+                let first = items.len == 0 && uses.len == 0 && parts.len == 0 && broken.len == 0;
+                match self.part_decl(first) {
+                    Ok(pd) => parts.push(pd),
+                    Err(()) => self.sync_item(),
+                }
+                continue;
+            }
             if self.at_contextual_item(symtab.W_USE) {
                 match self.use_decl() {
                     Ok(u) => uses.push(u),
@@ -818,7 +828,7 @@ impl Parser {
                 }
             }
         }
-        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [], lt_cuts: [], attributed: take(&self.attributed) }
+        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [], lt_cuts: [], attributed: take(&self.attributed), parts: parts }
     }
 
     /// Does any of the attributes `attrs` have a name other than `derive`
@@ -1143,6 +1153,34 @@ impl Parser {
         Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end) })
     }
 
+    /// `part NAME;` or `part of NAME;` at item level (P8b): `part`, an identifier and not a word
+    /// of Kl's, followed by a name.
+    fn at_part(self) -> bool {
+        match self.peek() {
+            Tok.Ident(n) => is_ident(self.peek_at(1)) && self.name(n) == "part",
+            _ => false,
+        }
+    }
+
+    /// `part NAME;`, or `part of NAME;` (`first`: nothing came before it in the file).
+    fn part_decl(var self, first: bool) -> Result<ast.Part, ()> {
+        let start = self.bump().span; // `part`
+        var of = false;
+        if let Tok.Ident(n) = self.peek() {
+            if self.name(n) == "of" && is_ident(self.peek_at(1)) {
+                self.bump();
+                of = true;
+            }
+        }
+        let name = self.ident("a module name")?;
+        let end = self.expect(Tok.Semi, "`;`")?;
+        if of && !first {
+            let n = format(self.name(name.name));
+            self.push(Diag.error(start.to(end), format("`part of ", n, ";` must come first in its file")).note(None, format("a part's file starts by naming its module, before any item")));
+        }
+        Ok(ast.Part { name: name, of: of, span: start.to(end) })
+    }
+
     /// After an error at item level: skip to the next item outside any
     /// braces.
     fn sync_item(var self) {
@@ -1166,6 +1204,7 @@ impl Parser {
                         || self.at_trait()
                         || self.at_pub()
                         || self.at_contextual_item(symtab.W_USE)
+                        || self.at_part()
                         || self.at_contextual_item(symtab.W_INTERRUPT)
                         || self.at_shared()
                         || self.at_abi_fn()

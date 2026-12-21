@@ -1,0 +1,19 @@
+// Module parts (P8b) in the program's own module: `main` here, its helpers in two parts, which
+// use the modules this file uses (`tally`) and the program's private items.
+use tally;
+
+part main_steps;
+part main_report;
+
+var steps: [dyn]Step = [];
+
+fn main() {
+    add(3);
+    add(4);
+    double();
+    report();
+    print(tally.count(), "\n");
+}
+
+// out: add 3, add 4, double: 14
+// out: 3

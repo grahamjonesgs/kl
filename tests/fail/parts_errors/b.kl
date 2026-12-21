@@ -1,0 +1,8 @@
+part of m;
+// A part shares its module's `use`s: it has none of its own.
+use os;
+
+fn h() {}
+
+// `part of` comes first, and once.
+part of m;

@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 75
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+> 52
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+p
+> 352
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/fail/parts_private/vault_code.kl","languageId":"kl","version":1,"text":"part of vault;\n\n/// Private to module `vault`, which reaches it from its own file.\nfn code() -> i64 {\n    os.exit(0);\n    42\n}\n\npub fn open() -> bool {\n    false\n}\n"}}}
+p
+> 270
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://$REPO/tests/fail/parts_private/vault_code.kl"},"range":{"start":{"line":4,"character":4},"end":{"line":4,"character":4}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+p

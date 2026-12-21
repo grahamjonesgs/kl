@@ -112,7 +112,12 @@ fn use_insertion(a: *const Analysis, k: i64, m: str) -> Option<Edit> {
     if last >= 0 {
         return Some(Edit { span: Span { lo: last as u32, hi: last as u32 }, text: format("\nuse ", m, ";") });
     }
-    let f = &a.src.files[k];
+    // (The module's own file, not a part's: P8b.)
+    let fk = lsp_base.own_file(a, k);
+    if fk < 0 {
+        return None;
+    }
+    let f = &a.src.files[fk];
     var d = Diags.new();
     var sy = Syms.new();
     let toks = lexer.lex(f.text[..], 0, &d, &sy);

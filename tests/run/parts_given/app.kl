@@ -1,0 +1,11 @@
+//! The program's module: its own file, with `main` in its part `main`.
+use helper;
+
+part main;
+
+let NAME: str = "app";
+let LEVEL: i64 = 3;
+
+fn greeting() -> str {
+    "hello from"
+}
