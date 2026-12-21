@@ -1083,6 +1083,45 @@ def lsp_fixtures(tmp):
           R('textDocument/hover', hover_h), fx_note('textDocument/didClose', fx_td(HM)),
           R('shutdown', None), fx_note('exit', None)]
     out['hang'] = [[m] for m in ms]
+    # C3 (SELF_HOSTING_PLAN §112): the lazy restore. Programs ZP (using the modules ZM1 and ZM2,
+    # ZM2 using ZD, on the disk only) and ZU, then ZQ (using ZM2). Three hovers the deaths
+    # (FIXTURE_FAULTS' `request:textDocument/hover:N`): after the first only programs were
+    # analysed, so the restore makes nothing, and ZM1's open makes both programs' analyses in its
+    # publish (restored ones, made at their first use: `restore:` deaths there); after the second
+    # the modules' own analyses are given back too (ZP's made in the restore, by their
+    # `program_of`), and ZM1's documentSymbol makes its own (a restored one, in a request), and its
+    # edit drops ZM2's (which read ZM1's text); after the third ZM2's analysis is one made with ZP
+    # as its program, which ZP's edit (ZM2 no longer used) left unchecked: the restore's
+    # `program_of` chooses ZQ, so it is made in the restore. (Its files in TMP/fx/z, as the hang
+    # fixture's in TMP/fx/h.)
+    st[0] = 0
+    zd = os.path.join(tmp, 'fx', 'z')
+    os.makedirs(zd, exist_ok=True)
+    ZP, ZU, ZQ, ZM1, ZM2 = ('file://' + os.path.join(zd, x) for x in ('zp.kl', 'zu.kl', 'zq.kl', 'zm1.kl', 'zm2.kl'))
+    zp_text = 'use zm1;\nuse zm2;\n\nfn main() {\n    print(zm1.f(1) + zm2.g(2));\n}\n'
+    zp_v2 = 'use zm1;\n\nfn main() {\n    print(zm1.f(1));\n}\n'
+    zu_text = 'fn main() {\n    let u = nope_u;\n}\n'
+    zq_text = 'use zm2;\n\nfn main() {\n    print(zm2.g(3));\n}\n'
+    zm1_text = 'pub fn f(x: i64) -> i64 {\n    x + 1\n}\n'
+    zm1_v2 = 'pub fn f(x: i64) -> i64 {\n    x + nope_m1\n}\n'
+    zm2_text = 'use zd;\n\npub fn g(x: i64) -> i64 {\n    zd.h(x) * 2\n}\n'
+    for n, t in (('zp.kl', zp_text), ('zu.kl', zu_text), ('zq.kl', zq_text), ('zm1.kl', zm1_text), ('zm2.kl', zm2_text),
+                 ('zd.kl', 'pub fn h(x: i64) -> i64 {\n    x\n}\n')):
+        open(os.path.join(zd, n), 'w').write(t)
+    hover_zp = {**fx_td(ZP), 'position': {'line': 4, 'character': 15}}
+    ms = [R('initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(ZP, zp_text), fx_open(ZU, zu_text),
+          R('textDocument/hover', hover_zp),
+          fx_open(ZM1, zm1_text), fx_open(ZM2, zm2_text),
+          R('textDocument/documentSymbol', fx_td(ZM2)), R('textDocument/documentSymbol', fx_td(ZM1)),
+          R('textDocument/hover', hover_zp),
+          R('textDocument/documentSymbol', fx_td(ZM1)),
+          fx_change(ZM1, 2, {'text': zm1_v2}), R('textDocument/documentSymbol', fx_td(ZM2)),
+          fx_open(ZQ, zq_text), fx_change(ZP, 2, {'text': zp_v2}),
+          R('textDocument/hover', hover_zp),
+          R('textDocument/documentSymbol', fx_td(ZM2)), R('textDocument/hover', {**fx_td(ZM2), 'position': {'line': 3, 'character': 7}}),
+          R('textDocument/documentSymbol', fx_td(ZU)),
+          R('shutdown', None), fx_note('exit', None)]
+    out['lazy'] = [[m] for m in ms]
     return out
 
 
@@ -1210,6 +1249,17 @@ FIXTURE_FAULTS = {
     'hang': ['hang:1', 'hang:3', 'hang:1,hang:6', 'hang:1,hang:7', 'hang:1,hang:8', 'hang:1,analysis:3', 'hang:1,restore:1',
              'hang:textDocument/hover', 'hang:textDocument/didChange', 'hang:textDocument/didChange,hang:textDocument/didChange:2',
              'hang:textDocument/didOpen:2'],
+    # C3 (§112): a death in each of the three hovers, and with it a death in a restored analysis
+    # (counted from the hover's death): after the first, ZP's and ZU's made at their first use in
+    # ZM1's open's publish (lockstep; in the batch form the hover shares its batch with the opens,
+    # and the restore gives nothing back: the restore deaths don't fire); after the second, ZP's
+    # in the restore (ZM1's `program_of`), ZM1's in its documentSymbol, ZU's in the publish after
+    # ZM1's edit; after the third, ZM2's in the restore (its program changed: made there) and ZU's
+    # at its first use (its documentSymbol; the batch form's publish).
+    'lazy': ['request:textDocument/hover', 'request:textDocument/hover,restore:1', 'request:textDocument/hover,restore:2',
+             'request:textDocument/hover:2', 'request:textDocument/hover:2,restore:1', 'request:textDocument/hover:2,restore:2',
+             'request:textDocument/hover:2,restore:3', 'request:textDocument/hover:3', 'request:textDocument/hover:3,restore:3',
+             'request:textDocument/hover:3,restore:4'],
 }
 
 

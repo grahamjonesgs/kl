@@ -54,9 +54,14 @@ The scenarios:
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
                      most of klk): a keystroke in lsp_server.kl
-  restore            the five open, the worker killed (SIGKILL, by its PID): a hover in main.kl,
-                     timed from the kill to its answer (the restore makes the dead worker's
-                     analyses again)
+  restore            the five open, each one's documentSymbol asked (as VS Code does at an open:
+                     the worker then holds the five documents' analyses, the four modules' own
+                     too), then the worker killed (SIGKILL, by its PID): a hover in main.kl, timed
+                     from the kill to its answer. Before C3 (SELF_HOSTING_PLAN §112) the restore
+                     made every analysis the dead worker had again; since, only main.kl's, for the
+                     hover (lazy restore). (Before C3 the scenario asked no documentSymbol: after
+                     R3 the worker then held main.kl's analysis alone, so it no longer measured a
+                     restore of several.)
 
 Repeatability. The 1-minute load average is recorded at the start, before each scenario and at
 the end; above --max-load (default 2, the A1 review's MINOR 4: nproc/2 let a run at load 5 to 7.5
@@ -404,8 +409,14 @@ def main_error(s, doc, runs, error=MAIN_ERROR):
 
 
 def restore(s, docs, runs):
-    """`runs` times: the worker killed, then a hover in main.kl timed to its answer."""
+    """`runs` times: the worker killed, then a hover in main.kl timed to its answer. First each of
+    the five's documentSymbol (VS Code asks it at an open), so that the worker holds the analyses of
+    all five (C3: the restore makes none of them again until one is needed)."""
     path, text = docs['main.kl']
+    for n in FIVE:
+        s.request('textDocument/documentSymbol', {'textDocument': {'uri': uri(docs[n][0])}})
+    if s.settle(len(FIVE)) is None:
+        raise SystemExit('bench: restore: the server ended or hung answering the documentSymbols')
     out = []
     last_kill = 0.0
     for r in range(runs):

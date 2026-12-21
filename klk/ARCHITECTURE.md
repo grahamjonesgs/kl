@@ -307,6 +307,14 @@ checker would otherwise end a session that should survive it.
   repeating notifications. Then it starts a worker with `--again`, gives it the log (`replay`, silent)
   and a `restore` (the dirty flags and made analyses of the last `S`). Too many deaths in a minute
   end the server.
+- The restore is lazy (C3, SELF_HOSTING_PLAN §112): each good analysis' end (`a`) carries its
+  reads, program and context, which the supervisor keeps per document and gives in the restore;
+  the new worker gives an analysis back without making it when its reads find the same now and
+  (a module's) `program_of` chooses the same program and context (lsp_server.kl
+  `restore_analyses`), and makes it at its first use, told `R` as the restore's, so a death there
+  poisons that document. Until then `changed` and `check_disk` judge it by those reads as a made
+  analysis, so every answer and publish is the eager restore's. A poisoned, lost or stopped
+  document, or one whose reads, program or context changed, is analysed in the restore as before.
 - A death in a notification (no analysis under way) gives it again once; a second death drops it
   (C1, SELF_HOSTING_PLAN §102). A dropped didChange leaves its document `lost`: the worker keeps its
   last text, its analysis is the failed one saying the edit was lost, and it is published with that

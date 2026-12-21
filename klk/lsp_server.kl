@@ -31,6 +31,10 @@
 //! R2's reference; it publishes as R3 does).
 //! `KLK_LSP_CACHECHECK=1` makes each publish (and each request, lsp.kl) twice, from the kept
 //! analyses and with every analysis set aside (`set_aside`), and reports a difference.
+//! The lazy restore (C3, SELF_HOSTING_PLAN §112): a good analysis' `a` line carries its reads,
+//! program and context (`carried`); a restore gives an analysis back without making it when they
+//! show it would be the same now (`restore_analyses`: `Doc.restored`, judged by `changed` and
+//! `check_disk` through its reads as a made one), and `analysed` makes it at its first use.
 //! The watchdog (C2, SELF_HOSTING_PLAN §107; super.kl's header): each analysis' `A`/`R` line
 //! carries its text's digest (`text_digest`) and its `a` line its time; a document whose analysis
 //! the supervisor's watchdog stopped is failed at that text (`Server.slow`, `slow_text`) until
@@ -51,7 +55,14 @@
 //!    lsp_base.kl `analyze`; see its header).
 //!  - The `S` line (`state_line`, told by lsp.kl's worker loop after each message, publish and
 //!    restore) says which documents are dirty, analysed or failed; the supervisor rebuilds a
-//!    restarted worker from it (established here and in lsp.kl, relied on in super.kl).
+//!    restarted worker from it (established here and in lsp.kl, relied on in super.kl). A
+//!    restored analysis not made yet is an analysed one there (C3).
+//!  - A document's analysis that the restore gave back without making it (C3, `Doc.restored`)
+//!    has `analysis` None, and its reads are those an analysis made now would record: checked
+//!    against the open documents and the disk at the restore, with its program and context
+//!    (`restore_analyses`), then kept by `changed` and `check_disk` exactly as a made analysis'
+//!    reads (established here, relied on by the claim that every answer and publish equals an
+//!    eager restore's).
 use os;
 use child;
 use diag;
@@ -62,7 +73,7 @@ use json.{Json, Obj};
 use lsp_log;
 use lsp_log.{Log, Faults};
 use lsp_base;
-use lsp_base.{Analysis, Lines, OpenRef, Shown};
+use lsp_base.{Analysis, Lines, OpenRef, ReadRec, Shown};
 use paths;
 use textfmt;
 use lsp_symbols;
@@ -82,6 +93,14 @@ pub struct Doc {
     main: i64,
     /// The server's `gen` when its analysis was made or last checked (`analysed`, R2).
     checked: i64,
+    /// C3 (lazy restore, SELF_HOSTING_PLAN §112): the restore gave this document's analysis back
+    /// without making it (`analysis` is None): `analysed` makes it at its first use, told `R` as
+    /// a restore's analysis is. `rreads` are its reads (the dead worker's analysis', checked at
+    /// the restore: the same a new analysis would make), which `changed` and `check_disk` judge
+    /// as a made analysis' reads, so that it is dropped, and the documents published again,
+    /// exactly when the analysis an eager restore made would have been.
+    restored: bool,
+    rreads: [dyn]ReadRec,
 }
 
 pub struct Server {
@@ -99,7 +118,7 @@ pub struct Server {
     /// A restarted worker given the session again (super.kl): nothing is sent, counted or told.
     replaying: bool,
     /// The restore's analyses are being made again (super.kl): each is told (`R`), so that a
-    /// death in one poisons that document.
+    /// death in one poisons that document. (C3: so is a restored one made at its first use.)
     restoring: bool,
     /// The documents whose next analysis is the failed one (the supervisor's poisoned
     /// analyses: the worker died in them).
@@ -400,6 +419,7 @@ impl Server {
         self.target = format(name);
         for i in 0..self.docs.len {
             self.docs[i].analysis = None;
+            self.unrestore(i);
             self.docs[i].dirty = true;
         }
     }
@@ -442,9 +462,9 @@ impl Server {
             let k = self.find(uri[..]);
             let u = uri.clone();
             if k >= 0 {
-                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1 };
+                self.docs[k] = Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [] };
             } else {
-                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1 });
+                self.docs.push(Doc { uri: uri, text: text, version: version, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [] });
             }
             self.changed(u[..]);
         } else if method == "textDocument/didChange" {
@@ -455,7 +475,7 @@ impl Server {
                 // it (as super.kl `keep` logs it).
                 self.lost = without(take(&self.lost), uri[..]);
                 self.lost_open = without(take(&self.lost_open), uri[..]);
-                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1 });
+                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1, restored: false, rreads: [] });
                 k = self.docs.len - 1;
             }
             if k < 0 {
@@ -511,8 +531,15 @@ impl Server {
     pub fn invalidate(var self) {
         for i in 0..self.docs.len {
             self.docs[i].analysis = None;
+            self.unrestore(i);
             self.docs[i].dirty = true;
         }
+    }
+
+    /// C3: document `i`'s restored analysis (not made yet) dropped.
+    fn unrestore(var self, i: i64) {
+        self.docs[i].restored = false;
+        self.docs[i].rreads = [];
     }
 
     /// Document `uri` was opened, changed or closed (R2, SELF_HOSTING_PLAN §89). Dropped: its own
@@ -535,11 +562,15 @@ impl Server {
             let mine = self.docs[i].uri[..] == uri;
             var keep = false;
             match self.docs[i].analysis {
-                Some(a) => keep = !mine && !a.failed && reads_hold(a, open[..], path[..]),
+                Some(a) => keep = !mine && !a.failed && reads_hold(&a.reads, open[..], path[..]),
                 None => {}
             }
             if !keep {
                 self.docs[i].analysis = None;
+            }
+            // C3: a restored analysis not made yet, by its reads, as a made one (never failed).
+            if self.docs[i].restored && (mine || !reads_hold(&self.docs[i].rreads, open[..], path[..])) {
+                self.unrestore(i);
             }
         }
     }
@@ -559,31 +590,12 @@ impl Server {
         for i in 0..self.docs.len {
             var gone = false;
             match self.docs[i].analysis {
-                Some(a) => {
-                    for r in a.reads.iter() {
-                        if r.open {
-                            continue;
-                        }
-                        var j = -1;
-                        for q in 0..seen.len {
-                            if seen[q] == r.path {
-                                j = q;
-                                break;
-                            }
-                        }
-                        if j < 0 {
-                            seen.push(r.path.clone());
-                            let now = paths.read_module(r.path[..]);
-                            found.push(lsp_base.found_of(&now));
-                            j = seen.len - 1;
-                        }
-                        if !lsp_base.same_found(&found[j], &r.got) {
-                            gone = true;
-                            break;
-                        }
-                    }
-                }
+                Some(a) => gone = stale_reads(a.reads[..], &seen, &found),
                 None => {}
+            }
+            // C3: a restored analysis not made yet, by its reads, as a made one.
+            if self.docs[i].restored {
+                gone = stale_reads(self.docs[i].rreads[..], &seen, &found);
             }
             stale.push(gone);
             any = any || gone;
@@ -606,6 +618,9 @@ impl Server {
             if stale[i] || failed {
                 self.docs[i].analysis = None;
             }
+            if stale[i] {
+                self.unrestore(i);
+            }
         }
     }
 
@@ -614,7 +629,8 @@ impl Server {
     pub fn set_aside(var self) -> [dyn]Kept {
         var out: [dyn]Kept = [];
         for i in 0..self.docs.len {
-            out.push(Kept { analysis: take(&self.docs[i].analysis), checked: self.docs[i].checked });
+            out.push(Kept { analysis: take(&self.docs[i].analysis), checked: self.docs[i].checked, restored: self.docs[i].restored, rreads: take(&self.docs[i].rreads) });
+            self.docs[i].restored = false;
         }
         self.checking = true;
         out
@@ -627,6 +643,8 @@ impl Server {
             if i < ks.len {
                 self.docs[i].analysis = take(&ks[i].analysis);
                 self.docs[i].checked = ks[i].checked;
+                self.docs[i].restored = ks[i].restored;
+                self.docs[i].rreads = take(&ks[i].rreads);
             }
         }
         self.checking = false;
@@ -671,6 +689,10 @@ impl Server {
             }
         }
         if self.docs[k].analysis.is_none() {
+            // C3: a restored analysis not made yet is made now, told and counted as the restore's
+            // (`R`, klk's `restore:N`): a death in it poisons its document, as in the restore.
+            let lazy = self.docs[k].restored && !self.checking;
+            self.unrestore(k);
             let (context, program) = self.program_of(uri);
             // (program_of may have analysed others, never opened or closed one.)
             k = self.find(uri);
@@ -681,7 +703,7 @@ impl Server {
             let quoted = Json.Str(format(uri)).text();
             let digest = text_digest(self.docs[k].text[..], self.target[..]);
             var hang = false;
-            if self.restoring {
+            if self.restoring || lazy {
                 self.tell(format("R ", quoted, " ", digest, "\n")[..]);
                 // (klk's own `restore:N`, for the supervisor's tests: no klc counterpart.)
                 if self.faults.restore() {
@@ -751,12 +773,75 @@ impl Server {
                 a.diags = ds;
             }
             let good = !a.failed;
+            // (C2: a good analysis' time, for the watchdog's adaptive budget; C3: and what the
+            // next restore needs to give it back without making it, `carried`.)
+            let end = if good && self.ctl >= 0 && !self.checking { format("a ", ms, " ", carried(&a).text(), "\n") } else if good { format("a ", ms, "\n") } else { format("a\n") };
             self.docs[k].analysis = Some(a);
             self.docs[k].checked = self.gen;
-            // (C2: a good analysis' time, for the watchdog's adaptive budget.)
-            self.tell(if good { format("a ", ms, "\n") } else { format("a\n") }[..]);
+            self.tell(end[..]);
         }
         k
+    }
+
+    /// C3 (lazy restore, SELF_HOSTING_PLAN §112): the restore's analyses (lsp.kl `restore`: the
+    /// supervisor's `c`, in its order). Each is given back without being made (`Doc.restored`,
+    /// made by `analysed` at its first use) when what was carried for it (`carried`, from the
+    /// dead worker's `a` line) shows that an analysis made now would be the same one: each of its
+    /// reads finds the same now (the open documents after the replay, else the disk; each path
+    /// looked up once), and, for a document without `fn main`, `program_of` chooses the same
+    /// program and context (which makes the candidate programs' analyses, or gives back theirs,
+    /// as the eager restore did). The inputs an analysis has besides (its text, the target) are
+    /// the replayed ones. Otherwise it is made now, as before C3: a poisoned document (the dead
+    /// worker's failed analyses, the one it died in), a lost one, one the watchdog stopped (each
+    /// a failed analysis, made without checking), one nothing was carried for, one whose reads,
+    /// program or context changed (the disk changed since the dead worker last read it, a lost
+    /// didClose applied).
+    pub fn restore_analyses(var self, uris: []const String, carried: [dyn]Carried) {
+        var cs = carried;
+        let open = self.open_docs();
+        var seen: [dyn]String = [];
+        var found: [dyn]lsp_base.Found = [];
+        var opens: [dyn]bool = [];
+        for u in uris.iter() {
+            var k = self.find(u[..]);
+            if k < 0 || self.docs[k].analysis.is_some() || self.docs[k].restored {
+                // (Not open: the eager restore's `analysed` did nothing either. Made already: by a
+                // module's `program_of` before it.)
+                continue;
+            }
+            var j = -1;
+            for i in 0..cs.len {
+                if cs[i].uri == *u {
+                    j = i;
+                    break;
+                }
+            }
+            var lazy = j >= 0 && !holds(self.poisoned[..], u[..]) && !holds(self.lost[..], u[..]) && !self.slow_has(u[..]);
+            if lazy {
+                lazy = reads_now(&cs[j].reads, open[..], &seen, &found, &opens);
+            }
+            if lazy && !self.main_of(k) {
+                let (context, program) = self.program_of(u[..]);
+                lazy = same_program(&cs[j].program, &program) && same_strs(cs[j].context[..], context[..]);
+                k = self.find(u[..]);
+            }
+            if lazy && self.docs[k].analysis.is_none() {
+                self.docs[k].restored = true;
+                self.docs[k].rreads = take(&cs[j].reads);
+            } else {
+                let _ = self.analysed(u[..]);
+            }
+        }
+    }
+
+    /// C2: has the watchdog stopped an analysis of document `uri` (at any text)?
+    fn slow_has(self, uri: str) -> bool {
+        for x in self.slow.iter() {
+            if x.uri[..] == uri {
+                return true;
+            }
+        }
+        false
     }
 
     /// C2: the time (s) of the watchdog's entry for document `uri` at the text of digest
@@ -1125,7 +1210,10 @@ impl Server {
                         f.push(Json.Str(x.uri.clone()));
                     }
                 }
-                None => {}
+                // (C3: a restored analysis not made yet is made, for the next restore: a good one.)
+                None => if x.restored {
+                    c.push(Json.Str(x.uri.clone()));
+                },
             }
         }
         let j = Obj.new().put("d", Json.Arr(d)).put("c", Json.Arr(c)).put("f", Json.Arr(f)).done();
@@ -1137,25 +1225,195 @@ impl Server {
 pub struct Kept {
     analysis: Option<Analysis>,
     checked: i64,
+    /// C3: a restored analysis not made yet (`Doc.restored`), set aside too.
+    restored: bool,
+    rreads: [dyn]ReadRec,
 }
 
 /// Would each of analysis `a`'s reads of the file `path` find what it found (R2), the open
 /// documents being `open` (sorted by URI)? One found in another place but the same (an open
 /// document's text that is the disk's, or the reverse) is kept, its place updated, so that
 /// `check_disk` reads the disk's files alone.
-fn reads_hold(a: *Analysis, open: []const OpenRef, path: str) -> bool {
-    for i in 0..a.reads.len {
-        if !lsp_base.same_file(a.reads[i].path[..], path) {
+fn reads_hold(reads: *[dyn]ReadRec, open: []const OpenRef, path: str) -> bool {
+    for i in 0..reads.len {
+        if !lsp_base.same_file(reads[i].path[..], path) {
             continue;
         }
-        let (o, got) = lsp_base.lookup(open, a.reads[i].path[..]);
+        let (o, got) = lsp_base.lookup(open, reads[i].path[..]);
         let now = lsp_base.found_of(&got);
-        if !lsp_base.same_found(&now, &a.reads[i].got) {
+        if !lsp_base.same_found(&now, &reads[i].got) {
             return false;
         }
-        a.reads[i].open = o;
+        reads[i].open = o;
     }
     true
+}
+
+/// `check_disk`'s test of one analysis' reads (C3: or of a restored one not made yet): does one
+/// of its disk reads (not an open document's) find something else now? Each path is read once
+/// a batch (`seen`, and what it found, `found`).
+fn stale_reads(reads: []const ReadRec, seen: *[dyn]String, found: *[dyn]lsp_base.Found) -> bool {
+    for r in reads.iter() {
+        if r.open {
+            continue;
+        }
+        var j = -1;
+        for q in 0..seen.len {
+            if seen[q] == r.path {
+                j = q;
+                break;
+            }
+        }
+        if j < 0 {
+            seen.push(r.path.clone());
+            let now = paths.read_module(r.path[..]);
+            found.push(lsp_base.found_of(&now));
+            j = seen.len - 1;
+        }
+        if !lsp_base.same_found(&found[j], &r.got) {
+            return true;
+        }
+    }
+    false
+}
+
+/// C3: do `reads` (a dead worker's analysis', carried to the restore) find the same now, in the
+/// open documents `open`, else on the disk (`lsp_base.lookup`, as the analysis' loader would)?
+/// Each path is looked up once a restore (`seen`, with what it found, `found`, and whether in an
+/// open document, `opens`); each read's `open` is set to where it is found now.
+fn reads_now(reads: *[dyn]ReadRec, open: []const OpenRef, seen: *[dyn]String, found: *[dyn]lsp_base.Found, opens: *[dyn]bool) -> bool {
+    for i in 0..reads.len {
+        var j = -1;
+        for q in 0..seen.len {
+            if seen[q] == reads[i].path {
+                j = q;
+                break;
+            }
+        }
+        if j < 0 {
+            let (o, got) = lsp_base.lookup(open, reads[i].path[..]);
+            seen.push(reads[i].path.clone());
+            found.push(lsp_base.found_of(&got));
+            opens.push(o);
+            j = seen.len - 1;
+        }
+        if !lsp_base.same_found(&found[j], &reads[i].got) {
+            return false;
+        }
+        reads[i].open = opens[j];
+    }
+    true
+}
+
+/// C3 (SELF_HOSTING_PLAN §112): what a restore needs to give a document's analysis back without
+/// making it, read back from the restore (`carried_of`): its reads, and the program and context
+/// it was made with.
+pub struct Carried {
+    uri: String,
+    reads: [dyn]ReadRec,
+    program: Option<String>,
+    context: [dyn]String,
+}
+
+/// C3: a good analysis' `Carried`, as JSON, for its `a` line (super.kl keeps the last of each
+/// document and gives those of the restore's analyses in the restore, `r`): `{"r":[[PATH, KIND,
+/// WHY, LEN, H, G], ...], "p": PROGRAM or null, "x": [CONTEXT...]}`, a read's `Found` with its
+/// two 64-bit digests in hexadecimal (a JSON number is an f64).
+pub fn carried(a: *const Analysis) -> Json {
+    var rs: [dyn]Json = [];
+    for r in a.reads.iter() {
+        var h: String = [];
+        textfmt.hex16(&h, r.got.h);
+        var g: String = [];
+        textfmt.hex16(&g, r.got.g);
+        var one: [dyn]Json = [];
+        one.push(Json.Str(r.path.clone()));
+        one.push(json.n(r.got.kind));
+        one.push(Json.Str(r.got.why.clone()));
+        one.push(json.n(r.got.len));
+        one.push(Json.Str(h));
+        one.push(Json.Str(g));
+        rs.push(Json.Arr(one));
+    }
+    var xs: [dyn]Json = [];
+    for x in a.context.iter() {
+        xs.push(Json.Str(x.clone()));
+    }
+    let p = match a.program {
+        Some(u) => Json.Str(format(u)),
+        None => Json.Null,
+    };
+    Obj.new().put("r", Json.Arr(rs)).put("p", p).put("x", Json.Arr(xs)).done()
+}
+
+/// C3: `carried`'s JSON `j` of document `uri`, read back (None if it isn't that shape: the
+/// document's analysis is then made at the restore).
+pub fn carried_of(uri: str, j: *const Json) -> Option<Carried> {
+    var reads: [dyn]ReadRec = [];
+    let rs = match j.get("r") {
+        Some(x) => x,
+        None => return None,
+    };
+    let list = match rs.arr() {
+        Some(l) => l,
+        None => return None,
+    };
+    for x in list.iter() {
+        let f = match x.arr() {
+            Some(f) => f,
+            None => return None,
+        };
+        if f.len != 6 {
+            return None;
+        }
+        let path = f[0].str();
+        let kind = f[1].num();
+        let why = f[2].str();
+        let len = f[3].num();
+        let h = parse_hex16(f[4].str().unwrap_or(""));
+        let g = parse_hex16(f[5].str().unwrap_or(""));
+        if path.is_none() || kind.is_none() || why.is_none() || len.is_none() || h.is_none() || g.is_none() {
+            return None;
+        }
+        let got = lsp_base.Found { kind: kind.unwrap() as i64, why: format(why.unwrap()), len: len.unwrap() as i64, h: h.unwrap(), g: g.unwrap() };
+        reads.push(ReadRec { path: format(path.unwrap()), open: false, got: got });
+    }
+    let program = match j.get("p") {
+        Some(p) => match p.str() {
+            Some(u) => Some(format(u)),
+            None => None,
+        },
+        None => None,
+    };
+    var context: [dyn]String = [];
+    if let Some(xj) = j.get("x") {
+        if let Some(xl) = xj.arr() {
+            for x in xl.iter() {
+                context.push(format(x.str().unwrap_or("")));
+            }
+        }
+    }
+    Some(Carried { uri: format(uri), reads: reads, program: program, context: context })
+}
+
+/// 16 lowercase hexadecimal digits (`textfmt.hex16`'s) as their u64.
+fn parse_hex16(s: str) -> Option<u64> {
+    if s.len != 16 {
+        return None;
+    }
+    var v: u64 = 0;
+    for c in s {
+        var d: u64 = 0;
+        if c >= '0' && c <= '9' {
+            d = (c - '0') as u64;
+        } else if c >= 'a' && c <= 'f' {
+            d = (c - 'a') as u64 + 10;
+        } else {
+            return None;
+        }
+        v = v * 16 + d;
+    }
+    Some(v)
 }
 
 fn same_program(a: *const Option<String>, b: *const Option<String>) -> bool {

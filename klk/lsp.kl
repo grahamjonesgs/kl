@@ -702,10 +702,13 @@ fn op_of(body: str) -> String {
 
 /// The supervisor's `restore`, after the session's state messages were given again (replaying):
 /// the counts of the faults so far, each document's dirty flag, and the analyses the dead worker
-/// had, made again (not counted; each told `R URI`, so that a death in one poisons its
-/// document); the poisoned documents' (`poison`, a list: the dead worker's failed analyses and
-/// the one it died in) are the failed ones; C1's lost documents; C2's `slow` list (the documents
-/// whose analysis the watchdog stopped, each at a text: lsp_server.kl `Server.slow`).
+/// had, given back (C3, SELF_HOSTING_PLAN §112: each made at its first use when what the
+/// supervisor carried for it, `r`, shows it would be the same now, lsp_server.kl
+/// `restore_analyses`; else made again here; either way not counted, and told `R URI` when made,
+/// so that a death in one poisons its document); the poisoned documents' (`poison`, a list: the
+/// dead worker's failed analyses and the one it died in) are the failed ones; C1's lost
+/// documents; C2's `slow` list (the documents whose analysis the watchdog stopped, each at a
+/// text: lsp_server.kl `Server.slow`).
 fn restore(sv: *Server, c: *const Json) {
     sv.faults.analyses = match c.num_at(["analyses"][..]) {
         Some(x) => x as i64,
@@ -778,16 +781,29 @@ fn restore(sv: *Server, c: *const Json) {
         }
         sv.docs[i].dirty = on;
         sv.docs[i].analysis = None;
+        sv.docs[i].restored = false;
+        sv.docs[i].rreads = [];
     }
-    sv.restoring = true;
-    if let Some(cs) = c.get("c") {
-        if let Some(list) = cs.arr() {
+    // C3 (lazy restore, SELF_HOSTING_PLAN §112): what the supervisor carried for the analyses
+    // (`r`: each document's last good analysis' reads, program and context, from its `a` line);
+    // an analysis it shows the same now is given back without being made (lsp_server.kl
+    // `restore_analyses`).
+    var carried: [dyn]lsp_server.Carried = [];
+    if let Some(rj) = c.get("r") {
+        if let Some(list) = rj.arr() {
             for x in list.iter() {
-                let u = format(x.str().unwrap_or(""));
-                let _ = sv.analysed(u[..]);
+                let u = x.str_at(["u"][..]).unwrap_or("");
+                if let Some(a) = x.get("a") {
+                    if let Some(one) = lsp_server.carried_of(u, a) {
+                        carried.push(one);
+                    }
+                }
             }
         }
     }
+    sv.restoring = true;
+    let uris = strs_at(c, "c");
+    sv.restore_analyses(uris[..], carried);
     sv.restoring = false;
     sv.poisoned = [];
     sv.replaying = false;
