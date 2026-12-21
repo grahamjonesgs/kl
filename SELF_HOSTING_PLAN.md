@@ -18709,9 +18709,9 @@ the `--fixes` forms of the old `dump-hir`; ide.kl's `{:?}` printers and the cut-
   libraries against the pin (it is unused: the library is always the embedded one) and left
   `checked_parts` out of its passes; the bridge's R9 comment said the drops read `Admitted.r9`
   (it is `Admitted.closures`, read by r9walk.kl) and cited `stages.py build --bparts` and a
-  `sh5-obligations` bridge reason, neither of which exists; `own_wheres` was "for borrow.rs's
-  notes, the borrow check reads it": only the raw dump at hook B (hirio.kl) reads it; `lt_leaves`
-  is read through `Program.split_leaves`; `admitting` said what klc admits, not that it finds an
+  `sh5-obligations` bridge reason, neither of which exists; `own_wheres` is read by moves.kl
+  `own_where_note` (the moved-value check's notes; §115.1) and printed by hirio.kl; `lt_leaves`
+  is read through `Program.split_leaves` (by loans.kl, §115.1); `admitting` said what klc admits, not that it finds an
   admission with neither a record nor an exemption; the `--self-check` points are selfcheck.kl's
   hooks 1 and 4, not "check.rs's / lower.rs's debug assertions"; `check_file`'s passes are
   `run_checked`'s (ownership run, borrow check, gates, `view_items`), not "own.rs's run and the
@@ -18733,7 +18733,7 @@ the `--fixes` forms of the old `dump-hir`; ide.kl's `{:?}` printers and the cut-
   own). modules.kl: `load_files`' callers (no main.kl; doc.kl, genboard.kl, dumpcmd.kl);
   `ModInfo`'s imports are merge.kl's `Modules.imports`.
 - names.kl: misplaced docs moved (the `Globals` doc from `Obligation` onto `Names`,
-  `resolve_dyn`'s from `dyn_type`, `type_param_lifetimes`' from `TLt`); `unused_mark`'s site keys
+  `resolve_dyn`'s from `dyn_type`; and in doc.kl `type_param_lifetimes`' from `TLt`); `unused_mark`'s site keys
   are `fix/names:check_marks#2`/`#3`; `family_module` takes the root file that is the library
   itself; `set_f8`; the header's step order follows collect.kl `collect`.
 - doc.kl: lib/iter.kl gets a page like cmp, ops and num (the rule: a non-internal module uses
@@ -18755,9 +18755,9 @@ the `--fixes` forms of the old `dump-hir`; ide.kl's `{:?}` printers and the cut-
   and C").
 - Comparisons with Rust's standard library that say what klk mirrors: `with_extension`,
   `to_string_lossy`, `str::replace`, `Path::is_file`, genboard.kl's text rules.
-- A finding, not fixed: names.kl `Edge.auto` is never true (every `Edge` is built with `auto:
-  false`), so expand.kl's branch that reads it never runs; the automatic-drop edges don't seem
-  to be ported. Its doc says so.
+- A finding: names.kl `Edge.auto` is never true (every `Edge` is built with `auto: false`), so
+  expand.kl's branch that reads it never runs. Not a port gap (§115.1): it was dead in the Rust
+  klc too, and the automatic-drop edges are ported, in mono.kl.
 - The "SH5…" tags in comments are step names (SH5c's `held_classes`, SH5h-2's flow passes), and
   `--sh5`, `SH5_A`, `SH5_B`, `SH5_SECTION` and `sh5-admitted` are live code: kept.
 - Docs left shorter than the Rust's where the klk one-liner is right: names.kl `resolve_in`,
@@ -18767,3 +18767,49 @@ the `--fixes` forms of the old `dump-hir`; ide.kl's `{:?}` printers and the cut-
 Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
 ~/Documents/src/kl-int9/build/klc`: PASS (every file's tokens the same); `klc fmt --check` clean on
 the 13 files; `klc lint -D warnings klk/main.kl klk/tools.kl` silent. No gates run (comment-only).
+
+### 115.1 Spot review
+
+A spot review of P1e (3f334214) read every hunk and checked about 55 comments against the code:
+every correction listed above and about 40 more, weighted to names.kl, doc.kl, genboard.kl (the
+fork's) and pipeline.kl. Verdict: sound; one listed correction (`own_wheres`) was itself wrong.
+The rest of the listed corrections hold (`bridge`'s doc and `Bridged.bugs`, `front`'s unused
+`pinned`, `Admitted.closures` read by r9walk.kl, selfcheck.kl's points 1 and 4, `run_checked`'s
+passes, the callers in the hoist.kl, instreg.kl, regions.kl, merge.kl and modules.kl headers,
+`unused_mark`'s site keys, `family_module`, `Seed`). The ported docs checked hold: names.kl's
+`CheckOptions` fields (`baremetal_uses`, `syscall` and `interrupt` in check.kl), `twice`,
+`MAX_PROJ_DEPTH`, `is_prelude`, `rule_uses`' callers, `set_f8`; diag.kl `suggest`'s limits;
+contexts.kl `user_fns`, `walk_block`'s order, `contexts`' roots; genboard.kl's header (the rows
+skipped and listed, the bold rows skipped silently, the `— bases` sections); doc.kl's header,
+`lifetime_pieces`, `collapse_ws`; merge.kl `Modules.key`, `item_pos`. Nothing useful was lost.
+
+Three errors and a nit, about 6%, all fixed (comments only):
+- pipeline.kl `bridge`, `own_wheres`: "only the raw dump at hook B prints them; the retired Rust
+  klc's borrow check used them in notes" was wrong, and so was §115's correction: moves.kl
+  `own_where_note` reads `Program.own_wheres` for the moved-value check's notes. Now says so.
+- pipeline.kl `bridge`, `lt_leaves`: `Program.split_leaves` is read by the loan checker
+  (loans.kl), not the graph.
+- names.kl `Edge.auto`: "No edge is made with it set now" suggested a port gap. Now: never set;
+  the automatic drops' edges are mono.kl's (`auto_drop_edges`, `GrowEdge`s), read only for
+  `may_grow`, never by `expansion`, as in the Rust klc.
+- names.kl `reserved_names` (nit): "Nor may an item, but a field, variant or method, take ..."
+  reworded.
+- Nine paragraphs the rewrite left ragged (a line broken short mid-sentence: pipeline.kl's header
+  and `Program.admitted` invariant, `check_cmd`, `build_text`, two comments in `front_rec` and
+  `compile_link`; diag.kl `SELF_CHECK`; names.kl `bound_args`, `recheck_owners`) are reflowed.
+- §115's write-up: `type_param_lifetimes`' moved doc is doc.kl's, not names.kl's.
+
+**`Edge.auto` at `seed-1`.** The Rust klc set it: check/traits.rs `parts_edges` copies its
+`auto` argument onto each edge, and `auto_drop_edges` calls it with `true` (`operation_edges`
+with `false`). But `auto_drop_edges`' edges never reached `Globals.expansion_edges`, the list
+`generic::expansion` reads: check.rs built them after the drop plans, after `expansion` had run,
+and passed them only to `expansion_auto`, which feeds `may_grow_of` (that doesn't read `auto`).
+An edge with `auto` set from a bare parameter was also `undecided`, which `expansion` skips
+first. So `e.auto` in `expansion` was always false in the Rust klc too: the field and expand.kl's
+branch are dead in both. klk ports the automatic drops' edges in mono.kl `run_handled`
+(`auto_drop_edges`, `parts_edges`, `drop_edges_of`, `may_grow_of` over `Program.static_edges`
+and them), with no `auto` field (`GrowEdge`). Not a port gap; nothing in behaviour depends on
+it. (The field and the branch could go in a code step.)
+
+Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
+~/Documents/src/kl-int9/build/klc` PASS; `klc fmt --check` clean on the 3 files edited.

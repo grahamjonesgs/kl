@@ -752,9 +752,9 @@ test fn suggestions() {
 }
 
 /// `klc --self-check` is on (SH6i, hidden): the internal checks run (those the retired Rust klc's
-/// debug build ran, selfcheck.kl). klk's `klc` hands the
-/// command to `klc-tools`, which sets this and installs selfcheck.kl's hooks; in klk's `klc` it is
-/// never set, and each check is one load and branch.
+/// debug build ran, selfcheck.kl). klk's `klc` hands the command to `klc-tools`, which sets this
+/// and installs selfcheck.kl's hooks; in klk's `klc` it is never set, and each check is one load
+/// and branch.
 pub var SELF_CHECK: bool = false;
 
 /// A state only a klk bug makes, met where there is no way to go on (names' `array_len`):

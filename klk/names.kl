@@ -354,11 +354,11 @@ pub struct Names {
     /// `Program`: f8walk.kl reads them, and holders.kl the forms.
     f8_forms: collections.HashSet<IdPair>,
     f8_written: collections.HashSet<IdPair>,
-    /// `(trait, first argument)` of each type parameter's bound instances
-    /// and each assumption, for check.kl's `into_by_rule` (KF13): indexed
-    /// as the parameters and the global assumptions grow, up to these
-    /// counts (`index_bound_args`); a scan per call was quadratic in the number
-    /// of generic functions. The function being checked's own bounds and
+    /// `(trait, first argument)` of each type parameter's bound instances and
+    /// each assumption, for check.kl's `into_by_rule` (KF13): indexed as the
+    /// parameters and the global assumptions grow, up to these counts
+    /// (`index_bound_args`); a scan per call was quadratic in the number of
+    /// generic functions. The function being checked's own bounds and
     /// assumptions are read where they are (`local_on`, KF14).
     bound_args: collections.HashSet<IdPair>,
     bound_args_params: i64,
@@ -687,8 +687,8 @@ impl Names {
 
     /// `self` and `Self` name nothing but a method's receiver and an `impl` block's type (milestone
     /// R): no item, field, variant or method may take them, so `self.x` in a method and `Self {
-    /// ... }` mean one thing. Nor may an item, but a field, variant or method, take a built-in
-    /// variant's name or a prelude trait's (`check_reserved`).
+    /// ... }` mean one thing. Nor may an item take a built-in variant's name or a prelude trait's;
+    /// a field, variant or method may (`check_reserved`).
     pub fn reserved_names(self, diags: *Diags) {
         var bad: [dyn]BadName = [];
         for item in self.m.items.iter() {
@@ -1941,9 +1941,9 @@ impl Names {
 
     /// An owner's element taken as a rule 1 owner's while the fields were
     /// resolved, asked again now that every field is known (KF15's review,
-    /// MAJOR 1): `lts_elem(*const S)` walked `S` empty
-    /// when `S` is the struct being declared or a later one. Refused now as
-    /// with `S` declared first, once per element written.
+    /// MAJOR 1): `lts_elem(*const S)` walked `S` empty when `S` is the struct
+    /// being declared or a later one. Refused now as with `S` declared first,
+    /// once per element written.
     pub fn recheck_owners(var self, diags: *Diags) {
         self.owner_rechecking = false;
         var rs: [dyn]OwnerRecheck = [];
@@ -2026,7 +2026,9 @@ pub struct Edge {
     /// monomorphization.
     undecided: bool,
     /// From an automatic drop: reported only where no explicit operation's edge with the same
-    /// parameters and argument was (expand.kl). No edge is made with it set now.
+    /// parameters and argument was (expand.kl `expansion`). Never set: the automatic drops' edges
+    /// are mono.kl's (`auto_drop_edges`, `GrowEdge`s), made after the drop plans and read only for
+    /// `may_grow`, never by `expansion`; so it was in the retired Rust klc too.
     auto: bool,
 }
 

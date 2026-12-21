@@ -23,13 +23,12 @@
 //! (testrun.kl).
 //!
 //! Every check runs (ownership, borrowing, lifetimes; nothing is trusted). The bridge fails closed
-//! on a state
-//! only a klk bug makes (a function or global the checker gave no result, an error type no error
-//! explains, a plain-view admission without its record, a missing test): `bridge_bugs`, `error:
-//! internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's own
-//! (`klk check` at once; the editor's analysis as a failed one, lsp_base.kl `FAILED`;
-//! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is gone (only
-//! the message `trust_gone`); `--keep-going` is accepted and does nothing.
+//! on a state only a klk bug makes (a function or global the checker gave no result, an error type
+//! no error explains, a plain-view admission without its record, a missing test): `bridge_bugs`,
+//! `error: internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's
+//! own (`klk check` at once; the editor's analysis as a failed one, lsp_base.kl `FAILED`;
+//! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is gone (only the
+//! message `trust_gone`); `--keep-going` is accepted and does nothing.
 //!
 //! Invariants:
 //!  - The AST is gone after `front_rec`'s `phase "ast"`: every later pass reads the HIR, or takes
@@ -37,9 +36,8 @@
 //!    relied on by every pass from `checked_parts` on, whose index into a freed arena panics.
 //!  - `Program.admitted` (the plain views a call may take: the checker's admissions, check.kl
 //!    `admit_param`, `admit_own`, `admit_value`) is recorded by the checker and read by holders,
-//!    graph, r9walk, lt2x, instreg and mono; a checked call
-//!    that would admit a plain view without a record is refused (`bridge`, reason
-//!    `sh5-admitted`).
+//!    graph, r9walk, lt2x, instreg and mono; a checked call that would admit a plain view without a
+//!    record is refused (`bridge`, reason `sh5-admitted`).
 //!  - `marks` (the diagnostics' count after the checker and after each follow-up pass) is filled
 //!    by `front_rec` and read by `check_file` for `klk check`'s per-pass keys.
 //!  - The hidden dumps print only through the hooks `DUMP_RAW`, `SH5_A`, `SH5_B`, `SH5_SECTION` and
@@ -210,10 +208,9 @@ fn bridge(ck: check.Ck) -> Bridged {
     var bugs: [dyn]String = [];
     // (F8's records are f8walk.kl's, after the bridge, SH5f1; the
     // graph reads them, `with_f8`, SH5a1.)
-    // Every method's own `where` bounds (`Program.own_wheres`): read
-    // before `tys` moves. Only the raw dump at hook B prints them (hirio.kl;
-    // SH4-2: the B dump of klk/main.kl); the retired Rust klc's borrow
-    // check used them in notes.
+    // Every method's own `where` bounds (`Program.own_wheres`), for the
+    // moved-value check's notes (moves.kl `own_where_note`): read before `tys`
+    // moves. (SH4-2: the B dump of klk/main.kl; hirio.kl prints them.)
     var own_wheres: [dyn]hir.OwnWhere = [];
     for fi in 0..g.funcs.len {
         let key = hir.shown_msg(g.funcs[fi].key[..]);
@@ -233,7 +230,8 @@ fn bridge(ck: check.Ck) -> Bridged {
     var p = Program.new(take(&g.tys), take(&c.hir));
     p.own_wheres = own_wheres;
     // The two-lifetime declarations' leaves (names.kl `lt_leaves`): the
-    // split values' (`Program.split_leaves`, which the graph reads; SH5a1).
+    // split values' (`Program.split_leaves`, which the loan checker reads,
+    // loans.kl; SH5a1).
     p.lt_leaves = take(&g.lt_leaves);
     // What the checker admitted (its records: `Own` calls and function
     // values; SH2c2c-1).
@@ -965,12 +963,12 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     // later reader would panic, not read freed memory.
     // Since SHM1 the AST is gone here for every command that runs `front`,
     // `klk check` included, and so for every pass after the checker:
-    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, the
-    // view walks and the ownership passes, `contexts` and the handlers' rules, the bridge
-    // and the rest. A later step that needs something of the AST (a
-    // written type's span, say) reads the HIR or takes it here, before
-    // the drop; a function body's expressions are gone even earlier, once
-    // the checker has checked the function.)
+    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, the view
+    // walks and the ownership passes, `contexts` and the handlers' rules, the
+    // bridge and the rest. A later step that needs something of the AST (a
+    // written type's span, say) reads the HIR or takes it here, before the
+    // drop; a function body's expressions are gone even earlier, once the
+    // checker has checked the function.)
     phase_note(ck.g.tree.exprs.note()[..]);
     drop(take(&ck.g.tree));
     phase("ast");
@@ -1011,13 +1009,12 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
 /// `klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR]
 /// [--pinned] [--lib] [--test] FILE` (SH5a0; SH5's design §2.2, §2.5 and
 /// Revision 1, R1 and R3): `klk build` stopped before lowering, the
-/// program judged. Exit 1: refused, an error found (rendered on stderr
-/// as a build renders it); exit 0: accepted (its warnings on stderr). With
-/// `--diag-keys` (hidden; once sh5.py's verdict form, whose harness lines went at P3,
-/// SELF_HOSTING_PLAN §96) stdout has each diagnostic as the dumps list them (textfmt.kl
-/// `diagnostics`), then its key
-/// (`key K PASS - LO HI error|warning`: the pass that made it, the span): which stage a message
-/// came from. `sh6.py onoff` compares it with the recorder on and off.
+/// program judged. Exit 1: refused, an error found (rendered on stderr as a build renders it); exit
+/// 0: accepted (its warnings on stderr). With `--diag-keys` (hidden; once sh5.py's verdict form,
+/// whose harness lines went at P3, SELF_HOSTING_PLAN §96) stdout has each diagnostic as the dumps
+/// list them (textfmt.kl `diagnostics`), then its key (`key K PASS - LO HI error|warning`: the pass
+/// that made it, the span): which stage a message came from. `sh6.py onoff` compares it with the
+/// recorder on and off.
 pub fn check_cmd(args: []const str) {
     var target = "klausscpu-linux";
     var mmio: Option<str> = None;
@@ -1772,11 +1769,10 @@ pub struct Built {
 
 /// klc-tools' `test --doc` (SH6d's review fix-up, BLOCKER 1 and MAJOR 4): an example built in
 /// memory, through klk's pipeline (`compile_link`), from its text. `path` is where the example's
-/// file would be (beside the file
-/// documented, so that its `use` finds that file's modules), but nothing is read or written
-/// there; `out` is the executable and `tmp` the private directory for the spill file. At -O0 for
-/// `target`, with `mmio` ("": the target's default), from the libraries in `libdir` (the ones the
-/// doc side read). The warnings of an example that builds go to stderr.
+/// file would be (beside the file documented, so that its `use` finds that file's modules), but
+/// nothing is read or written there; `out` is the executable and `tmp` the private directory for
+/// the spill file. At -O0 for `target`, with `mmio` ("": the target's default), from the libraries
+/// in `libdir` (the ones the doc side read). The warnings of an example that builds go to stderr.
 pub fn build_text(path: str, text: String, target: str, mmio: str, libdir: str, leak_check: bool, checked: bool, out: str, tmp: str) -> Built {
     // (What an earlier program's collect kept: `klc doc`'s loads, the examples before.)
     check.clear_pre();
@@ -1928,11 +1924,10 @@ fn compile_link(path: str, text: Option<String>, target: str, m: str, lib: Optio
     // `reached`; SH4b5, the SH5h-2 review's MAJOR 1.)
     var r = mono.run_handled(p, test, seed, true, hinfo[..]);
     phase("mono");
-    // The diagnostics are one list, every phase's, rendered once in
-    // the order of their places: the
-    // checker's, the ownership run's and the borrow check's (its escape and
-    // overwrite warnings: SH5a2, the sh4b4-fix's MINOR 5), `hidden_names`'
-    // texts, mono's and the after-mono rules'.
+    // The diagnostics are one list, every phase's, rendered once in the order
+    // of their places: the checker's, the ownership run's and the borrow
+    // check's (its escape and overwrite warnings: SH5a2, the sh4b4-fix's
+    // MINOR 5), `hidden_names`' texts, mono's and the after-mono rules'.
     var all = Diags.new();
     for d in ds.list.iter() {
         all.push(d.clone());
