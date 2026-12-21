@@ -1,291 +1,308 @@
-# SH6's site map (SH6a0; SH6's design §2.5): each fix site (`.fix(`, `did_you_mean`) and record
-# site (an `ide::` report) of the Rust klc, by KIND, FILE:FUNCTION#K (the Kth in the function), the
-# Rust klc's FILE:LINE (its src/ at the git tag seed-1; fixed since h2), and klk's places of the key
-# (klk/F.kl:LINE, comma-separated: klk passes the key literal where the Rust klc printed
-# FILE:LINE). `sh6.py sites` rescans klk's column; it fails on a klk key not in the map.
-did_you_mean	attrs.rs:struct_repr#1	attrs.rs:160	klk/attrs.kl:219
-did_you_mean	attrs.rs:global_attrs#1	attrs.rs:302	klk/attrs.kl:392
-did_you_mean	attrs.rs:fn_attrs#1	attrs.rs:340	klk/attrs.kl:420,klk/attrs.kl:422,klk/attrs.kl:443
-did_you_mean	attrs.rs:derives#1	attrs.rs:384	klk/attrs.kl:497
-did_you_mean	attrs.rs:allow_zero#1	attrs.rs:433	klk/attrs.kl:575
-ide.note	borrow.rs:build#1	borrow.rs:2101	klk/pipeline.kl:1152
-fix	borrow.rs:check_use#1	borrow.rs:7540	klk/moves.kl:930
-fix	borrow.rs:escape_warnings#1	borrow.rs:8019	klk/moves.kl:1428
-fix	borrow.rs:drop_warning#1	borrow.rs:8068	klk/graph.kl:5327
-fix	borrow.rs:drop_warning#2	borrow.rs:8080	klk/graph.kl:5335
-ide.top_level	check.rs:check#1	check.rs:218	klk/check.kl:857
-ide.view_verdicts	check.rs:check#1	check.rs:428	klk/pipeline.kl:170,klk/pipeline.kl:174
-ide.verdicts	check.rs:check#1	check.rs:444	klk/pipeline.kl:193
-ide.enums	check.rs:check#1	check.rs:446	klk/pipeline.kl:194
-ide.note	check.rs:check#1	check.rs:558	klk/pipeline.kl:438
-ide.note	check.rs:check#2	check.rs:594	klk/pipeline.kl:1207
-ide.held_results	check.rs:check#1	check.rs:614	klk/pipeline.kl:1371,klk/pipeline.kl:2660
-ide.local	check.rs:declare#1	check.rs:2961	klk/check.kl:820
-ide.rescope	check.rs:func#1	check.rs:3025	klk/check.kl:642
-ide.use_	check.rs:func#1	check.rs:3026	klk/check.kl:643
-ide.use_	check.rs:layout#1	check.rs:3199	klk/check.kl:14380
-ide.use_	check.rs:layout#2	check.rs:3220	klk/check.kl:14458
-did_you_mean	check.rs:layout#1	check.rs:3259	klk/check.kl:14445
-ide.use_	check.rs:layout#3	check.rs:3264	klk/check.kl:14471
-fix	check.rs:report_read_only#1	check.rs:4406	klk/check.kl:1801
-ide.expr	check.rs:expr#1	check.rs:4649	klk/check.kl:3026,klk/check.kl:24605,klk/check.kl:27426,klk/check.kl:27434
-ide.use_	check.rs:expr#1	check.rs:4653	klk/check.kl:3029
-ide.use_	check.rs:expr#2	check.rs:4654	klk/check.kl:3030,klk/check.kl:24607
-ide.use_	check.rs:expr#3	check.rs:4655	klk/check.kl:3031
-fix	check.rs:expr_inner#1	check.rs:4697	klk/check.kl:3237
-ide.use_	check.rs:expr_inner#1	check.rs:4777	klk/check.kl:3431
-ide.use_	check.rs:expr_inner#2	check.rs:4782	klk/check.kl:3442
-fix	check.rs:expr_inner#2	check.rs:4822	klk/check.kl:3523
-did_you_mean	check.rs:expr_inner#1	check.rs:4834	klk/check.kl:3536
-ide.use_	check.rs:expr_inner#3	check.rs:5037	klk/check.kl:10469,klk/check.kl:10488
-fix	check.rs:expr_inner#3	check.rs:5325	klk/check.kl:3996
-did_you_mean	check.rs:struct_lit#1	check.rs:5875	klk/check.kl:10952
-ide.inst	check.rs:struct_lit#1	check.rs:5920	klk/check.kl:11021
-ide.use_	check.rs:struct_lit#1	check.rs:5929	klk/check.kl:11031
-ide.use_	check.rs:struct_lit#2	check.rs:5935	klk/check.kl:11052
-did_you_mean	check.rs:struct_lit#2	check.rs:5951	klk/check.kl:11070
-fix	check.rs:binary#1	check.rs:6157	klk/check.kl:5283
-ide.use_	check.rs:call#1	check.rs:6507	klk/check.kl:29059
-ide.use_	check.rs:call#2	check.rs:6572	klk/check.kl:24182
-ide.use_	check.rs:call#3	check.rs:6580	klk/check.kl:24190
-ide.expr	check.rs:call#1	check.rs:6758	klk/check.kl:15425
-ide.use_	check.rs:field_access#1	check.rs:6860	klk/check.kl:10744
-ide.use_	check.rs:field_access#2	check.rs:6915	klk/check.kl:10814
-did_you_mean	check.rs:field_access#1	check.rs:6958	klk/check.kl:10843,klk/check.kl:26718
-did_you_mean	check.rs:field_access#2	check.rs:6975	klk/check.kl:26733,klk/check.kl:26748
-ide.use_	check.rs:field_access#3	check.rs:6979	klk/check.kl:10856
-ide.use_	check.rs:field_access#4	check.rs:6983	klk/check.kl:10863
-ide.use_	check.rs:struct_name#1	check.rs:7064	klk/check.kl:10460,klk/check.kl:15235
-did_you_mean	check.rs:method_value#1	check.rs:7142	klk/check.kl:28212
-ide.use_	check.rs:method_value#1	check.rs:7145	klk/check.kl:27954
-ide.use_	check.rs:assoc_call#1	check.rs:7221	klk/check.kl:15466
-fix	check.rs:assoc_call#1	check.rs:7232	klk/check.kl:15475
-ide.inst	check.rs:assoc_call#1	check.rs:7247	klk/check.kl:15495
-ide.use_	check.rs:method_call#1	check.rs:7276	klk/check.kl:15577
-fix	check.rs:method_call#1	check.rs:7301	klk/check.kl:15595
-ide.inst	check.rs:method_call#1	check.rs:7332	klk/check.kl:15651
-ide.use_	check.rs:named_call#1	check.rs:7651	klk/check.kl:14662
-ide.use_	check.rs:named_call#2	check.rs:7653	klk/check.kl:14664
-ide.use_	check.rs:named_call#3	check.rs:7683	klk/check.kl:14690
-did_you_mean	check.rs:named_call#1	check.rs:7749	klk/check.kl:14934
-ide.use_	check.rs:named_call#4	check.rs:7772	klk/check.kl:14745
-fix	check.rs:named_call#1	check.rs:7780	klk/check.kl:14752
-ide.use_	check.rs:enum_name#1	check.rs:7828	klk/check.kl:10460,klk/check.kl:15235
-ide.use_	check.rs:find_variant#1	check.rs:7837	klk/check.kl:17062
-did_you_mean	check.rs:find_variant#1	check.rs:7849	klk/check.kl:17095
-ide.inst	check.rs:variant#1	check.rs:7889	klk/check.kl:20287
-ide.rescope	check.rs:match_expr#1	check.rs:7996	klk/check.kl:18324
-ide.retype	check.rs:sub_pattern#1	check.rs:8160	klk/check.kl:17274
-fix	check.rs:sub_pattern#1	check.rs:8293	klk/check.kl:17735
-did_you_mean	check.rs:sub_pattern#1	check.rs:8298	klk/check.kl:17744
-ide.use_	check.rs:sub_pattern#1	check.rs:8303	klk/check.kl:17750
-did_you_mean	check.rs:int_const#1	check.rs:8350	klk/check.kl:17400
-ide.use_	check.rs:int_const#1	check.rs:8355	klk/check.kl:17404
-did_you_mean	check.rs:struct_pattern#1	check.rs:8488	klk/check.kl:17575
-ide.use_	check.rs:struct_pattern#1	check.rs:8493	klk/check.kl:17581
-ide.use_	check.rs:struct_pattern#2	check.rs:8527	klk/check.kl:17631
-ide.use_	check.rs:struct_pattern#3	check.rs:8536	klk/check.kl:17631
-did_you_mean	check.rs:struct_pattern#2	check.rs:8545	klk/check.kl:17652
-ide.rescope	check.rs:for_loop#1	check.rs:8645	klk/check.kl:12022
-ide.rescope	check.rs:for_loop#2	check.rs:8705	klk/check.kl:13896
-fix	check.rs:for_loop#1	check.rs:8776	klk/check.kl:12099
-fix	check.rs:for_loop#2	check.rs:8817	klk/check.kl:14061
-fix	check.rs:for_loop#3	check.rs:8821	klk/check.kl:14065
-ide.rescope	check.rs:for_loop#3	check.rs:8836	klk/check.kl:12126
-ide.use_	check.rs:atomic#1	check.rs:9146	klk/check.kl:29289
-ide.use_	check.rs:device_name#1	check.rs:9432	klk/check.kl:28519,klk/check.kl:28529
-ide.use_	check.rs:find_reg#1	check.rs:9441	klk/check.kl:28490
-did_you_mean	check.rs:find_reg#1	check.rs:9447	klk/check.kl:28501
-ide.use_	check.rs:reg_path#1	check.rs:9466	klk/check.kl:28536
-fix	check.rs:contexts#1	check.rs:10474	klk/contexts.kl:1017
-fix	check/callonly.rs:closure_helps#1	check/callonly.rs:898	klk/callonly.kl:1244
-fix	check/callonly.rs:closure_helps#2	check/callonly.rs:918	klk/callonly.kl:1288
-ide.rescope	check/closures.rs:closure_body_in#1	check/closures.rs:974	klk/check.kl:6263
-fix	check/closures.rs:mut_receiver#1	check/closures.rs:1528	klk/check.kl:7114
-fix	check/closures.rs:mut_receiver#2	check/closures.rs:1548	klk/check.kl:7134
-ide.use_	check/collect.rs:unzip_call#1	check/collect.rs:19	klk/check.kl:9038
-fix	check/collect.rs:collect_untyped#1	check/collect.rs:81	klk/check.kl:8902
-ide.use_	check/combinators.rs:combinator#1	check/combinators.rs:88	klk/check.kl:8173
-ide.use_	check/combinators.rs:fetch_update#1	check/combinators.rs:604	klk/check.kl:9179
-ide.use_	check/convert.rs:from_int_call#1	check/convert.rs:77	klk/check.kl:13423
-fix	check/dyn_.rs:box_holds_view#1	check/dyn_.rs:102	klk/check.kl:9435
-fix	check/dyn_.rs:dyn_free#1	check/dyn_.rs:477	klk/check.kl:9959
-fix	check/dyn_.rs:dyn_mismatch#1	check/dyn_.rs:503	klk/check.kl:9997
-ide.use_	check/dyn_.rs:dyn_call#1	check/dyn_.rs:594	klk/check.kl:10283
-ide.use_	check/dyn_methods.rs:dyn_method#1	check/dyn_methods.rs:44	klk/check.kl:15889
-ide.inst	check/dyn_methods.rs:dyn_method#1	check/dyn_methods.rs:175	klk/check.kl:26006
-fix	check/dyn_methods.rs:dyn_method#1	check/dyn_methods.rs:222	klk/check.kl:26069
-ide.use_	check/float.rs:number_const#1	check/float.rs:99	klk/check.kl:13048
-ide.use_	check/float.rs:number_const#2	check/float.rs:103	klk/check.kl:13054
-did_you_mean	check/float.rs:number_const#1	check/float.rs:116	klk/check.kl:13084
-did_you_mean	check/float.rs:number_const#2	check/float.rs:129	klk/check.kl:10570
-ide.use_	check/float.rs:number_const#3	check/float.rs:134	klk/check.kl:10554
-ide.use_	check/float.rs:number_call#1	check/float.rs:145	klk/check.kl:13094
-fix	check/float.rs:number_call#1	check/float.rs:165	klk/check.kl:13113
-did_you_mean	check/float.rs:float_method#1	check/float.rs:190	klk/check.kl:13143
-ide.use_	check/float.rs:float_method#1	check/float.rs:196	klk/check.kl:13150
-fix	check/generic.rs:arg_bounds_in#1	check/generic.rs:1000	klk/check.kl:27206
-fix	check/generic.rs:arg_bounds_in#2	check/generic.rs:1051	klk/check.kl:27278
-fix	check/generic.rs:arg_bounds_in#3	check/generic.rs:1055	klk/check.kl:27283
-fix	check/generic.rs:arg_bounds#1	check/generic.rs:1138	klk/check.kl:22377
-fix	check/generic.rs:require#1	check/generic.rs:1294	klk/check.kl:25955
-fix	check/generic.rs:generic_fn_call#1	check/generic.rs:1307	klk/check.kl:22791
-ide.inst	check/generic.rs:generic_fn_call#1	check/generic.rs:1318	klk/check.kl:22822
-ide.inst	check/generic.rs:generic_fn_value#1	check/generic.rs:1344	klk/check.kl:22866
-ide.inst	check/generic.rs:generic_fn_value_known#1	check/generic.rs:1423	klk/check.kl:22866,klk/check.kl:26807
-ide.use_	check/generic.rs:call_with_type_args#1	check/generic.rs:1444	klk/check.kl:23899
-ide.use_	check/generic.rs:type_args_value#1	check/generic.rs:1490	klk/check.kl:23995
-ide.inst	check/generic.rs:type_args_value#1	check/generic.rs:1504	klk/check.kl:24012
-ide.rescope	check/iter_for.rs:iterator_loop#1	check/iter_for.rs:138	klk/check.kl:7534
-ide.use_	check/iter_for.rs:into_iter_call#1	check/iter_for.rs:229	klk/check.kl:7799
-ide.use_	check/iter_for.rs:views_method#1	check/iter_for.rs:317	klk/check.kl:7682
-ide.use_	check/iter_for.rs:views_method#2	check/iter_for.rs:380	klk/check.kl:7650
-ide.use_	check/iter_for.rs:views_method#3	check/iter_for.rs:400	klk/check.kl:8008
-ide.use_	check/option.rs:bare_variant#1	check/option.rs:61	klk/check.kl:3418,klk/check.kl:14601
-ide.use_	check/option.rs:builtin_pattern#1	check/option.rs:180	klk/check.kl:17915
-ide.rescope	check/option.rs:if_let#1	check/option.rs:280	klk/check.kl:18780
-ide.rescope	check/option.rs:while_let#1	check/option.rs:343	klk/check.kl:18847
-ide.forget	check/option.rs:let_else#1	check/option.rs:450	klk/check.kl:18978
-ide.rekind	check/option.rs:let_else#1	check/option.rs:471	klk/check.kl:19013
-ide.use_	check/option.rs:try_expr#1	check/option.rs:590	klk/check.kl:19526
-ide.use_	check/option.rs:builtin_method#1	check/option.rs:707	klk/check.kl:19691
-ide.note	check/plainargs.rs:admit_own#1	check/plainargs.rs:1133	klk/check.kl:22209
-fix	check/range_values.rs:range_field#1	check/range_values.rs:140	klk/check.kl:19952
-fix	check/range_values.rs:range_method#1	check/range_values.rs:205	klk/check.kl:20022
-ide.use_	check/range_values.rs:range_method#1	check/range_values.rs:235	klk/check.kl:20061
-ide.rescope	check/range_values.rs:range_value_loop#1	check/range_values.rs:332	klk/check.kl:19913
-ide.use_	check/ranges.rs:stepped_range#1	check/ranges.rs:88	klk/check.kl:13677
-ide.use_	check/ranges.rs:stepped_range#2	check/ranges.rs:92	klk/check.kl:13684
-ide.rescope	check/ranges.rs:stepped_range#1	check/ranges.rs:156	klk/check.kl:13787
-ide.use_	check/sorts.rs:slice_method#1	check/sorts.rs:34	klk/check.kl:7838
-ide.inst	check/sorts.rs:slice_method#1	check/sorts.rs:112	klk/check.kl:7937
-fix	check/traits.rs:trait_method_call#1	check/traits.rs:373	klk/check.kl:23307
-fix	check/traits.rs:ambiguous#1	check/traits.rs:409	klk/check.kl:27781
-fix	check/traits.rs:ambiguous#2	check/traits.rs:423	klk/check.kl:27802
-fix	check/traits.rs:trait_call_on#1	check/traits.rs:458	klk/check.kl:23337
-ide.use_	check/traits.rs:trait_call_on#1	check/traits.rs:466	klk/check.kl:23345
-ide.inst	check/traits.rs:trait_call_on#1	check/traits.rs:547	klk/check.kl:23455
-ide.note	check/traits.rs:trait_call_on#1	check/traits.rs:552	klk/check.kl:23468
-ide.use_	check/traits.rs:trait_call_on#2	check/traits.rs:558	klk/check.kl:23475
-ide.use_	check/traits.rs:trait_path_call_with#1	check/traits.rs:746	klk/check.kl:24361
-ide.use_	check/traits.rs:trait_path_call_with#2	check/traits.rs:761	klk/check.kl:24377
-ide.use_	check/traits.rs:trait_path_call_with#3	check/traits.rs:766	klk/check.kl:24385
-ide.inst	check/traits.rs:trait_path_call_with#1	check/traits.rs:771	klk/check.kl:24392
-did_you_mean	check/traits.rs:trait_method_named#1	check/traits.rs:786	klk/check.kl:24239
-ide.use_	check/traits.rs:type_trait_call#1	check/traits.rs:821	klk/check.kl:24434
-ide.inst	check/traits.rs:type_trait_call#1	check/traits.rs:838	klk/check.kl:24461
-ide.use_	check/traits.rs:type_trait_call#2	check/traits.rs:841	klk/check.kl:24465
-fix	check/traits.rs:bare_generic_self_ok#1	check/traits.rs:994	klk/check.kl:21924
-ide.use_	check/traits.rs:bare_generic_trait_call#1	check/traits.rs:1099	klk/check.kl:25839
-ide.inst	check/traits.rs:bare_generic_trait_call#1	check/traits.rs:1104	klk/check.kl:25846
-ide.use_	check/traits.rs:trait_fn_value#1	check/traits.rs:1119	klk/check.kl:26830
-ide.use_	check/traits.rs:drop_call#1	check/traits.rs:1427	klk/check.kl:14717
-ide.use_	check/traits.rs:forget_call#1	check/traits.rs:1470	klk/check.kl:14727
-did_you_mean	check/traits.rs:formatter_call#1	check/traits.rs:1595	klk/check.kl:23678
-ide.use_	check/traits.rs:formatter_call#1	check/traits.rs:1603	klk/check.kl:23683
-ide.op	check/traits.rs:ide_op#1	check/traits.rs:1692	klk/check.kl:23819
-fix	check/traits.rs:assoc_const#1	check/traits.rs:1801	klk/check.kl:26951
-ide.assoc	check/traits.rs:assoc_const_of#1	check/traits.rs:1819	klk/check.kl:26976
-ide.use_	check/traits.rs:qualified_parts#1	check/traits.rs:1837	klk/check.kl:27569
-ide.use_	check/traits.rs:qualified_value#1	check/traits.rs:1956	klk/check.kl:27656
-ide.use_	check/traits.rs:qualified_call#1	check/traits.rs:2010	klk/check.kl:27719
-ide.inst	check/traits.rs:qualified_call#1	check/traits.rs:2018	klk/check.kl:27728
-ide.use_	check/traits.rs:inherent_const#1	check/traits.rs:2050	klk/check.kl:24584
-ide.use_	check/traits.rs:inherent_const#2	check/traits.rs:2058	klk/check.kl:24598
-ide.unuse	check/traits.rs:inherent_const#1	check/traits.rs:2062	klk/check.kl:24609
-ide.use_	check/user_ops.rs:op_call#1	check/user_ops.rs:143	klk/check.kl:24742
-fix	check/user_ops.rs:op_error#1	check/user_ops.rs:290	klk/check.kl:24959
-fix	check/user_ops.rs:compound_without_assign#1	check/user_ops.rs:486	klk/check.kl:25753
-ide.reuse	check/user_ops.rs:find#1	check/user_ops.rs:621	klk/check.kl:25511
-fix	check/user_ops.rs:op_help#1	check/user_ops.rs:675	klk/check.kl:25020
-ide.dropped	drops.rs:hover_texts#1	drops.rs:665	klk/pipeline.kl:1382,klk/pipeline.kl:2671
-lspfix	lsp_fix.rs:offers#1	lsp_fix.rs:114	klk/lsp_fix.kl:261
-lspfix	lsp_fix.rs:offers#2	lsp_fix.rs:128	klk/lsp_fix.kl:303
-lspfix	lsp_iter.rs:collect_strings#1	lsp_iter.rs:217	klk/lsp_qfix.kl:577
-lspfix	lsp_iter.rs:deref_twice#1	lsp_iter.rs:248	klk/lsp_qfix.kl:658
-lspfix	lsp_iter.rs:holder_param#1	lsp_iter.rs:303	klk/lsp_qfix.kl:747
-lspfix	lsp_iter.rs:holder_result#1	lsp_iter.rs:329	klk/lsp_qfix.kl:780
-lspfix	lsp_lifetimes.rs:name_it_fixes#1	lsp_lifetimes.rs:951	klk/lsp_qfix.kl:331
-lspfix	lsp_lifetimes.rs:name_it_fixes#2	lsp_lifetimes.rs:952	klk/lsp_qfix.kl:332
-lspfix	lsp_lifetimes.rs:name_it_fixes#3	lsp_lifetimes.rs:954	klk/lsp_qfix.kl:334
-lspfix	lsp_lifetimes.rs:setter_fixes#1	lsp_lifetimes.rs:997	klk/lsp_qfix.kl:418
-fix	modules.rs:check_ref#1	modules.rs:890	klk/merge.kl:667
-fix	names.rs:module_note#1	names.rs:540	klk/names.kl:991
-ide.use_	names.rs:resolve_in#1	names.rs:611	klk/names.kl:3422
-ide.use_	names.rs:resolve_in#2	names.rs:618	klk/names.kl:3432
-ide.use_	names.rs:resolve_in#3	names.rs:619	klk/names.kl:3434
-fix	names.rs:resolve_in#1	names.rs:634	klk/names.kl:3449
-ide.use_	names.rs:resolve_in#4	names.rs:652	klk/names.kl:3470
-ide.use_	names.rs:resolve_in#5	names.rs:657	klk/names.kl:3477
-ide.use_	names.rs:resolve_in#6	names.rs:662	klk/names.kl:3485
-ide.use_	names.rs:resolve_in#7	names.rs:668	klk/names.kl:3492
-ide.use_	names.rs:resolve_in#8	names.rs:675	klk/names.kl:3501
-did_you_mean	names.rs:resolve_in#1	names.rs:704	klk/names.kl:3534
-fix	names.rs:resolve_in#2	names.rs:863	klk/names.kl:2946
-ide.use_	names.rs:resolve_in#9	names.rs:875	klk/names.kl:2961
-ide.use_	names.rs:user_generic#1	names.rs:940	klk/names.kl:2635
-ide.use_	names.rs:user_generic#2	names.rs:943	klk/names.kl:2641
-ide.inst	names.rs:user_generic#1	names.rs:1015	klk/names.kl:2713
-fix	names.rs:mark_help#1	names.rs:1322	klk/names.kl:3575
-fix	names.rs:collect#1	names.rs:2138	klk/names.kl:4089
-fix	names.rs:collect#2	names.rs:2153	klk/names.kl:4103
-fix	names.rs:collect#3	names.rs:2170	klk/names.kl:4120
-fix	names.rs:c_names#1	names.rs:2660	klk/collect.kl:302
-fix	names.rs:c_names#2	names.rs:2697	klk/collect.kl:341
-fix	names.rs:globals_names#1	names.rs:2938	klk/names.kl:1436
-fix	names.rs:declare_params#1	names.rs:3401	klk/names.kl:806
-ide.use_	names/dyntrait.rs:early_fn_dyn#1	names/dyntrait.rs:116	klk/names.kl:3208
-fix	names/regions.rs:decl#1	names/regions.rs:750	klk/regions.kl:864
-fix	names/regions.rs:decl#2	names/regions.rs:774	klk/regions.kl:903
-fix	names/regions.rs:pos#1	names/regions.rs:1020	klk/regions.kl:1147
-fix	names/regions.rs:pos#2	names/regions.rs:1021	klk/regions.kl:1148
-fix	names/regions.rs:walk#1	names/regions.rs:1079	klk/regions.kl:1331
-fix	names/regions.rs:of_fn#1	names/regions.rs:1362	klk/regions.kl:1643
-ide.use_	names/traits.rs:trait_ref#1	names/traits.rs:53	klk/names.kl:4600
-did_you_mean	names/traits.rs:trait_ref#1	names/traits.rs:81	klk/names.kl:4634
-ide.use_	names/traits.rs:collect_traits#1	names/traits.rs:198	klk/traits.kl:165
-ide.use_	names/traits.rs:collect_traits#2	names/traits.rs:201	klk/traits.kl:169
-did_you_mean	names/traits.rs:impl_methods#1	names/traits.rs:422	klk/traits.kl:318
-fix	names/traits.rs:missing_methods#1	names/traits.rs:479	klk/check.kl:11189
-fix	names/traits.rs:into_fixes#1	names/traits.rs:536	klk/check.kl:11525
-fix	names/traits.rs:impl_heads#1	names/traits.rs:887	klk/traits.kl:588
-did_you_mean	names/traits.rs:record#1	names/traits.rs:997	klk/traits.kl:709
-ide.use_	names/traits.rs:record#1	names/traits.rs:1002	klk/traits.kl:715
-fix	names/traits.rs:record#1	names/traits.rs:1015	klk/traits.kl:728
-fix	names/traits.rs:impl_rules#1	names/traits.rs:1249	klk/check.kl:11624
-did_you_mean	names/traits.rs:project_named#1	names/traits.rs:1502	klk/names.kl:5069
-fix	names/traits.rs:project_named#1	names/traits.rs:1516	klk/names.kl:5090
-ide.assoc	names/traits.rs:record_projection#1	names/traits.rs:1533	klk/names.kl:5008
-did_you_mean	names/traits.rs:resolve_qualified#1	names/traits.rs:1612	klk/names.kl:5210
-fix	names/traits.rs:resolve_bound_for#1	names/traits.rs:1680	klk/names.kl:5346
-ide.use_	names/traits.rs:resolve_bound_for#1	names/traits.rs:1689	klk/names.kl:5355
-ide.use_	names/traits.rs:resolve_bound_for#2	names/traits.rs:1694	klk/names.kl:5362
-did_you_mean	names/traits.rs:resolve_bound_for#1	names/traits.rs:1752	klk/names.kl:5446
-ide.assoc	names/traits.rs:resolve_bound_for#1	names/traits.rs:1765	klk/names.kl:5490
-fix	names/traits.rs:impl_method_wheres#1	names/traits.rs:2374	klk/check.kl:11929
-fix	names/traits.rs:impl_method_wheres#2	names/traits.rs:2377	klk/check.kl:11934
-did_you_mean	names/traits.rs:impl_assoc#1	names/traits.rs:2712	klk/traits.kl:1944
-ide.assoc	names/traits.rs:impl_assoc#1	names/traits.rs:2751	klk/traits.kl:1976
-fix	names/traits.rs:impl_assoc#1	names/traits.rs:2800	klk/traits.kl:2050
-did_you_mean	names/traits.rs:impl_assoc#2	names/traits.rs:2826	klk/traits.kl:2106
-ide.assoc	names/traits.rs:impl_assoc#2	names/traits.rs:2844	klk/traits.kl:2131
-fix	names/traits.rs:impl_assoc#2	names/traits.rs:2867	klk/traits.kl:2174
-fix	parser.rs:extern_global_decl#1	parser.rs:883	klk/parser.kl:1209
-fix	parser.rs:fn_decl_in#1	parser.rs:948	klk/parser.kl:1276
-fix	parser.rs:generic_params_marked#1	parser.rs:1207	klk/parser.kl:1664
-fix	parser.rs:generic_params_marked#2	parser.rs:1210	klk/parser.kl:1667
-fix	parser.rs:generic_params_marked#3	parser.rs:1211	klk/parser.kl:1669
-fix	parser.rs:generic_params_marked#4	parser.rs:1212	klk/parser.kl:1671
-fix	parser.rs:generic_params_marked#5	parser.rs:1214	klk/parser.kl:1674
-fix	parser.rs:trait_params#1	parser.rs:1747	klk/parser.kl:2293
-fix	parser.rs:const_decl#1	parser.rs:1781	klk/parser.kl:2328
-fix	parser.rs:trait_decl#1	parser.rs:1885	klk/parser.kl:2438
-fix	parser.rs:trait_impl#1	parser.rs:2028	klk/parser.kl:2608
-fix	parser.rs:trait_impl#2	parser.rs:2072	klk/parser.kl:2652
-fix	parser.rs:type_expr_in#1	parser.rs:2566	klk/parser.kl:3157
-fix	parser.rs:view_lifetime#1	parser.rs:2737	klk/parser.kl:3388
-fix	parser.rs:postfix#1	parser.rs:3147	klk/parser.kl:3892
-fix	parser.rs:closure#1	parser.rs:3493	klk/parser.kl:4310
-fix	parser.rs:pattern_in#1	parser.rs:3897	klk/parser.kl:4739
-fix	parser.rs:pattern_in#2	parser.rs:3912	klk/parser.kl:4751
-fix	parser.rs:paren_bound#1	parser.rs:3936	klk/parser.kl:4771
+# klk's site map (SH6a0; P2): each fix site (`.fix(`, `did_you_mean`, a language-server
+# offer) and record site (an ide.kl report) by KIND and key MODULE:FUNCTION#K (the klk module,
+# the Kl function the site is in, K telling that function's sites of one KIND apart), and its
+# place klk/F.kl:LINE. Generated from klk's sources by `sh6.py sites`, which fails on a key at
+# two places or not at its place (invariant 15).
+did_you_mean	attrs:struct_repr#1	klk/attrs.kl:219
+did_you_mean	attrs:global_attrs#1	klk/attrs.kl:392
+did_you_mean	attrs:fn_attrs#1	klk/attrs.kl:420
+did_you_mean	attrs:fn_attrs#2	klk/attrs.kl:422
+did_you_mean	attrs:block_attrs#1	klk/attrs.kl:443
+did_you_mean	attrs:derives#1	klk/attrs.kl:497
+did_you_mean	attrs:lint_attrs#1	klk/attrs.kl:581
+fix	callonly:closure_helps#1	klk/callonly.kl:1244
+fix	callonly:closure_helps#2	klk/callonly.kl:1288
+ide.rescope	check:func#1	klk/check.kl:642
+ide.use_	check:func#1	klk/check.kl:643
+ide.local	check:declare#1	klk/check.kl:820
+ide.top_level	check:check#1	klk/check.kl:857
+fix	check:report_read_only#1	klk/check.kl:1801
+ide.expr	check:record_expr#1	klk/check.kl:3026
+ide.use_	check:record_expr#1	klk/check.kl:3029
+ide.use_	check:record_expr#2	klk/check.kl:3030
+ide.use_	check:record_expr#3	klk/check.kl:3031
+fix	check:expr_rest#1	klk/check.kl:3237
+ide.use_	check:name#1	klk/check.kl:3418
+ide.use_	check:name#2	klk/check.kl:3431
+ide.use_	check:name#3	klk/check.kl:3442
+fix	check:name#1	klk/check.kl:3523
+did_you_mean	check:name#1	klk/check.kl:3536
+fix	check:unsafe_block#1	klk/check.kl:3996
+fix	check:binary_error#1	klk/check.kl:5283
+ide.rescope	check:closure_body_in#1	klk/check.kl:6263
+fix	check:mut_receiver#1	klk/check.kl:7114
+fix	check:mut_receiver#2	klk/check.kl:7134
+ide.rescope	check:iterator_loop#1	klk/check.kl:7534
+ide.use_	check:seq_method#1	klk/check.kl:7650
+ide.use_	check:seq_method#2	klk/check.kl:7682
+ide.use_	check:into_iter_call#1	klk/check.kl:7799
+ide.use_	check:slice_method#1	klk/check.kl:7838
+ide.inst	check:slice_method#1	klk/check.kl:7937
+ide.use_	check:copied_call#1	klk/check.kl:8008
+ide.use_	check:combinator#1	klk/check.kl:8173
+fix	check:collect_untyped#1	klk/check.kl:8902
+ide.use_	check:unzip_call#1	klk/check.kl:9038
+ide.use_	check:fetch_update#1	klk/check.kl:9179
+fix	check:box_holds_view#1	klk/check.kl:9435
+fix	check:dyn_free#1	klk/check.kl:9959
+fix	check:dyn_mismatch#1	klk/check.kl:9997
+ide.use_	check:dyn_call#1	klk/check.kl:10283
+ide.use_	check:type_base#1	klk/check.kl:10460
+ide.use_	check:type_base#2	klk/check.kl:10460
+ide.use_	check:type_base#3	klk/check.kl:10469
+ide.use_	check:type_base#4	klk/check.kl:10488
+ide.use_	check:type_base#5	klk/check.kl:10554
+did_you_mean	check:type_base#1	klk/check.kl:10570
+ide.use_	check:field_access#1	klk/check.kl:10744
+ide.use_	check:field_access#2	klk/check.kl:10814
+did_you_mean	check:field_access#1	klk/check.kl:10843
+ide.use_	check:field_access#3	klk/check.kl:10856
+ide.use_	check:field_access#4	klk/check.kl:10863
+did_you_mean	check:struct_lit#1	klk/check.kl:10952
+ide.inst	check:struct_lit#1	klk/check.kl:11021
+ide.use_	check:struct_lit#1	klk/check.kl:11031
+ide.use_	check:struct_lit#2	klk/check.kl:11052
+did_you_mean	check:struct_lit#2	klk/check.kl:11070
+fix	check:missing_methods#1	klk/check.kl:11189
+fix	check:into_fixes#1	klk/check.kl:11525
+fix	check:impl_rules#1	klk/check.kl:11624
+fix	check:where_fix#1	klk/check.kl:11929
+fix	check:where_fix#2	klk/check.kl:11934
+ide.rescope	check:for_loop#1	klk/check.kl:12022
+fix	check:for_loop#1	klk/check.kl:12099
+ide.rescope	check:for_loop#2	klk/check.kl:12126
+ide.use_	check:f64_const#1	klk/check.kl:13048
+ide.use_	check:f64_const#2	klk/check.kl:13054
+did_you_mean	check:f64_const#1	klk/check.kl:13084
+ide.use_	check:number_call#1	klk/check.kl:13094
+fix	check:number_call#1	klk/check.kl:13113
+did_you_mean	check:float_method#1	klk/check.kl:13143
+ide.use_	check:float_method#1	klk/check.kl:13150
+ide.use_	check:from_int_call#1	klk/check.kl:13423
+ide.use_	check:stepped_range#1	klk/check.kl:13677
+ide.use_	check:stepped_range#2	klk/check.kl:13684
+ide.rescope	check:stepped_range#1	klk/check.kl:13787
+ide.rescope	check:for_view#1	klk/check.kl:13896
+fix	check:owned_elems#1	klk/check.kl:14061
+fix	check:owned_elems#2	klk/check.kl:14065
+ide.use_	check:layout#1	klk/check.kl:14380
+did_you_mean	check:layout#1	klk/check.kl:14445
+ide.use_	check:layout#2	klk/check.kl:14458
+ide.use_	check:layout#3	klk/check.kl:14471
+ide.use_	check:name_call#1	klk/check.kl:14602
+ide.use_	check:named_call#1	klk/check.kl:14663
+ide.use_	check:named_call#2	klk/check.kl:14665
+ide.use_	check:named_call#3	klk/check.kl:14691
+ide.use_	check:named_call#4	klk/check.kl:14718
+ide.use_	check:named_call#5	klk/check.kl:14728
+ide.use_	check:named_call#6	klk/check.kl:14746
+fix	check:named_call#1	klk/check.kl:14753
+did_you_mean	check:unknown_function#1	klk/check.kl:14935
+ide.use_	check:path_call#1	klk/check.kl:15236
+ide.use_	check:path_call#2	klk/check.kl:15236
+ide.expr	check:path_call_on#1	klk/check.kl:15426
+ide.use_	check:assoc_call#1	klk/check.kl:15467
+fix	check:assoc_call#1	klk/check.kl:15476
+ide.inst	check:assoc_call#1	klk/check.kl:15496
+ide.use_	check:method_call#1	klk/check.kl:15578
+fix	check:method_call#1	klk/check.kl:15596
+ide.inst	check:method_call#1	klk/check.kl:15652
+ide.use_	check:dyn_method#1	klk/check.kl:15890
+ide.use_	check:find_variant#1	klk/check.kl:17063
+did_you_mean	check:find_variant#1	klk/check.kl:17096
+ide.retype	check:at_pattern#1	klk/check.kl:17275
+did_you_mean	check:int_const#1	klk/check.kl:17401
+ide.use_	check:int_const#1	klk/check.kl:17405
+did_you_mean	check:struct_pattern#1	klk/check.kl:17576
+ide.use_	check:struct_pattern#1	klk/check.kl:17582
+ide.use_	check:struct_pattern#2	klk/check.kl:17632
+ide.use_	check:struct_pattern#3	klk/check.kl:17632
+did_you_mean	check:struct_pattern#2	klk/check.kl:17653
+fix	check:enum_pattern#1	klk/check.kl:17736
+did_you_mean	check:enum_pattern#1	klk/check.kl:17745
+ide.use_	check:enum_pattern#1	klk/check.kl:17751
+ide.use_	check:builtin_pattern#1	klk/check.kl:17916
+ide.rescope	check:match_expr#1	klk/check.kl:18325
+ide.rescope	check:if_let#1	klk/check.kl:18781
+ide.rescope	check:while_let#1	klk/check.kl:18848
+ide.forget	check:let_else#1	klk/check.kl:18979
+ide.rekind	check:let_else#1	klk/check.kl:19014
+ide.use_	check:try_expr#1	klk/check.kl:19529
+ide.use_	check:builtin_method#1	klk/check.kl:19694
+ide.rescope	check:range_value_loop#1	klk/check.kl:19916
+fix	check:range_field#1	klk/check.kl:19955
+fix	check:range_method#1	klk/check.kl:20025
+ide.use_	check:range_method#1	klk/check.kl:20064
+ide.inst	check:variant#1	klk/check.kl:20290
+fix	check:bare_generic_self_ok#1	klk/check.kl:21927
+ide.note	check:admit_note#1	klk/check.kl:22212
+fix	check:arg_bounds#1	klk/check.kl:22380
+fix	check:generic_fn_call#1	klk/check.kl:22795
+ide.inst	check:generic_fn_call#1	klk/check.kl:22826
+ide.inst	check:generic_fn_value#1	klk/check.kl:22870
+ide.inst	check:generic_fn_value#2	klk/check.kl:22870
+fix	check:unseen_trait_method#1	klk/check.kl:23311
+fix	check:trait_call_on#1	klk/check.kl:23341
+ide.use_	check:trait_call_on#1	klk/check.kl:23349
+ide.inst	check:trait_call_on#1	klk/check.kl:23459
+ide.note	check:trait_call_on#1	klk/check.kl:23472
+ide.use_	check:trait_call_on#2	klk/check.kl:23479
+did_you_mean	check:formatter_call#1	klk/check.kl:23682
+ide.use_	check:formatter_call#1	klk/check.kl:23687
+ide.op	check:ide_op#1	klk/check.kl:23823
+ide.use_	check:call_with_type_args#1	klk/check.kl:23903
+ide.use_	check:type_args_value#1	klk/check.kl:23999
+ide.inst	check:type_args_value#1	klk/check.kl:24016
+ide.use_	check:type_path_call#1	klk/check.kl:24186
+ide.use_	check:type_path_call#2	klk/check.kl:24194
+did_you_mean	check:trait_method_named#1	klk/check.kl:24243
+ide.use_	check:trait_path_call_with#1	klk/check.kl:24365
+ide.use_	check:trait_path_call_with#2	klk/check.kl:24381
+ide.use_	check:trait_path_call_with#3	klk/check.kl:24389
+ide.inst	check:trait_path_call_with#1	klk/check.kl:24396
+ide.use_	check:type_trait_call#1	klk/check.kl:24438
+ide.inst	check:type_trait_call#1	klk/check.kl:24465
+ide.use_	check:type_trait_call#2	klk/check.kl:24469
+ide.use_	check:inherent_const#1	klk/check.kl:24588
+ide.use_	check:inherent_const#2	klk/check.kl:24602
+ide.expr	check:inherent_const#1	klk/check.kl:24609
+ide.use_	check:inherent_const#3	klk/check.kl:24611
+ide.unuse	check:inherent_const#1	klk/check.kl:24613
+ide.use_	check:op_call#1	klk/check.kl:24746
+fix	check:op_error#1	klk/check.kl:24963
+fix	check:op_help#1	klk/check.kl:25024
+ide.reuse	check:writable_place#1	klk/check.kl:25515
+fix	check:compound_without_assign#1	klk/check.kl:25757
+ide.use_	check:bare_generic_trait_call#1	klk/check.kl:25843
+ide.inst	check:bare_generic_trait_call#1	klk/check.kl:25850
+fix	check:require#1	klk/check.kl:25959
+ide.inst	check:helper_call#1	klk/check.kl:26010
+fix	check:dyn_helper#1	klk/check.kl:26073
+did_you_mean	check:no_method#1	klk/check.kl:26722
+did_you_mean	check:no_method#2	klk/check.kl:26737
+did_you_mean	check:no_method#3	klk/check.kl:26752
+ide.inst	check:generic_fn_value_known#1	klk/check.kl:26811
+ide.use_	check:trait_fn_value#1	klk/check.kl:26834
+fix	check:assoc_const#1	klk/check.kl:26955
+ide.assoc	check:assoc_const_of#1	klk/check.kl:26980
+fix	check:inst_unmet#1	klk/check.kl:27210
+fix	check:inst_unmet#2	klk/check.kl:27282
+fix	check:inst_unmet#3	klk/check.kl:27287
+ide.expr	check:qualified_expr#1	klk/check.kl:27430
+ide.expr	check:qualified_expr#2	klk/check.kl:27438
+ide.use_	check:qualified_parts#1	klk/check.kl:27573
+ide.use_	check:qualified_value#1	klk/check.kl:27660
+ide.use_	check:qualified_call#1	klk/check.kl:27723
+ide.inst	check:qualified_call#1	klk/check.kl:27732
+fix	check:ambiguous#1	klk/check.kl:27785
+fix	check:ambiguous#2	klk/check.kl:27806
+ide.use_	check:method_value_of#1	klk/check.kl:27958
+did_you_mean	check:no_function#1	klk/check.kl:28216
+ide.use_	check:find_reg#1	klk/check.kl:28494
+did_you_mean	check:find_reg#1	klk/check.kl:28505
+ide.use_	check:reg_path#1	klk/check.kl:28523
+ide.use_	check:reg_path#2	klk/check.kl:28533
+ide.use_	check:reg_path#3	klk/check.kl:28540
+ide.use_	check:field_trigger#1	klk/check.kl:29063
+ide.use_	check:atomic#1	klk/check.kl:29293
+fix	collect:c_names#1	klk/collect.kl:302
+fix	collect:c_names#2	klk/collect.kl:341
+fix	contexts:contexts#1	klk/contexts.kl:1017
+fix	graph:drop_warning#1	klk/graph.kl:5515
+fix	graph:drop_warning#2	klk/graph.kl:5523
+lspfix	lsp_fix:offers#1	klk/lsp_fix.kl:261
+lspfix	lsp_fix:offers#2	klk/lsp_fix.kl:303
+lspfix	lsp_qfix:name_it_fixes#1	klk/lsp_qfix.kl:331
+lspfix	lsp_qfix:name_it_fixes#2	klk/lsp_qfix.kl:332
+lspfix	lsp_qfix:name_it_fixes#3	klk/lsp_qfix.kl:334
+lspfix	lsp_qfix:setter_fixes#1	klk/lsp_qfix.kl:418
+lspfix	lsp_qfix:collect_strings#1	klk/lsp_qfix.kl:577
+lspfix	lsp_qfix:deref_twice#1	klk/lsp_qfix.kl:658
+lspfix	lsp_qfix:holder_param#1	klk/lsp_qfix.kl:747
+lspfix	lsp_qfix:holder_result#1	klk/lsp_qfix.kl:780
+fix	merge:check_ref#1	klk/merge.kl:667
+fix	moves:check_use#1	klk/moves.kl:930
+fix	moves:escape_warnings#1	klk/moves.kl:1428
+fix	names:declare_params#1	klk/names.kl:806
+fix	names:module_note#1	klk/names.kl:991
+fix	names:globals_names#1	klk/names.kl:1436
+ide.use_	names:user_generic#1	klk/names.kl:2635
+ide.use_	names:user_generic#2	klk/names.kl:2641
+ide.inst	names:user_generic#1	klk/names.kl:2713
+fix	names:resolve_in#1	klk/names.kl:2946
+ide.use_	names:resolve_in#1	klk/names.kl:2961
+ide.use_	names:early_fn_dyn#1	klk/names.kl:3208
+ide.use_	names:resolve_name#1	klk/names.kl:3422
+ide.use_	names:resolve_name#2	klk/names.kl:3432
+ide.use_	names:resolve_name#3	klk/names.kl:3434
+fix	names:resolve_name#1	klk/names.kl:3449
+ide.use_	names:resolve_name#4	klk/names.kl:3470
+ide.use_	names:resolve_name#5	klk/names.kl:3477
+ide.use_	names:resolve_name#6	klk/names.kl:3485
+ide.use_	names:resolve_name#7	klk/names.kl:3492
+ide.use_	names:resolve_name#8	klk/names.kl:3501
+did_you_mean	names:resolve_name#1	klk/names.kl:3534
+fix	names:mark_help#1	klk/names.kl:3575
+fix	names:check_marks#1	klk/names.kl:4089
+fix	names:check_marks#2	klk/names.kl:4103
+fix	names:check_marks#3	klk/names.kl:4120
+ide.use_	names:trait_ref#1	klk/names.kl:4600
+did_you_mean	names:trait_ref#1	klk/names.kl:4634
+ide.assoc	names:record_projection#1	klk/names.kl:5008
+did_you_mean	names:project_named#1	klk/names.kl:5069
+fix	names:project_named#1	klk/names.kl:5090
+did_you_mean	names:resolve_qualified#1	klk/names.kl:5210
+fix	names:resolve_bound_for#1	klk/names.kl:5346
+ide.use_	names:resolve_bound_for#1	klk/names.kl:5355
+ide.use_	names:resolve_bound_for#2	klk/names.kl:5362
+did_you_mean	names:resolve_bound_for#1	klk/names.kl:5446
+ide.assoc	names:resolve_bound_for#1	klk/names.kl:5490
+fix	parser:extern_global_decl#1	klk/parser.kl:1253
+fix	parser:fn_decl#1	klk/parser.kl:1320
+fix	parser:generic_params#1	klk/parser.kl:1708
+fix	parser:generic_params#2	klk/parser.kl:1711
+fix	parser:generic_params#3	klk/parser.kl:1713
+fix	parser:generic_params#4	klk/parser.kl:1715
+fix	parser:generic_params#5	klk/parser.kl:1718
+fix	parser:trait_params#1	klk/parser.kl:2342
+fix	parser:const_decl#1	klk/parser.kl:2377
+fix	parser:trait_decl#1	klk/parser.kl:2492
+fix	parser:trait_impl#1	klk/parser.kl:2662
+fix	parser:trait_impl#2	klk/parser.kl:2711
+fix	parser:type_expr_in#1	klk/parser.kl:3215
+fix	parser:view_lifetime#1	klk/parser.kl:3446
+fix	parser:postfix_ops#1	klk/parser.kl:3950
+fix	parser:closure#1	klk/parser.kl:4368
+fix	parser:pattern_in#1	klk/parser.kl:4797
+fix	parser:pattern_in#2	klk/parser.kl:4809
+fix	parser:paren_bound#1	klk/parser.kl:4829
+ide.view_verdicts	pipeline:checked_parts#1	klk/pipeline.kl:170
+ide.view_verdicts	pipeline:checked_parts#2	klk/pipeline.kl:174
+ide.verdicts	pipeline:checked_parts#1	klk/pipeline.kl:193
+ide.enums	pipeline:checked_parts#1	klk/pipeline.kl:194
+ide.note	pipeline:bridge#1	klk/pipeline.kl:438
+ide.note	pipeline:graph_notes#1	klk/pipeline.kl:1152
+ide.note	pipeline:f8_notes#1	klk/pipeline.kl:1207
+ide.held_results	pipeline:check_file#1	klk/pipeline.kl:1348
+ide.dropped	pipeline:check_file#1	klk/pipeline.kl:1359
+ide.held_results	pipeline:analyze_text_m#1	klk/pipeline.kl:2629
+ide.dropped	pipeline:analyze_text_m#1	klk/pipeline.kl:2640
+fix	regions:decl#1	klk/regions.kl:864
+fix	regions:decl#2	klk/regions.kl:903
+fix	regions:pos#1	klk/regions.kl:1147
+fix	regions:pos#2	klk/regions.kl:1148
+fix	regions:walk_view#1	klk/regions.kl:1331
+fix	regions:of_fn#1	klk/regions.kl:1643
+ide.use_	traits:collect_traits#1	klk/traits.kl:165
+ide.use_	traits:collect_traits#2	klk/traits.kl:169
+did_you_mean	traits:impl_methods#1	klk/traits.kl:318
+fix	traits:impl_heads#1	klk/traits.kl:588
+did_you_mean	traits:record#1	klk/traits.kl:709
+ide.use_	traits:record#1	klk/traits.kl:715
+fix	traits:record#1	klk/traits.kl:728
+did_you_mean	traits:impl_assoc#1	klk/traits.kl:1944
+ide.assoc	traits:impl_assoc#1	klk/traits.kl:1976
+fix	traits:impl_assoc#1	klk/traits.kl:2050
+did_you_mean	traits:impl_assoc#2	klk/traits.kl:2106
+ide.assoc	traits:impl_assoc#2	klk/traits.kl:2131
+fix	traits:impl_assoc#2	klk/traits.kl:2174

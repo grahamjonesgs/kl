@@ -328,10 +328,10 @@ fn name_it_fixes(a: *Analysis, d: *const Diag) -> Option<[dyn]Offer> {
     if any_th {
         // The held form first: it lets the struct change while the result lives, as `src_of` in
         // the guide does.
-        out.push(Offer { title: format(title, ", on what the view structs hold"), edits: name_it_edits(params[..], rets[..], &decl, name[..], true), site: format("lspfix/lsp_lifetimes.rs:name_it_fixes#1") });
-        out.push(Offer { title: format(title, ", on the views of the structs too"), edits: name_it_edits(params[..], rets[..], &decl, name[..], false), site: format("lspfix/lsp_lifetimes.rs:name_it_fixes#2") });
+        out.push(Offer { title: format(title, ", on what the view structs hold"), edits: name_it_edits(params[..], rets[..], &decl, name[..], true), site: format("lspfix/lsp_qfix:name_it_fixes#1") });
+        out.push(Offer { title: format(title, ", on the views of the structs too"), edits: name_it_edits(params[..], rets[..], &decl, name[..], false), site: format("lspfix/lsp_qfix:name_it_fixes#2") });
     } else {
-        out.push(Offer { title: title, edits: name_it_edits(params[..], rets[..], &decl, name[..], false), site: format("lspfix/lsp_lifetimes.rs:name_it_fixes#3") });
+        out.push(Offer { title: title, edits: name_it_edits(params[..], rets[..], &decl, name[..], false), site: format("lspfix/lsp_qfix:name_it_fixes#3") });
     }
     Some(out)
 }
@@ -415,7 +415,7 @@ fn setter_fixes(a: *const Analysis, d: *const Diag) -> Option<[dyn]Offer> {
         for x in ps.iter() {
             edits.push(lt_edit(x.edit(n[..])));
         }
-        out.push(Offer { title: format("name `", stored, "`'s lifetime `'", n, "`: the function stores it (a setter)"), edits: edits, site: format("lspfix/lsp_lifetimes.rs:setter_fixes#1") });
+        out.push(Offer { title: format("name `", stored, "`'s lifetime `'", n, "`: the function stores it (a setter)"), edits: edits, site: format("lspfix/lsp_qfix:setter_fixes#1") });
     }
     Some(out)
 }
@@ -574,7 +574,7 @@ fn collect_strings(a: *const Analysis, d: *const Diag) -> Option<Offer> {
         // `partition`: its target follows the items; a written one too.
         retype(f, a_lo, a_hi, &edits);
     }
-    Some(Offer { title: format("collect `String`s (`.map(|s| format(s))`)"), edits: edits, site: format("lspfix/lsp_iter.rs:collect_strings#1") })
+    Some(Offer { title: format("collect `String`s (`.map(|s| format(s))`)"), edits: edits, site: format("lspfix/lsp_qfix:collect_strings#1") })
 }
 
 /// Is `t` a view (`*const` or `*`) of something, and of what?
@@ -655,7 +655,7 @@ fn deref_twice(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     var edits: [dyn]Edit = [];
     edits.push(ins(rsp.lo, format("(*")));
     edits.push(ins(rsp.hi, format(")")));
-    Some(Offer { title: format("read through both views: `(*", recv, ").", field, "`"), edits: edits, site: format("lspfix/lsp_iter.rs:deref_twice#1") })
+    Some(Offer { title: format("read through both views: `(*", recv, ").", field, "`"), edits: edits, site: format("lspfix/lsp_qfix:deref_twice#1") })
 }
 
 /// Milestone LT2x (plan §38.36, LD569): a free function's declaration by its name, and a lifetime
@@ -744,7 +744,7 @@ fn holder_param(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     var edits: [dyn]Edit = [];
     edits.push(bound);
     edits.push(declare(a, &fd, lt[..]));
-    Some(Offer { title: format("write `+ '", lt, "` on `", fname, "`'s parameter `", pname, "`"), edits: edits, site: format("lspfix/lsp_iter.rs:holder_param#1") })
+    Some(Offer { title: format("write `+ '", lt, "` on `", fname, "`'s parameter `", pname, "`"), edits: edits, site: format("lspfix/lsp_qfix:holder_param#1") })
 }
 
 /// QF2 (LD569): "return `box dyn Tr + 'a`" on YD30's error at a function whose result is a `box
@@ -777,7 +777,7 @@ fn holder_result(a: *const Analysis, d: *const Diag) -> Option<Offer> {
     var edits = take(&cands[0]);
     edits.push(bound);
     edits.push(declare(a, &fd, lt[..]));
-    Some(Offer { title: format("return `box dyn .. + '", lt, "`, with `'", lt, "` on the parameter it holds views of"), edits: edits, site: format("lspfix/lsp_iter.rs:holder_result#1") })
+    Some(Offer { title: format("return `box dyn .. + '", lt, "`, with `'", lt, "` on the parameter it holds views of"), edits: edits, site: format("lspfix/lsp_qfix:holder_result#1") })
 }
 
 /// LT3b's quick fixes (and LT2x's QF1–QF3) for diagnostic `d`, unchecked: the caller offers each

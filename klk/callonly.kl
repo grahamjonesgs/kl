@@ -1241,7 +1241,7 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
         }
         if !g.tys.closures[ci].move_ && !view_copies {
             let clo = g.tys.closures[ci].span.lo;
-            d = d.help(format("write `move` to copy (or move) ", join(names_[..], ", "), " into the closure")).fix(format("write `move`"), diag.edit1(Span { lo: clo, hi: clo }, format("move ")), "fix/check/callonly.rs:closure_helps#1");
+            d = d.help(format("write `move` to copy (or move) ", join(names_[..], ", "), " into the closure")).fix(format("write `move`"), diag.edit1(Span { lo: clo, hi: clo }, format("move ")), "fix/callonly:closure_helps#1");
         }
         // A `let` copy of each viewed `var` the closure would then copy (a
         // `Copy` one of at most 16 bytes, the capture rule's: the tools
@@ -1285,7 +1285,7 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
             d = d.help(format("or copy it into a `let` first: `", text, "`"));
             if let Some(lo) = at {
                 if let Some(ind) = g.line_indent_before(lo) {
-                    d = d.fix(format("copy into a `let` first: `", text, "`"), diag.edit1(Span { lo: lo, hi: lo }, format(text, "\n", ind)), "fix/check/callonly.rs:closure_helps#2");
+                    d = d.fix(format("copy into a `let` first: `", text, "`"), diag.edit1(Span { lo: lo, hi: lo }, format(text, "\n", ind)), "fix/callonly:closure_helps#2");
                 }
             }
         }

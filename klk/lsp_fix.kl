@@ -258,7 +258,7 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
             if let Some(e) = use_insertion(a, k, m[..]) {
                 var es: [dyn]Edit = [];
                 es.push(e);
-                out.push(Offer { title: format("add `use ", m, ";`"), edits: es, site: format("lspfix/lsp_fix.rs:offers#1") });
+                out.push(Offer { title: format("add `use ", m, ";`"), edits: es, site: format("lspfix/lsp_fix:offers#1") });
             }
         }
     }
@@ -300,7 +300,7 @@ fn offers(a: *Analysis, d: *const Diag, target: str) -> [dyn]Offer {
             let name = if r <= nh && nh <= dt.len && boundary(dt, r) && boundary(dt, nh) { format(dt[r..nh]) } else { format("it") };
             var es: [dyn]Edit = [];
             es.push(Edit { span: Span { lo: at, hi: at }, text: format("pub ") });
-            out.push(Offer { title: format("make `", name, "` `pub`"), edits: es, site: format("lspfix/lsp_fix.rs:offers#2") });
+            out.push(Offer { title: format("make `", name, "` `pub`"), edits: es, site: format("lspfix/lsp_fix:offers#2") });
         }
     }
     // "name the lifetime the result lives for" (milestone LT3a, E2's help).

@@ -398,7 +398,7 @@ pub fn diagnostics(out: *String, diags: *const Diags, src: *const Source) {
 }
 
 /// `--fixes` (SH6e): each fix of each diagnostic, in the list's order, with
-/// its site (the site map's key, where klc prints its own FILE:LINE) and
+/// its site (the site map's key, `KIND/MODULE:FUNCTION#K`) and
 /// edits (spans in the position space of all files), as klc's dump.rs
 /// `fixes`.
 pub fn fixes(out: *String, diags: *const Diags) {

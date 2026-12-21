@@ -1,14 +1,11 @@
 # The sites `sh6.py sites --count` may leave unreached (SH6a0 review M4), each with its reason: KIND KEY, two
 # spaces, the reason. Every other site must be reached by the corpus, the probes or tests/lsp/sites; a site listed
-# here and reached fails the count too (drop it from this list).
-did_you_mean attrs.rs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.rs, `on_enum`), so no other attribute reaches derives(); klk's place (attrs.kl `derives`) can't run either, so its port is checked by reading only
-did_you_mean attrs.rs:fn_attrs#1  klc's library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text); klk's place (attrs.kl `fn_attrs`) is likewise checked by reading only
-# klk's places `sites --count` may leave unreached (SH6e's review, MINOR 3), where another place of the
-# same key is reached (klk splits klc's function): `place KEY klk/F.kl FUNCTION#N` (the key's Nth place in that
-# Kl function), two spaces, the reason. The places of the keys above are allowed with them.
-place ide.use_/check.rs:expr#2 klk/check.kl inherent_const#1  a global named through a type (`T.G` where `G` is a global, `inherent_const`'s Global branch): no program of the corpus or the probes reaches it; the key is klc's by reading (check.rs `expr`, `Def::Global`); its other place (record_expr) is reached
-place ide.use_/check.rs:expr_inner#3 klk/check.kl type_base#1  a trait's associated item through a `Trait.<A>` base: not reached by the corpus or a quick probe; the key is klc's by reading (check.rs `expr_inner`, `Def::Trait`); its other place in type_base is reached
-place ide.verdicts/check.rs:check#1 klk/pipeline.kl checked_parts#1  where a function pends; since SH5 nothing pends (probably dead); its other place (the checked branch) is reached
-place ide.enums/check.rs:check#1 klk/pipeline.kl checked_parts#1  as the verdicts' place above: where a function pends
-place ide.held_results/check.rs:check#1 klk/pipeline.kl analyze_text#1  the language server's analysis path (SH6f1): the forms run klk as dump-ide, check --fixes and dump-ast, never as the server, so this copy runs only in a session; the server's hovers over held results are compared by `sh6.py lsp`; its other place (checked_parts) is reached
-place ide.dropped/drops.rs:hover_texts#1 klk/pipeline.kl analyze_text#1  as the held results' place above: the server's analysis path, run only in a session (hovers over dropped values, compared by `sh6.py lsp`); its other place is reached
+# here and reached fails the count too (drop it from this list). Keys are klk's (P2): MODULE:FUNCTION#K.
+did_you_mean attrs:derives#1  dead: the parser keeps only `derive` and `allow` on an enum (parser.kl, `on_enum`), so no other attribute reaches `derives`; checked by reading only
+did_you_mean attrs:fn_attrs#1  the library only: `#[intrinsic]` is the one attribute a function takes, in lib/ (dump-ide checks programs, not the library's own text); checked by reading only
+ide.use_ check:inherent_const#3  a global named through a type (`T.G` where `G` is a global, `inherent_const`'s Global branch): no program of the corpus or the probes reaches it; check:record_expr#2 records the same use and is reached
+ide.use_ check:type_base#4  a trait's associated item through a `Trait.<A>` base: not reached by the corpus or a quick probe; check:type_base#3 is reached
+ide.verdicts pipeline:checked_parts#1  where a function pends; since SH5 nothing pends (probably dead); the checked branch's place is reached
+ide.enums pipeline:checked_parts#1  as the verdicts' place above: where a function pends
+ide.held_results pipeline:analyze_text_m#1  the language server's analysis path (SH6f1): the forms run klk as dump-ide, check --fixes and dump-ast, never as the server, so this copy runs only in a session; the server's hovers over held results are compared by lspgold; pipeline:check_file#1 is reached
+ide.dropped pipeline:analyze_text_m#1  as the held results' place above: the server's analysis path, run only in a session (hovers over dropped values); pipeline:check_file#1 is reached

@@ -384,7 +384,7 @@ iterate in insertion order, so their order is such a function: invariant 12).
 
 A rule for comment-only and line-moving edits to klk/*.kl: klk/tools/sh6-sites.txt lists
 klk/F.kl:LINE for each ide and fix site; regenerate it with `sh6.py sites` and check that the diff
-is only those line numbers. expect.py's fmt-repo records of .kl files only say `same`, so they
+is only those line numbers (invariant 15). expect.py's fmt-repo records of .kl files only say `same`, so they
 change only if the formatter would change the file (run `klc fmt --check klk/*.kl`). Changing a
 generated file's header (libtext.kl, unicode.kl) means changing its generator (libpin.py,
 unicode_tables.rs); debugesc.kl's header is hand-written (esc_ranges.rs prints only the ranges).
@@ -530,12 +530,12 @@ violation looks like. The references name klk modules; the plans' wording is in 
     ide.use_(&g.rec, ...) }` (or another ide.kl reporter); graph.kl's hover notes are recorded under
     `graph.REC` into `graph.NOTES`. A report may compute, but may change only the index. Relied on:
     every checker path, which gives the same result with recording on or off (checked by `sh6.py
-    onoff`). Each site passes a key literal `KIND/FILE.rs:FUNCTION#K` (FILE.rs the Rust compiler's
-    file, FUNCTION#K the Kth such site in its function), which `dump-ide` prints.
-    klk/tools/sh6-sites.txt maps those keys to klk lines; since h2 it is the map's master copy (the
-    Rust compiler's column is fixed). `sh6.py sites` rescans klk/*.kl, so it refreshes klk's line
-    column after edits. A key not in the map is reported as `KLK KEY NOT IN THE MAP` (exit 1):
-    reuse an existing key, or add the key's line to sh6-sites.txt by hand.
+    onoff`). Each site passes a key literal `KIND/MODULE:FUNCTION#K` (the klk module, the Kl
+    function the site is in, and K telling that function's sites of one KIND apart), which
+    `dump-ide` and `--fixes` print; each key is at one place. klk/tools/sh6-sites.txt lists the keys
+    and their places, generated from klk's sources by `sh6.py sites`, which fails on a key at two
+    places or not at its place (a site moved to another function, or a new site given another's
+    key): give it its function's next free K.
 
 16. **`libtext.kl` is exactly the library: modules.kl's `LIBRARY_NAMES`, prelude.kl, slice.kl and
     runtime/klrt.c.** Established: klk/tools/libpin.py (generated; `--check` fails if it is stale

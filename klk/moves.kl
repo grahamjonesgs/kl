@@ -927,7 +927,7 @@ impl Moves {
                     if b.p.tys.params[pp].proj.is_none() {
                         let after = b.p.text_after(b.p.tys.params[pp].decl.hi as i64);
                         let be = types.bound_edit(&b.p.tys.params[pp], &b.p.tys.traits, after, types.prelude_name(bd));
-                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/borrow.rs:check_use#1");
+                        d2 = d2.fix(format("add the bound `", n, ": Copy`"), diag.edit1(be.a, be.b), "fix/moves:check_use#1");
                     }
                     out.push(d2);
                     return;
@@ -1425,7 +1425,7 @@ pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
                 }
             }
             for f in fixes.iter() {
-                d = d.fix(f.title.clone(), diag.edit1(f.span, f.text.clone()), "fix/borrow.rs:escape_warnings#1");
+                d = d.fix(f.title.clone(), diag.edit1(f.span, f.text.clone()), "fix/moves:escape_warnings#1");
             }
         }
         out.push(d);

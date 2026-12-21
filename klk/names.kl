@@ -803,7 +803,7 @@ impl Names {
                 diags.push(
                     Diag.error(gp.name.span.to(last.span), format(whose, " type parameters take no bounds: put them on the `impl` or function that needs them"))
                     .note(None, format("a bound on a type's parameter would have to be repeated wherever the type is named; Kl's bounds belong to the code that uses the operations (`impl<T: Ord> Stack<T>`)"))
-                    .fix(format("remove the bounds"), diag.edit1(Span { lo: gp.name.span.hi, hi: last.span.hi }, format("")), "fix/names.rs:declare_params#1"),
+                    .fix(format("remove the bounds"), diag.edit1(Span { lo: gp.name.span.hi, hi: last.span.hi }, format("")), "fix/names:declare_params#1"),
                 );
             } else {
                 var refs: [dyn]BRef = [];
@@ -988,7 +988,7 @@ impl Names {
                 if let Some(it) = self.mods.item(&self.sy, key[..]) {
                     if it.public {
                         let d = Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", u.name, "`'s: write `", key, "`, or bring it in with `use ", u.name, ".{", n, "};`"));
-                        return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names.rs:module_note#1"));
+                        return Some(d.fix(format("write `", key, "`"), diag.edit1(span, key), "fix/names:module_note#1"));
                     }
                 }
             }
@@ -1433,7 +1433,7 @@ impl Names {
                     diags.push(
                         Diag.error(at, format("`shared let ", n, "` would never change, so it needs no `shared`"))
                         .note(None, format("`shared` is for variables that interrupt handlers and the main program both use: `shared var`"))
-                        .fix(format("remove `shared`"), diag.edit1(at, format("")), "fix/names.rs:globals_names#1"),
+                        .fix(format("remove `shared`"), diag.edit1(at, format("")), "fix/names:globals_names#1"),
                     );
                 }
             }
@@ -2632,13 +2632,13 @@ impl Names {
         } else if let Some(s) = self.struct_ids.get(&k) {
             id = *s;
             if self.rec.on {
-                ide.use_(&self.rec, name.span, ide.Def.Struct(id), "ide.use_/names.rs:user_generic#1");
+                ide.use_(&self.rec, name.span, ide.Def.Struct(id), "ide.use_/names:user_generic#1");
             }
             params = self.tys.structs[id].params.clone();
         } else if let Some(e) = self.enum_ids.get(&k) {
             id = *e;
             if self.rec.on {
-                ide.use_(&self.rec, name.span, ide.Def.Enum(id), "ide.use_/names.rs:user_generic#2");
+                ide.use_(&self.rec, name.span, ide.Def.Enum(id), "ide.use_/names:user_generic#2");
             }
             is_enum = true;
             params = self.tys.enums[id].params.clone();
@@ -2710,7 +2710,7 @@ impl Names {
         // The use's arguments, for the hover (milestone LT3b, H2, LD452):
         // `T = i64` on `iter.Iter<i64>`.
         if self.rec.on {
-            ide.inst(&self.rec, name.span, params[..], ts, "ide.inst/names.rs:user_generic#1");
+            ide.inst(&self.rec, name.span, params[..], ts, "ide.inst/names:user_generic#1");
         }
         let al = self.tys.list(ts);
         var t = types.ERROR;
@@ -2943,7 +2943,7 @@ impl Names {
                 diags.push(
                     Diag.error(te.span, format("`", shown, "` has no size: put it behind `box`, `*` or `*const`"))
                     .note(None, format("a trait object is a pointer to a value of some type that implements the trait, and its methods' table: `box dyn T` owns the value, `*dyn T` and `*const dyn T` view it"))
-                    .fix(format("box it: `box dyn ...`"), diag.edit1(Span { lo: te.span.lo, hi: te.span.lo }, format("box ")), "fix/names.rs:resolve_in#2"),
+                    .fix(format("box it: `box dyn ...`"), diag.edit1(Span { lo: te.span.lo, hi: te.span.lo }, format("box ")), "fix/names:resolve_in#1"),
                 );
                 return types.ERROR;
             }
@@ -2958,7 +2958,7 @@ impl Names {
                 if let Some(b) = BuiltinStruct.from_name(gn[..]) {
                     if !self.struct_ids.contains_key(&gk) && !self.enum_ids.contains_key(&gk) {
                         if self.rec.on {
-                            ide.use_(&self.rec, name.span, ide.Def.Builtin(format(b.name())), "ide.use_/names.rs:resolve_in#9");
+                            ide.use_(&self.rec, name.span, ide.Def.Builtin(format(b.name())), "ide.use_/names:resolve_in#1");
                         }
                         if ts.len != 1 {
                             diags.push(Diag.error(te.span, format("`", b.name(), "` takes one type argument, `", b.name(), "<T>`, but ", ts.len, " ", if ts.len == 1 { "was" } else { "were" }, " given")));
@@ -3205,7 +3205,7 @@ impl Names {
             return None;
         }
         if self.rec.on {
-            ide.use_(&self.rec, b.name.span, ide.Def.Trait(tid), "ide.use_/names/dyntrait.rs:early_fn_dyn#1");
+            ide.use_(&self.rec, b.name.span, ide.Def.Trait(tid), "ide.use_/names:early_fn_dyn#1");
         }
         let one: [1]i64 = [args];
         let al = self.tys.list(one[..]);
@@ -3419,7 +3419,7 @@ impl Names {
                     ParamOf.Trait(t) => ide.Def.Trait(t),
                     _ => ide.Def.Param(p),
                 };
-                ide.use_(&self.rec, span, d, "ide.use_/names.rs:resolve_in#1");
+                ide.use_(&self.rec, span, d, "ide.use_/names:resolve_name#1");
             }
             return self.tys.param(p);
         }
@@ -3429,9 +3429,9 @@ impl Names {
             if self.rec.on {
                 if let Some(gp) = self.tys.generic_parts(sc.self_ty) {
                     if gp.is_enum {
-                        ide.use_(&self.rec, span, ide.Def.Enum(gp.tm), "ide.use_/names.rs:resolve_in#2");
+                        ide.use_(&self.rec, span, ide.Def.Enum(gp.tm), "ide.use_/names:resolve_name#2");
                     } else {
-                        ide.use_(&self.rec, span, ide.Def.Struct(gp.tm), "ide.use_/names.rs:resolve_in#3");
+                        ide.use_(&self.rec, span, ide.Def.Struct(gp.tm), "ide.use_/names:resolve_name#3");
                     }
                 }
             }
@@ -3446,7 +3446,7 @@ impl Names {
         }
         if (n == "f32" || n == "float" || n == "double") && !self.struct_ids.contains_key(&k) && !self.enum_ids.contains_key(&k) {
             diags.push(Diag.error(span, format("unknown type `", n, "`: Kl's one floating-point type is `f64`")).note(None, format("f64 is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU"))
-                .fix(format("use `f64`"), diag.edit1(span, format("f64")), "fix/names.rs:resolve_in#1"));
+                .fix(format("use `f64`"), diag.edit1(span, format("f64")), "fix/names:resolve_name#1"));
             return types.ERROR;
         }
         if n == "str" {
@@ -3467,14 +3467,14 @@ impl Names {
             let id = *sp;
             if self.tys.structs[id].params.len > 0 {
                 if self.rec.on {
-                    ide.use_(&self.rec, span, ide.Def.Struct(id), "ide.use_/names.rs:resolve_in#4");
+                    ide.use_(&self.rec, span, ide.Def.Struct(id), "ide.use_/names:resolve_name#4");
                 }
                 let ps = self.tys.structs[id].params.clone();
                 self.needs_args(n, ps[..], span, diags);
                 return types.ERROR;
             }
             if self.rec.on {
-                ide.use_(&self.rec, span, ide.Def.Struct(id), "ide.use_/names.rs:resolve_in#5");
+                ide.use_(&self.rec, span, ide.Def.Struct(id), "ide.use_/names:resolve_name#5");
             }
             return self.tys.struct_ty(id);
         }
@@ -3482,14 +3482,14 @@ impl Names {
             let id = *ep;
             if self.tys.enums[id].params.len > 0 {
                 if self.rec.on {
-                    ide.use_(&self.rec, span, ide.Def.Enum(id), "ide.use_/names.rs:resolve_in#6");
+                    ide.use_(&self.rec, span, ide.Def.Enum(id), "ide.use_/names:resolve_name#6");
                 }
                 let ps = self.tys.enums[id].params.clone();
                 self.needs_args(n, ps[..], span, diags);
                 return types.ERROR;
             }
             if self.rec.on {
-                ide.use_(&self.rec, span, ide.Def.Enum(id), "ide.use_/names.rs:resolve_in#7");
+                ide.use_(&self.rec, span, ide.Def.Enum(id), "ide.use_/names:resolve_name#7");
             }
             return self.tys.enum_ty(id);
         }
@@ -3498,7 +3498,7 @@ impl Names {
         }
         if n == "Formatter" && !self.hides_prelude(self.mods.at(span.lo as i64), n) {
             if self.rec.on {
-                ide.use_(&self.rec, span, ide.Def.Builtin(format("Formatter")), "ide.use_/names.rs:resolve_in#8");
+                ide.use_(&self.rec, span, ide.Def.Builtin(format("Formatter")), "ide.use_/names:resolve_name#8");
             }
             if !sc.behind_ptr {
                 diags.push(
@@ -3531,7 +3531,7 @@ impl Names {
                 for b in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"] {
                     names.push(format(b));
                 }
-                diags.push(Diag.error(span, format("unknown type `", n, "`")).did_you_mean(n, span, names[..], "did_you_mean/names.rs:resolve_in#1"));
+                diags.push(Diag.error(span, format("unknown type `", n, "`")).did_you_mean(n, span, names[..], "did_you_mean/names:resolve_name#1"));
             }
         }
         types.ERROR
@@ -3572,7 +3572,7 @@ impl Names {
             text = format("'a, ");
         }
         d.help(format("to hold views, mark the ", kw, ": `", kw, " ", self.text(name.name), marked, " { .. }`"))
-            .fix(format("mark `", self.text(name.name), "` as holding views"), diag.edit1(at, text), "fix/names.rs:mark_help#1")
+            .fix(format("mark `", self.text(name.name), "` as holding views"), diag.edit1(at, text), "fix/names:mark_help#1")
     }
 
     /// `enum_def`: an enum's tag and variants (their fields later).
@@ -4086,7 +4086,7 @@ impl Names {
             let Some(m) = s.views else { continue };
             if s.union.is_some() {
                 out.push(Diag.error(m.span, format("the union `", self.text(s.name.name), "` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds")).note(None, format("keep indexes or owners in the union"))
-                    .fix(format("remove the mark"), diag.edit1(self.unmark(m, s.name, s.generics), format("")), "fix/names.rs:collect#1"));
+                    .fix(format("remove the mark"), diag.edit1(self.unmark(m, s.name, s.generics), format("")), "fix/names:check_marks#1"));
                 continue;
             }
             let st = self.tys.struct_ty(id);
@@ -4100,7 +4100,7 @@ impl Names {
                 }
             }
             if !any {
-                out.push(self.unused_mark("struct", m, s.name, s.lifetimes, self.unmark(m, s.name, s.generics), "fix/names.rs:collect#2"));
+                out.push(self.unused_mark("struct", m, s.name, s.lifetimes, self.unmark(m, s.name, s.generics), "fix/names:check_marks#2"));
             }
         }
         for id in 0..edecls.len {
@@ -4117,7 +4117,7 @@ impl Names {
                 }
             }
             if !any {
-                out.push(self.unused_mark("enum", m, e.name, e.lifetimes, self.unmark(m, e.name, e.generics), "fix/names.rs:collect#3"));
+                out.push(self.unused_mark("enum", m, e.name, e.lifetimes, self.unmark(m, e.name, e.generics), "fix/names:check_marks#3"));
             }
         }
         for i in 0..out.len {
@@ -4597,7 +4597,7 @@ impl Names {
         if let Some(t) = self.trait_named(n[..], id.span) {
             // (The prelude's as U's bounds were, for the editor.)
             if self.rec.on {
-                ide.use_(&self.rec, id.span, ide.trait_def(t), "ide.use_/names/traits.rs:trait_ref#1");
+                ide.use_(&self.rec, id.span, ide.trait_def(t), "ide.use_/names:trait_ref#1");
             }
             return Some(t);
         }
@@ -4631,7 +4631,7 @@ impl Names {
                         }
                     }
                     let d = Diag.error(id.span, format("unknown ", what, " `", n, "`")).note(None, format("a ", what, " is a trait: one of the prelude's (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`) or one this file declares or brings in"));
-                    d.did_you_mean(n[..], id.span, cands[..], "did_you_mean/names/traits.rs:trait_ref#1")
+                    d.did_you_mean(n[..], id.span, cands[..], "did_you_mean/names:trait_ref#1")
                 }
             },
         };
@@ -5005,7 +5005,7 @@ impl Names {
             },
         };
         let tr = self.tys.inst_trait(inst);
-        ide.assoc(&self.rec, span, ide.Def.AssocType(tr, a), imp, x, "ide.assoc/names/traits.rs:record_projection#1");
+        ide.assoc(&self.rec, span, ide.Def.AssocType(tr, a), imp, x, "ide.assoc/names:record_projection#1");
     }
 
     pub fn project_named(var self, t: i64, name: str, span: Span, diags: *Diags) -> i64 {
@@ -5066,7 +5066,7 @@ impl Names {
                 let whose = if is_param { "its bounds give it" } else { "its `impl`s give it" };
                 d = d.note(None, format(whose, " ", join(ls[..], ", ")));
             }
-            diags.push(d.did_you_mean(name, span, have[..], "did_you_mean/names/traits.rs:project_named#1"));
+            diags.push(d.did_you_mean(name, span, have[..], "did_you_mean/names:project_named#1"));
             return types.ERROR;
         }
         var ns: [dyn]String = [];
@@ -5087,7 +5087,7 @@ impl Names {
             if starts_with(text, shown[..]) {
                 let whole = Span { lo: span.lo - back, hi: span.hi };
                 for n in ns.iter() {
-                    d = d.fix(format("write `<", shown, " as ", n, ">.", name, "`"), diag.edit1(whole, format("<", shown, " as ", n, ">.", name)), "fix/names/traits.rs:project_named#1");
+                    d = d.fix(format("write `<", shown, " as ", n, ">.", name, "`"), diag.edit1(whole, format("<", shown, " as ", n, ">.", name)), "fix/names:project_named#1");
                 }
             }
         }
@@ -5207,7 +5207,7 @@ impl Names {
                 }
                 d = d.note(None, format("its associated types are: ", join(ls[..], ", ")));
             }
-            diags.push(d.did_you_mean(fname[..], first.span, have[..], "did_you_mean/names/traits.rs:resolve_qualified#1"));
+            diags.push(d.did_you_mean(fname[..], first.span, have[..], "did_you_mean/names:resolve_qualified#1"));
             return types.ERROR;
         };
         let os = self.os_module().is_some();
@@ -5343,7 +5343,7 @@ impl Names {
                     _ => parser.type_text(&self.tree, &self.sy, a),
                 };
                 let fixed = format(tname, "(", inner, ")");
-                d = d.fix(format("write `", fixed, "`"), diag.edit1(b.span, fixed.clone()), "fix/names/traits.rs:resolve_bound_for#1").help(format("write `", fixed, "`"));
+                d = d.fix(format("write `", fixed, "`"), diag.edit1(b.span, fixed.clone()), "fix/names:resolve_bound_for#1").help(format("write `", fixed, "`"));
             } else {
                 d = d.note(None, format("Rust's angle-bracket form of these traits is unstable; Kl has only the parentheses"));
             }
@@ -5352,14 +5352,14 @@ impl Names {
         }
         if fk.is_some() && b.paren.is_some() {
             if self.rec.on {
-                ide.use_(&self.rec, b.name.span, ide.Def.Trait(tid), "ide.use_/names/traits.rs:resolve_bound_for#1");
+                ide.use_(&self.rec, b.name.span, ide.Def.Trait(tid), "ide.use_/names:resolve_bound_for#1");
             }
             return self.resolve_fn_bound(tid, b, sc, diags);
         }
         // For the editor (the tools review's T10: a `where` predicate's and
         // a qualified type's trait are uses of it).
         if self.rec.on {
-            ide.use_(&self.rec, b.name.span, ide.trait_def(tid), "ide.use_/names/traits.rs:resolve_bound_for#2");
+            ide.use_(&self.rec, b.name.span, ide.trait_def(tid), "ide.use_/names:resolve_bound_for#2");
         }
         let tname = self.trait_name(tid);
         let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
@@ -5443,7 +5443,7 @@ impl Names {
                     }
                     d = d.note(None, format("its associated types are: ", join(ls[..], ", ")));
                 }
-                diags.push(d.did_you_mean(nm[..], bd.name.span, have[..], "did_you_mean/names/traits.rs:resolve_bound_for#1"));
+                diags.push(d.did_you_mean(nm[..], bd.name.span, have[..], "did_you_mean/names:resolve_bound_for#1"));
                 return None;
             };
             let decl = da.a;
@@ -5487,7 +5487,7 @@ impl Names {
                 return None;
             }
             if self.rec.on {
-                ide.assoc(&self.rec, bd.name.span, ide.Def.AssocType(dt, a), None, t, "ide.assoc/names/traits.rs:resolve_bound_for#1");
+                ide.assoc(&self.rec, bd.name.span, ide.Def.AssocType(dt, a), None, t, "ide.assoc/names:resolve_bound_for#1");
             }
         }
         let mb = self.tys.bindings_of(me.binds[..]);

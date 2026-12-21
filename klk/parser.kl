@@ -1250,7 +1250,7 @@ impl Parser {
             let d = Diag.error(eq.to(self.expr_span(v)), format("an `extern ", word, "` has no value here: `", n, "` is a C variable, and C gives it its value"))
                 .note(Some(at), format("`extern` declares a variable defined in C (in a C file or library klc links)"))
                 .help(format("end the declaration after the type, or remove `extern` to define the variable in Kl (`", word, " ", n, ": T = value;`)"))
-                .fix(format("remove the value"), edit1(Span { lo: self.type_span(ty).hi, hi: self.expr_span(v).hi }, format("")), "fix/parser.rs:extern_global_decl#1");
+                .fix(format("remove the value"), edit1(Span { lo: self.type_span(ty).hi, hi: self.expr_span(v).hi }, format("")), "fix/parser:extern_global_decl#1");
             self.push(d);
         }
         self.expect(Tok.Semi, "`;` (an `extern` variable is declared without a value)")?;
@@ -1317,7 +1317,7 @@ impl Parser {
                 _ => {}
             }
             if let Some(w) = why {
-                self.push(Diag.error(at, format("`unsafe` can't go with `extern` or `export`")).note(None, format(w)).help(format("leave out `unsafe`")).fix(format("remove `unsafe`"), edit1(at, format("")), "fix/parser.rs:fn_decl_in#1"));
+                self.push(Diag.error(at, format("`unsafe` can't go with `extern` or `export`")).note(None, format(w)).help(format("leave out `unsafe`")).fix(format("remove `unsafe`"), edit1(at, format("")), "fix/parser:fn_decl#1"));
             }
         }
         self.expect(Tok.LParen, "`(`")?;
@@ -1705,17 +1705,17 @@ impl Parser {
                 var err: Option<Diag> = None;
                 if marked && l == symtab.W_STATIC {
                     err = Some(Diag.error(at, format("`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")).note(None, format("the mark says that the struct's `str` fields (and its view fields) may view what it doesn't own; a struct of static strs needs no mark"))
-                        .fix(format("use `'a`"), edit1(at, format("'a")), "fix/parser.rs:generic_params_marked#1"));
+                        .fix(format("use `'a`"), edit1(at, format("'a")), "fix/parser:generic_params#1"));
                 } else if marked && views.is_none() {
                     err = Some(Diag.error(at, format("the mark `'", ln, "` comes first, before the type parameters"))
-                        .fix(format("move the mark first"), edit2(first_at, format("'", ln, ", "), del, format("")), "fix/parser.rs:generic_params_marked#2"));
+                        .fix(format("move the mark first"), edit2(first_at, format("'", ln, ", "), del, format("")), "fix/parser:generic_params#2"));
                 } else if l == symtab.W_STATIC {
-                    err = Some(Diag.error(at, format("`'static` is no lifetime parameter: it is always there, and needs no declaring")).fix(format("delete it"), edit1(del, format("")), "fix/parser.rs:generic_params_marked#3"));
+                    err = Some(Diag.error(at, format("`'static` is no lifetime parameter: it is always there, and needs no declaring")).fix(format("delete it"), edit1(del, format("")), "fix/parser:generic_params#3"));
                 } else if l == symtab.W_UNDERSCORE {
-                    err = Some(Diag.error(at, format("`'_` can't be declared: name the lifetime (`'a`)")).fix(format("name it `'a`"), edit1(at, format("'a")), "fix/parser.rs:generic_params_marked#4"));
+                    err = Some(Diag.error(at, format("`'_` can't be declared: name the lifetime (`'a`)")).fix(format("name it `'a`"), edit1(at, format("'a")), "fix/parser:generic_params#4"));
                 } else if out.len > 0 {
                     err = Some(Diag.error(at, format("lifetimes come before type parameters: move `'", ln, "` first"))
-                        .fix(format("move it first"), edit2(first_at, format("'", ln, ", "), del, format("")), "fix/parser.rs:generic_params_marked#5"));
+                        .fix(format("move it first"), edit2(first_at, format("'", ln, ", "), del, format("")), "fix/parser:generic_params#5"));
                 }
                 // (Out of order in a function's or `impl`'s list: reported,
                 // and kept, so its uses aren't "undeclared".)
@@ -2339,7 +2339,7 @@ impl Parser {
                 let n = self.name(name.name);
                 let d = Diag.error(colon.to(end), format("a trait's type parameter takes no bounds: the function or `impl` that needs `", n, "` bounded says so"))
                     .note(None, format("as a struct's parameters, a trait's are bounded where they are used (`impl<T: Copy> Tr<T> for S<T>`, `fn f<T: Copy, X: Tr<T>>`)"))
-                    .fix(format("remove the bounds"), edit1(Span { lo: name.span.hi, hi: end.hi }, format("")), "fix/parser.rs:trait_params#1");
+                    .fix(format("remove the bounds"), edit1(Span { lo: name.span.hi, hi: end.hi }, format("")), "fix/parser:trait_params#1");
                 self.push(d);
             }
             var default: Option<i64> = None;
@@ -2374,7 +2374,7 @@ impl Parser {
         if self.at(Tok.Const) {
             let at = self.bump().span;
             self.push(Diag.error(at, format("an associated constant is written `let NAME: T`, Kl's constant, not `const`")).note(None, format("in Kl `const` only makes a view read-only (`*const T`); a constant is a `let`"))
-                .fix(format("write `let`"), edit1(at, format("let")), "fix/parser.rs:const_decl#1"));
+                .fix(format("write `let`"), edit1(at, format("let")), "fix/parser:const_decl#1"));
         } else {
             self.expect(Tok.Let, "`let`")?;
         }
@@ -2489,7 +2489,7 @@ impl Parser {
             if pub_item {
                 let at = self.bump().span;
                 self.push(Diag.error(at, format("a trait's items take no `pub`: they are as visible as their trait"))
-                    .fix(format("remove `pub`"), edit1(Span { lo: at.lo, hi: self.span().lo }, format("")), "fix/parser.rs:trait_decl#1"));
+                    .fix(format("remove `pub`"), edit1(Span { lo: at.lo, hi: self.span().lo }, format("")), "fix/parser:trait_decl#1"));
             }
             if self.at_unsafe_fn() {
                 let at = self.span();
@@ -2659,7 +2659,7 @@ impl Parser {
                 remove = Span { lo: self.type_span(self.tree.at(tr.args, tr.args.len - 1)).hi, hi: self.type_span(last.ty).hi };
             }
             let d = Diag.error(first.name.span.to(self.type_span(last.ty)), format("an `impl` gives an associated type its value inside its braces, not in its header")).help(format("write `type ", fname, " = ...;` in the `impl`"))
-                .fix(format("move the bindings into the `impl`"), edit2(remove, format(""), Span { lo: open.hi, hi: open.hi }, format("\n", moved)), "fix/parser.rs:trait_impl#1");
+                .fix(format("move the bindings into the `impl`"), edit2(remove, format(""), Span { lo: open.hi, hi: open.hi }, format("\n", moved)), "fix/parser:trait_impl#1");
             self.push(d);
             // (Kept as the values they give, so nothing else is reported.)
             for i in 0..tr.bindings.len {
@@ -2708,7 +2708,7 @@ impl Parser {
                     Tok.Fn | Tok.Unsafe | Tok.Ident(_) | Tok.Let | Tok.Const => {
                         let at = self.bump().span;
                         self.push(Diag.error(at, format("a function of a trait's `impl` takes no `pub`: it is as visible as its trait"))
-                            .fix(format("remove `pub`"), edit1(Span { lo: at.lo, hi: self.span().lo }, format("")), "fix/parser.rs:trait_impl#2"));
+                            .fix(format("remove `pub`"), edit1(Span { lo: at.lo, hi: self.span().lo }, format("")), "fix/parser:trait_impl#2"));
                     }
                     _ => {}
                 }
@@ -3212,7 +3212,7 @@ impl Parser {
                 if let Tok.Label(l) = self.peek() {
                     let at = self.bump().span;
                     self.push(Diag.error(at, format("a `box` owns what it points at: it has no lifetime (`'", self.name(l), "`)"))
-                        .fix(format("delete the lifetime"), edit1(Span { lo: at.lo, hi: self.span().lo }, format("")), "fix/parser.rs:type_expr_in#1"));
+                        .fix(format("delete the lifetime"), edit1(Span { lo: at.lo, hi: self.span().lo }, format("")), "fix/parser:type_expr_in#1"));
                 }
                 let inner = self.type_expr()?;
                 let at = start.to(self.type_span(inner));
@@ -3443,7 +3443,7 @@ impl Parser {
             if l != symtab.W_UNDERSCORE {
                 let del = self.item_cut(self.pos - 1, self.pos - 1);
                 let d = Diag.error(at, format("lifetimes are inferred in a body: delete `'", self.name(l), "`")).note(None, format("a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives"))
-                    .fix(format("delete the lifetime"), edit1(del, format("")), "fix/parser.rs:view_lifetime#1");
+                    .fix(format("delete the lifetime"), edit1(del, format("")), "fix/parser:view_lifetime#1");
                 self.push(d);
             }
             return;
@@ -3947,7 +3947,7 @@ impl Parser {
                 Tok.Colon if self.peek_at(1) == Tok.Colon && self.peek_at(2) == Tok.Lt => {
                     let colons = self.span().to(self.toks[self.pos + 1].span);
                     self.push(Diag.error(colons, format("Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`")).note(None, format("Kl writes Rust's `::` as `.` (`E.from_int`, `module.f`), and so Rust's `::<` as `.<`"))
-                        .fix(format("write `.<`"), edit1(colons, format(".")), "fix/parser.rs:postfix#1"));
+                        .fix(format("write `.<`"), edit1(colons, format(".")), "fix/parser:postfix_ops#1"));
                     self.bump();
                     self.bump();
                     e = self.type_args(e)?;
@@ -4365,7 +4365,7 @@ impl Parser {
                 let shown = self.type_text(rt);
                 let es = self.expr_span(e);
                 self.push(Diag.error(here.to(es), format("a closure with a return type needs a block: `-> ", shown, " { ... }`"))
-                    .fix(format("put the body in a block"), edit2(Span { lo: es.lo, hi: es.lo }, format("{ "), Span { lo: es.hi, hi: es.hi }, format(" }")), "fix/parser.rs:closure#1"));
+                    .fix(format("put the body in a block"), edit2(Span { lo: es.lo, hi: es.lo }, format("{ "), Span { lo: es.hi, hi: es.hi }, format(" }")), "fix/parser:closure#1"));
                 // (Taken as that block, so the rest of the statement is kept.)
                 let b = self.tree.block(ast.empty(), Some(e), es);
                 body = self.new_expr(ExprKind.Block(b), es);
@@ -4794,7 +4794,7 @@ impl Parser {
         if self.at(Tok.DotDotDot) {
             let op = self.span();
             self.push(Diag.error(op, format("`...` range patterns are written `..=`")).note(None, format("`a...b` was Rust's old spelling of the inclusive range `a..=b`"))
-                .fix(format("write `..=`"), edit1(op, format("..=")), "fix/parser.rs:pattern_in#1"));
+                .fix(format("write `..=`"), edit1(op, format("..=")), "fix/parser:pattern_in#1"));
             self.bump();
             let hi = self.pattern_atom()?;
             let at = start.to(self.pat_span(hi));
@@ -4806,7 +4806,7 @@ impl Parser {
             if inclusive {
                 // Reported; checked as `a..`.
                 self.push(Diag.error(op, format("inclusive range with no end")).help(format("a range up to the type's largest value is written `a..`"))
-                    .fix(format("write `..`"), edit1(op, format("..")), "fix/parser.rs:pattern_in#2"));
+                    .fix(format("write `..`"), edit1(op, format("..")), "fix/parser:pattern_in#2"));
             }
             self.mark(Role.RangeFrom);
             self.bump();
@@ -4826,7 +4826,7 @@ impl Parser {
     fn paren_bound(var self, b: i64) {
         let at = self.pat_span(b);
         self.push(Diag.error(at, format("a range pattern's bound can't be in parentheses"))
-            .fix(format("remove the parentheses"), edit2(Span { lo: at.lo, hi: at.lo + 1 }, format(""), Span { lo: at.hi - 1, hi: at.hi }, format("")), "fix/parser.rs:paren_bound#1"));
+            .fix(format("remove the parentheses"), edit2(Span { lo: at.lo, hi: at.lo + 1 }, format(""), Span { lo: at.hi - 1, hi: at.hi }, format("")), "fix/parser:paren_bound#1"));
     }
 
     /// Does a range pattern's bound start `k` tokens ahead?

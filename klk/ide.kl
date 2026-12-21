@@ -15,11 +15,11 @@
 //! an ordinary compilation pays one test per hook. A report may compute, but it
 //! may change only the index (the on/off form checks this).
 //!
-//! Each record keeps where klc made it: klc's `#[track_caller]` gives a report
-//! its caller's line; Kl has no such thing, so each hook passes the site map's
-//! key as a literal (`"ide.use_/check.rs:call#1"`: KIND, klc's FILE:FUNCTION and
-//! the Kth such site in the function; see klk/tools/sh6-sites.txt), which `klk
-//! dump-ide` (dumpide.kl) prints where klc prints its FILE:LINE.
+//! Each record keeps where it was made: each hook passes its site's key as a
+//! literal (`"ide.use_/check:record_expr#1"`: KIND, the klk module and the Kl
+//! function the hook is in, and the Kth such site in the function; one place
+//! each, ARCHITECTURE invariant 15, klk/tools/sh6-sites.txt), which `klk
+//! dump-ide` (dumpide.kl) prints.
 //!
 //! Callers of the data: dumpide.kl, lsp_*.kl (hover, completion, navigation,
 //! rename). Relies on: types.kl, hir.kl, device.kl, ast.kl, diag.kl.

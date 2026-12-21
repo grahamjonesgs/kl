@@ -162,11 +162,11 @@ pub fn collect_traits(g: *Names, diags: *Diags) {
         if g.rec.on {
             for a in 0..t.assoc.len {
                 let ad = g.tree.assoc_types[g.tree.ids[t.assoc.start + a]];
-                ide.use_(&g.rec, ad.name.span, ide.Def.AssocType(tid, a), "ide.use_/names/traits.rs:collect_traits#1");
+                ide.use_(&g.rec, ad.name.span, ide.Def.AssocType(tid, a), "ide.use_/traits:collect_traits#1");
             }
             for c in 0..t.consts.len {
                 let cd = g.tree.consts[g.tree.ids[t.consts.start + c]];
-                ide.use_(&g.rec, cd.name.span, ide.Def.AssocConst(tid, c), "ide.use_/names/traits.rs:collect_traits#2");
+                ide.use_(&g.rec, cd.name.span, ide.Def.AssocConst(tid, c), "ide.use_/traits:collect_traits#2");
             }
         }
         registered.push(types.Pair { a: tid, b: idx });
@@ -315,7 +315,7 @@ pub fn impl_methods(g: *Names, diags: *Diags) {
                     d = d.note(None, format("its methods are: ", names.join(names_[..], ", ")));
                 }
                 d = d.note(None, format("a trait's `impl` holds only the trait's methods; write other functions in an `impl` of the type itself, or outside"));
-                diags.push(d.did_you_mean(mn[..], m.span, names_[..], "did_you_mean/names/traits.rs:impl_methods#1"));
+                diags.push(d.did_you_mean(mn[..], m.span, names_[..], "did_you_mean/traits:impl_methods#1"));
                 g.broken.push(ks);
             }
         }
@@ -585,7 +585,7 @@ pub fn impl_heads(g: *Names, diags: *Diags) {
                     Diag.error(pd.span.to(pd.decl), format("`impl Drop for ", shown, "` can't bound `", pd.name, "`: a `Drop` is for every `", shown, "`"))
                     .note(None, format("a struct's or enum's parameters take no bounds, so every `", shown, "` has this `Drop`, whatever `", pd.name, "` is: its `drop` can't assume `", pd.name, ": ", bounds, "`"))
                     .help(format("remove the bounds; cleanup that needs an operation of a parameter goes in a method of an `impl` with the bound, called before `drop`"))
-                    .fix(format("remove the bounds"), diag.edit1(Span { lo: pd.span.hi, hi: pd.decl.hi }, format("")), "fix/names/traits.rs:impl_heads#1"),
+                    .fix(format("remove the bounds"), diag.edit1(Span { lo: pd.span.hi, hi: pd.decl.hi }, format("")), "fix/traits:impl_heads#1"),
                 );
             }
         }
@@ -706,13 +706,13 @@ fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, di
             } else {
                 e = e.note(None, format("`#[derive]` takes `PartialOrd` and `Ord` (generated), and `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug` (checked)"));
                 let cands: [7]String = [format("PartialOrd"), format("Ord"), format("Copy"), format("Clone"), format("PartialEq"), format("Eq"), format("Debug")];
-                e = e.did_you_mean(dn[..], d.span, cands[..], "did_you_mean/names/traits.rs:record#1");
+                e = e.did_you_mean(dn[..], d.span, cands[..], "did_you_mean/traits:record#1");
             }
             diags.push(e);
             continue;
         };
         if g.rec.on {
-            ide.use_(&g.rec, d.span, ide.Def.Builtin(format(types.prelude_name(t))), "ide.use_/names/traits.rs:record#1");
+            ide.use_(&g.rec, d.span, ide.Def.Builtin(format(types.prelude_name(t))), "ide.use_/traits:record#1");
         }
         if t == types.DISPLAY || t == types.DROP {
             let why = if t == types.DISPLAY { "how a value is shown to users is for its type to say: write `impl Display for ...`" } else { "cleanup is code of the type's own: write `impl Drop for ...`" };
@@ -725,7 +725,7 @@ fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, di
         }
         if t == types.ORD && !has_po {
             diags.push(Diag.error(d.span, format("`Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]`"))
-                .fix(format("derive `PartialOrd` too"), diag.edit1(Span { lo: d.span.lo, hi: d.span.lo }, format("PartialOrd, ")), "fix/names/traits.rs:record#1"));
+                .fix(format("derive `PartialOrd` too"), diag.edit1(Span { lo: d.span.lo, hi: d.span.lo }, format("PartialOrd, ")), "fix/traits:record#1"));
             continue;
         }
         if t == types.PARTIAL_ORD || t == types.ORD {
@@ -1941,7 +1941,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                         } else {
                             d = d.note(None, format("its associated types are: ", quoted(have[..])));
                         }
-                        diags.push(d.did_you_mean(nm[..], bd.name.span, have[..], "did_you_mean/names/traits.rs:impl_assoc#1"));
+                        diags.push(d.did_you_mean(nm[..], bd.name.span, have[..], "did_you_mean/traits:impl_assoc#1"));
                     }
                     continue;
                 }
@@ -1973,7 +1973,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                     }
                 }
                 if pass == 1 && g.rec.on {
-                    ide.assoc(&g.rec, bd.name.span, ide.Def.AssocType(tid, a), Some(idx), t, "ide.assoc/names/traits.rs:impl_assoc#1");
+                    ide.assoc(&g.rec, bd.name.span, ide.Def.AssocType(tid, a), Some(idx), t, "ide.assoc/traits:impl_assoc#1");
                 }
                 g.tys.traits.impls[idx].assoc[a] = t;
             }
@@ -2047,7 +2047,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                         Diag.error(i.trait_.name.span, format("`impl ", tname, "` is missing the associated type", s, " ", quoted(missing[..])))
                         .note(Some(td.span), format("trait `", tname, "` is declared here"))
                         .help(format("give it its value: `type ", missing[0], " = ...;`"))
-                        .fix(format("add the missing type", s), diag.edit1(close, text), "fix/names/traits.rs:impl_assoc#1"),
+                        .fix(format("add the missing type", s), diag.edit1(close, text), "fix/traits:impl_assoc#1"),
                     );
                 }
             }
@@ -2103,7 +2103,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                 } else {
                     d = d.note(None, format("its constants are: ", quoted(have[..])));
                 }
-                diags.push(d.did_you_mean(cn[..], c.name.span, have[..], "did_you_mean/names/traits.rs:impl_assoc#2"));
+                diags.push(d.did_you_mean(cn[..], c.name.span, have[..], "did_you_mean/traits:impl_assoc#2"));
                 continue;
             }
             if let Head.Enum(e) = g.tys.traits.impls[idx].head {
@@ -2128,7 +2128,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                 continue;
             }
             if g.rec.on {
-                ide.assoc(&g.rec, c.name.span, ide.Def.AssocConst(tid, k), Some(idx), want, "ide.assoc/names/traits.rs:impl_assoc#2");
+                ide.assoc(&g.rec, c.name.span, ide.Def.AssocConst(tid, k), Some(idx), want, "ide.assoc/traits:impl_assoc#2");
             }
             let Some(v) = c.value else { continue };
             let vi = g.tys.traits.values.len;
@@ -2171,7 +2171,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                 Diag.error(i.trait_.name.span, format("`impl ", tname, "` is missing the constant", s, " ", quoted(missing[..])))
                 .note(Some(td.span), format("trait `", tname, "` is declared here"))
                 .help(format("give it its value: `let ", missing[0], ": ... = ...;`"))
-                .fix(format("add the missing constant", s), diag.edit1(close, text), "fix/names/traits.rs:impl_assoc#2"),
+                .fix(format("add the missing constant", s), diag.edit1(close, text), "fix/traits:impl_assoc#2"),
             );
         }
     }

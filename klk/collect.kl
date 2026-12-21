@@ -299,7 +299,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                 .fix(format("remove `export`"), match f.abi {
                     FnAbi.Export(at) => diag.edit1(at, format("")),
                     _ => [],
-                }, "fix/names.rs:c_names#1"),
+                }, "fix/collect:c_names#1"),
             );
             continue;
         }
@@ -338,7 +338,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
                 .help(format("declare it with `...` after its named parameters: `extern fn ", sym, "(", with, ")`"));
             if f.params.len > 0 {
                 let at = g.tree.types[param_at(g, f, f.params.len - 1).ty].span;
-                d = d.fix(format("add `, ...`"), diag.edit1(Span { lo: at.hi, hi: at.hi }, format(", ...")), "fix/names.rs:c_names#2");
+                d = d.fix(format("add `, ...`"), diag.edit1(Span { lo: at.hi, hi: at.hi }, format(", ...")), "fix/collect:c_names#2");
             }
             diags.push(d);
             continue;

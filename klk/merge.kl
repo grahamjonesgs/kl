@@ -664,7 +664,7 @@ impl Merger {
             // The span is the name alone, or `m.x` (milestone L).
             if let Some(s) = diag.suggest(x, pubs[..]) {
                 let t = if (span.hi - span.lo) as i64 == x.len { format(s) } else { format(mname, ".", s) };
-                d = d.help(format("did you mean `", mname, ".", s, "`?")).fix(format("change `", x, "` to `", s, "`"), diag.edit1(span, t), "fix/modules.rs:check_ref#1");
+                d = d.help(format("did you mean `", mname, ".", s, "`?")).fix(format("change `", x, "` to `", s, "`"), diag.edit1(span, t), "fix/merge:check_ref#1");
             }
         }
         self.push(d);
