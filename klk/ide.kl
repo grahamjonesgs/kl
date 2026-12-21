@@ -332,6 +332,19 @@ pub struct Index {
     regs: [dyn]RegDef,
     funcs: [dyn]Sig,
     globals: [dyn]GlobalInfo,
+    /// The locals (by their names' spans where declared) a write needed declared `var`, and
+    /// the methods' `self`s a write needed `var self` (`wrote`; L3, `klc lint`'s `needless_var`
+    /// and `needless_var_self`). Not printed: `klk dump-ide` shows nothing of it.
+    wrote: [dyn]Span,
+    /// The locals and `self`s a `var self` method's receiver needed writable, with the method
+    /// called (`wrote_call`; L3): needed only as long as the method takes `var self`. Not printed.
+    wrote_calls: [dyn]WroteCall,
+}
+
+/// `Index.wrote_calls`' record: a declaration's name span and the method called on it.
+pub struct WroteCall {
+    decl: Span,
+    callee: i64,
 }
 
 impl Index {
@@ -370,6 +383,8 @@ impl Index {
             regs: [],
             funcs: [],
             globals: [],
+            wrote: [],
+            wrote_calls: [],
         }
     }
 
@@ -559,6 +574,33 @@ pub fn local(ix: *Index, name: str, ty: i64, decl: Span, mutable: bool, scope: S
     }
     if ix.sites {
         ix.s_uses.push(format(site));
+    }
+}
+
+/// A write needs the local declared at `decl` (its name's span) to be a `var`, or a method's
+/// `self` declared there to be `var self` (L3): an assignment to a place rooted in it, a
+/// writable view of it (`&x`, `x[..]`, a `var self` receiver, a lend to a writable view, a
+/// writable `match`), a change of a `[dyn]` in it, a `FnMut` call. Recording only: what `klc
+/// lint` reads, never the checker (ARCHITECTURE invariant 15).
+pub fn wrote(ix: *Index, decl: Span, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.wrote.push(decl);
+    if ix.sites {
+        ix.call("wrote", format(decl.lo, " ", decl.hi), site);
+    }
+}
+
+/// A call of the method `callee`, which takes `var self`, needs the local (or `self`) declared
+/// at `decl` writable as its receiver (L3): recording only, as `wrote`.
+pub fn wrote_call(ix: *Index, decl: Span, callee: i64, site: str) {
+    if !ix.on {
+        return;
+    }
+    ix.wrote_calls.push(WroteCall { decl: decl, callee: callee });
+    if ix.sites {
+        ix.call("wrote_call", format(decl.lo, " ", decl.hi, " ", callee), site);
     }
 }
 

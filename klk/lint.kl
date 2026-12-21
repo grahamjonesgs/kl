@@ -107,19 +107,24 @@ pub fn name(k: i64) -> str {
         16 => "single_match",
         17 => "question_mark",
         18 => "needless_range_loop",
+        // L3's: on the compiler's facts.
+        19 => "unused_import",
+        20 => "unused_param",
+        21 => "needless_var",
+        22 => "needless_var_self",
         // klc's own warnings (L7), from `lint_rules.COUNT`: the checker's, not rules here.
-        19 => "all_zero_drop",
-        20 => "raw_outlives_owner",
-        21 => "free_box_not_content",
-        22 => "closure_never_called",
-        23 => "unused_unsafe",
-        24 => "writable_view_from_raw",
-        25 => "large_closure_copy",
-        26 => "noop_drop",
-        27 => "overlapping_range_endpoints",
-        28 => "recursive_fmt",
-        29 => "wait_without_timeout",
-        30 => "consuming_read_twice",
+        23 => "all_zero_drop",
+        24 => "raw_outlives_owner",
+        25 => "free_box_not_content",
+        26 => "closure_never_called",
+        27 => "unused_unsafe",
+        28 => "writable_view_from_raw",
+        29 => "large_closure_copy",
+        30 => "noop_drop",
+        31 => "overlapping_range_endpoints",
+        32 => "recursive_fmt",
+        33 => "wait_without_timeout",
+        34 => "consuming_read_twice",
         _ => "useless_critical",
     }
 }
@@ -159,7 +164,7 @@ pub fn default_level(k: i64) -> i64 {
 
 /// Has the lint a machine-applicable fix (`--fix`), at least where its explanation says?
 pub fn auto_fix(k: i64) -> bool {
-    k == lint_rules.UNUSED_RESULT || k == lint_rules.UNUSED_VARIABLE || k == lint_rules.REDUNDANT_CAST || k == lint_rules.WHILE_TRUE || k == lint_rules.COLLAPSIBLE_ELSE_IF || k == lint_rules.SELF_ASSIGN || k == lint_rules.BOOL_COMPARE || k == lint_rules.REDUNDANT_FORMAT || k == lint_rules.NEEDLESS_RETURN || k == lint_rules.LET_AND_RETURN || k == lint_rules.MATCH_BOOL || k == lint_rules.QUESTION_MARK
+    k == lint_rules.UNUSED_RESULT || k == lint_rules.UNUSED_VARIABLE || k == lint_rules.REDUNDANT_CAST || k == lint_rules.WHILE_TRUE || k == lint_rules.COLLAPSIBLE_ELSE_IF || k == lint_rules.SELF_ASSIGN || k == lint_rules.BOOL_COMPARE || k == lint_rules.REDUNDANT_FORMAT || k == lint_rules.NEEDLESS_RETURN || k == lint_rules.LET_AND_RETURN || k == lint_rules.MATCH_BOOL || k == lint_rules.QUESTION_MARK || k == lint_rules.UNUSED_IMPORT || k == lint_rules.UNUSED_PARAM || k == lint_rules.NEEDLESS_VAR || k == lint_rules.NEEDLESS_VAR_SELF
 }
 
 pub fn summary(k: i64) -> str {
@@ -183,18 +188,23 @@ pub fn summary(k: i64) -> str {
         16 => "a `match` with one arm and `_ => {}` is an `if let`",
         17 => "`let Some(x) = e else { return None };` is `let x = e?;`",
         18 => "`for i in 0..xs.len` that only reads `xs[i]`: iterate over `xs`",
-        19 => "klc: a value of a type with a `Drop` that can be all zero while live",
-        20 => "klc: an owner dropped while a raw pointer made from it may be used",
-        21 => "klc: `free` of a box of a `T` frees the box, not the `T`",
-        22 => "klc: a closure made as a statement and never called",
-        23 => "klc: an `unsafe` block with nothing in it that needs `unsafe`",
-        24 => "klc: a writable view made from a raw pointer to a value that owns memory",
-        25 => "klc: a closure holding views, copied at each call, that is large",
-        26 => "klc: `drop` or `forget` of a value that owns nothing",
-        27 => "klc: two range patterns that share an endpoint",
-        28 => "klc: a `fmt` that prints `self` the same way, calling itself",
-        29 => "klc: `wait change` with no timeout while interrupts are off",
-        30 => "klc: a `consuming` register read twice in one statement",
+        // L3's: on the compiler's facts.
+        19 => "a `use` (or a name in `use m.{...}`) that nothing needs or loads",
+        20 => "a parameter the body never reads; fix: `_name`",
+        21 => "a `var` that is never changed: make it `let`",
+        22 => "a method takes `var self` but never changes `self`",
+        23 => "klc: a value of a type with a `Drop` that can be all zero while live",
+        24 => "klc: an owner dropped while a raw pointer made from it may be used",
+        25 => "klc: `free` of a box of a `T` frees the box, not the `T`",
+        26 => "klc: a closure made as a statement and never called",
+        27 => "klc: an `unsafe` block with nothing in it that needs `unsafe`",
+        28 => "klc: a writable view made from a raw pointer to a value that owns memory",
+        29 => "klc: a closure holding views, copied at each call, that is large",
+        30 => "klc: `drop` or `forget` of a value that owns nothing",
+        31 => "klc: two range patterns that share an endpoint",
+        32 => "klc: a `fmt` that prints `self` the same way, calling itself",
+        33 => "klc: `wait change` with no timeout while interrupts are off",
+        34 => "klc: a `consuming` register read twice in one statement",
         _ => "klc: `critical` in a handler, where interrupts are off already",
     }
 }
@@ -220,18 +230,23 @@ pub fn explain(k: i64) -> str {
         16 => "A `match` with two arms, the second `_ => {}`, is an `if let` of the first arm's pattern.\nNot with a guard (Kl has no `if let ... && g`). The fix is offered by the editor when the\nedited program checks; `--fix` doesn't apply it.\n\n    match self.peek() {                       // before\n        Tok.Comma => { self.bump(); }\n        _ => {}\n    }\n    if let Tok.Comma = self.peek() {          // after\n        self.bump();\n    }\n",
         17 => "`let Some(x) = e else { return None };` in a function returning an `Option` is\n`let x = e?;` (`var` stays `var`). `match e { Ok(v) => v, Err(err) => return Err(err) }` (or\nwith `Some` and `None`) is `e?`. Not in a closure, not in a deferred statement, and not when\n`x` is a view of an owner reached through a view, an index or a global (`?` would take it out,\nwhich klc refuses). The let-else fix is applied by --fix (the same drops in the same order);\nthe `match` one is offered by the editor when the edited program checks.\n\n    let Some(w) = word_at(info, k) else { return None };      // before\n    let w = word_at(info, k)?;                                 // after (--fix)\n",
         18 => "`for i in 0..xs.len` where `i` is only used to read `xs[i]` (or view it, `&xs[i]`), and\nnothing in the loop writes `xs` (no assignment into it, no writable view of it, no `append`,\n`take` or `var self` method on it or on what holds it). `for x in xs` (or `xs.iter()`) says\nthe same with no index to get wrong and no bounds check. Off by default: turn it on with\n`-W needless_range_loop`. No fix yet (the editor's, which needs a fresh name and the borrows\nchecked, is L2's).\n\n    for i in 0..xs.len { total += xs[i]; }    // before\n    for x in xs { total += x; }               // after\n",
-        19 => "klc's own warning (every command reports it). A struct or enum literal of a type with a\n`Drop` whose value can be all zero while it is live. Kl takes an all-zero value as \"not live\"\n(what a move leaves behind), so its `drop` would never run. Give the type a field that is\nnon-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a\nvariant that is never live first. If an all-zero value is meant to be \"not live\", say so with\n`#[allow(all_zero_drop)]` on the type: that silences it for every literal of the type.\n\n    struct Indent { prev: i64 }     // impl Drop for Indent { ... }\n    let g = Indent { prev: 0 };     // all zero: a `drop` never runs on it\n",
-        20 => "klc's own warning (every command reports it). An owner is dropped (at the end of its block,\nor a temporary at the end of its statement) while a raw pointer made from it may still be\nused: the memory is freed, or its `Drop` runs, under the pointer. If anything still uses the\npointer (C code, a structure of raw pointers), keep the memory alive with `forget(x)`; if\nnothing does, say so with `drop(x)` before that point. For a temporary, keep the value in a\nvariable and make the pointer from that.\n\n    let buf = format(\"q6\");\n    keep(&buf[0] as *raw u8);       // a raw pointer made from `buf`\n}                                   // `buf` is dropped here, freeing that memory\n",
-        21 => "klc's own warning (every command reports it). `free` of a `box T` whose `T` is a type\nparameter frees the box only (`free` is shallow): for a `T` that owns memory (a `String`, a\n`[dyn]` array) that leaks. Return or store the value, give it back to the caller, require\n`T: Copy`, or use `drop`, which frees the box and what it holds.\n\n    fn done<T>(b: box T) { free(b); }     // a `T` that owns memory leaks\n    fn done<T>(b: box T) { drop(b); }     // frees both\n",
-        22 => "klc's own warning (every command reports it). A closure written as a statement and never\ncalled: making a closure runs nothing. Call it (`(|x| ...)(5)`), or give it to a function that\ncalls it.\n\n    |x: i64| x + 1;                 // made and dropped: nothing runs\n",
-        23 => "klc's own warning (every command reports it). An `unsafe` block holds nothing that needs\nit: `unsafe` is for following raw pointers, converting them to views or owners, freeing them,\nand calling C functions. Remove it (the editor's quick fix does).\n\n    for x in unsafe { xs } { ... }  // before\n    for x in xs { ... }             // after\n",
-        24 => "klc's own warning (every command reports it). A writable view (`*T`) made from a raw\npointer, of a `T` that owns memory: an assignment through the view drops the old value, so\nthe memory must already hold a valid `T`. Memory from C (`c.malloc`), or recycled, holds no\nvalue, only bytes. Write uninitialised memory through the raw pointer (`*r = v`,\n`(*r).f = v`), which drops nothing, and make the view after that.\n\n    let p: *Node = &*r;             // a writable view of what `r` points at\n    *p = Node { ... };              // drops the old `Node`: there must be one\n",
-        25 => "klc's own warning (every command reports it). A closure that holds views is passed to its\nbody by copy, so a large one (here, one holding a big array or tuple) is copied at each call.\nBind the part of the captured value it needs to a `let` first, so that it captures only that.\n\n    let t = (&acc, big);            // big: [9]i64\n    let heavy = |i: i64| *t.0 += t.1[i];    // 80 bytes, copied at each call\n",
-        26 => "klc's own warning (every command reports it). `drop(x)` or `forget(x)` of a value that owns\nno memory and has no `Drop`: the value is copied, and nothing frees or drops it, so the call\ndoes nothing. Remove it.\n\n    forget(n);                      // n: i64\n",
-        27 => "klc's own warning (every command reports it). Two range patterns of a `match` share an\nendpoint: the value at both ends goes to the arm above, which is often not what was meant.\nIf the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out `b`).\n\n    0..=50 => \"low\",\n    50..=100 => \"mid\",              // 50 is \"low\"\n",
-        28 => "klc's own warning (every command reports it). A `Display` (or `Debug`) `fmt` that prints\n`self` with the trait it is writing calls this `fmt` again, without end. Write its fields\n(`f.write(self.x)`), or print it the other way (`write_debug` in `Display`).\n\n    impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }\n",
-        29 => "klc's own warning (every command reports it). A `wait change` with no timeout inside\n`critical`, or in a handler, on a register the program can write: interrupts are off, so if\nonly the program changes it, no handler can run to do so and the wait never ends. Add\n`within T ms else { ... }`, or wait outside.\n\n    let v = critical { wait change Board.leds from 0 };\n",
-        30 => "klc's own warning (every command reports it). A `consuming` register (reading it has a\nside effect: a FIFO's next byte) read twice in one statement, where the order of the reads\nis easy to misjudge. Read it once into a variable: `let v = Uart.rx_data;`.\n\n    let a = pair(Uart.rx_data, Uart.rx_data);   // two reads, two bytes\n",
+        // L3's: on the compiler's facts.
+        19 => "A `use m;` that no qualified name `m.x` goes through, or a name in `use m.{a, b}` that no\nname of the file resolves to. The fix removes the name from the list, or the whole `use`; a\nlist whose names all go but whose module a qualified `m.x` still needs becomes `use m;`.\nA module can add to a program just by being loaded: a device, an `interrupt` or `every`\nhandler, an `export fn`, a `test fn` (`klc test` runs those of every loaded module), or a\ntrait `impl` for a type defined elsewhere (an operator, a `Drop`). A `use` that loads such a\nmodule (itself or through the modules it uses) is reported as a whole only if the module\nstays loaded without it: removing it could change what the program does with no error.\n\n    use json.{Json, Obj};       // before: `Obj` is never used\n    use json.{Json};            // after (--fix)\n",
+        20 => "A parameter the function's body never reads. Off by default: a function often takes a\nparameter it doesn't need because of what calls it (a table of handlers of one type). Not\nreported: `self`, names starting with `_`, functions without a body, `extern` and `export`\nfunctions, closures, trait methods and their `impl`s, and functions named as values (a\nfunction type fixes their parameters). The fix renames it `_name`, which says it is unused\non purpose (no fix when `_name` is taken in the function).\n\n    fn add_helper(name: str, f: i64) -> i64 { f + 1 }      // before\n    fn add_helper(_name: str, f: i64) -> i64 { f + 1 }     // after (--fix)\n",
+        21 => "A local declared `var` that nothing ever changes: no assignment to it or into it, no writable\nview of it (`&x`, `x[..]`, a `var self` method called on it, a lend to a `*T` or `[]T`\nparameter), no `append`, `push` or other change of a `[dyn]` in it, no closure writing it,\nno `FnMut` call of it. In Kl `var` does more than allow assignment: `&x` of a `var` is a\nwritable view, which keeps everyone else off `x` while it lives. So a needless `var` misleads\nthe reader and makes borrows stricter than they need be. A `&x` or `x[..]` given where a\nread-only view is wanted needs nothing, nor does a view held in a `let` and only read; a\nraw pointer made from `x` counts (C may write through it). A local never used at all is\n`unused_variable`'s. The fix writes `let` for `var` (for a let-else's pattern, when none of\nits bindings is changed).\n\n    var has_recv = caps.len > 0;    // before: never changed\n    let has_recv = caps.len > 0;    // after (--fix)\n",
+        22 => "A method takes `var self` but never needs it: nothing writes through `self`, takes a writable\nview of a place in it, calls a `var self` method on it that needs it, or uses `self` as a\nwritable pointer (returns it, passes it, captures it in a closure). A method it calls on\n`self` that needn't take `var self` either needs nothing: methods that call only each other\nare reported together. `var self` makes every call take a writable view of the receiver: it\nneeds a `var` receiver and shuts out every other view of it during the call; `self` lets\nread-only callers in. Not reported: trait methods and their `impl`s\n(the trait fixes the receiver; `Drop.drop` always takes `var self`), and a method ever named\nas a value (`P.sum` as a `fn(*P) -> i64`: function types must match exactly). The fix\ndeletes `var `; for a `pub` method it is an API change (a caller holding the method as a\nvalue of a written `fn(*T)` type stops compiling), so `--fix` applies it only to private\nmethods (not to one calling such a `pub` method), and the editor offers it for the others.\n\n    fn is_aggregate(var self, t: i64) -> bool {      // before\n    fn is_aggregate(self, t: i64) -> bool {          // after\n",
+        23 => "klc's own warning (every command reports it). A struct or enum literal of a type with a\n`Drop` whose value can be all zero while it is live. Kl takes an all-zero value as \"not live\"\n(what a move leaves behind), so its `drop` would never run. Give the type a field that is\nnon-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a\nvariant that is never live first. If an all-zero value is meant to be \"not live\", say so with\n`#[allow(all_zero_drop)]` on the type: that silences it for every literal of the type.\n\n    struct Indent { prev: i64 }     // impl Drop for Indent { ... }\n    let g = Indent { prev: 0 };     // all zero: a `drop` never runs on it\n",
+        24 => "klc's own warning (every command reports it). An owner is dropped (at the end of its block,\nor a temporary at the end of its statement) while a raw pointer made from it may still be\nused: the memory is freed, or its `Drop` runs, under the pointer. If anything still uses the\npointer (C code, a structure of raw pointers), keep the memory alive with `forget(x)`; if\nnothing does, say so with `drop(x)` before that point. For a temporary, keep the value in a\nvariable and make the pointer from that.\n\n    let buf = format(\"q6\");\n    keep(&buf[0] as *raw u8);       // a raw pointer made from `buf`\n}                                   // `buf` is dropped here, freeing that memory\n",
+        25 => "klc's own warning (every command reports it). `free` of a `box T` whose `T` is a type\nparameter frees the box only (`free` is shallow): for a `T` that owns memory (a `String`, a\n`[dyn]` array) that leaks. Return or store the value, give it back to the caller, require\n`T: Copy`, or use `drop`, which frees the box and what it holds.\n\n    fn done<T>(b: box T) { free(b); }     // a `T` that owns memory leaks\n    fn done<T>(b: box T) { drop(b); }     // frees both\n",
+        26 => "klc's own warning (every command reports it). A closure written as a statement and never\ncalled: making a closure runs nothing. Call it (`(|x| ...)(5)`), or give it to a function that\ncalls it.\n\n    |x: i64| x + 1;                 // made and dropped: nothing runs\n",
+        27 => "klc's own warning (every command reports it). An `unsafe` block holds nothing that needs\nit: `unsafe` is for following raw pointers, converting them to views or owners, freeing them,\nand calling C functions. Remove it (the editor's quick fix does).\n\n    for x in unsafe { xs } { ... }  // before\n    for x in xs { ... }             // after\n",
+        28 => "klc's own warning (every command reports it). A writable view (`*T`) made from a raw\npointer, of a `T` that owns memory: an assignment through the view drops the old value, so\nthe memory must already hold a valid `T`. Memory from C (`c.malloc`), or recycled, holds no\nvalue, only bytes. Write uninitialised memory through the raw pointer (`*r = v`,\n`(*r).f = v`), which drops nothing, and make the view after that.\n\n    let p: *Node = &*r;             // a writable view of what `r` points at\n    *p = Node { ... };              // drops the old `Node`: there must be one\n",
+        29 => "klc's own warning (every command reports it). A closure that holds views is passed to its\nbody by copy, so a large one (here, one holding a big array or tuple) is copied at each call.\nBind the part of the captured value it needs to a `let` first, so that it captures only that.\n\n    let t = (&acc, big);            // big: [9]i64\n    let heavy = |i: i64| *t.0 += t.1[i];    // 80 bytes, copied at each call\n",
+        30 => "klc's own warning (every command reports it). `drop(x)` or `forget(x)` of a value that owns\nno memory and has no `Drop`: the value is copied, and nothing frees or drops it, so the call\ndoes nothing. Remove it.\n\n    forget(n);                      // n: i64\n",
+        31 => "klc's own warning (every command reports it). Two range patterns of a `match` share an\nendpoint: the value at both ends goes to the arm above, which is often not what was meant.\nIf the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out `b`).\n\n    0..=50 => \"low\",\n    50..=100 => \"mid\",              // 50 is \"low\"\n",
+        32 => "klc's own warning (every command reports it). A `Display` (or `Debug`) `fmt` that prints\n`self` with the trait it is writing calls this `fmt` again, without end. Write its fields\n(`f.write(self.x)`), or print it the other way (`write_debug` in `Display`).\n\n    impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }\n",
+        33 => "klc's own warning (every command reports it). A `wait change` with no timeout inside\n`critical`, or in a handler, on a register the program can write: interrupts are off, so if\nonly the program changes it, no handler can run to do so and the wait never ends. Add\n`within T ms else { ... }`, or wait outside.\n\n    let v = critical { wait change Board.leds from 0 };\n",
+        34 => "klc's own warning (every command reports it). A `consuming` register (reading it has a\nside effect: a FIFO's next byte) read twice in one statement, where the order of the reads\nis easy to misjudge. Read it once into a variable: `let v = Uart.rx_data;`.\n\n    let a = pair(Uart.rx_data, Uart.rx_data);   // two reads, two bytes\n",
         _ => "klc's own warning (every command reports it). `critical` in an `interrupt` or `every`\nhandler, which already runs with interrupts off (under Linux, with the timer signal blocked):\nit has no effect. A handler takes no attributes, so only `klc lint` (`-A useless_critical`, or\na `.kllint`) can allow it.\n\n    interrupt Ctl.beat { critical { Board.leds = 1; } }\n",
     }
 }
@@ -829,10 +844,7 @@ struct FileFix {
     path: String,
     old: String,
     new: String,
-    /// Each chosen fix's lint.
-    lints: [dyn]i64,
-    /// The file's edits and the chosen fixes (`Run.found` indexes; `lints` in this order), for
-    /// trying a part of them.
+    /// The file's edits and the chosen fixes (`Run.found` indexes), for trying a part of them.
     edits: [dyn]FileEdit,
     keep: [dyn]i64,
 }
@@ -855,28 +867,69 @@ fn fixed_ok(before: *const Run, after: *const Run, ff: []const FileFix) -> bool 
         return false;
     }
     for xi in 0..ff.len {
-        if !dropped(before, after, ff[xi].path[..], ff[xi].lints[..]) {
+        if !dropped(before, after, &ff[xi], ff[xi].keep[..]) {
             return false;
         }
     }
     true
 }
 
-/// Has the file at `path` fewer diagnostics of each lint in `lints` (one entry a fix) by at
-/// least the number of its fixes?
-fn dropped(before: *const Run, after: *const Run, path: str, lints: []const i64) -> bool {
+/// Has `x`'s file fewer diagnostics of each lint fixed by `sel` (`Run.found` indexes) by at
+/// least the number of its fixes? For `needless_var_self`, whose fix can make another method
+/// need only `self` (one that called the fixed one on its `self`): is each fixed diagnostic gone
+/// from where its edits moved it (L3)?
+fn dropped(before: *const Run, after: *const Run, x: *const FileFix, sel: []const i64) -> bool {
+    let path = x.path[..];
     for l in 0..lint_rules.COUNT {
         var n = 0;
-        for y in lints {
-            if y == l {
+        for j in sel {
+            if before.found[j].lint == l {
                 n += 1;
             }
         }
-        if n > 0 && count_in(after, path, l) > count_in(before, path, l) - n {
+        if n == 0 {
+            continue;
+        }
+        if l == lint_rules.NEEDLESS_VAR_SELF {
+            for j in sel {
+                if before.found[j].lint == l && still_at(before, after, x, sel, before.found[j].d.span.lo) {
+                    return false;
+                }
+            }
+        } else if count_in(after, path, l) > count_in(before, path, l) - n {
             return false;
         }
     }
     true
+}
+
+/// Is a `needless_var_self` diagnostic reported where the one at `pos` (in `before`) is after
+/// the edits of `sel` in `x`'s file?
+fn still_at(before: *const Run, after: *const Run, x: *const FileFix, sel: []const i64, pos: u32) -> bool {
+    let kb = before.a.src.file_at(pos);
+    var at = pos as i64 - before.a.src.files[kb].base;
+    var d = 0;
+    for e in x.edits.iter() {
+        var chosen = false;
+        for j in sel {
+            if j == e.fix {
+                chosen = true;
+            }
+        }
+        if chosen && e.hi <= at {
+            d += e.text.len - (e.hi - e.lo);
+        }
+    }
+    at += d;
+    for f in after.found.iter() {
+        if f.lint == lint_rules.NEEDLESS_VAR_SELF && path_at(&after.a.src, f.d.span.lo) == x.path {
+            let ka = after.a.src.file_at(f.d.span.lo);
+            if f.d.span.lo as i64 - after.a.src.files[ka].base == at {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The fixes `sel` (a subset of `x.keep`) alone in `x`'s file, over its old text, with the files
@@ -887,11 +940,7 @@ fn try_fixes(path: str, o: *const Opts, before: *const Run, x: *const FileFix, s
         return Ok(false);
     }
     let after = analyze(path, o)?;
-    var lints: [dyn]i64 = [];
-    for j in sel {
-        lints.push(before.found[j].lint);
-    }
-    if !after.a.failed && !after.a.diags.has_errors() && dropped(before, &after, x.path[..], lints[..]) {
+    if !after.a.failed && !after.a.diags.has_errors() && dropped(before, &after, x, sel) {
         return Ok(true);
     }
     let _ = write(x.path[..], x.old[..]);
@@ -1121,11 +1170,7 @@ fn round_fixes(r: *const Run, cfg: *const Config, lv: *const Lv, canon: *collect
         let keep = lint_fix.choose(edits[..]);
         let old = src.files[k].text.clone();
         let new = lint_fix.apply(old[..], edits[..], keep[..]);
-        var lints: [dyn]i64 = [];
-        for j in keep.iter() {
-            lints.push(r.found[*j].lint);
-        }
-        out.push(FileFix { path: src.files[k].path.clone(), old: old, new: new, lints: lints, edits: edits, keep: keep });
+        out.push(FileFix { path: src.files[k].path.clone(), old: old, new: new, edits: edits, keep: keep });
     }
     out
 }

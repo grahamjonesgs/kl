@@ -1,0 +1,12 @@
+// A module of unused_import's test (main.kl): loaded for its `impl`.
+use shapes;
+
+pub trait Corners {
+    fn corners(self) -> i64;
+}
+
+impl Corners for shapes.Sq {
+    fn corners(self) -> i64 {
+        4
+    }
+}

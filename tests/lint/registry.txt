@@ -33,3 +33,7 @@ recursive_fmt correctness warn
 wait_without_timeout correctness warn
 consuming_read_twice correctness warn
 useless_critical clarity warn
+unused_import unused warn
+unused_param unused allow
+needless_var clarity warn
+needless_var_self clarity warn

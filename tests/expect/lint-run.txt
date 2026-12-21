@@ -14,6 +14,11 @@ err| 5 |     return total;
 err|   |     ^^^^^^^^^^^^
 err|   = help: write the value alone, as the body's last expression
 err|   = note: lint `needless_return` (style)
+err| tests/run/array_sum.kl:28:9: warning: `small` is never changed, so it needn't be a `var`
+err| 28 |     var small: [3]i64 = [100, 200, 300];
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/arrays.kl
 status 0
@@ -1053,6 +1058,11 @@ status 0
 
 == lint tests/run/c_library/main.kl
 status 0
+err| tests/run/c_library/main.kl:46:9: warning: `msg` is never changed, so it needn't be a `var`
+err| 46 |     var msg = format(if polite { "dear " } else { "hey " }, s);
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/c_library/main.kl:64:5: warning: this cast does nothing: the value's type is `i64` already
 err| 64 |     os.args().len as i64
 err|    |     ^^^^^^^^^^^^^^^^^^^^
@@ -1084,12 +1094,22 @@ status 0
 
 == lint tests/run/checked_double_free.kl
 status 0
+err| tests/run/checked_double_free.kl:4:9: warning: `buf` is never changed, so it needn't be a `var`
+err| 4 |     var buf = alloc([]u8, 16);
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/checked_each_shrink.kl
 status 0
 
 == lint tests/run/checked_every.kl
 status 0
+err| tests/run/checked_every.kl:17:9: warning: `local` is never changed, so it needn't be a `var`
+err| 17 |     var local = [1, 2, 3];
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/checked_free_middle.kl
 status 0
@@ -1143,6 +1163,11 @@ status 0
 
 == lint tests/run/closures_capture.kl
 status 0
+err| tests/run/closures_capture.kl:61:9: warning: `s` is never changed, so it needn't be a `var`
+err| 61 |     var s = format("abc");
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/closures_capture_apart.kl
 status 0
@@ -1164,6 +1189,11 @@ status 0
 
 == lint tests/run/closures_forward.kl
 status 0
+err| tests/run/closures_forward.kl:118:9: warning: `counter` is never changed, so it needn't be a `var`
+err| 118 |     var counter = move |i: i64| {
+err|     |         ^^^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/closures_forward_capture.kl
 status 0
@@ -1188,6 +1218,11 @@ status 0
 
 == lint tests/run/closures_kinds_reads.kl
 status 0
+err| tests/run/closures_kinds_reads.kl:96:9: warning: `x` is never changed, so it needn't be a `var`
+err| 96 |     var x = 5;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/closures_lib_rewrites.kl
 status 0
@@ -1200,12 +1235,32 @@ status 0
 
 == lint tests/run/closures_move_through.kl
 status 0
+err| tests/run/closures_move_through.kl:7:9: warning: `c` is never changed, so it needn't be a `var`
+err| 7 |     var c = move || *p += 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/closures_move_through.kl:9:9: warning: `d` is never changed, so it needn't be a `var`
+err| 9 |     var d = move |i: i64| xs[i] = 7;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/closures_move_through.kl:20:9: warning: `c` is never changed, so it needn't be a `var`
+err| 20 |     var c = move || w();
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/closures_names/main.kl
 status 0
 
 == lint tests/run/closures_nested_template.kl
 status 0
+err| tests/run/closures_nested_template.kl:29:9: warning: `g` is never changed, so it needn't be a `var`
+err| 29 |     var g = move || {
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/closures_option.kl
 status 0
@@ -1409,6 +1464,11 @@ err| 50 |     let total = {
 err|    |         ^^^^^
 err|   = help: write its value as the block's last expression
 err|   = note: lint `let_and_return` (style)
+err| tests/run/defer.kl:77:9: warning: `b` is never changed, so it needn't be a `var`
+err| 77 |     var b = Buf { data: alloc([]u8, 8) };
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/display_patterns.kl
 status 0
@@ -1492,12 +1552,22 @@ status 0
 
 == lint tests/run/dyn_closures.kl
 status 0
+err| tests/run/dyn_closures.kl:72:9: warning: `c` is never changed, so it needn't be a `var`
+err| 72 |     var c: box dyn FnMut(i64) = box |x| print(x, " ");
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/dyn_coerce.kl
 status 0
 
 == lint tests/run/dyn_drop.kl
 status 0
+err| tests/run/dyn_drop.kl:97:9: warning: `g` is never changed, so it needn't be a `var`
+err| 97 |     var g: box dyn Shape = null;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/dyn_every.kl
 status 0
@@ -1513,6 +1583,11 @@ status 0
 
 == lint tests/run/dyn_iter.kl
 status 0
+err| tests/run/dyn_iter.kl:67:9: warning: `view` is never changed, so it needn't be a `var`
+err| 67 |     var view: *dyn Iterator<Item = i64> = &rr;
+err|    |         ^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/dyn_many.kl
 status 0
@@ -1553,6 +1628,11 @@ status 0
 
 == lint tests/run/dyn_print.kl
 status 0
+err| tests/run/dyn_print.kl:63:9: warning: `n` is never changed, so it needn't be a `var`
+err| 63 |     var n: box dyn Shape = null;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/dyn_print_nested.kl
 status 0
@@ -1608,6 +1688,21 @@ err|   = note: lint `match_bool` (style)
 
 == lint tests/run/equality.kl
 status 0
+err| tests/run/equality.kl:50:9: warning: `empty` is never changed, so it needn't be a `var`
+err| 50 |     var empty: [dyn]i64 = [];
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/equality.kl:107:9: warning: `hx` is never changed, so it needn't be a `var`
+err| 107 |     var hx = Holder { p: alloc(i64), f: twice };
+err|     |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/equality.kl:108:9: warning: `hy` is never changed, so it needn't be a `var`
+err| 108 |     var hy = Holder { p: alloc(i64), f: twice };   // the same value, another box
+err|     |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/equality_shared.kl
 status 0
@@ -1686,6 +1781,11 @@ status 0
 
 == lint tests/run/ffi_ext/main.kl
 status 0
+err| tests/run/ffi_ext/main.kl:15:9: warning: `other` is never changed, so it needn't be a `var`
+err| 15 |     var other: i64 = 0x5_A5A5_0000;
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/ffi_float/main.kl
 status 0
@@ -1780,6 +1880,11 @@ status 0
 
 == lint tests/run/float_methods.kl
 status 0
+err| tests/run/float_methods.kl:25:9: warning: `v` is never changed, so it needn't be a `var`
+err| 25 |     var v = 9.0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/float_sci.kl
 status 0
@@ -1829,6 +1934,16 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/generics_enums.kl
 status 0
+err| tests/run/generics_enums.kl:13:21: warning: `l` is never changed, so it needn't be a `var`
+err| 13 |                 var l = alloc(Tree<T>);
+err|    |                     ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/generics_enums.kl:14:21: warning: `r` is never changed, so it needn't be a `var`
+err| 14 |                 var r = alloc(Tree<T>);
+err|    |                     ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/generics_every.kl
 status 0
@@ -1844,6 +1959,11 @@ status 0
 
 == lint tests/run/generics_modules/main.kl
 status 0
+err| tests/run/generics_modules/main.kl:9:9: warning: `ps` is never changed, so it needn't be a `var`
+err| 9 |     var ps = geo.corners();
+err|   |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/generics_nested.kl
 status 0
@@ -1981,6 +2101,11 @@ status 0
 
 == lint tests/run/generics_structs.kl
 status 0
+err| tests/run/generics_structs.kl:86:9: warning: `e` is never changed, so it needn't be a `var`
+err| 86 |     var e: Stack<u8> = Stack.new();
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/generics_views.kl
 status 0
@@ -2169,6 +2294,11 @@ err| 18 | fn grab<U>(u: U) -> bool { forget(u); true }
 err|    |    ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/gtraits_drop_unreached_cycle.kl:19:33: warning: `n` is never changed, so it needn't be a `var`
+err| 19 | fn help<U>(k: i64) -> i64 { var n = 0; if k == 0 { return 0; } print(""); keep.<W<U>>(W { x: [], live: false }); n }
+err|    |                                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/gtraits_drop_unreached_cycle.kl:21:202: warning: `z2` is never read
 err| 21 | impl<T> Drop for V<T> { fn drop(var self) { var n = 0; if self.live { let pa0: V<W<T>> = V { x: [], live: false }; let p0: P<V<W<T>>, T> = P { a: pa0, b: mk2.<T>(), n: 1 }; forget(p0.b); mk.<T>(); let z2 = mk.<T>().live; } n = n + 0; } }
 err|    |                                                                                                                                                                                                          ^^
@@ -2182,6 +2312,11 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/gtraits_every/main.kl
 status 0
+err| tests/run/gtraits_every/main.kl:6:1: warning: module `big` is never used
+err| 6 | use big;
+err|   | ^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
 
 == lint tests/run/gtraits_impl_bound_self_proj.kl
 status 0
@@ -2527,6 +2662,11 @@ status 0
 
 == lint tests/run/let_patterns.kl
 status 0
+err| tests/run/let_patterns.kl:42:9: warning: `v` is never changed, so it needn't be a `var`
+err| 42 |     var v = Shape.Rect(5, 6);
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/library_methods.kl
 status 0
@@ -2661,6 +2801,11 @@ err| 18 |     fn same(var self) { self.x = self.x; }
 err|    |                         ^^^^^^^^^^^^^^^
 err|   = help: the right-hand side was probably meant to be something else
 err|   = note: lint `self_assign` (correctness)
+err| tests/run/lifetimes_two_kl_only_callee_locals.kl:22:9: warning: `v` is never changed, so it needn't be a `var`
+err| 22 |     var v = u;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/lifetimes_two_kl_only_callee_locals.kl:30:13: warning: `s2` is never read
 err| 30 |         let s2 = format("b");
 err|    |             ^^
@@ -2837,27 +2982,62 @@ status 0
 
 == lint tests/run/lifetimes_xpart_g01_a6_k7w.kl
 status 0
+err| tests/run/lifetimes_xpart_g01_a6_k7w.kl:10:19: warning: `touch` takes `var self` but never changes `self`
+err| 10 | impl S { fn touch(var self) -> i64 { self.r1[0] } }
+err|    |                   ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 
 == lint tests/run/lifetimes_xpart_g02_a7_nested.kl
 status 0
+err| tests/run/lifetimes_xpart_g02_a7_nested.kl:9:19: warning: `touch` takes `var self` but never changes `self`
+err| 9 | impl S { fn touch(var self) -> i64 { self.r1[0] } }
+err|   |                   ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
+err| tests/run/lifetimes_xpart_g02_a7_nested.kl:11:15: warning: `m` takes `var self` but never changes `self`
+err| 11 | impl O { fn m(var self) -> i64 { self.s.touch() } }
+err|    |               ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 
 == lint tests/run/lifetimes_xpart_g03_a8_fnvalue.kl
 status 0
 
 == lint tests/run/lifetimes_xpart_g04_a10_chain.kl
 status 0
+err| tests/run/lifetimes_xpart_g04_a10_chain.kl:8:19: warning: `touch` takes `var self` but never changes `self`
+err| 8 | impl S { fn touch(var self) -> i64 { self.r1[0] } }
+err|   |                   ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 
 == lint tests/run/lifetimes_xpart_g05_a11_drop.kl
 status 0
+err| tests/run/lifetimes_xpart_g05_a11_drop.kl:7:19: warning: `touch` takes `var self` but never changes `self`
+err| 7 | impl S { fn touch(var self) -> i64 { self.r1[0] } }
+err|   |                   ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 
 == lint tests/run/lifetimes_xpart_g06_vb1_storeback.kl
 status 0
+err| tests/run/lifetimes_xpart_g06_vb1_storeback.kl:7:13: warning: `skip` takes `var self` but never changes `self`
+err| 7 |     fn skip(var self) -> str { self.src[1..] }
+err|   |             ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 
 == lint tests/run/lifetimes_xpart_g07_q1_static_storeback.kl
 status 0
 
 == lint tests/run/lifetimes_xpart_g09_c06_control.kl
 status 0
+err| tests/run/lifetimes_xpart_g09_c06_control.kl:6:19: warning: `touch` takes `var self` but never changes `self`
+err| 6 | impl S { fn touch(var self) -> i64 { self.r1[0] } }
+err|   |                   ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 
 == lint tests/run/lifetimes_xpart_g11_take_peeked.kl
 status 0
@@ -2913,6 +3093,11 @@ status 0
 
 == lint tests/run/lifetimes_xpart_w14_unrelated_tuple.kl
 status 0
+err| tests/run/lifetimes_xpart_w14_unrelated_tuple.kl:26:9: warning: `t` is never changed, so it needn't be a `var`
+err| 26 |     var t = (c, &v3);
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lifetimes_xpart_w15_param_copy.kl
 status 0
@@ -3159,6 +3344,11 @@ status 0
 
 == lint tests/run/lt1pc_br_l05_ld722_plain_field.kl
 status 0
+err| tests/run/lt1pc_br_l05_ld722_plain_field.kl:6:9: warning: `ps` is never changed, so it needn't be a `var`
+err| 6 |     var ps = P { s: "lit", n: 1 };
+err|   |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lt1pc_br_l06_for_ref_f8prog.kl
 status 0
@@ -3821,6 +4011,11 @@ status 0
 
 == lint tests/run/lt2x_gv02_closure_static_store.kl
 status 0
+err| tests/run/lt2x_gv02_closure_static_store.kl:11:13: warning: `f` is never changed, so it needn't be a `var`
+err| 11 |         var f = || { b = box P { n: 2 }; };
+err|    |             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lt2x_gv03_shadow_global_name.kl
 status 0
@@ -3868,6 +4063,11 @@ err|   = note: lint `self_assign` (correctness)
 
 == lint tests/run/lt3b_two_lts_struct_parts.kl
 status 0
+err| tests/run/lt3b_two_lts_struct_parts.kl:7:9: warning: `o` is never changed, so it needn't be a `var`
+err| 7 |     var o = O { r: &v1, w: &v2 };
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lts_append_via_copy_none.kl
 status 0
@@ -3915,6 +4115,11 @@ status 0
 
 == lint tests/run/lts_fix_s03d_arr_slice_call.kl
 status 0
+err| tests/run/lts_fix_s03d_arr_slice_call.kl:7:9: warning: `src` is never changed, so it needn't be a `var`
+err| 7 |     var src = format("hello");
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lts_for_ref_none.kl
 status 0
@@ -3924,6 +4129,11 @@ status 0
 
 == lint tests/run/lts_fu7_closure_capture_read.kl
 status 0
+err| tests/run/lts_fu7_closure_capture_read.kl:27:9: warning: `x` is never changed, so it needn't be a `var`
+err| 27 |     var x = W { vs: o, k: 1 };
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lts_fu7_closure_in_loop.kl
 status 0
@@ -4034,18 +4244,38 @@ status 0
 
 == lint tests/run/lts_w09_dyn_of_view_structs.kl
 status 0
+err| tests/run/lts_w09_dyn_of_view_structs.kl:7:9: warning: `src` is never changed, so it needn't be a `var`
+err| 7 |     var src = format("hello world src");
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lts_w10_box_of_view_struct.kl
 status 0
+err| tests/run/lts_w10_box_of_view_struct.kl:7:9: warning: `src` is never changed, so it needn't be a `var`
+err| 7 |     var src = format("hello world src");
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lts_w11_ptr_dyn_view_struct.kl
 status 0
 
 == lint tests/run/lts_w14_option_owning.kl
 status 0
+err| tests/run/lts_w14_option_owning.kl:7:9: warning: `src` is never changed, so it needn't be a `var`
+err| 7 |     var src = format("hello world src");
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/lts_w15_tuple_owning.kl
 status 0
+err| tests/run/lts_w15_tuple_owning.kl:7:9: warning: `src` is never changed, so it needn't be a `var`
+err| 7 |     var src = format("hello world src");
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/main_result_enum.kl
 status 0
@@ -4076,6 +4306,11 @@ status 0
 
 == lint tests/run/match_zeroed_inner.kl
 status 0
+err| tests/run/match_zeroed_inner.kl:15:9: warning: `b` is never changed, so it needn't be a `var`
+err| 15 |     var b = alloc((E, bool));
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/methods.kl
 status 0
@@ -4100,6 +4335,11 @@ status 0
 
 == lint tests/run/methods_self_read_loan.kl
 status 0
+err| tests/run/methods_self_read_loan.kl:12:9: warning: `p` is never changed, so it needn't be a `var`
+err| 12 |     var p = P { x: 1 };
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/methods_value_in_global.kl
 status 0
@@ -4112,6 +4352,11 @@ status 0
 
 == lint tests/run/modules_checked/main.kl
 status 0
+err| tests/run/modules_checked/main.kl:7:9: warning: `c` is never changed, so it needn't be a `var`
+err| 7 |     var c = cells.make(3);
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/modules_every/main.kl
 status 0
@@ -4219,6 +4464,11 @@ err| 32 |     b.close();
 err|    |     ^^^^^^^^^
 err|   = help: an `Err` here is lost: handle it, or write `let _ = ...;` to drop it on purpose
 err|   = note: lint `unused_result` (correctness)
+err| tests/run/os_file_empty.kl:34:9: warning: `bx` is never changed, so it needn't be a `var`
+err| 34 |     var bx = alloc(os.File);
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/os_file_empty.kl:38:9: warning: `left` is never read
 err| 38 |     let left = os.open(p)?;
 err|    |         ^^^^
@@ -4227,6 +4477,11 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/os_files.kl
 status 0
+err| tests/run/os_files.kl:81:9: warning: `w` is never changed, so it needn't be a `var`
+err| 81 |     var w = os.create(big)?;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/os_files.kl:83:9: warning: `i` is never read
 err| 83 |     for i in 0..65 {
 err|    |         ^
@@ -4445,6 +4700,11 @@ status 0
 
 == lint tests/run/scopes.kl
 status 0
+err| tests/run/scopes.kl:13:9: warning: `total` is never changed, so it needn't be a `var`
+err| 13 |     var total = 0;
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/sh2d3_try_into_generic.kl
 status 0
@@ -4454,6 +4714,11 @@ status 0
 
 == lint tests/run/sh5f1_r9_str_holders.kl
 status 0
+err| tests/run/sh5f1_r9_str_holders.kl:8:95: warning: `o` is never changed, so it needn't be a `var`
+err| 8 |     let n = v.iter().filter(|w| { var loc: [dyn]str = []; loc.push(**w); let k = loc.len; var o: Option<str> = Some(**w); k > 0 && o.is_some() }).count();
+err|   |                                                                                               ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/sh5f2_flow_case_param_labels.kl
 status 0
@@ -4777,6 +5042,11 @@ err| 142 | fn wr_u05_ro_str_elem(t: (*i64, *const i64)) { *t.0 += 1; print(*t.1,
 err|     |    ^^^^^^^^^^^^^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/tuplehole_parts_ok.kl:166:9: warning: `t` is never changed, so it needn't be a `var`
+err| 166 |     var t = (&p.x, &q.x); var x = t.0; var y = t.1; var i = 0; while i < 3 { bump2((y, x)); let u = (y, x); x = u.0; y = u.1; i += 1; }
+err|     |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/tuplehole_verify2_ok.kl
 status 0
@@ -4936,15 +5206,40 @@ err|   = note: lint `dead_code` (unused)
 
 == lint tests/run/vareview_core_b34c.kl
 status 0
+err| tests/run/vareview_core_b34c.kl:8:23: warning: `t` is never changed, so it needn't be a `var`
+err| 8 |         let m = { var t = i * 100; (0..2).map(|x| x + t) };
+err|   |                       ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_b34c.kl:9:23: warning: `t` is never changed, so it needn't be a `var`
+err| 9 |         let n = { var t = i * 1000; (0..2).map(|x| x + t) };
+err|   |                       ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_b34d.kl
 status 0
+err| tests/run/vareview_core_b34d.kl:6:13: warning: `t` is never changed, so it needn't be a `var`
+err| 6 |         var t = 5;
+err|   |             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_b34d.kl:15:13: warning: `t` is never changed, so it needn't be a `var`
+err| 15 |         var t = 50;
+err|    |             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_blk1.kl
 status 0
 
 == lint tests/run/vareview_core_blk2.kl
 status 0
+err| tests/run/vareview_core_blk2.kl:6:13: warning: `t` is never changed, so it needn't be a `var`
+err| 6 |         var t = 5;
+err|   |             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_blk3.kl
 status 0
@@ -4959,15 +5254,40 @@ err| 9 | fn grow<I: Iterator<Item = i64>, F: Fn(i64) -> i64>(it: I, f: F) -> i64
 err|   |    ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_cc2.kl:15:9: warning: `n` is never changed, so it needn't be a `var`
+err| 15 |     var n = 3;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_cc2.kl:17:9: warning: `m` is never changed, so it needn't be a `var`
+err| 17 |     var m = 2;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_df1.kl
 status 0
+err| tests/run/vareview_core_df1.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_df3.kl
 status 0
+err| tests/run/vareview_core_df3.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_df4.kl
 status 0
+err| tests/run/vareview_core_df4.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/vareview_core_df4.kl:13:60: warning: `it` is never read
 err| 13 |     let r3 = match mk(zs.into_iter().map(|x| x + k)) { E.A(it) => 8, E.B => 0 };
 err|    |                                                            ^^
@@ -4976,36 +5296,91 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/vareview_core_df5.kl
 status 0
+err| tests/run/vareview_core_df5.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_df6.kl
 status 0
+err| tests/run/vareview_core_df6.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_df7.kl
 status 0
+err| tests/run/vareview_core_df7.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en1.kl
 status 0
+err| tests/run/vareview_core_en1.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en10.kl
 status 0
+err| tests/run/vareview_core_en10.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en11.kl
 status 0
+err| tests/run/vareview_core_en11.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en12.kl
 status 0
+err| tests/run/vareview_core_en12.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en13.kl
 status 0
+err| tests/run/vareview_core_en13.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en14.kl
 status 0
+err| tests/run/vareview_core_en14.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en15.kl
 status 0
+err| tests/run/vareview_core_en15.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en16.kl
 status 0
+err| tests/run/vareview_core_en16.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/vareview_core_en16.kl:14:60: warning: `it` is never read
 err| 14 |     let r2 = match mk(ys.into_iter().map(|x| x + k)) { E.A(it) => 7, E.B => 0 };
 err|    |                                                            ^^
@@ -5014,27 +5389,82 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/vareview_core_en2.kl
 status 0
+err| tests/run/vareview_core_en2.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en3.kl
 status 0
+err| tests/run/vareview_core_en3.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en4.kl
 status 0
+err| tests/run/vareview_core_en4.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en5.kl
 status 0
+err| tests/run/vareview_core_en5.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en6.kl
 status 0
+err| tests/run/vareview_core_en6.kl:5:9: warning: `k` is never changed, so it needn't be a `var`
+err| 5 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en7.kl
 status 0
+err| tests/run/vareview_core_en7.kl:5:9: warning: `k` is never changed, so it needn't be a `var`
+err| 5 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_en9.kl
 status 0
+err| tests/run/vareview_core_en9.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_ex1.kl
 status 0
+err| tests/run/vareview_core_ex1.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 10;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_ex1.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_ex1.kl:26:9: warning: `k` is never changed, so it needn't be a `var`
+err| 26 |     var k = 2;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_ex1.kl:33:9: warning: `k` is never changed, so it needn't be a `var`
+err| 33 |     var k = 2;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/vareview_core_ex1.kl:35:9: warning: `first` is never read
 err| 35 |     let first = m.next();
 err|    |         ^^^^^
@@ -5043,12 +5473,27 @@ err|   = note: lint `unused_variable` (unused)
 
 == lint tests/run/vareview_core_fa1.kl
 status 0
+err| tests/run/vareview_core_fa1.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fa2.kl
 status 0
+err| tests/run/vareview_core_fa2.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fa2m.kl
 status 0
+err| tests/run/vareview_core_fa2m.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fa3.kl
 status 0
@@ -5057,60 +5502,185 @@ err| 6 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_fa3.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fa4.kl
 status 0
+err| tests/run/vareview_core_fa4.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fa5.kl
 status 0
+err| tests/run/vareview_core_fa5.kl:9:9: warning: `k` is never changed, so it needn't be a `var`
+err| 9 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fa6.kl
 status 0
+err| tests/run/vareview_core_fa6.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_fr1.kl
 status 0
+err| tests/run/vareview_core_fr1.kl:26:9: warning: `d` is never changed, so it needn't be a `var`
+err| 26 |     var d = Ctr { f: |x: i64| x * 2, i: 0, xs: mk(3) };
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_gov4.kl
 status 0
+err| tests/run/vareview_core_gov4.kl:12:9: warning: `k` is never changed, so it needn't be a `var`
+err| 12 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_lh1.kl
 status 0
+err| tests/run/vareview_core_lh1.kl:10:9: warning: `lim` is never changed, so it needn't be a `var`
+err| 10 |     var lim = 3;
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_own1.kl
 status 0
 
 == lint tests/run/vareview_core_own2.kl
 status 0
+err| tests/run/vareview_core_own2.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own2.kl:20:9: warning: `k` is never changed, so it needn't be a `var`
+err| 20 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own2.kl:29:9: warning: `k` is never changed, so it needn't be a `var`
+err| 29 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own2.kl:36:9: warning: `k` is never changed, so it needn't be a `var`
+err| 36 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own2.kl:42:9: warning: `k` is never changed, so it needn't be a `var`
+err| 42 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_own3.kl
 status 0
+err| tests/run/vareview_core_own3.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own3.kl:20:9: warning: `k` is never changed, so it needn't be a `var`
+err| 20 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own3.kl:27:9: warning: `k` is never changed, so it needn't be a `var`
+err| 27 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_own3.kl:33:9: warning: `k` is never changed, so it needn't be a `var`
+err| 33 |     var k = k0;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan1.kl
 status 0
+err| tests/run/vareview_core_pan1.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan2.kl
 status 0
+err| tests/run/vareview_core_pan2.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan3.kl
 status 0
+err| tests/run/vareview_core_pan3.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan4.kl
 status 0
+err| tests/run/vareview_core_pan4.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan5.kl
 status 0
+err| tests/run/vareview_core_pan5.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan6.kl
 status 0
+err| tests/run/vareview_core_pan6.kl:7:9: warning: `k` is never changed, so it needn't be a `var`
+err| 7 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pan7.kl
 status 0
+err| tests/run/vareview_core_pan7.kl:6:9: warning: `k` is never changed, so it needn't be a `var`
+err| 6 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_pm1.kl
 status 0
+err| tests/run/vareview_core_pm1.kl:8:9: warning: `k` is never changed, so it needn't be a `var`
+err| 8 |     var k = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_rcv.kl
 status 0
+err| tests/run/vareview_core_rcv.kl:12:9: warning: `k` is never changed, so it needn't be a `var`
+err| 12 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_tmp1.kl
 status 0
@@ -5124,6 +5694,11 @@ err| 11 | fn viewit<I: Iterator<Item = i64>>(w: *W<I>) -> Option<i64> { w.it.nex
 err|    |    ^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/vareview_core_tmp1.kl:20:65: warning: `a` is returned right after it is bound
 err| 20 |     let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
 err|    |                                                                 ^
@@ -5145,6 +5720,11 @@ err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
 err|   |        ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_1.kl:12:9: warning: `k` is never changed, so it needn't be a `var`
+err| 12 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_tmp1_2.kl
 status 0
@@ -5158,6 +5738,11 @@ err| 9 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_2.kl:12:9: warning: `k` is never changed, so it needn't be a `var`
+err| 12 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_tmp1_3.kl
 status 0
@@ -5171,6 +5756,11 @@ err| 7 |     fn peek(var self) -> Option<i64> { self.it.next() }
 err|   |        ^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_core_tmp1_3.kl:12:9: warning: `k` is never changed, so it needn't be a `var`
+err| 12 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/vareview_core_tmp1_3.kl:14:65: warning: `a` is returned right after it is bound
 err| 14 |     let r = { let a = W { it: mk(4).into_iter().map(c), n: 0 }; a }.it;
 err|    |                                                                 ^
@@ -5182,12 +5772,32 @@ err|   = note: lint `let_and_return` (style)
 
 == lint tests/run/vareview_core_va32d.kl
 status 0
+err| tests/run/vareview_core_va32d.kl:5:9: warning: `x` is never changed, so it needn't be a `var`
+err| 5 |     var x = 1;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_va34b.kl
 status 0
+err| tests/run/vareview_core_va34b.kl:9:17: warning: `t` is never changed, so it needn't be a `var`
+err| 9 |             var t = i * 10;
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_core_va34c.kl
 status 0
+err| tests/run/vareview_core_va34c.kl:9:13: warning: `t` is never changed, so it needn't be a `var`
+err| 9 |         var t = 100;
+err|   |             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_core_va34c.kl:14:17: warning: `t2` is never changed, so it needn't be a `var`
+err| 14 |             var t2 = i;
+err|    |                 ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_d03.kl
 status 0
@@ -5207,6 +5817,11 @@ err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_e12.kl:5:29: warning: `k` is never changed, so it needn't be a `var`
+err| 5 | fn f() -> Option<i64> { var k = 1; let w = W { f: || k }; let x: i64 = None?; Some(w.f() + x) }
+err|   |                             ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_e14.kl
 status 0
@@ -5223,6 +5838,11 @@ err| 4 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_e15.kl:5:28: warning: `w` is never changed, so it needn't be a `var`
+err| 5 | fn main() { var k = 1; var w = W { f: || k }; let r = loop { if k > 0 { break w.f(); } }; k = 9; print(r, "\n"); }
+err|   |                            ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_e20.kl
 status 0
@@ -5239,6 +5859,11 @@ err| 4 | fn h<T>(t: T) -> i64 { let x: Option<T> = None; 0 }
 err|   |                            ^
 err|   = help: name it `_x` to keep it
 err|   = note: lint `unused_variable` (unused)
+err| tests/run/vareview_esc_k06.kl:5:17: warning: `k` is never changed, so it needn't be a `var`
+err| 5 | fn main() { var k = 1; let c = || k; print(h(c), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_m05.kl
 status 0
@@ -5247,6 +5872,11 @@ err| 5 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_m05.kl:9:17: warning: `k` is never changed, so it needn't be a `var`
+err| 9 | fn main() { var k = 1; let p = pr(mk(), || k); let q = wrapc(p); print(q.a.b(), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_m08.kl
 status 0
@@ -5255,6 +5885,16 @@ err| 5 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_m08.kl:7:17: warning: `k` is never changed, so it needn't be a `var`
+err| 7 | fn main() { var k = 1; var xs = mk(); let c = move || { let q = || k; xs[0] + q() }; print(c(), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_esc_m08.kl:7:28: warning: `xs` is never changed, so it needn't be a `var`
+err| 7 | fn main() { var k = 1; var xs = mk(); let c = move || { let q = || k; xs[0] + q() }; print(c(), "\n"); }
+err|   |                            ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_m09.kl
 status 0
@@ -5263,9 +5903,24 @@ err| 5 | fn total<I: Iterator<Item = i64>>(it: I) -> i64 { var s = 0; for v in i
 err|   |    ^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_m09.kl:8:17: warning: `k` is never changed, so it needn't be a `var`
+err| 8 | fn main() { var k = 1; var xs = mk(); print(ap(move || xs[0] + k), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_esc_m09.kl:8:28: warning: `xs` is never changed, so it needn't be a `var`
+err| 8 | fn main() { var k = 1; var xs = mk(); print(ap(move || xs[0] + k), "\n"); }
+err|   |                            ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_m10.kl
 status 0
+err| tests/run/vareview_esc_m10.kl:8:17: warning: `k` is never changed, so it needn't be a `var`
+err| 8 | fn main() { var k = 1; let xs = mk(); let it = xs.into_iter().map(|i| i + k); let w = hold(move || 3); let p = P { a: it, b: w }; print(total(p.a) + p.b.f(), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_t02.kl
 status 0
@@ -5274,6 +5929,11 @@ err| 4 | fn pr<A, B>(a: A, b: B) -> P<A, B> { P { a: a, b: b } }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vareview_esc_t02.kl:6:28: warning: `p` is never changed, so it needn't be a `var`
+err| 6 | fn main() { var n = 0; var p = dup(|| n += 1); p.a(); p.b(); print(n, "\n"); }
+err|   |                            ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_t03.kl
 status 0
@@ -5304,15 +5964,35 @@ status 0
 
 == lint tests/run/vareview_esc_t09.kl
 status 0
+err| tests/run/vareview_esc_t09.kl:5:28: warning: `p` is never changed, so it needn't be a `var`
+err| 5 | fn main() { var n = 1; var p = pr(|x: i64| x + n, 5); let r = &p.b; n = 4; print(*r, "\n"); }
+err|   |                            ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_t10.kl
 status 0
+err| tests/run/vareview_esc_t10.kl:5:17: warning: `n` is never changed, so it needn't be a `var`
+err| 5 | fn main() { var n = 1; var p = pr(|x: i64| x + n, 5); let r = &p.b; *r = 4; print(p.a(0), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_esc_t11.kl
 status 0
+err| tests/run/vareview_esc_t11.kl:5:28: warning: `p` is never changed, so it needn't be a `var`
+err| 5 | fn main() { var n = 1; var p = pr(|| n += 1, 5); let f = p.a; f(); print(n, "\n"); }
+err|   |                            ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_tools_a1_fnbounds.kl
 status 0
+err| tests/run/vareview_tools_a1_fnbounds.kl:16:9: warning: `k` is never changed, so it needn't be a `var`
+err| 16 |     var k = 3;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_tools_a2_both.kl
 status 0
@@ -5325,21 +6005,71 @@ status 0
 
 == lint tests/run/vareview_tools_a5_nest.kl
 status 0
+err| tests/run/vareview_tools_a5_nest.kl:18:9: warning: `inner` is never changed, so it needn't be a `var`
+err| 18 |     var inner = move |x: i64| { var g = f; g(x); };
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_tools_a5_nest.kl:23:9: warning: `n` is never changed, so it needn't be a `var`
+err| 23 |     var n = 3;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_tools_a5_nest_alone.kl
 status 0
+err| tests/run/vareview_tools_a5_nest_alone.kl:18:9: warning: `inner` is never changed, so it needn't be a `var`
+err| 18 |     var inner = move |x: i64| { var g = f; g(x); };
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_tools_a5_nest_alone.kl:23:9: warning: `n` is never changed, so it needn't be a `var`
+err| 23 |     var n = 3;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_tools_a6_nest_plus.kl
 status 0
+err| tests/run/vareview_tools_a6_nest_plus.kl:18:9: warning: `inner` is never changed, so it needn't be a `var`
+err| 18 |     var inner = move |x: i64| { var g = f; g(x); };
+err|    |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_tools_a6_nest_plus.kl:23:9: warning: `zq` is never changed, so it needn't be a `var`
+err| 23 |     var zq = 1;
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_tools_a6_nest_plus.kl:26:9: warning: `n` is never changed, so it needn't be a `var`
+err| 26 |     var n = 3;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_tools_d1.kl
 status 0
+err| tests/run/vareview_tools_d1.kl:27:9: warning: `off` is never changed, so it needn't be a `var`
+err| 27 |     var off = 1;
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vareview_tools_g6.kl
 status 0
 
 == lint tests/run/vareview_tools_h1.kl
 status 0
+err| tests/run/vareview_tools_h1.kl:6:9: warning: `off` is never changed, so it needn't be a `var`
+err| 6 |     var off = 1;
+err|   |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/vareview_tools_h1.kl:7:9: warning: `q` is never changed, so it needn't be a `var`
+err| 7 |     var q = 2;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/run/vareview_tools_h1.kl:13:9: warning: `r` is never read
 err| 13 |     let r = &m;
 err|    |         ^
@@ -5359,6 +6089,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u1a.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u1b.kl
 status 0
@@ -5372,6 +6107,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u1b.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u2a.kl
 status 0
@@ -5380,6 +6120,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u2a.kl:13:9: warning: `k` is never changed, so it needn't be a `var`
+err| 13 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u2b.kl
 status 0
@@ -5388,6 +6133,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u2b.kl:14:9: warning: `k` is never changed, so it needn't be a `var`
+err| 14 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u2g.kl
 status 0
@@ -5396,6 +6146,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u2g.kl:14:9: warning: `k` is never changed, so it needn't be a `var`
+err| 14 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u3a.kl
 status 0
@@ -5404,6 +6159,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u3a.kl:14:9: warning: `k` is never changed, so it needn't be a `var`
+err| 14 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u3c.kl
 status 0
@@ -5412,6 +6172,11 @@ err| 9 | fn id<T>(x: T) -> T { x }
 err|   |    ^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/vaverify_u3c.kl:12:9: warning: `k` is never changed, so it needn't be a `var`
+err| 12 |     var k = 1;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vaverify_u4.kl
 status 0
@@ -5428,6 +6193,11 @@ err| 4 | fn tk<T>(o: Option<T>) -> i64 { var o = o; let x = take(&o); 1 }
 err|   |                                                ^
 err|   = help: name it `_x` to keep it
 err|   = note: lint `unused_variable` (unused)
+err| tests/run/vaverify_w3.kl:5:17: warning: `k` is never changed, so it needn't be a `var`
+err| 5 | fn main() { var k = 1; print(tk(Some(|| k)), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vbh_call_ok.kl
 status 0
@@ -5452,6 +6222,11 @@ status 0
 
 == lint tests/run/vbh_lend_const.kl
 status 0
+err| tests/run/vbh_lend_const.kl:3:51: warning: `b` is never changed, so it needn't be a `var`
+err| 3 | fn main() { var v: [dyn]i64 = []; v.push(11); var b = box W { r: &v }; let w: *const W = b; let c = &(*(*w).r)[0]; print(*c, " ", v.len, "\n"); }
+err|   |                                                   ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/vbh_lend_twice.kl
 status 0
@@ -5496,6 +6271,11 @@ status 0
 
 == lint tests/run/viewadapters_jkind.kl
 status 0
+err| tests/run/viewadapters_jkind.kl:45:9: warning: `x` is never changed, so it needn't be a `var`
+err| 45 |     var x = 5;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/viewadapters_library.kl
 status 0
@@ -5508,6 +6288,11 @@ status 0
 
 == lint tests/run/viewadapters_op_template.kl
 status 0
+err| tests/run/viewadapters_op_template.kl:22:9: warning: `k` is never changed, so it needn't be a `var`
+err| 22 |     var k = 3;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/viewadapters_owning.kl
 status 0
@@ -5575,12 +6360,32 @@ status 0
 
 == lint tests/run/viewstructs_fix_byvalue_item.kl
 status 0
+err| tests/run/viewstructs_fix_byvalue_item.kl:7:17: warning: `t` is never changed, so it needn't be a `var`
+err| 7 | fn main() { var t = format("hello world"); let w = Words { src: t[..], pos: 0 }; let a = w.get(); print(a.unwrap(), "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/viewstructs_fix_drop_moved.kl
 status 0
+err| tests/run/viewstructs_fix_drop_moved.kl:13:9: warning: `src` is never changed, so it needn't be a `var`
+err| 13 |     var src = format("hello world src");
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
+err| tests/run/viewstructs_fix_drop_moved.kl:14:9: warning: `s` is never changed, so it needn't be a `var`
+err| 14 |     var s = S { f: G { s: src[..] }, n: 0 };
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/viewstructs_fix_generic_impl_method.kl
 status 0
+err| tests/run/viewstructs_fix_generic_impl_method.kl:9:17: warning: `t` is never changed, so it needn't be a `var`
+err| 9 | fn main() { var t = format("hello world, a long enough text"); var w = Words { src: t[..], pos: 0 }; let a = w.get(1); w.pos = 2; print(a, "\n"); }
+err|   |                 ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/viewstructs_fix_print_owning.kl
 status 0
@@ -5674,6 +6479,11 @@ status 0
 
 == lint tests/run/viewstructs_ref_field.kl
 status 0
+err| tests/run/viewstructs_ref_field.kl:18:9: warning: `lx` is never changed, so it needn't be a `var`
+err| 18 |     var lx = Lexer { src: t[..], info: Info { name: "lexer" } };
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/viewstructs_results.kl
 status 0
@@ -5706,6 +6516,11 @@ err| 12 |     fn peek_ptr(var self) -> i64 {
 err|    |        ^^^^^^^^
 err|   = help: remove it, or call it
 err|   = note: lint `dead_code` (unused)
+err| tests/run/viewstructs_take_field.kl:12:17: warning: `peek_ptr` takes `var self` but never changes `self`
+err| 12 |     fn peek_ptr(var self) -> i64 {
+err|    |                 ^^^^^^^^
+err|   = help: take `self`: callers that hold only a read-only view can call it too
+err|   = note: lint `needless_var_self` (clarity)
 err| tests/run/viewstructs_take_field.kl:13:13: warning: `p` is never read
 err| 13 |         let p = &self.peeked;
 err|    |             ^
@@ -5735,6 +6550,11 @@ status 0
 
 == lint tests/run/wait_until_views.kl
 status 0
+err| tests/run/wait_until_views.kl:17:9: warning: `buf` is never changed, so it needn't be a `var`
+err| 17 |     var buf: [4]u32 = [1, 2, 3, 4];
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/run/word_count.kl
 status 0

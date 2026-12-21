@@ -13,7 +13,7 @@
 //! nothing) `handler_lang_calls`, on the instances.
 //!
 //! Relies on: hir.kl, types.kl, names.kl (`Names`, `TraitFn`), check.kl,
-//! dynobj.kl (vtable slots), device, wide, ast, diag.
+//! dynobj.kl (vtable slots), device, wide, ast, diag, merge.kl (`mark_name`, L3).
 //! Used by: pipeline.kl (`contexts` after check), mono.kl (`handler_checks`
 //! from `run_handled`).
 //!
@@ -36,6 +36,7 @@ use dynobj;
 use device;
 use wide;
 use names;
+use merge;
 
 /// `INT_MASK`'s address (target.rs's).
 let INT_MASK: u64 = 0xF00F_0000;
@@ -1147,6 +1148,10 @@ fn written(ck: *const check.Ck, key: str, pos: i64) -> String {
     if !mine && m >= 0 && m < ck.g.mods.imports.len {
         if let Some(im) = ck.g.mods.imports[m].get(&name) {
             mine = im.key == id;
+            if mine {
+                // (L3: the key is written as the name the `use` brings in.)
+                merge.mark_name(im);
+            }
         }
     }
     if mine {

@@ -111,6 +111,11 @@ status 0
 
 == lint tests/hw/fields.kl
 status 0
+err| tests/hw/fields.kl:18:9: warning: `lv` is never changed, so it needn't be a `var`
+err| 18 |     var lv: u8 = 0xFF;
+err|    |         ^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint tests/hw/fixed_cycles.kl
 status 0
@@ -186,6 +191,11 @@ status 0
 
 == lint tests/hw/random_hardware.kl
 status 0
+err| tests/hw/random_hardware.kl:7:1: warning: module `board` is never used
+err| 7 | use board;
+err|   | ^^^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
 
 == lint tests/hw/readback.kl
 status 0
@@ -251,3 +261,8 @@ status 0
 
 == lint tests/hw/whole_registers.kl
 status 0
+err| tests/hw/whole_registers.kl:11:9: warning: `v` is never changed, so it needn't be a `var`
+err| 11 |     var v: u16 = 0xF123;
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)

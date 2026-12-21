@@ -926,13 +926,13 @@ fn front_rec(path: str, given: Option<String>, target: str, m: str, lib: Option<
     src.add(text_arg(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: context };
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some(), no_disk: false, context: context, imports: record };
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
     }
     var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone() };
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: false, context: env.context.clone(), imports: env.imports };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
@@ -2265,9 +2265,10 @@ pub var LINT_FRONT_HOOK: Option<fn(*const ast.Module, *const merge.Modules, *con
 
 /// The lint pass (klc-tools' `lint`, lint_rules.kl `hook`; None in `klc`, so `build`, `run`,
 /// `test` and `check` never call it): `analyze_text` gives it the program at hook B, after the
-/// walks of views and before `ownstage.run_checked` consumes it, with the index and the sources,
-/// each read-only. Called only when the front end refused nothing (SELF_HOSTING_PLAN §86).
-pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const Source)> = None;
+/// walks of views and before `ownstage.run_checked` consumes it, with the index, the import
+/// records (merge.kl `take_imports`, L3) and the sources, each read-only. Called only when the
+/// front end refused nothing (SELF_HOSTING_PLAN §86).
+pub var LINT_HOOK: Option<fn(*const hir.Program, *const ide.Index, *const merge.ImportUses, *const Source)> = None;
 
 /// What the language server's analysis of a document found (klc's
 /// `driver::Front` less the tree and the program, and its `ide::take`): the
@@ -2394,7 +2395,8 @@ pub fn analyze_text_m(path: str, text: String, target: str, mmio: Option<str>, l
         }
         // (Hook B: `klc lint`'s rules read the program before the ownership stages change it.)
         if let Some(h) = LINT_HOOK {
-            h(&p, &rec, &csrc);
+            let iu = merge.take_imports();
+            h(&p, &rec, &iu, &csrc);
         }
         graph.GQUIET = true;
         var nreg = 0;

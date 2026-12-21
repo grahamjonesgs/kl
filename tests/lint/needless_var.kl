@@ -1,0 +1,87 @@
+// klc lint's `needless_var` (lint-design.md 3.11): a local declared `var` that nothing writes.
+// A write is an assignment to a place in it, a writable view of it that stays writable (`&x`
+// or `x[..]` given where only a read-only view is wanted is retyped read-only, and needs
+// nothing), a `var self` method called on it, a writable `match` binding written through, a
+// raw pointer made from it (C may write through one). Each `// lint: NAME` line must be
+// reported, nothing else. lintfix runs the program before and after `--fix`.
+// lint-run
+struct P {
+    x: i64,
+    y: i64,
+}
+
+struct B {
+    v: [dyn]i64,
+}
+
+impl P {
+    fn bump(var self) {
+        self.x += 1;
+    }
+
+    fn sum(self) -> i64 {
+        self.x + self.y
+    }
+}
+
+fn read(p: *const P) -> i64 {
+    p.x
+}
+
+fn write(p: *P) {
+    p.y = 7;
+}
+
+fn total(xs: []const i64) -> i64 {
+    var t = 0; // ok: assigned below
+    for x in xs.iter() {
+        t += *x;
+    }
+    t
+}
+
+fn zero(xs: []i64) {
+    xs[0] = 0;
+}
+
+fn main() {
+    var a = 1; // lint: needless_var
+    var b = 2; // ok: assigned
+    b += a;
+    var p = P { x: 1, y: 2 }; // lint: needless_var
+    print(read(&p), " ", p.sum(), "\n");
+    var q = P { x: 3, y: 4 }; // ok: a writable view given to `write`
+    write(&q);
+    var r = P { x: 5, y: 6 }; // ok: a `var self` method
+    r.bump();
+    var xs = [1, 2, 3]; // lint: needless_var
+    print(total(xs[..]), "\n");
+    var ys = [4, 5, 6]; // ok: a writable slice given to `zero`
+    zero(ys[..]);
+    var s = P { x: 7, y: 8 }; // ok: written through a view held in a `let`
+    let v = &s;
+    v.x = 9;
+    var t = P { x: 1, y: 1 }; // lint: needless_var
+    let w = &t;
+    print(w.x, "\n");
+    var o = [Some(B { v: [] })]; // ok: written through a writable `match` binding
+    match o[0] {
+        Some(z) => z.v.push(4),
+        None => {}
+    }
+    var o2 = [Some(B { v: [] })]; // lint: needless_var
+    match o2[0] {
+        Some(z) => print(z.v.len, "\n"),
+        None => {}
+    }
+    var n = 10; // ok: a raw pointer to it is written through
+    unsafe {
+        *(&n as *raw i64) = 11;
+    }
+    var unread = [0; 2]; // lint: needless_var
+    let _ = unread.len;
+    print(a, " ", b, " ", q.y, " ", r.x, " ", ys[0], " ", s.x, " ", n, "\n");
+    if let Some(z) = o[0] {
+        print(z.v[0], "\n");
+    }
+}

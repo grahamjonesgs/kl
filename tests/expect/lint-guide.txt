@@ -26,6 +26,11 @@ status 0
 
 == lint guide/guide-02-values-and-types-L166.kl
 status 0
+err| guide-02-values-and-types-L166.kl:2:9: warning: `d` is never changed, so it needn't be a `var`
+err| 2 |     var d = 0;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-02-values-and-types-L188.kl
 status 0
@@ -136,12 +141,22 @@ status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L132.kl
 status 0
+err| guide-05-structs-arrays-slices-strings-L132.kl:3:9: warning: `i` is never changed, so it needn't be a `var`
+err| 3 |     var i = 5;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-05-structs-arrays-slices-strings-L161.kl
 status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L229.kl
 status 0
+err| guide-05-structs-arrays-slices-strings-L229.kl:1:1: warning: module `cmp` is never used
+err| 1 | use cmp;
+err|   | ^^^^^^^^
+err|   = help: remove the `use`
+err|   = note: lint `unused_import` (unused)
 
 == lint guide/guide-05-structs-arrays-slices-strings-L284.kl
 status 0
@@ -202,6 +217,11 @@ status 0
 
 == lint guide/guide-06-ownership-and-borrowing-L130.kl
 status 0
+err| guide-06-ownership-and-borrowing-L130.kl:2:9: warning: `p` is never changed, so it needn't be a `var`
+err| 2 |     var p: *i64 = null;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-06-ownership-and-borrowing-L1397.kl
 status 0
@@ -499,6 +519,11 @@ status 0
 
 == lint guide/guide-10-generics-L304.kl
 status 0
+err| guide-10-generics-L304.kl:14:9: warning: `t` is never changed, so it needn't be a `var`
+err| 14 |     var t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
+err|    |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-10-generics-L338.kl
 status 0
@@ -517,6 +542,11 @@ status 0
 
 == lint guide/guide-10-generics-L580.kl
 status 0
+err| guide-10-generics-L580.kl:16:9: warning: `off` is never changed, so it needn't be a `var`
+err| 16 |     var off = 1;
+err|    |         ^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-10-generics-L59.kl
 status 0
@@ -882,6 +912,11 @@ status 0
 
 == lint guide/guide-18-bare-metal-L85.kl
 status 0
+err| guide-18-bare-metal-L85.kl:4:9: warning: `i` is never changed, so it needn't be a `var`
+err| 4 |     var i = 3;
+err|   |         ^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-19-interrupts-and-time-L171.kl
 status 0

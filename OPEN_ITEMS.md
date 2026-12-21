@@ -4596,6 +4596,32 @@ Open:
 - `klc --self-check dump-ast` and `dump-hir` now run (with the checks installed) where they ended
   in `klc-tools: not built yet`; no record or tool uses them.
 
+## L3: the compiler's facts and four rules (2026-12-21; SELF_HOSTING_PLAN §104)
+
+Branch `lint3` from int7 fbdbaea4; the lint design's L3. Done: `ide.wrote`/`wrote_call` and the
+import records (recording only, `check --record` against `check` the same), `unused_import`,
+`unused_param` (allow), `needless_var`, `needless_var_self`; the corrected oracle's numbers
+reproduced where klk still has the code (§104.2).
+
+Open:
+- klk itself has the hits (162 imports, 58 `var`s, 120 `var self`s of which 26 stay for `pub`,
+  23 parameters at -W): each rule's `--fix` on a copy checks clean, but nothing applied them to
+  klk (a separate clean-up step: they touch 60-odd modules, and main.kl's nine unnamed `use`s
+  of §100's note among them).
+- `needless_var` counts a `var self` method called on a local as a write even when the method
+  needn't take `var self` (only `needless_var_self` takes the fixed point); after that rule's
+  fixes a second `--fix` round can find more.
+- `needless_var_self` misses two kinds tests/run shows (§104.2): a method whose closure
+  captures `self` but only reads through it (closures_capture_workarounds `j3`, `j4`, `j7`: a
+  capture counts as a writable use), and a `*T` field of `self` used as a `var self` receiver
+  (lifetimes_xpart_g04 `m2`'s `self.sv.touch()`: lint_rules.kl's walk counts the field read as a
+  bare writable use; it should give a call edge, as `self` as a first argument does).
+- A writable view held in a struct field, a closure capture or a call's result (not a `let` or
+  pattern binding) still counts as a write when made: a few `var`s and `var self`s may be missed
+  (never reported wrongly).
+- `unused_import` decides "loads a module that adds" per program; a module shared by two roots
+  (klk's main.kl and tools.kl) is judged in each and reported if either reports it.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

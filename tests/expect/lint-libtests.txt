@@ -3,6 +3,11 @@
 
 == lint tests/libtests/child_tests.kl
 status 0
+err| tests/libtests/child_tests.kl:400:9: warning: `chunk` is never changed, so it needn't be a `var`
+err| 400 |     var chunk: [10000]u8 = ['x'; 10000];
+err|     |         ^^^^^
+err|   = help: declare it with `let`
+err|   = note: lint `needless_var` (clarity)
 err| tests/libtests/child_tests.kl:401:9: warning: `i` is never read
 err| 401 |     for i in 0..100 {
 err|     |         ^

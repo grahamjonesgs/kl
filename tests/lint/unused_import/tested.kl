@@ -1,0 +1,8 @@
+// A module of unused_import's test (main.kl): loaded for its `test fn`.
+pub fn twice(n: i64) -> i64 {
+    n * 2
+}
+
+test fn twice_works() {
+    assert(twice(2) == 4);
+}

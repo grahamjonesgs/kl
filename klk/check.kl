@@ -127,6 +127,10 @@ pub struct Fs {
     /// (`ro_pat`).
     bind_view: Option<View>,
     ro_pat: bool,
+    /// L3: what the scrutinee's writable view of owner parts needs writable (`bind_needs`), and
+    /// the locals bound as such views (`Ck.view_needs`): recording only.
+    bind_needs: [dyn]Span,
+    view_locals: collections.HashMap<i64, [dyn]Span>,
     /// In a `match` guard: the loops outside it (`guard_floor`).
     guard_floor: Option<i64>,
     /// A let-else's pattern for one name (option.rs's `only_name`): the
@@ -247,6 +251,8 @@ pub fn new_fs(ret: i64) -> Fs {
         raw_cast_operand: false,
         bind_view: None,
         ro_pat: false,
+        bind_needs: [],
+        view_locals: collections.HashMap.new(),
         guard_floor: None,
         only_name: None,
         closures: [],
@@ -422,6 +428,22 @@ pub struct Ck {
     /// `value_names`' items of a module, made once as klc's `item_names` caches them (SH6f1:
     /// a program with thousands of unknown names was quadratic in the lists' allocations).
     vn_cache: [dyn]ValueNames,
+    /// L3: the writable views of places made (`&x`, `x[..]`) while the index records, each with
+    /// the locals (or `self`) it needed writable: an `ide.wrote` once the view's type is final,
+    /// if it stayed writable (an argument of a `*const T` parameter is retyped `*const T`).
+    views_made: [dyn]ViewMade,
+    /// L3: the method whose receiver is being made (`method_call`), or -1: a `var self`
+    /// receiver's need is the callee's (`ide.wrote_call`).
+    recv_fid: i64,
+}
+
+/// L3: a writable view made (`Ck.views_made`): its expression and what it needed writable.
+pub struct ViewMade {
+    e: i64,
+    decls: [dyn]Span,
+    /// A use of a local bound as a writable view (`Fs.view_locals`): a write through it is
+    /// `wrote_place`'s, so only the uses that are no operand of `*`, `[]` or `.` count.
+    bare: bool,
 }
 
 /// The value names of module `m` an unknown name may mean: its constants (`consts`, in a
@@ -875,6 +897,9 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.handlers();
     ck.assoc_values();
     ck.closure_bodies();
+    if ck.g.rec.on {
+        ck.views_wrote();
+    }
     move_notes(&ck);
     ck
 }
@@ -1107,6 +1132,8 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         const_pre: [],
         assoc_out: [],
         vn_cache: [],
+        views_made: [],
+        recv_fid: -1,
     };
     var pre = take(&PRE);
     if let Some(p) = pre.pop() {
@@ -1331,6 +1358,9 @@ impl Ck {
         }
         let acc = self.place_access(x);
         let writable = is_write(&acc);
+        if writable && writable_view(&self.g.tys, want) {
+            self.wrote_place(x);
+        }
         let view = if writable { View.Mut } else { View.Const };
         let xt = self.ty_of(x);
         let ty = match self.g.tys.ty(xt) {
@@ -1574,6 +1604,14 @@ pub fn const_for_mut(tys: *const Tys, found: i64, want: i64) -> bool {
     }
 }
 
+/// Is `t` a writable view (`*T`, `[]T`, `*dyn T`)? (L3's `wrote_place` at a lend.)
+pub fn writable_view(tys: *const Tys, t: i64) -> bool {
+    match tys.ty(t) {
+        Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) | Type.DynPtr(_, View.Mut) => true,
+        _ => false,
+    }
+}
+
 /// The outermost view's kind, as a number (-1: none).
 pub fn outer_view(tys: *const Tys, t: i64) -> i64 {
     match tys.ty(t) {
@@ -1708,6 +1746,172 @@ impl Ck {
                 a
             }
             _ => access(AccessKind.Temp),
+        }
+    }
+
+    /// L3 (`klc lint`'s `needless_var`, `needless_var_self`): the place `p` is written where
+    /// `place_access` said `Write`: the `var` local it is rooted in, or the `self` whose writable
+    /// view reaches it, needed that (`ide.wrote`). Recording only, when the index records
+    /// (ARCHITECTURE invariant 15): the checker never reads it.
+    pub fn wrote_place(var self, p: i64) {
+        if !self.g.rec.on {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        self.needs_of(p, &ds);
+        for d in ds.iter() {
+            ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_place#1");
+        }
+    }
+
+    /// L3: a writable view `v` is used where only a writable view will do (a `var self`
+    /// method's receiver): `self`, if it is reached through it, needed `var self`.
+    pub fn wrote_view(var self, v: i64) {
+        if !self.g.rec.on {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        self.view_needs(v, &ds);
+        for d in ds.iter() {
+            ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_view#1");
+        }
+    }
+
+    /// L3: the receiver `r` of a `var self` method is a writable view of a place (`view`: of what
+    /// the view `r` reaches): what it needed writable, needed by the callee (`ide.wrote_call`,
+    /// when `method_call` names it: a method that needn't take `var self` would need nothing).
+    pub fn wrote_recv(var self, r: i64, view: bool) {
+        if !self.g.rec.on {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        if view {
+            self.view_needs(r, &ds);
+        } else {
+            self.needs_of(r, &ds);
+        }
+        for d in ds.iter() {
+            if self.recv_fid >= 0 {
+                ide.wrote_call(&self.g.rec, *d, self.recv_fid, "ide.wrote_call/check:wrote_recv#1");
+            } else {
+                ide.wrote(&self.g.rec, *d, "ide.wrote/check:wrote_recv#1");
+            }
+        }
+    }
+
+    /// L3: what a scrutinee `s` bound through a writable view (`bind_view`) needs writable, for
+    /// the locals its patterns bind as writable views (`Fs.view_locals`).
+    fn bind_needs(self, s: i64, bind_view: Option<View>) -> [dyn]Span {
+        var ds: [dyn]Span = [];
+        if self.g.rec.on {
+            if let Some(View.Mut) = bind_view {
+                self.needs_of(s, &ds);
+            }
+        }
+        ds
+    }
+
+    /// L3: the writable view `x` of a place (`&p`, `p[..]`) is made; whether it needed the
+    /// place writable is known once its type is final (`views_wrote`).
+    pub fn view_made(var self, x: i64) {
+        if !self.g.rec.on || !writable_view(&self.g.tys, self.ty_of(x)) {
+            return;
+        }
+        var ds: [dyn]Span = [];
+        match self.kind_of(x) {
+            hir.ExprKind.AddrOf(p) => self.needs_of(p, &ds),
+            // (A slice of a view: writable if the view is; of an owner: if the place is.)
+            hir.ExprKind.Slice(b, _, _, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Slice(_, View.Mut) | Type.Slice(_, View.Raw) | Type.Ptr(_, View.Mut) => self.view_needs(b, &ds),
+                _ => self.needs_of(b, &ds),
+            },
+            _ => return,
+        }
+        if ds.len > 0 {
+            self.views_made.push(ViewMade { e: x, decls: ds, bare: false });
+        }
+    }
+
+    /// L3: the views of `views_made` still writable (or raw) once every body is checked: what
+    /// they needed writable (`ide.wrote`).
+    fn views_wrote(var self) {
+        let vm = take(&self.views_made);
+        var based: collections.HashSet<i64> = collections.HashSet.new();
+        for i in 0..self.hir.exprs.len {
+            match self.hir.exprs[i].kind {
+                hir.ExprKind.Deref(b) => {
+                    based.insert(b);
+                }
+                hir.ExprKind.Index(b, _) => {
+                    based.insert(b);
+                }
+                hir.ExprKind.Field(b, _) => {
+                    based.insert(b);
+                }
+                _ => {}
+            }
+        }
+        for v in vm.iter() {
+            if v.bare && based.contains(&v.e) {
+                continue;
+            }
+            // (A raw pointer counts: C may write through it.)
+            let t = self.ty_of(v.e);
+            let ov = outer_view(&self.g.tys, t);
+            if writable_view(&self.g.tys, t) || ov == View.Raw as i64 || ov == View.Own as i64 {
+                for d in v.decls.iter() {
+                    ide.wrote(&self.g.rec, *d, "ide.wrote/check:views_wrote#1");
+                }
+            }
+        }
+    }
+
+    /// L3: the declarations a write to the place `p` needs writable: the `var` local it is
+    /// rooted in, or a method's `self` whose writable view reaches it.
+    fn needs_of(self, p: i64, out: *[dyn]Span) {
+        match self.kind_of(p) {
+            hir.ExprKind.Local(id) => {
+                if self.f.local_info[id].mutable {
+                    out.push(self.f.local_info[id].span);
+                }
+            }
+            hir.ExprKind.Field(b, _) => self.needs_of(b, out),
+            hir.ExprKind.Deref(ptr) => match self.g.tys.ty(self.ty_of(ptr)) {
+                Type.Ptr(_, View.Own) => self.needs_of(ptr, out),
+                Type.Ptr(_, View.Mut) => self.view_needs(ptr, out),
+                _ => {}
+            },
+            hir.ExprKind.Index(b, _) => match self.g.tys.ty(self.ty_of(b)) {
+                Type.Slice(_, View.Mut) => self.view_needs(b, out),
+                // (A `box []T` owns its elements, as an array does.)
+                Type.Slice(_, View.Own) => self.needs_of(b, out),
+                Type.Slice(_, _) | Type.Str => {}
+                _ => self.needs_of(b, out),
+            },
+            _ => {}
+        }
+    }
+
+    /// L3: a writable view `v` used to write: `self` (a method's) when the view is `self` or
+    /// reached through it (`self.p` of a `*T` field, which a read-only `self` gives as
+    /// `*const T`).
+    fn view_needs(self, v: i64, out: *[dyn]Span) {
+        match self.kind_of(v) {
+            hir.ExprKind.Local(id) => {
+                if self.f.locals[id].param && self.f.recv.is_some() && self.f.locals[id].name == "self" {
+                    out.push(self.f.local_info[id].span);
+                } else if let Some(ds) = self.f.view_locals.get(&id) {
+                    for d in ds.iter() {
+                        out.push(*d);
+                    }
+                }
+            }
+            hir.ExprKind.Field(b, _) => self.view_needs(b, out),
+            hir.ExprKind.Index(b, _) => self.view_needs(b, out),
+            hir.ExprKind.Deref(b) => self.view_needs(b, out),
+            hir.ExprKind.Retype(b) => self.view_needs(b, out),
+            hir.ExprKind.Slice(b, _, _, _) => self.view_needs(b, out),
+            _ => {}
         }
     }
 
@@ -2582,11 +2786,18 @@ impl Ck {
             }
         }
         var ext: [dyn]i64 = [];
+        let v0 = value;
         if !d && self.g.tys.view_like(ty) {
             value = self.extend_temps(value, &ext);
         }
         let static_str = !mutable && ty == types.STR && self.static_str_value(value);
         let id = self.declare(name.name, ty, mutable, name.span);
+        // (L3: `let q = &p;`: what the view needs is needed when `q` is used to write.)
+        if self.g.rec.on && self.views_made.len > 0 && self.views_made[self.views_made.len - 1].e == v0 && writable_view(&self.g.tys, ty) {
+            if let Some(v) = self.views_made.pop() {
+                self.f.view_locals.insert(id, v.decls);
+            }
+        }
         self.f.local_info[id].static_str = static_str;
         if ext.len > 0 {
             // (In front of what is already queued, as klc's `insert(k, s)`;
@@ -2883,7 +3094,7 @@ impl Ck {
         }
         let a = self.place_access(p);
         match a.kind {
-            AccessKind.Write => {}
+            AccessKind.Write => self.wrote_place(p),
             AccessKind.Read => self.report_read_only(&a.ro, p, span, "assign to"),
             AccessKind.Temp => if pt != types.ERROR {
                 self.error(span, format("invalid left-hand side of assignment"));
@@ -3396,7 +3607,13 @@ impl Ck {
     fn name(var self, n: i64, expected: Option<i64>, span: Span) -> i64 {
         if let Some(id) = self.lookup(n) {
             let t = self.f.locals[id].ty;
-            return self.mk(hir.ExprKind.Local(id), t, span);
+            let x = self.mk(hir.ExprKind.Local(id), t, span);
+            if self.g.rec.on {
+                if let Some(ds) = self.f.view_locals.get(&id) {
+                    self.views_made.push(ViewMade { e: x, decls: copy_spans(ds[..]), bare: true });
+                }
+            }
+            return x;
         }
         let nsv = format(self.text(n));
         let ns = nsv[..];
@@ -4310,7 +4527,9 @@ impl Ck {
                 return self.err(span);
             }
         }
-        self.mk(hir.ExprKind.Slice(b, l, h, inclusive), ty, span)
+        let x = self.mk(hir.ExprKind.Slice(b, l, h, inclusive), ty, span);
+        self.view_made(x);
+        x
     }
 
     /// `elem_view_refused`.
@@ -4656,7 +4875,9 @@ impl Ck {
                 }
             };
             let ty = self.g.tys.mk(Type.Ptr(pt, view));
-            return self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            let x = self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            self.view_made(x);
+            return x;
         }
         let is_field = match self.kind_of(p) {
             hir.ExprKind.Field(_, _) => true,
@@ -4698,7 +4919,9 @@ impl Ck {
                 _ => View.Const,
             };
             let ty = self.g.tys.mk(Type.Ptr(pt, view));
-            return self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            let x = self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            self.view_made(x);
+            return x;
         }
         if let hir.ExprKind.Local(id) = self.kind_of(p) {
             if pt == types.STR {
@@ -4747,7 +4970,9 @@ impl Ck {
             }
             let target = if view == View.Const && self.ro_through_vs(p) { self.declared_type(p) } else { pt };
             let ty = self.g.tys.mk(Type.Ptr(target, view));
-            return self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            let x = self.mk(hir.ExprKind.AddrOf(p), ty, span);
+            self.view_made(x);
+            return x;
         }
         self.error(xspan, format("cannot take the address of a temporary value; store it in a `var` first"));
         self.err(span)
@@ -7103,6 +7328,9 @@ impl Ck {
             return (id, f, r);
         }
         let acc = self.place_access(f);
+        if is_write(&acc) {
+            self.wrote_place(f);
+        }
         if let AccessKind.Read = acc.kind {
             var d = Diag.error(fspan, format("calling ", what, " changes it (it is `FnMut`), so it must be a `var`"));
             if let RoKind.Root = acc.ro.kind {
@@ -7717,6 +7945,9 @@ impl Ck {
                     AccessKind.Write => true,
                     _ => false,
                 };
+                if ok {
+                    self.wrote_place(recv);
+                }
                 if !ok {
                     let shown = self.show(rt);
                     let d = Diag.error(bspan, format("`iter_mut` needs a writable array, and this one (", shown, ") is read-only"))
@@ -7850,6 +8081,9 @@ impl Ck {
             _ => false,
         };
         let ak = if place { self.place_access(x).kind } else { AccessKind.Temp };
+        if let AccessKind.Write = ak {
+            self.wrote_place(x);
+        }
         let shown = self.show(xt);
         if lf == "sort" && !self.g.tys.contains_error(elem) && self.g.tys.orderable_total(elem).is_err() {
             let es = self.show(elem);
@@ -10369,6 +10603,7 @@ impl Ck {
             let writable = self.place_access(b).kind == AccessKind.Write;
             let lent = self.lend(b, cview, dest(DestKind.Other));
             if writable {
+                self.wrote_place(b);
                 self.hir.exprs[lent].ty = mview;
                 return Some(lent);
             }
@@ -15358,7 +15593,10 @@ impl Ck {
         var recv = -1;
         var xs: [dyn]i64 = [];
         if self.g.funcs[fid].generics.len == 0 {
+            let saved_fid = self.recv_fid;
+            self.recv_fid = fid;
             let (t0, i0, r0) = self.receiver(r, rspan, kind, params[0], shown[..]);
+            self.recv_fid = saved_fid;
             temp = t0;
             init = i0;
             recv = r0;
@@ -15390,7 +15628,10 @@ impl Ck {
                 }
             }
             let want = self.subst_known(params[0], gens[..], known[..]);
+            let saved_fid = self.recv_fid;
+            self.recv_fid = fid;
             let (t0, i0, r0) = self.receiver(r, rspan, kind, want, shown[..]);
+            self.recv_fid = saved_fid;
             temp = t0;
             init = i0;
             recv = r0;
@@ -15498,6 +15739,7 @@ impl Ck {
                 let lent = self.lend(r, cw, dest(DestKind.Other));
                 let a = self.place_access(r);
                 if let AccessKind.Write = a.kind {
+                    self.wrote_recv(r, false);
                     return (-1, -1, self.with_ty(lent, want));
                 }
                 self.recv_read_only(lent, rspan, shown);
@@ -15511,6 +15753,7 @@ impl Ck {
                     return (-1, -1, self.with_ty(r, want));
                 }
                 if let View.Mut = v {
+                    self.wrote_recv(r, true);
                     return (-1, -1, r);
                 }
                 self.recv_read_only(r, rspan, shown);
@@ -15539,6 +15782,9 @@ impl Ck {
         let ak = if place { self.place_access(r).kind } else { AccessKind.Temp };
         match ak {
             AccessKind.Write => {
+                if mutr {
+                    self.wrote_recv(r, false);
+                }
                 if mutr && self.through_raw(r) {
                     let t = self.ty_of(r);
                     self.raw_view_warning(rspan, t);
@@ -15715,7 +15961,10 @@ impl Ck {
         let dt = self.g.tys.mk(Type.Dyn(elem));
         let pt = self.g.tys.mk(Type.Ptr(dt, View.Mut));
         let recv = match ak {
-            AccessKind.Write => self.mk(hir.ExprKind.AddrOf(x), pt, bspan),
+            AccessKind.Write => {
+                self.wrote_place(x);
+                self.mk(hir.ExprKind.AddrOf(x), pt, bspan)
+            }
             AccessKind.Read => {
                 let what = self.text_or(bspan, "it");
                 var d = Diag.error(bspan, format("`", m, "` changes the `[dyn]`, and `", what, "` is read-only (", shown, ")"));
@@ -17272,6 +17521,9 @@ impl Ck {
             lty = self.ro_type(lty);
         }
         let local = self.declare(id.name, lty, false, id.span);
+        if self.g.rec.on && self.f.bind_needs.len > 0 && writable_view(&self.g.tys, lty) {
+            self.f.view_locals.insert(local, copy_spans(self.f.bind_needs[..]));
+        }
         self.f.local_info[local].kind = LocalKind.Pattern;
         (local, mode)
     }
@@ -18042,12 +18294,14 @@ impl Ck {
             out.push(-1);
         }
         let ro_s = self.ro_through_vs(s);
+        let bn = self.bind_needs(s, bind_view);
         for k in order.iter() {
             let arm = self.g.tree.arms[self.ids_at(arms, *k)];
             self.f.scopes.push(collections.HashMap.new());
             let multi = arm.pats.len > 1;
             let before = self.diags.list.len;
             self.f.bind_view = bind_view;
+            self.f.bind_needs = copy_spans(bn[..]);
             self.f.ro_pat = ro_s;
             let mark = ide.mark(&self.g.rec);
             var pats: [dyn]i64 = [];
@@ -18060,6 +18314,7 @@ impl Ck {
                 ide.rescope(&self.g.rec, mark, p0.to(self.ast_span(arm.body)), "match", "ide.rescope/check:match_expr#1");
             }
             self.f.bind_view = None;
+            self.f.bind_needs = [];
             if self.diags.list.len > before {
                 pat_errors = true;
             }
@@ -18484,6 +18739,7 @@ impl Ck {
     fn if_let(var self, pat: i64, x: i64, then: i64, els: Option<i64>, expected: Option<i64>, span: Span) -> i64 {
         let s = self.expr(x, None);
         let (bind_view, m, ro) = self.scrutinee(s, self.ast_span(x));
+        let bn = self.bind_needs(s, bind_view);
         let tb = self.g.tree.blocks[then];
         let then_rank = if tb.stmts.len == 0 {
             match tb.tail {
@@ -18501,7 +18757,9 @@ impl Ck {
         }
         self.f.scopes.push(collections.HashMap.new());
         let mark = ide.mark(&self.g.rec);
+        self.f.bind_needs = bn;
         let p = self.refutable_pattern(pat, self.ty_of(s), m, bind_view, ro, "if let");
+        self.f.bind_needs = [];
         let want = match early_else {
             Some(e) => if self.g.tys.is_flexible(self.ty_of(e)) { expected } else { Some(self.ty_of(e)) },
             None => expected,
@@ -18570,9 +18828,12 @@ impl Ck {
         self.push_loop(label, "while", None);
         let s = self.expr(x, None);
         let (bind_view, m, ro) = self.scrutinee(s, self.ast_span(x));
+        let bn = self.bind_needs(s, bind_view);
         self.f.scopes.push(collections.HashMap.new());
         let mark = ide.mark(&self.g.rec);
+        self.f.bind_needs = bn;
         let p = self.refutable_pattern(pat, self.ty_of(s), m, bind_view, ro, "while let");
+        self.f.bind_needs = [];
         let b = self.unit_block(body);
         if self.g.rec.on {
             ide.rescope(&self.g.rec, mark, self.g.tree.pats[pat].span.to(self.g.tree.blocks[body].span), "while let", "ide.rescope/check:while_let#1");
@@ -18617,6 +18878,13 @@ impl Ck {
         };
         let ispan = self.ast_span(init);
         let (bind_view, m, ro) = self.scrutinee(s, ispan);
+        var bn = self.bind_needs(s, bind_view);
+        // (`let q = &p;`: what the view needs is needed when `q` is used to write.)
+        if self.g.rec.on && bn.len == 0 && self.views_made.len > 0 && self.views_made[self.views_made.len - 1].e == s {
+            if let Some(v) = self.views_made.pop() {
+                bn = v.decls;
+            }
+        }
         var els_x: Option<i64> = None;
         if let Some(eb0) = els {
             let eb = self.block(eb0, None);
@@ -18660,7 +18928,9 @@ impl Ck {
         }
         if pnames.len == 0 {
             self.f.scopes.push(collections.HashMap.new());
+            self.f.bind_needs = copy_spans(bn[..]);
             let p = self.let_pattern(pat, sty, m, bind_view, ro, what);
+            self.f.bind_needs = [];
             self.f.scopes.pop();
             let unit = self.unit_expr(span);
             let pl = self.hir.list([p][..]);
@@ -18696,7 +18966,9 @@ impl Ck {
             let before = self.diags.list.len;
             let inner_mark = ide.mark(&self.g.rec);
             self.f.only_name = Some(name.span);
+            self.f.bind_needs = copy_spans(bn[..]);
             let p = self.let_pattern(pat, self.ty_of(scrut), m, bind_view, ro, if k == 0 { what } else { "" });
+            self.f.bind_needs = [];
             self.f.only_name = None;
             if k > 0 {
                 while self.diags.list.len > before {
@@ -25218,6 +25490,7 @@ impl Ck {
             let acc = self.place_access(base);
             match acc.kind {
                 AccessKind.Write | AccessKind.Temp => {
+                    self.wrote_place(base);
                     let pt = self.g.tys.mk(Type.Ptr(st, View.Mut));
                     new_recv = self.mk(hir.ExprKind.AddrOf(base), pt, self.span_of(recv));
                 }
@@ -30022,4 +30295,13 @@ impl Ck {
             }
         }
     }
+}
+
+/// A copy of a list of spans.
+fn copy_spans(xs: []const Span) -> [dyn]Span {
+    var out: [dyn]Span = [];
+    for x in xs.iter() {
+        out.push(*x);
+    }
+    out
 }

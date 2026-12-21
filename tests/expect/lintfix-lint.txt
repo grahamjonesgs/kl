@@ -179,7 +179,7 @@ status 0
 
 == lintfix tests/lint/l4_crlf.kl
 status 0
-klc lint: tests/lint/l4_crlf.kl: fixed 5 (self_assign 1, needless_return 1, match_bool 1, single_match 1, question_mark 1)
+klc lint: tests/lint/l4_crlf.kl: fixed 6 (self_assign 1, needless_return 1, match_bool 1, single_match 1, question_mark 1, needless_var 1)
 run status 0
 run| positive
 run| some 2
@@ -214,14 +214,16 @@ diff| +        print("some ", v, "\n");\r
 diff| @@ -41 +33 @@
 diff| -    return; // lint: needless_return\r
 diff| +    // lint: needless_return\r
-diff| @@ -46 +38 @@
+diff| @@ -45,2 +37,2 @@
+diff| -    var a = 1;\r
 diff| -    a = a; // lint: self_assign\r
+diff| +    let a = 1;\r
 diff| +    // lint: self_assign\r
 CR LF: checked for a lone CR; fmt --check with LF line endings
 
 == lintfix tests/lint/l4_crlf_format.kl
 status 0
-klc lint: tests/lint/l4_crlf_format.kl: fixed 8 (self_assign 1, bool_compare 1, redundant_format 1, needless_return 1, let_and_return 1, match_bool 2, question_mark 1)
+klc lint: tests/lint/l4_crlf_format.kl: fixed 9 (self_assign 1, bool_compare 1, redundant_format 1, needless_return 1, let_and_return 1, match_bool 2, question_mark 1, needless_var 1)
 run status 0
 run| 2 7 small
 run| 6 4
@@ -234,13 +236,15 @@ diff| -        .unwrap_or(7);\r
 diff| -    x // lint: let_and_return\r
 diff| +    half(n)\r
 diff| +        .unwrap_or(7) // lint: let_and_return\r
-diff| @@ -20,6 +19,5 @@
+diff| @@ -19,7 +18,6 @@
+diff| -    var b = n > 2;\r
 diff| -    b = b; // lint: self_assign\r
 diff| -    if b == false { print("small\n"); } // lint: bool_compare\r
 diff| -    let m = match b { true => 1, false => 2 }; // lint: match_bool\r
 diff| -    let k = match b { // lint: match_bool\r
 diff| -        true => 3, false => 4 };\r
 diff| -    return m + k; // lint: needless_return\r
+diff| +    let b = n > 2;\r
 diff| +    // lint: self_assign\r
 diff| +    if !b { print("small\n"); } // lint: bool_compare\r
 diff| +    let m = if b { 1 } else { 2 }; // lint: match_bool\r
@@ -294,21 +298,21 @@ diff| @@ -30,2 +29 @@
 diff| -    let n = mk(k + 10).k + local.k;
 diff| -    n // lint: let_and_return
 diff| +    mk(k + 10).k + local.k // lint: let_and_return
-diff| @@ -36,2 +34 @@
+diff| @@ -39,2 +37 @@
 diff| -    var d = mk(k + 1);
 diff| -    d // lint: let_and_return
 diff| +    mk(k + 1) // lint: let_and_return
-diff| @@ -41,3 +38,2 @@
+diff| @@ -44,3 +41,2 @@
 diff| -    let s = if c {
 diff| -        let t = format("yes");
 diff| -        t // lint: let_and_return
 diff| +    if c {
 diff| +        format("yes") // lint: let_and_return
-diff| @@ -46,2 +42 @@
+diff| @@ -49,2 +45 @@
 diff| -    };
 diff| -    s // lint: let_and_return
 diff| +    } // lint: let_and_return
-diff| @@ -94,2 +89 @@
+diff| @@ -97,2 +92 @@
 diff| -        let x = mk(20).k;
 diff| -        x // lint: let_and_return
 diff| +        mk(20).k // lint: let_and_return
@@ -520,6 +524,60 @@ diff| -    let a = mk(k);
 diff| -    return a; // lint: needless_return
 diff| +    mk(k) // lint: needless_return
 
+== lintfix tests/lint/needless_var.kl
+status 0
+klc lint: tests/lint/needless_var.kl: fixed 6 (needless_var 6)
+run status 0
+run| 1 3
+run| 6
+run| 1
+run| 0
+run| 1 3 7 6 0 9 11
+run| 4
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -48 +48 @@
+diff| -    var a = 1; // lint: needless_var
+diff| +    let a = 1; // lint: needless_var
+diff| @@ -51 +51 @@
+diff| -    var p = P { x: 1, y: 2 }; // lint: needless_var
+diff| +    let p = P { x: 1, y: 2 }; // lint: needless_var
+diff| @@ -57 +57 @@
+diff| -    var xs = [1, 2, 3]; // lint: needless_var
+diff| +    let xs = [1, 2, 3]; // lint: needless_var
+diff| @@ -64 +64 @@
+diff| -    var t = P { x: 1, y: 1 }; // lint: needless_var
+diff| +    let t = P { x: 1, y: 1 }; // lint: needless_var
+diff| @@ -72 +72 @@
+diff| -    var o2 = [Some(B { v: [] })]; // lint: needless_var
+diff| +    let o2 = [Some(B { v: [] })]; // lint: needless_var
+diff| @@ -81 +81 @@
+diff| -    var unread = [0; 2]; // lint: needless_var
+diff| +    let unread = [0; 2]; // lint: needless_var
+
+== lintfix tests/lint/needless_var_self.kl
+status 0
+klc lint: tests/lint/needless_var_self.kl: fixed 5 (needless_var_self 5)
+run status 0
+run| 102 204 5 true 103 102 102
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -28 +28 @@
+diff| -    fn get(var self) -> i64 { // lint: needless_var_self
+diff| +    fn get(self) -> i64 { // lint: needless_var_self
+diff| @@ -32 +32 @@
+diff| -    fn get_twice(var self) -> i64 { // lint: needless_var_self
+diff| +    fn get_twice(self) -> i64 { // lint: needless_var_self
+diff| @@ -53 +53 @@
+diff| -    fn first(var self) -> i64 { // lint: needless_var_self
+diff| +    fn first(self) -> i64 { // lint: needless_var_self
+diff| @@ -57 +57 @@
+diff| -    fn even(var self, k: i64) -> bool { // lint: needless_var_self
+diff| +    fn even(self, k: i64) -> bool { // lint: needless_var_self
+diff| @@ -61 +61 @@
+diff| -    fn odd(var self, k: i64) -> bool { // lint: needless_var_self
+diff| +    fn odd(self, k: i64) -> bool { // lint: needless_var_self
+
 == lintfix tests/lint/question_mark.kl
 status 0
 klc lint: tests/lint/question_mark.kl: fixed 4 (question_mark 4)
@@ -632,7 +690,7 @@ diff| +    let t = format("<", lo, side(), ",", hi, ">"); // lint: redundant_for
 
 == lintfix tests/lint/redundant_format_later.kl
 status 0
-klc lint: tests/lint/redundant_format_later.kl: fixed 7 (redundant_format 7)
+klc lint: tests/lint/redundant_format_later.kl: fixed 8 (redundant_format 7, needless_var 1)
 run status 0
 run| old 7
 run| abc 8
@@ -650,6 +708,9 @@ run-checked: the same before and after --fix
 diff| @@ -39 +39 @@
 diff| -    format(format(*v), " ", n) // lint: redundant_format
 diff| +    format(*v, " ", n) // lint: redundant_format
+diff| @@ -59 +59 @@
+diff| -        var v = &r; // lint: needless_var
+diff| +        let v = &r; // lint: needless_var
 diff| @@ -64 +64 @@
 diff| -    let n = format(format(N), " ", inc_n()); // lint: redundant_format
 diff| +    let n = format(N, " ", inc_n()); // lint: redundant_format
@@ -725,7 +786,7 @@ diff| +    // lint: self_assign
 
 == lintfix tests/lint/self_assign.kl
 status 0
-klc lint: tests/lint/self_assign.kl: fixed 4 (self_assign 4)
+klc lint: tests/lint/self_assign.kl: fixed 5 (self_assign 4, needless_var 1)
 run status 0
 run| 3 2 p 3 7 4
 run| drop 7
@@ -737,8 +798,10 @@ diff| +        // lint: self_assign
 diff| @@ -37 +37 @@
 diff| -    a = a; // lint: self_assign
 diff| +    // lint: self_assign
-diff| @@ -45 +45 @@
+diff| @@ -44,2 +44,2 @@
+diff| -    var d = D { k: 7 };
 diff| -    d.k = d.k; // lint: self_assign
+diff| +    let d = D { k: 7 };
 diff| +    // lint: self_assign
 diff| @@ -48 +48 @@
 diff| -        a = a; // lint: self_assign
@@ -797,6 +860,56 @@ klc lint: tests/lint/unreachable_code.kl: fixed 1 (question_mark 1)
 diff| @@ -47 +47 @@
 diff| -    let Some(w) = o else { return None }; // ok: only the `else` returns // lint: question_mark
 diff| +    let w = o?; // ok: only the `else` returns // lint: question_mark
+
+== lintfix tests/lint/unused_import/extra.kl
+status 0
+
+== lintfix tests/lint/unused_import/listed.kl
+status 0
+
+== lintfix tests/lint/unused_import/main.kl
+status 0
+klc lint: tests/lint/unused_import/main.kl: fixed 5 (unused_import 5)
+run status 0
+run| 9 4 2 2
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -7,2 +7,2 @@
+diff| -use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
+diff| -use plain; // lint: unused_import
+diff| +use shapes.{Sq, area}; // lint: unused_import, unused_import
+diff| +// lint: unused_import
+diff| @@ -11,2 +11,2 @@
+diff| -use listed.{Never}; // lint: unused_import
+diff| -use quals.{Q1}; // lint: unused_import
+diff| +// lint: unused_import
+diff| +use quals; // lint: unused_import
+
+== lintfix tests/lint/unused_import/plain.kl
+status 0
+
+== lintfix tests/lint/unused_import/quals.kl
+status 0
+
+== lintfix tests/lint/unused_import/shapes.kl
+status 0
+
+== lintfix tests/lint/unused_import/tested.kl
+status 0
+
+== lintfix tests/lint/unused_param.kl
+status 0
+klc lint: tests/lint/unused_param.kl: fixed 2 (unused_param 2)
+run status 0
+run| 3 4 6 2 6
+run: the same before and after --fix
+run-checked: the same before and after --fix
+diff| @@ -21 +21 @@
+diff| -    fn scaled(self, k: i64, unused: i64) -> i64 { // lint: unused_param
+diff| +    fn scaled(self, k: i64, _unused: i64) -> i64 { // lint: unused_param
+diff| @@ -26 +26 @@
+diff| -fn add(a: i64, b: i64, c: i64) -> i64 { // lint: unused_param
+diff| +fn add(a: i64, b: i64, _c: i64) -> i64 { // lint: unused_param
 
 == lintfix tests/lint/unused_result.kl
 status 0

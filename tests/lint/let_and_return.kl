@@ -31,6 +31,9 @@ fn temps(k: i64) -> i64 {
     n // lint: let_and_return
 }
 
+// (`var d` is needless_var's too: allowed, so the comment its mark needs doesn't keep
+// let_and_return's fix out.)
+#[allow(needless_var)]
 fn owner(k: i64) -> D {
     let _first = mk(k);
     var d = mk(k + 1);

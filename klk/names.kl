@@ -2064,8 +2064,12 @@ impl Names {
             }
         }
         if let Some(s) = self.sy.find(n) {
-            if m < self.mods.imports.len && self.mods.imports[m].contains_key(&s) {
-                return true;
+            if m < self.mods.imports.len {
+                if let Some(im) = self.mods.imports[m].get(&s) {
+                    // (L3: the import hides the prelude's name, so the name resolves through it.)
+                    merge.mark_name(im);
+                    return true;
+                }
             }
             if self.mods.devices.contains(&s) {
                 return true;

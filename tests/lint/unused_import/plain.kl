@@ -1,0 +1,4 @@
+// A module of unused_import's test (main.kl): nothing of it is used.
+pub fn nothing() -> i64 {
+    0
+}

@@ -1,0 +1,18 @@
+// klc lint's `unused_import` (lint-design.md 3.8): a `use m;` nothing reaches through, or a name
+// of `use m.{a, b}` never used. Fix: drop the name, or the whole `use`. Left alone: a `use`
+// whose module adds to the program by being loaded and would no longer be (a `test fn`, a
+// trait `impl` for another module's type, a device, an `export fn`). Each `// lint: NAME` line
+// must be reported, nothing else. lintfix runs the program before and after `--fix`.
+// lint-run
+use shapes.{Sq, area, K, Tri}; // lint: unused_import, unused_import
+use plain; // lint: unused_import
+use tested; // ok: it has a `test fn`, which `klc test` would no longer run
+use extra; // ok: its `impl` for `shapes.Sq` is used through the trait
+use listed.{Never}; // lint: unused_import
+use quals.{Q1}; // lint: unused_import
+use shapes;
+
+fn main() {
+    let s = Sq { side: 3 };
+    print(area(&s), " ", s.corners(), " ", shapes.half(4), " ", quals.Q2, "\n");
+}

@@ -8302,6 +8302,12 @@ same
 == fmt tests/lint/needless_return.kl
 same
 
+== fmt tests/lint/needless_var.kl
+same
+
+== fmt tests/lint/needless_var_self.kl
+same
+
 == fmt tests/lint/question_mark.kl
 same
 
@@ -8336,6 +8342,30 @@ same
 same
 
 == fmt tests/lint/unreachable_code.kl
+same
+
+== fmt tests/lint/unused_import/extra.kl
+same
+
+== fmt tests/lint/unused_import/listed.kl
+same
+
+== fmt tests/lint/unused_import/main.kl
+same
+
+== fmt tests/lint/unused_import/plain.kl
+same
+
+== fmt tests/lint/unused_import/quals.kl
+same
+
+== fmt tests/lint/unused_import/shapes.kl
+same
+
+== fmt tests/lint/unused_import/tested.kl
+same
+
+== fmt tests/lint/unused_param.kl
 same
 
 == fmt tests/lint/unused_result.kl

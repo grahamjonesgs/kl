@@ -98,6 +98,62 @@ pub struct Merged {
     mods: Modules,
 }
 
+/// L3 (`klc lint`'s `unused_import`): a `use` of one of the program's modules, as written.
+pub struct UseRec {
+    /// The module whose file holds it.
+    module: i64,
+    /// The whole `use ...;`.
+    span: Span,
+    /// The module's name in it.
+    name: Span,
+    /// The names it lists (`use m.{a, b}`), each where it is written.
+    names: [dyn]Span,
+    listed: bool,
+    /// Dropping it could change what the program holds by loading the module: the module (or
+    /// one it uses) has a device, a handler, an `export fn`, a `test fn` or a trait `impl` for a
+    /// type defined elsewhere; or it wasn't found.
+    loads: bool,
+}
+
+/// L3: whether the import records are kept (`Env.imports`: the ide recorder's switch, so
+/// `klc build`, `run`, `test` and `check` keep none). Recording only: nothing in the compiler
+/// reads them (ARCHITECTURE invariant 15).
+pub var IMPORTS_ON: bool = false;
+/// Every module's `use`s (`merge`).
+pub var USE_RECS: [dyn]UseRec = [];
+/// The listed names a bare name resolved through (each `Import.span.lo`, once or more).
+pub var NAME_MARKS: [dyn]u32 = [];
+/// The `use`s a qualified `m.x` resolved through (each `Used.span.lo`: the module's first `use
+/// m`, once or more).
+pub var QUAL_MARKS: [dyn]u32 = [];
+
+/// L3: the import records, taken out for `klc lint` (pipeline.kl gives them to `LINT_HOOK`).
+pub struct ImportUses {
+    on: bool,
+    uses: [dyn]UseRec,
+    names: [dyn]u32,
+    quals: [dyn]u32,
+}
+
+/// L3: the import records made since the last `merge`, taken (none are kept after).
+pub fn take_imports() -> ImportUses {
+    ImportUses { on: IMPORTS_ON, uses: take(&USE_RECS), names: take(&NAME_MARKS), quals: take(&QUAL_MARKS) }
+}
+
+/// L3: a bare name resolved through the import `im` (names.kl, contexts.kl, `Modules.key`).
+pub fn mark_name(im: *const Import) {
+    if IMPORTS_ON {
+        NAME_MARKS.push(im.span.lo);
+    }
+}
+
+/// L3: a qualified `m.x` resolved through module `m`'s `use` (`u`).
+pub fn mark_qual(u: *const Used) {
+    if IMPORTS_ON {
+        QUAL_MARKS.push(u.span.lo);
+    }
+}
+
 /// Is module `name` one of the prelude's (milestone W)?
 pub fn internal(name: str) -> bool {
     name.len > 0 && name[0] == '$'
@@ -227,7 +283,10 @@ impl Modules {
                 return format(n);
             }
             return match self.import(sy, 0, n) {
-                Some(im) => format(sy.text(im.key)),
+                Some(im) => {
+                    mark_name(&im);
+                    format(sy.text(im.key))
+                }
                 None => format(n),
             };
         }
@@ -236,6 +295,7 @@ impl Modules {
             return own;
         }
         if let Some(im) = self.import(sy, m, n) {
+            mark_name(&im);
             return format(sy.text(im.key));
         }
         if self.has_key(sy, n) {
@@ -304,7 +364,7 @@ struct Merger {
 /// regions).
 pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
     var g = Merger {
-        env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone() },
+        env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j, no_disk: env.no_disk, context: env.context.clone(), imports: env.imports },
         sy: take(table),
         tree: take(tree),
         diags: take(diags),
@@ -315,6 +375,11 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     };
     var l = l;
     let regions = take(&l.regions);
+    // (L3: `klc lint`'s import records, made afresh for each program when the recorder is on.)
+    IMPORTS_ON = env.imports;
+    USE_RECS = [];
+    NAME_MARKS = [];
+    QUAL_MARKS = [];
     var out = g.run(take(&l.parsed), take(&l.infos));
     out.mods.j_regions = regions;
     *table = take(&g.sy);
@@ -384,10 +449,152 @@ impl Merger {
             out.items[i] = self.item(it);
         }
         out.broken = take(&self.broken);
+        if IMPORTS_ON {
+            self.record_uses(&out, uses_of[..]);
+        }
         if uses_of.len > 0 {
             out.uses = take(&uses_of[0]);
         }
         Merged { m: out, mods: take(&self.mods) }
+    }
+
+    /// L3: every module's `use`s (`USE_RECS`), each with whether dropping it could change what
+    /// the program holds by loading a module (`UseRec.loads`).
+    fn record_uses(self, out: *const Module, uses_of: []const [dyn]ast.Use) {
+        // Which modules add to the program by being loaded: a device, an `interrupt` or `every`
+        // handler, an `export fn`, a `test fn`, or a trait `impl` for a type defined elsewhere
+        // (an operator, a `Drop`, a method found by its type).
+        var adds: [dyn]bool = [];
+        for _ in 0..self.mods.list.len {
+            adds.push(false);
+        }
+        for it in out.items.iter() {
+            let m = self.mods.at(item_pos(*it));
+            if m < 0 || m >= adds.len {
+                continue;
+            }
+            let a = match *it {
+                Item.Device(_) | Item.Interrupt(_) | Item.Every(_) => true,
+                Item.Fn(f) => f.test.is_some() || match f.abi {
+                    FnAbi.Export(_) => true,
+                    _ => false,
+                },
+                Item.Impl(d) => !self.own_type(d.head, m),
+                _ => false,
+            };
+            if a {
+                adds[m] = true;
+            }
+        }
+        for m in 0..uses_of.len {
+            for u in uses_of[m].iter() {
+                let uname = self.text(u.name.name);
+                let dep = match self.mods.used(m, uname[..]) {
+                    Some(x) => x.dep,
+                    None => None,
+                };
+                var names: [dyn]Span = [];
+                for i in 0..u.names.len {
+                    names.push(self.tree.idents[self.tree.at(u.names, i)].span);
+                }
+                let loads = match dep {
+                    Some(d) => self.loads_adding(d, adds[..]) && self.drops_adding(m, d, adds[..]),
+                    None => true,
+                };
+                USE_RECS.push(UseRec { module: m, span: u.span, name: u.name.span, names: names, listed: u.listed, loads: loads });
+            }
+        }
+    }
+
+    /// Is the type written at `t` (an `impl`'s head) one that module `m` defines?
+    fn own_type(self, t: i64, m: i64) -> bool {
+        let n = match self.tree.types[t].kind {
+            TypeKind.Name(k) => k,
+            TypeKind.Generic(k, _) => k.name,
+            _ => return false,
+        };
+        let k = self.mods.key(&self.sy, self.sy.text(n), self.mods.list[m].base);
+        match self.sy.find(k[..]) {
+            Some(ks) => match self.mods.items.get(&ks) {
+                Some(it) => it.module == m,
+                None => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Does module `d`, or a module it uses (at any depth), add to the program by being loaded?
+    fn loads_adding(self, d: i64, adds: []const bool) -> bool {
+        var seen: [dyn]bool = [];
+        for _ in 0..self.mods.list.len {
+            seen.push(false);
+        }
+        var work: [dyn]i64 = [];
+        work.push(d);
+        while work.len > 0 {
+            let x = work.pop().unwrap();
+            if x < 0 || x >= seen.len || seen[x] {
+                continue;
+            }
+            seen[x] = true;
+            if adds[x] {
+                return true;
+            }
+            for u in self.mods.list[x].uses.iter() {
+                if let Some(y) = u.dep {
+                    work.push(y);
+                }
+            }
+        }
+        false
+    }
+
+    /// Without module `m`'s uses of `d`, would a module that adds to the program by being loaded
+    /// no longer be? (Each module is loaded from the root, module 0, or, with no `use` of it at
+    /// all, by klc itself: the prelude.)
+    fn drops_adding(self, m: i64, d: i64, adds: []const bool) -> bool {
+        let n = self.mods.list.len;
+        var used: [dyn]bool = [];
+        for _ in 0..n {
+            used.push(false);
+        }
+        for x in 0..n {
+            for u in self.mods.list[x].uses.iter() {
+                if let Some(y) = u.dep {
+                    if y >= 0 && y < n && y != x {
+                        used[y] = true;
+                    }
+                }
+            }
+        }
+        var seen: [dyn]bool = [];
+        var work: [dyn]i64 = [];
+        for x in 0..n {
+            seen.push(false);
+            if x == 0 || !used[x] {
+                work.push(x);
+            }
+        }
+        while work.len > 0 {
+            let x = work.pop().unwrap();
+            if seen[x] {
+                continue;
+            }
+            seen[x] = true;
+            for u in self.mods.list[x].uses.iter() {
+                if let Some(y) = u.dep {
+                    if y >= 0 && y < n && !seen[y] && !(x == m && y == d) {
+                        work.push(y);
+                    }
+                }
+            }
+        }
+        for x in 0..n {
+            if adds[x] && !seen[x] {
+                return true;
+            }
+        }
+        false
     }
 
     /// One item of module `m`: its key, the tables (merge's first loop).
@@ -917,6 +1124,7 @@ impl Merger {
         match self.mods.used(self.m, m[..]) {
             Some(u) => match u.dep {
                 Some(dep) => {
+                    mark_qual(&u);
                     self.check_ref(dep, m[..], x[..], span);
                     // The key, by the module's own name (milestone W's `cmp`).
                     let key = self.mods.item_key(dep, x[..]);
@@ -1281,6 +1489,7 @@ impl Merger {
         if let ExprKind.Name(ms) = b.kind {
             let m = self.text(ms);
             if let Some(u) = self.mods.used(self.m, m[..]) {
+                mark_qual(&u);
                 let fname = self.text(f.name);
                 var key = format(m, ".", fname);
                 match u.dep {
