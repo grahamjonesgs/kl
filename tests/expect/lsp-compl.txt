@@ -1124,6 +1124,12 @@ msgs 43 2f789f0ed04de695
 blk 0 44574677f99a 42d351560858 9fa9f15730fa
 tree 0 e3b0c44298fc1c14
 
+== compl uniastral_tests_run_lint_klc_warnings.kl
+status 0
+msgs 66 a78389e4ebdeca5e
+blk 0 82745f4d81e6 d00237f84a44 1b0ddc78f1ab cbb46b4fa6a4 1fb07e5c060d
+tree 0 e3b0c44298fc1c14
+
 == compl uniastral_tests_run_lt1pc_c11_dyn_let.kl
 status 0
 msgs 23 99230dbf1ed16991

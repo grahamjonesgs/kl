@@ -1,0 +1,290 @@
+// L7 (SELF_HOSTING_PLAN §97): klc's own warnings are named lints (lint design 2.9), and an
+// `#[allow(NAME)]` (the name, its group or `all`) on the item, method, `impl` or trait around
+// one silences it in `klc build`. Each name is allowed once below, beside its near miss: the
+// same code outside the attribute, under an attribute naming something else, or under an inner
+// `#[warn]` or `#[deny]` that undoes the outer `#[allow]` (in `klc`, `#[deny]` keeps it a
+// plain warning; only `klc lint` makes it an error). The stored build record holds the near
+// misses' warnings. consuming_read_twice, wait_without_timeout and useless_critical are in
+// tests/hw/lint_klc_warnings_hw.kl.
+
+// ---- all_zero_drop: on a function (before L7, only on the type) ----
+
+var DEPTH: i64 = 0;
+
+struct Indent {
+    prev: i64,
+}
+
+impl Drop for Indent {
+    fn drop(var self) {
+        DEPTH = self.prev;
+    }
+}
+
+#[allow(all_zero_drop)]
+fn enter_quiet() -> Indent {
+    let g = Indent { prev: DEPTH };
+    DEPTH += 1;
+    g
+}
+
+fn enter_loud() -> Indent {
+    let g = Indent { prev: DEPTH };
+    DEPTH += 1;
+    g
+}
+
+// ---- raw_outlives_owner: a dropped owner (heap, `Drop`) and a temporary ----
+
+struct Tok {
+    id: i64,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        print("drop tok ", self.id, "\n");
+    }
+}
+
+fn first_byte(p: *raw u8) -> u8 {
+    unsafe { *p }
+}
+
+#[allow(raw_outlives_owner)]
+fn raw_quiet() {
+    let buf = format("q");
+    print(first_byte(&buf[0] as *raw u8), "\n");
+}
+
+fn raw_loud() {
+    let buf = format("l");
+    print(first_byte(&buf[0] as *raw u8), "\n");
+}
+
+#[allow(all)]
+fn raw_drop_quiet() {
+    let t = Tok { id: 1 };
+    let p = &t as *raw Tok;
+    print(unsafe { (*p).id }, "\n");
+}
+
+#[allow(unused)]
+fn raw_drop_loud() {
+    let t = Tok { id: 2 };
+    let p = &t as *raw Tok;
+    print(unsafe { (*p).id }, "\n");
+}
+
+#[allow(correctness)]
+fn temp_quiet() {
+    let p = format("tmp")[..] as []raw u8;
+}
+
+fn temp_loud() {
+    let p = format("tmp")[..] as []raw u8;
+}
+
+// ---- free_box_not_content ----
+
+#[allow(free_box_not_content)]
+fn free_quiet<T>(b: box T) {
+    free(b);
+}
+
+fn free_loud<T>(b: box T) {
+    free(b);
+}
+
+// ---- closure_never_called: on a method, its sibling not ----
+
+struct Maker {
+    k: i64,
+}
+
+impl Maker {
+    #[allow(closure_never_called)]
+    fn quiet(self) -> i64 {
+        |x: i64| x + 1;
+        self.k
+    }
+
+    fn loud(self) -> i64 {
+        |x: i64| x + 2;
+        self.k
+    }
+}
+
+// ---- unused_unsafe: a group; `#[deny]` leaves it a warning in klc ----
+
+#[allow(unused)]
+fn unsafe_quiet() -> i64 {
+    unsafe { 5 }
+}
+
+#[deny(unused_unsafe)]
+fn unsafe_loud() -> i64 {
+    unsafe { 6 }
+}
+
+// ---- writable_view_from_raw ----
+
+#[allow(writable_view_from_raw)]
+fn view_quiet() {
+    var s = format("a");
+    let r = &s as *raw String;
+    unsafe {
+        let p: *String = &*r;
+        *p = format("b");
+    }
+    print(s, "\n");
+    drop(s);
+}
+
+fn view_loud() {
+    var s = format("c");
+    let r = &s as *raw String;
+    unsafe {
+        let p: *String = &*r;
+        *p = format("d");
+    }
+    print(s, "\n");
+    drop(s);
+}
+
+// ---- large_closure_copy: on an `impl`, undone by a method's `#[warn]` ----
+
+struct Heavy {
+    big: [9]i64,
+}
+
+#[allow(large_closure_copy)]
+impl Heavy {
+    fn quiet(self) -> i64 {
+        var acc = 0;
+        let t = (&acc, self.big);
+        let heavy = |i: i64| *t.0 += t.1[i];
+        heavy(8);
+        acc
+    }
+
+    #[warn(large_closure_copy)]
+    fn loud(self) -> i64 {
+        var acc = 0;
+        let t = (&acc, self.big);
+        let heavy = |i: i64| *t.0 += t.1[i];
+        heavy(7);
+        acc
+    }
+}
+
+// ---- noop_drop: its group; another group is a near miss ----
+
+#[allow(clarity)]
+fn forget_quiet() {
+    let n = 5;
+    forget(n);
+}
+
+#[allow(unused)]
+fn forget_loud() {
+    let n = 6;
+    forget(n);
+}
+
+// ---- overlapping_range_endpoints ----
+
+#[allow(overlapping_range_endpoints)]
+fn grade_quiet(n: u8) -> str {
+    match n {
+        0..=50 => "low",
+        50..=u8.MAX => "high",
+    }
+}
+
+fn grade_loud(n: u8) -> str {
+    match n {
+        0..=60 => "low",
+        60..=u8.MAX => "high",
+    }
+}
+
+// ---- recursive_fmt: on a trait's `impl`; a method's `#[warn]` undoes it (never printed) ----
+
+struct LoopA {
+    x: i64,
+}
+
+struct LoopB {
+    x: i64,
+}
+
+#[allow(recursive_fmt)]
+impl Display for LoopA {
+    fn fmt(self, f: *Formatter) {
+        f.write(self);
+    }
+}
+
+#[allow(recursive_fmt)]
+impl Display for LoopB {
+    #[warn(recursive_fmt)]
+    fn fmt(self, f: *Formatter) {
+        f.write(self);
+    }
+}
+
+fn main() {
+    let a = enter_quiet();
+    let b = enter_loud();
+    print(DEPTH, "\n");
+    drop(b);
+    drop(a);
+    raw_quiet();
+    raw_loud();
+    raw_drop_quiet();
+    raw_drop_loud();
+    temp_quiet();
+    temp_loud();
+    free_quiet(alloc(i64));
+    free_loud(alloc(i64));
+    let m = Maker { k: 3 };
+    print(m.quiet(), " ", m.loud(), "\n");
+    print(unsafe_quiet(), " ", unsafe_loud(), "\n");
+    view_quiet();
+    view_loud();
+    let h = Heavy { big: [1, 2, 3, 4, 5, 6, 7, 8, 9] };
+    print(h.quiet(), " ", h.loud(), "\n");
+    forget_quiet();
+    forget_loud();
+    print(grade_quiet(50), " ", grade_loud(60), "\n");
+    let la = LoopA { x: 1 };
+    let lb = LoopB { x: 2 };
+    print(la.x + lb.x, "\n");
+}
+
+// out: 2
+// out: 113
+// out: 108
+// out: 1
+// out: drop tok 1
+// out: 2
+// out: drop tok 2
+// out: 3 3
+// out: 5 6
+// out: b
+// out: d
+// out: 9 8
+// out: low low
+// out: 3
+// warning: lint_klc_warnings.kl:32:13: warning: this `Indent` can be all zero while it is live
+// warning: lint_klc_warnings.kl:62:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+// warning: lint_klc_warnings.kl:76:1: warning: `t` is dropped here, running its `Drop`, and a raw pointer was made from it
+// warning: lint_klc_warnings.kl:84:13: warning: this temporary is dropped at the end of the statement
+// warning: lint_klc_warnings.kl:95:5: warning: `free` frees the box, not the `T` in it
+// warning: lint_klc_warnings.kl:112:9: warning: this closure is never called
+// warning: lint_klc_warnings.kl:126:5: warning: this `unsafe` block does nothing that needs it
+// warning: lint_klc_warnings.kl:147:26: warning: a writable view made from a raw pointer
+// warning: lint_klc_warnings.kl:174:21: warning: this closure is 80 bytes and is copied at each call
+// warning: lint_klc_warnings.kl:191:5: warning: `forget` of an `i64` does nothing
+// warning: lint_klc_warnings.kl:207:9: warning: multiple patterns overlap on their endpoints
+// warning: lint_klc_warnings.kl:232:17: warning: this prints `self` with the `Display` being written

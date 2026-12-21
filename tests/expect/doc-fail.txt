@@ -2628,6 +2628,20 @@ tree| frag.html file 644 n1 2cd1864a0f2e6724
 tree| prog dir 755
 tree| prog/lint_attributes_empty.kl file 644 n1 47da3031a9934a49
 
+== doc tests/fail/lint_attributes_refused_place.kl --fragment
+status 1
+err| prog/lint_attributes_refused_place.kl:7:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 7 | #[allow(useless_critical)]
+err|   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| prog/lint_attributes_refused_place.kl:14:1: error: an attribute must come before an item: a function, a struct, an enum, a top-level variable, an `impl` or a `trait`
+err| 14 | #[allow(noop_drop)]
+err|    | ^^^^^^^^^^^^^^^^^^^
+err|   = note: `#[repr(...)]` goes on a struct, `#[unsafe(link_section = "...")]` and `#[align(N)]` on a top-level variable; the lint attributes `#[allow(...)]`, `#[warn(...)]` and `#[deny(...)]` on any item, `impl`, trait or method
+err| 2 errors found
+tree| prog dir 755
+tree| prog/lint_attributes_refused_place.kl file 644 n1 15c8490dff807a51
+
 == doc tests/fail/linux_lib_methods.kl --fragment
 status 0
 tree| frag.html file 644 n1 8e01a10d81a9d2f5

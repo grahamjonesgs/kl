@@ -1268,6 +1268,10 @@ unchanged
 == lintrun tests/run/lint_attributes.kl
 unchanged
 
+== lintrun tests/run/lint_klc_warnings.kl
+klc lint: tests/run/lint_klc_warnings.kl: fixed 2 (unused_variable 2)
+run as stored
+
 == lintrun tests/run/loanhole_cursor_ok.kl
 unchanged
 

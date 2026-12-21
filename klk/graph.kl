@@ -2064,7 +2064,7 @@ impl Bd {
             }
         }
         if !self.is_place(r) && self.owning_temp(r, false) {
-            let d = Diag.new_warning(self.espan(x), format("this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory"))
+            let d = Diag.lint_warning("raw_outlives_owner", self.espan(x), format("this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory"))
                 .note(Some(self.espan(r)), format("the temporary"))
                 .help(format("keep the value in a variable (`let s = ...;`) and make the raw pointer from that"));
             self.errors.push(d);
@@ -5903,7 +5903,7 @@ fn ek_free(b: *Bd, e: i64, fl: i64) -> i64 {
                 let shown = b.show(t);
                 let es = b.espan(e);
                 let free_at = if text.starts_with(b.p.text_after(es.lo as i64), "free") { Some(es.lo) } else { None };
-                let w = b.drop_warning(Diag.new_warning(es, format("`free` frees the box, not the `", shown, "` in it")), q, free_at);
+                let w = b.drop_warning(Diag.lint_warning("free_box_not_content", es, format("`free` frees the box, not the `", shown, "` in it")), q, free_at);
                 let key = match b.place_key(x) {
                     Some(k) => b.sid(format("*", k)),
                     None => -1,

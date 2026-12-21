@@ -398,6 +398,9 @@ diff| @@ -5 +5 @@
 diff| -    while true { // lint: while_true
 diff| +    loop { // lint: while_true
 
+== lintfix tests/lint/levels/klc_warnings.kl
+status 1
+
 == lintfix tests/lint/levels/nested/near.kl
 status 0
 klc lint: tests/lint/levels/nested/near.kl: fixed 2 (unused_variable 1, collapsible_else_if 1)

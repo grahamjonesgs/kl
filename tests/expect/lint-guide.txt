@@ -278,6 +278,7 @@ err| guide-06-ownership-and-borrowing-L2705.kl:3:15: note: the raw pointer is ma
 err| 3 |     let raw = buf as []raw u8;
 err|   |               ^^^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+err|   = note: lint `raw_outlives_owner` (correctness)
 
 == lint guide/guide-06-ownership-and-borrowing-L2728.kl
 status 0
@@ -305,6 +306,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
+err|   = note: lint `raw_outlives_owner` (correctness)
 
 == lint guide/guide-06-ownership-and-borrowing-L2977.kl
 status 0
@@ -536,6 +538,7 @@ err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then would
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
+err|   = note: lint `all_zero_drop` (correctness)
 
 == lint guide/guide-11-traits-L1099.kl
 status 0
@@ -836,6 +839,7 @@ err| guide-17-talking-to-the-hardware-L363.kl:6:16: note: the first read
 err| 6 |     let word = Fifo.data << 8 | Fifo.data;
 err|   |                ^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Fifo.data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 
 == lint guide/guide-17-talking-to-the-hardware-L385.kl
 status 0

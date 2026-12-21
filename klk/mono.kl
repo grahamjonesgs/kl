@@ -3636,7 +3636,7 @@ impl Mono {
                 let when = self.zero_when(e);
                 let note = format("`", shown, "` has a `Drop`, which then wouldn't run", when);
                 let help = format("give `", shown, "` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `", shown, "` is meant to be \"not live\", say so with `#[allow(all_zero_drop)]` on the type");
-                self.push(Diag.new_warning(span, format("this `", shown, "` can be all zero while it is live, and a `drop` never runs on an all-zero value")).note(at, note).help(help));
+                self.push(Diag.lint_warning("all_zero_drop", span, format("this `", shown, "` can be all zero while it is live, and a `drop` never runs on an all-zero value")).note(at, note).help(help));
             }
         }
     }

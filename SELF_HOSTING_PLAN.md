@@ -16061,6 +16061,185 @@ head): its result is in the step's hand-off report, as is P3's check that
 only the expected difference is there (none: the stale fmt-repo record of klk/cfgdump.kl was
 removed by key).
 
+## 97. L7: names for klc's warnings (2026-12-20)
+
+The lint design's step L7 (~/.cache/kl-posth2-tmp/lint-design.md 2.9, decided by Graham: they get
+names; 2.2, the registry append-only): klc's own warnings become named lints, `#[allow(NAME)]`
+silences them in `klc build` and `check`, and `klc lint` gives them every level. Branch `lint7`,
+from `int6` (a01fad3c).
+
+### 97.1 The names
+
+lintnames.kl appends twelve names to `all_zero_drop` (indexes 20 to 31; tests/lint/registry.txt
+with them, `klc lint --names` prints them). The design gives the names, not the groups; the
+groups follow 2.2's (`correctness` probably a bug, `unused` dead code, `clarity` says more than
+it does, `perf` needless work at run time), and `closure_never_called` is `unused` by the
+coordinator's decision on the review's NIT 3 (Graham delegated the lint rules). All warn by
+default. **For Graham:** the registry is append-only, groups included (tests/lint/registry.txt
+freezes `NAME GROUP DEFAULT`), so these groups are permanent once merged; note that
+`#[allow(correctness)]` now also hides safety warnings such as `raw_outlives_owner` and
+`writable_view_from_raw` in `klc build`, as the design intends for groups.
+
+| name | group | site |
+|---|---|---|
+| `all_zero_drop` (L1b's) | correctness | mono.kl `all_zero_warnings` |
+| `raw_outlives_owner` | correctness | moves.kl (two messages: a heap owner freed, a `Drop` run), graph.kl (a temporary) |
+| `free_box_not_content` | correctness | graph.kl (`free` of a `box T`) |
+| `closure_never_called` | unused | check.kl |
+| `unused_unsafe` | unused | check.kl `unsafe_block` |
+| `writable_view_from_raw` | correctness | check.kl `raw_view_warning` |
+| `large_closure_copy` | perf | check.kl |
+| `noop_drop` | clarity | check.kl (`drop`/`forget` of a value that owns nothing) |
+| `overlapping_range_endpoints` | correctness | check.kl |
+| `recursive_fmt` | correctness | check.kl |
+| `wait_without_timeout` | correctness | check.kl |
+| `consuming_read_twice` | correctness | check.kl |
+| `useless_critical` | clarity | check.kl |
+
+That is 15 `Diag` constructions at the design's 14 sites (moves.kl's site has two messages, one
+per branch); `raw_outlives_owner` covers three of them. No other warning is left unnamed in klc:
+every `Diag.new_warning` outside klc-tools' lint_rules.kl is now a `Diag.lint_warning`.
+
+### 97.2 What `klc` does
+
+- **diag.kl**: `Diag` gains `lint: i64` (its lintnames.kl index, -1 for errors; never rendered),
+  set by the new constructor `Diag.lint_warning(NAME, span, msg)`, which panics on a name not in
+  the registry. `LintScope` and `LINT_SCOPES` hold the program's lint attributes, each name
+  spread over the lints it covers (a group, `all`); `lint_allowed` reads them (the scopes
+  holding the offset from the widest in, so the innermost wins, one item's names left to
+  right). `Diags.push` drops a named warning that is at allow there.
+- **attrs.kl** `lint_scopes` builds the table from `Module.attributed` (L1b's: items, methods,
+  `impl`s, traits); **merge.kl** sets `diag.LINT_SCOPES` after each merge, so every command that
+  merges a program (build, check, test, run, the language server, doc, genboard, `klc lint`)
+  reads the program's own table. Filtering at `push` covers every pass that reports through
+  `Diags` (the checker, own.rs's and the borrow check's lists as they are pushed, mono).
+- **Levels in `klc`**, as L1b defines them: an `#[allow]` (the name, its group or `all`) around a
+  warning silences it; a `#[warn]` or `#[deny]` inside undoes an outer `#[allow]` and leaves it a
+  warning (only `klc lint` makes `deny` an error: "errors or silence" stays the compiler's).
+  `all_zero_drop` keeps L1b's reading on the type as well: `#[allow(all_zero_drop)]` on a struct
+  or enum silences it for every literal of the type, and now also around the literal.
+- **Rendered output is unchanged** (the design's "no rendered change"): no record of `build`,
+  `run`, `check`, `doc` or the language server changed; only the new tests' records are new.
+- **Not allowable in `klc`: handlers.** `useless_critical` fires only in an `interrupt` or
+  `every` handler's body (and `wait_without_timeout` also there), and a handler takes no
+  attributes (2.3 doesn't list it; parser.kl `at_attr_target`), so nothing in `klc build` can
+  allow them there. `klc lint` can (`-A`, `.kllint`). OPEN_ITEMS §4 records it for Graham:
+  letting the lint attributes go before handlers is a small language change.
+
+### 97.3 What `klc lint` does
+
+- lint.kl's table holds klc's thirteen after its 19 rules (`total()`; `klc_lint` maps a `Diag`'s
+  registry index to the table's). `report` gives each named klc warning the level a rule's
+  diagnostic gets (default, `.kllint`, the command line, the attributes, `-D warnings`), skips it
+  at allow or in a skipped file, renders it as an `error:` at deny (counted in `N errors found`),
+  adds the `= note: lint NAME (GROUP)` line, and reports one reached from two roots once, as a
+  rule's. `--help` says `-D warnings` denies "the compiler's own warnings too" (it said "not",
+  before), and L1b's "until L7" paragraph on `all_zero_drop` is gone (OPEN_ITEMS §4's item
+  done).
+- `--list` shows them after the rules (their summaries start `klc:`; the name column is 28 wide
+  now for `overlapping_range_endpoints`, so the existing lines moved too), `--explain NAME` has
+  a text and an example for each, `--names` lists them. They have no `--fix` (the editor's quick
+  fixes some carry are untouched).
+- lint.kl's `test fn registry_and_scopes`: every name of the table is in the registry and every
+  registry name in the table; `diag.lint_allowed` on nested scopes.
+
+### 97.4 Tests
+
+- **tests/run/lint_klc_warnings.kl** (`klc build`): each of the ten names a runnable program
+  can show (all but the three register ones), allowed once and beside its near miss:
+  `all_zero_drop` on a function (L1b could only on the type); `raw_outlives_owner` three ways
+  (a heap owner by name, a `Drop` owner by `all`, a temporary by its group), each with an
+  unattributed or wrongly-grouped twin; `free_box_not_content` on a generic function;
+  `closure_never_called` on a method beside an unattributed sibling; `unused_unsafe` by
+  `unused` beside a `#[deny(unused_unsafe)]` that stays a warning; `writable_view_from_raw`;
+  `large_closure_copy` on an `impl`, undone by a method's `#[warn]`; `noop_drop` by `clarity`
+  beside `#[allow(unused)]`; `overlapping_range_endpoints`; `recursive_fmt` on a trait `impl`,
+  undone by its method's `#[warn]`. The stored build record holds exactly the twelve near
+  misses' warnings (`// warning:` marks for the suite); with the attributes stripped, the same
+  program gives all 24.
+- **tests/hw/lint_klc_warnings_hw.kl** (`klc build`, the x86 mock): `consuming_read_twice` by
+  name and `wait_without_timeout` by `correctness`, each beside an unattributed twin;
+  `useless_critical` only as the near miss (a handler, 97.2).
+- **tests/lint/levels/klc_warnings.kl** (`klc lint`, `// lint-args: -A closure_never_called -A
+  useless_critical -D overlapping_range_endpoints`): the note line at warn (`noop_drop`), an
+  `#[allow]` silencing it, `#[deny(unused_unsafe)]` and `#[deny(all_zero_drop)]` as errors,
+  `-A` silencing `closure_never_called` and `#[warn]` bringing it back, `-D` making
+  `overlapping_range_endpoints` an error and `#[allow]` beating it, `-A useless_critical` in an
+  `every` handler. Every mark met; exit 1 (three errors).
+
+### 97.5 Records
+
+Changed, each read and stored by name (`--update KEY`):
+
+| record | why |
+|---|---|
+| lint of 17 tests/run programs (autodrop_escape_defer, autodrop_raw_store, autodrop_raw_view, autodrop_zero, block_value_fb3, closures_basic, closures_views, consuming_shapes, lt2x_a21_drop_in_scope, range_overlap, traits_drop, traits_review_a_clone_drop, traits_review_a_nested_drop, traits_review_a_zero_padding, traits_review_b_print_view, traits_tour, viewstructs_drop_q22b), tests/hw consuming_warning, irq_ack, wait_change_critical_warning, and the guide's chapter 6 L2705 and L2933, 11 L1021, 17 L363 programs | each klc warning gains its `= note: lint NAME (GROUP)` line (2.9: "only `klc lint` adds" it); lines added only, nothing else moves |
+| lint-cli `--list` | klc's thirteen appended; the name column widened from 22 to 28 |
+| lint-cli `--help` | the L1b "until L7" paragraph replaced; `-D warnings` denies the compiler's warnings too |
+| lint-cli `--names` | the twelve new names appended |
+
+New (`--update-all`): the three test files' records (build at each target, `--checked`, `-g`,
+their IR digests in tests/ir.sums, run, doc, fmt-repo, lint, lintfix, lintrun, and the gates'
+other families), and the thirteen `lint-cli --explain` records of klc's names.
+No `build`, `run`, `check`, `doc` or language-server record of an existing program changed.
+
+### 97.6 Review fix-ups
+
+The review (~/.cache/kl-lint7-review/review.md, probes in its p/) approved L7 with two MINORs
+and four NITs, no BLOCKER or MAJOR. Each is dealt with:
+
+- **MINOR 1**: `klc lint --help` said `-D warnings` denies the lints at warn "(not the
+  compiler's own warnings too)", backwards since L7. It now says "(the compiler's own warnings
+  too)"; the `lint-cli --help` record is stored by key.
+- **MINOR 2**: this section, committed before the final gates run.
+- **NIT 1, a refused lint attribute took effect**: an attribute before an `every` or
+  `interrupt` handler or a `test fn` is refused by the parser, but was still recorded in
+  `Module.attributed`, so it silenced the warnings inside (in `klc`, through `lint_scopes`, and
+  in `klc lint` since L1b). parser.kl now records an item's attributes only at a place that
+  takes them (`at_attr_target`). New tests/fail/lint_attributes_refused_place.kl: both
+  refusals, and the `useless_critical` and `noop_drop` warnings they no longer hide (the
+  earlier L7 build gives only the two errors).
+- **NIT 2**: OPEN_ITEMS §4's entry names `test fn` beside the handlers, for Graham to decide
+  both at once.
+- **NIT 3, the groups**: decided by the coordinator (Graham delegated the lint rules):
+  `closure_never_called` moves from `correctness` to `unused`; the other groups stay. The
+  table of 97.1 lists all thirteen with their groups for Graham.
+- **NIT 4** (`klc lint` on a program with errors renders klc's warnings unfiltered; the guide's
+  reference and the editor's `#[allow(` completion still name only `all_zero_drop`): recorded
+  in OPEN_ITEMS §4 for L5 and L2.
+
+Records changed by the fix-ups, each stored by name: lint-cli `--help` (MINOR 1), `--list`,
+`--names` and `--explain closure_never_called` (its group), and the `lint` records whose
+`closure_never_called` note now says `(unused)` (tests/run/closures_basic.kl,
+tests/lint/levels/klc_warnings.kl). New: tests/fail/lint_attributes_refused_place.kl's records.
+
+### 97.7 Gates
+
+build/ from `bootstrap/build.sh` with the fix-ups: c0, c1 and c2 built, the fixed point holds at
+both targets (IR_b == IR_c: 93,012,443 bytes at x86_64-linux, 93,013,152 at klausscpu-linux),
+klc-tools built.
+
+The first full `gates.sh` run (flock'd, through kl-heavy.sh, at 2d3214ce before the fix-ups)
+passed every gate but three, each for this slice's own new files only: lspgold (3 NEW: the two
+new programs' `gen`, one `compl`), frozen (41 NEW: the run test's `ownmut` mutants and the new
+files' `fmtmut`) and the suite (`run/lint_klc_warnings.kl` at all 9 builds: a wrapped comment
+line of its header began `// warning:` and was read as a mark; reworded, its 3 `doc` records
+stored by key). The rest: expect 25,761 jobs, 0 differ; lint 1,599, 0 differ, every tests/lint
+mark met; lintrun 1,407, 0 differ; unitgold 777 programs, 0 differ; unittests passed;
+lspnocache 862, 0 differ; selfcheck clean; props 21,198 jobs, 0 differ; applyfix 3,696 jobs,
+512 fixes, 0 differ; fixedpoint holds; the suite 16,574 passed, 9 failed (that one file), 0
+categories skipped. After the fix-ups the record gates (expect, lint, lintrun, unitgold,
+lspgold, frozen) differed only in 97.6's records, stored as listed.
+
+A second full run, at 1e6dec93 (the fix-ups and this section), passed every gate but the suite:
+expect 25,764 jobs, lint 1,599, lintrun 1,407, lspgold 5,215, lspnocache 861, frozen 52,567,
+each 0 differ and 0 stale; unitgold 777 programs, 0 differ; unittests, selfcheck passed; props
+21,188 jobs, 0 differ; applyfix and fixedpoint passed. The suite: 16,583 passed, 1 failed,
+`fmt unit: repository_formats_idempotently`, whose sanity bound "fewer than 60 files of
+tests/fail and the guide refused by `klc fmt`" (they have syntax errors) the new
+tests/fail/lint_attributes_refused_place.kl reached: 60. tests/fmtunit.rs's bound is now 70.
+The final full run, on the commit of this paragraph, is the handover's.
+
 ## 98. KF19 and D3: many-arm `match`es, invalid UTF-8 (2026-12-21)
 
 Phase D of the post-h2 plan (~/.cache/kl-posth2-tmp/posth2-design.md, N15 and N13; decision 7,

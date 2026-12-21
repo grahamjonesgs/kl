@@ -3493,6 +3493,12 @@ msgs 123 694c2ded8f7bec3f
 blk 0 e8b80d1b421c 4acc0d2b11c3 613d9d914867 d685d811a3fe 33f6a6f0ee9e c03d550aba8f b1f02eb6dc18 13e3678c0ecb
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/lint_attributes_refused_place.kl
+status 0
+msgs 123 7bf8d65159ae407f
+blk 0 be35b59b9042 b072c6c570c1 44f22e88b9d4 a9d5a4203784 5d5f77d66813 04aa6180b875 d435129f9498 4acd2f8c2534
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/linux_lib_methods.kl
 status 1
 msgs 130 a4ca94cfcd8517c3
@@ -12287,6 +12293,13 @@ blk 0 4e3e74726491 77c59b6d6b94 d028200d95b7 64ab16ddc50f d2532d58f6d9 31b642ea2
 blk 8 293de8adfc7f
 tree 0 e3b0c44298fc1c14
 
+== gen tests/hw/lint_klc_warnings_hw.kl
+status 0
+msgs 146 6e6cbeac4b8c30eb
+blk 0 778b2a5eb157 0f79ed360228 680985bc163e 3169cd29ba82 ac8fb0342c5f 0905ef93dca7 bfb4d4bdd1bf 9711fa555686
+blk 8 0604929cb170 e4020be91170
+tree 4 be3fbe7d6bd34815
+
 == gen tests/hw/linux_no_driver.kl
 status 0
 msgs 87 8d6fe140f02d7499
@@ -15555,6 +15568,13 @@ status 0
 msgs 141 ade267d56c6ce9a8
 blk 0 37c2ceb1f76f 6c686e32c454 7e9fb79463dc 49e71ec31676 1717d4a71cb9 6b5ce7a64a7a a3bac0c400fa c0ee36c057a5
 blk 8 9af928e43055
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/lint_klc_warnings.kl
+status 0
+msgs 131 c5bdcafe1f4bd3d4
+blk 0 ee0a2e824f15 ba2642e731cd 46541bb48727 a9b546d4ba08 6720e7f5fe18 d14f8537c688 7feb56bd40a6 fca9b2418813
+blk 8 f37cb3af77c3
 tree 0 e3b0c44298fc1c14
 
 == gen tests/run/loanhole_cursor_ok.kl

@@ -21,10 +21,12 @@
 //! item is reachable by its key; established here, relied on by collect.kl, names.kl
 //! and check.kl (they look names up by key only).
 //!
-//! Relies on: modules.kl, ast.kl, paths.kl, symtab.kl, diag.kl.
+//! Relies on: modules.kl, ast.kl, paths.kl, symtab.kl, diag.kl, attrs.kl (`lint_scopes`, L7).
 //! Called from pipeline.kl, and the tools (doc, lsp, genboard).
 use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
 use diag.{Diag, Diags, Span};
+use diag;
+use attrs;
 use modules.{Env, Loaded, ModInfo};
 use symtab.{Syms};
 use collections;
@@ -318,6 +320,8 @@ pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast
     *table = take(&g.sy);
     *tree = take(&g.tree);
     *diags = take(&g.diags);
+    // (L7: the program's lint attributes, for `Diags.push` to silence klc's named warnings.)
+    diag.LINT_SCOPES = attrs.lint_scopes(&out.m, tree, table);
     out
 }
 

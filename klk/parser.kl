@@ -698,7 +698,11 @@ impl Parser {
                 }
                 attrs = kept;
             }
-            if attrs.len > 0 && !self.at_attr_target() {
+            // (A refused place, such as a handler or a `test fn`: its attributes are not
+            // recorded in `Module.attributed`, so a refused lint attribute silences nothing:
+            // L7, the L7 review's NIT 1.)
+            let refused = attrs.len > 0 && !self.at_attr_target();
+            if refused {
                 let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
                 // (A lint attribute's own message, L1b; the others' as before, which the stored
                 // answers of misplaced attributes hold.)
@@ -761,7 +765,7 @@ impl Parser {
             let r = self.item(public, &items, &broken, &uses);
             match r {
                 Ok(Some(item)) => {
-                    if attrs.len > 0 {
+                    if attrs.len > 0 && !refused {
                         self.attributed_at(attrs[..], lo, ast.ON_ITEM);
                     }
                     let al = self.list(attrs[..]);

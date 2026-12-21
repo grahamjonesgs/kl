@@ -65,6 +65,7 @@ err| tests/hw/consuming_warning.kl:7:17: note: the first read
 err| 7 |     let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
 err|   |                 ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/hw/consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
 err|    |                                                    ^^^^^^^^^^^^
@@ -72,6 +73,7 @@ err| tests/hw/consuming_warning.kl:10:8: note: the first read
 err| 10 |     if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
 err|    |        ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/hw/consuming_warning.kl:16:48: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
 err|    |                                                ^^^^^^^^^^^^
@@ -79,6 +81,7 @@ err| tests/hw/consuming_warning.kl:16:33: note: the first read
 err| 16 |     let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
 err|    |                                 ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 err| tests/hw/consuming_warning.kl:17:32: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
 err|    |                                ^^^^^^^^^^^^
@@ -86,6 +89,7 @@ err| tests/hw/consuming_warning.kl:17:15: note: the first read
 err| 17 |     let w = { Uart.rx_data } + Uart.rx_data;
 err|    |               ^^^^^^^^^^^^
 err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
 
 == lint tests/hw/cpu_baremetal.kl
 status 0
@@ -123,6 +127,7 @@ err| tests/hw/irq_ack.kl:21:5: warning: `critical` has no effect here
 err| 21 |     critical {
 err|    |     ^
 err|   = note: the interrupt handler `Ctl.beat` already runs with interrupts off (under Linux, with the timer signal blocked)
+err|   = note: lint `useless_critical` (clarity)
 
 == lint tests/hw/irq_ack_shadowed.kl
 status 0
@@ -135,6 +140,28 @@ status 0
 
 == lint tests/hw/irq_shared_copy.kl
 status 0
+
+== lint tests/hw/lint_klc_warnings_hw.kl
+status 0
+err| tests/hw/lint_klc_warnings_hw.kl:11:5: warning: `critical` has no effect here
+err| 11 |     critical {
+err|    |     ^
+err|   = note: the `every` handler already runs with interrupts off (under Linux, with the timer signal blocked)
+err|   = note: lint `useless_critical` (clarity)
+err| tests/hw/lint_klc_warnings_hw.kl:22:34: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |                                  ^^^^^^^^^^^^
+err| tests/hw/lint_klc_warnings_hw.kl:22:6: note: the first read
+err| 22 |     (Uart.rx_data as u16) << 8 | Uart.rx_data as u16
+err|    |      ^^^^^^^^^^^^
+err|   = note: read it once into a variable: `let v = Uart.rx_data;`
+err|   = note: lint `consuming_read_twice` (correctness)
+err| tests/hw/lint_klc_warnings_hw.kl:31:16: warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+err| 31 |     critical { wait change Board.leds from 0 }
+err|    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
+err|   = note: add `within T ms else { ... }`, or wait outside
+err|   = note: lint `wait_without_timeout` (correctness)
 
 == lint tests/hw/linux_no_driver.kl
 status 0
@@ -188,6 +215,7 @@ err| 13 |     let v = critical { wait change Board.leds from 0 };
 err|    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 err|   = note: `Board.leds` can be written: if only the program changes it, no handler can run to do so, and the wait never ends
 err|   = note: add `within T ms else { ... }`, or wait outside
+err|   = note: lint `wait_without_timeout` (correctness)
 
 == lint tests/hw/wait_change_eintr.kl
 status 0
