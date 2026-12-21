@@ -472,7 +472,7 @@ let W_STMT_OUT: i64 = 5;
 impl Mono {
     /// A copy of block `b` into new ids, each expression's types
     /// substituted by `map` and its node chosen again (`subst_expr`) in
-    /// post-order (`walk_block_mut`), its errors in `errs`.
+    /// post-order (as `Hir.post_block`), its errors in `errs`.
     fn copy_block(var self, b: i64, map: []const Sub) -> i64 {
         self.copy_tree(W_BLOCK, b, map, true)
     }
@@ -809,7 +809,9 @@ impl Mono {
         }
     }
 
-    /// The scalar types an `==` or `<` compares as machine values.
+    /// The scalars (integers, bools, pointers, function values, C-like
+    /// enums, f64): an `==` of one without the program's `PartialEq`
+    /// compares the machine values (`normalize`).
     fn scalar(self, t: i64) -> bool {
         let g = self.tag(t);
         g == Tg.Int || g == Tg.Bool || g == Tg.Ptr || g == Tg.Fn || g == Tg.Enum || g == Tg.F64
@@ -825,7 +827,9 @@ impl Mono {
         }
     }
 
-    /// Chooses `e`'s node again after its types were substituted.
+    /// The nodes a generic body chooses for its instances (plan §23.6),
+    /// chosen again for `e` after its types were substituted: an `Equal`
+    /// of scalars becomes a `Binary`, and so on.
     fn normalize(var self, e: i64) {
         let span = self.p.hir.exprs[e].span;
         match self.p.hir.exprs[e].kind {
@@ -3027,7 +3031,10 @@ impl Mono {
         }
     }
 
-    /// The functions reachable from the program's entry points.
+    /// Which functions to lower: every plain function (not a method, a
+    /// closure, a template or a lazy one), the tests' when `test`, the
+    /// `impl` functions the helpers call (`impl_fns`), and every function
+    /// those, the globals' values and the vtables they make refer to.
     fn reached(var self, test: bool) -> [dyn]bool {
         let n = self.p.funcs.len;
         var keep: [dyn]bool = [];
@@ -3193,7 +3200,10 @@ impl Mono {
         }
     }
 
-    /// Gives each function a unique symbol: numbered `#N` where two share one.
+    /// Makes the symbols of the reached functions unique: of those that
+    /// share one, each whose linkage-form symbol (internal modules kept)
+    /// differs takes it; any still shared gets `#2`, `#3`, ... after the
+    /// first.
     fn unique_symbols(var self) {
         self.vtable_symbols();
         var by: collections.StrMap<[dyn]i64> = collections.StrMap.new();
@@ -3586,7 +3596,10 @@ impl Mono {
         r
     }
 
-    /// Warns of a live value that is all zero (AD30).
+    /// A literal of a type with the program's `Drop` that can make a value
+    /// all zero while it is live (whose `Drop` is then skipped): a warning
+    /// at each, per instance, unless a field is non-zero while it is live
+    /// or the type says `#[allow(all_zero_drop)]` (AD30).
     fn all_zero_warnings(var self) {
         var any = false;
         for im in self.p.tys.traits.impls.iter() {
@@ -4155,7 +4168,7 @@ pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool,
     }
     let first = m.p.funcs.len;
     m.instantiate();
-    // (SH5h-1) LT2u's `recursive_views` on mono's types,
+    // SH5h-1: LT2u's `recursive_views` on mono's types,
     // LT2's and LT2u's admitted instances, `backstop`, `unaccounted`,
     // `check_instances`, then the mixed rule on the instances.
     m.lt2u_checks(first);

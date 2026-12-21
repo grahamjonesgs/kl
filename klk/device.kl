@@ -40,7 +40,8 @@ pub struct DeviceDef {
     irqs: [dyn]IrqDef,
 }
 
-/// A field's `as E` enum: its type, tag type, values and name.
+/// What a field's `as E` names: the enum's type, tag type, tag values and
+/// name.
 pub struct FieldEnum {
     ty: i64,
     tag: IntTy,
@@ -157,7 +158,7 @@ fn resolve_side(tree: *const Ast, syms: *const Syms, te: i64, diags: *Diags) -> 
 }
 
 /// `collect`: the devices and their registers; `enum_type`
-/// resolves a field's `as E` (given by the caller).
+/// resolves a field's `as E` (names.kl's closure).
 pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *const Syms, decls: []const DeviceDecl, enum_type: F, diags: *Diags) -> Devices {
     var enum_type = enum_type;
     var devices: [dyn]DeviceDef = [];

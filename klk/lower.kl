@@ -585,8 +585,8 @@ fn ll_align_of(tys: *Tys, l: *const Ll, t: i64) -> i64 {
 
 // ---- the lowerer --------------------------------------------------------------------
 
-/// A helper's kind (it shares its
-/// numbering): the key of `Lw.helper_names`.
+/// A helper's kind (equality, order, comparison and drop share one
+/// numbering): the first part of `helper_key`, the key of `Lw.eq_fns`.
 let HK_REC: i64 = 0;
 let HK_SEQ: i64 = 1;
 let HK_ORD: i64 = 2;
@@ -1216,7 +1216,9 @@ impl Lw {
         name
     }
 
-    /// The comparison helper's name, `@kl.cmp.N`.
+    /// `@kl.cmp.N`, the comparison helper of type `t` (`i32 (ptr a, ptr b[,
+    /// ptr loc])`: -1, 0, 1, or 2 when the values are unordered; with
+    /// `total`, `Ord`'s order, never 2), its body made later.
     fn cmp_fn(var self, t: i64, total: bool) -> String {
         let key = self.helper_key(if total { HK_CMP_TOTAL } else { HK_CMP }, t);
         if let Some(n) = self.eq_fns.get(key[..]) {
@@ -1228,7 +1230,8 @@ impl Lw {
         name
     }
 
-    /// The drop helper's name, `@kl.drop.N`.
+    /// `@kl.drop.N`, the helper that drops the value of type `t` at its
+    /// first argument (`void (ptr p, ptr loc)`), its body made later.
     fn drop_fn(var self, t: i64) -> String {
         let key = self.helper_key(HK_DROP, t);
         if let Some(n) = self.eq_fns.get(key[..]) {
@@ -1953,7 +1956,7 @@ impl Lw {
         append(&out, "\"\ntarget datalayout = \"", datalayout(self.target[..]), "\"\ntarget triple = \"", triple(self.target[..]), "\"\n\n");
         // The types: every struct, then the tagged unions in their order;
         // a lazy one only where the IR names it.
-        // (The module `types` takes the name, §1h 29.)
+        // (Not a list named `types`: the module `types` takes the name, §1h 29.)
         // (SHM3: the spilled runs were scanned with `heads0`'s trie; if
         // the heads changed since, never seen, the file is read back.)
         let heads = self.ty_heads();
@@ -2337,7 +2340,7 @@ impl Lw {
         self.p.funcs[self.f.fid].ret
     }
 
-    /// Through `Temp` and `MoveOut`.
+    /// The expression under any `Temp` and `MoveOut` around `id`.
     fn strip(self, id: i64) -> i64 {
         match self.p.hir.exprs[id].kind {
             // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
@@ -7857,13 +7860,13 @@ impl Lw {
     // ---- the recursion of nested `match`es ----------------------------------------
     //
     // expr -> match_expr -> arm -> expr is a recursion as deep as the
-    // program's `match`es nest in arm bodies (6,000 levels are lowered). Kl's
+    // program's `match`es nest in arm bodies (up to 510, the parser's limit). Kl's
     // frames hold every local of every path (no lifetime markers, OPEN_ITEMS
     // §1h 22), and LLVM inlines a method called once, so the work off that
     // path is done by methods called through `self.o` (§1h 38), and the
     // match's state is on the heap (`f.ms`): match_expr and arm keep only
     // what the recursion needs. (SH3d1's built review, MINOR 2;
-    // stage-edge/match6000.kl.)
+    // stage-edge/match510.kl.)
 
     fn match_expr(var self, scrut: i64, arms: List, ty: i64, span: Span) -> Val {
         let b = self.o.match_begin;
@@ -8094,7 +8097,7 @@ impl Lw {
         let name = diag.shown_key(self.p.tys.enums[id].name[..]);
         let tg = self.p.tys.enums[id].tag;
         let it = self.p.tys.int(tg);
-        // (`wide` is a module, §1h 29.)
+        // (`w64`, not `wide`: the module `wide` takes the name, §1h 29.)
         let w64 = self.widen_i64(tag, it);
         let np = self.bytes(name[..]);
         let loc = self.loc(span);
@@ -8743,7 +8746,7 @@ impl Lw {
         append(&self.f.body, "icmp eq ptr ", p, ", null\n");
         let some = self.vline();
         append(&self.f.body, "icmp ne i64 ", n, ", 0\n");
-        // (`null` is a keyword in Kl, OPEN_ITEMS §1h 40.)
+        // (`isnul`, not `null`: a keyword in Kl, OPEN_ITEMS §1h 40.)
         let isnul = self.vline();
         append(&self.f.body, "and i1 ", isnull, ", ", some, "\n");
         let ok2 = self.new_label("ptr.ok");
@@ -11426,7 +11429,7 @@ impl Lw {
         self.direct_parts(size, sse0, sse1)
     }
 
-    /// The classification of function `fid`'s signature.
+    /// Function `fid`'s signature as the target passes it to C.
     fn c_sig(var self, fid: i64) -> CSig {
         let x86 = self.x86();
         let rt = self.p.funcs[fid].ret;

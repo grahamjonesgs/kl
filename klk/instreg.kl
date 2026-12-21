@@ -56,8 +56,8 @@ fn pos(xs: []const i64, x: i64) -> i64 {
     -1
 }
 
-/// `params_in_of`: the type parameters `t` mentions (a projection's
-/// owner's too), (not types.kl's `params_in`).
+/// The type parameters `t` mentions (a projection's owner's too), by
+/// LT2u's walk (not `Tys.params_in`).
 fn params_in(p: *Program, t: i64, out: *[dyn]i64) {
     params_in_t(&p.tys, t, out);
 }

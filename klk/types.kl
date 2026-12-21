@@ -1,7 +1,8 @@
 //! Types: the type interner and the tables of the program's definitions.
 //!
-//! Stage: support, used by every stage from names on (as plain data).
-//! lowering's layouts, as plain data).
+//! Stage: support, used by every stage from names on; plain data. The layouts
+//! of types are here (`size_align`); the lowering's LLVM layouts are lower.kl's
+//! (`Ll`).
 //!
 //! A type is a `Ty`, an `i64`: the id of a node in one interner (`Tys.nodes`),
 //! so two types are equal when their ids are. `Tys.ty(t)` reads a node back as
@@ -462,13 +463,13 @@ pub struct ParamDef {
     copy_of: Option<i64>,
 }
 
-/// A bound edit's result: where the bound goes, and the text.
+/// `bound_edit`'s result: where the bound goes, and the text.
 pub struct BoundEdit {
     a: Span,
     b: String,
 }
 
-/// Where a quick fix adds the bound `bound`
+/// `bound_edit` (KF16): where a quick fix adds the bound `bound`
 /// to parameter `pd`, and the text (not a projection's, whose bound is a
 /// `where`): after its bounds in its `<...>`, else `: bound` after its name
 /// there (bounds in a `where` stay as they are); a trait's `Self` after the
@@ -510,7 +511,7 @@ pub fn prelude_name(t: i64) -> str {
     "?"
 }
 
-/// The traits trait `t` implies.
+/// The prelude traits trait `t` implies directly (its supertraits).
 pub fn implies(t: i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     if t == COPY {
@@ -862,8 +863,8 @@ pub enum Form {
     Linkage,
 }
 
-/// A size and alignment (sizes are 128-bit,
-/// capped at 2^100; alignments are powers of two.
+/// A size and alignment: sizes are 128-bit (`Wide`), capped at 2^100;
+/// alignments are powers of two.
 pub struct Lay {
     size: Wide,
     align: i64,
@@ -923,7 +924,7 @@ pub struct Tys {
     /// An enum's (`at`, `n`) when promoted out of `j_only`: a `Key`.
     promoted: collections.HashMap<i64, i64>,
     n_promoted: i64,
-    /// `memo_layout`'s.
+    /// The layout memo's (`memo_enter`).
     lay_depth: i64,
     lay_memo: collections.HashMap<i64, Lay>,
     lay_owns: collections.HashMap<i64, bool>,
@@ -2472,7 +2473,10 @@ impl Tys {
         self.j_only.contains(&id)
     }
 
-    /// The key that orders enum `id`.
+    /// Where enum `id` goes in the IR's list of types: by its id, but one
+    /// the regions made first (`j_only`, then promoted) goes where something
+    /// else first asked for it, as it would have been made there without
+    /// them.
     pub fn order_key(self, id: i64) -> [3]i64 {
         match self.promoted.get(&id) {
             Some(k) => {
@@ -2591,7 +2595,8 @@ impl Tys {
         self.key(K_HEAD, tr, hk)
     }
 
-    /// The `impl` of trait `tr` for `t`, if any.
+    /// The `impl` of trait `tr` for the head of type `t` (its index), if
+    /// any.
     pub fn impl_for(var self, tr: i64, t: i64) -> Option<i64> {
         let Some(h) = self.head_of(t) else { return None };
         let k = self.head_key(tr, h);
@@ -2888,8 +2893,8 @@ impl Tys {
                 }
                 // (One already being asked holds itself by value, which the
                 // containment check refuses, but names' collection asks
-                // before that check cuts it: it owns nothing there, as
-                // `busy_owns`; KF9b.)
+                // before that check cuts it: it owns nothing there
+                // (`busy_owns`, KF9b).)
                 if self.busy_owns(false, id) {
                     return false;
                 }
@@ -4545,7 +4550,8 @@ pub fn a_code(t: str) -> String {
 
 // ---- layouts (`size_align` and its kin; sizes are `Wide`) --------------
 
-/// The largest size: 1 TiB.
+/// The largest size a type may have, 1 TiB: a bigger one can't be
+/// allocated anyway, and LLVM's size arithmetic overflows near 2^63 bytes.
 pub fn max_size() -> Wide {
     Wide.of(1 << 40)
 }
@@ -5070,7 +5076,8 @@ impl Tys {
 }
 
 impl Tys {
-    /// Can `t` be stored? 0 ok, 1 valueless, 2 a view.
+    /// What a type argument may be (milestone U, plan §23.4): 0 storable,
+    /// 1 valueless (`()`, `!`), 2 a view or a type holding one.
     pub fn storable_arg(var self, t: i64) -> i64 {
         if t == UNIT || t == NEVER {
             return 1;
@@ -5130,7 +5137,9 @@ impl Tys {
         }
     }
 
-    /// Is `x` a plain element for LT2w's writable views (`w2`)?
+    /// W2's element (LD654): a non-generic view struct or enum holding no
+    /// writable view and no trait object (`Rest { s: str, n: i64 }`), whose
+    /// `*Rest` items are what concrete `&rs[i]` gives.
     pub fn w2_elem(var self, x: i64) -> bool {
         let plain = match self.ty(x) {
             Type.Struct(id) => self.structs[id].inst.is_none() && self.structs[id].params.len == 0,
@@ -5849,7 +5858,8 @@ impl Tys {
         false
     }
 
-    /// A program's trait `b`, by its `impl`s.
+    /// Does `t` have the program's trait `b` (milestone W): an `impl` for
+    /// its head, whose bounds its arguments meet?
     pub fn implements(var self, t: i64, b: i64) -> Result<(), Why> {
         if b >= 0 && b < self.traits.defs.len && self.traits.defs[b].params.len > 0 {
             return Err(Why.NoImpl);
@@ -5867,7 +5877,8 @@ impl Tys {
 
 // ---- generic traits at the level of types (SH2a2) -----------------------
 
-/// The deepest nesting the generic-trait queries follow.
+/// How deep normalization may go (milestone U's backstop's number, plan
+/// §28.3.3).
 pub let MAX_DEPTH: i64 = 32;
 
 /// `impl_for_inst`'s answer: the `impl` and its substitution.
@@ -6708,7 +6719,8 @@ impl Tys {
         res
     }
 
-    /// The binding `a` of trait instance `inst` in `dt`, if any.
+    /// The binding dyn type `dt` gives associated type `a` of trait
+    /// instance `inst` (`Self.Item` of `dyn Iterator<Item = i64>`), if any.
     pub fn dyn_binding(var self, dt: i64, inst: i64, a: i64) -> Option<i64> {
         for x in self.dyn_closed(dt) {
             if self.same_trait(x, inst) {
@@ -6718,7 +6730,7 @@ impl Tys {
         None
     }
 
-    /// Does `dt` have trait `t`?
+    /// Does dyn type `dt` have trait `t` (at any arguments)?
     pub fn dyn_has_trait(var self, dt: i64, t: i64) -> bool {
         for x in self.dyn_closed(dt) {
             if self.inst_trait(x) == t {
@@ -6947,7 +6959,7 @@ impl Tys {
         self.formable_in(t, &seen)
     }
 
-    /// Formable (G2a, plan §38.37.2): may concrete code form
+    /// G2a (plan §38.37.2): may concrete code form
     /// type `t`? The reason, if not (SH5h-1: `check_instances`' `Shapes`).
     pub fn formable(var self, t: i64) -> Option<String> {
         var seen: collections.HashSet<i64> = collections.HashSet.new();

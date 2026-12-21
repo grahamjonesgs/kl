@@ -119,8 +119,8 @@ fn join(xs: []const String) -> String {
 
 impl Di {
     pub fn new(dir: str) -> Di {
-        // !0 is the compile unit, written by `finish`. (The directory as
-        // `display()` shows it: each invalid UTF-8 sequence U+FFFD.)
+        // !0 is the compile unit, written by `finish`. (The directory with
+        // each invalid UTF-8 sequence shown as U+FFFD.)
         let (d, _) = textfmt.lossy(dir);
         Di { nodes: [], next: 1, cu: 0, dir: d, files: collections.HashMap.new(), types: collections.HashMap.new(), locs: collections.StrMap.new(), globals: [] }
     }

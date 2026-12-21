@@ -83,7 +83,7 @@ pub let PLAN_NONE: i64 = 0;
 pub let PLAN_WHOLE: i64 = 1;
 pub let PLAN_NIL: i64 = 2;
 
-/// `(i64, Plan)`.
+/// An exit (its expression id) and the plan there.
 pub struct ExitPlan {
     exit: i64,
     plan: i64,
@@ -100,7 +100,8 @@ impl DropPlans {
         DropPlans { end: PLAN_NONE, exits: [] }
     }
 
-    /// The plan for exit `x` (None: the end of the block).
+    /// The plan at the scope's end (`None`) or at exit `x` (`PLAN_NONE`
+    /// for an exit with none: it drops nothing).
     pub fn at(self, x: Option<i64>) -> i64 {
         match x {
             None => self.end,
@@ -442,8 +443,8 @@ pub enum BindMode {
 
 // ---- registers --------------------------------------------------------------------
 
-/// `RegAccess`: `field` is `(lo, width)`, the field's lowest bit and
-/// width, when `has_field` (the order the fields were declared).
+/// `RegAccess`: register `reg`, or, when `has_field`, its field at bit
+/// `lo`, `width` bits wide; `ty` the value's type.
 pub struct RegAccess {
     reg: i64,
     has_field: bool,
@@ -704,7 +705,8 @@ impl Hir {
         self.stmts.len - 1
     }
 
-    /// A new block.
+    /// A block the compiler makes (a desugaring): no closing brace, no
+    /// drops yet; its id.
     pub fn block(var self, stmts: List, tail: Option<i64>, ty: i64) -> i64 {
         self.blocks.push(Block { stmts: stmts, tail: tail, ty: ty, end: Span.new(0, 0), drops: [] });
         self.blocks.len - 1
@@ -1476,9 +1478,6 @@ pub struct TOutlive {
     lt: String,
 }
 
-/// The program. Its types, structs, enums, type parameters and
-/// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
-/// are the checker's, SH2b's; the regions' tables come with regions.kl.)
 // ---- `FnRegions` (SH2a1; regions.kl computes them) ------
 
 /// A label: an index into `FnRegions.names`; 0 is `'static`.
@@ -1817,6 +1816,9 @@ impl ViewVerdicts {
 pub var SC_AT: Option<fn(*Program, i64, []const i64)> = None;
 pub let NO_IDS: [0]i64 = [];
 
+/// The program. Its types, structs, enums, type parameters and
+/// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
+/// are the checker's, SH2b's; the regions' tables come with regions.kl.)
 pub struct Program {
     tys: Tys,
     hir: Hir,
@@ -2028,7 +2030,7 @@ impl Program {
         }
     }
 
-    /// (milestone LT1+): `f`'s own regions, an
+    /// `f`'s own regions (milestone LT1+): an
     /// instance given a plain view its own (LT2u G3), else its template's,
     /// routed by regions or not.
     pub fn raw_regions_of(self, f: i64) -> Option<*const FnRegions> {
@@ -2518,7 +2520,6 @@ pub struct Pair2 {
     at: i64,
 }
 
-/// `names::shown`: a `Type::name` key is `Type.name`.
 /// `shown` for a message, milestone I's libraries
 /// as they are written (`iter.Peekable.peek` for `$iter.Peekable::peek`).
 pub fn shown_msg(key: str) -> String {
@@ -2529,6 +2530,7 @@ pub fn shown_msg(key: str) -> String {
     s
 }
 
+/// A name key as it is shown: `Type::name` is `Type.name`.
 pub fn shown(key: str) -> String {
     let i = diag.find_from(key, "::", 0);
     if i < 0 {

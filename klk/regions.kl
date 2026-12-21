@@ -1,4 +1,4 @@
-//! The lifetimes a signature writes (`regions`).
+//! The lifetimes a signature writes.
 //!
 //! Stage: names (declaration collection). Resolves the lifetime names in struct,
 //! enum and function signatures into regions and their outlives relation, so the

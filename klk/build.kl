@@ -11,7 +11,8 @@
 //! libraries, `libdir`); `host`, `checkout` and the `repo`/`runtime_dir`/
 //! `llvm_bin` lookups find the toolchain and runtime checkouts. `Tmp` is the
 //! temporary directory, removed at the end. The commands, their order, their
-//! options and the error messages are those of the retired Rust klc's driver.
+//! options and the error messages are those of the retired Rust klc's driver
+//! (`klk:` for `klc:`).
 //!
 //! Callers: pipeline.kl (`link`, `host`, `LIB_BAREMETAL`), testrun.kl. Relies on: lower.kl
 //! (`Ir`, whose `double` and `atomics` flags say which runtime pieces are

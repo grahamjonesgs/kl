@@ -198,7 +198,7 @@ pub fn not_dispatchable(k: Dispatch) -> str {
     }
 }
 
-/// A vtable slot : the trait instance, the method's
+/// A vtable slot: the trait instance, the method's
 /// index in its trait, its declaration (a function id) and how it takes
 /// its receiver.
 pub struct Slot {
