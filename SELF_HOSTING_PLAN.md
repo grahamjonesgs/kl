@@ -13785,7 +13785,8 @@ new records, with spec lists computed by the update:
   with a 5% margin (main = the worker's peak with main.kl alone, measured with U):
   - [today]: five-one-main 545, five-one-check 550, five-burst-vscode 560 MB;
   - [R3]: five-one-main and five-one-check at most 450 MB;
-  - [R7]: 1.3 x main for those two, and 2.2 x main for five-burst-vscode (a completion probe).
+  - [R4] (it was [R7] until R7 was built alone, §118.5): 1.3 x main for those two, and 2.2 x main
+    for five-burst-vscode (a completion probe).
   The stored R1 run passes [today].
 - **Not rerun.** The machine was never idle during this work (1-minute load 4.6 to 21; another
   session's corpus runs held the lock). A functional run (`--only small,restore --runs 2
@@ -19697,6 +19698,145 @@ clang, klc, cargo, rustc) does. A klc killed mid-build leaves its temporary file
 ~85 MB) in a TMPDIR the user set, as the SIGINT run did; with TMPDIR unset they are in the run's
 directory and go with it.
 
+## 118. Phase A: R7, a cheaper analysis (2026-12-21)
+
+Branch `lspR7` from int10 4bdb5f5f (main af3c746c, P1d, P1e and C3 with its fix-ups): step R7 of the
+post-h2 design (~/.cache/kl-posth2-tmp/posth2-design.md, "R7. A cheaper single analysis", the
+review's m9; R7's own target "U at most 0.8 of today's, ... with `klc check` unchanged"). §116 and
+§117 are other steps'. Scratch, builds, profiles and logs: ~/.cache/kl-lspR7-tmp (K0, int10's
+bootstrap build, in k0/; k1 is K0's code with R7a's phase marks only). Commits: 1b1a41e3 (R7a and
+R7c), 8563c9ae (the bench), this write-up.
+
+### 118.1 R7a: the profile
+
+`KLK_PHASES=1` now also marks the server's analysis (pipeline.kl `analyze_text_m`): `lsp.begin`,
+then front_rec's own marks (`read` .. `ast`), `lsp.front` (the checker's follow-ups, front_rec's
+end), `lsp.bridge`, `lsp.walks` (R9's and F8's walks, the lint hook), `lsp.own`
+(`ownstage.run_checked`: holders, graphs, drops, the borrow check; the graph's notes are recorded
+here, `graph.REC`), `lsp.graph_notes`, `lsp.diags`, `lsp.held_texts`, `lsp.hover_texts` (the
+drops' texts), `lsp.mono`, `lsp.mono_notes`, `lsp.end`. Each line has the clock and VmRSS/VmHWM;
+nothing is printed without the variable.
+
+Measured with `klc-tools lsp --replay` of klk/main.kl opened and edited 5 times (a comment line at
+the end: 6 whole analyses in one worker), medians in ms, at load about 2 (prof/table.py,
+phases6-k1.txt and phases6-k2.txt):
+
+| stage | K0 (k1) | R7 | `klc check` / build path |
+|---|---|---|---|
+| parse, merge, collect | 130 | 132 | 134 |
+| check (with the recording) | 255 | 258 | 223 (no recording) |
+| the checker's follow-ups, bridge | 97 | 99 | 91 |
+| ownership and borrow check (`lsp.own`) | 1,352 | 1,459 | 1,130 |
+| graph notes, held texts | 0 | 0 | |
+| **drops' hover texts** | **708** | **40** | |
+| mono | 126 | 127 | 112 |
+| **one analysis** | **2,688** | **2,124 (-21%)** | `klc check` 1.69 s |
+
+(`lsp.own` moves between 1.33 and 1.46 s from run to run in both builds; the R7 change doesn't
+touch it.) What the design called "the recording's 30%" was almost all one thing:
+- **The drops' hover texts, 0.7 s, 26% of the analysis.** `drops.hover_line` counted the newlines
+  from its file's start for each drop's line: quadratic in a file's size (check.kl is 30,000
+  lines; 8,579 drop texts for main.kl's program). R7c below.
+- The held results' texts and the graph's notes: under 1 ms each.
+- The index recorded in the checker: about 30 ms (check 255 against `klc check`'s 223).
+- `jlib.ALL` (every library region loaded): no effect on klk, which names every region anyway
+  (an experiment build with it off: `lsp.own` 1,332 against 1,375 ms, the same publishes).
+- The rest of the gap to the build path is in `lsp.own`: 1.33 to 1.46 s against 1.13 s, with the
+  graph's notes off too (`klc lint`, `hover` false: 1,326 ms). perf puts the difference mostly in
+  glibc's malloc and free (about +0.17 s of the +0.3 s), and some in `stale_reads` and the `a`
+  line's JSON outside the analysis: the borrow check is the same code, run in a heap that holds
+  the recorded index (RSS 195 MB at `check` against `klc check`'s 110 MB). glibc's tunables
+  (`trim_threshold`, `top_pad`, `mmap_threshold`) moved it by 2 to 4%, within the noise; not
+  pursued.
+- Outside the analysis (worker start, the publish), U spends about 50 ms.
+
+### 118.2 R7c: the drops' texts, leaner
+
+drops.kl `HoverLines`: each text's newline offsets, made once per analysis by `hover_texts_all`
+(which both callers, `analyze_text_m` and `check_file` for `klc dump-ide`, now call), and
+`hover_line` a binary search in it: 1 plus the newlines before the position, exactly what the
+count gave. `hover_texts` is now private. 708 ms to 40 ms.
+
+**The same texts:** `klc dump-ide` of klk/main.kl (812,204 lines, 8,579 `drop` records) and of
+klk/tools.kl (1,090,016 lines, 11,159 `drop` records) are byte for byte K0's; lspgold (118.4)
+holds every hover answer.
+
+### 118.3 R7b, lazy hover notes: not done
+
+After R7c the hover notes cost 40 ms an analysis (the held texts and the graph's notes under 1 ms):
+2% of the analysis, the most a lazy version could save. Against it, a lazy version needs the
+program as the ownership stages left it at the first hover, but `mono.run_handled` consumes that
+program, so the analysis would keep a copy. Measured (an experiment build, k4: `q.clone()` before
+mono, held to the analysis' end): **+39 MB of RSS** per held analysis (174.6 to 213.9 MB; the
+peak 199 to 246 MB), the copy itself costing about what it saves. So R7b is not worth doing, and
+the design's expectation ("a large part of the recording's 30%") is met by R7c instead.
+
+### 118.4 Checks
+
+- `bootstrap/build.sh` (build/, BUILD-INFO commit 8563c9ae, tree clean): the fixed point holds at
+  both targets (IR 84,386,835 and 84,387,544 bytes).
+- `klc check`, `build` and the IR unchanged: no compile path calls the drops' texts (only
+  `analyze_text_m` and `check_file`, with recording on). Spot check against K0: `--emit-ll` of 41
+  programs (examples/ and every 40th of tests/run), the IR and the diagnostics the same; `klc check
+  klk/main.kl` the same.
+- lspgold, all families `--twice` (logs/lspgold-twice.log): 5,556 jobs, 0 differ, 0 stale,
+  0 unstable, 0 harness failures. `--nocache` (logs/lspgold-nocache.log): 1,088 jobs, 0 differ.
+- `klc lint -D warnings klk/main.kl klk/tools.kl`: silent. `klc fmt --check` of drops.kl and
+  pipeline.kl: clean.
+- C3: a restored analysis is made at its first use by the same `analyze_text_m`, so its hover
+  notes are the same texts; R3's fallback analyses too. C2's adaptive watchdog budget (the larger
+  of 60 s and 10 times the last good analysis) is 60 s for klk either way.
+- Not run: gates.sh and refactor_check (the supervisor batches the full gates).
+
+### 118.5 The bench
+
+bench.py `--base-klc K0` (new): U is measured with K0's klc-tools too, alternating with this
+build's (3 each, the median), and reported as `U-base`; a target names it as a scenario. targets.txt
+`[R7]` is R7's own target, `U 0.8 x U-base`, judged with a 5% margin (BASE_MARGIN: the pair is
+measured together), plus C3's targets. The design's last column, after R4 and R7 (which R7 alone
+can't meet: five-editor-check's 1.3 U needs R4), was the section `[R7]`; it is now `[R4]`.
+
+`bench.py --klc build/klc --base-klc K0 --check targets.txt --phase R7 --force-load`, under the
+corpus lock (logs/bench-r7.log, .json): load 13.6 at the start (other sessions' work; it fell to
+5 by five-editor-check and under 1 from five-check-borrow on), 0.6 at the end; U drift -2.8%.
+**Every [R7] target is met.** The "before" column is C3's run (§112.6, U 2.38 s; int10 adds only
+comments to it), in seconds, since U itself moved:
+
+| scenario | C3 (§112.6) | R7 | target [R7] |
+|---|---|---|---|
+| **U (main.kl alone, open to publish)** | 2.38 s; **K0 in this run (U-base) 2.43 s** | **1.81 s: 0.75 x U-base** | 0.8 x U-base |
+| five-one-main / five-one-check | 2.33 / 2.33 s (0.98 / 0.98 U) | 1.76 / 1.80 s (0.97 / 0.99 U) | 1.3 U |
+| five-editor-check | 4.76 s (2.00 U) | 3.65 s (2.01 U) | 2.3 U |
+| five-burst / five-burst-vscode | 4.64 / 6.62 s | 3.54 / 4.95 s (1.95 / 2.73 U) | 2.3 / 3.3 U |
+| five-open | 2.36 s | 1.80 s (0.99 U) | 2 U |
+| restore | 2.43 s | 1.82 s (1.00 U) | 1.3 U |
+| two-programs | 1.05 x tools-one | 2.64 s, 1.06 x tools-one (tools-one 2.49 s; 3.03 s at R3, §92.4) | 1.5 x |
+| five-check-error / five-check-borrow | 0.43 / 1.55 s (0.18 / 0.65 U) | 0.44 / 1.59 s (0.24 / 0.88 U) | 0.3 / 1.0 U |
+| small | | 0.013 s | 0.05 s |
+| worker peak, five-one-main / five-one-check | 199 / 206 MB | 201 / 216 MB | 450 MB |
+
+- Every whole analysis is about 25% cheaper (0.6 s on main.kl), so the scenarios that are whole
+  analyses keep their ratio to U and fall in seconds.
+- five-check-error and five-check-borrow keep their seconds and rise in U: their analysis stops at
+  an error before the drops' texts are made (they are made only for a program with no error), so
+  R7c doesn't touch them; five-check-borrow, 0.88 U, is now the closest to its limit (1.0 U).
+- The peaks are the same within the run-to-run spread (per analysis the replay's peaks agree with
+  K0's within 1 to 3 MB; the newline table is about 1.4 MB for klk's sources, freed at once).
+- five-main-error's worker peak, 510 MB, is R3's fallback (main.kl's error makes the four modules'
+  own analyses): not a target, and not R7's.
+
+### 118.6 Review fix-ups
+
+The R7 review (no blocker, no major) had one minor and three nits, all fixed:
+
+- **bench.py:** `--check` with a section that names `U-base` and no `--base-klc` now refuses to
+  start (exit 2, with a message); `check()` counts a target whose reference was not measured as a
+  failure, not a skip. The review's repro now returns 1; `--phase C3` is unaffected (0).
+- **targets.txt `[R7]`** names its base: int10 4bdb5f5f, main before R7.
+- **pipeline.kl** `analyze_text_m`: the bridge-bug early return emits the `lsp.end` mark too (only
+  with `KLK_PHASES`).
+- **§87** said "[R7]" for the peak targets now in `[R4]`; fixed.
+
 ## 119. int10: merging p1d, p1e, lspC3, lint6 (2026-12-21)
 
 Branch `int10` from main (af3c746c, §113's int9), in ~/Documents/src/kl-int10: P1d's check.kl
@@ -19808,7 +19948,6 @@ above int9's (114,228 / 115,432 KiB): C3 adds code, and L6's `?`s add a fallback
 (N2 above; L6's review measured no change in peak RSS checking klk, so part of this may be
 noise). The larger is 4,756 KiB under the ceiling (int9: 8,472): a branch that adds
 much code to klk should expect to meet it.
-
 
 ## 121. P8c: check.kl in parts (2026-12-21)
 
@@ -19976,3 +20115,4 @@ The P8c review (approve; no BLOCKER or MAJOR; 3 MINORs, 4 NITs) at 116f9ab0, all
   lines). ARCHITECTURE 2.3's 130-column line is reflowed. sh6.py `module_of` skips `/* */`
   comments before `part of` and allows a comment after it. irnorm's docstring states its limits
   (constants compared as a set; helper names canonicalised only in `define` bodies).
+

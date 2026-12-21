@@ -10,12 +10,12 @@
 //! when it emits drops. `number_exits` numbers a function's exits (its
 //! `return`s, a `?`'s too, `break`s and `continue`s, from 1); check's step from hook B to hook C
 //! (`hoist_lends`, `number_exits`, `fill_call_regions`' keys, the graphs, `apply`) is
-//! ownstage.kl `run_checked`. `hover_texts` writes the language server's
+//! ownstage.kl `run_checked`. `hover_texts_all` writes the language server's
 //! "dropped here" lines.
 //!
 //! Callers: ownstage.kl (`analyse`, `apply`, `number_exits`; moves.kl's
 //! `escape_warnings` and loans.kl's live set read the `FnDrops`), instcheck.kl
-//! (`analyse`), pipeline.kl (`hover_texts`).
+//! (`analyse`), pipeline.kl (`hover_texts_all`).
 //!
 //! Invariants: plans are written into the tree (`apply`) only when no error was
 //! found; mono.kl and lower.kl treat a missing plan as "no drop".
@@ -1186,19 +1186,51 @@ struct Found {
     text: String,
 }
 
-fn hover_line(p: *const Program, pos: i64) -> i64 {
+/// The newlines of each of the program's texts (`Program.texts`), for `hover_line`: the line of a
+/// drop is found by a binary search, not by counting the newlines before it in its file each time
+/// (R7, SELF_HOSTING_PLAN §118: that count made the drop texts quadratic in a file's size, 0.7 s of
+/// klk/main.kl's 2.7 s analysis).
+struct HoverLines {
+    /// Per text, the offsets of its newline bytes, in order.
+    nl: [dyn][dyn]i64,
+}
+
+impl HoverLines {
+    /// The newlines of `p`'s texts.
+    fn new(p: *const Program) -> HoverLines {
+        var nl: [dyn][dyn]i64 = [];
+        for t in p.texts.iter() {
+            var v: [dyn]i64 = [];
+            let b = t.text[..];
+            for i in 0..b.len {
+                if b[i] == 10 {
+                    v.push(i);
+                }
+            }
+            nl.push(v);
+        }
+        HoverLines { nl: nl }
+    }
+}
+
+/// The line (from 1) of `pos`: 1 and the newlines before it in its file, 1 outside every file.
+fn hover_line(p: *const Program, lines: *const HoverLines, pos: i64) -> i64 {
     let a = p.text_around(pos);
     if a.file < 0 {
         return 1;
     }
-    let t = p.texts[a.file].text[..a.at];
-    var n = 1;
-    for c in t {
-        if c == 10 {
-            n += 1;
+    let k = a.file;
+    var lo = 0;
+    var hi = lines.nl[k].len;
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if lines.nl[k][mid] < a.at {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
     }
-    n
+    lo + 1
 }
 
 fn hover_starts(p: *const Program, pos: i64, s: str) -> bool {
@@ -1210,11 +1242,11 @@ fn hover_starts(p: *const Program, pos: i64, s: str) -> bool {
     t.len >= s.len && t[..s.len] == s
 }
 
-fn hover_add(p: *const Program, exits: []const ExitAt, sd: *const hir.ScopeDrop, end: str, at: i64, found: *[dyn]Found) {
+fn hover_add(p: *const Program, lines: *const HoverLines, exits: []const ExitAt, sd: *const hir.ScopeDrop, end: str, at: i64, found: *[dyn]Found) {
     let pl = &p.hir.drop_plans[sd.plans];
     var parts: [dyn]String = [];
     if pl.end != PLAN_NONE {
-        parts.push(format(end, " (line ", hover_line(p, at), ")"));
+        parts.push(format(end, " (line ", hover_line(p, lines, at), ")"));
     }
     for ep in pl.exits.iter() {
         if ep.plan == PLAN_NONE {
@@ -1222,7 +1254,7 @@ fn hover_add(p: *const Program, exits: []const ExitAt, sd: *const hir.ScopeDrop,
         }
         for x in exits {
             if x.x == ep.exit {
-                parts.push(format("at the ", x.kind, " on line ", hover_line(p, x.lo)));
+                parts.push(format("at the ", x.kind, " on line ", hover_line(p, lines, x.lo)));
                 break;
             }
         }
@@ -1239,11 +1271,22 @@ fn hover_add(p: *const Program, exits: []const ExitAt, sd: *const hir.ScopeDrop,
     }
 }
 
+/// `hover_texts` of every function with a body, in order (the language server's analysis and
+/// `klc dump-ide`'s); after `apply`.
+pub fn hover_texts_all(p: *Program, out: *[dyn]HoverText) {
+    let lines = HoverLines.new(p);
+    for f in 0..p.funcs.len {
+        if !p.funcs[f].bodiless() {
+            hover_texts(p, &lines, f, out);
+        }
+    }
+}
+
 /// For each local of function `f` that owns,
 /// where it is dropped ("dropped at the end of its block (line 14) and at
 /// the `return` on line 9"), or "moved on every path: never dropped
-/// automatically"; after `apply`.
-pub fn hover_texts(p: *Program, f: i64, out: *[dyn]HoverText) {
+/// automatically"; after `apply`. `lines`: `p`'s texts' newlines.
+fn hover_texts(p: *Program, lines: *const HoverLines, f: i64, out: *[dyn]HoverText) {
     if p.funcs[f].locals.len == 0 {
         return;
     }
@@ -1287,7 +1330,7 @@ pub fn hover_texts(p: *Program, f: i64, out: *[dyn]HoverText) {
     let fend = p.funcs[f].end.lo as i64;
     let pds = p.funcs[f].param_drops.clone();
     for sd in pds.iter() {
-        hover_add(p, ex[..], sd, "when the function returns", fend, &found);
+        hover_add(p, lines, ex[..], sd, "when the function returns", fend, &found);
     }
     var blocks: [dyn]i64 = [];
     blocks.push(body);
@@ -1330,7 +1373,7 @@ pub fn hover_texts(p: *Program, f: i64, out: *[dyn]HoverText) {
         let at = p.hir.blocks[b].end.lo as i64;
         let ds = p.hir.blocks[b].drops.clone();
         for sd in ds.iter() {
-            hover_add(p, ex[..], &sd.drop, "at the end of its block", at, &found);
+            hover_add(p, lines, ex[..], &sd.drop, "at the end of its block", at, &found);
         }
     }
     for k in 0..arms.len {
@@ -1339,7 +1382,7 @@ pub fn hover_texts(p: *Program, f: i64, out: *[dyn]HoverText) {
         let at = if bhi > 0 { bhi - 1 } else { 0 };
         let ds = p.hir.arms[a].drops.clone();
         for sd in ds.iter() {
-            hover_add(p, ex[..], sd, arm_end[k], at, &found);
+            hover_add(p, lines, ex[..], sd, arm_end[k], at, &found);
         }
     }
     // A name a `let` pattern or a `let ... else` binds is two locals at the
