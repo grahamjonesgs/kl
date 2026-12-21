@@ -339,7 +339,6 @@ impl CodeBlock {
             }
             k += 1;
         }
-        None
     }
 
     /// The language: the info string's first word ("" for none, or when the
@@ -387,7 +386,6 @@ impl CodeBlock {
             }
             k += 1;
         }
-        false
     }
 
     /// Why this fence may not be tested as meant, if so: a language that looks like a flag
