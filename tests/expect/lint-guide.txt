@@ -26,11 +26,6 @@ status 0
 
 == lint guide/guide-02-values-and-types-L166.kl
 status 0
-err| guide-02-values-and-types-L166.kl:2:9: warning: `d` is never changed, so it needn't be a `var`
-err| 2 |     var d = 0;
-err|   |         ^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-02-values-and-types-L188.kl
 status 0
@@ -85,11 +80,6 @@ status 0
 
 == lint guide/guide-03-control-flow-L289.kl
 status 0
-err| guide-03-control-flow-L289.kl:18:9: warning: `i` is never read
-err| 18 |     for i in 3..=1 { n += 1; }      // empty
-err|    |         ^
-err|   = help: name it `_i` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint guide/guide-03-control-flow-L329.kl
 status 0
@@ -141,22 +131,12 @@ status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L132.kl
 status 0
-err| guide-05-structs-arrays-slices-strings-L132.kl:3:9: warning: `i` is never changed, so it needn't be a `var`
-err| 3 |     var i = 5;
-err|   |         ^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-05-structs-arrays-slices-strings-L161.kl
 status 0
 
 == lint guide/guide-05-structs-arrays-slices-strings-L229.kl
 status 0
-err| guide-05-structs-arrays-slices-strings-L229.kl:1:1: warning: module `cmp` is never used
-err| 1 | use cmp;
-err|   | ^^^^^^^^
-err|   = help: remove the `use`
-err|   = note: lint `unused_import` (unused)
 
 == lint guide/guide-05-structs-arrays-slices-strings-L284.kl
 status 0
@@ -217,11 +197,6 @@ status 0
 
 == lint guide/guide-06-ownership-and-borrowing-L130.kl
 status 0
-err| guide-06-ownership-and-borrowing-L130.kl:2:9: warning: `p` is never changed, so it needn't be a `var`
-err| 2 |     var p: *i64 = null;
-err|   |         ^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-06-ownership-and-borrowing-L1397.kl
 status 0
@@ -314,11 +289,6 @@ status 0
 
 == lint guide/guide-06-ownership-and-borrowing-L2933.kl
 status 0
-err| guide-06-ownership-and-borrowing-L2933.kl:4:9: warning: `b` is never read
-err| 4 |     let b = unsafe { r as box i64 };     // b owns it too
-err|   |         ^
-err|   = help: remove it, or name it `_b` to keep it
-err|   = note: lint `unused_variable` (unused)
 err| guide-06-ownership-and-borrowing-L2933.kl:6:1: warning: `a` is dropped here, freeing the memory a raw pointer was made from
 err| 6 | }
 err|   | ^
@@ -351,34 +321,9 @@ status 0
 
 == lint guide/guide-06-ownership-and-borrowing-L523.kl
 status 0
-err| guide-06-ownership-and-borrowing-L523.kl:10:9: warning: `a` is never read
-err| 10 |     let a = Noisy { id: 1 };
-err|    |         ^
-err|   = help: name it `_a` to keep it
-err|   = note: lint `unused_variable` (unused)
-err| guide-06-ownership-and-borrowing-L523.kl:11:9: warning: `b` is never read
-err| 11 |     let b = Noisy { id: 2 };
-err|    |         ^
-err|   = help: name it `_b` to keep it
-err|   = note: lint `unused_variable` (unused)
-err| guide-06-ownership-and-borrowing-L523.kl:13:9: warning: `c` is never read
-err| 13 |     let c = Noisy { id: 3 };
-err|    |         ^
-err|   = help: name it `_c` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint guide/guide-06-ownership-and-borrowing-L552.kl
 status 0
-err| guide-06-ownership-and-borrowing-L552.kl:10:9: warning: `guard` is never read
-err| 10 |     let guard = Noisy { id: 1 };
-err|    |         ^^^^^
-err|   = help: name it `_guard` to keep it
-err|   = note: lint `unused_variable` (unused)
-err| guide-06-ownership-and-borrowing-L552.kl:12:13: warning: `item` is never read
-err| 12 |         let item = Noisy { id: 2 };
-err|    |             ^^^^
-err|   = help: name it `_item` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint guide/guide-06-ownership-and-borrowing-L596.kl
 status 0
@@ -519,11 +464,6 @@ status 0
 
 == lint guide/guide-10-generics-L304.kl
 status 0
-err| guide-10-generics-L304.kl:14:9: warning: `t` is never changed, so it needn't be a `var`
-err| 14 |     var t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
-err|    |         ^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-10-generics-L338.kl
 status 0
@@ -542,11 +482,6 @@ status 0
 
 == lint guide/guide-10-generics-L580.kl
 status 0
-err| guide-10-generics-L580.kl:16:9: warning: `off` is never changed, so it needn't be a `var`
-err| 16 |     var off = 1;
-err|    |         ^^^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-10-generics-L59.kl
 status 0
@@ -556,14 +491,9 @@ status 0
 
 == lint guide/guide-11-traits-L1021.kl
 status 0
-err| guide-11-traits-L1021.kl:13:9: warning: `a` is never read
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |         ^
-err|   = help: name it `_a` to keep it
-err|   = note: lint `unused_variable` (unused)
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
@@ -614,11 +544,6 @@ status 0
 
 == lint guide/guide-11-traits-L956.kl
 status 0
-err| guide-11-traits-L956.kl:13:9: warning: `first` is never read
-err| 13 |     let first = take(&conns[0]);
-err|    |         ^^^^^
-err|   = help: name it `_first` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint guide/guide-12-operators-and-conversions-L1022.kl
 status 0
@@ -667,11 +592,6 @@ status 0
 
 == lint guide/guide-12-operators-and-conversions-L341.kl
 status 0
-err| guide-12-operators-and-conversions-L341.kl:40:5: warning: a `match` with one arm and `_ => {}` is an `if let`
-err| 40 |     match byte(300) {
-err|    |     ^^^^^^^^^^^^^^^
-err|   = help: write `if let PATTERN = ... { .. }`
-err|   = note: lint `single_match` (style)
 
 == lint guide/guide-12-operators-and-conversions-L415.kl
 status 0
@@ -738,11 +658,6 @@ status 0
 
 == lint guide/guide-14-programs-on-linux-L145.kl
 status 0
-err| guide-14-programs-on-linux-L145.kl:13:24: warning: `w` is never read
-err| 13 |         while let Some(w) = split.next_word(line) {
-err|    |                        ^
-err|   = help: name it `_w` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint guide/guide-14-programs-on-linux-L201.kl
 status 0
@@ -767,11 +682,6 @@ status 0
 
 == lint guide/guide-14-programs-on-linux-L447/main.kl
 status 0
-err| guide-14-programs-on-linux-L447/main.kl:43:21: warning: this `match` returns early when there is no value: that is what `?` does
-err| 43 |             let n = match number(value) {
-err|    |                     ^^^^^^^^^^^^^^^^^^^
-err|   = help: write `number(value)?`
-err|   = note: lint `question_mark` (style)
 
 == lint guide/guide-14-programs-on-linux-L524.kl
 status 0
@@ -912,19 +822,9 @@ status 0
 
 == lint guide/guide-18-bare-metal-L85.kl
 status 0
-err| guide-18-bare-metal-L85.kl:4:9: warning: `i` is never changed, so it needn't be a `var`
-err| 4 |     var i = 3;
-err|   |         ^
-err|   = help: declare it with `let`
-err|   = note: lint `needless_var` (clarity)
 
 == lint guide/guide-19-interrupts-and-time-L171.kl
 status 0
-err| guide-19-interrupts-and-time-L171.kl:15:9: warning: `i` is never read
-err| 15 |     for i in 0..2000 {
-err|    |         ^
-err|   = help: name it `_i` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint guide/guide-19-interrupts-and-time-L18.kl
 status 0
@@ -970,10 +870,6 @@ status 0
 
 == lint guide/guide-21-reference-L10.kl
 status 0
-err| guide-21-reference-L10.kl:68:56: warning: this comparison is always `true`: `u32` is never negative
-err| 68 |     print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
-err|    |                                                        ^^^^^^^^^
-err|   = note: lint `absurd_compare` (correctness)
 
 == lint guide/guide-21-reference-L1293.kl
 status 0

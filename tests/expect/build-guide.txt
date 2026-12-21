@@ -675,27 +675,27 @@ err| 1 error found
 
 == build guide/guide-03-control-flow-L289.kl klausscpu-linux
 status 0
-ir 838c60defd7bb6d1
+ir 97de82a16b637b49
 
 == build guide/guide-03-control-flow-L289.kl klausscpu-linux --checked
 status 0
-ir 183a930237b9b497
+ir 514a855a354d23df
 
 == build guide/guide-03-control-flow-L289.kl klausscpu-linux -g
 status 0
-ir 2463f8f830a3eb3b
+ir 7d568b1f4ad0d8d3
 
 == build guide/guide-03-control-flow-L289.kl x86_64-linux
 status 0
-ir 08fb34c492d5b8bb
+ir 07cc0a14f02c85c3
 
 == build guide/guide-03-control-flow-L289.kl x86_64-linux --checked
 status 0
-ir 1847e1185ae32ae1
+ir bca2d78b675ef3c9
 
 == build guide/guide-03-control-flow-L289.kl x86_64-linux -g
 status 0
-ir 646920a19f64a5cd
+ir 263b6f20ba37ea25
 
 == build guide/guide-03-control-flow-L329.kl klausscpu-linux
 status 0
@@ -1193,27 +1193,27 @@ err| 1 error found
 
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl klausscpu-linux
 status 0
-ir 441c576bb88d70fe
+ir 716c572141fb3fdc
 
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl klausscpu-linux --checked
 status 0
-ir e54a475c3f72cbf1
+ir 40d7c383c5a8afbc
 
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl klausscpu-linux -g
 status 0
-ir be3022372b10f720
+ir 1865bf9749ab987e
 
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux
 status 0
-ir a080d1058437ec94
+ir 5f68f7f6343f610a
 
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux --checked
 status 0
-ir f1c97cf5ab1913e3
+ir df2d8423dc9db756
 
 == build guide/guide-05-structs-arrays-slices-strings-L229.kl x86_64-linux -g
 status 0
-ir 8fb7e01d44f846ae
+ir 1e43a8875cd7fe1c
 
 == build guide/guide-05-structs-arrays-slices-strings-L284.kl klausscpu-linux
 status 0
@@ -2844,7 +2844,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir ce824eebebef93ec
+ir f3789ebf39d921b3
 
 == build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux --checked
 status 0
@@ -2855,7 +2855,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir ce824eebebef93ec
+ir f3789ebf39d921b3
 
 == build guide/guide-06-ownership-and-borrowing-L2933.kl klausscpu-linux -g
 status 0
@@ -2866,7 +2866,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 22e7743fc6917696
+ir 4c7bbd6d851438ec
 
 == build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux
 status 0
@@ -2877,7 +2877,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 137a8aea4ec35cf6
+ir 7ff6f8fba278eae1
 
 == build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux --checked
 status 0
@@ -2888,7 +2888,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 137a8aea4ec35cf6
+ir 7ff6f8fba278eae1
 
 == build guide/guide-06-ownership-and-borrowing-L2933.kl x86_64-linux -g
 status 0
@@ -2899,7 +2899,7 @@ err| guide-06-ownership-and-borrowing-L2933.kl:3:13: note: the raw pointer is ma
 err| 3 |     let r = a as *raw i64;
 err|   |             ^^^^^^^^^^^^^
 err|   = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(a)`; if nothing does, say so with `drop(a)` before this point
-ir 209eb6ee3287846c
+ir 9ebfcc3760c61482
 
 == build guide/guide-06-ownership-and-borrowing-L2958.kl x86_64-linux
 status 1
@@ -3122,51 +3122,51 @@ err| 1 error found
 
 == build guide/guide-06-ownership-and-borrowing-L523.kl klausscpu-linux
 status 0
-ir 14c3ecf0805a28bb
+ir 3a6178df1b91e0b6
 
 == build guide/guide-06-ownership-and-borrowing-L523.kl klausscpu-linux --checked
 status 0
-ir c2fb62c291bfcd17
+ir d18297a29dbc0d43
 
 == build guide/guide-06-ownership-and-borrowing-L523.kl klausscpu-linux -g
 status 0
-ir c126dac5bc201f84
+ir d97c659d77836551
 
 == build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux
 status 0
-ir 2c25c6ffe008d351
+ir fe02949ca31787a4
 
 == build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux --checked
 status 0
-ir cf2ae547040ad0d5
+ir 84b53f64b698502d
 
 == build guide/guide-06-ownership-and-borrowing-L523.kl x86_64-linux -g
 status 0
-ir c0ade5d3ca1df976
+ir b164942ae7dbcd5b
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux
 status 0
-ir 304bd4cd7d01ad68
+ir cdab01f370274a87
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux --checked
 status 0
-ir 54cadf0ae8b723d7
+ir ba9e613ff60d8d3b
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl klausscpu-linux -g
 status 0
-ir 5f09ad87df9f2f94
+ir 309f561c01a39b78
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux
 status 0
-ir 1de9d885411d80c2
+ir 4dc7d405225d95a9
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux --checked
 status 0
-ir fa50ad48c3340d35
+ir 6c6b8f2da3d33161
 
 == build guide/guide-06-ownership-and-borrowing-L552.kl x86_64-linux -g
 status 0
-ir 9381deeadd2bdeda
+ir 75566d84ef26d3d2
 
 == build guide/guide-06-ownership-and-borrowing-L596.kl klausscpu-linux
 status 0
@@ -4559,27 +4559,27 @@ ir a3a17f43aae8537f
 
 == build guide/guide-10-generics-L580.kl klausscpu-linux
 status 0
-ir 1032f3a5cde8b835
+ir 1ce4120503fd8b5d
 
 == build guide/guide-10-generics-L580.kl klausscpu-linux --checked
 status 0
-ir b178a092eb5b529c
+ir cc3fbba90c4d8628
 
 == build guide/guide-10-generics-L580.kl klausscpu-linux -g
 status 0
-ir 7e9ef368cad0a593
+ir 813624dfe43d29a5
 
 == build guide/guide-10-generics-L580.kl x86_64-linux
 status 0
-ir b2c080fe22d860b3
+ir 61ec1de31fde1577
 
 == build guide/guide-10-generics-L580.kl x86_64-linux --checked
 status 0
-ir efaa9d6cbc0a91d6
+ir d49a3d8d4d7a8f46
 
 == build guide/guide-10-generics-L580.kl x86_64-linux -g
 status 0
-ir 7afa0ea49fc2865d
+ir c24b7ab6fdfbd953
 
 == build guide/guide-10-generics-L59.kl klausscpu-linux
 status 0
@@ -4664,69 +4664,69 @@ ir 7636c57ae8483026
 
 == build guide/guide-11-traits-L1021.kl klausscpu-linux
 status 0
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
-ir 3ff07ccae93df894
+ir 5cc22889d9d3f13b
 
 == build guide/guide-11-traits-L1021.kl klausscpu-linux --checked
 status 0
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
-ir 72928491e54a6389
+ir e36b437ce2e10259
 
 == build guide/guide-11-traits-L1021.kl klausscpu-linux -g
 status 0
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
-ir 1c4554adae9076b0
+ir c9f6369f34423a95
 
 == build guide/guide-11-traits-L1021.kl x86_64-linux
 status 0
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
-ir 37d01df0f0786f26
+ir 14a3f8ed9fd0299d
 
 == build guide/guide-11-traits-L1021.kl x86_64-linux --checked
 status 0
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
-ir 573268ae6d2030c7
+ir 8d65cdd1713debaf
 
 == build guide/guide-11-traits-L1021.kl x86_64-linux -g
 status 0
-err| guide-11-traits-L1021.kl:13:13: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
-err| 13 |     let a = Indent { prev: DEPTH };
-err|    |             ^^^^^^^^^^^^^^^^^^^^^^
+err| guide-11-traits-L1021.kl:13:14: warning: this `Indent` can be all zero while it is live, and a `drop` never runs on an all-zero value
+err| 13 |     let _a = Indent { prev: DEPTH };
+err|    |              ^^^^^^^^^^^^^^^^^^^^^^
 err| guide-11-traits-L1021.kl:5:1: note: `Indent` has a `Drop`, which then wouldn't run (when its `prev` is 0)
 err| 5 | impl Drop for Indent {
 err|   | ^
 err|   = help: give `Indent` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `Indent` is meant to be "not live", say so with `#[allow(all_zero_drop)]` on the type
-ir 1cb9aabf45d61c86
+ir 49aac303c6826db7
 
 == build guide/guide-11-traits-L1099.kl klausscpu-linux
 status 0
@@ -5112,27 +5112,27 @@ ir 44e135d7bfc56fe3
 
 == build guide/guide-11-traits-L956.kl klausscpu-linux
 status 0
-ir b24d84d43a7b8981
+ir f61de75ceb83dda8
 
 == build guide/guide-11-traits-L956.kl klausscpu-linux --checked
 status 0
-ir 33ec4c055f1e8830
+ir 1b09ce47cc11d14b
 
 == build guide/guide-11-traits-L956.kl klausscpu-linux -g
 status 0
-ir 77fa6bb66dc77329
+ir f6ed080352455653
 
 == build guide/guide-11-traits-L956.kl x86_64-linux
 status 0
-ir 6364536ed3ba5cab
+ir 86f705a8bf1eaf1a
 
 == build guide/guide-11-traits-L956.kl x86_64-linux --checked
 status 0
-ir 7b25873f38781c26
+ir baa2a14ba60bd379
 
 == build guide/guide-11-traits-L956.kl x86_64-linux -g
 status 0
-ir d8641c4a022968cb
+ir a4e219bb70f23285
 
 == build guide/guide-12-operators-and-conversions-L1022.kl klausscpu-linux
 status 0
@@ -5559,11 +5559,11 @@ ir a0047ea5f3e4cee5
 
 == build guide/guide-12-operators-and-conversions-L341.kl klausscpu-linux --checked
 status 0
-ir 5d4b78499345e9ae
+ir 6f85af06f7b4b0c1
 
 == build guide/guide-12-operators-and-conversions-L341.kl klausscpu-linux -g
 status 0
-ir 092b6dff3fddd623
+ir 1dee7955b01d6041
 
 == build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux
 status 0
@@ -5571,11 +5571,11 @@ ir 90a33c4c8edebf8b
 
 == build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux --checked
 status 0
-ir b429b06ade5d0df0
+ir cb2d86203cd66c37
 
 == build guide/guide-12-operators-and-conversions-L341.kl x86_64-linux -g
 status 0
-ir 531763d807a01541
+ir 12874f3dfa5edea7
 
 == build guide/guide-12-operators-and-conversions-L415.kl klausscpu-linux
 status 0
@@ -6117,27 +6117,27 @@ err| 1 error found
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux
 status 0
-ir 8dfc085d9becf2e0
+ir 3cd5656d12f286cb
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux --checked
 status 0
-ir 3b96304e196c12c2
+ir 96143c87622e3e97
 
 == build guide/guide-14-programs-on-linux-L145.kl klausscpu-linux -g
 status 0
-ir 138944a10416118f
+ir e78d68857efb1518
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux
 status 0
-ir 14674af63c103a66
+ir 20c166b98dce127d
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux --checked
 status 0
-ir c97aa383cbcb7c78
+ir a014e7738d96bdb5
 
 == build guide/guide-14-programs-on-linux-L145.kl x86_64-linux -g
 status 0
-ir f441943e93361539
+ir 4ca2d7ec5b6ddaae
 
 == build guide/guide-14-programs-on-linux-L201.kl klausscpu-linux
 status 0
@@ -6320,27 +6320,27 @@ ir 470b3091bcfccf2a
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux
 status 0
-ir d82e01d435b392ff
+ir c75e2c48310cb291
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux --checked
 status 0
-ir 80a7972461a42a91
+ir 1f5ad40cc7d864ff
 
 == build guide/guide-14-programs-on-linux-L447/main.kl klausscpu-linux -g
 status 0
-ir 0ad6fa44d952ba82
+ir 1cd94d365233f95d
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux
 status 0
-ir 0fbae176f1bed42d
+ir 338c9893261b4a47
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux --checked
 status 0
-ir f4339c816b03b3d7
+ir 565d7b1c92cab3b9
 
 == build guide/guide-14-programs-on-linux-L447/main.kl x86_64-linux -g
 status 0
-ir b35cff002c410bc8
+ir c315e7d3ef5ea483
 
 == build guide/guide-14-programs-on-linux-L524.kl klausscpu-linux
 status 0
@@ -7511,35 +7511,35 @@ err| 1 error found
 
 == build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux
 status 0
-ir d27ea3c80fa7b82a
+ir c94fe767dd24669c
 
 == build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux --checked
 status 0
-ir 48aa71a7e656d23f
+ir f5a703fde116644d
 
 == build guide/guide-19-interrupts-and-time-L171.kl klausscpu-linux -g
 status 0
-ir 069f473e7104d916
+ir cc209e1732809f84
 
 == build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none
 status 0
-ir c2247797f12b7dc5
+ir a997067de5b996db
 
 == build guide/guide-19-interrupts-and-time-L171.kl klausscpu-none -g
 status 0
-ir ee97ca4093a58faf
+ir c13d4d8830bf5fa5
 
 == build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux
 status 0
-ir 205c8a5b86431954
+ir 75e247e8911b9742
 
 == build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux --checked
 status 0
-ir d60cce8d1a9272c1
+ir 18db36a55b8a15cb
 
 == build guide/guide-19-interrupts-and-time-L171.kl x86_64-linux -g
 status 0
-ir 2dbe6c3cb83eb220
+ir d3bb91d75203fb9a
 
 == build guide/guide-19-interrupts-and-time-L18.kl klausscpu-linux
 status 0
@@ -8020,27 +8020,27 @@ ir d3201d8a807638f1
 
 == build guide/guide-21-reference-L10.kl klausscpu-linux
 status 0
-ir f8e3c8017442df97
+ir e90f6330b7d89857
 
 == build guide/guide-21-reference-L10.kl klausscpu-linux --checked
 status 0
-ir 0881cb448238717c
+ir c28f58570f6b6a67
 
 == build guide/guide-21-reference-L10.kl klausscpu-linux -g
 status 0
-ir b84a575236b207a8
+ir d348022d7951c5a7
 
 == build guide/guide-21-reference-L10.kl x86_64-linux
 status 0
-ir f5371fd9db587641
+ir d072db0a965f9cf5
 
 == build guide/guide-21-reference-L10.kl x86_64-linux --checked
 status 0
-ir 853d30278e56918a
+ir 9a1518789aaac01d
 
 == build guide/guide-21-reference-L10.kl x86_64-linux -g
 status 0
-ir 22042df8f07d1e3e
+ir e22efdbc1c72f949
 
 == build guide/guide-21-reference-L1293.kl klausscpu-linux
 status 0
@@ -8066,59 +8066,59 @@ ir e8c44b4e4d73ede2
 status 0
 ir bf38578244bdad4c
 
-== build guide/guide-21-reference-L1534.kl x86_64-linux
+== build guide/guide-21-reference-L1546.kl x86_64-linux
 status 1
-err| guide-21-reference-L1534.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+err| guide-21-reference-L1546.kl:8:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 err| 8 |     let c = a + b;
 err|   |             ^^^^^
-err| guide-21-reference-L1534.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
+err| guide-21-reference-L1546.kl:10:5: error: cannot assign to `n`, which is not declared with `var`
 err| 10 |     n = 2;
 err|    |     ^
-err| guide-21-reference-L1534.kl:9:9: note: `n` is declared here; use `var` to make it mutable
+err| guide-21-reference-L1546.kl:9:9: note: `n` is declared here; use `var` to make it mutable
 err| 9 |     let n = 1;
 err|   |         ^
-err| guide-21-reference-L1534.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
+err| guide-21-reference-L1546.kl:11:21: error: literal 256 is out of range for u8 (0..=255)
 err| 11 |     let small: u8 = 256;
 err|    |                     ^^^
-err| guide-21-reference-L1534.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
+err| guide-21-reference-L1546.kl:12:5: error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 err| 12 |     match n {
 err|    |     ^
 err|   = note: add arms for them, or a `_` arm
-err| guide-21-reference-L1534.kl:15:5: error: `add` takes 2 arguments but 1 was given
+err| guide-21-reference-L1546.kl:15:5: error: `add` takes 2 arguments but 1 was given
 err| 15 |     add(1);
 err|    |     ^^^^^^
-err| guide-21-reference-L1534.kl:3:4: note: the function is declared here
+err| guide-21-reference-L1546.kl:3:4: note: the function is declared here
 err| 3 | fn add(a: i32, b: i32) -> i32 { a + b }
 err|   |    ^^^
-err| guide-21-reference-L1534.kl:16:11: error: unknown name `undefined_name`
+err| guide-21-reference-L1546.kl:16:11: error: unknown name `undefined_name`
 err| 16 |     print(undefined_name);
 err|    |           ^^^^^^^^^^^^^^
-err| guide-21-reference-L1534.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
+err| guide-21-reference-L1546.kl:17:14: error: cannot take the address of a temporary value; store it in a `var` first
 err| 17 |     let r = &5;
 err|    |              ^
-err| guide-21-reference-L1534.kl:18:18: error: mismatched types: expected i32, found str
+err| guide-21-reference-L1546.kl:18:18: error: mismatched types: expected i32, found str
 err| 18 |     let s: i32 = "text";
 err|    |                  ^^^^^^
-err| guide-21-reference-L1534.kl:19:13: error: missing field `y` in `P` literal
+err| guide-21-reference-L1546.kl:19:13: error: missing field `y` in `P` literal
 err| 19 |     let q = P { x: 1 };
 err|    |             ^^^^^^^^^^
-err| guide-21-reference-L1534.kl:20:24: error: `if` without `else` can't produce a value (found i64)
+err| guide-21-reference-L1546.kl:20:24: error: `if` without `else` can't produce a value (found i64)
 err| 20 |     let v = if n > 0 { 1 };
 err|    |                        ^
-err| guide-21-reference-L1534.kl:21:5: error: unknown function `nope`
+err| guide-21-reference-L1546.kl:21:5: error: unknown function `nope`
 err| 21 |     nope();
 err|    |     ^^^^
-err| guide-21-reference-L1534.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
+err| guide-21-reference-L1546.kl:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
 err| 22 |     let bad = 3 < 4 < 5;
 err|    |                     ^
-err| guide-21-reference-L1534.kl:23:13: error: unknown name `Dir`
+err| guide-21-reference-L1546.kl:23:13: error: unknown name `Dir`
 err| 23 |     let t = Dir.North;
 err|    |             ^^^
-err| guide-21-reference-L1534.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+err| guide-21-reference-L1546.kl:24:13: error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 err| 24 |     let u = "1" as bool;
 err|    |             ^^^^^^^^^^^
 err|   = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)
-err| guide-21-reference-L1534.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
+err| guide-21-reference-L1546.kl:25:21: error: mismatched types: expected [3]i64, found [2]i64
 err| 25 |     let w: [3]i64 = [1, 2];
 err|    |                     ^^^^^^
 err| 15 errors found

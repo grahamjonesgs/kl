@@ -3,11 +3,6 @@
 
 == lint examples/atomic_ticks.kl
 status 0
-err| examples/atomic_ticks.kl:23:9: warning: `i` is never read
-err| 23 |     for i in 0..n {
-err|    |         ^
-err|   = help: name it `_i` to keep it
-err|   = note: lint `unused_variable` (unused)
 
 == lint examples/display_art.kl
 status 0

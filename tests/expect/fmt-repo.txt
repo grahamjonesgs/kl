@@ -1212,7 +1212,7 @@ same
 == fmt docs/guide/21-reference.md:1293
 same
 
-== fmt docs/guide/21-reference.md:1534
+== fmt docs/guide/21-reference.md:1546
 status 1
 err| klc fmt: <stdin> has syntax errors; it is left as it is
 err| <stdin>:22:21: error: comparison operators cannot be chained (`<` after `<`); use parentheses
