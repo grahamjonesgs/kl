@@ -24,7 +24,7 @@ fn wide_text(n: Wide) -> String {
 /// `bit_width`: field `f`'s width (`n`, its `bits N`), checked against
 /// its type `t`.
 pub fn bit_width(tys: *Tys, syms: *const Syms, owner: str, f: *const FieldDecl, t: i64, n: Wide, tree: *const Ast, diags: *Diags) -> Option<i64> {
-    let Some(b) = f.bits else { return None };
+    let b = f.bits?;
     let span = b.span;
     let fname = syms.text(f.name.name);
     let named = fname != "_";

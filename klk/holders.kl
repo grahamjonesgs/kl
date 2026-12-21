@@ -1471,7 +1471,7 @@ impl<'a> Ss<'a> {
     }
 
     /// A place's description: "the field `P.name`".
-    fn place_name(var self, q: i64) -> String {
+    fn place_name(self, q: i64) -> String {
         match self.p.hir.exprs[q].kind {
             ExprKind.Field(b, i) => {
                 let bt = self.ety(b);
@@ -1487,7 +1487,7 @@ impl<'a> Ss<'a> {
     }
 
     /// `mark_target`'s help, for the place description `dest`.
-    fn mark_help(var self, dest: str) -> Option<String> {
+    fn mark_help(self, dest: str) -> Option<String> {
         var kw = "";
         var marked: String = [];
         if text.starts_with(dest, "the field `") {
@@ -1527,7 +1527,7 @@ impl<'a> Ss<'a> {
         Some(format("to hold views, mark the ", kw, ": `", kw, " ", marked, "<'a> { .. }`"))
     }
 
-    fn marked(var self, name: str, ps: [dyn]i64) -> String {
+    fn marked(self, name: str, ps: [dyn]i64) -> String {
         var names: [dyn]String = [];
         for p in ps.iter() {
             let p = *p;

@@ -19412,3 +19412,85 @@ it. (The field and the branch could go in a code step.)
 Checks: `refactor_check.py --comments-only --no-gates --base bff539de --klc
 ~/Documents/src/kl-int9/build/klc` PASS; `klc fmt --check` clean on the 3 files edited.
 
+## 116. L6: klk's style lints (2026-12-21)
+
+The lint design's step L6 (~/.cache/kl-posth2-tmp/lint-design.md, the L6 row): klk's three big
+style lints taken off klk/.kllint's allow line by `klc lint --fix`, one commit per rule. Branch
+`lint6`, from int9 (bff539de, which has L5, §111). Each rule's step: `bootstrap/build.sh`, remove
+the rule from the allow line, `build/klc lint --fix klk/main.kl klk/tools.kl` from the repository
+root until a second run changes nothing, `klc fmt --check` (clean: `--fix` left nothing to
+format), `build/klc lint -D warnings klk/main.kl klk/tools.kl` silent, `klk/tools/lint-repo.sh`
+clean, `bootstrap/build.sh` again (the fixed point holds at both targets after each rule).
+
+### 116.1 What was done, by rule
+
+| rule | hits | `--fix` | by hand | now |
+|---|---|---|---|---|
+| `needless_var_self` (a55dd1d2) | 118 | 93 (private methods) | 25 `pub` methods: `var self` -> `self` | removed from `.kllint` |
+| `question_mark` (b1fb6ed9) | 148 | 144 | 4 | removed from `.kllint` |
+| `single_match` (b06393f3) | 259 | 0: `klc lint --explain single_match`: "the fix is offered by the editor ... `--fix` doesn't apply it" | none | **stays allowed** |
+
+**`needless_var_self`, the 25 by hand.** `--fix` leaves a `pub` method (a caller may name it as a
+value of type `fn(*T, ...)`, which the change would break) and a method that calls one. The 25
+(types.kl 14, check.kl 7, hir.kl 2, names.kl 2) were changed by script (the warning's own line, `var
+self` -> `self`, asserting the method's name is on it; a second lint run lists none): the
+compiler checks every caller, so a caller that named one as a value would have failed the
+build, and none does (klk builds, at both targets, and its tests pass). 11 files by `--fix`, 12 with these.
+
+**`question_mark`, the 4 by hand.** `--fix` offers the `let Some(x) = e else { return None }`
+form only; four `match`es of the other shape stayed: mono.kl's two `let tm = match
+self.p.tys.trait_method_of(..) { Some(x) => x, None => return None }` (-> `...?`, in a function
+returning `Option`), and doc.kl `collect_set`'s `match read_input(opts) { Ok(x) => x, Err(e) =>
+return Err(e) }` and the same for `load(opts, path, tx)` (-> `?`, both `Result<_, String>`,
+the function's own error type, so the `Err(e)` converts by identity).
+
+**`single_match` stays allowed.** It has no `--fix` (259 hits). Rewriting 259 `match`es to `if
+let` by hand or script is no mechanical refactor (a guard, a binding that outlives the
+`match`, the scrutinee's temporaries all need a look), so it waits for the editor's fix (L2,
+`applyfix`) or its own step. klk/.kllint's comment says so; klk/ARCHITECTURE.md's line on what
+`.kllint` allows names `single_match` only.
+
+Totals: 3 commits; with the 3 files' edits, 32 files changed, +270 -285 lines
+(`git diff bff539de..HEAD --shortstat`). No formatting changes (`klc fmt --check` was clean on
+every changed file after `--fix`).
+
+### 116.2 Replaying it
+
+Each step from the repository root, with a `build/klc` of the tree (`bootstrap/build.sh`):
+1. `needless_var_self`: delete it from `allow` in klk/.kllint; `build/klc lint --fix klk/main.kl
+   klk/tools.kl` (twice); then `var self` -> `self` on the 25 `pub` methods the lint still reports
+   (`build/klc lint klk/main.kl klk/tools.kl`, each `takes var self` line), until it reports none.
+2. `question_mark`: delete it from `allow`; `build/klc lint --fix klk/main.kl klk/tools.kl`
+   (twice); then the four `?` edits above.
+3. Leave `allow single_match` (its comment line as in b06393f3).
+4. `build/klc lint -D warnings klk/main.kl klk/tools.kl` silent; klk/tools/lint-repo.sh clean.
+
+### 116.3 Gates
+
+Targeted, in the corpus lock under kl-heavy.sh (`flock -o ~/.cache/kl-oracle-full.lock timeout
+5400 ~/.cache/kl-heavy.sh klk/tools/gates.sh --klc build/klc --only
+expect,lint,lintrepo,lintrun,unitgold,unittests,applyfix,fixedpoint`), build/ from the tree's
+`bootstrap/build.sh` (fixed point holds):
+
+| gate | result |
+|---|---|
+| expect | 25,938 jobs, 0 differ |
+| lint (lint, lintfix) | 1,668 jobs, 1 differ: tests/run/parts_shapes/main.kl, below |
+| lintrepo | clean (298 programs) |
+| lintrun | 1,412 jobs, 1 differ: the same program |
+| unitgold | 777 programs, 0 differ |
+| unittests | klk/main.kl 22, klk/tools.kl 33 passed (the same counts as int9's) |
+| applyfix | 3,774 jobs, 0 differ, 513 fixes |
+| fixedpoint (`--dumps`) | holds |
+| `sh6.py sites` regenerated | 308 sites; klk/tools/sh6-sites.txt unchanged (no key or place moved) |
+
+**The one differing program is not L6's.** tests/run/parts_shapes/main.kl (P8b's, `use
+shapes.{Named, total};`, `Named` a trait used only for its methods in module parts) is
+reported by `klc lint` with `unused_import` ("`Named` is brought in from `shapes` but never
+used"), and `--fix` removes it (lintrun). Its stored records say no warning. int9's own
+build/klc (kl-int9, af3c746c) gives the same warning for it, so the difference exists before L6 and
+comes from klc's `unused_import` (L3 and P8b meeting at int9), not from klk's edits; nothing
+stored. OPEN_ITEMS says what is owed.
+
+Not run: the speed check (`refactor_check.py --speed`: the machine's load stayed at 18 to 20,
+and the bench refuses above 2), and the full gates (the supervisor's batch).

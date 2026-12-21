@@ -4829,8 +4829,12 @@ Open:
   records.
 - **No tests/run/.kllint** (the design's, for the editor's noise): `klc lint` would read it and
   every tests/run `lint` record would change. For L2.
-- **L6** (klk/.kllint's `allow`): `single_match` 259, `question_mark` 148, `needless_var_self`
-  118 (23 `pub`). Off by default and untouched: `unused_param` 21, `needless_range_loop` 314.
+- **L6** (§116, branch lint6): `needless_var_self` (118) and `question_mark` (148) done and off
+  klk/.kllint's `allow`. `single_match` (259) stays allowed: `klc lint --fix` has no fix for it
+  (the editor offers it); L2's applyfix, or a step of its own, can do it. **tests/run/parts_shapes**
+  has a false `unused_import` for `Named` (a trait used only through its methods in module
+  parts, P8b's test) in int9's klc as well: the `lint` and `lintrun` records for it differ;
+  not L6's, nobody has fixed it. Off by default and untouched: `unused_param` 21, `needless_range_loop` 314.
 - **Guide line-count compensation.** L5's guide fixes kept each chapter's line count, so no
   guide program's key moved: three shortened programs (chapters 5, 12, 14) each gained a
   sentence of prose after them. Keys by fence line make any line added before a program

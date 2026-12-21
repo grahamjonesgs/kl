@@ -294,7 +294,7 @@ fn digits(b: str, from: i64) -> Option<i64> {
 /// message's lines, and the text before it (with the message's `leak
 /// check:` lines, a checked build's report).
 fn find_panic(t: str) -> Option<Outcome> {
-    let Some(at) = rfind(t, PANIC) else { return None };
+    let at = rfind(t, PANIC)?;
     let rest = t[at + PANIC.len..];
     var i = 0;
     while i < rest.len && rest[i] != '\n' {

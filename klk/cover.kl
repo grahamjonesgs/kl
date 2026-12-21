@@ -784,7 +784,7 @@ impl Cov {
                 return None;
             }
             let d = self.default_rows(rows[..]);
-            let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+            let w = self.missing(ts, d[..], tys[1..])?;
             var head = 0;
             if heads.len > 0 {
                 for c in a.iter() {
@@ -807,7 +807,7 @@ impl Cov {
             return Some(out);
         }
         let d = self.default_rows(rows[..]);
-        let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+        let w = self.missing(ts, d[..], tys[1..])?;
         var out: [dyn]i64 = [];
         out.push(0);
         for x in w.iter() {
@@ -1166,7 +1166,7 @@ impl Cov {
                 return None;
             }
             let d = self.ix_default(top);
-            let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+            let w = self.missing(ts, d[..], tys[1..])?;
             var head = 0;
             if top.ix.nc > 0 {
                 for c in a.iter() {
@@ -1189,7 +1189,7 @@ impl Cov {
             return Some(out);
         }
         let d = self.ix_default(top);
-        let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+        let w = self.missing(ts, d[..], tys[1..])?;
         var out: [dyn]i64 = [];
         out.push(0);
         for x in w.iter() {

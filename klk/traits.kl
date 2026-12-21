@@ -2206,7 +2206,7 @@ fn quoted(xs: []const String) -> String {
 }
 
 fn opt_trait(g: *Names, k: str) -> Option<i64> {
-    let Some(s) = g.sy.find(k) else { return None };
+    let s = g.sy.find(k)?;
     match g.trait_ids.get(&s) {
         Some(t) => Some(*t),
         None => None,
@@ -2214,7 +2214,7 @@ fn opt_trait(g: *Names, k: str) -> Option<i64> {
 }
 
 fn opt_struct(g: *Names, k: str) -> Option<i64> {
-    let Some(s) = g.sy.find(k) else { return None };
+    let s = g.sy.find(k)?;
     match g.struct_ids.get(&s) {
         Some(t) => Some(*t),
         None => None,
@@ -2222,7 +2222,7 @@ fn opt_struct(g: *Names, k: str) -> Option<i64> {
 }
 
 fn opt_func(g: *Names, k: str) -> Option<i64> {
-    let Some(s) = g.sy.find(k) else { return None };
+    let s = g.sy.find(k)?;
     match g.func_ids.get(&s) {
         Some(t) => Some(*t),
         None => None,

@@ -1093,7 +1093,7 @@ impl Tys {
         self.nodes[id]
     }
 
-    pub fn int(var self, i: IntTy) -> i64 {
+    pub fn int(self, i: IntTy) -> i64 {
         INT0 + i as i64
     }
 
@@ -1881,7 +1881,7 @@ impl Tys {
     /// `closure_sig`: its kind, parameters (a list) and result.
     pub fn closure_sig(var self, t: i64) -> Option<ClosureSig> {
         let Type.Struct(id) = self.ty(t) else { return None };
-        let Some(co) = self.closure_of(id) else { return None };
+        let co = self.closure_of(id)?;
         let tm = match self.structs[id].inst {
             Some(i) => i.tm,
             None => id,
@@ -1902,7 +1902,7 @@ impl Tys {
     /// `Result<V, E>` (milestone E's `FromIterator` rules).
     pub fn rule_v(self, t: i64) -> Option<i64> {
         let Type.Tagged(id) = self.ty(t) else { return None };
-        let Some(gp) = self.enums[id].generic else { return None };
+        let gp = self.enums[id].generic?;
         let al = self.elems(gp.args);
         if al.len == 0 {
             return None;
@@ -1913,7 +1913,7 @@ impl Tys {
     /// `rule_parts`' `E`: of a `Result<V, E>` (None for an `Option`).
     pub fn rule_e(self, t: i64) -> Option<i64> {
         let Type.Tagged(id) = self.ty(t) else { return None };
-        let Some(gp) = self.enums[id].generic else { return None };
+        let gp = self.enums[id].generic?;
         let al = self.elems(gp.args);
         match gp.b {
             Builtin.Result => if al.len > 1 { Some(al[1]) } else { None },
@@ -1993,7 +1993,7 @@ impl Tys {
 
     // ---- type parameters ---------------------------------------------------
 
-    pub fn has_param(var self, t: i64) -> bool {
+    pub fn has_param(self, t: i64) -> bool {
         match self.ty(t) {
             Type.Param(_) => true,
             Type.DynPtr(_, _) | Type.Erased(_) => {
@@ -2058,7 +2058,7 @@ impl Tys {
         }
     }
 
-    fn any_param(var self, l: i64) -> bool {
+    fn any_param(self, l: i64) -> bool {
         for x in self.elems(l) {
             if self.has_param(x) {
                 return true;
@@ -2606,7 +2606,7 @@ impl Tys {
     /// The `impl` of trait `tr` for the head of type `t` (its index), if
     /// any.
     pub fn impl_for(var self, tr: i64, t: i64) -> Option<i64> {
-        let Some(h) = self.head_of(t) else { return None };
+        let h = self.head_of(t)?;
         let k = self.head_key(tr, h);
         match self.traits.table.get(&k) {
             Some(i) => Some(*i),
@@ -2622,7 +2622,7 @@ impl Tys {
             Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {}
             _ => return None,
         }
-        let Some(h) = self.head_of(t) else { return None };
+        let h = self.head_of(t)?;
         match h {
             Head.Struct(_) | Head.Enum(_) => {}
             _ => return None,
@@ -3057,7 +3057,7 @@ impl Tys {
     }
 
     pub fn moves_for_iterator(var self, t: i64) -> Option<String> {
-        let Some(p) = self.iterator_part(t) else { return None };
+        let p = self.iterator_part(t)?;
         if p == t {
             return Some(format("is an `Iterator`"));
         }
@@ -3272,7 +3272,7 @@ impl Tys {
     pub fn view_inst_args(self, t: i64) -> Option<i64> {
         match self.ty(t) {
             Type.Struct(id) => {
-                let Some(i) = self.structs[id].inst else { return None };
+                let i = self.structs[id].inst?;
                 if !self.structs[id].tuple && self.structs[id].closure.is_none() && self.structs[i.tm].closure.is_none() {
                     return Some(i.args);
                 }
@@ -3645,7 +3645,7 @@ impl Tys {
         false
     }
 
-    pub fn holds_view_struct(var self, t: i64) -> bool {
+    pub fn holds_view_struct(self, t: i64) -> bool {
         if self.view_struct(t) {
             return true;
         }
@@ -3854,7 +3854,7 @@ impl Tys {
         }
     }
 
-    pub fn borrowing_iters(var self, t: i64) -> [dyn]i64 {
+    pub fn borrowing_iters(self, t: i64) -> [dyn]i64 {
         let all = self.borrowing_iters_all(t);
         var out: [dyn]i64 = [];
         for x in all {
@@ -3871,13 +3871,13 @@ impl Tys {
         out
     }
 
-    pub fn borrowing_iters_all(var self, t: i64) -> [dyn]i64 {
+    pub fn borrowing_iters_all(self, t: i64) -> [dyn]i64 {
         var out: [dyn]i64 = [];
         self.biters(t, &out);
         out
     }
 
-    fn biters(var self, t: i64, out: *[dyn]i64) {
+    fn biters(self, t: i64, out: *[dyn]i64) {
         match self.ty(t) {
             Type.Struct(id) => {
                 if self.is_borrowing_iter(t) {
@@ -4078,7 +4078,7 @@ impl Tys {
         }
     }
 
-    pub fn holds_formatter(var self, t: i64) -> bool {
+    pub fn holds_formatter(self, t: i64) -> bool {
         match self.ty(t) {
             Type.Formatter => true,
             Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => self.holds_formatter(self.inner(t).unwrap()),
@@ -4360,7 +4360,7 @@ impl Tys {
 
     // ---- f64, comparisons, `#[repr]` -----------------------------------------------
 
-    pub fn has_f64(var self, t: i64) -> bool {
+    pub fn has_f64(self, t: i64) -> bool {
         match self.ty(t) {
             Type.F64 => true,
             Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => self.has_f64(self.inner(t).unwrap()),
@@ -4489,12 +4489,12 @@ impl Tys {
         }
     }
 
-    pub fn has_repr(var self, t: i64) -> bool {
+    pub fn has_repr(self, t: i64) -> bool {
         var seen: [dyn]i64 = [];
         self.has_repr_go(t, &seen)
     }
 
-    fn has_repr_go(var self, t: i64, seen: *[dyn]i64) -> bool {
+    fn has_repr_go(self, t: i64, seen: *[dyn]i64) -> bool {
         match self.ty(t) {
             Type.Array(e, _) => self.has_repr_go(e, seen),
             Type.Struct(id) => {
@@ -4812,7 +4812,7 @@ impl Tys {
     }
 
     pub fn bit_place(var self, id: i64, i: i64) -> Option<BitPlace> {
-        let Some(width) = self.structs[id].bit_width(i) else { return None };
+        let width = self.structs[id].bit_width(i)?;
         let c = self.c_layout(id);
         let off = c.offs[i];
         let shift = wide.mod_pow2(off, 8) as i64;
@@ -4966,7 +4966,7 @@ impl Tys {
     /// `t` hold an instance LT2u marked (G4), through type arguments,
     /// tuples' elements, owners, views and function types? Such a type
     /// exists only by LT2u's admissions.
-    pub fn holds_marked(var self, t: i64) -> bool {
+    pub fn holds_marked(self, t: i64) -> bool {
         match self.ty(t) {
             Type.Struct(id) => {
                 if !self.has_struct(id) {
@@ -5463,7 +5463,7 @@ impl Tys {
         false
     }
 
-    fn ops_params_in(var self, t: i64, out: *[dyn]i64, seen: *[dyn]i64) {
+    fn ops_params_in(self, t: i64, out: *[dyn]i64, seen: *[dyn]i64) {
         if seen_has(seen[..], t) {
             return;
         }
@@ -6049,7 +6049,7 @@ impl Tys {
 
     /// The `impl` of `t`'s head whose trait arguments are `inst`'s.
     pub fn impl_for_inst(var self, t: i64, inst: i64) -> Option<ImplHit> {
-        let Some(h) = self.head_of(t) else { return None };
+        let h = self.head_of(t)?;
         let tr = self.inst_trait(inst);
         let want = self.inst_args(inst);
         for i in self.impls_of(tr, h) {
@@ -6098,7 +6098,7 @@ impl Tys {
     }
 
     /// The substitution of a trait's `Self` and parameters.
-    pub fn trait_map(var self, inst: i64, self_ty: i64) -> [dyn]Sub {
+    pub fn trait_map(self, inst: i64, self_ty: i64) -> [dyn]Sub {
         var map: [dyn]Sub = [];
         let tr = self.inst_trait(inst);
         if tr < 0 || tr >= self.traits.defs.len {
@@ -6243,13 +6243,13 @@ impl Tys {
                 };
             }
             if l.fn_kind(t).is_some() {
-                let Some(f) = self.first(self.inst_args(inst)) else { return None };
+                let f = self.first(self.inst_args(inst))?;
                 return self.fn_output(ty, f, 0);
             }
         }
         if l.try_into == Some(t) && a == 0 {
-            let Some(target) = self.first(self.inst_args(inst)) else { return None };
-            let Some(tf) = l.try_from else { return None };
+            let target = self.first(self.inst_args(inst))?;
+            let tf = l.try_from?;
             let one: [1]i64 = [ty];
             let al = self.list(one[..]);
             let ti = self.inst(tf, al, NIL);
@@ -6394,12 +6394,12 @@ impl Tys {
 
     /// Milestone E's rule: `V` and `A` (as a `Pair`) for `ty:
     /// FromIterator<arg>`.
-    pub fn from_iter_rule(var self, ty: i64, arg: Option<i64>) -> Option<Pair> {
-        let Some(y0) = arg else { return None };
+    pub fn from_iter_rule(self, ty: i64, arg: Option<i64>) -> Option<Pair> {
+        let y0 = arg?;
         let Type.Tagged(x) = self.ty(ty) else { return None };
         let Type.Tagged(y) = self.ty(y0) else { return None };
-        let Some(gx) = self.enums[x].generic else { return None };
-        let Some(gy) = self.enums[y].generic else { return None };
+        let gx = self.enums[x].generic?;
+        let gy = self.enums[y].generic?;
         if gx.b as i64 != gy.b as i64 {
             return None;
         }
@@ -6566,12 +6566,12 @@ impl Tys {
         match self.ty(ty) {
             Type.Fn(_, r) => Some(r),
             Type.DynPtr(dt, _) => {
-                let Some(once) = self.traits.lang.fn_once else { return None };
+                let once = self.traits.lang.fn_once?;
                 let i = self.one_inst(once, args);
                 self.dyn_binding(dt, i, 0)
             }
             Type.Ptr(g, _) => {
-                let Some(once) = self.traits.lang.fn_once else { return None };
+                let once = self.traits.lang.fn_once?;
                 let i = self.one_inst(once, args);
                 self.project_depth(g, i, 0, depth + 1)
             }
@@ -6615,7 +6615,7 @@ impl Tys {
 
     /// The types a built-in implementation of generic trait `t` takes as
     /// its first argument for `Self` = `ty`.
-    pub fn builtin_candidates(var self, ty: i64, t: i64) -> [dyn]i64 {
+    pub fn builtin_candidates(self, ty: i64, t: i64) -> [dyn]i64 {
         let l = self.traits.lang;
         var ints: [dyn]i64 = [];
         for i in IntTy.all() {
@@ -7107,7 +7107,7 @@ impl Tys {
                     }
                     return None;
                 }
-                let Some(args) = self.generic_args(id) else { return None };
+                let args = self.generic_args(id)?;
                 for a in args {
                     if let Some(r) = self.formable_in(a, seen) {
                         return Some(r);
@@ -7167,7 +7167,7 @@ impl Tys {
                 if self.structs[id].closure.is_some() {
                     return None;
                 }
-                let Some(i) = self.structs[id].inst else { return None };
+                let i = self.structs[id].inst?;
                 if self.has_struct(i.tm) && self.structs[i.tm].closure.is_some() {
                     return None;
                 }
@@ -7200,7 +7200,7 @@ impl Tys {
                     }
                     return None;
                 }
-                let Some(i) = self.enums[id].inst else { return None };
+                let i = self.enums[id].inst?;
                 let lib = self.has_enum(i.tm) && lib_def(self.enums[i.tm].name[..]);
                 let args = self.elems(i.args);
                 if !lib && !self.enum_views(id) {
@@ -7238,12 +7238,12 @@ impl Tys {
     /// destination, LT2u-c: `*X`, `[]X`, `*dyn`), at any depth through
     /// by-value aggregates, instances' arguments, owners and read-only views?
     /// A type parameter doesn't count; each type is walked once.
-    pub fn writable_dest(var self, t: i64) -> bool {
+    pub fn writable_dest(self, t: i64) -> bool {
         var seen: collections.HashSet<i64> = collections.HashSet.new();
         self.wd_go(t, &seen)
     }
 
-    fn wd_go(var self, t: i64, seen: *collections.HashSet<i64>) -> bool {
+    fn wd_go(self, t: i64, seen: *collections.HashSet<i64>) -> bool {
         if !seen.insert(t) {
             return false;
         }

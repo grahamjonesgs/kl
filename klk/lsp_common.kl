@@ -822,7 +822,7 @@ pub fn trait_fn(a: *const Analysis, f: i64) -> Option<TraitFnOf> {
     if f < 0 || f >= a.index.funcs.len {
         return None;
     }
-    let Some(tf) = a.index.funcs[f].trait_fn else { return None };
+    let tf = a.index.funcs[f].trait_fn?;
     if tf.decl {
         return Some(TraitFnOf { t: tf.a, mi: tf.b, imp: -1 });
     }

@@ -318,7 +318,7 @@ impl CodeBlock {
     pub fn targets(self) -> Option<[dyn]String> {
         var k = 0;
         loop {
-            let Some(w) = word_at(self.info[..], k) else { return None };
+            let w = word_at(self.info[..], k)?;
             if text.starts_with(w, "targets=") {
                 var out: [dyn]String = [];
                 let rest = w[8..];
@@ -396,7 +396,7 @@ impl CodeBlock {
         if self.is_kl() {
             var k = 0;
             loop {
-                let Some(w) = word_at(info, k) else { return None };
+                let w = word_at(info, k)?;
                 if w != "kl" && !is_flag(w) && !text.starts_with(w, "targets=") {
                     return Some(format("unknown word `", w, "` in the fence's info string `", info, "`: klc test --doc knows no_run, ignore, fragment"));
                 }

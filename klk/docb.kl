@@ -83,8 +83,8 @@ pub struct Lsp {
 /// `unwrap_or` are `Option`'s and `Result`'s: both are described.
 pub fn lsp(name: str) -> Option<Lsp> {
     if name == "unwrap" || name == "expect" || name == "unwrap_or" {
-        let Some(oi) = find_index(format("Option.", name)[..]) else { return None };
-        let Some(ri) = find_index(format("Result.", name)[..]) else { return None };
+        let oi = find_index(format("Option.", name)[..])?;
+        let ri = find_index(format("Result.", name)[..])?;
         let o = &BUILTINS[oi];
         let r = &BUILTINS[ri];
         return Some(Lsp { sig: format(o.sig), doc: format("On an `Option`: ", first_paragraph(o.doc), "\n\nOn a `Result`: ", first_paragraph(r.doc)) });

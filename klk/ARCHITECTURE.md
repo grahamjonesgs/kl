@@ -438,9 +438,8 @@ checker would otherwise end a session that should survive it.
   `attributes no`, which makes `klc lint` refuse a lint attribute there), never in attributes;
   otherwise each lint added after a seed would need a new seed before klk could name it.
 - **klk is lint-clean** (L5, SELF_HOSTING_PLAN §111): `klc lint -D warnings klk/main.kl
-  klk/tools.kl` reports nothing, under klk/.kllint (L6's three style lints, `single_match`,
-  `question_mark` and `needless_var_self`, allowed until their clean-ups; libtext.kl, unicode.kl and
-  debugesc.kl skipped as generated). klk/tools/lint-repo.sh checks it, with examples,
+  klk/tools.kl` reports nothing, under klk/.kllint (`single_match`, which has no `--fix`, allowed
+  (L6, §116); libtext.kl, unicode.kl and debugesc.kl skipped as generated). klk/tools/lint-repo.sh checks it, with examples,
   tests/libtests and the guide's programs, as gates.sh's `lintrepo` gate. After an edit, `klc lint
   --fix klk/main.kl klk/tools.kl` makes the mechanical fixes (an unused `use`, a `var` that needn't
   be one, ...), which change klk's IR but not what klc does; what has no fix (dead code, code after
