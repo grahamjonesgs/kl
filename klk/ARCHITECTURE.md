@@ -204,7 +204,7 @@ carries `admitted`, the records of what the checker let pass with a plain view w
 stages would otherwise refuse (section 9, invariant 8), and `last_call_id` (invariant 35).
 
 The bridge fails closed on a state the checker should never leave, as a hard internal error
-(`bridge_bugs`: `error: internal error in klk: bridge REASON (please report this)`, exit 70, as
+(`bridge_bugs`: `error: internal error in klc: bridge REASON (please report this)`, exit 70, as
 the lowering's own): `sh5-admitted` (a call or function value with a plain-view or `()` type
 argument and no admission record, invariant 8), `unchecked-function` and `unchecked-global` (an
 item the checker gave no result), `error-type` (an error type in a signature or a local with no
@@ -771,7 +771,7 @@ violation looks like. The references name klk modules; the plans' wording is in 
     length out are kept aside (`len_recs`, ide.kl `rec_cut`; `len_diags`) and put back when names
     reads it (`rec_put`; into the `Diags` names is given then), where klc's nested FnChecker makes
     them. Relied on: names.kl `array_len` (reads `len_given`,
-    then the hook; a length neither gives is a klk bug: `internal error in klk: names array-len`,
+    then the hook; a length neither gives is a klk bug: `internal error in klc: names array-len`,
     exit 70) and the checker proper, which takes `PRE`. A process that collects a
     second program must call `check.clear_pre` first (`klc doc`, `build_text`, `ide_begin`).
 

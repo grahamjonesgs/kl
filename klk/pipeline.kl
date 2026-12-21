@@ -27,7 +27,7 @@
 //! Every check runs (ownership, borrowing, lifetimes; nothing is trusted). The bridge fails closed
 //! on a state only a klk bug makes (a function or global the checker gave no result, an error type
 //! no error explains, a plain-view admission without its record, a missing test): `bridge_bugs`,
-//! `error: internal error in klk: bridge REASON (please report this)`, exit 70, as the lowering's
+//! `error: internal error in klc: bridge REASON (please report this)`, exit 70, as the lowering's
 //! own (`klk check` at once; the editor's analysis as a failed one, lsp_base.kl `FAILED`;
 //! `KLK_BRIDGE_FAULT=REASON`, hidden, reports REASON for the tests). `--trust` is refused with a
 //! message that says so (`trust_gone`); `--keep-going` is accepted and does nothing.
