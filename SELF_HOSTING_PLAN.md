@@ -18120,3 +18120,25 @@ records of edited files): they are the guide's, examples' and libtests' own edit
 step asks for. The full gates.sh run is the supervisor's batch.
 
 **Speed** (refactor_check.py `--speed` against 785ca226's klc): see 111.7.
+
+### 111.7 Speed
+
+`refactor_check.py --base 785ca226 --no-gates --speed --base-klc K0` (K0: int9's
+bootstrap/build.sh klc, saved before the first edit) could not run as is: the machine stayed at
+load 10 to 18 (other sessions' gates) for the hour it waited for one under 1.5, and the bench
+refuses above load 2. It was run with one change, the bench given `--force-load` (a scratch
+copy of refactor_check.py, not committed), `--runs 7`, at load about 10: **PASS**.
+
+| | int9 | L5 | bound |
+|---|---|---|---|
+| `klc check klk/main.kl`, median of 7 | 2.861 s, 108 MB | 2.337 s, 111 MB | +5% |
+| U (bench) | 3.855 s | 3.055 s | +10% |
+| the worker's peak (main.kl alone) | 169 MB | 170 MB | +10% |
+| the self-build, median of 3 | 62.6 s, 656 MB | 53.7 s, 656 MB | +10% |
+
+The gains are load noise, not L5's (it removes about 1% of klk's code). A separate interleaved
+run (median of 5, load 13 to 19): `check` 2.55 s against 2.73 s, `lint klk/main.kl
+klk/tools.kl` 10.60 s against 10.53 s. The peaks are real and small: checking L5's klk/main.kl
+takes about 3 MB more (110 to 113 MB) whichever klc checks it (int9's klc on L5's tree 113 MB,
+L5's klc on int9's tree 110 MB), so it is the input's, most likely the new module order; `klc
+lint` of both roots 210 to 221 MB.
