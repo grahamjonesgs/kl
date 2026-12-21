@@ -486,30 +486,30 @@ blk 0 04f706fa5068 d7febb7427d8
 
 == batch fixture hang | hang:1
 status 0
-msgs 17 637440a37939192c
-blk 0 02c9c53ac6e1 d7febb7427d8
+msgs 17 5164340141d40d64
+blk 0 ba9f457495d3 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 
 == batch fixture hang | hang:1,analysis:3
 status 0
-msgs 17 828c6dcf759fd933
-blk 0 36948b68fa12 d7febb7427d8
+msgs 17 fbe0a419a7462ed1
+blk 0 aaaccd0469bc d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
 
 == batch fixture hang | hang:1,hang:6
 status 0
-msgs 17 637440a37939192c
-blk 0 02c9c53ac6e1 d7febb7427d8
+msgs 17 5164340141d40d64
+blk 0 ba9f457495d3 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 
 == batch fixture hang | hang:1,hang:7
 status 0
-msgs 17 11098607019d46bf
-blk 0 d587bb46f734 d7febb7427d8
+msgs 17 0cc3463ec5d342f6
+blk 0 7d8bc3adb858 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -517,8 +517,8 @@ err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP
 
 == batch fixture hang | hang:1,hang:8
 status 0
-msgs 17 b30d9d7c895cb3f4
-blk 0 8d3d17297ce7 e799d442b182
+msgs 17 70083bdfd12c6357
+blk 0 3d079bf480e0 04e04712d60c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -526,16 +526,16 @@ err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP
 
 == batch fixture hang | hang:1,restore:1
 status 0
-msgs 17 637440a37939192c
-blk 0 02c9c53ac6e1 d7febb7427d8
+msgs 17 5164340141d40d64
+blk 0 ba9f457495d3 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
 
 == batch fixture hang | hang:3
 status 0
-msgs 17 704b214ac93344a4
-blk 0 b9c931d96514 d7febb7427d8
+msgs 17 e4bb84058c2258b5
+blk 0 7a30b66ca944 d7febb7427d8
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangm.kl)
 

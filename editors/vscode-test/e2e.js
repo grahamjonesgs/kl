@@ -428,6 +428,7 @@ const writeFk = (file, tag) => {
 };
 process.env.KL_INSTALL_JSON = TMP + '/kl-install.json';
 process.env.PATH = '/usr/bin:/bin';
+process.env.KLK_LSP_WATCHDOG = '0'; // (C2 review, NIT-5: the real server's watchdog is off, whatever the caller's environment says)
 const fbKlc = TMP + '/fakekl2/build/klc';
 imports.gi.GLib.mkdir_with_parents(TMP + '/fakekl2/build', 0o755);
 writeFk(fbKlc, 'build 1');

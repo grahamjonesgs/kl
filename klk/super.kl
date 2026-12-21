@@ -165,6 +165,12 @@ struct Msg {
 /// budget: the larger of the two, in whole seconds).
 let WATCHDOG_FLOOR_MS: i64 = 60000;
 let WATCHDOG_FACTOR: i64 = 10;
+/// C2 review (MINOR-1): the longest budget taken from `KLK_LSP_WATCHDOG` or the client (s; a
+/// larger one is this), so that `secs * 1000` can't wrap.
+let WATCHDOG_MAX_S: i64 = 86400;
+/// C2 review (MINOR-2): the worker stopped more than this often with no `B` between (a batch
+/// done) ends the server.
+let STOP_LIMIT: i64 = 5;
 
 /// C2: a document's last good analysis time (ms, from the worker's `a` line).
 struct Timed {
@@ -278,6 +284,10 @@ struct Super {
     slow: [dyn]lsp_server.Slow,
     /// The watchdog stopped the worker after this budget (s): its death is a timeout.
     stopped: Option<i64>,
+    /// The stops since the worker's last `B` (C2 review, MINOR-2).
+    stop_run: i64,
+    /// The worker has been given a batch (not only started): its `B` is a batch done.
+    gave: bool,
     /// The client's framing so far (frame_client): the next header line's start, where the
     /// search for its end resumes, the length read, the body's start (-1: in the headers).
     fr_i: i64,
@@ -348,6 +358,8 @@ pub fn run(args: []const str) -> i64 {
         times: [],
         slow: [],
         stopped: None,
+        stop_run: 0,
+        gave: false,
         fr_i: 0,
         fr_j: 0,
         fr_len: None,
@@ -389,6 +401,9 @@ impl Super {
                 self.w.ctl_eof = false;
                 let _ = child.set_nonblocking(self.w.stdin, true);
                 self.ready = false;
+                // (C2 review, MINOR-3: a worker that hangs before its first `B` is stopped too.)
+                self.arm();
+                self.gave = false;
                 true
             }
             Err(e) => {
@@ -412,6 +427,10 @@ impl Super {
                     self.w.stdin = -1;
                 }
                 if self.w.exiting {
+                    // (C2 review, NIT-2: a worker the watchdog stopped as it exited says so.)
+                    if let Some(secs) = take(&self.stopped) {
+                        os.eprint(format("klc lsp: stopped its worker after ", secs, " s without progress (", self.stopped_in(), ")\n")[..]);
+                    }
                     self.flush_out();
                     return match st {
                         Ok(x) => match x.code() {
@@ -435,7 +454,16 @@ impl Super {
             fds.push(PollFd { fd: if want_out { 1 } else { -1 }, events: child.POLLOUT, revents: 0 });
             let want_in = self.w.stdin >= 0 && self.w.inat < self.w.inbuf.len;
             fds.push(PollFd { fd: if want_in { self.w.stdin as i32 } else { -1 }, events: child.POLLOUT, revents: 0 });
-            let _ = child.poll(fds[..], self.watch_left());
+            let left = self.watch_left();
+            let t0 = os.now_ms();
+            let _ = child.poll(fds[..], left);
+            // (C2 review, MINOR-4: `poll` returned long after its timeout: this process itself
+            // was stopped (Ctrl+Z, a debugger), and the worker had no time to run: the step starts
+            // again, it isn't stopped.)
+            let resumed = left >= 0 && (os.now_ms() - t0) as i64 > left + 1000;
+            if resumed {
+                self.step_start = os.now_ms();
+            }
             if fds[0].revents != 0 {
                 self.read_client();
             }
@@ -451,7 +479,9 @@ impl Super {
             if fds[4].revents != 0 {
                 self.write_worker();
             }
-            self.watch();
+            if !resumed {
+                self.watch();
+            }
         }
     }
 
@@ -464,7 +494,7 @@ impl Super {
     fn budget_ms(self) -> i64 {
         let set = if self.wd_env.is_some() { self.wd_env } else { self.wd_client };
         if let Some(secs) = set {
-            return if secs > 0 { secs * 1000 } else { -1 };
+            return if secs > 0 { (if secs > WATCHDOG_MAX_S { WATCHDOG_MAX_S } else { secs }) * 1000 } else { -1 };
         }
         if self.wd_board {
             return -1;
@@ -507,6 +537,18 @@ impl Super {
         if !self.armed || self.w.pid < 0 || self.watch_left() != 0 {
             return;
         }
+        // (C2 review, NIT-1: a control line that has just arrived is progress: read it first.)
+        if !self.w.ctl_eof {
+            var fds: [dyn]PollFd = [];
+            fds.push(PollFd { fd: self.w.ctl as i32, events: child.POLLIN, revents: 0 });
+            let _ = child.poll(fds[..], 0);
+            if fds[0].revents != 0 {
+                self.read_worker_ctl();
+                if self.w.ctl_eof || !self.armed || self.w.pid < 0 || self.watch_left() != 0 {
+                    return;
+                }
+            }
+        }
         self.armed = false;
         self.stopped = Some(self.budget_ms() / 1000);
         let _ = child.kill(self.w.pid, 9);
@@ -518,11 +560,12 @@ impl Super {
             if let Some(x) = j.num_at(["params", "initializationOptions", "watchdogSeconds"][..]) {
                 if x >= 0.0 {
                     // (Whole seconds, rounded up: 0 is off.)
-                    var secs = x as i64;
+                    // (C2 review, MINOR-1: clamped where read, so that `* 1000` can't wrap.)
+                    var secs = if x > 86400.0 { WATCHDOG_MAX_S } else { x as i64 };
                     if (secs as f64) < x {
                         secs += 1;
                     }
-                    self.wd_client = Some(secs);
+                    self.wd_client = Some(if secs > WATCHDOG_MAX_S { WATCHDOG_MAX_S } else { secs });
                 }
             }
         }
@@ -557,6 +600,7 @@ impl Super {
         }
         // (C2: the worker's step starts at the dispatch; an idle worker's old `B` never counts.)
         self.arm();
+        self.gave = true;
         self.end_batch();
     }
 
@@ -850,6 +894,9 @@ impl Super {
         // (C2: every control line is a sign of progress: the step starts again.)
         self.step_start = os.now_ms();
         if tag == 'B' {
+            if self.gave {
+                self.stop_run = 0;
+            }
             self.ready = true;
             self.armed = false;
         } else if tag == 'M' {
@@ -1014,6 +1061,8 @@ impl Super {
             return;
         }
         if method[..] == "textDocument/didClose" {
+            // (C2 review, MINOR-4: closing a document drops its stopped analysis, as the worker does.)
+            self.slow = lsp_server.slow_without(take(&self.slow), m.uri[..]);
             if self.is_open(m.uri[..]) {
                 self.drop_entries(m.uri[..], false);
             }
@@ -1084,6 +1133,12 @@ impl Super {
         self.armed = false;
         if let Some(secs) = stopped {
             os.eprint(format("klc lsp: stopped its worker after ", secs, " s without progress (", self.stopped_in(), ")\n")[..]);
+            // (C2 review, MINOR-2: stops with no batch done between them can't go on for ever.)
+            self.stop_run += 1;
+            if self.stop_run > STOP_LIMIT {
+                os.eprint(format("klc lsp: its worker was stopped more than ", STOP_LIMIT, " times without finishing a batch (an internal error); please report it\n")[..]);
+                return false;
+            }
         }
         if self.restoring {
             // It died in the restore: the same restore again, with the document whose analysis
@@ -1343,6 +1398,7 @@ impl Super {
             self.to_worker("Content-Length", b[..]);
         }
         self.arm();
+        self.gave = true;
         self.end_batch();
     }
 
@@ -1427,7 +1483,20 @@ fn quoted_and_digest(line: str) -> (String, String) {
 /// `KLK_LSP_WATCHDOG` (C2): the watchdog's budget (whole seconds; 0 off), if set to a number.
 fn watchdog_env() -> Option<i64> {
     match os.getenv("KLK_LSP_WATCHDOG") {
-        Some(v) => lsp_log.parse_usize(unicode.trim(v[..])),
+        Some(v) => {
+            let t = unicode.trim(v[..]);
+            match lsp_log.parse_usize(t) {
+                Some(n) => Some(if n > WATCHDOG_MAX_S { WATCHDOG_MAX_S } else { n }),
+                None => {
+                    // (C2 review, MINOR-1/NIT-5: a value that isn't a number (or is too big for
+                    // one) is an error line, and the default applies.)
+                    if t.len > 0 {
+                        os.eprint(format("klc lsp: KLK_LSP_WATCHDOG=", t, " is not a number of seconds (ignored)\n")[..]);
+                    }
+                    None
+                }
+            }
+        }
         None => None,
     }
 }

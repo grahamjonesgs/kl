@@ -573,8 +573,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:1
 status 0
 ran-to-end 1
-msgs 41 6c759dc544578398
-blk 0 4a26a9e361ac a735402376a7 aa0f13b1054c
+msgs 41 029256086d8a4eaf
+blk 0 634a8598a32c 31208f73183f aa0f13b1054c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 tree 0 e3b0c44298fc1c14
@@ -582,8 +582,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:1,analysis:3
 status 0
 ran-to-end 1
-msgs 41 248b793cfbba3672
-blk 0 96e58a754c12 a735402376a7 aa0f13b1054c
+msgs 41 939f0b81dc0c193c
+blk 0 b53b661e2148 31208f73183f aa0f13b1054c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -592,8 +592,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:1,hang:6
 status 0
 ran-to-end 1
-msgs 41 6c759dc544578398
-blk 0 4a26a9e361ac a735402376a7 aa0f13b1054c
+msgs 41 029256086d8a4eaf
+blk 0 634a8598a32c 31208f73183f aa0f13b1054c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 tree 0 e3b0c44298fc1c14
@@ -601,8 +601,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:1,hang:7
 status 0
 ran-to-end 1
-msgs 41 ed1461ccf6ac9839
-blk 0 4a26a9e361ac ff6331b65ff0 289dc0b94ac3
+msgs 41 f4928ccfe973b127
+blk 0 634a8598a32c 38376ef4a511 8c99b153eb9e
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -612,8 +612,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:1,hang:8
 status 0
 ran-to-end 1
-msgs 41 70f2268f8fae8e6b
-blk 0 4a26a9e361ac 93a2682dc7d4 19d09d9a3ef6
+msgs 41 e53c9919d84ad298
+blk 0 634a8598a32c b343610bcba1 0bfa8cd0564a
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -623,8 +623,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:1,restore:1
 status 0
 ran-to-end 1
-msgs 41 6c759dc544578398
-blk 0 4a26a9e361ac a735402376a7 aa0f13b1054c
+msgs 41 029256086d8a4eaf
+blk 0 634a8598a32c 31208f73183f aa0f13b1054c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hang.kl)
 err| <panic>
@@ -633,8 +633,8 @@ tree 0 e3b0c44298fc1c14
 == fault fixture hang | hang:3
 status 0
 ran-to-end 1
-msgs 41 57770875d9e1b079
-blk 0 d2f4c8d43d71 b7ed0a2b9ff2 aa0f13b1054c
+msgs 41 93fbc9a48f195363
+blk 0 d8fad21a8780 fa4a2869ebf7 aa0f13b1054c
 err| <panic>
 err| klc lsp: stopped its worker after 2 s without progress (an analysis of $TMP/fx/h/hangm.kl)
 tree 0 e3b0c44298fc1c14

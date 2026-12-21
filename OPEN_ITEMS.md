@@ -4677,6 +4677,13 @@ Open:
 - `lost_r3`'s code action answers `[]` in base too (no fix is offered for an unknown name), so it
   guards only the lost document's early return; no record shows a fix dropped for editing another
   lost document.
+- Review fix-ups (107.6) left: the hang records' 2 s budget (sh6.py `HANG_BUDGET`) is tight on a
+  machine in a swap storm (3-5 s would cost little); nothing guards `lsp_base.analyze` being given
+  `failed` for `failed || quiet` (a count check of `analysis:N` in a quiet analysis, or an assertion
+  in the worker, would); `wd_client` is read from a dispatched `initialize` only (`restore_batch`
+  doesn't parse it again, which is right: the worker restarts keep the supervisor's value).
+- The budget is at most 86,400 s (a larger value from the variable or the client is that); a client
+  `watchdogSeconds` overrides "off on the board".
 - `stress close after 67108864 bytes` was UNSTABLE once in the fix-up's all-families `--twice`
   (5.86 MB read, then 12.9 MB: the publishes before stdin's end race the batching) and stable in
   three stress `--twice` runs after; watch for it in the gates.
@@ -4705,8 +4712,8 @@ Open:
 - A stopped notification takes C1's path: given again once, then dropped, its message saying
   "after an internal error".
 - A stop in a restore's replay, in a publish's own work or between messages counts toward the hard
-  limit (5 in a minute), as a death there does; a worker that hangs at every start ends the server
-  after five budgets.
+  limit (5 in a minute), as a death there does, and toward the stop limit (review fix-up, 107.6):
+  more than 5 stops in a row, with no batch done between, end the server (at most 5 budgets).
 - The adaptive budget's base is the document's last good analysis, kept per URI for the session; a
   document never analysed gets the 60 s floor. A real tenfold slowdown (a huge paste) is stopped, as
   the design accepts; the next different text tries again.

@@ -152,7 +152,18 @@ pub fn failed_text(method: str) -> String {
 /// C2: the failed analysis' message of a document whose analysis the watchdog stopped after
 /// `secs` seconds (`Server.slow`).
 pub fn slow_text(secs: i64) -> String {
-    format("klc's checker took more than ", secs, " s on this file and was stopped")
+    format("klc's checker took more than ", secs, " s on this file and was stopped (edit the file to try again)")
+}
+
+/// C2 review (MINOR-4): `slow` without the entries of document `uri` (a didClose drops them).
+pub fn slow_without(slow: [dyn]Slow, uri: str) -> [dyn]Slow {
+    var kept: [dyn]Slow = [];
+    for x in slow.iter() {
+        if x.uri[..] != uri {
+            kept.push(Slow { uri: x.uri.clone(), digest: x.digest.clone(), secs: x.secs });
+        }
+    }
+    kept
 }
 
 /// C2: the answer to a request the watchdog stopped after `secs` seconds (super.kl).
@@ -481,6 +492,7 @@ impl Server {
                 self.docs[k].dirty = true;
             }
         } else if method == "textDocument/didClose" {
+            self.slow = slow_without(take(&self.slow), uri[..]);
             let k = self.find(uri[..]);
             if k >= 0 {
                 self.docs.remove(k);
