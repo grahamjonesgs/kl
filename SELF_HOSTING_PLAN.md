@@ -14974,6 +14974,34 @@ corpus lock, started at load 1.5, U 2.59 s, drift -1.0%; log and JSON
   module analyses (0.5 s). The worker then keeps five whole-program analyses, 535 MB, against 215
   MB clean: the fallback's cost, while main.kl has the error (OPEN_ITEMS, R3 follow-ups).
 
+### 92.9 Decision 9 (b)'s gates
+
+On 04d90ef5 (92.8 above; the tree clean, sources 75081a87, its build by `bootstrap/build.sh`,
+the fixed point held at both targets): `refactor_check.py --log ~/.cache/kl-lspA3-tmp/logs/gates-9b2`
+(base: the merge base with main, 190aca65) under kl-heavy.sh, `GATES_CARGO="kl-cargo-slot.sh
+cargo"`, the corpus lock held by its caller outside the timeout. (A first run, gates-9b, passed
+every gate but the suite, which didn't start: `GATES_CARGO` was given the slot wrapper without
+`cargo`.)
+
+| gate | result |
+|---|---|
+| gates.sh, full | **PASS**, every gate; summary `flags none`, `exit 0`, head 04d90ef5, clean |
+| expect | 25,660 jobs, 0 differ, 0 stale |
+| lint, lintrun | 1,529 and 1,403 jobs, pass |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 28 and 38 passed |
+| lspgold | 5,200 jobs, 0 differ, 0 stale |
+| lspnocache | 863 jobs (sampled), 0 differ |
+| frozen | 52,465 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,130 jobs, 10,112 clean, 18 skipped |
+| props | 20,971 jobs (the cache part 915: 89 multi-document, the new sessions among them), 0 differ |
+| applyfix | 3,660 jobs, 0 differ |
+| fixedpoint | holds |
+| suite | 16,533 passed, 0 failed |
+| refactor_check's verdict | **PASS**: this tree, a whole run, every count reconciled |
+
+This section is a docs-only commit after the run, so the log is of 04d90ef5, not of the head.
+
 ## 94. int5: merging lint1b, lspA2, kf17 (2026-12-20)
 
 Branch `int5` from main (h2, 5c3a712), in ~/Documents/src/kl-int5: the three approved branches.
