@@ -20116,3 +20116,56 @@ The P8c review (approve; no BLOCKER or MAJOR; 3 MINORs, 4 NITs) at 116f9ab0, all
   comments before `part of` and allows a comment after it. irnorm's docstring states its limits
   (constants compared as a set; helper names canonicalised only in `define` bodies).
 
+
+## 124. int12: merging p8c, lspR7 (2026-12-22)
+
+Branch `int12` from main (f8e092a2, seed 2), in ~/Documents/src/kl-int12: P8c's check.kl in
+12 parts (§121) and R7's cheaper analysis (§118).
+
+### 124.1 The merges
+
+| step | commit | conflicts and how they were resolved |
+|---|---|---|
+| merge `p8c` (4f6cd637, from f8e092a2) | | SELF_HOSTING_PLAN.md and OPEN_ITEMS.md: both kept, sections in numeric order |
+| merge `lspR7` (eafa2a2f) | 1f3b80b2 | the same |
+| sh6-sites.txt | dd3f49a0 | below |
+
+No branch adds a gate. **sh6-sites.txt.** `sh6.py sites` on the merged tree: exit 0, 308 sites
+(did_you_mean 37, fix 92, ide 169, lspfix 10), the same keys; 11 places moved (all ide, in
+pipeline.kl: R7's KLK_PHASES marks and drops-line fix shifted the lines).
+
+### 124.2 The records
+
+Compared as in §119.2 (~/.cache/kl-int12-tmp/reccheck.py, each branch against its merge base
+with main): 0 problems. P8c adds 11 fmt-repo records (new keys); R7 adds none. No key changed
+on both branches, no duplicate, no record lost or unexpected; the full run found no record
+that differs. **No record was stored.**
+
+### 124.3 Gates
+
+`bootstrap/build.sh` at 1f3b80b2: the fixed point holds (IR_b == IR_c: x86_64-linux
+84,399,467 bytes, klausscpu-linux 84,400,176, identical). Full `klk/tools/gates.sh` at dd3f49a0
+(a clean tree), under the corpus lock, kl-heavy.sh and the cargo slot (logs
+~/.cache/kl-int12-tmp/gates): **PASS**, all 16 gates; `refactor_check.py --base main
+--from-log` accepts it. lspgold's `stress close after 67108864 bytes` did not differ.
+
+| gate | result |
+|---|---|
+| build-info, corpus | current, the stored corpus |
+| expect | 25,949 jobs (+11 fmt-repo), 0 differ, 0 stale |
+| lint (lint, lintfix) | 1,668 jobs, 0 differ |
+| lintrepo | clean |
+| lintrun | 1,412 jobs, 0 differ |
+| unitgold | 777 programs (453 clean, 324 refused), 0 differ |
+| unittests | 33 passed |
+| lspgold | 5,556 jobs, 0 differ, 0 stale, 0 unstable |
+| lspnocache | 1,089 jobs (sampled), 0 differ |
+| frozen | 52,642 jobs, 0 differ, 0 property failures |
+| selfcheck | 10,184 jobs, 10,164 clean, 20 skipped |
+| props | 21,422 jobs, 0 differ |
+| applyfix | 3,774 jobs, 513 fixes, 0 differ |
+| fixedpoint | holds; peaks 113,148 / 114,252 KiB (x86_64 / klausscpu-linux; ceiling 123,904) |
+| suite | 16,645 passed, 0 failed |
+
+The peaks are 3.4 / 4.9 MB under int10's (116,560 / 119,148 KiB), R7's cheaper analysis; the
+larger is 9,652 KiB under the ceiling.
