@@ -582,6 +582,11 @@ pub fn code_actions(sv: *Server, p: *const Json) -> Json {
             }
         }
     }
+    // C1 (the review's MAJOR-1): a document whose edit was lost has stale text here (its
+    // program's analysis read it too), so its fixes would land on the client's newer text. None.
+    if sv.lost_doc(uri[..]).is_some() {
+        return json.empty_arr();
+    }
     let start = line_char(p.at(["range", "start"][..]));
     let end = line_char(p.at(["range", "end"][..]));
     let target = sv.target.clone();
@@ -598,5 +603,29 @@ pub fn code_actions(sv: *Server, p: *const Json) -> Json {
             actions_in(sv.analysis_mut(j), uri[..], start, end, target[..], &out);
         }
     }
+    // (C1: nor a fix that edits another such document, or one whose didOpen was lost.)
+    if sv.lost.len > 0 || sv.lost_open.len > 0 {
+        var kept: [dyn]Json = [];
+        for x in out.iter() {
+            if !edits_lost(sv, x) {
+                kept.push(x.clone());
+            }
+        }
+        out = kept;
+    }
     Json.Arr(out)
+}
+
+/// C1: does the code action `x` edit a document whose edit or didOpen was lost?
+fn edits_lost(sv: *Server, x: *const Json) -> bool {
+    if let Some(ch) = x.at(["edit", "changes"][..]) {
+        if let Json.Obj(members) = *ch {
+            for m in members.iter() {
+                if sv.lost_doc(m.key[..]).is_some() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }

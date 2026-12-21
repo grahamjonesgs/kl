@@ -2,7 +2,9 @@
 //! documents and their analyses, the notifications that change them, the diagnostics published
 //! after each batch, and the answers' framing. Stage: tools (lsp). Entry points: `Server`
 //! (`new`, `notification`, `analysed`, `publish_dirty`, `reply`, `error`, `notify`), `Doc`, and the
-//! helpers `failed_text`, `uri_of`, `pos_of`, `to_usize`.
+//! helpers `failed_text`, `uri_of`, `pos_of`, `to_usize`, and C1's (SELF_HOSTING_PLAN §102)
+//! `LOST_EDIT`, `lost_open_text`, `lost_warning`, `has_whole_text`, `without`, `holds`, which
+//! super.kl uses too.
 //!
 //! The server runs in a worker process under the supervisor (super.kl), or alone for a replay
 //! (`klc lsp --replay FILE`, lsp.kl). As a worker it tells the supervisor what it is doing on
@@ -109,6 +111,15 @@ pub struct Server {
     cachecheck: bool,
     /// The cache check's second answer is being made: nothing is told, no fault counted.
     checking: bool,
+    /// C1 (SELF_HOSTING_PLAN §102): the documents whose edit the supervisor dropped (the worker
+    /// died twice in its didChange). Each one's analysis is the failed one with `LOST_EDIT`, and
+    /// it is published with that alone, until its next whole-text didChange (or a didOpen or
+    /// didClose of it). Given in every restore and kept here as super.kl `keep` keeps them.
+    lost: [dyn]String,
+    /// C1: the documents whose didOpen the supervisor dropped (two deaths in it): unknown here,
+    /// each request about one answered `lost_open_text`, until a didOpen, a whole-text didChange
+    /// (which opens it: the review's MINOR-1) or a didClose of it.
+    lost_open: [dyn]String,
     /// `send` keeps what it would write in `captured` instead (the cache check).
     capturing: bool,
     captured: [dyn]String,
@@ -117,6 +128,79 @@ pub struct Server {
 /// The message of a request klc caught a panic in (lsp.rs).
 pub fn failed_text(method: str) -> String {
     format("klc lsp failed on `", method, "` (an internal error); please report it")
+}
+
+/// C1: the failed analysis' message of a document whose edit was lost (`Server.lost`).
+pub let LOST_EDIT: str = "klc lsp lost an edit of this file after an internal error; edit it once more to resynchronise";
+
+/// C1: the answer to a request about a document whose didOpen was lost (`Server.lost_open`).
+/// Under full sync the next keystroke's whole-text didChange opens it (`notification`), as a
+/// close and reopen does.
+pub fn lost_open_text() -> String {
+    format("klc lsp lost the opening of this file after an internal error; edit it once more to resynchronise")
+}
+
+/// C1: the supervisor's `window/showMessage` for a document `uri` whose edit (or, `open`, whose
+/// didOpen) it lost; also the refusal of a rename that would edit it (lsp_rename.kl).
+pub fn lost_warning(uri: str, open: bool) -> String {
+    let file = lsp_base.uri_to_path(uri);
+    if open {
+        return format("klc lsp lost the opening of ", file, " after an internal error; edit it once more to resynchronise");
+    }
+    format("klc lsp lost an edit of ", file, " after an internal error; edit it once more to resynchronise")
+}
+
+/// Does a didChange's `contentChanges` hold a change without a range (the whole text)?
+pub fn has_whole_text(p: *const Json) -> bool {
+    if let Some(cs) = p.get("contentChanges") {
+        if let Some(list) = cs.arr() {
+            for ch in list.iter() {
+                if ch.null_at(["range"][..]) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The URI in `uris` naming the file at `path` (as paths, or canonical paths), if any.
+fn same_file_in(uris: []const String, path: str) -> Option<String> {
+    for u in uris.iter() {
+        let q = lsp_base.uri_to_path(u[..]);
+        if lsp_base.same_file(q[..], path) {
+            return Some(u.clone());
+        }
+        if let Some(c) = lsp_base.canonical(path) {
+            if let Some(cq) = lsp_base.canonical(q[..]) {
+                if lsp_base.same_file(cq[..], c[..]) {
+                    return Some(u.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `xs` without `x`.
+pub fn without(xs: [dyn]String, x: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    for y in xs.iter() {
+        if y[..] != x {
+            out.push(y.clone());
+        }
+    }
+    out
+}
+
+/// Does `xs` hold `x`?
+pub fn holds(xs: []const String, x: str) -> bool {
+    for y in xs.iter() {
+        if y[..] == x {
+            return true;
+        }
+    }
+    false
 }
 
 impl Server {
@@ -130,7 +214,7 @@ impl Server {
                 lsp_log.PROBES.specs.push(s.n);
             }
         }
-        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, capturing: false, captured: [] }
+        Server { log: Log.from_env(), docs: [], target: format("x86_64-linux"), shutdown: false, doc_changes: false, faults: faults, ctl: ctl, replaying: false, restoring: false, poisoned: [], nocache: env_on("KLK_LSP_NOCACHE"), gen: 0, cachecheck: env_on("KLK_LSP_CACHECHECK"), checking: false, lost: [], lost_open: [], capturing: false, captured: [] }
     }
 
     /// Tells the supervisor `line` (a worker's control line; nothing alone, or while replaying
@@ -269,9 +353,38 @@ impl Server {
         }
     }
 
+    /// C1 (the review's MAJOR-1): if the file at `path` is a document whose edit (`lost`) or
+    /// didOpen (`lost_open`) was lost, the refusal of an edit to it (`lost_warning`). The server's
+    /// copy of such a file is not the client's, so no edit may be computed from it.
+    pub fn lost_at(self, path: str) -> Option<String> {
+        if self.lost.len == 0 && self.lost_open.len == 0 {
+            return None;
+        }
+        if let Some(u) = same_file_in(self.lost[..], path) {
+            return Some(lost_warning(u[..], false));
+        }
+        if let Some(u) = same_file_in(self.lost_open[..], path) {
+            return Some(lost_warning(u[..], true));
+        }
+        None
+    }
+
+    /// `lost_at` of the document `uri`.
+    pub fn lost_doc(self, uri: str) -> Option<String> {
+        if self.lost.len == 0 && self.lost_open.len == 0 {
+            return None;
+        }
+        self.lost_at(lsp_base.uri_to_path(uri)[..])
+    }
+
     /// A notification (klc's `notification`).
     pub fn notification(var self, method: str, p: *const Json) {
         let uri = format(p.str_at(["textDocument", "uri"][..]).unwrap_or(""));
+        // C1: a didOpen or didClose ends a lost edit or open of its document (as super.kl `keep`).
+        if method == "textDocument/didOpen" || method == "textDocument/didClose" {
+            self.lost = without(take(&self.lost), uri[..]);
+            self.lost_open = without(take(&self.lost_open), uri[..]);
+        }
         if method == "textDocument/didOpen" {
             let text = format(p.str_at(["textDocument", "text"][..]).unwrap_or(""));
             let version = p.num_at(["textDocument", "version"][..]);
@@ -284,7 +397,16 @@ impl Server {
             }
             self.changed(u[..]);
         } else if method == "textDocument/didChange" {
-            let k = self.find(uri[..]);
+            var k = self.find(uri[..]);
+            if k < 0 && holds(self.lost_open[..], uri[..]) && has_whole_text(p) {
+                // C1 (the review's MINOR-1): a whole-text change of a document whose didOpen was
+                // lost carries all a didOpen would (the server asks for full sync), so it opens
+                // it (as super.kl `keep` logs it).
+                self.lost = without(take(&self.lost), uri[..]);
+                self.lost_open = without(take(&self.lost_open), uri[..]);
+                self.docs.push(Doc { uri: uri.clone(), text: [], version: None, analysis: None, dirty: true, main: -1, checked: -1 });
+                k = self.docs.len - 1;
+            }
             if k < 0 {
                 return;
             }
@@ -294,6 +416,8 @@ impl Server {
                         let new = ch.str_at(["text"][..]).unwrap_or("");
                         if ch.null_at(["range"][..]) {
                             self.docs[k].text = format(new);
+                            // C1: the whole text again ends a lost edit.
+                            self.lost = without(take(&self.lost), uri[..]);
                         } else {
                             let lines = Lines.new(self.docs[k].text[..]);
                             let lo = lines.offset(self.docs[k].text[..], line_of(ch, "start", "line"), line_of(ch, "start", "character"));
@@ -521,6 +645,9 @@ impl Server {
                     failed = true;
                 }
             }
+            // C1: a document whose edit was lost: its text is stale, its analysis the failed
+            // one with LOST_EDIT (no panic: the checker didn't fail).
+            let lost = holds(self.lost[..], uri);
             var poisoned = false;
             for i in 0..self.poisoned.len {
                 if self.poisoned[i][..] == uri {
@@ -531,7 +658,7 @@ impl Server {
             }
             // `crash:`, a checker that crashes on this text: whenever it is analysed (while a
             // worker restores too), unless the supervisor poisoned it.
-            if !failed && !poisoned && !self.checking && self.faults.crash(self.docs[k].text[..]) {
+            if !failed && !poisoned && !lost && !self.checking && self.faults.crash(self.docs[k].text[..]) {
                 lsp_log.report("KLK_LSP_FAULT: crash");
                 if self.ctl >= 0 {
                     lsp_log.die();
@@ -542,10 +669,15 @@ impl Server {
                 failed = true;
                 self.panicked();
             }
-            let a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed);
+            var a = lsp_base.analyze(uri, self.docs[k].text.clone(), self.target[..], open, context[..], program, failed || lost);
             // (The bridge's internal error: klc's failed analysis, its panic caught.)
-            if a.failed && !failed {
+            if a.failed && !failed && !lost {
                 self.panicked();
+            }
+            if lost {
+                var ds: [dyn]diag.Diag = [];
+                ds.push(diag.Diag.error(Span.new(0, 0), format(LOST_EDIT)));
+                a.diags = ds;
             }
             self.docs[k].analysis = Some(a);
             self.docs[k].checked = self.gen;
@@ -844,6 +976,22 @@ impl Server {
                     }
                 }
             }
+            // C1: a document whose edit was lost shows that alone (its own failed analysis, made
+            // here for a module of an open program: what the analyses saw of it is stale), with
+            // no version.
+            let lost = holds(self.lost[..], uri[..]);
+            if lost {
+                let kl = self.analysed(uri[..]);
+                out = [];
+                if kl >= 0 {
+                    let list = lsp_base.diagnostics(self.analysis_of(kl));
+                    for x in list.iter() {
+                        if x.on == *uri {
+                            out.push(x.d.clone());
+                        }
+                    }
+                }
+            }
             // klc's own copy of a library: checked as part of every program, not as one of its
             // own, so no diagnostics.
             if lsp_base.path_starts_with(lsp_base.uri_to_path(uri[..])[..], libdir[..]) {
@@ -852,8 +1000,11 @@ impl Server {
             let version = self.docs[k].version;
             self.docs[k].dirty = false;
             var params = Obj.new().put("uri", Json.Str(uri.clone())).put("diagnostics", Json.Arr(out));
+            // (A lost edit's: no version, since the worker's is older than the client's.)
             if let Some(v) = version {
-                params.add("version", Json.Num(v));
+                if !lost {
+                    params.add("version", Json.Num(v));
+                }
             }
             self.notify("textDocument/publishDiagnostics", params.done());
             // klk's own `published:` fault: the worker dies after this notification.

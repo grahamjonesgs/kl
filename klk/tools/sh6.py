@@ -991,6 +991,62 @@ def lsp_fixtures(tmp):
           [fx_note('textDocument/didSave', fx_td(Q))],
           [R('shutdown', None)], [fx_note('exit', None)]]
     out['crash'] = g
+    # C1 (SELF_HOSTING_PLAN §102): the Fable probe p10's sequence, a worker killed as it starts a
+    # large didChange (`notify:`), and a didOpen and a didClose to kill in too. After one death the
+    # message is given again (the base's transcript: documentSymbol shows added_in_v2); after two
+    # it is dropped (the lost paths). The ranged change keeps a lost edit lost; the whole text
+    # (version 4) ends it; E is closed and reopened, as a lost didOpen's message asks.
+    # The C1 review's MAJOR-1: D's texts want formatting (`( )`), and the formatting and rename
+    # after the p10 change are made from the text the server holds: after a lost edit, none (no
+    # edit of a lost document).
+    st[0] = 0
+    D, E = u('lost.kl'), u('lost_e.kl')
+    pad = '// pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad\n' * 3000
+    v2 = 'fn added_in_v2( ) {}\nfn main() {}\n' + pad
+    e_text = 'fn main() {\n    let e = nope_e;\n}\n'
+    fmt_opts = {'options': {'tabSize': 4, 'insertSpaces': True}}
+    ms = [R('initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(D, 'fn main( ) {}\n'),
+          R('textDocument/documentSymbol', fx_td(D)),
+          fx_change(D, 2, {'text': v2}), R('textDocument/documentSymbol', fx_td(D)),
+          R('textDocument/formatting', {**fx_td(D), **fmt_opts}),
+          R('textDocument/rename', {**fx_td(D), 'position': {'line': 0, 'character': 4}, 'newName': 'renamed_v2'}),
+          fx_open(E, e_text), R('textDocument/documentSymbol', fx_td(E)),
+          R('textDocument/hover', {**fx_td(E), 'position': {'line': 1, 'character': 8}}),
+          fx_change(D, 3, {'range': fx_rng(0, 0, 0, 0), 'text': 'fn ranged() {}\n'}), R('textDocument/documentSymbol', fx_td(D)),
+          fx_note('textDocument/didClose', fx_td(E)), R('textDocument/documentSymbol', fx_td(E)),
+          fx_open(E, e_text, 2), R('textDocument/documentSymbol', fx_td(E)),
+          fx_change(D, 4, {'text': 'fn added_in_v4() {}\nfn main() {}\n'}), R('textDocument/documentSymbol', fx_td(D)),
+          fx_note('textDocument/didClose', fx_td(D)), R('textDocument/documentSymbol', fx_td(D)),
+          R('textDocument/documentSymbol', fx_td(E)), R('shutdown', None), fx_note('exit', None)]
+    out['lost'] = [[m] for m in ms]
+    # C1's review fix-up: R3's lost module and lost program, and a lost didOpen ended by the next
+    # whole-text change (MINOR-1). LM is a module of LP, open with unsaved text; each is lost in
+    # turn (FIXTURE_FAULTS). The renames from LP edit LM (before and after LM's v2); the
+    # formatting and code actions ask about the lost one.
+    st[0] = 0
+    LP, LM = u('lostp.kl'), u('lostm.kl')
+    lm_disk = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\n'
+    lm_open = 'pub fn twice(x: i64) -> i64 {\n    x * bad_open\n}\n'
+    lm_v2 = 'pub fn twice(x: i64) -> i64 {\n    x * 2\n}\npub fn extra( ) -> i64 { nope_v2 }\n'
+    lp_text = 'use lostm;\n\nfn main() {\n    let a = lostm.twice(3);\n    print(a);\n}\n'
+    lp_v2 = lp_text + '\nfn more( ) { let z = nope_main; }\n'
+    open(os.path.join(p, 'lostm.kl'), 'w').write(lm_disk)
+    open(os.path.join(p, 'lostp.kl'), 'w').write(lp_text)
+    hover_p = {**fx_td(LP), 'position': {'line': 3, 'character': 18}}
+    rename_p = {**fx_td(LP), 'position': {'line': 3, 'character': 18}, 'newName': 'double'}
+    ms = [R('initialize', {'capabilities': {}}), fx_note('initialized', {}), fx_open(LP, lp_text), fx_open(LM, lm_open),
+          R('textDocument/documentSymbol', fx_td(LM)), R('textDocument/rename', rename_p),
+          fx_change(LM, 2, {'text': lm_v2}), R('textDocument/documentSymbol', fx_td(LM)),
+          R('textDocument/hover', hover_p), R('textDocument/formatting', {**fx_td(LM), **fmt_opts}),
+          R('textDocument/codeAction', {**fx_td(LM), 'range': fx_rng(0, 0, 4, 0), 'context': {'diagnostics': []}}),
+          R('textDocument/rename', rename_p),
+          fx_change(LP, 2, {'text': lp_v2}), R('textDocument/documentSymbol', fx_td(LP)),
+          R('textDocument/formatting', {**fx_td(LP), **fmt_opts}),
+          fx_change(LM, 3, {'range': fx_rng(0, 0, 0, 0), 'text': '// x\n'}),
+          fx_change(LM, 4, {'text': lm_disk}), R('textDocument/documentSymbol', fx_td(LM)), R('textDocument/hover', hover_p),
+          fx_change(LP, 3, {'text': lp_text}), R('textDocument/documentSymbol', fx_td(LP)),
+          R('shutdown', None), fx_note('exit', None)]
+    out['lost_r3'] = [[m] for m in ms]
     return out
 
 
@@ -1007,6 +1063,24 @@ FIXTURE_FAULTS = {
     'crash': ['crash:' + CRASH_MARK, 'crash:' + CRASH_MOD, f'crash:{CRASH_MARK},crash:{CRASH_MOD}', f'crash:{CRASH_MARK},analysis:3',
               f'crash:{CRASH_MARK},analysis:9', f'crash:{CRASH_MARK},request:textDocument/documentSymbol:2',
               f'crash:{CRASH_MARK},write:textDocument/documentSymbol:4', f'crash:{CRASH_MOD},request:textDocument/hover'],
+    # C1: one death in each kind of document notification (the base's transcript), and two (the
+    # lost edit, the lost didOpen, the didClose applied without the worker; D's and E's).
+    'lost': ['notify:textDocument/didChange', 'notify:textDocument/didChange,notify:textDocument/didChange:2',
+             'notify:textDocument/didChange:3', 'notify:textDocument/didOpen:2',
+             'notify:textDocument/didOpen:2,notify:textDocument/didOpen:3', 'notify:textDocument/didClose',
+             'notify:textDocument/didClose,notify:textDocument/didClose:2', 'notify:textDocument/didClose:2',
+             'notify:textDocument/didClose:2,notify:textDocument/didClose:3',
+             # (The C1 review's uncovered paths: a second loss of a lost document (D's ranged
+             # change); a close of a lost document (v4 lost, then D closed); a death in the restore
+             # with the redelivery pending, once and with the second death.)
+             'notify:textDocument/didChange,notify:textDocument/didChange:2,notify:textDocument/didChange:3,notify:textDocument/didChange:4',
+             'notify:textDocument/didChange:3,notify:textDocument/didChange:4',
+             'notify:textDocument/didChange,restore:1', 'notify:textDocument/didChange,restore:1,notify:textDocument/didChange:2'],
+    # C1's review fix-up: LM's edit lost (R3: a module of an open program), LP's (the program), LM's
+    # didOpen lost (ended by its v2, MINOR-1), and one death in LP's change (the base's).
+    'lost_r3': ['notify:textDocument/didChange,notify:textDocument/didChange:2',
+                'notify:textDocument/didChange:2,notify:textDocument/didChange:3', 'notify:textDocument/didChange:2',
+                'notify:textDocument/didOpen:2,notify:textDocument/didOpen:3'],
 }
 
 
@@ -1485,11 +1559,23 @@ def late_specs(count, reqs):
 
 # klk's own faults (lsp_log.kl): death points no klc fault reaches, klc's transcript without a
 # fault the reference (klc ignores them).
-KLK_ONLY = re.compile(r'(answered|published|restore):')
+KLK_ONLY = re.compile(r'(answered|published|restore|notify):')
 
 
 def klk_only(spec):
     return all(KLK_ONLY.match(x) for x in spec.split(','))
+
+
+def notify_lost(spec):
+    """Does `spec` kill a notification twice (`notify:M:N` and `notify:M:N+1`: the supervisor
+    gives it again after the first death, so the second kills the same message, which is then
+    dropped, C1)? Its transcript is klk's own lost path, stored as it is (not `same-as base`)."""
+    got = set()
+    for x in spec.split(','):
+        m = re.fullmatch(r'notify:(.*?)(?::(\d+))?', x)
+        if m:
+            got.add((m.group(1), int(m.group(2) or 1)))
+    return any((meth, n + 1) in got for meth, n in got)
 
 
 def klk_specs(reqs):

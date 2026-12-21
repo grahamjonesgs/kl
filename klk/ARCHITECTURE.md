@@ -307,6 +307,19 @@ checker would otherwise end a session that should survive it.
   repeating notifications. Then it starts a worker with `--again`, gives it the log (`replay`, silent)
   and a `restore` (the dirty flags and made analyses of the last `S`). Too many deaths in a minute
   end the server.
+- A death in a notification (no analysis under way) gives it again once; a second death drops it
+  (C1, SELF_HOSTING_PLAN §102). A dropped didChange leaves its document `lost`: the worker keeps its
+  last text, its analysis is the failed one saying the edit was lost, and it is published with that
+  alone, until a whole-text didChange. A dropped didOpen leaves the document unknown to the worker
+  (`lost_open`): each request about it is answered with an error until a didOpen, or a whole-text
+  didChange, which opens it (under full sync the next keystroke: logged as a didOpen of no text and
+  the change). Each is told the client once (`window/showMessage`; not when the next message of
+  the batch gives the whole text at once), and the supervisor gives both lists in every restore.
+  No edit is made from a text the server knows is not the client's: formatting a lost document
+  answers none, no code action edits a lost document, and a rename or prepareRename that would
+  edit one (or one whose didOpen was lost) is refused (lsp_server.kl `lost_at`). A dropped didClose
+  is applied to the log (the next worker never opens the document) and its empty publish is the
+  supervisor's. The fault `notify:METHOD[:N]` (lsp_log.kl) kills the worker there.
 - An analysis is `pipeline.analyze_text` (front end, checker, ownership stages and mono, as `klc
   check` runs them, with the ide recorder on; the program's modules are read from the open
   documents first, modules.kl `READ_HOOK`, set by lsp_base.kl `analyze`); ide.kl is the index the checker fills while it runs (definitions, types, scopes, hover

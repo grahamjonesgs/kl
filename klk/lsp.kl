@@ -95,6 +95,12 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     let id = m.clone_at(["id"][..]);
     let p = m.clone_at(["params"][..]);
     if id.is_null() {
+        // klk's own `notify:` fault (C1): under the supervisor the worker dies as the
+        // notification's handling starts (it gives it again once, then drops it).
+        if !sv.replaying && sv.faults.notify(method[..]) && sv.ctl >= 0 {
+            lsp_log.report(format("KLK_LSP_FAULT: notify ", method)[..]);
+            lsp_log.die();
+        }
         sv.notification(method[..], &p);
         if method[..] == "exit" {
             let code = if sv.shutdown { 0 } else { 1 };
@@ -125,6 +131,13 @@ fn handle_message(sv: *Server, m: *const Json, cancel: bool) -> Option<i64> {
     if cancel {
         sv.error(id, REQUEST_CANCELLED, "the request was cancelled");
         return None;
+    }
+    // C1: a document whose didOpen the supervisor dropped is unknown here: say so.
+    if let Some(u) = p.str_at(["textDocument", "uri"][..]) {
+        if lsp_server.holds(sv.lost_open[..], u) {
+            sv.error(id, -32803, lsp_server.lost_open_text()[..]);
+            return None;
+        }
     }
     // The request's probes (SH6g): numbered from 0; those the supervisor said fail in it are
     // klc's failed analyses, with klc's caught panic.
@@ -288,6 +301,12 @@ fn formatting(sv: *Server, p: *const Json, range: bool) -> Json {
     let uri = lsp_server.uri_of(p);
     let k = sv.find(uri[..]);
     if k < 0 {
+        return json.empty_arr();
+    }
+    // C1 (the review's MAJOR-1): a document whose edit was lost has stale text here; edits made
+    // from it would land on the client's newer text. None. (A lost didOpen's never gets here:
+    // `handle_message` answers it.)
+    if sv.lost_doc(uri[..]).is_some() {
         return json.empty_arr();
     }
     let text = sv.docs[k].text.clone();
@@ -705,6 +724,9 @@ fn restore(sv: *Server, c: *const Json) {
             }
         }
     }
+    // C1: the documents whose edit or didOpen the supervisor dropped (every restore gives them).
+    sv.lost = strs_at(c, "lost");
+    sv.lost_open = strs_at(c, "lost_open");
     var dirty: [dyn]String = [];
     if let Some(d) = c.get("d") {
         if let Some(list) = d.arr() {
@@ -735,4 +757,17 @@ fn restore(sv: *Server, c: *const Json) {
     sv.restoring = false;
     sv.poisoned = [];
     sv.replaying = false;
+}
+
+/// A control's list of strings at `key`.
+fn strs_at(c: *const Json, key: str) -> [dyn]String {
+    var out: [dyn]String = [];
+    if let Some(j) = c.get(key) {
+        if let Some(list) = j.arr() {
+            for x in list.iter() {
+                out.push(format(x.str().unwrap_or("")));
+            }
+        }
+    }
+    out
 }

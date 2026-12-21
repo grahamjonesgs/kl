@@ -418,6 +418,364 @@ msgs 29 8627cae7a88a472e
 blk 0 9045dbd4f4aa 721a53f311ef
 err| <panic>
 
+== batch fixture lost | analysis:1,analysis:6
+status 0
+msgs 23 5b16e59814472bf5
+blk 0 6d89df71d213 0386a83c5b9b
+err| <panic>
+err| <panic>
+
+== batch fixture lost | analysis:3
+status 0
+msgs 23 61abcfa379172834
+blk 0 7c39a8e722c8 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | analysis:3,analysis:4
+status 0
+msgs 23 f1d2d9778225210e
+blk 0 c1acc2c85a08 53332a5d6f57
+err| <panic>
+err| <panic>
+
+== batch fixture lost | analysis:3,probe:2
+status 0
+msgs 23 78b104a9ad4f1cbb
+blk 0 563941aafe55 53332a5d6f57
+err| <panic>
+err| <panic>
+
+== batch fixture lost | analysis:3,request:textDocument/documentSymbol:9
+status 0
+msgs 23 86c86be34d0fb31c
+blk 0 7c39a8e722c8 ee0fbffc1225
+err| <panic>
+err| <panic>
+
+== batch fixture lost | analysis:3,request:textDocument/formatting:1
+status 0
+msgs 23 c417b9fa281730da
+blk 0 7b7ee68b15eb 53332a5d6f57
+err| <panic>
+err| <panic>
+
+== batch fixture lost | analysis:4
+status 0
+msgs 23 e512cc38cc61d65e
+blk 0 278cda631a81 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | analysis:6
+status 0
+msgs 23 52c93fd4a24628a1
+blk 0 b3b152d0489f 0386a83c5b9b
+err| <panic>
+
+== batch fixture lost | answered:shutdown
+same-as base
+
+== batch fixture lost | answered:textDocument/documentSymbol:5
+same-as base
+
+== batch fixture lost | answered:textDocument/documentSymbol:9
+same-as base
+
+== batch fixture lost | answered:textDocument/formatting:1
+same-as base
+
+== batch fixture lost | base
+status 0
+msgs 23 97792e54eaea857c
+blk 0 b3b152d0489f 53332a5d6f57
+
+== batch fixture lost | notify:textDocument/didChange
+same-as base
+
+== batch fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2
+status 0
+msgs 24 98859fbdac529476
+blk 0 5b457823023f 0e25fbe10189
+err| <panic>
+err| <panic>
+
+== batch fixture lost | notify:textDocument/didChange,notify:textDocument/didChange:2,notify:textDocument/didChange:3,notify:textDocument/didChange:4
+status 0
+msgs 24 98859fbdac529476
+blk 0 5b457823023f 0e25fbe10189
+err| <panic>
+err| <panic>
+err| <panic>
+err| <panic>
+
+== batch fixture lost | notify:textDocument/didChange,restore:1
+same-as base
+
+== batch fixture lost | notify:textDocument/didChange,restore:1,notify:textDocument/didChange:2
+status 0
+msgs 24 98859fbdac529476
+blk 0 5b457823023f 0e25fbe10189
+err| <panic>
+err| <panic>
+err| <panic>
+
+== batch fixture lost | notify:textDocument/didChange:3
+same-as base
+
+== batch fixture lost | notify:textDocument/didChange:3,notify:textDocument/didChange:4
+status 0
+msgs 24 8546f8634d122a23
+blk 0 b3b152d0489f ee39307eecef
+err| <panic>
+err| <panic>
+
+== batch fixture lost | notify:textDocument/didClose
+same-as base
+
+== batch fixture lost | notify:textDocument/didClose,notify:textDocument/didClose:2
+status 0
+msgs 23 97792e54eaea857c
+blk 0 b3b152d0489f 53332a5d6f57
+err| <panic>
+err| <panic>
+
+== batch fixture lost | notify:textDocument/didClose:2
+same-as base
+
+== batch fixture lost | notify:textDocument/didClose:2,notify:textDocument/didClose:3
+status 0
+msgs 23 97792e54eaea857c
+blk 0 b3b152d0489f 53332a5d6f57
+err| <panic>
+err| <panic>
+
+== batch fixture lost | notify:textDocument/didOpen:2
+same-as base
+
+== batch fixture lost | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
+status 0
+msgs 21 c62c03ac22b040a0
+blk 0 ba4ba8eca8e3 ddb67bf72bcc
+err| <panic>
+err| <panic>
+
+== batch fixture lost | probe:1
+status 0
+msgs 23 5b3d0216f05a8ddf
+blk 0 0a6fd784a76d 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | probe:1,probe:2
+status 0
+msgs 23 5b3d0216f05a8ddf
+blk 0 0a6fd784a76d 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | probe:2
+status 0
+msgs 23 817834739e0eea34
+blk 0 5dd8d1fb6837 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | published:1
+same-as base
+
+== batch fixture lost | published:2
+same-as base
+
+== batch fixture lost | request:textDocument/documentSymbol:5
+status 0
+msgs 23 91619ef0cb301045
+blk 0 a8a4a5dc8ec6 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | request:textDocument/documentSymbol:9
+status 0
+msgs 23 1310e5a5adf48f4a
+blk 0 b3b152d0489f ee0fbffc1225
+err| <panic>
+
+== batch fixture lost | write:textDocument/documentSymbol:5
+status 0
+msgs 23 91619ef0cb301045
+blk 0 a8a4a5dc8ec6 53332a5d6f57
+err| <panic>
+
+== batch fixture lost | write:textDocument/documentSymbol:9
+status 0
+msgs 23 1310e5a5adf48f4a
+blk 0 b3b152d0489f ee0fbffc1225
+err| <panic>
+
+== batch fixture lost_r3 | analysis:1,analysis:8
+status 0
+msgs 22 9678bd031e02ce78
+blk 0 c377f4f740aa 8c561a12bd96
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:2
+status 0
+msgs 22 d756b47d5496039c
+blk 0 8a59de2d6f9d 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | analysis:4
+status 0
+msgs 22 10fca157378cc4b7
+blk 0 d244c3860a33 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | analysis:4,analysis:5
+status 0
+msgs 22 21244cd2b7e4a131
+blk 0 c132fade7bdf 1efba7929d76
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:4,probe:8
+status 0
+msgs 22 1147e306e19bcf40
+blk 0 0e432b066bc7 1efba7929d76
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:4,request:textDocument/documentSymbol:5
+status 0
+msgs 22 aae4500b12592327
+blk 0 d244c3860a33 2ebbe1eb618b
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:4,request:textDocument/formatting:2
+status 0
+msgs 22 28c198ce74fd958e
+blk 0 8ff6ac8e8d40 1efba7929d76
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | analysis:6
+status 0
+msgs 22 e99f42e85332bc51
+blk 0 2a0fa11c8cd0 43bf0a666db4
+err| <panic>
+
+== batch fixture lost_r3 | analysis:8
+status 0
+msgs 22 b33e4898cc4b34b2
+blk 0 2a0fa11c8cd0 8c561a12bd96
+err| <panic>
+
+== batch fixture lost_r3 | answered:shutdown
+same-as base
+
+== batch fixture lost_r3 | answered:textDocument/documentSymbol:3
+same-as base
+
+== batch fixture lost_r3 | answered:textDocument/documentSymbol:5
+same-as base
+
+== batch fixture lost_r3 | answered:textDocument/formatting:1
+same-as base
+
+== batch fixture lost_r3 | answered:textDocument/formatting:2
+same-as base
+
+== batch fixture lost_r3 | base
+status 0
+msgs 22 627c744a5408141e
+blk 0 2a0fa11c8cd0 1efba7929d76
+
+== batch fixture lost_r3 | notify:textDocument/didChange,notify:textDocument/didChange:2
+status 0
+msgs 22 8d436b2a82c51e74
+blk 0 b801ccd8258d 1efba7929d76
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | notify:textDocument/didChange:2
+same-as base
+
+== batch fixture lost_r3 | notify:textDocument/didChange:2,notify:textDocument/didChange:3
+status 0
+msgs 23 032bec6e2c67ef76
+blk 0 202a4da9a955 dfd4582cf3a2
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | notify:textDocument/didOpen:2,notify:textDocument/didOpen:3
+status 0
+msgs 22 7fe2406d95a8695f
+blk 0 88b33dfb6541 1efba7929d76
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | probe:1
+status 0
+msgs 22 40e9a77e9c1fa8a5
+blk 0 9e5c49252037 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | probe:4
+status 0
+msgs 22 2cae81f37d4a49e6
+blk 0 0a7a3815885f 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | probe:4,probe:5
+status 0
+msgs 22 e8f54e9597d21822
+blk 0 5a18162f2c28 1efba7929d76
+err| <panic>
+err| <panic>
+
+== batch fixture lost_r3 | probe:8
+status 0
+msgs 22 7b5d8412091b5971
+blk 0 dd1533f92996 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | published:1
+same-as base
+
+== batch fixture lost_r3 | published:2
+same-as base
+
+== batch fixture lost_r3 | request:textDocument/documentSymbol:3
+status 0
+msgs 22 1229bee599dd30a5
+blk 0 0e566d94869a 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | request:textDocument/documentSymbol:5
+status 0
+msgs 22 b49c456b71f2f86b
+blk 0 2a0fa11c8cd0 2ebbe1eb618b
+err| <panic>
+
+== batch fixture lost_r3 | request:textDocument/formatting:2
+status 0
+msgs 22 51baf6ab641f902a
+blk 0 1671175fa369 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | write:textDocument/documentSymbol:3
+status 0
+msgs 22 1229bee599dd30a5
+blk 0 0e566d94869a 1efba7929d76
+err| <panic>
+
+== batch fixture lost_r3 | write:textDocument/documentSymbol:5
+status 0
+msgs 22 b49c456b71f2f86b
+blk 0 2a0fa11c8cd0 2ebbe1eb618b
+err| <panic>
+
+== batch fixture lost_r3 | write:textDocument/formatting:2
+status 0
+msgs 22 51baf6ab641f902a
+blk 0 1671175fa369 1efba7929d76
+err| <panic>
+
 == batch fixture mature | analysis:1,analysis:17
 status 0
 msgs 34 d634552c081002c2

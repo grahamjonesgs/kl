@@ -68,18 +68,30 @@
 //!   that doesn't give it again (it was answered, or a death after it) drops them.
 //! - Dying in a publish: the batch's end is given again, without the documents whose
 //!   notifications were relayed already (no notification twice).
+//! - Dying in a notification with no analysis under way (C1, SELF_HOSTING_PLAN §102): it is
+//!   given again once (`Msg.tries`; the message whose handling didn't finish was neither logged
+//!   nor applied, so it is applied once). A second death drops it (`lose`): a didChange's
+//!   document is `lost` (its analysis the failed one saying so, until a whole-text didChange), a
+//!   didOpen's `lost_open` (each request about it answered with an error, until its didOpen or
+//!   a whole-text didChange, which opens it),
+//!   each told the client once (`window/showMessage`; neither listed nor told if the batch's
+//!   next message gives the document's whole text, `heals`); a didClose is applied to the log, its
+//!   empty publish sent here. The lost lists go in every restore. (A death right after a
+//!   didClose's empty publish was relayed relays it twice: harmless.)
 //! - Then a new worker (`--worker --again`) is given the log (`replay`: it sends nothing and
 //!   counts nothing), and a `restore`: the dirty flags and made analyses of the last `S` (plus
-//!   the analyses since; the poisoned ones are the failed analyses), and the fault counts; then
-//!   the rest of the batch. A death in the restore, in an analysis it makes again (`R`), poisons
-//!   that document too, and the restore is given again.
+//!   the analyses since; the poisoned ones are the failed analyses), the lost documents, and the
+//!   fault counts (requests' and notifications' by method); then the rest of the batch. A death
+//!   in the restore, in an analysis it makes again (`R`), poisons that document too, and the
+//!   restore is given again.
 //! **The death limit.** A death recovery absorbs (one in an analysis, its document newly
 //! poisoned; in a request; in a restore's analysis of a document not poisoned yet) is served as
 //! klc serves its caught panic, and doesn't count: each such death moves the session on (a
-//! request answered, a document poisoned), so they can't loop. The others (in a notification, a
-//! publish's writing, a replay, between messages, or a restore's analysis of a document already
-//! poisoned) count: more than 5 in 60 seconds end the server, with a message on stderr. The
-//! backstop: more than 1000 deaths of any kind in 60 seconds end it too.
+//! request answered, a document poisoned), so they can't loop. The others (in a notification,
+//! given again or dropped; a publish's writing, a replay, between messages, or a restore's
+//! analysis of a document already poisoned) count: more than 5 in 60 seconds end the server,
+//! with a message on stderr. The backstop: more than 1000 deaths of any kind in 60 seconds end
+//! it too.
 use os;
 use fs;
 use child;
@@ -118,6 +130,8 @@ struct Msg {
     id: Json,
     /// The document it names (`textDocument.uri`).
     uri: String,
+    /// A notification given again after a worker died in it (C1): 1. A second death drops it.
+    tries: i64,
 }
 
 /// A request method's count of the faults (`KLK_LSP_FAULT`'s `request:`).
@@ -190,6 +204,11 @@ struct Super {
     restart: bool,
     restoring: bool,
     poison: [dyn]String,
+    /// C1 (SELF_HOSTING_PLAN §102): the documents whose didChange (`lost`) or didOpen
+    /// (`lost_open`) was dropped after two deaths in it, given in every restore; each leaves at
+    /// the message that makes the worker's copy right again (`keep`, as lsp_server.kl does).
+    lost: [dyn]String,
+    lost_open: [dyn]String,
     // The faults' counts, across workers.
     analyses: i64,
     restores: i64,
@@ -251,6 +270,8 @@ pub fn run(args: []const str) -> i64 {
         restart: false,
         restoring: false,
         poison: [],
+        lost: [],
+        lost_open: [],
         analyses: 0,
         restores: 0,
         pubs: 0,
@@ -678,7 +699,8 @@ impl Super {
             self.open_q = None;
             self.started += 1;
             let k = self.started - 1;
-            if k < self.batch.len && self.batch[k].request {
+            if k < self.batch.len && (self.batch[k].request || (self.batch[k].id.is_null() && self.batch[k].method.len > 0)) {
+                // (A notification too, for `notify:`: each delivery counted.)
                 let m = self.batch[k].method.clone();
                 self.count(m[..], 1);
             }
@@ -769,6 +791,14 @@ impl Super {
         if !m.id.is_null() || method.len == 0 {
             return;
         }
+        // C1: a didOpen or didClose ends a lost edit or open of its document, and a whole-text
+        // didChange of an open document ends its lost edit (as lsp_server.kl `notification`).
+        if method[..] == "textDocument/didOpen" || method[..] == "textDocument/didClose" {
+            self.lost = lsp_server.without(take(&self.lost), m.uri[..]);
+            self.lost_open = lsp_server.without(take(&self.lost_open), m.uri[..]);
+        } else if method[..] == "textDocument/didChange" && self.is_open(m.uri[..]) && whole_change(m.body[..]) {
+            self.lost = lsp_server.without(take(&self.lost), m.uri[..]);
+        }
         if method[..] == "textDocument/didSave" || method[..] == "exit" || method[..] == "$/cancelRequest" || method[..] == "$/setTrace" || method[..] == "initialized" {
             return;
         }
@@ -785,7 +815,19 @@ impl Super {
         }
         if method[..] == "textDocument/didChange" {
             if !self.is_open(m.uri[..]) {
-                return;
+                if !(has(self.lost_open[..], m.uri[..]) && whole_change(m.body[..])) {
+                    return;
+                }
+                // C1 (the review's MINOR-1): a whole-text change of a document whose didOpen was
+                // lost opens it (as lsp_server.kl `notification`): logged as a didOpen of no text
+                // and then the change, so a replay opens it so too.
+                self.lost = lsp_server.without(take(&self.lost), m.uri[..]);
+                self.lost_open = lsp_server.without(take(&self.lost_open), m.uri[..]);
+                let td = Obj.new().put("uri", Json.Str(m.uri.clone())).put("languageId", json.s("kl")).put("version", json.n(0)).put("text", json.s("")).done();
+                let body = Obj.new().put("jsonrpc", json.s("2.0")).put("method", json.s("textDocument/didOpen")).put("params", Obj.new().put("textDocument", td).done()).done().text();
+                if let Some(o) = message_of(body) {
+                    self.log.push(o);
+                }
             }
             if whole_change(m.body[..]) {
                 self.drop_entries(m.uri[..], true);
@@ -890,7 +932,24 @@ impl Super {
                         self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("id", m.id.clone()).put("error", e).done());
                         absorbed = true;
                     }
+                } else if dying.is_none() {
+                    // A notification death (C1): given again once (`tries`); after a second
+                    // death, dropped (`lose`). Both count toward the limit.
+                    if m.tries == 0 {
+                        var again = m.clone_msg();
+                        again.tries = 1;
+                        resend.push(again);
+                    } else {
+                        // (The review's NIT-1: not told if the next message gives the document's
+                        // whole text at once.)
+                        let healed = k + 1 < self.batch.len && heals(&self.batch[k + 1], &m);
+                        self.lose(m.clone_msg(), healed);
+                    }
                 }
+                // (A notification a worker died in while an analysis was under way is dropped
+                // here, as before C1, untold. No notification makes an analysis today
+                // (`notification` only marks documents changed), so this isn't reached; one
+                // that ever did should be given again as above. The review's NIT-4.)
                 if from > k {
                     // The request isn't given again (it was answered, or klc's -32803 was): its
                     // probes' failures were its own, so the next request gets none of them (the
@@ -956,6 +1015,62 @@ impl Super {
         true
     }
 
+    /// A notification a worker died in twice (C1, SELF_HOSTING_PLAN §102), dropped:
+    /// - a didChange of an open document: the document's edit is lost (`lost`): the worker keeps
+    ///   its last text, its analysis is the failed one saying so, it is published again, and the
+    ///   client is told once (`window/showMessage`), until a whole-text didChange;
+    /// - a didOpen: the document is unknown to the worker (its earlier entries leave the log too),
+    ///   each request about it is answered with an error, and the client is told once, until a
+    ///   didOpen of it (`lost_open`);
+    /// - a didClose: applied to the log, so the next worker never opens the document; its empty
+    ///   publish is the supervisor's, and every open document is published again, as after the
+    ///   worker's close (the design's synthetic didClose to the next worker would be the same
+    ///   message a third time; §102 says why);
+    /// - any other: dropped.
+    /// `healed` (`heals`): the batch's next message gives the document's whole text at once, so
+    /// a dropped didChange or didOpen leaves nothing listed and nothing told.
+    fn lose(var self, m: Msg, healed: bool) {
+        let u = m.uri.clone();
+        if m.method[..] == "textDocument/didChange" {
+            // (`healed`: the next message gives the whole text, so nothing stays lost: no entry,
+            // nothing told. If that message is lost too, its own `lose` tells.)
+            if self.is_open(u[..]) && !has(self.lost[..], u[..]) && !has(self.lost_open[..], u[..]) && !healed {
+                self.lost.push(u.clone());
+                if !has(self.dirty[..], u[..]) {
+                    self.dirty.push(u.clone());
+                }
+                self.warn(lsp_server.lost_warning(u[..], false));
+            }
+        } else if m.method[..] == "textDocument/didOpen" {
+            self.drop_entries(u[..], false);
+            self.lost = lsp_server.without(take(&self.lost), u[..]);
+            if !has(self.lost_open[..], u[..]) && !healed {
+                self.lost_open.push(u.clone());
+                self.warn(lsp_server.lost_warning(u[..], true));
+            }
+        } else if m.method[..] == "textDocument/didClose" {
+            let was = self.is_open(u[..]);
+            self.keep(m);
+            if was {
+                // (As the worker's close does: every document published again, since an
+                // analysis that read its open text now reads the disk.)
+                for x in self.log.iter() {
+                    if x.method[..] == "textDocument/didOpen" && !has(self.dirty[..], x.uri[..]) {
+                        self.dirty.push(x.uri.clone());
+                    }
+                }
+                let p = Obj.new().put("uri", Json.Str(u.clone())).put("diagnostics", json.empty_arr()).done();
+                self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("method", json.s("textDocument/publishDiagnostics")).put("params", p).done());
+            }
+        }
+    }
+
+    /// The client is told `text` (`window/showMessage`, a warning).
+    fn warn(var self, text: String) {
+        let p = Obj.new().put("type", json.n(2)).put("message", Json.Str(text)).done();
+        self.say(Obj.new().put("jsonrpc", json.s("2.0")).put("method", json.s("window/showMessage")).put("params", p).done());
+    }
+
     /// A new worker's first batch: the log (replayed), the restore, the rest of the dead
     /// worker's batch and its end.
     fn restore_batch(var self) {
@@ -970,6 +1085,8 @@ impl Super {
         }
         var o = Obj.new().put("op", json.s("restore")).put("d", strs(self.dirty[..])).put("c", strs(self.cached[..]));
         o.add("poison", strs(self.poison[..]));
+        o.add("lost", strs(self.lost[..]));
+        o.add("lost_open", strs(self.lost_open[..]));
         o.add("analyses", json.n(self.analyses));
         o.add("restores", json.n(self.restores));
         o.add("pubs", json.n(self.pubs));
@@ -996,7 +1113,7 @@ impl Super {
 
 impl Msg {
     fn clone_msg(self) -> Msg {
-        Msg { body: self.body.clone(), request: self.request, method: self.method.clone(), id: self.id.clone(), uri: self.uri.clone() }
+        Msg { body: self.body.clone(), request: self.request, method: self.method.clone(), id: self.id.clone(), uri: self.uri.clone(), tries: self.tries }
     }
 }
 
@@ -1099,7 +1216,19 @@ fn message_of(body: String) -> Option<Msg> {
     let id = m.clone_at(["id"][..]);
     let request = !id.is_null() && method.len > 0;
     let uri = format(m.str_at(["params", "textDocument", "uri"][..]).unwrap_or(""));
-    Some(Msg { body: body, request: request, method: method, id: id, uri: uri })
+    Some(Msg { body: body, request: request, method: method, id: id, uri: uri, tries: 0 })
+}
+
+/// Does `next`, the message after the notification `m` dropped (`lose`), make the dropped one
+/// moot at once, so that it is neither told nor listed (the review's NIT-1): a didOpen of the
+/// document, or, after a didChange, a whole-text didChange of it? (Then if `next` is lost too, its
+/// own `lose` tells. A lost didOpen isn't healed by a didChange: that heals only from
+/// `lost_open`, which would then hold a document never told.)
+fn heals(next: *const Msg, m: *const Msg) -> bool {
+    if next.uri[..] != m.uri[..] {
+        return false;
+    }
+    next.method[..] == "textDocument/didOpen" || (m.method[..] == "textDocument/didChange" && next.method[..] == "textDocument/didChange" && whole_change(next.body[..]))
 }
 
 /// Does a didChange's body have a change without a range (the whole text)?

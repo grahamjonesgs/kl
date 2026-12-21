@@ -4622,6 +4622,67 @@ Open:
 - build-tools.sh needs a KLC that knows `--build-id` (D2 or later): a pre-D2 build/klc can't build
   a D2 tree's pair with it (bootstrap/build.sh can).
 
+## Phase A: C1, the lost edit (2026-12-21; SELF_HOSTING_PLAN §102)
+
+Branch `lspC1` from int7 a49ee039; the post-h2 plan's C1 (design §2.1).
+- **Done:** a worker death in a notification (no analysis under way) gives it again once; a
+  second death drops it. A dropped didChange leaves its document `lost` (its analysis the failed
+  one, "klc lsp lost an edit of this file ...", published alone and without a version, until a
+  whole-text didChange); a dropped didOpen leaves it `lost_open` (requests about it answered
+  -32803 until its didOpen); each told once by `window/showMessage`. A dropped didClose is applied
+  to the log instead of the design's ghost and synthetic didClose (§102.3). New fault
+  `notify:METHOD[:N]`; new fixture `lost` (the Fable probe p10's sequence) in the fault and batch
+  families.
+
+Open:
+- The design's `notify:METHOD[:N[,N]]` is written `notify:M:N,notify:M:N+1` (specs are
+  comma-separated everywhere).
+- A notification other than didOpen, didChange and didClose dropped after two deaths is lost
+  silently, as before C1 (a `workspace/didChangeConfiguration` among them: the target would stay
+  the old one). The design names only the three document notifications.
+- A lost document's text in the worker is stale, so the other documents' analyses that read it
+  (a program using it as a module) check that stale text until it is resynchronised; their
+  diagnostics are shown as they are. Only the lost document itself says so.
+- With incremental sync (a client ignoring `"change": 1`), a lost edit is resynchronised only by a
+  whole-text didChange or a close and reopen, which such a client may never send; the message
+  says what to do.
+- A real death right after a didClose's empty publish was relayed relays it twice (the design's
+  note; harmless, untested).
+
+C1's review fix-ups (§102.6, review ~/.cache/kl-lspC1-review/review.md):
+- **Done:** MAJOR-1 (no edit from a lost document's text: formatting and rangeFormatting answer
+  `[]`, rename and prepareRename refuse with the lost text naming the file, code actions answer
+  none for a lost document and drop any fix editing a lost or lost_open one); MINOR-1 (a whole-text
+  didChange of a lost_open document opens it, so "edit it once more" is the one remedy; the messages
+  say so); NIT-4 (comment); NIT-1 in its simple form (a drop healed by the batch's next message is
+  neither listed nor told). Fixture `lost` extended (formatting, rename; a second loss, a close
+  while lost, a restore death with a redelivery pending), new fixture `lost_r3` (R3's lost module
+  and lost program, the lost didOpen ended by a whole-text change).
+
+Open:
+- A lost document's `version` still follows ranged changes (the review's optional point): a
+  restored worker replays the log before it learns `lost`, so it would differ from a worker that
+  never died; moot while every use of the version of a lost document is refused or left out (the
+  publish, rename's documentChanges). Keep it so if a new use of the version appears.
+- NIT-1 remainder: a dropped didOpen followed at once by a whole-text didChange of it is still
+  told (that change heals only through `lost_open`); a dropped edit healed by a message later in
+  the batch than the next is told too. A deferred warning (after the batch, for documents still
+  lost) would cover both.
+- NIT-3 (a lost didOpen of a document already open: its old diagnostics stay, its later close
+  publishes nothing, and the others aren't marked dirty): not addressed; only a client that sends
+  didOpen twice without a didClose reaches it, and the Kl extension doesn't.
+- `prepareRename` refuses for a lost document and a name declared in one; a name whose rename would
+  edit another lost document (a program using a module in which it is used, say) is refused only
+  by the rename itself.
+- `lost_r3`'s code action answers `[]` in base too (no fix is offered for an unknown name), so it
+  guards only the lost document's early return; no record shows a fix dropped for editing another
+  lost document.
+- `stress close after 67108864 bytes` was UNSTABLE once in the fix-up's all-families `--twice`
+  (5.86 MB read, then 12.9 MB: the publishes before stdin's end race the batching) and stable in
+  three stress `--twice` runs after; watch for it in the gates.
+- Still covered by hand only: the incremental-sync client (the review's (c)), a lost
+  `workspace/didChangeConfiguration`, and NIT-2's server exit at the sixth death (tD.py).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

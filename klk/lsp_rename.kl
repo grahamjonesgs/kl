@@ -2195,6 +2195,10 @@ fn programs_using(sv: *Server, decl: str) -> Result<[dyn]Analysis, String> {
 pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String>> {
     let uri = lsp_server.uri_of(p);
     let (line, col) = lsp_server.pos_of(p);
+    // C1 (the review's MAJOR-1): the rename would be computed from a lost document's stale text.
+    if let Some(msg) = sv.lost_doc(uri[..]) {
+        return Some(Err(msg));
+    }
     let k = sv.analysed(uri[..]);
     if k < 0 {
         return Some(Ok(Json.Null));
@@ -2202,10 +2206,33 @@ pub fn prepare_rename(sv: *Server, p: *const Json) -> Option<Result<Json, String
     let a = sv.analysis_mut(k);
     let off = a.lines.offset(a.text(), line, col);
     match target_at(a, off) {
-        Ok(Some(t)) => Some(Ok(Obj.new().put("range", lsp_base.range(a, t.span)).put("placeholder", Json.Str(t.name)).done())),
+        Ok(Some(t)) => {
+            let decl = decl_path(a, &t.what);
+            let j = Obj.new().put("range", lsp_base.range(a, t.span)).put("placeholder", Json.Str(t.name)).done();
+            // (C1: and a name declared in a lost document: its rename edits that document. The
+            // other documents it would edit are known only to the rename, which refuses them.)
+            if let Some(path) = decl {
+                if let Some(msg) = sv.lost_at(path[..]) {
+                    return Some(Err(msg));
+                }
+            }
+            Some(Ok(j))
+        }
         Ok(None) => Some(Ok(Json.Null)),
         Err(e) => Some(Err(e)),
     }
+}
+
+/// C1: the file declaring `w`, a name of analysis `a` that isn't local (None for a local, a
+/// label or a lifetime: declared in the document itself).
+fn decl_path(a: *const Analysis, w: *const What) -> Option<String> {
+    if let What.Def(def) = *w {
+        if !is_local(def) {
+            let Some(decl) = def_span(a, def) else { return None };
+            return file_path(a, lsp_common.mod_at(a, decl.lo as i64));
+        }
+    }
+    None
 }
 
 /// `textDocument/rename`: a WorkspaceEdit (`changes`, by URI, or `documentChanges`), or an error
@@ -2218,6 +2245,11 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
     let uri = lsp_server.uri_of(p);
     let (line, col) = lsp_server.pos_of(p);
     var new = format(unicode.trim(p.str_at(["newName"][..]).unwrap_or("")));
+    // C1 (the review's MAJOR-1): not from a lost document's stale text (`edits_json` refuses an
+    // edit of any lost document too).
+    if let Some(msg) = sv.lost_doc(uri[..]) {
+        return Err(msg);
+    }
     let Some(doc) = fresh(sv, uri[..]) else { return Err(format("the document isn't open")) };
     // The analyses renamed in: the document first (`an[0]`, used when `first` is 0), then the
     // programs using its module.
@@ -2368,6 +2400,13 @@ fn rename_in(sv: *Server, p: *const Json) -> Result<Json, String> {
 /// A rename's edits as a WorkspaceEdit: `changes` by URI, or `documentChanges` with each open
 /// document's version (klc's `edits_json`).
 fn edits_json(sv: *Server, all0: [dyn]Edit) -> Result<Json, String> {
+    // C1 (the review's MAJOR-1): no edit of a document whose edit or didOpen was lost: the
+    // server's copy (its stale text, or the disk's) is not the client's.
+    for e in all0.iter() {
+        if let Some(msg) = sv.lost_at(e.path[..]) {
+            return Err(msg);
+        }
+    }
     var all = all0;
     all.sort_by(|x: *const Edit, y: *const Edit| if x.path != y.path { path_cmp(x.path[..], y.path[..]) } else { x.lo.cmp(&y.lo) });
     let open = sv.open_docs();
