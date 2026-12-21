@@ -41,6 +41,15 @@ The scenarios:
                      SELF_HOSTING_PLAN §92.8, analyses the four modules on their own) and settled:
                      a keystroke in main.kl with the error kept. The keystroke that adds the error
                      (the first, its median) is in the notes.
+  five-check-error   the same in check.kl, a module (the 9 (b) review's MAJOR 2, SELF_HOSTING_PLAN
+                     §92.10): check.kl given the unknown name, then a keystroke in check.kl with it
+                     kept. The program's analysis stops in the front end on an error in a module,
+                     which every module's own analysis loads too, so the fallback doesn't run: the
+                     keystroke is main.kl's analysis alone, stopped early (0.51 s on K0, 1.90 s
+                     when the fallback ran).
+  five-check-borrow  the same with a borrow error in check.kl (a view in use across an
+                     assignment): the program's analysis stops after the borrow check (2.0 s on
+                     K0, 8.8 to 9.0 s when the fallback ran).
   five-open          a new server: opening the five, until all five are published
   tools-one          klk/tools.kl alone: a keystroke (two-programs' reference)
   two-programs       main.kl, tools.kl, lsp_server.kl and super.kl open (two programs sharing
@@ -85,7 +94,7 @@ KLK = os.path.join(DOCS, 'klk')
 FIVE = ['main.kl', 'check.kl', 'types.kl', 'parser.kl', 'lower.kl']
 TWO = ['main.kl', 'tools.kl', 'lsp_server.kl', 'super.kl']
 SCENARIOS = ['small', 'five-one-main', 'five-one-check', 'five-editor-check', 'five-burst', 'five-burst-vscode',
-             'five-hover', 'five-main-error', 'five-open', 'tools-one', 'two-programs', 'restore']
+             'five-hover', 'five-main-error', 'five-check-error', 'five-check-borrow', 'five-open', 'tools-one', 'two-programs', 'restore']
 # How long one wait for the server may take before the run is abandoned (s).
 WAIT = 1800
 QUIET = 1.0
@@ -360,12 +369,19 @@ def burst(s, doc, runs, vscode):
 MAIN_ERROR = '\nfn bench_error() -> i64 {\n    bench_nope\n}\n'
 
 
-def main_error(s, doc, runs):
-    """five-main-error: `runs` times, main.kl given the error (timed: the breaking keystroke) and
-    then a keystroke with it kept (timed: the scenario's), and the error taken back out (settled,
-    not timed), so each run starts alike: (the kept-error keystrokes' times, the breaking ones')."""
+# five-check-borrow's error in check.kl: a borrow error, so the program's analysis stops after the
+# borrow check.
+BORROW_ERROR = ('\nstruct BenchB {\n    v: [dyn]i64,\n}\n\nfn bench_hold() -> i64 {\n    var b = BenchB { v: [] };\n'
+                '    let r = &b.v;\n    b.v = [];\n    r.len\n}\n')
+
+
+def main_error(s, doc, runs, error=MAIN_ERROR):
+    """five-main-error (and five-check-error, five-check-borrow, in check.kl): `runs` times, the
+    document given `error` (timed: the breaking keystroke) and then a keystroke with it kept
+    (timed: the scenario's), and the error taken back out (settled, not timed), so each run starts
+    alike: (the kept-error keystrokes' times, the breaking ones')."""
     path, text = doc
-    bad = text + MAIN_ERROR
+    bad = text + error
     out, breaks = [], []
     v = 1
     for r in range(runs):
@@ -374,14 +390,14 @@ def main_error(s, doc, runs):
         s.change(path, bad, v)
         t = s.settle(0, want=(path, v), t0=t0)
         if t is None:
-            raise SystemExit('bench: five-main-error: the server ended or hung adding the error')
+            raise SystemExit('bench: the server ended or hung adding the error')
         breaks.append(t)
         s.sample_peak()
         out += keystrokes(s, (path, bad), 1, v0=v + 1)
         v += 2
         s.change(path, text, v)
         if s.settle(0, want=(path, v)) is None:
-            raise SystemExit('bench: five-main-error: the server ended or hung taking the error out')
+            raise SystemExit('bench: the server ended or hung taking the error out')
     return out, breaks
 
 
@@ -462,8 +478,9 @@ def run_scenario(name, tools, xdg, runs):
             times = burst(s, docs['check.kl'], runs, True)
         elif name == 'five-hover':
             times = hovers(s, docs, runs)
-        elif name == 'five-main-error':
-            times, breaks = main_error(s, docs['main.kl'], runs)
+        elif name in ('five-main-error', 'five-check-error', 'five-check-borrow'):
+            doc = docs['main.kl'] if name == 'five-main-error' else docs['check.kl']
+            times, breaks = main_error(s, doc, runs, BORROW_ERROR if name == 'five-check-borrow' else MAIN_ERROR)
             t_open = f'{t_open:.2f} s; adding the error {statistics.median(breaks):.2f} s median, ' + ' '.join(f'{b:.2f}' for b in breaks)
         elif name == 'restore':
             times = restore(s, docs, runs)

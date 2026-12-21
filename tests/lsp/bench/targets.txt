@@ -39,6 +39,10 @@ five-burst-vscode 3.3 U
 five-open 2 U
 two-programs 1.5 x tools-one
 restore 5.2 U
+# A keystroke in a module with an error kept (SELF_HOSTING_PLAN §92.10, the 9 (b) review's MAJOR
+# 2): no fallback, K0's times (0.51 s and 2.0 s, about 0.2 U and 0.8 U).
+five-check-error 0.3 U
+five-check-borrow 1.0 U
 # The design's worker peak, the five open, probes excluded.
 five-one-main peak 450 MB
 five-one-check peak 450 MB
@@ -54,6 +58,8 @@ five-burst-vscode 2 U
 five-open 1.3 U
 two-programs 1.1 x tools-one
 restore 1.3 U
+five-check-error 0.3 U
+five-check-borrow 1.0 U
 # The design's worker peaks: the five open, probes excluded (about 280 MB today); and during a
 # completion probe (the cached program analysis and a program-rooted probe side by side).
 five-one-main peak 1.3 x main

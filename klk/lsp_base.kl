@@ -420,6 +420,10 @@ pub struct Analysis {
     /// The last phase it ran (pipeline.kl `Analyzed.reached`; `REACHED_FRONT` when failed): a
     /// program's analysis that stopped early may hide its modules' later errors (`hides`).
     reached: i64,
+    /// `diags`' count at the end of each phase that ran (pipeline.kl `Analyzed.ends`; empty when
+    /// failed): the fallback takes a module's diagnostics of the phases its program's analysis
+    /// didn't reach (`own_diagnostics`).
+    ends: [dyn]i64,
     /// What the analysis recorded (ide.kl, klc's `ide::take`; empty after a failed analysis):
     /// SH6f2's methods read it.
     index: ide.Index,
@@ -912,7 +916,7 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
         src.add(path, text);
         var ds: [dyn]Diag = [];
         ds.push(Diag.error(Span.new(0, 0), format(FAILED)));
-        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, reached: pipeline.REACHED_FRONT, index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
+        return Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: [], src: src, lines: lines, mods: [], diags: ds, symbols: json.empty_arr(), failed: true, reached: pipeline.REACHED_FRONT, ends: [], index: ide.Index.new(false, false), tys: Tys.new(), m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] };
     }
     OPEN = open;
     READS = [];
@@ -937,8 +941,8 @@ pub fn analyze(uri: str, text: String, target: str, open: [dyn]OpenRef, context:
     }
     let tys = if r.tys.len > 0 { take(&r.tys[0]) } else { Tys.new() };
     var a = match take(&FRONT) {
-        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
-        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
+        Some(f) => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: f.m, mm: f.mm, tree: f.tree, sy: f.sy, labels: f.labels, decls: [] },
+        None => Analysis { uri: format(uri), open: open, program: program, context: clone_strs(context), reads: reads, src: r.src, lines: lines, mods: r.mods, diags: r.diags.list, symbols: symbols, failed: false, reached: r.reached, ends: r.ends.clone(), index: take(&r.index), tys: tys, m: empty_module(), mm: empty_modules(), tree: ast.Ast.new(), sy: Syms.new(), labels: [], decls: [] },
     };
     a.decls = declarations(&a);
     a
@@ -1149,18 +1153,57 @@ pub fn module_index(a: *const Analysis, path: str) -> i64 {
     -1
 }
 
-/// Can program analysis `a` hide errors of its module `m` (an index in `a.mods`)? (R3's
-/// fallback, Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8: lsp_server.kl `publish` then
-/// analyses the module on its own.) Yes when it stopped before its last phase (`reached`: an
-/// error anywhere in the program stops the later phases for every module) and shows no error in
-/// `m`: a module with one there has its own analysis stop at that phase too, so that analysis
-/// would find nothing the program's misses.
+/// Did analysis `a` check `text` as its module `m` (an index in `a.mods`)? Not when the module was
+/// found by its file's identity under another name whose open text differs (a link: lspgold's
+/// `corpus tests/fail/modules_same_file`, b.kl a link to a.kl, so the program's module `a` is
+/// a.kl's open text, never b.kl's): then `a` shows nothing of `text` (lsp_server.kl `publish`).
+pub fn checked_text(a: *const Analysis, m: i64, text: str) -> bool {
+    if m <= 0 || m >= a.mods.len {
+        return false;
+    }
+    let k = a.src.file_at(a.mods[m].base as u32);
+    a.src.files[k].text[..] == text
+}
+
+/// Can analysis `a` (a program's, or a module of no open program's) hide errors of its module
+/// `m` (an index in `a.mods`)? (R3's fallback, Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8
+/// and §92.10, lsp_server.kl `publish`.) Yes when it stopped before its last phase (`reached`:
+/// an error anywhere in the program stops the later phases for every module) and shows no error
+/// in `m`. Then it shows `m`'s diagnostics of the phases up to `reached` alone. Otherwise it
+/// shows all `m` has: every phase ran, or `m` has an error of its own there, and a module with
+/// one has its own analysis stop at that phase too (but for an error that depends on the
+/// program's file: a module's variable that the program's `every` handler also uses "must be
+/// `shared`", contexts.kl, and the module's own analysis, with no handler, doesn't say so; that
+/// case keeps the module's later errors hidden, OPEN_ITEMS).
 pub fn hides(a: *const Analysis, m: i64) -> bool {
     if a.failed || a.reached == pipeline.REACHED_ALL || m <= 0 {
         return false;
     }
     for d in a.diags.iter() {
         if !d.warning && mod_at(a.mods[..], d.span.lo as i64) == m {
+            return false;
+        }
+    }
+    true
+}
+
+/// Can the fallback find more than program analysis `a` shows (lsp_server.kl `publish`)? Only
+/// when it stopped early (`reached`) and every error of the phases before mono's is in the
+/// program's own file (module 0), the one file its modules' own analyses don't load. An error in
+/// a module (the 9 (b) review's MAJOR 2) is in every one of them too: each module's own analysis
+/// is checked with all the program's other modules as `context`, so it stops at that phase or
+/// earlier and can find nothing, at the cost of a whole-program analysis per open module and
+/// keystroke. mono's errors (an instance's, a type too large) are let through wherever they are:
+/// an instance error is shown in the generic's module but made by its caller (the 9 (b) review's
+/// MINOR 1, sc8.py), which a module's own analysis may never instantiate.
+pub fn falls_back(a: *const Analysis) -> bool {
+    if a.failed || a.reached == pipeline.REACHED_ALL {
+        return false;
+    }
+    let pre = if a.reached > pipeline.REACHED_BORROW { a.ends[pipeline.REACHED_BORROW] } else { a.diags.len };
+    for i in 0..pre {
+        let d = &a.diags[i];
+        if !d.warning && mod_at(a.mods[..], d.span.lo as i64) != 0 {
             return false;
         }
     }
@@ -1255,20 +1298,31 @@ pub struct Shown {
 
 /// The analysis' diagnostics in order of where they start (klc's stable sort).
 pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
-    diagnostics_of(a, false)
+    diagnostics_of(a, -1)
 }
 
-/// `diagnostics`, of those in the document's own text alone (R3's fallback, lsp_server.kl
-/// `publish`: a module analysed on its own gives its own errors; those of the modules it loads
-/// are its program's analysis' to show).
-pub fn own_diagnostics(a: *const Analysis) -> [dyn]Shown {
-    diagnostics_of(a, true)
+/// `diagnostics`, of those in the document's own text alone, from the phases after `after`
+/// (`Analysis.ends`; none if the analysis didn't get past it; all if `after` is -1; a failed analysis' one, klc's
+/// "checker failed", whatever `after`). R3's fallback, lsp_server.kl
+/// `publish`: a module analysed on its own gives its own diagnostics of the phases no analysis
+/// that shows the module reached (those of the modules it loads are their own analyses' to show;
+/// the earlier phases' are shown by those analyses, which name the module's items from the
+/// program, `m1.Cell`, where its own names them bare, `Cell`, so the two copies wouldn't dedup:
+/// the 9 (b) review's MAJOR 1).
+pub fn own_diagnostics(a: *const Analysis, after: i64) -> [dyn]Shown {
+    if a.failed || after < 0 {
+        return diagnostics_of(a, 0);
+    }
+    if after >= a.ends.len - 1 {
+        return [];
+    }
+    diagnostics_of(a, a.ends[after])
 }
 
-fn diagnostics_of(a: *const Analysis, own: bool) -> [dyn]Shown {
+fn diagnostics_of(a: *const Analysis, from: i64) -> [dyn]Shown {
     var order: [dyn]i64 = [];
     for i in 0..a.diags.len {
-        if !own || a.in_main(a.diags[i].span.lo) {
+        if from < 0 || i >= from && a.in_main(a.diags[i].span.lo) {
             order.push(i);
         }
     }

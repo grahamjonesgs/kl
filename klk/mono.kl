@@ -3652,6 +3652,11 @@ pub struct MonoOut {
     regions: i64,
     /// mono's five passes' ranges, as `Mono`'s (`klk check`, SH5h-2).
     marks: [dyn]i64,
+    /// `diags`' count at the end of each of `run_handled`'s steps that ran, in order: the
+    /// instances (with LT2u's checks), `parts_too_large`, the handlers' rules, the lost types,
+    /// and the last (the symbols and `all_zero_warnings`). An error ends the steps, so all five
+    /// ran exactly when `reached` (pipeline.kl `Analyzed.ends`, the language server's fallback).
+    steps: [dyn]i64,
 }
 
 /// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
@@ -4141,6 +4146,7 @@ impl Mono {
 pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool, hinfo: []const contexts.HInfo) -> MonoOut {
     var m = Mono.new(p);
     m.xseed = seed;
+    var steps: [dyn]i64 = [];
     // (check.rs: the automatic drops' edges, from what each body drops,
     // join `may_grow` after hook C; only for the budget.)
     let auto = m.auto_drop_edges();
@@ -4154,25 +4160,32 @@ pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool,
     // `check_instances`, then the mixed rule on the instances.
     m.lt2u_checks(first);
     m.name_dyn_enums();
-    if !m.diags.has_errors() {
-        m.parts_too_large();
-    }
+    steps.push(m.diags.list.len);
     if m.diags.has_errors() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks), steps: steps };
+    }
+    m.parts_too_large();
+    steps.push(m.diags.list.len);
+    if m.diags.has_errors() {
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks), steps: steps };
     }
     if handlers {
         contexts.handler_checks(&m.p, hinfo, &m.diags);
-        if m.diags.has_errors() {
-            return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) };
-        }
+    }
+    steps.push(m.diags.list.len);
+    if m.diags.has_errors() {
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks), steps: steps };
     }
     m.p.reached = m.reached(test);
-    if m.lost_types() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) };
+    let lost = m.lost_types();
+    steps.push(m.diags.list.len);
+    if lost {
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks), steps: steps };
     }
     m.unique_symbols();
     m.all_zero_warnings();
-    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks) }
+    steps.push(m.diags.list.len);
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), regions: m.regions, marks: take(&m.marks), steps: steps }
 }
 
 impl Mono {
