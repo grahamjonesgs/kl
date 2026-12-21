@@ -164,6 +164,9 @@ gate() {
     fi
 }
 
+# klc's klk modules (invariant 13's count: update it deliberately when a compiler module is added or removed).
+KLC_MODULES=63
+
 build_info() {
     local want got
     want=$(python3 -c "import sys; sys.path.insert(0, 'bootstrap'); import sources_digest; print(sources_digest.digest('.'))") || return 2
@@ -178,16 +181,19 @@ build_info() {
     # (The pair is the one BUILD-INFO records: neither half rebuilt or copied in since.)
     local d b sha rec
     d=$(dirname "$K")
+    local f
     for b in klc klc-tools; do
+        # (The `klc` record is for K itself, which may be named otherwise: the review's MINOR 2.)
+        if [ "$b" = klc ]; then f=$K; else f=$d/$b; fi
         rec=$(sed -n "s/^$b \([0-9a-f]\{16\}\)\$/\1/p" "$d/BUILD-INFO")
-        sha=$(sha256sum < "$d/$b" | cut -c1-16)
+        sha=$(sha256sum < "$f" | cut -c1-16)
         if [ "$rec" != "$sha" ]; then
-            echo "$d/$b isn't the one BUILD-INFO records (sha256 $sha, BUILD-INFO ${rec:-none}): rebuild the pair with bootstrap/build.sh"
+            echo "$f isn't the one BUILD-INFO records for $b (sha256 $sha, BUILD-INFO ${rec:-none}): rebuild the pair with bootstrap/build.sh"
             return 1
         fi
         # (Its build ID, D2: klc-tools refuses a klc whose ID isn't its own.)
-        if ! LC_ALL=C grep -aqF "$want" "$d/$b"; then
-            echo "$d/$b doesn't carry the sources' digest as its build ID (klk/buildid.kl): built without --build-id"
+        if ! LC_ALL=C grep -aqF "$want" "$f"; then
+            echo "$f doesn't carry the sources' digest as its build ID (klk/buildid.kl): built without --build-id"
             return 1
         fi
     done
@@ -200,7 +206,19 @@ build_info() {
         echo "klc loads tool modules or dump printers (ARCHITECTURE invariant 13): $bad"
         return 1
     fi
-    echo "klc's klk modules: $(grep -c '^module .* path: "klk/' "$WORK/modules.txt"), no tool module or dump printer (invariant 13)"
+    # (The count is recorded, so a new compiler module is a deliberate one-line change here, and a
+    # tools-only module with an off-pattern name can't slip in unseen: the review's NIT 1.)
+    local n
+    n=$(grep -c '^module .* path: "klk/' "$WORK/modules.txt")
+    if [ "$n" -eq 0 ]; then
+        echo "klc's module list has no klk module (dump-ast --modules changed its format?): the invariant 13 check judged nothing"
+        return 1
+    fi
+    if [ "$n" -ne "$KLC_MODULES" ]; then
+        echo "klc loads $n klk modules, not the $KLC_MODULES recorded (KLC_MODULES in gates.sh): if the change is deliberate and none is a tool module (invariant 13), update KLC_MODULES; else a tool module crept in"
+        return 1
+    fi
+    echo "klc's klk modules: $n, no tool module or dump printer (invariant 13)"
     echo "current"
 }
 

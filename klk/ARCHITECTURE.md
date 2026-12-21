@@ -62,7 +62,7 @@ What lives where:
   against, is in both (a leaf: invariant 38).
 - textfmt.kl is in both: `lossy`, `dstr`, `escaped` and `diagnostics` serve the compiler (an
   argument or path shown as the Rust klc showed it, match witnesses, `check --diag-keys`) and the
-  printers; `fnv` and `hex16` (a digest) serve only the tools and the dumps (lsp_base, dumphir,
+  printers; `fnv` and `hex16` (a digest) serve only the tools and the dumps (dump, lsp_base, dumphir,
   hirio, dumpcmd), and are kept here beside the other text helpers (P4 split dump.kl into
   textfmt.kl and the printers, which stay in dump.kl).
 - trimtext.kl is in both: its `trim` helpers serve the text around a place (quick fixes and

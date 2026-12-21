@@ -4614,11 +4614,11 @@ Branch `phB4` from int7 149fe823.
 
 Open:
 - A `klc` rebuilt by hand without `--build-id` beside a scripted klc-tools is checked by klc-tools
-  only by the library digest; the BUILD-INFO checks (gates, unitgold, sh6) catch it, a direct use
-  doesn't. Refusing an empty ID against a non-empty one would break fixedpoint.sh's klk1, which runs
+  only by the library digest; the BUILD-INFO checks (gates and every Python harness that judges a
+  klc: `pair_problem`, §101.4) catch it, a direct use doesn't. Refusing an empty ID against a non-empty one would break fixedpoint.sh's klk1, which runs
   beside KLC's klc-tools without `--dumps`.
 - `fnv` and `hex16` stay in textfmt.kl, which `klc` loads, though only the tools call them (their
-  callers include lsp_base.kl); about 20 lines.
+  callers include dump.kl and lsp_base.kl); about 20 lines.
 - build-tools.sh needs a KLC that knows `--build-id` (D2 or later): a pre-D2 build/klc can't build
   a D2 tree's pair with it (bootstrap/build.sh can).
 

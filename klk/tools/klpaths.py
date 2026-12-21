@@ -36,7 +36,7 @@ def pair_problem(klc, tree=None):
     - klc-tools must be there.
     - If there is a BUILD-INFO: its `klc` and `klc-tools` sha256s (the first 16 digits) must be
       the binaries' (one rebuilt or copied in by hand since fails).
-    - With `tree` (a checkout): the BUILD-INFO must be there and its `sources` that tree's
+    - With `tree` (a checkout): the BUILD-INFO must be there, with its `klc` and `klc-tools` lines, and its `sources` that tree's
       (bootstrap/sources_digest.py): the pair was built from these sources (sh6.py `known_build`).
     klc-tools itself refuses a klc from other sources when both carry a build ID (D2,
     SELF_HOSTING_PLAN §101); this also catches a half built by hand, without one."""
@@ -51,6 +51,8 @@ def pair_problem(klc, tree=None):
             return f'{d} has no BUILD-INFO: build the pair with bootstrap/build.sh or klk/tools/build-tools.sh --out {d}'
         return None
     for name, path in (('klc', os.path.abspath(klc)), ('klc-tools', tools)):
+        if tree is not None and name not in info:
+            return f'{d}/BUILD-INFO has no `{name}` line: build the pair again (bootstrap/build.sh or klk/tools/build-tools.sh)'
         want = (info.get(name) or '').split(' ')[0]
         # (A build-tools.sh BUILD-INFO from before D2 records the builder's sha256 and path as
         # `klc`: not this binary's, so not compared.)

@@ -199,7 +199,7 @@ fn same_version() {
     }
     if !same_build {
         let theirs = if buildid.ID == "" { "none" } else { buildid.ID };
-        os.eprint("klc: klc-tools (beside klc) was built from other sources than klc (klc's build ", shown_id, ", klc-tools' ", theirs, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
+        os.eprint("klc: klc-tools (beside klc) was built from other sources than klc, or without a build ID (klc's build ", shown_id, ", klc-tools' ", theirs, "): build both again, with bootstrap/build.sh or klk/tools/build-tools.sh\n");
         os.exit(2);
     }
 }

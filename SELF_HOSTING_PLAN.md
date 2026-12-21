@@ -16536,3 +16536,23 @@ it judges silently (the review's MINOR 1: `same_version` compared only the libra
 - `bootstrap/build.sh`: the fixed point holds (IR x86_64-linux 83,666,767 bytes, klausscpu-linux
   83,667,476).
 - See the step's hand-off report for the targeted checks and `refactor_check.py --base 149fe823`.
+
+### 101.4 Review fix-ups
+
+The phB4 review (APPROVE, two MINORs) applied:
+
+- **MINOR 1.** expect.py, lspgold.py and stages.py `selfcheck` call klpaths.py `pair_problem`
+  (no tree: they have no `--any-build`, and judge any klc with its pair) and exit 2 on a problem.
+  The "klc-tools with an ID refuses a klc without one" option was not added (fixedpoint.sh's klk1
+  runs beside KLC's klc-tools without `--dumps`).
+- **MINOR 2.** gates.sh's build-info gate checks the sha256 and the build ID of K itself against
+  the `klc` record (not `$(dirname K)/klc`); klc-tools is still the one beside K. Proved with the
+  review's `klc.hand` repro in a scratch copy: it fails now.
+- **NIT 1.** Invariant 13 also records klc's module count (`KLC_MODULES=63` in gates.sh) and fails
+  on any other count, with a message to update it deliberately, and on a count of 0.
+- **NIT 2.** `pair_problem` with a tree fails when BUILD-INFO lacks the `klc` or `klc-tools` line.
+- **NIT 3.** sh6.py `--any-build` skips the tree part only; the pair is still checked.
+- **NIT 4.** The refusal reads "built from other sources than klc, or without a build ID".
+- **NIT 5.** dump.kl added to the `fnv`/`hex16` caller lists (textfmt.kl, ARCHITECTURE §1).
+- NIT 6 (sh6-sites.txt) is regenerated at the merge.
+

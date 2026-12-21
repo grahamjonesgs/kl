@@ -7,7 +7,7 @@
 //! the tools); `dstr` writes Rust's `{:?}` of a string (check.kl's match witnesses, the dumps);
 //! `escaped` a message on one line; `diagnostics` the diagnostics as the dumps and `klc check
 //! --diag-keys` list them. `fnv` and `hex16` (a digest) are the tools' and the dumps' only
-//! (lsp_base.kl, dumphir.kl, hirio.kl, dumpcmd.kl): `klc` calls neither; they are kept here
+//! (dump.kl, lsp_base.kl, dumphir.kl, hirio.kl, dumpcmd.kl): `klc` calls neither; they are kept here
 //! beside the other text helpers, and use nothing more (§101).
 //!
 //! Callers: klc's modules above, and klc-tools' printers (dump.kl, dumphir.kl, dumpide.kl,
