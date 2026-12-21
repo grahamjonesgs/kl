@@ -311,6 +311,26 @@ status 0
 msgs 45 1d99ff8464343e06
 blk 0 f4cc04404235 7b95d887ac4d 2dcd55446711
 
+== multidoc corpus tests/fail/parts_errors/main.kl modules-first
+status 0
+msgs 51 361793c15ce9b63f
+blk 0 f4a6b8ee03fb 7a8a0aeeffc4 e5ec766fe581 ba3bb56e8521
+
+== multidoc corpus tests/fail/parts_errors/main.kl program-first
+status 0
+msgs 45 dfc4af2d9e8022f3
+blk 0 4615cf18e761 25caf74cab0c f8629296c688
+
+== multidoc corpus tests/fail/parts_private/main.kl modules-first
+status 0
+msgs 33 f4c8ca8f821d433b
+blk 0 f3df0c3300e2 48fba6a04d68 ed7242a021a4
+
+== multidoc corpus tests/fail/parts_private/main.kl program-first
+status 0
+msgs 28 d676e0478ece9561
+blk 0 edfe9f1bbae1 72a6d881e76e
+
 == multidoc corpus tests/fail/sh2c2b_pip/main.kl modules-first
 status 0
 msgs 33 93386dc99e989f1a
@@ -630,6 +650,26 @@ blk 0 a51512093b14 bdc810afe07e ed7242a021a4
 status 0
 msgs 28 3143e54b97e1011b
 blk 0 5440589a26b4 2284ac29927b
+
+== multidoc corpus tests/run/parts_program/main.kl modules-first
+status 0
+msgs 33 d4600e502fbba891
+blk 0 168038facebf 884b06575373 ed7242a021a4
+
+== multidoc corpus tests/run/parts_program/main.kl program-first
+status 0
+msgs 28 54430bcdd55a2621
+blk 0 98917c0da16d 0f95302e26d7
+
+== multidoc corpus tests/run/parts_shapes/main.kl modules-first
+status 0
+msgs 33 157d80407570857d
+blk 0 769c43af0ddc 2417c46fcf8d ed7242a021a4
+
+== multidoc corpus tests/run/parts_shapes/main.kl program-first
+status 0
+msgs 28 a3bb9afa721c087a
+blk 0 1b88738f8cfe bf0f392fd76e
 
 == multidoc corpus tests/run/traits_modules/main.kl modules-first
 status 0

@@ -1076,6 +1076,14 @@ blk 8 3eb79eb6ca65 cc7a0114a8b5 02a140fe7779 98b5055ef1de 876654e45d61 3d497ecd2
 blk 16 2433a9ca6b96 11f215a37286 bd38bf19c8b8 2ea67df25b52 f4b4b2470467
 tree 0 e3b0c44298fc1c14
 
+== live gen tests/fail/parts_not_listed/main.kl
+status 0
+ran-to-end 1
+msgs 187 f9d763908ae8292d
+blk 0 fd35fa2fa137 bba57b21a5bd d25965dc208f 9015490e94f2 f2e368cfe2ea fc46a8221f84 c365332063f0 6bd262572728
+blk 8 b75b9738d8cd 78fae23e6e77 76d5814fa163 e3d435be1c79
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/fail/r9h_array_item.kl
 status 0
 ran-to-end 1
@@ -2293,6 +2301,15 @@ blk 8 ef4ce9d6c894 3084266e1932 c22eea7002d7 b53f370a2b03 b4a61fa13b77 fd5c368cd
 blk 16 e2f332df4d66 0fd8bdefeb62
 tree 4 6401bc12cfe50bcc
 
+== live gen tests/run/parts_shapes/main.kl
+status 0
+ran-to-end 1
+msgs 305 c1025cf21c63095d
+blk 0 969dd6b8dd09 8d437579ab7e 183f4b4ea4f7 64f2a50c6f88 7675d2b89333 e5f50663657b d1d446e2c3c1 6eef76b1f1c4
+blk 8 560795137fbe aa5068691424 f6da8537cf88 9eba710a8442 060627091deb b26a38908baf 452b9b5ac0c4 64574f8793e9
+blk 16 26e82bf1ba6e fb4361575eea 1bbadf9d0af6 2d28defd3270
+tree 0 e3b0c44298fc1c14
+
 == live gen tests/run/print_format.kl
 status 0
 ran-to-end 1
@@ -3257,6 +3274,34 @@ status 1
 ran-to-end 1
 msgs 66 d66c1e66bc636903
 blk 0 fcacea3fd4b9 a9d8b8b61837 63c4bedccf3d 1e0b39de4563 93721055cd5d
+tree 0 e3b0c44298fc1c14
+
+== live sessions parts_across_files.log
+status 1
+ran-to-end 1
+msgs 48 f07f09e7dc90bf03
+blk 0 eb9fa1081af0 fd1572a371ed f38c28262457
+tree 0 e3b0c44298fc1c14
+
+== live sessions parts_closed_parts.log
+status 1
+ran-to-end 1
+msgs 9 a90d0b63afb8e2b8
+blk 0 a90d0b63afb8
+tree 0 e3b0c44298fc1c14
+
+== live sessions parts_part_alone.log
+status 1
+ran-to-end 1
+msgs 23 fa47118292ccbb47
+blk 0 b007e96dabef a1d096ed3dc2
+tree 0 e3b0c44298fc1c14
+
+== live sessions parts_quick_fix_use.log
+status 1
+ran-to-end 1
+msgs 7 e07d7f21587ec510
+blk 0 e07d7f21587e
 tree 0 e3b0c44298fc1c14
 
 == live sessions quick_fix_add_use.2.log

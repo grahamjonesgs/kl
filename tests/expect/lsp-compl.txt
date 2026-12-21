@@ -1508,6 +1508,12 @@ msgs 33 84a02b2a5b2e0416
 blk 0 5fd182589b21 aaba4d293c5b 60659ba8449d
 tree 0 e3b0c44298fc1c14
 
+== compl unicrlf_tests_fail_parts_not_listed_main.kl
+status 0
+msgs 18 18379e649aa31a0e
+blk 0 3a297325ca4b 14a116d64ca1
+tree 0 e3b0c44298fc1c14
+
 == compl unicrlf_tests_fail_pointer_errors.kl
 status 0
 msgs 26 ebb691275da41917

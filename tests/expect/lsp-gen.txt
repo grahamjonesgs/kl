@@ -8287,6 +8287,24 @@ blk 0 8fe7228263f4 f3db6eb45caa e927419dbb39 e3dca6a937f5 08bd05cb6b25 6f6a4820a
 blk 8 07c0b5ede0d3
 tree 0 e3b0c44298fc1c14
 
+== gen tests/fail/parts_errors/main.kl
+status 0
+msgs 114 71fd0d5c4cf91475
+blk 0 7d37252185e2 6797876f7359 d45f260fd46c daacb8c8c42e cd2605830589 1aeaed6180da 4b9a2fad9c38 422e71b5021b
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/parts_not_listed/main.kl
+status 0
+msgs 99 a92c49eaecf1a70b
+blk 0 87e5107cb037 dedfded8cec6 80d6ae99e839 952009f54e85 28d86589a50b 6615d9bb6de1 7f7bd00f3a87
+tree 0 e3b0c44298fc1c14
+
+== gen tests/fail/parts_private/main.kl
+status 0
+msgs 116 90b829ef74911c32
+blk 0 d27eef8e01f5 9172315e030b 3afca1d3ac86 4b84858e3453 f509d7dca187 e7590b803908 97dbb2464ab4 4f386ec55b1e
+tree 0 e3b0c44298fc1c14
+
 == gen tests/fail/pattern_errors.kl
 status 0
 msgs 140 10b0923aba4e5c07
@@ -18234,6 +18252,26 @@ msgs 129 26f4930cd283c521
 blk 0 5843c7069df6 16d60d8b8c28 90f1153d4609 b42699246f80 2dc17666d195 d9862e5a87d6 84c8dfca5c9b 0941a4021a32
 blk 8 b43070cc9c26
 tree 4 2d4d65917f28eedb
+
+== gen tests/run/parts_given/main.kl
+status 0
+msgs 120 d8c1defa70c38841
+blk 0 f03718bdc705 0f79fe98bec1 3ed599fde6bd c7e97efed7a4 380540c846cb bce594971424 c52b593551eb 3858db103063
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/parts_program/main.kl
+status 0
+msgs 144 7178aec08d5ea504
+blk 0 1c3db11c5753 753040eaee7f 5912b65b52dd dfe2915748a7 6adef2fc00a1 e40355298805 c480a7bffcdb d30bd35484d0
+blk 8 465af92a564c
+tree 0 e3b0c44298fc1c14
+
+== gen tests/run/parts_shapes/main.kl
+status 0
+msgs 158 375358d77ad6ed56
+blk 0 9d86325ac7c7 b43aaa2d21e9 29253162b2eb f3f32c52ced5 2fd4f8f01bbe 64a02ff05269 d85b6e1f6e20 a66df9f1f275
+blk 8 e620c4297b9f d7160e6530aa
+tree 0 e3b0c44298fc1c14
 
 == gen tests/run/pointers.kl
 status 0
