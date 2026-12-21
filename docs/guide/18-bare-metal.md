@@ -86,7 +86,7 @@ after the next boot.
 fn main() {
     print("start\n");
     let a = [1, 2, 3];
-    var i = 3;
+    let i = 3;
     print(a[i], "\n");
     print("not reached\n");
 }

@@ -20,7 +20,7 @@ fn main() {
     Timer.mask.timer = 1;
     let start = cpu.cycle();
     let n: u32 = 100_000;
-    for i in 0..n {
+    for _i in 0..n {
         events.fetch_add(1);
     }
     let cycles = cpu.cycle() - start;

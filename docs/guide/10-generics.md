@@ -315,7 +315,7 @@ fn size<T>(t: *const Tree<T>) -> i64 {
 }
 
 fn main() {
-    var t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
+    let t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
     print(size(&t), " ", t, "\n");
 }
 ```
@@ -593,7 +593,7 @@ fn first_of<A, B>(a: A, b: B) -> A {
 }
 
 fn main() {
-    var off = 1;
+    let off = 1;
     var q = 2;
     let m = first_of((0..5).map(|x| x + off), (0..3).map(|x| x + q));
     q = 5;                      // the result holds `a`'s loans only

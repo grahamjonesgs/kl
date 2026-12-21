@@ -26,10 +26,6 @@ fn path(d: str, name: str) -> String {
     format(d, "/", name)
 }
 
-fn same(a: str, b: str) -> bool {
-    a == b
-}
-
 /// The text of the first line of what `cmd` printed.
 fn out(script: str) -> String {
     let o = sh(script).output().unwrap();

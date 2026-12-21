@@ -378,9 +378,8 @@ fn main() {
     let small: u8 = 200;
     print(f, " ", f64.from(d), " ", i64.from(small), "\n");
     print(byte(200), " ", byte(300).is_err(), " ", u8.try_from(7), "\n");
-    match byte(300) {
-        Err(Bad.Range(e)) => print(e, "\n"),
-        _ => {}
+    if let Err(Bad.Range(e)) = byte(300) {
+        print(e, "\n");
     }
 }
 ```
@@ -392,8 +391,9 @@ out of range integral type conversion attempted
 
 `?` (chapter 9) uses `From` too: where the function's error type differs
 from the operand's, the error is converted with `From<E1> for E2`, as in
-Rust; `byte` above turns the `TryFromIntError` into a `Bad`. With the same
-error type `?` is what it was.
+Rust; `byte` above turns the `TryFromIntError` into a `Bad`, and `main`
+finds the conversion's own error inside it. With the same error type `?`
+is what it was.
 
 Which `impl` a call means follows from the argument. `Celsius.from(21)` has
 one candidate, and a literal takes the type that candidate asks for. Where

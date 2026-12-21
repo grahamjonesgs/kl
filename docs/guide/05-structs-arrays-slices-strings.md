@@ -132,7 +132,7 @@ error: an array length can't be negative (this one is -2)
 ```kl exit=101
 fn main() {
     let a = [1, 2, 3];
-    var i = 5;
+    let i = 5;
     print("indexing...\n");
     print(a[i], "\n");
 }
@@ -227,8 +227,6 @@ function, usually a closure (chapter 7); `v.retain(f)` keeps the elements
 of a `[dyn]T` that `f` says `true` of:
 
 ```kl
-use cmp;
-
 fn main() {
     var nums = [5, 3, 9, 1, 3, 7];
     nums.sort();
@@ -259,7 +257,9 @@ elements that own memory too, which it only swaps. `sort_unstable`,
 sort is also an unstable one), so Rust's programs keep their names. The
 comparison gets two read-only pointers (`*const T`, chapter 6) and gives
 a `cmp.Ordering` (chapter 11); the key is computed at each comparison.
-The closures may read anything around them (`weight` above).
+The closures may read anything around them (`weight` above). A method
+such as `b.cmp(a)` needs no `use`: only naming `cmp`'s own items, as
+`cmp.Ordering`, does.
 
 ### Methods of a growable array
 

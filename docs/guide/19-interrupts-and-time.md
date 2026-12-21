@@ -183,7 +183,7 @@ every 5 ms {
 
 fn main() {
     var torn = 0;
-    for i in 0..2000 {
+    for _ in 0..2000 {
         // Read the pair with the handler held off, so they always agree.
         let r = critical { Reading { lo: lo, hi: hi } };
         if r.lo != r.hi { torn += 1; }

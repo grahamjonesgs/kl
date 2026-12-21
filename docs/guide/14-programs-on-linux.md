@@ -155,7 +155,7 @@ fn main() {
         lines += 1;
         bytes += line.len + 1;
         var split = text.Split.new(' ');
-        while let Some(w) = split.next_word(line) {
+        while let Some(_) = split.next_word(line) {
             words += 1;
         }
     }
@@ -487,10 +487,7 @@ fn load(path: str) -> Result<Settings, Problem> {
         if key == "name" {
             append(&s.name, value);
         } else if key == "speed" || key == "level" {
-            let n = match number(value) {
-                Ok(n) => n,
-                Err(p) => return Err(p),
-            };
+            let n = number(value)?;
             if key == "speed" { s.speed = n; } else { s.level = n; }
         } else {
             return Err(Problem.UnknownKey);
@@ -513,6 +510,9 @@ fn main() -> Result<(), Problem> {
 ```text output
 demo: speed 40, level 3
 ```
+
+`load` passes a `Problem` on with `?` (`number(value)?`), and turns an
+`os.Error` into one with a `match` where `?` couldn't.
 
 ## Time
 

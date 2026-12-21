@@ -129,7 +129,7 @@ dereference is checked, so dereferencing null panics instead of crashing:
 
 ```kl exit=101
 fn main() {
-    var p: *i64 = null;
+    let p: *i64 = null;
     print(p == null, "\n");
     print(*p, "\n");
 }
@@ -530,10 +530,10 @@ impl Drop for Noisy {
 }
 
 fn main() {
-    let a = Noisy { id: 1 };
-    let b = Noisy { id: 2 };
+    let _a = Noisy { id: 1 };
+    let _b = Noisy { id: 2 };
     defer print("deferred\n");
-    let c = Noisy { id: 3 };
+    let _c = Noisy { id: 3 };
     print("end of main\n");
 }
 ```
@@ -559,9 +559,9 @@ impl Drop for Noisy {
 }
 
 fn find(n: i64) -> i64 {
-    let guard = Noisy { id: 1 };
+    let _guard = Noisy { id: 1 };
     for i in 0..5 {
-        let item = Noisy { id: 2 };
+        let _item = Noisy { id: 2 };
         if i == n { return i; }
         if i == 1 { continue; }
         print("pass ", i, "\n");
@@ -582,8 +582,8 @@ drop 1
 2
 ```
 
-The `item` of each pass is dropped at the end of the pass, at the
-`continue`, and at the `return`, where `guard` follows it.
+The `_item` of each pass is dropped at the end of the pass, at the `continue`,
+and at the `return`, where `_guard` follows it. (A leading `_` says a name is held for its drop.)
 
 ### Moves cancel the drop
 
@@ -2934,7 +2934,7 @@ owners of one block, and its second drop is a double free:
 fn main() {
     let a = alloc(i64);
     let r = a as *raw i64;
-    let b = unsafe { r as box i64 };     // b owns it too
+    let _b = unsafe { r as box i64 };    // _b owns it too
     print("two owners\n");
 }
 ```
