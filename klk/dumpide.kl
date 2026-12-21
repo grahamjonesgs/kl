@@ -1,5 +1,5 @@
-//! `klk dump-ide` (hidden): the index ide.kl records, printed as klc's
-//! the Rust klc's dump_hir/ide.rs prints it. Stage: tools, a hidden dump of klc-tools
+//! `klc dump-ide` (hidden): the index ide.kl records, printed in the form the
+//! retired Rust klc's `dump-ide` printed. Stage: tools, a hidden dump of klc-tools
 //! (`klc dump-ide`, dumpcmd.kl `ide_cmd`); the oracle of sh6.py's
 //! `ide` form for the language server's data.
 //!
@@ -61,7 +61,7 @@ fn bools_text(b: bool) -> str {
     if b { "true" } else { "false" }
 }
 
-/// `{:?}` of a `StructDef` (types.rs).
+/// A `StructDef` (types.kl) in the `{:?}` form.
 fn struct_debug(o: *String, t: *const Tys, id: i64) {
     let d = &t.structs[id];
     append(o, "StructDef { name: ");
@@ -293,12 +293,13 @@ fn sp2(o: *String, s: Span) {
     append(o, s.lo, " ", s.hi);
 }
 
-/// The whole index, in recorded order, each record with its site (ide.rs's
-/// `index_lines`). `fin`: the type tables at the end (the records' types).
+/// The whole index, in recorded order, each record with its site. `fin`: the type tables at the
+/// end (the records' types), where the index recorded none.
 pub fn index_lines(o: *String, ix: *const Index, fin: *const Tys) {
     append(o, "index\n");
-    // (The tables as klc's `Index` keeps them: structs and enums as at
-    // `enums`, parameters and traits as at `top_level`.)
+    // (The tables as the index keeps them: structs and enums as at the end
+    // (`tys_end`, check.kl `ide_enums`), parameters and traits as at the top
+    // level (`tys_top`, `top_level`).)
     let top: *const Tys = if ix.tys_top.len > 0 { &ix.tys_top[0] } else { fin };
     let end: *const Tys = if ix.tys_end.len > 0 { &ix.tys_end[0] } else { top };
     for id in 0..end.structs.len {
@@ -317,8 +318,8 @@ pub fn index_lines(o: *String, ix: *const Index, fin: *const Tys) {
         append(o, "\n");
     }
     hirio.wmarks(o, end);
-    // (klc's `Index.traits` is a clone, whose projection index starts
-    // empty: `proj-count 0`.)
+    // (`proj-count 0`: the retired Rust klc's `Index.traits` was a clone,
+    // whose projection index started empty.)
     hirio.wtraits(o, top, 0);
     for k in 0..ix.struct_spans.len {
         append(o, "struct-span ", k, " ");
@@ -549,7 +550,7 @@ pub fn index_lines(o: *String, ix: *const Index, fin: *const Tys) {
         }
         append(o, "\n");
     }
-    // (By parameter: klc's is a map.)
+    // (By parameter: the retired Rust klc's was a map; ide.kl keeps a list.)
     var vv: [dyn]i64 = [];
     for i in 0..ix.view_verdicts.len {
         vv.push(i);
@@ -564,7 +565,7 @@ pub fn index_lines(o: *String, ix: *const Index, fin: *const Tys) {
         }
         append(o, "\n");
     }
-    // (By the function's span, stably, as klc's dump.)
+    // (By the function's span, stably, as the retired Rust klc's dump did.)
     var hs: [dyn]i64 = [];
     for i in 0..ix.held.len {
         hs.push(i);

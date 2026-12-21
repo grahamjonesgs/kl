@@ -1,6 +1,6 @@
-//! `klk test FILE.kl`'s test runner (ported from klc's testrun.rs): runs each `test fn` of
-//! the built test program in a process of its own (Linux) or an emulator run of its own (bare
-//! metal, klausscc --emulate), with a time limit, and prints klc test's lines:
+//! `klc test FILE.kl`'s test runner: runs each `test fn` of the built test program in a process
+//! of its own (Linux) or an emulator run of its own (bare metal, klausscc --emulate), with a time
+//! limit, and prints a line per test in declaration order, then a summary:
 //!
 //! ```text
 //! ok    parse_negative
@@ -10,11 +10,17 @@
 //! 1 passed, 1 failed
 //! ```
 //!
-//! Stage: build (after the executable is linked). Entry points: `run` (TestOpts, TestInfo; returns
-//! the exit status) and `seconds` (checks a `--timeout` value), both called by pipeline.kl
-//! `run_cmd3` and `test_cmd`; doctest.kl copies the `run_limited` logic for its examples.
+//! A failure's parentheses hold where and why: a panic's own location and the first line of its
+//! message (the other lines follow, indented, then what the test printed), else the test's
+//! declaration and what happened (an exit status, a signal, the time limit, a leak). The exit
+//! status is 0 only if every test that ran passed.
 //!
-//! Each test runs as klc runs it (`run_limited`): the program with `KLC_TEST` set, standard
+//! Stage: build (after the executable is linked). Entry points: `run` (TestOpts, TestInfo; returns
+//! the exit status), called by pipeline.kl `compile_link`, and `seconds` (checks a `--timeout`
+//! value), called by pipeline.kl `run_cmd3`'s option loop; doctest.kl copies the `run_limited`
+//! logic for its examples.
+//!
+//! Each test runs under `run_limited`: the program with `KLC_TEST` set, standard
 //! input from /dev/null, standard output and error piped, in a process group of its own that is
 //! killed (with whatever the test left running) when the test ends or its time runs out. The
 //! `child` library does it: no `env` or `timeout` of coreutils. `find_panic` and `leaked` read
@@ -38,7 +44,7 @@ use fs;
 use text;
 use build;
 
-/// A test of the test program (driver.rs `TestInfo`).
+/// A `test fn` of the program (made by pipeline.kl `compile_link`).
 pub struct TestInfo {
     /// `name`, or `module.name`.
     name: String,
@@ -50,23 +56,31 @@ pub struct TestInfo {
 
 /// `klc test`'s options besides the build's.
 pub struct TestOpts {
+    /// Run only the tests whose name contains this.
     filter: Option<String>,
+    /// The filter is the whole name (`--exact`).
     exact: bool,
     /// Seconds a test may run, as given (`10` by default).
     timeout: String,
+    /// Arguments for each test's process (Linux).
     args: [dyn]String,
+    /// A leak fails a test that passed (`--leak-check`, `--checked`).
     leaks: bool,
+    /// klausscpu-none: each test in an emulator run (`run_emulated`).
     bare: bool,
     /// The input's path, as given.
     input: String,
+    /// The library directory, for build.kl `checkout` (`klausscc`).
     libdir: String,
 }
 
 /// The line the test program writes when a test returned (runtime/klrt.c
-/// `kl_test_passed`).
+/// `kl_test_passed`): only a test that reaches its end passes (milestone
+/// P's review, M2).
 let PASSED: str = "\x01klc test: passed\n";
 
-/// How the runtime's panic starts in the test program.
+/// How the runtime's panic starts in the test program (klrt.c `panic_head`
+/// in test mode): not text the test printed (the review's n2).
 let PANIC: str = "\x01panic at ";
 
 /// How one test ended: passed (`loc` empty), or where, the message's lines
@@ -92,7 +106,8 @@ fn fail(t: *const TestInfo, msg: String, output: String) -> Outcome {
 /// status: 0 only if every test that ran passed.
 ///
 /// Each line is written as it is made; a failed write ends the report,
-/// exit status 1 and nothing said (KF12: klc's panicked, or SIGPIPE ended it).
+/// exit status 1 and nothing said (KF12: the retired Rust klc's panicked, or
+/// SIGPIPE ended it).
 pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i64 {
     var chosen: [dyn]i64 = [];
     for i in 0..tests.len {
@@ -197,7 +212,8 @@ fn starts(s: str, w: str) -> bool {
     s.len >= w.len && s[0..w.len] == w
 }
 
-/// Rust's `trim`, of the ASCII white space.
+/// `s` without the ASCII white space at its ends (space, tab, `\n`, `\r`,
+/// form feed): whether a test's output is blank.
 fn trim(s: str) -> str {
     var a = 0;
     var b = s.len;
@@ -214,8 +230,8 @@ fn white(c: u8) -> bool {
     c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 0x0c
 }
 
-/// Rust's `lines`: split at `\n`, without a last empty line, each without
-/// a final `\r`.
+/// `s` split at `\n`, without a last empty line, each without a final `\r`
+/// (a last line's lone `\r` too, unlike doctest.kl's `lines`).
 fn lines(s: str) -> [dyn]String {
     var v: [dyn]String = [];
     var a = 0;
@@ -274,8 +290,9 @@ fn digits(b: str, from: i64) -> Option<i64> {
 }
 
 /// The runtime's panic in `text` (`\x01panic at FILE:LINE:COL: MESSAGE`):
-/// its location, its message's lines, and the text before it (with a
-/// checked build's leak report).
+/// the last one, the message running to the end: its location, its
+/// message's lines, and the text before it (with the message's `leak
+/// check:` lines, a checked build's report).
 fn find_panic(t: str) -> Option<Outcome> {
     let Some(at) = rfind(t, PANIC) else { return None };
     let rest = t[at + PANIC.len..];
@@ -311,7 +328,8 @@ fn find_panic(t: str) -> Option<Outcome> {
     None
 }
 
-/// The leak report's line that says something leaked.
+/// The leak report's line that says something leaked (`--leak-check`,
+/// `--checked`: the review's M3), if one does.
 fn leaked(t: str) -> Option<String> {
     let ls = lines(t);
     for l in ls.iter() {
@@ -325,7 +343,8 @@ fn leaked(t: str) -> Option<String> {
     None
 }
 
-/// How a test that didn't panic ended.
+/// How a test that didn't panic ended: passed (its end reached, nothing
+/// leaked when that is checked), or why not (`why_not`).
 fn judge(t: *const TestInfo, passed: bool, why_not: String, tx: str, leaks: bool, output: String) -> Outcome {
     if !passed {
         return fail(t, why_not, output);
@@ -338,8 +357,9 @@ fn judge(t: *const TestInfo, passed: bool, why_not: String, tx: str, leaks: bool
     pass()
 }
 
-/// A time limit's bound, 2^64 seconds: what klc's `Duration` holds (KF11;
-/// klc took more and panicked when it ran the test).
+/// A time limit's bound, 2^64 seconds: what the retired Rust klc's
+/// `Duration` held (KF11: it took more and panicked when it ran the test),
+/// kept so that the same `--timeout`s are taken.
 pub let MAX_SECONDS: f64 = 18446744073709551616.0;
 
 /// Is `s` a time limit `--timeout` takes (a positive number of seconds, under
@@ -403,7 +423,8 @@ fn wait_pipes(a: i64, b: i64, ms: i64) {
     let _ = child.poll(ps[..], ms);
 }
 
-/// `limit` seconds as milliseconds, rounded up, at least one (testrun.rs: `limit.max(0.001)`).
+/// `limit` seconds as milliseconds, rounded up, at least one (10 s if it doesn't read: `seconds`
+/// checked it).
 fn limit_ms(limit: str) -> i64 {
     let t = match text.parse_float(limit) {
         Ok(t) => t,
@@ -422,10 +443,11 @@ fn limit_ms(limit: str) -> i64 {
     if n < 1 { 1 } else { n }
 }
 
-/// testrun.rs `run_limited`: runs `cmd` with standard input from /dev/null and its output piped, in
-/// a process group of its own, killed with everything the test started when the test ends or `limit`
-/// seconds go by. What it printed until then, and its status (None after the time limit); `Err` is
-/// the message of a program that can't be started.
+/// Runs `cmd` with standard input from /dev/null and its output piped, in a process group of its
+/// own, killed with everything the test started (a background child) when the test ends or `limit`
+/// seconds go by (milestone P's review, m5); what is still in the pipes is read for at most 500 ms
+/// more. What it printed until then, and its status (None after the time limit); `Err` is the
+/// message of a program that can't be started (`prog` names it).
 fn run_limited(cmd: child.Command, prog: str, limit: str) -> Result<Ran, String> {
     child.ignore_sigpipe();
     var c = match cmd.stdin(child.Stdio.Null).stdout(child.Stdio.Piped).stderr(child.Stdio.Piped).process_group().spawn() {
@@ -513,8 +535,9 @@ fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
     judge(t, passed, why_not, err[..], o.leaks, output)
 }
 
-/// The klausscc emulator: `KLC_KLAUSSCC`, else the checkout next to klc's
-/// (build.kl `checkout`), else `klausscc` on PATH.
+/// The klausscc emulator: `KLC_KLAUSSCC`, else target/release/klausscc of the
+/// klausscc checkout beside the kl checkout klc belongs to (build.kl
+/// `checkout`, then `../klausscc`), else `klausscc` on PATH.
 fn klausscc(o: *const TestOpts) -> String {
     if let Some(p) = os.getenv("KLC_KLAUSSCC") {
         return format(p);

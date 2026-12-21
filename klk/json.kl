@@ -1,21 +1,23 @@
 //! A small JSON value, parser and printer, for the language server's JSON-RPC
-//! messages (ported from the Rust klc's json.rs).
+//! messages.
 //!
 //! Stage: tools (lsp). `Json` is the value (`Obj`, `Member`); `parse` reads text,
 //! `quote` and `push_char` write strings; `s`, `n`, `b` and `empty_arr` build values;
-//! the lookups `at`, `str_at` and `num_at` take a whole path. Numbers are f64, as
-//! klc's: an integer prints as an integer below 9e15, any other finite number as
-//! Rust's `{}` prints it (the shortest digits that read back), and NaN or an
-//! infinity as `null`. An object keeps its members in order (lookups are linear:
-//! keys are few).
+//! the lookups `at`, `str_at` and `num_at` take a whole path. Numbers are f64: an
+//! integer prints as an integer below 9e15, any other finite number as Rust's `{}`
+//! prints it (the shortest digits that read back), and NaN or an infinity as `null`.
+//! An object keeps its members in order (lookups are linear: keys are few). `parse`
+//! refuses a text nested deeper than 200 arrays and objects.
 //!
-//! Shape: a member that isn't there is `None` (klc's `get` gives a shared `Null`,
-//! which a Kl function can't return a view of), so a path is looked up whole.
+//! Shape: a member that isn't there is `None` (the retired Rust klc's `get` gave a
+//! shared `Null`, which a Kl function can't return a view of), so a path is looked up
+//! whole.
 //!
 //! Relies on: text, diag.kl. Used by lsp.kl, lsp_server.kl, lsp_*.kl and super.kl.
 use text;
 use diag;
 
+/// A JSON value.
 pub enum Json {
     Null,
     Bool(bool),
@@ -26,6 +28,7 @@ pub enum Json {
     Obj([dyn]Member),
 }
 
+/// An object's member: its key and value.
 pub struct Member {
     key: String,
     value: Json,
@@ -88,7 +91,7 @@ impl Json {
         }
     }
 
-    /// The string at the path `keys` (klc's `get(..).get(..).str()`).
+    /// The string at the path `keys` (None if missing or not a string).
     pub fn str_at(self, keys: []const str) -> Option<str> {
         match self.at(keys) {
             Some(j) => j.str(),
@@ -96,7 +99,7 @@ impl Json {
         }
     }
 
-    /// The number at the path `keys`.
+    /// The number at the path `keys` (None if missing or not a number).
     pub fn num_at(self, keys: []const str) -> Option<f64> {
         match self.at(keys) {
             Some(j) => j.num(),
@@ -104,7 +107,7 @@ impl Json {
         }
     }
 
-    /// Is the value at `keys` missing or `null` (klc's `get(..).is_null()`)?
+    /// Is the value at `keys` missing or `null`?
     pub fn null_at(self, keys: []const str) -> bool {
         match self.at(keys) {
             Some(j) => j.is_null(),
@@ -120,7 +123,7 @@ impl Json {
         }
     }
 
-    /// The JSON text (klc's `Display`).
+    /// The JSON text, without white space (`write`).
     pub fn text(self) -> String {
         var out: String = [];
         self.write(&out);
@@ -182,8 +185,8 @@ impl Json {
         }
     }
 
-    /// Is this the same value as `other` (klc's derived `PartialEq`: numbers by IEEE, members in
-    /// order)?
+    /// Is this the same value as `other` (numbers by IEEE `==`, so NaN is never the same; an
+    /// object's members in order)?
     pub fn same(self, other: *const Json) -> bool {
         match *self {
             Json.Null => other.is_null(),
@@ -233,7 +236,7 @@ impl Json {
 
 // ---- building values ------------------------------------------------------------------
 
-/// An object built member by member (klc's `obj(vec![...])`).
+/// An object built member by member (`put`, `add`), then made a `Json`.
 pub struct Obj {
     members: [dyn]Member,
 }
@@ -278,8 +281,8 @@ pub fn empty_arr() -> Json {
 
 // ---- printing ------------------------------------------------------------------------
 
-/// A number as klc prints it: an integer (`x as i64`) when it has no fraction and is below 9e15
-/// in magnitude, else Rust's `{}` for a finite one, else `null`.
+/// A number as JSON text: an integer (`x as i64`) when it has no fraction and is below 9e15
+/// in magnitude, else Kl's `format` of a finite one (Rust's `{}`), else `null`.
 fn write_num(out: *String, x: f64) {
     if x.fract() == 0.0 && x.abs() < 9.0e15 {
         append(out, x as i64);
@@ -292,8 +295,8 @@ fn write_num(out: *String, x: f64) {
 
 let HEX: str = "0123456789abcdef";
 
-/// `s` as a JSON string, escaped as klc's `quote` escapes it (`\"`, `\\`, `\n`, `\r`, `\t`, the
-/// other control characters as `\u00XX`).
+/// `s` as a JSON string, escaped: `\"`, `\\`, `\n`, `\r`, `\t`, the other control characters
+/// as `\u00XX`; other bytes as they are.
 pub fn quote(out: *String, s: str) {
     diag.push_byte(out, '"');
     var start = 0;
@@ -326,7 +329,8 @@ pub fn quote(out: *String, s: str) {
 
 // ---- parsing ---------------------------------------------------------------------------
 
-/// Parses a JSON text (klc's `Json::parse`): Err with klc's message.
+/// Parses a JSON text: Err with a message saying what is wrong and where (a byte offset):
+/// `unexpected character at 5`, `trailing characters at 9`, `nested too deeply`...
 pub fn parse(t: str) -> Result<Json, String> {
     var p = Parser { i: 0 };
     let v = p.value(t, 0)?;

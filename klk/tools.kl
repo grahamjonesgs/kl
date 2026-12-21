@@ -1,5 +1,5 @@
-//! `klc-tools`: the second program of the Kl compiler, holding klc's tools, so that the compiler
-//! (main.kl) never loads a tool's module. Stage: tools (it shares klk's front end).
+//! `klc-tools`: the second program of the Kl compiler, holding the compiler's tools, so that the
+//! compiler (main.kl, `klc`) never loads a tool's module. Stage: tools (it shares klk's front end).
 //!
 //! klk's main.kl `run_tools` starts it beside klk's executable for `fmt`, `doc`, `lsp`,
 //! `gen-board`, `lint`, `test --doc`, the hidden dumps (pipeline.kl `is_dump`) and any command
@@ -10,14 +10,14 @@
 //! lint`, SELF_HOSTING_PLAN §86), `dumpcmd.run` (dumpcmd.kl: `dump-ast`, `dump-hir`, `dump-ide`,
 //! `check --fixes`, `build --dump-at`; P4, §100), and `selfcheck.compiler`
 //! for any other command (selfcheck.kl: the compiler's own command run with the debug checks
-//! installed). The module unicode.kl (Rust's char tables, for the tools' Unicode sites) is
-//! tested by `klc test klk/tools.kl`.
+//! installed). The module unicode.kl (Unicode's tables as Rust's char functions have them, for
+//! the tools' Unicode sites) is tested by `klc test klk/tools.kl`.
 //!
-//! Process setup, as Rust's runtime does for klc before `main` (`startup`): a closed descriptor
-//! 0, 1 or 2 is opened on /dev/null, and SIGPIPE is ignored (a write to a closed pipe is the
-//! error EPIPE, not a death). Run by klk (`KLC_TOOLS_PARENT`, klk's pid), it dies with klk
-//! (`tie_to_klk`); `same_version` refuses a klk built with another library, or from other sources
-//! (`KLC_TOOLS_VERSION`: the library digest and klk's build ID, buildid.kl; D2).
+//! Process setup (`startup`), as the Rust runtime did for the retired Rust klc before its `main`: a
+//! closed descriptor 0, 1 or 2 is opened on /dev/null, and SIGPIPE is ignored (a write to a closed
+//! pipe is the error EPIPE, not a death). Run by klk (`KLC_TOOLS_PARENT`, klk's pid), it dies with
+//! klk (`tie_to_klk`); `same_version` refuses a klk built with another library, or from other
+//! sources (`KLC_TOOLS_VERSION`: the library digest and klk's build ID, buildid.kl; D2).
 //!
 //! Invariants:
 //!  - klk and klc-tools are built together: the library digest `modules.version()` must be equal,
@@ -62,8 +62,8 @@ let O_RDWR: i32 = 2;
 let EBADF: i32 = 9;
 let PR_SET_PDEATHSIG: i32 = 1;
 
-/// On a thread of its own with klc's stack, the parser's height limit following it, as klk's
-/// main.kl (stacklimit.kl, KF9; the review's MAJOR 3: on the 8 MB main thread a long expression
+/// On a thread of its own with a large stack, the parser's height limit following it, as main.kl's
+/// `main` (stacklimit.kl, KF9; the review's MAJOR 3: on the 8 MB main thread a long expression
 /// overflowed the stack). Without a thread, on the main thread with its soft limit raised (not
 /// given back: the examples `test --doc` runs then inherit it).
 fn main() {
@@ -97,14 +97,15 @@ fn tools_main() {
         } else {
             a.push(x);
         }
-        // (NIT 5: the value of `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is not an option.)
+        // (NIT 5: the value of `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is not
+        // an option.)
         value = ours && !value && (x == "--filter" || x == "--timeout" || x == "-o" || x == "--target" || x == "--mmio" || x == "-l");
     }
     var rest: [dyn]str = [];
     for i in 2..a.len {
         rest.push(a[i]);
     }
-    // (klc's main refuses an unknown host before any command.)
+    // (An unknown host is refused before any command, as main.kl `klk_main` does.)
     if let Some(h) = os.getenv("KLC_HOST") {
         if h != "x86_64-linux" && h != "klausscpu-linux" {
             let (shown, _) = textfmt.lossy(h);
@@ -124,7 +125,7 @@ fn tools_main() {
     }
     if a[1] == "lsp" {
         // (`--replay FILE` and `--worker` are hidden: a session log given again, and the
-        // supervisor's worker; klc's `lsp --replay` without a file runs the server.)
+        // supervisor's worker; `lsp --replay` without a file runs the server, as plain `lsp`.)
         if (rest.len >= 2 && rest[0] == "--replay") || (rest.len >= 1 && rest[0] == "--worker") {
             os.exit(lsp.run(rest[..]));
         }
@@ -151,8 +152,9 @@ fn tools_main() {
     os.exit(2);
 }
 
-/// What Rust's runtime does before klc's `main`, and klk's tie (on the main thread: a parent-death
-/// signal is the calling thread's).
+/// The process setup the Rust runtime did before the retired Rust klc's `main` (the standard
+/// descriptors, SIGPIPE), the tie to klk and the version check; on the main thread, before
+/// `stacklimit.run`, since a parent-death signal is the calling thread's.
 fn startup() {
     for fd in 0..3 {
         if unsafe { fcntl(fd as i32, F_GETFD) } == -1 && unsafe { *__errno_location() } == EBADF {

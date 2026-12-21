@@ -1,6 +1,5 @@
-//! `klc doc`'s HTML (ported from the Rust klc's doc_html.rs): a site of pages (an index, a page per
-//! module, the built-ins, each module's source), or one fragment for the guide's appendix.
-//! Stage: tools (doc).
+//! `klc doc`'s HTML (milestone G): a site of pages (an index, a page per module, the built-ins,
+//! each module's source), or one fragment for the guide's appendix. Stage: tools (doc).
 //!
 //! Entry points: `site` (the pages, as `SiteFile`s) and `fragment` (one HTML fragment), both
 //! taking the `doc.Set` and the text of lib/prelude.kl, which klc embeds (docb's `prelude_trait`
@@ -8,13 +7,17 @@
 //! `Item` and the rest), markdown.kl (doc comments, highlighting), docb.kl (the built-ins) and
 //! dochtml_data.kl (the constant texts).
 //!
-//! Every page is self-contained: its style sheet, script and the logo (a data URL) are in it. The
-//! constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) are dochtml_data.kl's, the logo's base64
-//! docb.kl's (both generated from the Rust klc's doc_html.rs until h2; now the master copies).
+//! Every page is self-contained: its style sheet, script and the logo (a data URL) are in it, and
+//! it fetches nothing. The look is the guide's (tools/build-guide-html.py): its colours, fonts (as
+//! local font stacks), dark mode and Kl colouring classes (`tok-kw`...). Each page has a sidebar
+//! of its items and a search box over every item of the site (plain JavaScript, its index in the
+//! page). The constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) are dochtml_data.kl's, the logo's
+//! base64 docb.kl's (both generated from the retired Rust klc's doc_html.rs until h2; now the
+//! master copies).
 //!
-//! Kl's shape: Rust's `R` (the set, the fragment flag, the source URL) is passed as `set` and `c`
-//! (a `Ctx`), since a struct can't hold the view of the set; `Option<usize>` pages and modules
-//! are -1 for None (as in doc.kl).
+//! Shape: every renderer takes the set (`set`) and a `Ctx` (`c`: fragment or site, the source
+//! URL) apart, since a struct can't hold a view of the set; a page or module index is -1 for none
+//! (as in doc.kl).
 use diag.{contains};
 use wide.{Wide};
 use wide;
@@ -47,6 +50,7 @@ enum Here {
     Index,
 }
 
+/// The borrowing iterators' types of lib/iter.kl that `iter_links` links.
 let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
 
 fn hex_digit(d: u64, upper: bool) -> u8 {
@@ -157,7 +161,8 @@ fn trim_end_matches(s: str, suffix: str) -> String {
     format(s[..n])
 }
 
-/// Is `s` empty after Rust's `trim()` (the white space an ASCII doc comment can hold)?
+/// Is `s` only ASCII white space (space, tab, `\n`, `\r`, vertical tab, form feed), as Rust's
+/// `trim().is_empty()` is for ASCII text?
 fn blank(s: str) -> bool {
     for c in s {
         if !(c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0b || c == 0x0c) {
@@ -418,12 +423,14 @@ fn item(set: *const Set, c: *const Ctx, p: i64, it: *const Item, h: i64) -> Stri
     out
 }
 
+/// A section of a module page's items: the kind it holds, its anchor and its title.
 struct GroupDef {
     kind: Kind,
     id: str,
     title: str,
 }
 
+/// A module page's sections, in the page's order (the sidebar's groups too).
 let GROUP_DEFS: [7]GroupDef = [
     GroupDef { kind: Kind.Const, id: "section.constants", title: "Constants" },
     GroupDef { kind: Kind.Var, id: "section.variables", title: "Variables" },
@@ -485,11 +492,13 @@ fn module_body(set: *const Set, c: *const Ctx, p: i64, h: i64) -> String {
     out
 }
 
+/// A register attribute and what it means, for the devices' legend.
 struct Legend {
     attr: str,
     what: str,
 }
 
+/// The legend's attributes, in order; a page shows those its registers have.
 let LEGEND: [5]Legend = [
     Legend { attr: "linux", what: "the klausscpu-mmio driver allows it, so programs on the board's Linux (klausscpu-linux) may use it; bare-metal programs may use every register" },
     Legend { attr: "waitable", what: "the driver can wait for it to change in the kernel (`wait change` under Linux)" },
@@ -727,8 +736,8 @@ fn list_of(v: *const [dyn]String) -> String {
     o
 }
 
-/// One of the prelude's traits as lib/prelude.kl declares it, under its entry (milestone W's review,
-/// T12): what an `impl` of it writes.
+/// One of the prelude's traits as lib/prelude.kl declares it, under its entry (milestone W's
+/// review, T12): what an `impl` of it writes.
 fn prelude_trait(set: *const Set, c: *const Ctx, prelude: str, here: Here, b: *const docb.Builtin, h: i64) -> String {
     if !text.starts_with(b.id, "bound.") {
         return [];
@@ -973,6 +982,9 @@ fn pages_nav(set: *const Set, current: str) -> String {
     out
 }
 
+/// A whole page: dochtml_data.kl's PAGE with its `{{...}}` placeholders filled (the title, the
+/// style sheets, the logo, the subtitle `sub`, the sidebar `nav`, the search `index`, the script
+/// and `content`); an unknown placeholder stays as it is.
 fn document(title: str, sub: str, nav: str, content: str, index: str) -> String {
     let logo = format("data:image/png;base64,", docb.LOGO_B64);
     // One pass over the template: what is put in is never read again for placeholders (a doc

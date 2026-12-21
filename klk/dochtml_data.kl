@@ -1,5 +1,6 @@
 //! The constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) of `klc doc`'s pages (generated from the
-//! Rust klc's doc_html.rs until h2; now the master copy). Stage: tools (doc), data. Used by dochtml.kl.
+//! retired Rust klc's doc_html.rs until h2; now the master copy). Stage: tools (doc), data.
+//! Used by dochtml.kl.
 
 pub let PAGE: str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{{TITLE}}</title>\n<style>{{CSS}}\n.logo { display: inline-block; background: url({{LOGO}}) center / contain no-repeat; }</style>\n</head>\n<body class=\"kldoc\">\n<div class=\"wrap\">\n  <aside class=\"rail\" aria-label=\"Contents\">\n    <p class=\"brand\"><a href=\"index.html\"><span class=\"logo\" role=\"img\" aria-label=\"Kl\"></span><span>K<b>l</b> docs</span></a></p>\n    <p class=\"sub\">{{SUB}}</p>\n    <nav>{{NAV}}</nav>\n  </aside>\n  <main>\n    <div class=\"topbar\"><input id=\"kldoc-search\" type=\"search\" placeholder=\"Search items (press /)\" aria-label=\"Search the documentation\" autocomplete=\"off\" spellcheck=\"false\"></div>\n    <div id=\"kldoc-results\" hidden></div>\n    <details class=\"mobilenav\"><summary><span class=\"logo\" aria-hidden=\"true\"></span>Contents</summary><nav>{{NAV}}</nav></details>\n{{CONTENT}}\n  </main>\n</div>\n<script>\nvar KLDOC_INDEX = {{INDEX}};\n{{SCRIPT}}\n</script>\n</body>\n</html>\n";
 

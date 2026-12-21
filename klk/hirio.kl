@@ -1,10 +1,12 @@
-//! The raw dump writer: klk's program printed in the Rust klc's `dump-hir --raw` format.
+//! The raw dump writer: klk's program printed in the format of the retired Rust klc's
+//! `dump-hir --raw`.
 //!
 //! Stage: tools / testing (klc-tools only since P4, SELF_HOSTING_PLAN §100). `klc build --dump-at
-//! B|C|D` prints the program at that hook (pipeline.kl `DUMP_RAW`, dumpcmd.kl `raw`); unitgold.py stores hook D's digest for every checker unit
-//! test program and `fixedpoint.sh --dumps` compares the dumps of two builds. Formats are
-//! dump_hir.rs's raw mode (`raw_program`, `Pr`, `Canon`: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and the
-//! table printers. (The reader of klc's dumps, its `--scramble`, and `klk stage` went with the
+//! B|C|D` prints the program at that hook (pipeline.kl `DUMP_RAW`, dumpcmd.kl `raw`); unitgold.py
+//! stores hook D's digest for every checker unit test program and `fixedpoint.sh --dumps`
+//! compares the dumps of two builds. The formats are the retired Rust klc's raw mode (functions,
+//! traits, structs, enums and parameters by id: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and its table
+//! printers. (The dumps' reader, its `--scramble`, and the `stage` command went with the
 //! comparison forms at P3, SELF_HOSTING_PLAN §96.)
 //!
 //! Entry points: `write_to` prints a `Dump` (the header: target, flags, source files; the
@@ -68,7 +70,7 @@ pub struct Dump {
     tail: [dyn]String,
 }
 
-// ---- names of the enums klc prints with `{:?}` ------------------------------------
+// ---- names of the enums the dump prints in the `{:?}` form ------------------------
 
 let BINOPS: [18]str = ["Add", "Sub", "Mul", "Div", "Rem", "And", "Or", "Xor", "Shl", "Shr", "Eq", "Ne", "Lt", "Le", "Gt", "Ge", "LogAnd", "LogOr"];
 let ATOMIC_OPS: [12]str = ["Load", "Store", "Swap", "CompareExchange", "FetchAdd", "FetchSub", "FetchAnd", "FetchOr", "FetchXor", "FetchMax", "FetchMin", "FetchNand"];
@@ -341,8 +343,9 @@ fn bind_text(m: BindMode) -> str {
     BIND_MODES[m as i64]
 }
 
-/// Rust's `String::from_utf8_lossy`: each maximal invalid prefix of a
-/// UTF-8 sequence becomes U+FFFD. Whether `s` is UTF-8 at all.
+/// `s` appended to `o` by the rule of Rust's `String::from_utf8_lossy`, which the retired Rust
+/// klc's dumps used: each maximal invalid prefix of a UTF-8 sequence becomes U+FFFD. Returns
+/// whether `s` is UTF-8 at all.
 fn lossy(s: str, o: *String) -> bool {
     var ok = true;
     var i = 0;
@@ -1207,7 +1210,7 @@ fn wparam(o: *String, t: *const Tys, id: i64) {
     append(o, "]\n");
 }
 
-/// A `Traits.table` key's head (`Tys::head_key`'s second part).
+/// A `Traits.table` key's head (`Tys.head_key`'s second part).
 fn wkey_head(o: *String, t: *const Tys, hk: i64) {
     dumphir.key_head_debug(o, t, hk);
 }
@@ -1271,8 +1274,8 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
     }
     for k in 0..tr.impls.len {
         let im = &tr.impls[k];
-        // (An impl of a trait that didn't resolve: klc's `TraitId(usize::MAX)`,
-        // the editor's tables, SH6e.)
+        // (An impl of a trait that didn't resolve, -1, as the retired Rust klc
+        // printed its `TraitId(usize::MAX)`: the editor's tables, SH6e.)
         if im.trait_ < 0 {
             append(o, "impl ", k, " R18446744073709551615 for ");
         } else {
@@ -1360,7 +1363,7 @@ pub fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
         append(o, "\n");
     }
     // The projection index: the first of each (owner, instance, k) among
-    // the first `proj_count` parameters (types.rs's `proj_param`).
+    // the first `proj_count` parameters (types.kl's `Tys.proj_param`).
     append(o, "proj-count ", proj_count, "\n");
     var seen_k: collections.HashMap<IdPair, [dyn]i64> = collections.HashMap.new();
     for p in 0..proj_count {

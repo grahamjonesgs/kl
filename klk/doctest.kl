@@ -1,22 +1,23 @@
-//! `klc test --doc` (ported from the Rust klc's doc.rs doc tests and the part of main.rs that reads
-//! its options): the Kl examples in the doc comments of a program, its modules or klc's
-//! libraries, each built as a program of its own and run. Stage: tools (test --doc).
+//! `klc test --doc`: the Kl examples in the doc comments of a program, its modules or the
+//! embedded libraries, each built as a program of its own and run. Stage: tools (test --doc).
 //!
-//! Entry points: `wants_doc` (is this `test` command a `--doc` one) and `test_doc_main`, called by
-//! tools.kl `tools_main`; `doc_tests` gathers the examples (`DocTest`, `push_test`), `run_tests`
-//! builds and runs them, `TestOptions` are the options (`USAGE` is klc's usage text, which
-//! tools.kl also prints for an unknown `KLC_HOST`). It reads the program as doc.kl does, and
-//! builds each example with pipeline.kl `build_text`.
+//! Entry points: `wants_doc` (is this `test` command a `--doc` one) and `test_doc_main` (the
+//! options, then `test_main`), called by tools.kl `tools_main`; `doc_tests` gathers the examples
+//! (`DocTest`, `push_test`), `run_tests` builds and runs them, `TestOptions` are the options
+//! (`USAGE`, the same text as pipeline.kl's, is also what tools.kl prints for an unknown
+//! `KLC_HOST`). It reads the program as `klc doc` does (doc.kl `collect_set`), and builds each
+//! example with pipeline.kl `build_text`.
 //!
-//! An example is a fenced code block with no language or `kl` (`markdown.code_blocks`); `fn main`
-//! makes it a whole program, any other is the body of a `fn main` (`example_program`). As klc's,
-//! each example is built in memory (`pipeline.build_text`: klk's own front end, checks, lowering
-//! and clang, from the libraries the doc side read) as if it were `HOME/doctest_K.kl` (HOME: the
-//! directory of the file given, so that its `use` finds the file's modules, else a temporary
+//! An example is a fenced code block with no language or `kl` (`markdown.code_blocks`; not a
+//! `fragment` or `ignore` one); `fn main` makes it a whole program, any other is the body of a
+//! `fn main` (`example_program`). Each example is built in memory (`pipeline.build_text`: klk's
+//! own front end, checks, lowering and clang, from the embedded library) as if it were
+//! `HOME/doctest_K.kl` (HOME: the directory of the file given, so that its `use` finds the file's
+//! modules; with `--lib`, or for one of the library's own files, the private temporary
 //! directory), K its place among the examples chosen; nothing is written beside the file. The
-//! executables go in a private temporary directory. A build's failure is the build's messages.
+//! executables go in the private temporary directory. A build's failure is the build's messages.
 //! The built example runs as testrun.kl's `run_limited` runs a test (the `child` library; the
-//! lines are testrun.kl's own, copied here).
+//! lines are testrun.kl's own, copied here), for the machine klc runs on only.
 //!
 //! Relies on: doc.kl, docb.kl (the built-ins' examples), markdown.kl, modules.kl,
 //! pipeline.kl, docfs.kl, child/process/fs.
@@ -38,9 +39,10 @@ use docfs;
 use textfmt;
 use spill;
 
-// ---- the options (main.rs) -----------------------------------------------------------
+// ---- the options ---------------------------------------------------------------------
 
-/// klc's usage text (main.rs `USAGE`; also tools.kl's for an unknown `KLC_HOST`).
+/// The compiler's usage text, the same as pipeline.kl's `USAGE` (also tools.kl's for an unknown
+/// `KLC_HOST`).
 pub let USAGE: str = "usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]\n       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]\n       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]\n       klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]\n       klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)\n       klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)\n       klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)\n       klc lsp                                 (a language server on stdin/stdout)\n\n  build      compile FILE.kl to an executable (default name: FILE); with\n             --lib, to a static library for a C program (default name:\n             libFILE.a, and the C header FILE.h of its `export fn`s beside\n             it): no `main`, the runtime set up when the C program starts\n  run        build for the machine klc runs on (x86_64-linux on the PC,\n             klausscpu-linux on the board) and run the program, with the\n             ARGS after `--` as its arguments; exits with its status\n  test       build FILE.kl's tests (each `test fn` in it and its modules)\n             and run each in a process of its own, or an emulator run of its\n             own for klausscpu-none (klausscc --emulate); prints `ok` or\n             `FAIL` per test and a summary; exits with 0 only if all pass.\n             The target is this machine's (the default) or klausscpu-none.\n             --filter TEXT runs the tests whose name contains TEXT (with\n             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after\n             `--` are each test's arguments\n  test --doc build and run the Kl examples in the doc comments of FILE.kl\n             and its modules (--lib: of klc's libraries and built-ins),\n             each a program of its own for this machine; prints `ok` or\n             `FAIL` per example and a summary\n  doc        write reference pages (HTML) from the doc comments of FILE.kl\n             and the modules it uses (--lib: klc's libraries), to DIR\n             (default kldoc); --private includes items that aren't pub\n  fmt        format Kl files in place (a directory: its .kl files) in Kl's\n             one style; --check lists the files that would change and\n             --diff shows how, both changing nothing (exit status 1 if\n             anything would change); --stdin formats standard input to\n             standard output. `klc fmt --help` says more\n  gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and\n             lib/board.overrides\n  lsp        serve the Language Server Protocol on stdin and stdout, for\n             editors: diagnostics, hover, go to definition, references,\n             completion, the outline and formatting (editors/vscode uses it)\n  FILE.c     C files to compile (with the target's clang and C library) and\n             link with the program: its `extern fn`s can call them, and they\n             can call its `export fn`s\n  -l NAME    link the library NAME (libNAME), as the C compiler's -l\n  -o OUT     output file; with --emit-ll, `-` writes the IR to stdout\n  --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)\n             or klausscpu-none (bare metal: an ELF for klausscc or the board).\n             klc on the board builds for klausscpu-linux with the board's\n             clang, and for klausscpu-none with a bare-metal kit\n             (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux\n  --mmio     how a hosted program reaches device registers: linux (the\n             klausscpu-mmio driver; the default for klausscpu-linux) or\n             mock (an in-memory register file with a log; the default for\n             x86_64-linux)\n  --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable\n             (C files and libraries are then not used)\n  -g         debug information (DWARF) for lldb or gdb; the default\n             optimisation level becomes -O0\n  -O<n>      clang optimisation level (default: -O2, or -O0 with -g)\n  --leak-check  count heap allocations and frees; report what is left at exit\n  --checked  a checked build: panic on use after free, double free, freeing\n             what isn't a heap block's start, views of a [dyn] array or\n             String that grew and moved, and pointers into returned stack\n             frames (slower, and freed memory is never reused; implies\n             --leak-check)\n";
 
 fn usage_error(msg: str) -> i64 {
@@ -48,8 +50,8 @@ fn usage_error(msg: str) -> i64 {
     2
 }
 
-/// The machine klc runs on, as `target::host`: `$KLC_HOST` if it is a hosted target, else the
-/// kernel's architecture.
+/// The machine klc runs on, as build.kl's `host`: `$KLC_HOST` if it is a hosted target, else the
+/// kernel's architecture (`/proc/sys/kernel/arch`, else `uname -m`).
 fn host() -> String {
     if let Some(h) = os.getenv("KLC_HOST") {
         if h == "x86_64-linux" || h == "klausscpu-linux" {
@@ -70,8 +72,8 @@ fn target_name(t: str) -> bool {
 }
 
 /// Does the `test` command's argument list ask for `--doc` as an option (before a `--`; the
-/// value after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as klc's
-/// option loop takes it, and as main.kl's `is_tool` does: SH6b's review, m4)?
+/// value after `--filter`, `--timeout`, `-o`, `--target`, `--mmio` or `-l` is skipped, as the
+/// option loops take it, and as main.kl's `is_tool` does: SH6b's review, m4)?
 pub fn wants_doc(args: []const str) -> bool {
     var i = 0;
     while i < args.len {
@@ -102,8 +104,10 @@ pub struct TestOptions {
     mmio: Option<String>,
 }
 
-/// `klc test --doc ...`: `args` are those after `test` (main.rs's option loop, up to and
-/// including the checks of `--doc`). The exit status.
+/// `klc test --doc ...`: `args` are those after `test`, read as pipeline.kl's option loop reads
+/// `klc test`'s (`-o` and `--emit-ll` are taken and do nothing), then `--doc`'s own checks: one
+/// input or `--lib`; no other target, C files, `-l`, `-g`, `-O` or program arguments; `--exact`
+/// only with `--filter`. A usage error is status 2; else `test_main`'s status.
 pub fn test_doc_main(args: []const str) -> i64 {
     if let Some(h) = os.getenv("KLC_HOST") {
         if h != "x86_64-linux" && h != "klausscpu-linux" {
@@ -135,7 +139,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
             if i >= args.len {
                 return usage_error("--filter needs the text a test's name contains");
             }
-            // (Read as klc reads it into text, KF12: a byte that isn't UTF-8 is U+FFFD.)
+            // (Read into text, KF12: a byte that isn't UTF-8 is U+FFFD.)
             filter = Some(shown(args[i]));
             i += 1;
         } else if a == "--exact" {
@@ -226,7 +230,7 @@ pub fn test_doc_main(args: []const str) -> i64 {
 
 // ---- small text helpers ----------------------------------------------------------------
 
-/// An argument or a path as klc shows it (`to_string_lossy`, `display()`): a byte that isn't
+/// An argument or a path as klc's messages show it (textfmt.kl `lossy`): a byte that isn't
 /// UTF-8 is U+FFFD (KF12).
 fn shown(s: str) -> String {
     let (t, _) = textfmt.lossy(s);
@@ -234,8 +238,7 @@ fn shown(s: str) -> String {
 }
 
 /// A line of the report on standard output, written as it is made (KF12): false if the write
-/// failed (a closed pipe, a full disk), when `test --doc` ends with status 1, saying nothing, as
-/// klc's.
+/// failed (a closed pipe, a full disk), when `test --doc` ends with status 1, saying nothing.
 fn say(s: String) -> bool {
     spill.put(s[..])
 }
@@ -244,7 +247,7 @@ fn say(s: String) -> bool {
 let MAX_SECONDS: f64 = 18446744073709551616.0;
 
 /// Is `s` a time limit `--timeout` takes (a positive number of seconds, under
-/// `MAX_SECONDS`, as klc's `Duration` holds: KF11)?
+/// `MAX_SECONDS`: testrun.kl's `seconds`, KF11)?
 fn seconds(s: str) -> bool {
     match text.parse_float(s) {
         Ok(t) => t > 0.0 && t < MAX_SECONDS,
@@ -278,7 +281,9 @@ fn white(c: u8) -> bool {
     c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 0x0c || c == 0x0b
 }
 
-/// Rust's `trim` (ASCII white space; the doc comments here have no other).
+/// `s` without the ASCII white space at its ends (space, tab, `\n`, `\r`, form feed, vertical
+/// tab), for the kernel's `arch`, an example's hoisted lines (`example_program`) and
+/// lib/prelude.kl's lines.
 fn trim(s: str) -> str {
     var a = 0;
     var b = s.len;
@@ -335,7 +340,7 @@ fn blank(s: str) -> bool {
     true
 }
 
-/// An f64 as Rust's `{}` shows it where it is a number of seconds: `10`, `0.5`.
+/// Seconds as the report shows them: `10`, `0.5` (a whole number without a fraction).
 fn fnum(f: f64) -> String {
     let whole = f as i64;
     if whole as f64 == f { format(whole) } else { format(f) }
@@ -345,12 +350,15 @@ fn fnum(f: f64) -> String {
 
 /// One Kl example of a doc comment.
 pub struct DocTest {
-    /// `text.Split.next (lib/text.kl:148)`.
+    /// Its name in the report: its owner and its fence's line, `text.Split.next
+    /// (lib/text.kl:148)`; a built-in's is `built-in ID (example K)`.
     name: String,
+    /// The program built (`example_program`).
     program: String,
-    /// Build only (`no_run`).
+    /// Run once built; false for a `no_run` fence (built only).
     run: bool,
-    /// `targets=x86,baremetal`: the machines it is for; on another, it is skipped.
+    /// `targets=x86,baremetal`: the machines it is for; on another, it is skipped (the review of
+    /// Q2, n5: the TLB's example on the board's Linux). None: every machine.
     targets: Option<[dyn]String>,
 }
 
@@ -555,14 +563,16 @@ pub fn example_program(code: str, module: Option<str>) -> String {
     out
 }
 
+/// Adds the example `program` named `name`, with its fence `b`'s `no_run` and `targets=`.
 pub fn push_test(out: *[dyn]DocTest, name: String, program: String, b: *const markdown.CodeBlock) {
     out.push(DocTest { name: name, program: program, run: !b.has("no_run"), targets: b.targets() });
 }
 
 /// The doc tests of the pages (all with `all`, else those of the program's own files and its
-/// modules, not klc's libraries'), and of the built-ins and the prelude if `builtins`; and warnings
-/// about fences that look meant as Kl examples but aren't tested (`norun`, `kl norun`).
-/// `prelude` is the text of lib/prelude.kl.
+/// modules, not the libraries'), and of the built-ins and the prelude if `builtins`; and warnings
+/// about fences that look meant as Kl examples but aren't tested (`norun`, `kl norun`: markdown.kl
+/// `suspicious`), for the pages and the built-ins. `prelude` is the text of lib/prelude.kl, whose
+/// `///` comments are read here (it has no page).
 pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, warnings: *[dyn]String) -> [dyn]DocTest {
     var out: [dyn]DocTest = [];
     for p in set.pages.iter() {
@@ -573,7 +583,7 @@ pub fn doc_tests(set: *const doc.Set, all: bool, builtins: bool, prelude: str, w
         let docs = page_docs(p);
         for od in docs.iter() {
             let bs = markdown.code_blocks(od.doc.text[..]);
-            // (The file as klc names it: its text with U+FFFD, KF12.)
+            // (The file as klc's messages name it: its text with U+FFFD, KF12.)
             let file = shown(p.path[..]);
             for b in bs.iter() {
                 var fence = 0;
@@ -692,9 +702,10 @@ fn wait_pipes(a: i64, b: i64, ms: i64) {
     let _ = child.poll(ps[..], ms);
 }
 
-/// testrun.rs `run_limited` (testrun.kl's copy): standard input from /dev/null, output piped, in a
-/// process group of its own, killed with everything the example started when it ends or `limit`
-/// seconds go by. `Err` is the message of a program that can't be started.
+/// testrun.kl's `run_limited`, for the program `prog` with no arguments: standard input from
+/// /dev/null, output piped, in a process group of its own, killed with everything the example
+/// started when it ends or `limit` seconds go by (at least 1 ms); what is still in the pipes is
+/// read for at most 500 ms more. `Err` is the message of a program that can't be started.
 fn run_limited(prog: str, limit: f64) -> Result<Ran, String> {
     child.ignore_sigpipe();
     var c = match child.Command.new(prog).stdin(child.Stdio.Null).stdout(child.Stdio.Piped).stderr(child.Stdio.Piped).process_group().spawn() {
@@ -762,7 +773,8 @@ fn run_limited(prog: str, limit: f64) -> Result<Ran, String> {
     Ok(Ran { out: out, err: err, status: status })
 }
 
-/// Rust's name of a signal in an `ExitStatus`'s text.
+/// A signal's name as Rust's `ExitStatus` text gives it (` (SIGSEGV)`), "" for one it doesn't
+/// name.
 fn signal_name(n: i64) -> str {
     match n {
         1 => " (SIGHUP)",
@@ -800,7 +812,8 @@ fn signal_name(n: i64) -> str {
     }
 }
 
-/// Rust's `Display` of an `ExitStatus` that isn't an exit: `signal: 11 (SIGSEGV) (core dumped)`.
+/// Rust's `Display` of an `ExitStatus`: `signal: 11 (SIGSEGV) (core dumped)`, or `exit status: N`
+/// (`one` asks only for a status that isn't an exit).
 fn status_text(s: process.ExitStatus) -> String {
     match s.signal() {
         Some(n) => format("signal: ", n, signal_name(n), if s.core_dumped() { " (core dumped)" } else { "" }),
@@ -824,7 +837,7 @@ fn not_ok(why: String, output: String) -> Result2 {
     Result2 { ok: false, note: [], why: why, output: output }
 }
 
-/// `HOME` joined with a file name (Rust's `Path::join`).
+/// `HOME` joined with a file name (Rust's `Path::join`, for a relative `f`).
 fn join(home: str, f: str) -> String {
     if home.len == 0 {
         return format(f);
@@ -853,7 +866,12 @@ fn file_stem(p: str) -> str {
 }
 
 /// Builds example `t` as `HOME/doctest_K.kl` into `exe` (in memory: nothing is written in HOME)
-/// and runs it. `dir`: the private temporary directory; `libdir`: the libraries the doc side read.
+/// and runs it, unless it is `no_run`. `dir`: the private temporary directory; `libdir`: the
+/// library directory (modules.kl `lib_dir`). A failure is a build's (`does not compile`, with
+/// its messages), the time limit's, or, for an example that didn't exit with 0, the first
+/// `panic at` line of standard error, else the exit status or the signal; with `--leak-check`
+/// or `--checked`, a leak report that isn't `0 allocations outstanding` fails an example that
+/// exited with 0.
 fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o: *const TestOptions) -> Result2 {
     let src = join(home, format("doctest_", k, ".kl")[..]);
     var mmio: String = [];
@@ -920,8 +938,9 @@ fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o:
 /// Runs the examples `tests` as `klc test --doc` does (those the filter picks), printing its lines.
 /// `home`: where each example's file would be (never written); `dir`: the private temporary
 /// directory for the executables and the build's files; `libdir`: the libraries the doc side
-/// read. The exit status: 0 all passed, 1 one failed. Each line is written as it is made; a failed write
-/// ends the report with status 1 (KF12).
+/// read; `what` names the examples' source when there are none. The exit status: 0 all passed
+/// (or there were no examples), 1 one failed or the filter picked none. Each line is written as it
+/// is made; a failed write ends the report with status 1 (KF12).
 pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str, libdir: str, what: str) -> i64 {
     var chosen: [dyn]i64 = [];
     for i in 0..tests.len {
@@ -983,7 +1002,7 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
             }
         }
         let exe = format(dir, "/doc", ci);
-        // (The file's name numbers the example among those chosen, as klc's: the review's MINOR 5.)
+        // (The file's name numbers the example among those chosen: the review's MINOR 5.)
         let r = one(t, ci, home, exe[..], dir, libdir, o);
         let _ = os.remove(exe[..]);
         if r.ok {
@@ -1060,16 +1079,16 @@ pub fn test_main(o: *const TestOptions) -> i64 {
     if o.lib {
         prelude = modules.lib_text("prelude");
     }
-    // The examples of the file given and its own modules (not klc's libraries'), or of the
+    // The examples of the file given and its own modules (not the libraries'), or of the
     // libraries and the built-ins.
     var warnings: [dyn]String = [];
     let tests = doc_tests(&set, o.lib, o.lib, prelude[..], &warnings);
     for w in warnings.iter() {
         os.eprint(format("warning: ", w, "\n")[..]);
     }
-    // An example is a program next to the file, so that its `use` finds the file's modules; klc's
-    // own library files (`klc test --doc lib/text.kl` in klc's checkout) are used as klc's built-in
-    // libraries, from a directory of their own.
+    // An example is a program next to the file, so that its `use` finds the file's modules; a
+    // file whose text is one of the embedded library's (`klc test --doc lib/text.kl` in the kl
+    // checkout) is that library, and its examples are built from the private temporary directory.
     let has_input = o.input.is_some();
     var inp: String = [];
     if let Some(i) = o.input {
@@ -1111,7 +1130,7 @@ test fn transcript_helpers_as_rust() {
     assert(signal_name(24) == " (SIGXCPU)");
     assert(signal_name(31) == " (SIGSYS)");
     assert(signal_name(34) == "");
-    // `seconds`: under 2^64 s, as klc's `Duration` (KF11; tests/kf10.rs
+    // `seconds`: under 2^64 s, testrun.kl's bound (KF11; tests/kf10.rs
     // `kf11_timeout_past_a_duration`, whose times these are; KF16: this
     // test still took 1e305).
     assert(seconds("1e19"));
