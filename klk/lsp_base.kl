@@ -1153,6 +1153,18 @@ pub fn module_index(a: *const Analysis, path: str) -> i64 {
     -1
 }
 
+/// Did analysis `a` check `text` as its module `m` (an index in `a.mods`)? Not when the module was
+/// found by its file's identity under another name whose open text differs (a link: lspgold's
+/// `corpus tests/fail/modules_same_file`, b.kl a link to a.kl, so the program's module `a` is
+/// a.kl's open text, never b.kl's): then `a` shows nothing of `text` (lsp_server.kl `publish`).
+pub fn checked_text(a: *const Analysis, m: i64, text: str) -> bool {
+    if m <= 0 || m >= a.mods.len {
+        return false;
+    }
+    let k = a.src.file_at(a.mods[m].base as u32);
+    a.src.files[k].text[..] == text
+}
+
 /// Can analysis `a` (a program's, or a module of no open program's) hide errors of its module
 /// `m` (an index in `a.mods`)? (R3's fallback, Graham's decision 9 (b), SELF_HOSTING_PLAN §92.8
 /// and §92.10, lsp_server.kl `publish`.) Yes when it stopped before its last phase (`reached`:
@@ -1290,7 +1302,7 @@ pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
 }
 
 /// `diagnostics`, of those in the document's own text alone, from the phases after `after`
-/// (`Analysis.ends`; none if the analysis didn't get past it; a failed analysis' one, klc's
+/// (`Analysis.ends`; none if the analysis didn't get past it; all if `after` is -1; a failed analysis' one, klc's
 /// "checker failed", whatever `after`). R3's fallback, lsp_server.kl
 /// `publish`: a module analysed on its own gives its own diagnostics of the phases no analysis
 /// that shows the module reached (those of the modules it loads are their own analyses' to show;
@@ -1298,7 +1310,7 @@ pub fn diagnostics(a: *const Analysis) -> [dyn]Shown {
 /// program, `m1.Cell`, where its own names them bare, `Cell`, so the two copies wouldn't dedup:
 /// the 9 (b) review's MAJOR 1).
 pub fn own_diagnostics(a: *const Analysis, after: i64) -> [dyn]Shown {
-    if a.failed {
+    if a.failed || after < 0 {
         return diagnostics_of(a, 0);
     }
     if after >= a.ends.len - 1 {

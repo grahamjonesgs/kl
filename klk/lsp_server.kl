@@ -756,13 +756,20 @@ impl Server {
                 continue;
             }
             let me = lsp_base.uri_to_path(u[..]);
-            let pa = self.analysis_of(j);
-            if !lsp_base.falls_back(pa) || !lsp_base.hides(pa, lsp_base.module_index(pa, me[..])) {
+            let ku = self.find(u[..]);
+            if ku < 0 {
                 continue;
             }
-            // The last phase any analysis showing this module reached: the fallback gives the
-            // phases after it alone, and nothing if one of them shows all the module has.
-            var after = pa.reached;
+            let text = self.docs[ku].text.clone();
+            let pa = self.analysis_of(j);
+            let pm = lsp_base.module_index(pa, me[..]);
+            if !lsp_base.falls_back(pa) || !lsp_base.hides(pa, pm) {
+                continue;
+            }
+            // The last phase any analysis showing this module's text reached: the fallback
+            // gives the phases after it alone, and nothing if one of them shows all the module
+            // has. (-1: the program's analysis checked another text as this file, a link's.)
+            var after = if lsp_base.checked_text(pa, pm, text[..]) { pa.reached } else { -1 };
             var shown = false;
             for o in made.iter() {
                 if progs[*o] == progs[*q] {
@@ -774,7 +781,7 @@ impl Server {
                 }
                 let oa = self.analysis_of(ko);
                 let m = lsp_base.module_index(oa, me[..]);
-                if m < 1 || oa.failed {
+                if m < 1 || oa.failed || !lsp_base.checked_text(oa, m, text[..]) {
                     continue;
                 }
                 if !lsp_base.hides(oa, m) {
