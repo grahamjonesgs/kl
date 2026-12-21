@@ -1587,10 +1587,9 @@ fn write_out(bytes: []const u8) -> bool {
 
 /// `p`'s kind and permissions, following links (as Rust's `std::fs::metadata`;
 /// the message as fs.kl `io_text` words it). `lstat`, and only for a symbolic
-/// link the path made canonical
-/// (which has no links left) and `lstat` again: so a path longer than
-/// PATH_MAX, which `realpath` can't make absolute, works as with `stat`
-/// (only a link at the end of such a path is refused).
+/// link the path made canonical (which has no links left) and `lstat` again:
+/// so a path longer than PATH_MAX, which `realpath` can't make absolute,
+/// works as with `stat` (only a link at the end of such a path is refused).
 fn metadata(p: str) -> Result<fs.Meta, String> {
     let m = match fs.lstat(p) {
         Ok(m) => m,

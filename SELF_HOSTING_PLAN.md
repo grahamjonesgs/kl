@@ -17440,3 +17440,30 @@ doc have one, 146 item docs rewritten.
 Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
 ~/Documents/src/kl-int8/build/klc`: PASS (every file's tokens the same); `klc fmt --check` clean on
 the 21 files. No gates run (comment-only).
+
+### 109.1 Spot review
+
+A spot review of P1c (46154029) read every hunk and checked about 70 comments against the code:
+every correction listed above, the 38 new docs and about 30 more, weighted to selfcheck.kl, testrun.kl,
+doctest.kl, dumpcmd.kl and stacklimit.kl. Verdict: sound. Each correction holds. selfcheck.kl's
+four `SC_AT` points match their call sites (pipeline.kl 1 and 4, ownstage.kl 2, instcheck.kl 3),
+and `graph_check`'s and `loans_check`'s `what`s match graph.kl's and loans.kl's hook docs.
+testrun.kl's callers (`compile_link`, `run_cmd3`'s option loop), `trim` (no vertical tab) and
+`lines` (the last line's `\r`, unlike doctest.kl's) are right. So are doctest.kl's HOME and
+`run_tests`' statuses, and dumpcmd.kl's `dump_hir` (`--sigs`, else hook A). stacklimit.kl's
+values recompute: 16,384 × 56/248 = 3,699 at 64 MB, and × 8/248 = 528 at STACK_MIN. LOGO_B64 is
+`base64` of the icon. Nothing useful was lost, and no sentence was broken but one.
+
+Five small errors, about 7%, all fixed (comments only):
+- doctest.kl `one`: "a failure is the first `panic at` line, else the status" left out the build's
+  failure (`does not compile`) and the time limit, and that the panic line is looked for only
+  when the example didn't exit with 0.
+- doctest.kl `trim`: its uses also include `example_program`'s hoisted lines.
+- stacklimit.kl HEIGHT_MIN: "a stack too small for even this much is the main thread's, or none"
+  is now "only the main thread's MAIN_STACK is that small (a thread's STACK_MIN gives 528)".
+- testrun.kl `klausscc`: the path is target/release/klausscc of the klausscc checkout beside the
+  kl checkout (`checkout`, then `../klausscc`).
+- klfmt.kl `metadata`: a line the rewrap broke in mid-sentence is joined.
+
+Checks: `refactor_check.py --comments-only --no-gates --base 1b3e831a --klc
+~/Documents/src/kl-int8/build/klc` PASS; `klc fmt --check` clean on the 4 files edited.

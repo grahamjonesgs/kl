@@ -138,8 +138,8 @@ let STACK_RESERVE: u64 = 8 << 20;
 let THREAD_COST: u64 = 64 << 20;
 /// The least heap kept when STACK_MIN is taken.
 let HEAP_MIN: u64 = 64 << 20;
-/// The parser's least height limit (`height_for`): a stack too small for
-/// even this much is the main thread's, or none.
+/// The parser's least height limit (`height_for`): only the main thread's
+/// MAIN_STACK is that small (a thread's STACK_MIN gives 528).
 let HEIGHT_MIN: u64 = 64;
 /// The main thread's stack, as `height_for` counts it when no thread could
 /// be had (8 MB, a shell's).

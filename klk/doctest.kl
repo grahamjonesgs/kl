@@ -282,7 +282,8 @@ fn white(c: u8) -> bool {
 }
 
 /// `s` without the ASCII white space at its ends (space, tab, `\n`, `\r`, form feed, vertical
-/// tab), for the kernel's `arch` and lib/prelude.kl's lines.
+/// tab), for the kernel's `arch`, an example's hoisted lines (`example_program`) and
+/// lib/prelude.kl's lines.
 fn trim(s: str) -> str {
     var a = 0;
     var b = s.len;
@@ -866,9 +867,11 @@ fn file_stem(p: str) -> str {
 
 /// Builds example `t` as `HOME/doctest_K.kl` into `exe` (in memory: nothing is written in HOME)
 /// and runs it, unless it is `no_run`. `dir`: the private temporary directory; `libdir`: the
-/// library directory (modules.kl `lib_dir`). A failure is the first `panic at` line of standard
-/// error, else the exit status or the signal; with `--leak-check` or `--checked`, a leak report
-/// that isn't `0 allocations outstanding` fails an example that exited with 0.
+/// library directory (modules.kl `lib_dir`). A failure is a build's (`does not compile`, with
+/// its messages), the time limit's, or, for an example that didn't exit with 0, the first
+/// `panic at` line of standard error, else the exit status or the signal; with `--leak-check`
+/// or `--checked`, a leak report that isn't `0 allocations outstanding` fails an example that
+/// exited with 0.
 fn one(t: *const DocTest, k: i64, home: str, exe: str, dir: str, libdir: str, o: *const TestOptions) -> Result2 {
     let src = join(home, format("doctest_", k, ".kl")[..]);
     var mmio: String = [];

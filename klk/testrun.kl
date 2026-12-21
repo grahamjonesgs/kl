@@ -535,9 +535,9 @@ fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
     judge(t, passed, why_not, err[..], o.leaks, output)
 }
 
-/// The klausscc emulator: `KLC_KLAUSSCC`, else klausscc/target/release/klausscc
-/// in the checkout next to the kl checkout klc belongs to (build.kl
-/// `checkout`), else `klausscc` on PATH.
+/// The klausscc emulator: `KLC_KLAUSSCC`, else target/release/klausscc of the
+/// klausscc checkout beside the kl checkout klc belongs to (build.kl
+/// `checkout`, then `../klausscc`), else `klausscc` on PATH.
 fn klausscc(o: *const TestOpts) -> String {
     if let Some(p) = os.getenv("KLC_KLAUSSCC") {
         return format(p);
